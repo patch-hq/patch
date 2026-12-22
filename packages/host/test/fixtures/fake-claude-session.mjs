@@ -88,6 +88,14 @@ function next() {
       session_id: SESSION,
     });
     working = false;
+    // As the real CLI does, it reports itself idle once the message is over.
+    say({
+      type: 'system',
+      subtype: 'session_state_changed',
+      state: 'idle',
+      uuid: id(),
+      session_id: SESSION,
+    });
     return;
   }
   timer = setInterval(() => {

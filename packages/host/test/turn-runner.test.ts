@@ -21,7 +21,7 @@ import {
 import { limitError } from './limitErrors.js';
 import { readBack } from './helpers/readBack.js';
 import { sideAt } from './forkPointFromLog.js';
-import { lastOwed } from './serverView.js';
+import { lastFacts, lastOwed } from './serverView.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -33,7 +33,13 @@ const NEEDS_CREDITS = 'Fable 5.2 requires usage credits';
 type Step = Error | 'ok';
 
 /** A host whose provider does what the script says, run by run, over one home that survives a restart. */
-function world(opts: { accounts?: string[]; reachable?: () => Promise<boolean> } = {}) {
+function world(
+  opts: {
+    accounts?: string[];
+    reachable?: () => Promise<boolean>;
+    darkWake?: { isFullyAwake(): Promise<boolean> };
+  } = {},
+) {
   const home = mkdtempSync(join(tmpdir(), 'patch-runner-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-runner-f-')));
   mkdirSync(folder, { recursive: true });
@@ -72,6 +78,7 @@ function world(opts: { accounts?: string[]; reachable?: () => Promise<boolean> }
           state,
           now: () => clock.now,
           ...(opts.reachable ? { reachable: opts.reachable } : {}),
+          ...(opts.darkWake ? { darkWake: opts.darkWake } : {}),
         },
       ),
       emit: (e) => events.push(e),
@@ -476,5 +483,73 @@ describe('a message whose turn waits before it starts', () => {
     await vi.waitFor(() => expect(t.daemon.sessionTurns.owes(chatId)).toBe(false));
     expect(bubbles(t.events, chatId, 'say hello')).toHaveLength(1);
     expect(t.daemon.chatLog.drawnSeqOf(chatId, 'L1')).toBeDefined();
+  });
+});
+
+describe('a waiting turn that is tried again and refused again', () => {
+  it('goes on waiting with the limit shown, and records no failed end', async () => {
+    const w = world();
+    const { daemon, events, chatId } = await chatOn(w);
+    w.script.push(limitError(NEEDS_CREDITS, { resetsAt: NOW + 3_600_000 }));
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('limit'));
+
+    w.script.push(limitError(NEEDS_CREDITS, { resetsAt: NOW + 3_600_000 }));
+    expect(daemon.sessionTurns.resumeNow(chatId)).toBe(true);
+    await vi.waitFor(() => expect(w.runs).toHaveLength(2));
+    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('limit'));
+    await settle(500);
+
+    expect(waits(daemon, chatId)).toBe('limit');
+    expect(lastOwed(events, chatId)).toMatchObject({ accountId: 'a1' });
+    expect(daemon.sessionTurns.owes(chatId)).toBe(true);
+    const ends = readBack(daemon, chatId, {}).filter((e) => e.type === 'chat.error');
+    expect(ends).toEqual([]);
+  });
+});
+
+describe('a waiting turn on a host that falls into a dark wake', () => {
+  const owedNow = (events: WireEvent[], chatId: string) => lastFacts(events, chatId);
+
+  it('still reads as held work, never as at rest, and is owed on the limit again once awake', async () => {
+    const awake = { now: true };
+    const w = world({ darkWake: { isFullyAwake: async () => awake.now } });
+    const { daemon, events, chatId } = await chatOn(w);
+    w.script.push(limitError(NEEDS_CREDITS, { resetsAt: NOW + 3_600_000 }));
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('limit'));
+    expect(owedNow(events, chatId)).toMatchObject({ pending: 0, owed: { accountId: 'a1' } });
+
+    // The Mac drops into a dark wake and something (a usage reading, a probe) has every waiting turn ask again.
+    awake.now = false;
+    daemon.sessionTurns.runners.kickAll();
+    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('darkWake'));
+    await settle(100);
+    expect(owedNow(events, chatId)).toMatchObject({ pending: 1, turns: [] });
+    expect(daemon.sessionTurns.owes(chatId)).toBe(true);
+    expect(w.runs).toHaveLength(1);
+
+    // A server that attaches now is told of it too: the chat is named in the snapshot, not left out as at rest.
+    expect(daemon.hostFacts.snapshot().chats.find((c) => c.chatId === chatId)).toMatchObject({
+      pending: 1,
+    });
+
+    awake.now = true;
+    daemon.sessionTurns.runners.kickAll();
+    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('limit'));
+    expect(owedNow(events, chatId)).toMatchObject({ pending: 0, owed: { accountId: 'a1' } });
+  });
+
+  it('a host that attaches while a turn waits is told of it in its snapshot', async () => {
+    const w = world();
+    const { daemon, chatId } = await chatOn(w);
+    w.script.push(limitError(NEEDS_CREDITS, { resetsAt: NOW + 3_600_000 }));
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('limit'));
+    const snapshot = daemon.hostFacts.snapshot();
+    expect(snapshot.complete).toBe(true);
+    expect(snapshot.chats.find((c) => c.chatId === chatId)).toMatchObject({
+      owed: { accountId: 'a1' },
+    });
   });
 });
