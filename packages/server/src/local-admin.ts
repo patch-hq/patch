@@ -4,8 +4,9 @@
 // driving the web app headlessly — needs a surface credential without anyone
 // approving it from another device. Whoever can read the server's data folder
 // can already read the account's signing key, so the proof asked of them is the
-// same: read this file. The server writes it once, owner-only, and accepts it on
-// one route, `POST /api/auth/local/credential`.
+// same: read this file. The server writes it once, owner-only, and asks for it
+// on two routes: `POST /api/auth/local/credential`, and `POST /api/auth/account`,
+// so only the person who installed a server can make its account.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -29,6 +30,21 @@ export function ensureLocalAdminToken(dataDir: string): string {
   const tmp = `${path}.tmp.${process.pid}`;
   writeFileSync(tmp, `${token}\n`, { mode: 0o600 });
   renameSync(tmp, path);
+  return token;
+}
+
+/** The secret of the server that keeps its data in `dataDir`, for another process on its machine. */
+export function readLocalAdminToken(dataDir: string): string {
+  const path = join(dataDir, LOCAL_ADMIN_TOKEN_FILE);
+  let token: string;
+  try {
+    token = readFileSync(path, 'utf8').trim();
+  } catch (e) {
+    throw new Error(
+      `cannot read the server's local-admin secret at ${path} (${(e as Error).message}); the server writes it when it first starts`,
+    );
+  }
+  if (!token) throw new Error(`${path} is empty; delete it and restart the server`);
   return token;
 }
 

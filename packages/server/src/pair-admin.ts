@@ -5,13 +5,15 @@
 //
 // The administrator is a surface like any other: it holds a credential of its
 // own in `<data>/admin.credential`, minted when it made the account, and uses it
-// to open each pairing window.
+// to open each pairing window. Making the account takes the data folder's
+// local-admin secret, which is what shows this is the server's own machine.
 
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { generateUserKeypair } from '@patch/auth';
 import { encodePairingUri } from '@patch/wire';
+import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from './local-admin.js';
 
 export interface PairAdminOptions {
   /**
@@ -42,12 +44,9 @@ async function call<T>(
   baseUrl: string,
   path: string,
   body: unknown,
-  bearer?: string,
+  auth: Record<string, string>,
 ): Promise<{ status: number; json: T }> {
-  const headers = {
-    'content-type': 'application/json',
-    ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
-  };
+  const headers = { 'content-type': 'application/json', ...auth };
   if (baseUrl.startsWith('unix:')) {
     const socketPath = baseUrl.slice('unix:'.length);
     return new Promise((resolve, reject) => {
@@ -93,6 +92,7 @@ export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminR
         devicePublicKey: kp.publicKey,
         label: 'server-admin',
       },
+      { [LOCAL_ADMIN_HEADER]: readLocalAdminToken(opts.dataDir) },
     );
     if (made.status === 409) {
       throw new Error(
@@ -113,7 +113,7 @@ export async function pairNewSurface(opts: PairAdminOptions): Promise<PairAdminR
     opts.baseUrl,
     '/api/auth/pair/start',
     {},
-    credential,
+    { authorization: `Bearer ${credential}` },
   );
   if (started.status === 401) {
     throw new Error(
