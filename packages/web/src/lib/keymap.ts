@@ -5,15 +5,16 @@
 // label the UI draws comes from `actionGlyphs`, so a chord is only ever defined
 // here.
 //
-// A chord is written once in macOS glyphs (`⌘⇧N`) for defaults. A modifier left
-// out of a default is required ABSENT, except ⇧ on `?` (the key already is a
-// shifted character on most layouts). `mod` is ⌘ on a Mac and Ctrl elsewhere
-// (either satisfies it); `ctrl` is the literal Ctrl key.
+// A chord is written once in macOS glyphs (`⌘⇧N`) for defaults. A chord matches
+// only the exact modifiers it names: one left out is required ABSENT, except ⇧
+// on `?` (the key already is a shifted character on most layouts). `mod` is ⌘
+// on a Mac and Ctrl elsewhere; `ctrl` is the literal Ctrl key, which off a Mac
+// is the same key as `mod`.
 //
 // Like the dictate chord (lib/dictateChord.ts) overrides are kept per host
 // in localStorage: a chord belongs to the keyboard it is pressed on.
 
-import { chordKeyGlyph, MODIFIER_CODES } from './dictateChord.js';
+import { chordKeyGlyph, MODIFIER_CODES, type DictateChord } from './dictateChord.js';
 import { isMacKeyboard } from './sendChord.js';
 
 export interface Chord {
@@ -163,18 +164,21 @@ function keyMatches(e: KeyboardEvent, key: string): boolean {
   return code !== undefined && e.code === code;
 }
 
-export function matchesChord(e: KeyboardEvent, chord: Chord): boolean {
-  if (chord.mod) {
-    if (!(e.metaKey || e.ctrlKey)) return false;
-  } else if (chord.ctrl) {
-    if (!e.ctrlKey || e.metaKey) return false;
-  } else if (e.metaKey || e.ctrlKey) {
-    return false;
-  }
-  if (e.altKey !== chord.alt) return false;
+export function matchesChord(
+  e: KeyboardEvent,
+  chord: Chord,
+  mac: boolean = isMacKeyboard(),
+): boolean {
+  const meta = mac && chord.mod;
+  const ctrl = mac ? chord.ctrl : chord.mod || chord.ctrl;
+  if (e.metaKey !== meta || e.ctrlKey !== ctrl || e.altKey !== chord.alt) return false;
   if (chord.shift !== undefined && e.shiftKey !== chord.shift) return false;
   if (chord.code !== undefined) return e.code === chord.code;
   return chord.key !== undefined && keyMatches(e, chord.key);
+}
+
+export function matchesDictate(e: KeyboardEvent, chord: DictateChord): boolean {
+  return matchesChord(e, { mod: true, ctrl: false, ...chord });
 }
 
 export function matchesAction(e: KeyboardEvent, id: ActionId, overrides: Overrides): boolean {
@@ -186,12 +190,12 @@ export function matchesAction(e: KeyboardEvent, id: ActionId, overrides: Overrid
 export function recordChord(e: KeyboardEvent, mac: boolean = isMacKeyboard()): Chord | null {
   if (e.code === '' || MODIFIER_CODES.has(e.code)) return null;
   if (!(e.metaKey || e.ctrlKey || e.altKey)) return null;
-  // On a Mac, Ctrl without ⌘ is its own modifier (⌃Space); elsewhere Ctrl is the
-  // platform modifier.
-  const ctrlOnly = mac && e.ctrlKey && !e.metaKey;
+  // On a Mac, Ctrl is its own modifier (⌃Space); elsewhere it is the platform
+  // modifier, and the Windows/Super key belongs to the OS.
+  if (!mac && e.metaKey) return null;
   return {
-    mod: !ctrlOnly && (e.metaKey || e.ctrlKey),
-    ctrl: ctrlOnly,
+    mod: mac ? e.metaKey : e.ctrlKey,
+    ctrl: mac && e.ctrlKey,
     alt: e.altKey,
     shift: e.shiftKey,
     code: e.code,
@@ -233,6 +237,7 @@ function isChord(v: unknown): v is Chord {
     typeof c['mod'] === 'boolean' &&
     typeof c['ctrl'] === 'boolean' &&
     typeof c['alt'] === 'boolean' &&
+    typeof c['shift'] === 'boolean' &&
     (c['code'] === undefined || typeof c['code'] === 'string') &&
     (c['key'] === undefined || typeof c['key'] === 'string') &&
     (c['code'] !== undefined || c['key'] !== undefined)

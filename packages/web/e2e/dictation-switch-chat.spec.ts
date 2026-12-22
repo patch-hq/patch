@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { fakeMicScript } from './support/fakeMic.js';
+import { tapModChord } from './support/keyboard.js';
 
 // Real-browser e2e for the live dictation preview (spec/07 § Dictation into the
 // composer): while the mic runs, the host's interim transcript is painted
@@ -110,29 +111,14 @@ async function stubVoiceRoutes(page: import('@playwright/test').Page): Promise<v
   );
 }
 
-/**
- * Tap a chord as a person does: down, then up 50 ms later BY THE EVENTS' OWN
- * CLOCK. `keyboard.press` sends the keyup only once the page has handled the
- * keydown, so on a loaded runner the two were seconds apart and the tap read
- * as a hold (which commits on release). The app times a hold by the events'
- * `timeStamp`, and this sets them.
- */
 async function tapChord(
   page: Page,
   code: 'KeyD' | 'KeyM',
-  mods: { meta?: boolean; shift?: boolean; alt?: boolean },
+  mods: { shift?: boolean; alt?: boolean },
 ): Promise<void> {
   // The chord reaches the composer's mic, which ignores it while disabled.
   await expect(page.getByTestId('voice-note-btn')).toBeEnabled();
-  const cdp = await page.context().newCDPSession(page);
-  const modifiers = (mods.alt ? 1 : 0) | (mods.meta ? 4 : 0) | (mods.shift ? 8 : 0);
-  const letter = code.slice(3);
-  const key = mods.shift ? letter : letter.toLowerCase();
-  const base = { modifiers, key, code, windowsVirtualKeyCode: letter.charCodeAt(0) };
-  const at = Date.now() / 1000;
-  await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base, timestamp: at });
-  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base, timestamp: at + 0.05 });
-  await cdp.detach();
+  await tapModChord(page, code, mods);
 }
 
 // "You must never lose my dictation": dictate into chat A's composer, switch to
@@ -154,7 +140,7 @@ test('dictating in chat A then switching to chat B in the sidebar loses nothing'
   const a = 'thread_manager';
   const input = page.getByTestId('composer-input');
   await input.click();
-  await tapChord(page, 'KeyD', { meta: true, shift: true });
+  await tapChord(page, 'KeyD', { shift: true });
   await expect(input).toHaveValue('remind me to water the');
 
   // Switch to another chat by clicking its row.
@@ -206,9 +192,9 @@ test('ending the dictation with the chord and switching chats while it is read l
   const input = page.getByTestId('composer-input');
   await input.click();
   await input.fill('Shopping:');
-  await tapChord(page, 'KeyD', { meta: true, shift: true });
+  await tapChord(page, 'KeyD', { shift: true });
   await expect(page.getByTestId('voice-note-btn')).toHaveAttribute('aria-pressed', 'true');
-  await tapChord(page, 'KeyD', { meta: true, shift: true }); // end: now being read
+  await tapChord(page, 'KeyD', { shift: true }); // end: now being read
   await page.getByTestId(`chat-row-${b}`).click();
   await expect(page.locator(`[data-testid="composer"][data-chat-id="${a}"]`)).toHaveCount(0);
   await expect(page.getByTestId('dictation-popup')).toBeVisible();
@@ -224,11 +210,11 @@ test('the chord pressed in chat B ends chat A’s dictation, and its words land 
   test.setTimeout(90_000);
   const { a, b } = await boot(page, 100);
   await page.getByTestId('composer-input').click();
-  await tapChord(page, 'KeyD', { meta: true, shift: true });
+  await tapChord(page, 'KeyD', { shift: true });
   await expect(page.getByTestId('voice-note-btn')).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId(`chat-row-${b}`).click();
   await expect(page.getByTestId('dictation-popup')).toBeVisible();
-  await tapChord(page, 'KeyD', { meta: true, shift: true });
+  await tapChord(page, 'KeyD', { shift: true });
   await expect(page.getByTestId('dictation-popup')).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByTestId('composer-input')).toHaveValue('');
   await page.getByTestId(`chat-row-${a}`).click();

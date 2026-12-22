@@ -34,6 +34,9 @@ import { getActiveWs } from '../api/ws.js';
 import { AUTO_CALL_KEY } from '../routes/MenubarRoute.js';
 import { testTitle } from './helpers/errorTitle.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
+import { onMacKeyboard } from './helpers/macKeyboard.js';
+
+onMacKeyboard();
 
 // The time-zone offer talks to the server; it has its own tests (TimeZoneOffer.test.tsx).
 vi.mock('../components/TimeZoneOffer.js', () => ({ TimeZoneOffer: () => null }));
