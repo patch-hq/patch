@@ -21,7 +21,7 @@ import {
   tabsOf,
   workspaceOfTab,
 } from '../model/select.js';
-import { sameRef, setDirty } from '../model/tab.js';
+import { sameRef, setDirty, setPage } from '../model/tab.js';
 import { resize } from '../model/tree.js';
 import type { Layout, Ref, Tab } from '../model/types.js';
 import { activate, aim, emptyLayout, navigateTab, newDraft, put } from '../model/workspace.js';
@@ -63,8 +63,8 @@ export interface LayoutState extends Layout {
   cycleTab(delta: number): void;
   resize(splitId: string, index: number, delta: number): void;
   setDirty(tabId: string, dirty: boolean): void;
+  setPage(tabId: string, page: NonNullable<Tab['page']>): void;
   clearSeq(tabId: string): void;
-  _reset(): void;
 }
 
 const layoutOf = ({ root, focusedGroupId, workspaces, history }: LayoutState): Layout => ({
@@ -164,8 +164,8 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
     },
     resize: (splitId, index, delta) => set({ root: resize(get().root, splitId, index, delta) }),
     setDirty: (tabId, dirty) => editTab(tabId, (t) => setDirty(t, dirty)),
+    setPage: (tabId, page) => editTab(tabId, (t) => setPage(t, page)),
     clearSeq: (tabId) => editTab(tabId, ({ pendingSeq: _, ...t }) => t),
-    _reset: () => set(emptyLayout()),
   };
 });
 

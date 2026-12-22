@@ -338,92 +338,28 @@ else
   WHERE=":${PORT}"
 fi
 
-# A server moving its records onto the database says so on /api/healthz, with progress, and answers nothing else.
-# It is waited for while the progress advances, and given up on only when it stands still this long.
-STALL_SECONDS="${PATCH_MIGRATION_STALL_SECONDS:-600}"
-
-# Prints "<gitSha>|<progress>": the progress is empty unless the server reports it is migrating, and changes
-# whenever the migration does a unit of work. Both are empty when nothing answers.
-healthz_state() {
-  ${HEALTH_CURL} 2>/dev/null | "${NODE}" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const j=JSON.parse(s),m=j.migrating;process.stdout.write((j.gitSha??'')+'|'+(m?[m.phase,m.chatsDone,m.chatsTotal,m.tick].join(':'):''))}catch{}})" || true
-}
-
-# Says how far a migration has got, at most every 15 s and whenever its phase changes.
-say_migrating() {
-  PHASE="${1%%:*}"
-  REST="${1#*:}"
-  DONE="${REST%%:*}"
-  REST="${REST#*:}"
-  TOTAL="${REST%%:*}"
-  NOW=$(date +%s)
-  if [ "${PHASE}" != "${SAID_PHASE:-}" ] || [ $((NOW - ${SAID_AT:-0})) -ge 15 ]; then
-    echo "install: server is migrating records (${PHASE}): ${DONE} of ${TOTAL}"
-    SAID_PHASE="${PHASE}"
-    SAID_AT="${NOW}"
-  fi
-}
-
-# Waits while the server migrates and its progress advances. Returns 0 once it is not migrating, 1 if the
-# progress stood still for STALL_SECONDS.
-wait_migrated() {
-  LAST=""
-  CHANGED=$(date +%s)
-  while :; do
-    STATE=$(healthz_state)
-    TOKEN="${STATE#*|}"
-    [ -n "${TOKEN}" ] || return 0
-    NOW=$(date +%s)
-    if [ "${TOKEN}" != "${LAST}" ]; then
-      LAST="${TOKEN}"
-      CHANGED="${NOW}"
-      say_migrating "${TOKEN}"
-    elif [ $((NOW - CHANGED)) -ge "${STALL_SECONDS}" ]; then
-      return 1
-    fi
-    sleep 1
-  done
+# Prints the gitSha the server's /api/healthz reports, or nothing when nothing answers.
+served_sha() {
+  ${HEALTH_CURL} 2>/dev/null | "${NODE}" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).gitSha??'')}catch{}})" || true
 }
 
 wait_serving() {
   WANT_SHA="$1"
   i=0
-  LAST=""
-  CHANGED=$(date +%s)
   while :; do
-    STATE=$(healthz_state)
-    SERVED="${STATE%%|*}"
-    TOKEN="${STATE#*|}"
-    if [ -n "${TOKEN}" ]; then
-      # Migrating: not up yet, and not failing while its progress advances.
-      NOW=$(date +%s)
-      i=0
-      if [ "${TOKEN}" != "${LAST}" ]; then
-        LAST="${TOKEN}"
-        CHANGED="${NOW}"
-        say_migrating "${TOKEN}"
-      elif [ $((NOW - CHANGED)) -ge "${STALL_SECONDS}" ]; then
-        tail -n 30 "${HOME_DIR}/logs/server.log" >&2 || true
-        die "server on ${WHERE} is migrating records but made no progress for ${STALL_SECONDS}s (last: '${TOKEN}')"
-      fi
-    elif [ "${SERVED}" = "${WANT_SHA}" ]; then
+    SERVED=$(served_sha)
+    if [ "${SERVED}" = "${WANT_SHA}" ]; then
       return 0
-    else
-      i=$((i + 1))
-      if [ "${i}" -ge 60 ]; then
-        tail -n 30 "${HOME_DIR}/logs/server.log" >&2 || true
-        die "server did not come up on ${WHERE} reporting ${WANT_SHA} within 60s (last answer: '${SERVED}')"
-      fi
+    fi
+    i=$((i + 1))
+    if [ "${i}" -ge 60 ]; then
+      tail -n 30 "${HOME_DIR}/logs/server.log" >&2 || true
+      die "server did not come up on ${WHERE} reporting ${WANT_SHA} within 60s (last answer: '${SERVED}')"
     fi
     sleep 1
   done
 }
 
-# Never restart a server that is part way through moving its records while it is still getting somewhere: the
-# restart throws away work the migration would resume from, and the new release waits behind it.
-if [ -n "$(healthz_state | sed 's/^[^|]*|//')" ]; then
-  echo "install: the running server is migrating records; waiting for it before restarting it"
-  wait_migrated || echo "install: WARNING — its migration made no progress for ${STALL_SECONDS}s; restarting it anyway" >&2
-fi
 if ! ${SYSTEMCTL} is-active --quiet patch-server.socket; then
   # First install, or an upgrade from a server that held the port itself: that
   # process must let go before the socket unit can take the port. The one gap.

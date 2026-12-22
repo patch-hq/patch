@@ -3,20 +3,20 @@
 // says whether it is customised; Edit opens it full screen; Save sends it to
 // the server, which closes the screen when it accepts and refuses in its own words.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import {
   ClaudeSettingsEditor,
-  ClaudeSettingsRow,
+  ClaudeSettingsJson,
 } from '../src/components/settings/ClaudeSettingsSection';
-import { ServicesPage } from '../src/components/settings/ServicesPage';
 import { api } from '../src/api/rest';
 import { renderRN, findHost, queryHost, byTestId, textOf, actAsync } from './testUtils/render';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 mockClientApi({
   setPreferences: vi.fn(),
@@ -50,19 +50,16 @@ afterEach(() => {
 describe('settings.json row', () => {
   it('says whether the account customises it, and Edit opens the editor', async () => {
     seed('{"model":"opus"}');
-    const r = render(<ClaudeSettingsRow />);
+    const r = render(<ClaudeSettingsJson />);
     expect(textOf(findHost(r.root, byTestId('claude-json-summary')))).toContain('Customised');
     await actAsync(() => findHost(r.root, byTestId('claude-json-edit')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({ pathname: '/settings/claude-json' });
   });
 
-  it('says defaults for an empty text, and holds Edit back until settings load', () => {
+  it('says defaults for an empty text', () => {
     seed('');
-    const r = render(<ClaudeSettingsRow />);
+    const r = render(<ClaudeSettingsJson />);
     expect(textOf(findHost(r.root, byTestId('claude-json-summary')))).toContain('Using defaults');
-    putSettings(null);
-    const r2 = render(<ClaudeSettingsRow />);
-    expect(findHost(r2.root, byTestId('claude-json-edit')).props.disabled).toBe(true);
   });
 });
 
@@ -70,7 +67,7 @@ describe('settings.json editor', () => {
   it('opens with the account’s text; Save is dead until it changes, then sends it and closes', async () => {
     seed('{"model":"opus"}');
     vi.mocked(api.setPreferences).mockImplementation(async (p) => ({
-      preferences: { ...usePreferencesStore.getState().preferences, ...p },
+      preferences: { ...requirePreferences(), ...p },
     }));
     const r = render(<ClaudeSettingsEditor />);
     expect(findHost(r.root, byTestId('claude-json-text')).props.value).toBe('{"model":"opus"}');
@@ -94,17 +91,11 @@ describe('settings.json editor', () => {
     );
     expect(routerMock.back).not.toHaveBeenCalled();
   });
-
-  it('says settings have not loaded rather than showing an empty file', () => {
-    seed(undefined);
-    const r = render(<ClaudeSettingsEditor />);
-    expect(queryHost(r.root, byTestId('claude-json-unloaded'))).not.toBeNull();
-  });
 });
 
 describe('Connected services page', () => {
   it('holds no settings.json row; that lives under Provider settings', () => {
-    const r = render(<ServicesPage />);
+    const r = render(<SettingsPageView pageId="services" />);
     expect(queryHost(r.root, byTestId('claude-json-edit'))).toBeNull();
   });
 });

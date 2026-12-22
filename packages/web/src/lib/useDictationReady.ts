@@ -3,12 +3,11 @@
 // present. The composer's mic and Getting started's "Set up dictation" both read
 // it, so they never disagree.
 
-import { useAccountKeys, usePreferencesStore } from '@patch/client';
+import { useAccountKeys, usePreference, voiceGap } from '@patch/client';
 import { useEffect, useState } from 'react';
 import { getDesktopBridge } from './desktopBridge.js';
 import { LOCAL_DICTATION_TASK } from './localDictationModel.js';
 import { ownDictationEngine } from './ownDictation.js';
-import { voiceGap } from './voiceReadiness.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
@@ -20,7 +19,7 @@ export interface DictationReadiness {
 }
 
 export function useDictationReady(hostId?: string): DictationReadiness {
-  const engine = usePreferencesStore((s) => ownDictationEngine(s.preferences));
+  const engine = usePreference(ownDictationEngine);
   // The gap below reads the account's keys: re-render when they change.
   useAccountKeys();
   // The local engine's models: unknown (null) until the desktop app answers.

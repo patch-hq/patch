@@ -60,7 +60,7 @@ const NewChatTabButton = (props: {
         }}
         accessibilityLabel="New chat"
       >
-        <View style={{ borderRadius: radii.md }}>
+        <View style={{ borderRadius: radii.radius }}>
           <Plus size={28} color={colors.onAccent} />
         </View>
       </Pressable>

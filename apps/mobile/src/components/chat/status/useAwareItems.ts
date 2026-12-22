@@ -8,7 +8,6 @@ import {
   KeyRound,
   RefreshCw,
   Unplug,
-  WifiOff,
   type LucideIcon,
 } from 'lucide-react-native';
 import {
@@ -17,12 +16,8 @@ import {
   isHostAway,
   modelAccountConnected,
   providerLabelForModel,
-  retiredModelNotice,
 } from '@patch/wire';
-import { openNewChatHere } from '../../../lib/chatActions';
-import { useUiStore } from '../../../stores/uiStore';
-import { type ChatRow, usePreferencesStore } from '@patch/client';
-import { useOfflineBanner } from '../../OfflineBanner';
+import { type ChatRow, useLinkDown, usePreferencesStore } from '@patch/client';
 import type { StatusItem } from './types';
 
 function usePermissionItem(row: ChatRow | undefined, onReview: () => void): StatusItem | null {
@@ -42,29 +37,13 @@ function usePermissionItem(row: ChatRow | undefined, onReview: () => void): Stat
   };
 }
 
-function useOfflineItem(): StatusItem | null {
-  const banner = useOfflineBanner();
-  const diagnose = useUiStore((s) => s.setDiagnosticsOpen);
-  if (banner === null) return null;
-  return {
-    id: 'offline',
-    tier: 'aware',
-    tone: 'broken',
-    icon: WifiOff,
-    summary: banner.label,
-    actions: banner.restarting
-      ? undefined
-      : [{ id: 'diagnose', label: 'Diagnose', onPress: () => diagnose(true) }],
-    testID: 'offline-banner',
-  };
-}
-
 /**
  * This chat's host is away: offline, or updating. Read from the server's status for the
  * chat (spec/05 § Chat status), never from host presence, and kept while a message waits.
  */
 export function useHostAwayItem(row: ChatRow | undefined): StatusItem | null {
-  if (!row || !isHostAway(row.chatStatus)) return null;
+  const linkDown = useLinkDown();
+  if (linkDown || !row || !isHostAway(row.chatStatus)) return null;
   const banner = hostBanner(row.chatStatus, clock);
   if (banner === null) return null;
   return {
@@ -105,28 +84,6 @@ function useSignedOutItem(row: ChatRow | undefined): StatusItem | null {
   };
 }
 
-/** A chat on the retired local-model loop keeps its history but cannot continue. */
-function useRetiredModelItem(row: ChatRow | undefined): StatusItem | null {
-  const router = useRouter();
-  const notice = retiredModelNotice(row?.model);
-  if (!row || !notice) return null;
-  return {
-    id: 'retired-model',
-    tier: 'aware',
-    tone: 'broken',
-    icon: CircleAlert,
-    summary: notice.message,
-    actions: [
-      {
-        id: 'new-chat',
-        label: 'New chat with this model',
-        onPress: () => openNewChatHere(router, row.chatId, row, notice.replacementModel),
-      },
-    ],
-    testID: 'status-retired-model',
-  };
-}
-
 /** A load failure of something the status line depends on: shown, never swallowed. */
 export function errorItem(id: string, summary: string): StatusItem {
   return { id, tier: 'aware', tone: 'broken', icon: CircleAlert, summary, testID: `status-${id}` };
@@ -136,11 +93,5 @@ export function useAwareItems(
   row: ChatRow | undefined,
   onReviewPending: () => void,
 ): Array<StatusItem | null> {
-  return [
-    usePermissionItem(row, onReviewPending),
-    useOfflineItem(),
-    useHostAwayItem(row),
-    useSignedOutItem(row),
-    useRetiredModelItem(row),
-  ];
+  return [usePermissionItem(row, onReviewPending), useHostAwayItem(row), useSignedOutItem(row)];
 }

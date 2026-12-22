@@ -5,6 +5,7 @@
 // drops, redials or opens a new session, because the socket never closed.
 // Real time.
 
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { test, expect, afterEach } from 'vitest';
 import pino from 'pino';
 import { EventEmitter } from 'node:events';
@@ -15,9 +16,6 @@ import { decodeAudio, encodeAudio } from '@patch/wire/audio';
 import { makeCalls } from './helpers/calls.js';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
-import { createWhisper } from '../src/audio/whisper.js';
-import { createKokoro } from '../src/audio/kokoro.js';
-import { MockVad } from '../src/audio/vad.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
 
 const keys = voiceTestKeys();
@@ -43,22 +41,18 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
   let providerSockets = 0;
   const agent = fakeVoiceAgent();
   const calls = makeCalls();
-  const handle = await startAudioServer({
-    port: 0,
-    logger,
-    accountPublicKey: keys.publicKey,
-    whisper: createWhisper({ backend: 'mock', logger }),
-    tts: createKokoro({ backend: 'mock', logger }),
-    makeVad: () => new MockVad(),
-    submitUserTurn: async () => 'ok',
-    chatExists: () => true,
-    ...agent,
-    geminiWsCtor: function (url: string) {
-      providerSockets += 1;
-      return new (agent.geminiWsCtor as unknown as new (u: string) => WsSocket)(url);
-    } as unknown as new (url: string) => WsSocket,
-    calls: calls.calls,
-  });
+  const handle = await startAudioServer(
+    audioServerOptions(keys.publicKey, {
+      logger,
+      submitUserTurn: async () => 'ok',
+      ...agent,
+      geminiWsCtor: function (url: string) {
+        providerSockets += 1;
+        return new (agent.geminiWsCtor as unknown as new (u: string) => WsSocket)(url);
+      } as unknown as new (url: string) => WsSocket,
+      calls: calls.calls,
+    }),
+  );
   calls.attach(handle);
   server = Object.assign(handle, { port: handle.address().port });
 
@@ -174,19 +168,15 @@ test('ending a call whose line dropped ends the held host session at once', asyn
   const agent = fakeVoiceAgent();
   const ended: string[] = [];
   const calls = makeCalls();
-  const handle = await startAudioServer({
-    calls: calls.calls,
-    port: 0,
-    logger,
-    accountPublicKey: keys.publicKey,
-    whisper: createWhisper({ backend: 'mock', logger }),
-    tts: createKokoro({ backend: 'mock', logger }),
-    makeVad: () => new MockVad(),
-    submitUserTurn: async () => 'ok',
-    chatExists: () => true,
-    ...agent,
-    onCallEnded: (info) => ended.push(info.init.sessionId),
-  });
+  const handle = await startAudioServer(
+    audioServerOptions(keys.publicKey, {
+      calls: calls.calls,
+      logger,
+      submitUserTurn: async () => 'ok',
+      ...agent,
+      onCallEnded: (info) => ended.push(info.init.sessionId),
+    }),
+  );
   calls.attach(handle);
   server = Object.assign(handle, { port: handle.address().port });
   const ws = new WebSocket(`ws://127.0.0.1:${server.port}/audio/s1`);

@@ -63,14 +63,15 @@ const authOk = {
 /**
  * A fresh launch of the app: every module, the store included, is loaded anew,
  * so whatever shows came from the on-device copy (MMKV survives the reset, as
- * it survives a restart on a phone).
+ * it survives a restart on a phone). A launch that reached the server has its settings; one
+ * that did not has the copy the last one kept.
  */
-async function launch() {
+async function launch(opts: { settingsAnswered?: boolean } = {}) {
   vi.resetModules();
   await import('../src/clientPlatform');
   const React = (await import('react')).default;
   const render = await import('./testUtils/render');
-  const { useChatStore } = await import('@patch/client');
+  const { useChatStore, usePreferencesStore } = await import('@patch/client');
   const { usePresenceStore } = await import('@patch/client');
   const { getWs, resetWs } = await import('../src/api/ws');
   const { saveCredential } = await import('../src/lib/credential');
@@ -78,9 +79,26 @@ async function launch() {
   const ChatsScreen = (await import('../app/(tabs)/chats')).default;
   const ChatScreen = (await import('../app/chats/[chatId]')).default;
   saveCredential('a.b.c');
+  // The settings are the server's answer on a launch that reached it, and the copy it kept on
+  // one that did not.
+  if (opts.settingsAnswered) {
+    const { usePreferencesStore } = await import('@patch/client');
+    const { DEFAULT_SHARED_SETTINGS } = await import('@patch/wire');
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
+  }
   usePresenceStore.setState({ connection: 'connecting' });
   const el = (C: React.ComponentType) => React.createElement(C);
-  return { render, useChatStore, getWs, resetWs, router, ChatsScreen, ChatScreen, el };
+  return {
+    render,
+    useChatStore,
+    usePreferencesStore,
+    getWs,
+    resetWs,
+    router,
+    ChatsScreen,
+    ChatScreen,
+    el,
+  };
 }
 
 type App = Awaited<ReturnType<typeof launch>>;
@@ -143,7 +161,7 @@ describe('load targets on the phone', { timeout: 120_000 }, () => {
   it('the chat list and a followed chat render from the device copy while the network answers nothing', async () => {
     // First launch, server reachable: the phone comes to hold the list and the
     // entries of the chat it opened.
-    app = await launch();
+    app = await launch({ settingsAnswered: true });
     const first = app;
     first.useChatStore.getState().hydrate([row(SMALL, 'small chat', 2), row(LONG, 'long chat', 1)]);
     first.getWs().connect();
@@ -163,6 +181,7 @@ describe('load targets on the phone', { timeout: 120_000 }, () => {
     // Nothing is awaited and no timer runs before the screens are read.
     app = await launch();
     const second = app;
+    expect(second.usePreferencesStore.getState().preferences).not.toBeNull();
     const list = second.render.renderRN(second.el(second.ChatsScreen));
     expect(second.render.hasText(list.root, 'small chat')).toBe(true);
     expect(second.render.hasText(list.root, 'long chat')).toBe(true);
@@ -174,7 +193,7 @@ describe('load targets on the phone', { timeout: 120_000 }, () => {
   });
 
   it('a chat of 10,000 entries shows its last screen within a second of opening, from a phone that holds nothing for it', async () => {
-    app = await launch();
+    app = await launch({ settingsAnswered: true });
     const a = app;
     a.useChatStore.getState().hydrate([row(LONG, 'long chat', 1)]);
     a.getWs().connect();
@@ -196,7 +215,7 @@ describe('load targets on the phone', { timeout: 120_000 }, () => {
   });
 
   it('nothing shown is lost across a reconnect, and nothing arrives twice', async () => {
-    app = await launch();
+    app = await launch({ settingsAnswered: true });
     const a = app;
     a.useChatStore.getState().hydrate([row(SMALL, 'small chat', 1)]);
     a.getWs().connect();

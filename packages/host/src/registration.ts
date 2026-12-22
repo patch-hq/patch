@@ -5,15 +5,15 @@
 // On first start the host has no key on disk. It emits
 // `host.unauthenticated` upstream and waits for a signed credential to
 // come back via the surface QR flow. Once received, the credential is
-// written atomically to ~/.patch/daemon.key with mode 0600.
+// written atomically to ~/.patch/host.key with mode 0600.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import qrcode from 'qrcode-terminal';
 import type { Logger } from 'pino';
 import { loadOrCreateHostIdentity } from './identity.js';
-import { accountOrderMismatch } from './accountFailover.js';
+import { accountOrderMismatch } from './accounts/accountOrder.js';
 import {
   loadClaudeOAuth,
   loadLegacyClaudeOAuth,
@@ -41,24 +41,11 @@ export interface RegistrationPaths {
   patchHome: string;
 }
 
-export function daemonKeyPath(patchHome: string): string {
-  return join(patchHome, 'daemon.key');
-}
-
 export function hostKeyPath(patchHome: string): string {
   return join(patchHome, 'host.key');
 }
 
-/** Rename phase 1: move a pre-rename daemon.key to host.key; reading accepts either. */
-function migrateKeyFile(patchHome: string): void {
-  const old = daemonKeyPath(patchHome);
-  if (existsSync(old) && !existsSync(hostKeyPath(patchHome))) {
-    renameSync(old, hostKeyPath(patchHome));
-  }
-}
-
 export function readDaemonKey(patchHome: string): string | undefined {
-  migrateKeyFile(patchHome);
   try {
     const raw = readFileSync(hostKeyPath(patchHome), 'utf8');
     return raw.trim().length > 0 ? raw.trim() : undefined;
@@ -69,11 +56,10 @@ export function readDaemonKey(patchHome: string): string | undefined {
 }
 
 /**
- * Atomic write to daemon.key with mode 0600. NO FALLBACK: if the FS rejects
+ * Atomic write to host.key with mode 0600. NO FALLBACK: if the FS rejects
  * the rename or the chmod, surface the error.
  */
 export function writeDaemonKey(patchHome: string, credential: string): void {
-  migrateKeyFile(patchHome);
   const path = hostKeyPath(patchHome);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp.${process.pid}.${Date.now()}`;

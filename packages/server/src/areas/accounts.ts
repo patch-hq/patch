@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { registerSettingsRoutes } from '../settings-routes.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import { registerWebBotAuthRoutes } from '../web-bot-auth-routes.js';
 import { configuredPublicUrl } from '../public-url.js';
 import type { CoreArea } from './core.js';

@@ -1,12 +1,10 @@
 // Settings → Chats → Account: the shared
 // `backgroundAccount` (spec/10 § Choosing an account), Automatic or any Claude
 // account by its label.
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { SettingsFrame } from './helpers/settingsFrame.js';
-import { ChatsPage } from '../routes/settings/ChatsPage.js';
-import * as write from '../routes/settings/sharedWrite.js';
+import { SettingsPageFrame, spySave } from './helpers/settingsFrame.js';
 import { loadShared } from './sharedHelpers.js';
 
 describe('Settings → Chats → Account', () => {
@@ -16,7 +14,7 @@ describe('Settings → Chats → Account', () => {
   });
 
   it('offers Automatic and every Claude account by label, and writes the choice', () => {
-    const spy = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
+    const spy = spySave();
     loadShared({
       settings: { backgroundAccount: 'auto' },
       secrets: {
@@ -41,11 +39,7 @@ describe('Settings → Chats → Account', () => {
         ],
       },
     });
-    render(
-      <SettingsFrame>
-        <ChatsPage />
-      </SettingsFrame>,
-    );
+    render(<SettingsPageFrame pageId="chats" />);
     const select = screen.getByTestId('background-account-select') as HTMLSelectElement;
     expect(screen.getByTestId('background-account')).toHaveTextContent('Account');
     expect([...select.options].map((o) => [o.value, o.textContent])).toEqual([
@@ -56,7 +50,7 @@ describe('Settings → Chats → Account', () => {
     ]);
     expect(select.value).toBe('auto');
     fireEvent.change(select, { target: { value: 'b1' } });
-    expect(spy).toHaveBeenCalledWith('account', { backgroundAccount: 'b1' });
+    expect(spy).toHaveBeenCalledWith({ backgroundAccount: 'b1' });
   });
 
   it('shows the account the setting names', () => {
@@ -69,12 +63,8 @@ describe('Settings → Chats → Account', () => {
         ],
       },
     });
-    expect(usePreferencesStore.getState().preferences.backgroundAccount).toBe('a2');
-    render(
-      <SettingsFrame>
-        <ChatsPage />
-      </SettingsFrame>,
-    );
+    expect(requirePreferences().backgroundAccount).toBe('a2');
+    render(<SettingsPageFrame pageId="chats" />);
     expect((screen.getByTestId('background-account-select') as HTMLSelectElement).value).toBe('a2');
   });
 });

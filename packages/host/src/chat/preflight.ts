@@ -6,7 +6,6 @@ import {
   ChatErrorCode,
   providerDescriptor,
   requireKnown,
-  retiredModelNotice,
   type ChatMessageEvent,
 } from '@patch/wire';
 import { HistoryWriteError } from '../chatLog.js';
@@ -136,15 +135,6 @@ export class Preflight {
     const { host } = this;
     const state = host.chatState.get(chatId);
     if (!state) throw new Error(`gateProcess: unknown chatId ${chatId}`);
-    // The retired local-model loop keeps its history but cannot continue (spec/02): say so, never run it elsewhere.
-    const retired = retiredModelNotice(state.model);
-    if (retired)
-      return this.refuseStart(
-        chatId,
-        track,
-        { code: 'model_retired', message: retired.message },
-        false,
-      );
     if (!existsSync(state.folder) || !statSync(state.folder).isDirectory()) {
       return this.failOn(
         chatId,
@@ -261,9 +251,9 @@ export class Preflight {
     const { host } = this;
     const meta = host.metaStore.read(chatId);
     const activeBranch = meta?.activeBranchId;
-    const sessionOf = (id: string) => meta?.branches?.find((b) => b.branchId === id);
+    const sessionOf = (id: string) => meta?.branches.find((b) => b.branchId === id);
     // The track being resumed is the fork's parent: the fork has no session of its own yet.
-    const writingTo = meta?.branches?.find((b) => b.branchId === activeBranch)?.parentBranchId;
+    const writingTo = meta?.branches.find((b) => b.branchId === activeBranch)?.parentBranchId;
     if (
       activeBranch === undefined ||
       writingTo === undefined ||
@@ -468,14 +458,14 @@ export class Preflight {
     toId: string,
   ): void {
     const { host } = this;
-    const reason = host.opts.accountService.spent(model, fromId);
+    const reason = host.opts.accountService.spent(fromId);
     if (!reason?.spent) return;
     // Both accounts spent (a shared pool, or a rotation walking a spent host):
     // nothing has credit to move to, so "switched" would be a false claim that
     // flips back and forth every turn. The turn fails with its own limit message.
-    if (host.opts.accountService.spent(model, toId)?.spent) return;
-    const from = host.opts.accountService.label(model, fromId) ?? fromId;
-    const to = host.opts.accountService.label(model, toId) ?? toId;
+    if (host.opts.accountService.spent(toId)?.spent) return;
+    const from = host.opts.accountService.label(fromId) ?? fromId;
+    const to = host.opts.accountService.label(toId) ?? toId;
     host.chatEvents.emit({
       type: 'chat.message',
       chatId,

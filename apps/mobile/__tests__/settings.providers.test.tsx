@@ -11,7 +11,6 @@ import type { ReactTestRenderer } from 'react-test-renderer';
 import { act } from 'react-test-renderer';
 import { bedrockMonth, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { lightColors } from '../src/lib/theme';
-import { ProvidersPage } from '../src/components/settings/ProvidersPage';
 import {
   renderRN,
   findHost,
@@ -22,8 +21,17 @@ import {
   flush,
 } from './testUtils/render';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
+import { useUiStore } from '../src/stores/uiStore';
+import { toastText } from './helpers/errorTitle';
 import { api } from '../src/api/rest';
-import { pressMenuItem, reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import {
+  pressMenuItem,
+  reportHost,
+  resetHosts,
+  seedSettings,
+  putSettings,
+} from './testUtils/settingsFixtures';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: vi.fn(() => ({ send })) }));
@@ -78,7 +86,7 @@ function shared(claude = [WORK, PERSONAL], strategy: 'priority' | 'round-robin' 
 
 const mounted: ReactTestRenderer[] = [];
 async function render(): Promise<ReactTestRenderer> {
-  const r = renderRN(<ProvidersPage />);
+  const r = renderRN(<SettingsPageView pageId="providers" />);
   mounted.push(r);
   await flush();
   return r;
@@ -87,6 +95,7 @@ const get = (r: ReactTestRenderer, id: string) => findHost(r.root, byTestId(id))
 const query = (r: ReactTestRenderer, id: string) => queryHost(r.root, byTestId(id));
 
 beforeEach(() => {
+  useUiStore.setState({ errors: [] });
   vi.clearAllMocks();
   __clearLastAlert();
   resetHosts();
@@ -116,14 +125,14 @@ describe('mobile Settings → Providers — the shared accounts', () => {
   });
 
   it('says so while settings have not loaded, and when there are no accounts', async () => {
-    usePreferencesStore.getState()._reset();
+    putSettings(null);
     const r1 = await render();
-    expect(query(r1, 'usage-loading')).not.toBeNull();
+    expect(query(r1, 'providers-loading')).not.toBeNull();
     usePreferencesStore.setState({ error: 'no answer from the server after 10s' });
     const rErr = await render();
-    expect(textOf(get(rErr, 'usage-error'))).toContain('no answer from the server');
-    expect(query(rErr, 'usage-loading')).toBeNull();
-    usePreferencesStore.getState()._reset();
+    expect(textOf(get(rErr, 'providers-error'))).toContain('no answer from the server');
+    expect(query(rErr, 'providers-loading')).toBeNull();
+    putSettings(null);
     seedSettings();
     const r2 = await render();
     expect(textOf(get(r2, 'accounts-empty-codex'))).toContain('No accounts');
@@ -131,7 +140,7 @@ describe('mobile Settings → Providers — the shared accounts', () => {
 
   it('shows the freshest usage reading any host took', async () => {
     reportHost('h1', { hostName: 'hetzner' });
-    reportHost('h2', { hostName: 'mac', runsManager: false });
+    reportHost('h2', { hostName: 'mac' });
     const report = (hostId: string, utilization: number, at: number) =>
       usePresenceStore.getState().setHostAccount({
         type: 'host.account',
@@ -209,7 +218,9 @@ describe('mobile Settings → Providers — the shared accounts', () => {
       await flush();
     });
     expect(api.addAccount).toHaveBeenCalledWith('claude-code', { apiKey: 'sk-ant-api03-x' });
-    expect(__getLastAlert()?.message).toBe('Anthropic rejected this key (HTTP 401)');
+    expect(useUiStore.getState().errors.map(toastText).join(' ')).toContain(
+      'Anthropic rejected this key (HTTP 401)',
+    );
     expect(query(r, 'add-claude-api-key-input')).not.toBeNull();
   });
   it('names no host anywhere on the page, and has no per-host login or refresh action', async () => {
@@ -286,7 +297,7 @@ describe('mobile Settings → Providers — the shared accounts', () => {
           i.props.style?.width !== undefined,
       );
     expect(fill('account-claude-code-a-usage-session').props.style.backgroundColor).toBe(
-      lightColors.amber,
+      lightColors.waiting,
     );
     act(() => r.unmount());
     report({
@@ -523,7 +534,7 @@ describe('mobile Settings → Providers — Bedrock accounts and Auto', () => {
       get(r, 'bedrock-form-submit').props.onPress();
       await flush();
     });
-    expect(__getLastAlert()?.message).toBe('mac-mini is offline');
+    expect(useUiStore.getState().errors.map(toastText).join(' ')).toContain('mac-mini is offline');
     expect(query(r, 'bedrock-form')).not.toBeNull();
   });
 

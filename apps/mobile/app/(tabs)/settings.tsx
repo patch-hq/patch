@@ -10,16 +10,12 @@
 // The tab bar below this screen already clears the system navigation bar, so
 // the list pads only its own spacing at the bottom — the inset is counted once.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { fonts, radii, space, textMin, useTheme } from '../../src/lib/theme';
-import {
-  isExperimentalPage,
-  SETTINGS_GROUPS,
-  visibleSettingsPages,
-} from '../../src/components/settings/pages';
+import { SETTINGS_GROUPS, settingsPagesFor } from '@patch/wire/settings';
 import { GroupLabel } from '../../src/components/settings/ui';
 import { useUpdatesBehind } from '../../src/components/settings/VersionSection';
 
@@ -32,7 +28,7 @@ export default function SettingsScreen(): React.ReactElement {
   const behind = useUpdatesBehind();
   // The server cannot read its stored accounts and keys, so no host is sent settings.
   const problem = usePreferencesStore((s) => s.shared?.problem);
-  const prefs = usePreferencesStore((s) => s.preferences);
+  const prefs = usePreference((p) => p);
 
   React.useEffect(() => {
     const load = (): void => void usePreferencesStore.getState().load();
@@ -89,7 +85,7 @@ export default function SettingsScreen(): React.ReactElement {
           <View style={{ marginHorizontal: space.xs, marginBottom: -2 }}>
             <GroupLabel>{group}</GroupLabel>
           </View>
-          {visibleSettingsPages((k) => prefs?.[k] === true)
+          {settingsPagesFor('phone', prefs)
             .filter((p) => p.group === group)
             .map((p) => (
               <Pressable
@@ -123,7 +119,7 @@ export default function SettingsScreen(): React.ReactElement {
                     >
                       {p.title}
                     </Text>
-                    {isExperimentalPage(p.id) ? (
+                    {p.experimental !== undefined ? (
                       <View
                         testID={`settings-exp-${p.id}`}
                         accessibilityLabel="Experimental"
@@ -131,7 +127,7 @@ export default function SettingsScreen(): React.ReactElement {
                           width: 7,
                           height: 7,
                           borderRadius: 4,
-                          backgroundColor: colors.amber,
+                          backgroundColor: colors.waiting,
                         }}
                       />
                     ) : null}

@@ -1,5 +1,6 @@
 // Manual sort: project headers drag into a saved order (spec/14 § Sidebar ordering).
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -32,12 +33,8 @@ describe('Sidebar — manual project order', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.setState({
-      chatSort: 'manual',
-      groupSort: 'same-as-chats',
-      manualOrder: [],
-      folderOrder: [],
-    });
+    useListViewStore.setState({ chatSort: 'manual', groupSort: 'same-as-chats' });
+    useUiStore.setState({ manualOrder: [], folderOrder: [] });
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -74,7 +71,7 @@ describe('Sidebar — manual project order', () => {
   });
 
   it('project headers are not draggable when projects are not manually sorted', () => {
-    useUiStore.setState({ chatSort: 'recent' });
+    useListViewStore.setState({ chatSort: 'recent' });
     useChatStore.getState().hydrate([rowFixture({ chatId: 'a', name: 'a', folder: '~/alpha' })]);
     render(
       <MemoryRouter>

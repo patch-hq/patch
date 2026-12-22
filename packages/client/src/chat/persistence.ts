@@ -36,8 +36,6 @@ export interface ChatPlatform {
   persistence: ChatPersistence;
   /** Whether the chat is on screen right now. */
   isShown(chatId: string): boolean;
-  /** How many chats shown before the current ones keep their transcript in memory; the store's default when unset. */
-  recentChats?: number;
   /** An artifact the chat republished is already open on screen: draw it again. */
   artifactRepublished(url: string): void;
 }
@@ -54,7 +52,7 @@ export function savedList(late: (rows: readonly ChatRow[]) => void): readonly Ch
   return [];
 }
 
-export function groupByChat(events: readonly unknown[]): Map<string, unknown[]> {
+function groupByChat(events: readonly unknown[]): Map<string, unknown[]> {
   const byChat = new Map<string, unknown[]>();
   for (const event of events) {
     const chatId = (event as { chatId?: unknown }).chatId;

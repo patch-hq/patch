@@ -1,9 +1,8 @@
 // Chats tab — a slim header, the view row, then one flat list: Manager, Drafts,
-// Pinned, a card per project, Recent projects. Hidden, Archived, Snoozed, Deleted and
+// Pinned, a card per project. Hidden, Archived, Snoozed, Deleted and
 // Automations are screens of their own, reached from the header's ⋯ menu. Search asks the
 // server (spec/03 § Chat search) once the query is long enough to send; a shorter one
-// filters the loaded rows locally. Mirrors the web sidebar's shape (spec/15 ##
-// Chats tab); the layout itself is lib/chatList.ts.
+// filters the loaded rows locally. (spec/15 ## Chats tab); the layout itself is lib/chatList.ts.
 
 import React from 'react';
 import { FlatList, View } from 'react-native';
@@ -19,22 +18,22 @@ import { SearchResults } from '../../src/components/chats/SearchResults';
 import { setDragEnabled, useTaskDragLayer } from '../../src/components/chats/TaskDrag';
 import { useTasksGrouping } from '../../src/components/chats/TaskEntries';
 import { NeedsUpdateBanner } from '../../src/components/NeedsUpdateBanner';
-import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { SidebarViewRow, useEffectiveGrouping } from '../../src/components/ViewRow';
 import { useHeldAttention } from '../../src/lib/attentionHold';
 import { buildList, entryKey, type Grouping, type ListEntry } from '../../src/lib/chatList';
-import { searchableQuery } from '../../src/lib/chatSearch';
-import { applySidebarView } from '../../src/lib/sidebarView';
 import { listBottomInset, useTheme } from '../../src/lib/theme';
 import {
+  applySidebarView,
   useChatStore,
   useHostNames,
   useBatchStore,
   useBatchView,
   useExperimental,
+  useListViewStore,
+  listFilterParts,
+  searchableQuery,
 } from '@patch/client';
 import { useRosterVersion } from '../../src/stores/rosterIndex';
-import { useUiStore } from '../../src/stores/uiStore';
 
 export default function ChatsScreen(): React.ReactElement {
   const colors = useTheme();
@@ -44,11 +43,9 @@ export default function ChatsScreen(): React.ReactElement {
   const { view: linkedView } = useLocalSearchParams<{ view?: string }>();
   React.useEffect(() => {
     if (linkedView !== 'unread') return;
-    const ui = useUiStore.getState();
     applySidebarView('unread', {
       setBatchMode: (on) => useBatchStore.getState().setMode(on ? 'batch' : 'regular'),
-      setAttentionOnly: ui.setAttentionOnly,
-      setStateFilter: ui.setStateFilter,
+      setFilter: (filter) => useListViewStore.getState().set({ filter }),
     });
     router.setParams({ view: undefined });
   }, [linkedView, router]);
@@ -74,8 +71,7 @@ export default function ChatsScreen(): React.ReactElement {
   const managerOn = useExperimental('experimentalManager');
   const { running: batchRunning, shown: batchMode } = useBatchView();
 
-  const attentionOnly = useUiStore((s) => s.attentionOnly);
-  const stateFilter = useUiStore((s) => s.stateFilter);
+  const { attentionOnly, stateFilter } = listFilterParts(useListViewStore((s) => s.filter));
   const sidebarGrouping = useEffectiveGrouping();
   const hostNames = useHostNames();
   const tasks = useTasksGrouping(sidebarGrouping === 'tasks');
@@ -152,7 +148,6 @@ export default function ChatsScreen(): React.ReactElement {
         onToggleMenu={() => setMenuOpen((open) => !open)}
       />
       {batchRunning || serverQuery !== null ? null : <SidebarViewRow />}
-      <OfflineBanner />
       <AppUpdateBanner />
       <NeedsUpdateBanner />
       {batchMode ? (

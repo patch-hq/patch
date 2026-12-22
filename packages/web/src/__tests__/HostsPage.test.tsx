@@ -9,7 +9,12 @@
 // its detail and removal live on Hosts, a host's settings.json and permission
 // mode on Agent, and its memory entries on Memories.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import {
+  usePresenceStore,
+  usePreferencesStore,
+  requirePreferences,
+  useChatStore,
+} from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -17,14 +22,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { useState, type JSX } from 'react';
 import { RequestedHostProvider, SettingsNavProvider } from '../routes/settings/ui.js';
 import { NewChatTab } from './helpers/newChatTab.js';
-import { HostsPage } from '../routes/settings/HostsPage.js';
-import { AgentPage } from '../routes/settings/AgentPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { PromptModal } from '../components/PromptModal.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import type { Connection } from '@patch/client';
+import type { Connection, ChatRow } from '@patch/client';
 import { setActiveWs } from '../api/ws.js';
 import { reportHost, clearHosts, setSharedAccounts } from './presenceHelpers.js';
 import { resetShared } from './sharedHelpers.js';
@@ -40,10 +44,10 @@ function PageHost({ first }: { first: Page }): JSX.Element {
     <SettingsNavProvider value={show}>
       {shown === 'hosts' && (
         <RequestedHostProvider value="host-a">
-          <HostsPage />
+          <SettingsPageView pageId="hosts" />
         </RequestedHostProvider>
       )}
-      {shown === 'agent' && <AgentPage />}
+      {shown === 'agent' && <SettingsPageView pageId="agent" />}
       {shown === 'providers' && <div data-testid="usage-page" />}
       {shown === 'manager' && <div data-testid="manager-page" />}
     </SettingsNavProvider>
@@ -73,7 +77,7 @@ function openRow(hostId: string): void {
 /** Turn the voice experiment on, so a host shows its optional components. */
 function withVoice(): void {
   usePreferencesStore.setState({
-    preferences: { ...usePreferencesStore.getState().preferences, experimentalCalls: true },
+    preferences: { ...requirePreferences(), experimentalCalls: true },
   });
 }
 
@@ -125,7 +129,7 @@ afterEach(() => {
 describe('Settings → Hosts', () => {
   it('lists EVERY registered host, not just one', () => {
     reportHost('host-a', { hostName: 'laptop' });
-    reportHost('host-b', { hostName: 'beta-box', runsManager: false });
+    reportHost('host-b', { hostName: 'beta-box' });
     renderPage('hosts');
     expect(screen.getByTestId('host-host-a-label')).toHaveTextContent('laptop');
     expect(screen.getByTestId('host-host-b-label')).toHaveTextContent('beta-box');
@@ -208,14 +212,11 @@ describe('Settings → Hosts', () => {
     });
   });
 
-  it('shows no keep-awake row on a host that is not a Mac or predates the setting', () => {
+  it('shows no keep-awake row on a host that is not a Mac', () => {
     reportHost('host-a', { hostName: 'box', platform: 'linux', keepAwakeOnAc: true });
-    reportHost('host-b', { hostName: 'old mac', platform: 'darwin' });
     usePresenceStore.getState().setHostOnline('host-a', true);
     renderPage('hosts');
     expect(screen.queryByTestId('host-host-a-keep-awake')).toBeNull();
-    openRow('host-b');
-    expect(screen.queryByTestId('host-host-b-keep-awake')).toBeNull();
   });
 
   it('Update on a host that has one sends host.update to it', () => {
@@ -268,13 +269,6 @@ describe('Settings → Hosts', () => {
     );
     expect(button).not.toBeDisabled();
     expect(button).toHaveTextContent('Update');
-  });
-
-  it('shows nothing about battery, even when an older host reports it', () => {
-    reportHost('host-a', { hostName: 'laptop', power: { onBattery: true, percent: 12 } });
-    renderPage('hosts');
-    expect(screen.queryByTestId('host-host-a-power')).toBeNull();
-    expect(screen.getByTestId('host-host-a-status').textContent).not.toMatch(/battery|plugged/i);
   });
 
   it('does not show the Claude Code advanced settings (they live on their own page)', () => {
@@ -512,13 +506,19 @@ describe('Settings → Hosts → a host that reports while its page is open', ()
 // Removing a host from the account (spec/11 § Host installation). It is
 // the one irreversible thing on the page, so it is confirmed first, and it is a
 // server call — the host may well be offline when someone gives up on it.
+function managerOn(hostId: string): void {
+  useChatStore.setState({
+    chats: { thread_manager: { chatId: 'thread_manager', hostId, folder: '/m' } as ChatRow },
+  });
+}
+
 describe('Settings → Hosts → remove', () => {
   beforeEach(() => {
     reportHost('host-a', { hostName: 'laptop' });
-    reportHost('host-b', { hostName: 'beta', runsManager: false });
+    reportHost('host-b', { hostName: 'beta' });
     // A third host is the Manager's home, so removing either of these is plain.
     reportHost('host-c', { hostName: 'home-box' });
-    fetchRoutes['GET /api/manager/home'] = () => json(200, { hostId: 'host-c' });
+    managerOn('host-c');
   });
 
   const hostRemoveCalls = (): Array<{ url: string; method: string }> =>
@@ -585,9 +585,8 @@ describe('Settings → Hosts → remove', () => {
     expect(screen.getByTestId('host-detail-host-a')).toBeInTheDocument();
   });
 
-  // spec/06 § Changing home: the Manager never moves by itself.
   it('the Manager home is not removed: it asks for a new home first and sends no DELETE', async () => {
-    fetchRoutes['GET /api/manager/home'] = () => json(200, { hostId: 'host-a' });
+    managerOn('host-a');
     renderPage('hosts');
     openRow('host-a');
     fireEvent.click(screen.getByTestId('host-host-a-remove'));
@@ -621,7 +620,6 @@ describe('Settings → Hosts → remove', () => {
     expect(await screen.findByTestId('confirm-modal')).toHaveTextContent('Remove laptop');
     fireEvent.click(screen.getByTestId('confirm-ok'));
     await waitFor(() => expect(usePresenceStore.getState().hosts['host-a']).toBeUndefined());
-    expect(fetchCalls.some((c) => c.url === '/api/manager/home')).toBe(false);
   });
 });
 

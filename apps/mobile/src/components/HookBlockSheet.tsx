@@ -28,7 +28,7 @@ export function HookBlockSheet({
       accessibilityRole="alert"
       style={{
         backgroundColor: colors.paper,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         padding: space.md,
         gap: space.sm,
         marginBottom: space.xs,

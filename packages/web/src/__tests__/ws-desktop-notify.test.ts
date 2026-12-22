@@ -120,7 +120,7 @@ describe('ws desktop notify → native toast', () => {
     let visibility: ReturnType<typeof vi.spyOn>;
 
     beforeEach(() => {
-      useLayoutStore.getState()._reset();
+      useLayoutStore.setState(useLayoutStore.getInitialState(), true);
       openRef({ kind: 'chat', chatId: 'c1' });
       hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
       visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
@@ -228,7 +228,7 @@ describe('ws desktop notify → native toast', () => {
       const { fake, close } = await connect();
       await receive(fake, notifyFrame({ message: '**done**' }));
       expect(created).toEqual([
-        { title: 'Patch', options: { body: 'done', tag: 'c1', silent: false } },
+        { title: 'Patch', options: { body: 'done', tag: 'c1', silent: true } },
       ]);
       expect(notify).not.toHaveBeenCalled();
       close();

@@ -8,9 +8,9 @@
 import React, { useState, type ReactElement } from 'react';
 import { Image, Pressable, Text, TextInput, View } from 'react-native';
 import { Lock, X } from 'lucide-react-native';
-import { useBrowserHandoffStore, type BrowserForm } from '@patch/client';
-import { driveState, formatElapsed, siteOf, viewedTab } from '../../lib/browserHandoff';
-import { sendDone, sendInput, useBrowserWatch, useNow } from '../../lib/browserView';
+import { useBrowserHandoffStore, type BrowserForm, formatDuration, useNow } from '@patch/client';
+import { driveState, siteOf, viewedTab } from '../../lib/browserHandoff';
+import { sendDone, sendInput, useBrowserWatch } from '../../lib/browserView';
 import { radii, space, textMin, useTheme } from '../../lib/theme';
 import { DriveAction, DriveChip, SiteTile, TOUCH_TARGET } from './parts';
 import { BrowserOpenView } from './BrowserOpenView';
@@ -74,7 +74,7 @@ function LivePicture({ chatId }: { chatId: string }): ReactElement {
         style={{
           width: 96,
           height: 64,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           overflow: 'hidden',
           borderWidth: 1,
           borderColor: colors.lineSoft,
@@ -97,7 +97,7 @@ function LivePicture({ chatId }: { chatId: string }): ReactElement {
             <Text
               style={{ color: colors.inkFaint, fontSize: textMin, fontVariant: ['tabular-nums'] }}
             >
-              {formatElapsed(now - status.since)}
+              {formatDuration(now - status.since, 'elapsed')}
             </Text>
           ) : null}
         </View>
@@ -114,7 +114,6 @@ function LivePicture({ chatId }: { chatId: string }): ReactElement {
         tabId={tabId}
         state={state}
         handoffId={handoff?.handoffId}
-        canDrive={(frame?.inputVersion ?? 0) >= 2}
         onTakeOver={() => setView(chatId, 'open')}
       />
       <Pressable
@@ -157,7 +156,7 @@ export function SignInCard({
       .map((f) => ({ field: f.field, value: values[f.field] ?? '' }))
       .filter((v) => v.value !== '');
     if (filled.length === 0) return;
-    sendInput(chatId, form.tabId, true, handoffId, {
+    sendInput(chatId, form.tabId, {
       kind: 'fill',
       formId: form.formId,
       values: filled,
@@ -218,7 +217,7 @@ export function SignInCard({
             paddingHorizontal: space.md,
             borderWidth: 1,
             borderColor: colors.divider,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             backgroundColor: colors.paper,
             color: colors.ink,
             fontSize: 16,

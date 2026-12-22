@@ -1,34 +1,9 @@
-// An account's limit figures in words a person reads — the phone's copy of
-// packages/web/src/lib/usage.ts, so Settings → Credit sources says the same
-// thing on both surfaces (spec/10 § Surface in Settings — Usage).
+// An account's limit figures in words a person reads (spec/10 § Surface in Settings — Usage).
 //
 // Times are formatted by hand rather than with toLocale*, which is unreliable
 // under Hermes; they are always in the phone's own zone.
 
-import { rateLimitWindowsBlocked, type RateLimitWindow } from '@patch/wire';
-
-export type UsageScope = 'session' | 'week' | 'overage';
-
-interface AccountUsage {
-  session?: RateLimitWindow;
-  week?: RateLimitWindow;
-  overage?: RateLimitWindow;
-  /** ms-epoch when the reading was taken. */
-  at?: number;
-}
-
-/** What each pool is called — the same words web uses. */
-export const SCOPE_LABEL: Record<UsageScope, string> = {
-  session: '5-hour',
-  week: 'Weekly',
-  overage: 'Extra usage',
-};
-
-/** `100%`, or `—` when Anthropic reported a status but no figure. */
-export function formatUtilization(win: RateLimitWindow | undefined): string {
-  if (!win || win.utilization === undefined) return '—';
-  return `${Math.round(win.utilization * 100)}%`;
-}
+import { formatAgo } from '@patch/client';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -42,50 +17,8 @@ export function formatReset(at: number, now: number = Date.now()): string {
   return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${time}`;
 }
 
-/** How long until an instant, coarsely — `in 28 min`, `in 3 h`, `now`. */
-export function formatUntil(at: number, now: number = Date.now()): string {
-  const ms = at - now;
-  if (ms <= 0) return 'now';
-  const min = Math.max(1, Math.round(ms / 60_000));
-  if (min < 60) return `in ${min} min`;
-  const hours = ms / 3_600_000;
-  if (hours < 48) return `in ${Math.round(hours)} h`;
-  return `in ${Math.round(hours / 24)} d`;
-}
-
 /** `read 2 min ago` — so a stale figure cannot pass for a live one. */
 export function formatReadAt(at: number | undefined, now: number = Date.now()): string | null {
-  if (at === undefined || at === 0) return null;
-  const min = Math.floor((now - at) / 60_000);
-  if (min < 1) return 'read just now';
-  if (min < 60) return `read ${min} min ago`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return `read ${h} h ago`;
-  return `read ${Math.floor(h / 24)} d ago`;
-}
-
-/**
- * Every connected account is spent, as of `now` — and the ms-epoch the first
- * of them comes back (undefined when none states a reset).
- *
- * Returns null unless it is certain, the same rule as web's `hostOutage`: no
- * connected account, an account with no reading, or any account still usable
- * all mean "not out". Unknown is not spent.
- */
-export function accountsOutage(
-  accounts: readonly { connected: boolean; usage?: AccountUsage }[],
-  now: number = Date.now(),
-): { resetsAt?: number } | null {
-  const connected = accounts.filter((a) => a.connected);
-  if (connected.length === 0) return null;
-  let soonest: number | undefined;
-  for (const a of connected) {
-    if (!a.usage || !rateLimitWindowsBlocked(a.usage, now)) return null;
-    for (const w of [a.usage.session, a.usage.week]) {
-      if (w?.resetsAt !== undefined && w.resetsAt > now) {
-        soonest = soonest === undefined ? w.resetsAt : Math.min(soonest, w.resetsAt);
-      }
-    }
-  }
-  return soonest === undefined ? {} : { resetsAt: soonest };
+  const ago = formatAgo(at, now);
+  return ago === null ? null : `read ${ago}`;
 }

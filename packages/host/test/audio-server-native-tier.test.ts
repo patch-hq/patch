@@ -12,18 +12,16 @@
 //   (each provider's working session is covered in audio-server-hosted-backends.test.ts)
 //   - a call is never answered on host speech: with no key it is refused
 
-import { makeCalls } from './helpers/calls.js';
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
-import { describe, test, expect, afterEach } from 'vitest';
+import { describe, test, expect, afterEach, vi } from 'vitest';
 import pino from 'pino';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { createWhisper, type WhisperBackend } from '../src/audio/whisper.js';
-import { createKokoro } from '../src/audio/kokoro.js';
-import { MockVad } from '../src/audio/vad.js';
 import {
   encodeAudio,
   decodeAudio,
@@ -116,35 +114,30 @@ describe('audio server — voice config matrix selection', () => {
     geminiApiKey?: string;
     deepgramApiKey?: string;
     deepgramWsUrl?: string;
+    logger?: typeof logger;
     resolveSpeechToText?: (engine: string) => WhisperBackend;
   }): Promise<AudioServerHandle & { port: number }> {
     const voiceConfig: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...opts.voiceConfig };
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      makeTimeline: () => ({
-        beginTurn: () => ({ set() {}, finish() {} }),
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        makeTimeline: () => ({
+          beginTurn: () => ({ set() {}, finish() {} }),
+        }),
+        voiceAgentLink: fakeVoiceAgentLink().link,
+        voiceToolbox: emptyToolbox(),
+        getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
+        getVideoSharpness: () => 'low',
+        getCallCostLimits: () => ({ warnUsd: 1 }),
+        logger: opts.logger ?? logger,
+        getVoiceConfig: () => voiceConfig,
+        getVoiceAgent: () => ({ ...DEFAULT_VOICE_AGENT, provider: opts.provider ?? 'gemini' }),
+        ...(opts.geminiApiKey !== undefined ? { geminiApiKey: opts.geminiApiKey } : {}),
+        geminiWsCtor: makeGeminiWsCtor(),
+        ...(opts.deepgramApiKey !== undefined ? { deepgramApiKey: opts.deepgramApiKey } : {}),
+        ...(opts.deepgramWsUrl !== undefined ? { deepgramWsUrl: opts.deepgramWsUrl } : {}),
+        ...(opts.resolveSpeechToText ? { resolveSpeechToText: opts.resolveSpeechToText } : {}),
       }),
-      voiceAgentLink: fakeVoiceAgentLink().link,
-      voiceToolbox: emptyToolbox(),
-      getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
-      getVideoSharpness: () => 'low',
-      getCallCostLimits: () => ({ warnUsd: 1 }),
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new MockVad(),
-      submitUserTurn: async () => 'mock reply',
-      chatExists: () => true,
-      getVoiceConfig: () => voiceConfig,
-      getVoiceAgent: () => ({ ...DEFAULT_VOICE_AGENT, provider: opts.provider ?? 'gemini' }),
-      ...(opts.geminiApiKey !== undefined ? { geminiApiKey: opts.geminiApiKey } : {}),
-      geminiWsCtor: makeGeminiWsCtor(),
-      ...(opts.deepgramApiKey !== undefined ? { deepgramApiKey: opts.deepgramApiKey } : {}),
-      ...(opts.deepgramWsUrl !== undefined ? { deepgramWsUrl: opts.deepgramWsUrl } : {}),
-      ...(opts.resolveSpeechToText ? { resolveSpeechToText: opts.resolveSpeechToText } : {}),
-    });
+    );
     const addr = handle.address();
     return Object.assign(handle, { port: addr.port });
   }
@@ -412,6 +405,33 @@ describe('audio server — voice config matrix selection', () => {
     while (msg.type !== 'audio.error') msg = await recvOne(ws);
     expect(msg).toMatchObject({ code: 'invalid_frame' });
     ws.close();
+  });
+
+  test('a frame only a call takes is logged, not ignored, when it arrives on a dictation', async () => {
+    const { WebSocketServer } = await import('ws');
+    const dg = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise<void>((r) => dg.on('listening', () => r()));
+    const lines: Array<Record<string, unknown>> = [];
+    const sink = { write: (l: string): void => void lines.push(JSON.parse(l)) };
+    try {
+      server = await startServer({
+        voiceConfig: dictation(),
+        deepgramApiKey: 'dg-test-key-0000000000',
+        deepgramWsUrl: `ws://127.0.0.1:${(dg.address() as { port: number }).port}/v1/listen`,
+        logger: pino({ level: 'warn' }, sink),
+      });
+      const ws = await openSocket(server.port, 's-dg-speak');
+      ws.send(await dictationStart('s-dg-speak'));
+      ws.send(encodeAudio({ type: 'audio.speak', sessionId: 's-dg-speak', text: 'hello' }));
+      await vi.waitFor(() =>
+        expect(lines).toContainEqual(
+          expect.objectContaining({ frame: 'audio.speak', sessionId: 's-dg-speak' }),
+        ),
+      );
+      ws.close();
+    } finally {
+      await new Promise<void>((r) => dg.close(() => r()));
+    }
   });
 
   test('a call on the Gemini voice agent with no GEMINI_API_KEY refuses the session', async () => {

@@ -14,8 +14,8 @@
 .mm-prompt {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 13px 16px;
+  gap: var(--space-sm);
+  padding: 13px var(--space-lg);
   border-top: 1px solid var(--line-soft);
 }
 .mm-prompt:first-child {
@@ -25,7 +25,7 @@
   all: unset;
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-sm);
   cursor: pointer;
   font-size: var(--text-min);
   color: var(--ink);
@@ -38,18 +38,18 @@
   color: var(--ink-faint);
 }
 .mm-prompt-fixed {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-xs);
   white-space: pre-wrap;
   font-family: var(--font-mono);
   font-size: var(--text-min);
   color: var(--ink-2);
   background: var(--bg-soft);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
 }
 .mm-prompt-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-sm);
   justify-content: flex-start;
 }
 .mm-prompt-actions {
@@ -61,7 +61,7 @@
 }
 .mm-ln {
   display: flex;
-  gap: 8px;
+  gap: var(--space-sm);
   font-size: var(--text-min);
   color: var(--ink-2);
   overflow-wrap: anywhere;
@@ -76,23 +76,10 @@
   cursor: pointer;
   text-decoration: underline dotted;
 }
-.mm-do {
-  flex: none;
-  border: none;
-  background: var(--accent);
-  color: var(--on-accent);
-  border-radius: var(--radius-pill);
-  /* One pixel more than .mm-btn's padding stands in for its border: the pair match. */
-  padding: 6px 16px;
-  font: inherit;
-  font-size: var(--text-min);
-  font-weight: 600;
-  cursor: pointer;
-}
 .mm-act {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   padding: 2px 0;
   font-size: var(--text-min);
 }
@@ -233,7 +220,7 @@
   border: 1px solid var(--voice);
   color: var(--voice);
   border-radius: var(--radius);
-  padding: 8px 12px;
+  padding: var(--space-sm) var(--space-md);
   font-size: var(--text-min);
 }
 
@@ -266,8 +253,8 @@
 }
 .mm-panel > .mm-head {
   flex: none;
-  padding: 4px 10px;
-  gap: 4px;
+  padding: var(--space-xs) 10px;
+  gap: var(--space-xs);
   border-bottom: 1px solid var(--line-soft);
 }
 /* The bar between the meeting and the chat. */
@@ -303,18 +290,18 @@
 .mm-panel .mm-col {
   max-width: none;
   margin: 0;
-  padding: 8px 12px 12px;
+  padding: var(--space-sm) var(--space-md) var(--space-md);
 }
 /* Errors under the header: one line each, the whole text on click. */
 .mm-alerts {
   flex: none;
-  padding: 4px 16px;
+  padding: var(--space-xs) var(--space-lg);
   border-bottom: 1px solid var(--line-soft);
 }
 .mm-alert {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-sm);
   padding: 2px 0;
   font-size: var(--text-min);
   line-height: 1.4;
@@ -332,20 +319,16 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.mm-alert .mm-btn {
-  padding: 1px 10px;
-  font-size: var(--text-min);
-}
 .mm-bar {
   flex: none;
   position: relative;
   z-index: 5;
   border-bottom: 1px solid var(--line-soft);
   background: var(--bg-panel);
-  padding: 8px 18px;
+  padding: var(--space-sm) 18px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .mm-bar.folded {
   padding: 5px 18px;
@@ -353,7 +336,7 @@
 .mm-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   min-width: 0;
   min-height: 32px;
 }
@@ -361,21 +344,7 @@
   flex: 1;
 }
 .mm-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  white-space: nowrap;
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-  border-radius: var(--radius-pill);
-  padding: 3px 11px;
-  font-weight: 600;
-  font-size: var(--text-min);
   font-variant-numeric: tabular-nums;
-}
-.mm-pill.ended {
-  background: var(--bg-soft);
-  color: var(--ink-2);
 }
 .mm-people {
   min-width: 0;
@@ -431,7 +400,7 @@
 }
 /* Topics, oldest first: a chevron, a one-line summary, when it ran; open, the detail. */
 .mm-feed {
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .mm-topic {
   font-size: var(--text-min);
@@ -488,14 +457,14 @@
   color: var(--ink-2);
 }
 .mm-topic-b {
-  margin: 2px 0 6px 24px;
+  margin: 2px 0 6px var(--space-xl);
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 .mm-topic ul {
   margin: 0;
-  padding-left: 16px;
+  padding-left: var(--space-lg);
   list-style: disc;
   color: var(--ink-2);
 }
@@ -525,7 +494,7 @@
 .mm-line {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-sm);
   min-width: 0;
   font-size: var(--text-min);
   color: var(--ink-2);
@@ -541,23 +510,6 @@
 .mm-line [contenteditable] {
   outline: none;
   cursor: text;
-}
-.mm-chip {
-  flex: none;
-  font-size: var(--text-min);
-  font-weight: 600;
-  border-radius: var(--radius-pill);
-  padding: 0 7px;
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-}
-.mm-chip.act {
-  background: var(--waiting-tint);
-  color: var(--ink);
-}
-.mm-chip.note {
-  background: var(--bg-soft);
-  color: var(--ink-2);
 }
 .mm-sect {
   font-size: var(--text-min);
@@ -596,7 +548,7 @@
   color: var(--ink-2);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .mm-transcript .mm-ln .tm {
   width: 44px;
@@ -611,9 +563,9 @@
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   padding: 2px 0 6px;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-xs);
   background: var(--bg-panel);
 }
 .mm-tx-head .mm-sect {
@@ -621,7 +573,7 @@
 }
 /* The write-up that heads Notes once the meeting has ended. */
 .mm-sum {
-  margin: 2px 0 8px 24px;
+  margin: 2px 0 var(--space-sm) var(--space-xl);
 }
 .mm-sum * {
   overflow-wrap: anywhere;
@@ -635,7 +587,7 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ink-3);
-  margin: 14px 0 4px;
+  margin: 14px 0 var(--space-xs);
 }
 .mm-sum ul {
   margin: 0;
@@ -666,21 +618,13 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   min-width: 0;
   cursor: pointer;
 }
 /* The verdict and chevron follow the title rather than sitting at the far edge. */
 .mm-card-h > .mm-line-t {
   flex: 0 1 auto;
-}
-.mm-card[data-kind='fact'] .mm-chip {
-  background: var(--waiting-tint);
-  color: var(--ink);
-}
-.mm-card[data-kind='answer'] .mm-chip {
-  background: var(--bg-soft);
-  color: var(--permission);
 }
 .mm-card-chev {
   flex: none;
@@ -691,26 +635,12 @@
   transform: rotate(-90deg);
 }
 .mm-card-b {
-  margin: 2px 0 4px 8px;
+  margin: 2px 0 var(--space-xs) var(--space-sm);
 }
 .mm-card ul {
   margin: 0;
   padding-left: 18px;
   color: var(--ink-2);
-}
-.mm-verdict {
-  font-size: var(--text-min);
-  font-weight: 700;
-  border-radius: var(--radius-pill);
-  padding: 0 7px;
-  background: var(--bg-soft);
-  color: var(--ink);
-}
-.mm-verdict[data-verdict='correct'] {
-  background: var(--accent-tint);
-}
-.mm-verdict[data-verdict='off'] {
-  background: var(--waiting-tint);
 }
 .mm-card-src {
   display: inline-block;
@@ -721,14 +651,6 @@
 .mm-edit-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-xs);
   margin-top: 6px;
-}
-.mm-edit-chip {
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--accent-strong);
-  background: var(--accent-tint);
-  border-radius: var(--radius-pill);
-  padding: 1px 8px;
 }

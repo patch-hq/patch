@@ -20,7 +20,7 @@
 
 import { notificationClickPath } from './notificationTarget';
 import { parseOpenChat, writeFrontChat } from './front-chat';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { ensureSpotlightIndexed } from './spotlight';
 import { APP_NAME } from './app-id';
 import {
@@ -75,11 +75,10 @@ import { boundedStop } from './bounded';
 import { buildContextMenuTemplate } from './context-menu';
 import { buildAppMenuTemplate } from './app-menu';
 import { saveDownload } from './downloads-save';
-import { InAppBrowser } from './in-app-browser';
-import { AgentBrowser, agentBrowserEndpointFile } from './agent-browser';
+import { AGENT_PROFILE_PARTITION, AgentBrowser, agentBrowserEndpointFile } from './agent-browser';
 import { blurPasswordFocus } from './secure-input-guard';
-import { PANEL_WIDTH_FRACTION } from './in-app-browser-layout';
 import { routeLink, routeWindowOpen } from './link-policy';
+import { guardWebview } from './webview-policy';
 import { parseWindowSize, type ChildWindowSize } from './window-size';
 import { windowChrome } from './window-chrome';
 import { parseSavedPlacement, resolvePlacement, type DisplayInfo } from './window-bounds';
@@ -97,7 +96,6 @@ import {
   shouldRetryLoad,
   type LoadFailure,
 } from './load-diagnostic';
-import { readHostLink, serverLostText, watchServerLink } from './server-watch';
 import {
   ensureHostAnswering,
   hostProcess,
@@ -113,8 +111,14 @@ import { KOKORO_WARM_INTERVAL_MS, LocalTtsController, SherpaKokoroEngine } from 
 import { SystemPresence } from './system-presence';
 import { loadFirstRun, type SetupChoice } from './first-run-api';
 import { NotificationsMaster } from './notificationsMaster';
-import { toastSound, type NotifyPriority } from './toastSound';
-import { RING_REPEAT_MS, TimerRinger, type RingingTimer } from './timer-ring';
+import {
+  soundFile,
+  soundPlayer,
+  toastSound,
+  type NotifyPriority,
+  type ToastSoundName,
+} from './toastSound';
+import { RING_REPEAT_MS, TimerRinger, TimerSounds, type RingingTimer } from './timer-ring';
 import {
   MeetingDetector,
   SystemAudio,
@@ -262,75 +266,10 @@ function appLaunchPath(): string | undefined {
   return process.execPath;
 }
 
-// The embedded web panel (spec/14 § Links and the web panel), bound to the main
-// window. Lazily created the first time PATCH asks to show a page, so a session
-// that never opens one pays nothing.
-let inAppBrowser: InAppBrowser | null = null;
-
-/** The module's web panel (test/smoke introspection). */
-export function getInAppBrowser(): InAppBrowser | null {
-  return inAppBrowser;
-}
-
-// The panel's dragged width SHARE (spec/14 § Links and the web panel: "the
-// width persists across opens and restarts; window resizes keep the same
-// share"). Owned here rather than on the InAppBrowser instance alone because a
-// link clicked in another window tears the instance down and rebuilds it
-// (openInAppBrowser), and a link Patch opens on its own never round-trips
-// through the renderer first — main has to already know the share before any
-// panel exists.
-let panelWidthFraction = PANEL_WIDTH_FRACTION;
-const PANEL_LAYOUT_FILE = (): string => join(app.getPath('userData'), 'panel-layout.json');
-
-/** A missing or corrupt file is a legitimate first-run state (the default
- * share), not a silenced error — same reasoning as readDesktopBuildInfo below. */
-function loadPanelWidthFraction(): number {
-  try {
-    const parsed = JSON.parse(readFileSync(PANEL_LAYOUT_FILE(), 'utf8')) as {
-      widthFraction?: unknown;
-    };
-    return typeof parsed.widthFraction === 'number' ? parsed.widthFraction : PANEL_WIDTH_FRACTION;
-  } catch {
-    return PANEL_WIDTH_FRACTION;
-  }
-}
-
-// Debounced: a drag fires resizeTo() on every pointermove, and writeFileSync
-// on each of those would block the main process dozens of times a second.
-let panelWidthSaveTimer: ReturnType<typeof setTimeout> | null = null;
-function schedulePanelWidthSave(fraction: number): void {
-  panelWidthFraction = fraction;
-  if (panelWidthSaveTimer) clearTimeout(panelWidthSaveTimer);
-  panelWidthSaveTimer = setTimeout(() => {
-    panelWidthSaveTimer = null;
-    try {
-      writeFileSync(PANEL_LAYOUT_FILE(), JSON.stringify({ widthFraction: panelWidthFraction }));
-    } catch (err) {
-      console.error('[panel] failed to persist width', err);
-    }
-  }, 200);
-}
-
-/**
- * Open `url` in the embedded web panel bound to `win`, (re)creating the
- * controller if the previous one's window was torn down. Two callers: a page
- * PATCH wants to show (`patch:panel:open`), and a link the user CHOSE to open
- * in Patch — a plain click, or the right-click "Open Link in Patch" (spec/14 §
- * Links and the web panel). The panel's toolbar carries an "open in browser"
- * button so its page can always be popped back out.
- *
- * There is exactly ONE panel app-wide: the `patch:iab:*` toolbar channels are
- * global, so a second controller in another window would leave buttons driving
- * the wrong page. A link clicked in a different window therefore MOVES the
- * panel — the old one is closed first, which also restores that window's full
- * width (its inset goes back to 0) instead of stranding a dead gap beside it.
- */
-export function openInAppBrowser(win: BrowserWindow, url: string): void {
-  if (inAppBrowser && !inAppBrowser.isDestroyed() && inAppBrowser.parentWindow() !== win)
-    inAppBrowser.close();
-  if (!inAppBrowser || inAppBrowser.isDestroyed() || inAppBrowser.parentWindow() !== win)
-    inAppBrowser = new InAppBrowser(win, panelWidthFraction);
-  inAppBrowser.open(url);
+/** Ask `win`'s renderer to open `url` as a web tab (spec/14 § Links and web tabs). */
+function openWebTab(win: BrowserWindow, url: string): void {
+  const action = routeWindowOpen(url);
+  if (action.kind === 'external') win.webContents.send('patch:open-web-tab', action.url);
 }
 
 /** Test-visible event log — lets vitest assert tray:click etc. */
@@ -352,7 +291,6 @@ export interface DesktopEvent {
     | 'meeting:detection-unsupported'
     | 'meeting:prompt-shown'
     | 'meeting:auto-ended'
-    | 'server-watch:error'
     | 'host-watchdog:state'
     | 'host-watchdog:error'
     | 'notification:sound-error';
@@ -415,21 +353,18 @@ export function ensureVoiceOverlay(): BrowserWindow {
 }
 
 /**
- * Wire the shared link policy onto `win` (spec/14 § Links and the web panel).
- * The user chooses where a link opens, and the gesture IS the choice:
+ * Wire the shared link policy onto `win` (spec/14 § Links and web tabs). The renderer decides
+ * what a click does (a plain click on an external link opens a web tab); this is what holds
+ * behind it:
  *
  *   1. `window.open` / `<a target="_blank">` / a ⌘/Ctrl/Shift-click →
- *      setWindowOpenHandler → the USER's real browser. Chromium turns a
- *      modified click into a new-window request rather than a navigation, which
- *      is what makes "⌘-click for my own browser" work with no renderer code.
- *   2. A plain `<a href>` click → an IN-PLACE navigation of THIS webContents
- *      (`will-navigate`) → Patch's own web panel, beside the chat the link came
- *      from. Without the guard below, clicking an external link inside a chat
- *      would navigate the whole Patch SPA away to that site. Same-origin
- *      navigations (the SPA loading its own routes / reloading) are left alone.
+ *      setWindowOpenHandler → the USER's real browser. Chromium turns a modified
+ *      click into a new-window request rather than a navigation.
+ *   2. Any navigation of THIS webContents off the app's own origin (`will-navigate`) is
+ *      refused, so the SPA can never be navigated away to a site.
+ *   3. A `<webview>` (a web tab) is hardened before it attaches, and a popup from inside one
+ *      goes back to the renderer as another web tab.
  *
- * Neither route is a dead end: the panel's toolbar pops its page out to the real
- * browser, and the right-click menu below names both destinations outright.
  * Also wires the right-click context menu (Cut/Copy/Paste/Select All, plus
  * link actions when on a link). Applied to every Patch window — the main
  * window and any window opened via `openChildWindow` (spec/14 § New
@@ -448,12 +383,16 @@ function attachWindowLinkPolicy(win: BrowserWindow): void {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
-    const action = routeLink(url, SERVER_URL);
-    if (action.kind === 'spa') return; // in-app SPA navigation — allow.
-    event.preventDefault();
-    // A plain click keeps the page inside Patch. NO FALLBACK: a blocked URL is
-    // dropped here, never quietly handed to the real browser instead.
-    if (action.kind === 'panel') openInAppBrowser(win, action.url);
+    if (routeLink(url, SERVER_URL).kind !== 'spa') event.preventDefault();
+  });
+  win.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    if (!guardWebview(webPreferences, params, AGENT_PROFILE_PARTITION)) event.preventDefault();
+  });
+  win.webContents.on('did-attach-webview', (_event, guest) => {
+    guest.setWindowOpenHandler(({ url }) => {
+      openWebTab(win, url);
+      return { action: 'deny' };
+    });
   });
   win.webContents.on('context-menu', (_event, params) => {
     void (async () => {
@@ -478,12 +417,7 @@ function attachWindowLinkPolicy(win: BrowserWindow): void {
 
       const template = buildContextMenuTemplate(params, {
         openExternal: (url) => void shell.openExternal(url),
-        // Same guard the `patch:panel:open` IPC uses: only a real http(s) page
-        // may be loaded into the panel, whatever the right-clicked href said.
-        openInPatch: (url) => {
-          const action = routeWindowOpen(url);
-          if (action.kind === 'external') openInAppBrowser(win, action.url);
-        },
+        openInPatch: (url) => openWebTab(win, url),
         writeText: (text) => clipboard.writeText(text),
         copyImageAt: (x, y) => win.webContents.copyImageAt(x, y),
       });
@@ -528,6 +462,7 @@ export function openChildWindow(routePath: string, size?: ChildWindowSize): Brow
       preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      webviewTag: true,
       // See createMainWindow for why this must be false.
       backgroundThrottling: false,
     },
@@ -595,6 +530,7 @@ export function createMainWindow(): BrowserWindow {
       preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      webviewTag: true,
       // Group 19: explicit CSP relax — the renderer is the same web SPA
       // bundle Caddy serves; in dev we additionally need to talk to
       // localhost:3000 (server) and any audio WSS the host exposes.
@@ -659,6 +595,11 @@ export function createMainWindow(): BrowserWindow {
   });
 
   attachWindowLinkPolicy(win);
+
+  // A window on screen rings a timer from the page, so the shell's own timer
+  // sound stops the moment it comes forward: one ring is never heard twice.
+  win.on('show', silenceTimerSounds);
+  win.on('focus', silenceTimerSounds);
 
   // Register as THE singleton main window. Without this, getMainWindow()
   // stays null after a direct createMainWindow() call, and every guarded site
@@ -768,41 +709,6 @@ function showTrayPopover(): void {
   sendPopoverVisibility(true);
 }
 
-/** spec/12 § Server lost: surface a host that has been without its server for a minute. */
-function startServerLostWatch(): void {
-  const patchHome = join(app.getPath('home'), '.patch');
-  let lastError = '';
-  watchServerLink({
-    // Only a Mac that runs a host has a link to watch.
-    read: async () => {
-      if (!localHostStatus(app.getPath('home')).installed) {
-        return { online: true, offlineSince: null };
-      }
-      return readHostLink(patchHome);
-    },
-    onLost: (sinceMs) => {
-      const text = serverLostText(sinceMs);
-      tray?.setToolTip(`Patch: server unreachable`);
-      if (!serverLostNotified) {
-        serverLostNotified = true;
-        if (!notificationsMaster().isOff()) {
-          new Notification({ title: 'Patch server unreachable', body: text }).show();
-        }
-      }
-    },
-    onRestored: () => {
-      serverLostNotified = false;
-      tray?.setToolTip('Patch');
-    },
-    onError: (e) => {
-      if (e.message === lastError) return;
-      lastError = e.message;
-      logDesktopEvent({ type: 'server-watch:error', payload: { message: e.message } });
-    },
-  });
-}
-let serverLostNotified = false;
-
 /** Tell the windows whether this Mac's host answers; restarting it is the person's click. */
 function startHostWatchdog(): void {
   if (process.platform !== 'darwin') return;
@@ -848,6 +754,7 @@ function notificationsMaster(): NotificationsMaster {
       join(app.getPath('userData'), 'notifications.json'),
     );
     notificationsMasterInstance.onChange((off) => {
+      if (off) silenceTimerSounds();
       refreshTrayMenu();
       for (const w of BrowserWindow.getAllWindows()) {
         if (!w.isDestroyed()) w.webContents.send('patch:notifications-off:changed', off);
@@ -1231,8 +1138,9 @@ function showMeetingToast(phase: 'started', appName: string): void {
   const n = new Notification({
     title: `Meeting started — ${appName}`,
     body: 'Click to start a Patch meeting',
-    ...toastSound('normal'),
+    silent: true,
   });
+  playToastSound('normal');
   n.on('click', () => {
     logDesktopEvent({ type: 'notification:click', payload: { kind: `meeting-${phase}` } });
     if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createMainWindow();
@@ -1400,6 +1308,36 @@ function registerGlobalHotkeys(): void {
  * SPA proxies those through the preload bridge.
  */
 let lastNotification: Notification | null = null;
+
+/**
+ * Play one of Patch's notification sounds (build/sounds) from the main process.
+ * A sound that cannot play is logged as `notification:sound-error`, never
+ * swapped for another. Returns the player, so a ringing timer can be silenced.
+ */
+function playToastSound(name: ToastSoundName): ChildProcess | undefined {
+  try {
+    const file = soundFile(name, {
+      packaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      devDir: __dirname,
+    });
+    const { cmd, args } = soundPlayer(process.platform, file);
+    const player = spawn(cmd, args, { stdio: 'ignore' });
+    player.on('error', (err) =>
+      logDesktopEvent({
+        type: 'notification:sound-error',
+        payload: { sound: name, error: err.message },
+      }),
+    );
+    return player;
+  } catch (err) {
+    logDesktopEvent({
+      type: 'notification:sound-error',
+      payload: { sound: name, error: (err as Error).message },
+    });
+    return undefined;
+  }
+}
 const liveToasts = new Set<Notification>();
 
 /** The most recently shown native notification (test/smoke introspection). */
@@ -1432,25 +1370,16 @@ function showNativeNotification(opts: {
   // The master switch is off: raise nothing (the renderer's bell still has it).
   if (notificationsMaster().isOff()) return;
   const extras = buildNotificationExtras(opts.actions, process.platform);
-  const { silent, sound } = toastSound(opts.priority, opts.kind);
+  // Every toast is silent: Patch plays its own sound beside it (spec/09 §
+  // Notification sounds), heard even when Notification Centre mutes the toast.
   const n = new Notification({
     title: opts.title,
     body: opts.body,
-    silent,
-    ...(sound ? { sound } : {}),
+    silent: true,
     ...extras,
   });
-  // The toast's own sound depends on the user's macOS Notification Centre
-  // settings and is silently dropped when they mute it; an urgent one or a
-  // question must be heard, so play the system sound directly as well.
-  if (sound && process.platform === 'darwin') {
-    const player = spawn('afplay', [`/System/Library/Sounds/${sound}.aiff`], {
-      stdio: 'ignore',
-    });
-    player.on('error', (err) =>
-      logDesktopEvent({ type: 'notification:sound-error', payload: { error: err.message } }),
-    );
-  }
+  const sound = toastSound(opts.priority, opts.kind);
+  if (sound) playToastSound(sound);
   n.on('click', () => {
     logDesktopEvent({
       type: 'notification:click',
@@ -1507,12 +1436,19 @@ function showNativeNotification(opts: {
 /**
  * A ringing timer with the window hidden (spec/16 § Timers and alarms): the
  * page's own timers are throttled there, so the ring is raised from here as a
- * native notification with the urgent sound and a Stop button (macOS), raised
- * again every few seconds until the timer stops. The renderer forwards every
+ * native notification with the timer sound and a Stop button (macOS), raised
+ * again every few seconds until the timer stops. The timer's file rings for
+ * about as long as the gap, so the alarm sounds the whole time; stopping the
+ * timer stops the sound. The renderer forwards every
  * `timers.changed` (`patch:timers`); Stop goes back to it (`patch:timer-stop`)
  * because it owns the credential to cancel the timer on the server.
  */
 const timerToasts = new Map<string, Notification>();
+const timerSounds = new TimerSounds();
+/** Stop every timer sound the shell is playing (window forward, notifications off, quitting). */
+function silenceTimerSounds(): void {
+  timerSounds.silenceAll();
+}
 const timerRinger = new TimerRinger({
   windowVisible: () =>
     mainWindow !== null &&
@@ -1520,12 +1456,13 @@ const timerRinger = new TimerRinger({
     mainWindow.isVisible() &&
     !mainWindow.isMinimized(),
   show: ({ id, title, body }) => {
+    timerSounds.silence(id);
     if (notificationsMaster().isOff()) return;
     timerToasts.get(id)?.close();
     const n = new Notification({
       title,
       body,
-      ...toastSound('urgent'),
+      silent: true,
       ...(process.platform === 'darwin'
         ? { actions: [{ type: 'button' as const, text: 'Stop' }] }
         : {}),
@@ -1542,8 +1479,10 @@ const timerRinger = new TimerRinger({
     });
     timerToasts.set(id, n);
     n.show();
+    timerSounds.play(id, () => playToastSound('timer'));
   },
   withdraw: (id) => {
+    timerSounds.silence(id);
     timerToasts.get(id)?.close();
     timerToasts.delete(id);
   },
@@ -1640,7 +1579,6 @@ function registerIpc(): void {
     const targetId = (payload as { targetId?: unknown }).targetId;
     if (agentBrowser && typeof targetId === 'string') agentBrowser.hide(targetId);
   });
-  panelWidthFraction = loadPanelWidthFraction();
   ipcMain.on('patch:credential', (e, credential: unknown) => {
     if (e.sender !== mainWindow?.webContents) return;
     if (typeof credential !== 'string' || !/^[A-Za-z0-9._-]+$/.test(credential)) {
@@ -1673,51 +1611,12 @@ function registerIpc(): void {
     }
     setTrayWorking(working);
   });
-  // In-app browser toolbar buttons (in-app-browser.ts / iab-preload.ts). Each
-  // drives the single embedded browser controller; a stray message when nothing
-  // is open is a no-op.
-  ipcMain.on('patch:iab:back', () => inAppBrowser?.goBack());
-  ipcMain.on('patch:iab:forward', () => inAppBrowser?.goForward());
-  ipcMain.on('patch:iab:reload', () => inAppBrowser?.reload());
-  ipcMain.on('patch:iab:open-external', () => inAppBrowser?.openExternal());
-  ipcMain.on('patch:iab:close', () => inAppBrowser?.close());
-  // The ONLY way the web panel opens: Patch itself asking to show a page
-  // (spec/14 § Links and the web panel). A user-clicked link reaches the panel
-  // by its own route (`will-navigate`, attachWindowLinkPolicy), not through
-  // here. NO FALLBACK: a non-http(s) or unparseable URL is refused rather than
-  // loaded.
-  ipcMain.on('patch:panel:open', (_e, payload: { url?: string }) => {
-    const win = getMainWindow();
-    if (!win) return;
-    const action = routeWindowOpen(String(payload?.url ?? ''));
-    if (action.kind === 'external') openInAppBrowser(win, action.url);
-  });
-  // The renderer putting the panel away (spec/14 § Artifacts — the panel shows
-  // the CURRENT chat's artifact, so opening a chat without one, or leaving the
-  // chat route, closes it). Distinct from `patch:iab:close`, which is the
-  // panel's own toolbar button; a close with nothing open is a no-op.
-  ipcMain.on('patch:panel:close', () => inAppBrowser?.close());
   // The renderer reporting which chat its window has open; published for
   // Foreman (front-chat.ts). A malformed payload is refused loudly.
   ipcMain.on('patch:open-chat', (_e, payload: unknown) => {
     const chat = parseOpenChat(payload, Date.now());
     if (!chat) throw new Error(`patch:open-chat: malformed payload ${JSON.stringify(payload)}`);
     writeFrontChat(app.getPath('home'), chat);
-  });
-  // The divider is being dragged (spec/14 § Links and the web panel:
-  // "drag-resizable like every other column"). Fires on every pointermove;
-  // resizeTo moves the real views + pushes the inset immediately, and the
-  // resulting share is persisted (debounced — see schedulePanelWidthSave).
-  ipcMain.on('patch:panel:resize', (_e, payload: { width?: unknown }) => {
-    if (typeof payload?.width !== 'number' || !inAppBrowser) return;
-    inAppBrowser.resizeTo(payload.width);
-    schedulePanelWidthSave(inAppBrowser.getWidthFraction());
-  });
-  // Double-click on the divider: back to the default share.
-  ipcMain.on('patch:panel:reset-width', () => {
-    if (!inAppBrowser) return;
-    inAppBrowser.resetWidth();
-    schedulePanelWidthSave(inAppBrowser.getWidthFraction());
   });
   ipcMain.handle('patch:notifications-off:get', () => notificationsMaster().isOff());
   ipcMain.handle('patch:notifications-off:set', (_e, off: unknown) => {
@@ -1805,9 +1704,8 @@ function registerIpc(): void {
   // spec/14 § New windows — the renderer's explicit "open in new window"
   // actions (lib/newWindow.ts), never a link the user clicked (those stay on
   // the `setWindowOpenHandler` deny-and-hand-to-browser path above). A
-  // malformed payload is a no-op, matching `patch:panel:open`'s handling of a
-  // bad URL — there is no user-supplied string here to refuse loudly over,
-  // only a caller bug.
+  // malformed payload is a no-op: there is no user-supplied string here to
+  // refuse loudly over, only a caller bug.
   ipcMain.on('patch:window:open', (_e, payload: { path?: string; size?: unknown }) => {
     const path = payload?.path;
     if (typeof path === 'string' && path.startsWith('/'))
@@ -2605,7 +2503,6 @@ export function bootstrap(): void {
     }
     registerIpc();
     startMeetingDetection();
-    startServerLostWatch();
     startHostWatchdog();
     registerSystemIpc();
     startUpdater({
@@ -2622,6 +2519,8 @@ export function bootstrap(): void {
 
   app.on('before-quit', () => {
     (app as unknown as { isQuitting: boolean }).isQuitting = true;
+    // A timer's sound is a separate process: it would ring on after Patch has gone.
+    silenceTimerSounds();
   });
 
   app.on('will-quit', (e) => {

@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   syncCallSoundLoop,
@@ -16,99 +16,17 @@ import {
   RECONNECTING_EVERY_S,
   renderCallSound,
 } from '../lib/callSoundSynth.js';
+import { fakeAudio } from './fakeAudio.js';
 
 vi.unmock('../lib/callSound.js');
-
-// A recording stand-in for WebAudio: enough of the node graph to see which
-// notes a sound schedules and when.
-function fakeAudio() {
-  const notes: Array<{ hz: number; type: string; at: number }> = [];
-  const renders = { count: 0 };
-  const gains: Array<{ gain: { value: number } }> = [];
-  const sources: Array<{
-    loop: boolean;
-    connect: ReturnType<typeof vi.fn>;
-    start: ReturnType<typeof vi.fn>;
-    stop: ReturnType<typeof vi.fn>;
-  }> = [];
-  const param = () => ({
-    value: 0,
-    setValueAtTime: vi.fn(),
-    exponentialRampToValueAtTime: vi.fn(),
-    linearRampToValueAtTime: vi.fn(),
-  });
-  class Base {
-    currentTime = 0;
-    sampleRate = 22050;
-    state = 'running';
-    destination = {};
-    createGain() {
-      const g = { gain: param(), connect: (n: unknown) => n };
-      gains.push(g);
-      return g;
-    }
-    createOscillator() {
-      const o = {
-        type: 'sine',
-        frequency: {
-          ...param(),
-          setValueAtTime: (hz: number) => {
-            o._hz = hz;
-          },
-        },
-        _hz: 0,
-        connect: (n: unknown) => n,
-        start: (at: number) => notes.push({ hz: o._hz, type: o.type, at }),
-        stop: vi.fn(),
-      };
-      return o;
-    }
-  }
-  class FakeCtx extends Base {
-    resume = vi.fn(async () => undefined);
-    createBufferSource() {
-      const s = { buffer: null, loop: false, connect: vi.fn(), start: vi.fn(), stop: vi.fn() };
-      sources.push(s);
-      return s;
-    }
-  }
-  class FakeOffline extends Base {
-    constructor(
-      _ch: number,
-      public length: number,
-      sr: number,
-    ) {
-      super();
-      this.sampleRate = sr;
-    }
-    startRendering() {
-      renders.count++;
-      const samples = new Float32Array(this.length).fill(0.1);
-      return Promise.resolve({
-        length: this.length,
-        getChannelData: () => samples,
-      } as unknown as AudioBuffer);
-    }
-  }
-  return {
-    FakeCtx,
-    FakeOffline,
-    notes,
-    sources,
-    gains,
-    get renders() {
-      return renders.count;
-    },
-  };
-}
 
 describe('call sound volume', () => {
   afterEach(() => {
     __resetCallSoundForTests();
     vi.unstubAllGlobals();
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, callSoundVolume: 33 },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), callSoundVolume: 33 },
+    });
   });
 
   it('renders every sound at the loudest level the setting allows', async () => {
@@ -123,18 +41,18 @@ describe('call sound volume', () => {
     const a = fakeAudio();
     vi.stubGlobal('AudioContext', a.FakeCtx);
     vi.stubGlobal('OfflineAudioContext', a.FakeOffline);
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, callSoundVolume: 50 },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), callSoundVolume: 50 },
+    });
     await warmCallSounds();
     playCallSound('connected');
     startCallSoundLoop('connecting');
     const master = a.gains[0]!;
     expect(a.sources.every((src) => src.connect.mock.calls[0]![0] === master)).toBe(true);
     expect(master.gain.value).toBe(0.5);
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, callSoundVolume: 0 },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), callSoundVolume: 0 },
+    });
     expect(master.gain.value).toBe(0);
   });
 });

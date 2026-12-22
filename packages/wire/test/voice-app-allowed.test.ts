@@ -66,7 +66,6 @@ describe('VOICE_APP_ALLOWED frames', () => {
       'chat.focus_change',
       'surface.speech_engines',
       'call.command',
-      'voice.end_call_request',
       'feed.resume',
       'feed.follow',
     ]) {
@@ -120,7 +119,7 @@ describe('voiceAppView', () => {
       'host.online',
       'host.offline',
       'call.ack',
-      'voice.calls',
+      'call.set',
       'feed.reset',
     ]) {
       expect(ev({ type }), type).not.toBeNull();

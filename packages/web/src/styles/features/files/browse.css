@@ -54,14 +54,14 @@
   overflow-y: auto;
   font-family: var(--font-mono);
   font-size: var(--text-min);
-  padding: 8px 0;
+  padding: var(--space-sm) 0;
 }
 .browse-tree .tree-row {
   display: flex;
   align-items: baseline;
   width: calc(100% - 16px);
-  margin: 0 8px;
-  padding: 4px 8px;
+  margin: 0 var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
   text-align: left;
   background: transparent;
   border: 0;
@@ -86,7 +86,7 @@
    tweak), not a CSS pseudo on every dirty row. */
 .browse-tree .tree-row .pending-dot {
   color: var(--git-pending);
-  margin-right: 4px;
+  margin-right: var(--space-xs);
   font-size: var(--text-min);
   line-height: 1;
 }
@@ -140,7 +140,7 @@
 .files-page-placeholder {
   align-items: center;
   justify-content: center;
-  padding: 24px 0;
+  padding: var(--space-xl) 0;
   text-align: center;
   color: var(--ink-3);
   /* Nothing to edit here, so in a narrow pane this gives way, not the tree. */
@@ -152,8 +152,8 @@
 .browse-meta {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 6px 12px;
+  gap: var(--space-md);
+  padding: 6px var(--space-md);
   border-bottom: 1px solid var(--line-soft);
   font-size: var(--text-min);
   /* G2-d5: the Git diff / Agent's edits toggles must wrap within the (often
@@ -181,7 +181,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
+  padding: var(--space-sm) var(--space-md);
   border-top: 1px solid var(--line-soft);
   justify-content: flex-end;
   /* G2-d5: keep the action row inside the rail when it is narrow. */
@@ -197,7 +197,7 @@
   align-items: center;
   justify-content: center;
   color: var(--ink-3);
-  padding: 24px;
+  padding: var(--space-xl);
   font-size: var(--text-min);
   text-align: center;
 }
@@ -231,7 +231,7 @@
 .file-search-modal ul {
   list-style: none;
   margin: 0;
-  padding: 4px 0;
+  padding: var(--space-xs) 0;
   overflow-y: auto;
 }
 .file-search-modal li button {
@@ -268,12 +268,12 @@
 .browse-tree-header {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
   /* Same height as the editor's meta strip beside it, so the two rules line up. */
   min-height: 35px;
-  padding: 3px 8px;
+  padding: 3px var(--space-sm);
   border-bottom: 1px solid var(--line-soft);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-xs);
 }
 .browse-tree-toggle,
 .browse-tree-expand {
@@ -286,7 +286,7 @@
   border-radius: var(--radius-sm);
   color: var(--ink-3);
   cursor: pointer;
-  padding: 4px;
+  padding: var(--space-xs);
 }
 .browse-tree-toggle:hover,
 .browse-tree-expand:hover {
@@ -297,7 +297,7 @@
 .browse-tree.collapsed {
   flex: 0 0 34px;
   width: 34px;
-  padding: 8px 0;
+  padding: var(--space-sm) 0;
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -319,8 +319,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 4px 8px 6px;
-  padding: 4px 8px;
+  margin: var(--space-xs) var(--space-sm) 6px;
+  padding: var(--space-xs) var(--space-sm);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
   background: var(--bg-soft);
@@ -345,7 +345,7 @@ input.browse-filter {
   flex-direction: column;
 }
 .browse-tree-empty {
-  padding: 12px 14px;
+  padding: var(--space-md) 14px;
   color: var(--ink-3);
   font-size: var(--text-min);
 }
@@ -391,12 +391,12 @@ input.browse-filter {
   color: var(--ink);
   font: inherit;
   font-size: inherit;
-  padding: 0 4px;
+  padding: 0 var(--space-xs);
   outline: none;
 }
 .browse-tree .tree-row .pending-dot {
   margin-right: 0;
-  margin-left: 4px;
+  margin-left: var(--space-xs);
 }
 /* Each row carries its own actions button, revealed on hover or keyboard
    focus. It sits over the row's right edge rather than inside it: a button
@@ -444,35 +444,6 @@ input.browse-filter {
   color: var(--ink);
   font-weight: 600;
 }
-.browse-meta button.browse-meta-btn {
-  flex: 0 0 auto;
-  text-decoration: none;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
-  padding: 2px 8px;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-}
-.browse-meta button.browse-meta-btn:hover:not(:disabled) {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
-/* Redesign: "Git diff" / "Agent's edits" are TOGGLES now, not links to a
-   separate screen — the pressed one reads like the app's other pressed
-   controls (`aria-pressed`, not a CSS-only convention). */
-.browse-meta button.browse-meta-btn[aria-pressed='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg-elevated);
-}
-/* Greyed out (not merely explained after a click) when there is nothing to
-   diff — Tom: "SKILL.md is unchanged since HEAD — instead just grey out that
-   button if there's no diff, instead of allowing to open it." */
-.browse-meta button.browse-meta-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-  text-decoration: none;
-}
 /* Keep the meta strip on ONE line: the path truncates from its directory side
    (the basename always stays, full path on hover) instead of pushing the diff
    buttons onto a second row. No auto margin — in a wrapping flex row an auto
@@ -510,7 +481,7 @@ input.browse-filter {
   display: flex;
   flex-direction: column;
   gap: 9px;
-  padding: 12px 14px;
+  padding: var(--space-md) 14px;
 }
 .browse-skeleton-line {
   height: 9px;
@@ -536,7 +507,7 @@ input.browse-filter {
   position: relative;
 }
 .browse-tree-error {
-  padding: 12px 14px;
+  padding: var(--space-md) 14px;
   color: var(--danger);
   font-size: var(--text-min);
   word-break: break-word;
@@ -570,12 +541,12 @@ input.browse-filter {
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  padding: 4px 8px;
+  padding: var(--space-xs) var(--space-sm);
   font-size: var(--text-min);
   color: var(--ink-3);
 }
 .browse-breadcrumb-crumb {
-  padding: 1px 4px;
+  padding: 1px var(--space-xs);
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
@@ -588,7 +559,7 @@ input.browse-filter {
   color: var(--accent-strong);
 }
 .browse-breadcrumb-current {
-  padding: 1px 4px;
+  padding: 1px var(--space-xs);
   color: var(--ink);
 }
 /* A single long folder name wraps inside the tree column instead of widening it. */
@@ -599,7 +570,7 @@ input.browse-filter {
   text-align: left;
 }
 .browse-hidden-toggle {
-  padding: 2px 8px;
+  padding: 2px var(--space-sm);
   background: transparent;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -621,7 +592,7 @@ input.browse-filter {
   color: var(--ink);
 }
 .browse-places-toggle {
-  padding: 2px 8px;
+  padding: 2px var(--space-sm);
   background: transparent;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -637,11 +608,11 @@ input.browse-filter {
   min-width: 160px;
 }
 .browse-places-item {
-  padding: 5px 8px;
+  padding: 5px var(--space-sm);
   font-size: var(--text-min);
 }
 .browse-places-empty {
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   color: var(--ink-3);
   font-size: var(--text-min);
 }
@@ -650,7 +621,7 @@ input.browse-filter {
   align-items: center;
   gap: 6px;
   width: 100%;
-  padding: 4px 10px;
+  padding: var(--space-xs) 10px;
   background: transparent;
   border: 0;
   color: var(--ink);
@@ -681,14 +652,14 @@ input.browse-filter {
 .host-search-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: var(--space-sm);
+  padding: 6px var(--space-md);
   color: var(--ink-3);
 }
 .host-search-bar input {
   flex: 1;
   min-width: 0;
-  padding: 4px 8px;
+  padding: var(--space-xs) var(--space-sm);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
   background: var(--bg-soft);
@@ -700,35 +671,10 @@ input.browse-filter {
 .host-search-bar input:focus {
   border-color: var(--accent);
 }
-.host-search-btn {
-  flex: 0 0 auto;
-  padding: 3px 10px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  font-size: var(--text-min);
-  cursor: pointer;
-}
-.host-search-btn:hover {
-  background: var(--bg-soft);
-}
 .host-search-close {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--ink-3);
-  cursor: pointer;
+  padding: var(--space-xs);
 }
-.host-search-close:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
+
 .host-search-results {
   max-height: 40%;
   overflow: auto;
@@ -738,13 +684,13 @@ input.browse-filter {
   flex-direction: column;
 }
 .host-search-file-path {
-  padding: 4px 10px;
+  padding: var(--space-xs) 10px;
   color: var(--ink-2);
   font-size: var(--text-min);
 }
 .host-search-match {
   display: flex;
-  gap: 8px;
+  gap: var(--space-sm);
   width: 100%;
   padding: 2px 10px 2px 20px;
   background: transparent;
@@ -779,7 +725,7 @@ input.browse-filter {
   font-size: var(--text-min);
 }
 .file-search-section {
-  padding: 4px 10px;
+  padding: var(--space-xs) 10px;
   color: var(--ink-3);
   font-size: var(--text-min);
 }
@@ -802,7 +748,7 @@ input.browse-filter {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
   border: 1px solid var(--line);
@@ -829,36 +775,21 @@ input.browse-filter {
 .artifact-pane-bar {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
   border-bottom: 1px solid var(--line);
 }
 .artifact-pane-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
   color: var(--ink-2);
-  cursor: pointer;
 }
-.artifact-pane-btn:hover:not(:disabled) {
-  background: var(--bg-soft);
-}
-.artifact-pane-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
+
 .artifact-pane-address {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: baseline;
   gap: 10px;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
   overflow: hidden;
   white-space: nowrap;
 }
@@ -878,4 +809,7 @@ input.browse-filter {
   border: 0;
   min-height: 0;
   background: var(--bg-soft);
+}
+.web-pane-view {
+  display: flex;
 }

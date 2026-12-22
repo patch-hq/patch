@@ -16,14 +16,8 @@
 }
 .diff-panel-tool {
   font-family: var(--font-mono);
-  font-size: var(--text-min);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  font-weight: 500;
 }
 .diff-panel-path {
   font-family: var(--font-mono);
@@ -119,7 +113,7 @@
 .browse-meta-export-group {
   display: inline-flex;
   flex: 0 0 auto;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .browse-content-loading {
   position: absolute;
@@ -137,7 +131,7 @@
   background: var(--bg-elevated);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
   padding: 14px;
   font-size: var(--text-min);
 }
@@ -154,7 +148,7 @@
 .prompt-editor {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .prompt-editor-bar {
   display: flex;
@@ -163,7 +157,7 @@
 }
 .prompt-editor-tabs {
   display: flex;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .prompt-editor-bar button,
 .prompt-editor-find button {
@@ -177,7 +171,7 @@
 .prompt-editor-find {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .prompt-editor-find input {
   flex: 1;
@@ -185,7 +179,7 @@
 }
 .prompt-editor-preview {
   min-height: 240px;
-  padding: 8px 12px;
+  padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
   overflow: auto;

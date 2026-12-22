@@ -221,8 +221,8 @@ export class LiveChatState implements ChatState {
     return this.hosts.awayChanged(hostId, away);
   }
 
-  chatsTouchedByOutage(hostId: string, activeSince: number): Promise<string[]> {
-    return this.hosts.touchedByOutage(hostId, activeSince);
+  chatsTouchedByOutage(hostId: string): Promise<string[]> {
+    return this.hosts.touchedByOutage(hostId);
   }
 
   midTurnChatIds(hostId: string): string[] {
@@ -252,8 +252,8 @@ export class LiveChatState implements ChatState {
     return this.edits.rehome(chatId, hostId, folder);
   }
 
-  setDeleted(chatId: string, deleted: boolean): Promise<void> {
-    return this.edits.setDeleted(chatId, deleted);
+  changeByPerson(chatId: string, event: WireEvent): Promise<ChatStateEvent | null> {
+    return this.edits.changeByPerson(chatId, event);
   }
 
   setMessageCount(chatId: string, count: number): Promise<void> {
@@ -262,6 +262,10 @@ export class LiveChatState implements ChatState {
 
   linkContinuation(newChatId: string, oldChatId: string): Promise<ChatStateEvent[]> {
     return this.edits.linkContinuation(newChatId, oldChatId);
+  }
+
+  holdSpawn(spawn: Parameters<ChatState['holdSpawn']>[0]): Promise<ChatStateEvent> {
+    return this.edits.holdSpawn(spawn);
   }
 
   recordSpawnLocalId(chatId: string, localId: string): Promise<void> {

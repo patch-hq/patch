@@ -9,7 +9,7 @@
   /* The step is one card centred in the window. */
   align-content: safe center;
   background: var(--bg-app);
-  padding: 48px 24px;
+  padding: var(--space-xxxl) var(--space-xl);
   box-sizing: border-box;
 }
 .welcome-drag {
@@ -24,7 +24,7 @@
   flex-direction: column;
   gap: 28px;
   box-sizing: border-box;
-  padding: 32px 36px 24px;
+  padding: var(--space-xxl) 36px var(--space-xl);
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--bg-elevated);
@@ -75,8 +75,8 @@
 }
 .welcome-provider {
   display: grid;
-  gap: 12px;
-  padding: 16px 18px;
+  gap: var(--space-md);
+  padding: var(--space-lg) 18px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--bg-elevated);
@@ -85,7 +85,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-md);
 }
 .welcome-provider-name {
   font-size: var(--text-md);
@@ -113,7 +113,7 @@
 }
 .welcome-options {
   display: grid;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 /* The model list is never boxed in: a capped, scrolling list cut the expanded
    "More models" off with no visible scrollbar. The page scrolls instead. */
@@ -124,8 +124,8 @@
 .welcome-option {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: var(--space-md);
+  padding: var(--space-md) 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-elevated);
@@ -158,8 +158,8 @@
 .welcome-footer {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 8px -36px 0;
+  gap: var(--space-md);
+  margin: var(--space-sm) -36px 0;
   padding: 18px 36px 0;
   border-top: 1px solid var(--line);
 }
@@ -195,7 +195,7 @@
 .welcome-back {
   font: inherit;
   font-size: var(--text-min);
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   border: 0;
   border-radius: var(--radius-md);
   background: none;
@@ -242,7 +242,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px 16px;
+  padding: 14px var(--space-lg);
   border-radius: 12px;
   background: var(--accent-tint);
   color: var(--accent-strong);
@@ -252,7 +252,7 @@
 .welcome-phone {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 24px;
+  gap: var(--space-xl);
   align-items: center;
 }
 .welcome-phone > * {
@@ -260,13 +260,13 @@
 }
 .welcome-phone-side {
   display: grid;
-  gap: 12px;
+  gap: var(--space-md);
   justify-items: start;
 }
 .welcome-store {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   padding: 10px 14px;
   border-radius: var(--radius);
   background: var(--ink);
@@ -285,19 +285,19 @@
 }
 @media (max-width: 600px) {
   .welcome {
-    padding: 24px 0;
+    padding: var(--space-xl) 0;
     align-content: start;
   }
   .welcome-card {
-    padding: 24px 20px 18px;
+    padding: var(--space-xl) 20px 18px;
     border-radius: 0;
     border: 0;
     box-shadow: none;
     background: transparent;
   }
   .welcome-footer {
-    margin: 8px -20px 0;
-    padding: 16px 20px 0;
+    margin: var(--space-sm) -20px 0;
+    padding: var(--space-lg) 20px 0;
   }
   .welcome-phone {
     grid-template-columns: 1fr;
@@ -314,13 +314,13 @@
   list-style: none;
   counter-reset: s;
   display: grid;
-  gap: 12px;
+  gap: var(--space-md);
   font-size: var(--text-sm);
 }
 .welcome-phone-steps li {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   counter-increment: s;
 }
 .welcome-phone-steps li::before {
@@ -351,7 +351,7 @@
 }
 .welcome-qr canvas {
   display: block;
-  padding: 12px;
+  padding: var(--space-md);
   border-radius: 12px;
   background: var(--white);
   border: 1px solid var(--line);
@@ -363,14 +363,14 @@
 /* Where should agents run? and Add a computer or server (spec/05 § Desktop first run). */
 .machine-list {
   display: grid;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .machine-row {
   display: grid;
   grid-template-columns: 40px 1fr auto;
   gap: 14px;
   align-items: center;
-  padding: 12px 12px 12px 16px;
+  padding: var(--space-md) var(--space-md) var(--space-md) var(--space-lg);
   border: 1px solid var(--line);
   border-radius: 12px;
 }
@@ -391,23 +391,12 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.machine-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-min);
-  font-weight: 500;
-  color: var(--accent-strong);
-  background: var(--accent-tint);
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-}
 .machine-add {
   display: grid;
   grid-template-columns: 40px 1fr;
   gap: 14px;
   align-items: center;
-  padding: 12px 16px;
+  padding: var(--space-md) var(--space-lg);
   border: 1px dashed var(--line);
   border-radius: 12px;
   background: none;

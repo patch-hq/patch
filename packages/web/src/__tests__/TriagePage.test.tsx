@@ -1,3 +1,4 @@
+import { api as sharedApi } from '@patch/client';
 // spec/14 § Triage — every waiting chat as a card with the chat's own composer.
 import { serverRead } from '@patch/client/testing';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
@@ -9,7 +10,8 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
+  useReportsStore,
+  isResident,
 } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { seedChats } from '@patch/client/testing';
@@ -18,13 +20,13 @@ import { groupRefs } from './layoutFixtures.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { api } from '../api/rest.js';
-import { HistoryLedger } from '@patch/wire';
+import { HistoryLedger, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 
 vi.mock('../api/rest.js', () => ({
   api: {
     skills: vi.fn(async () => ({ skills: [] })),
-    readChats: vi.fn(async () => ({ done: 1, skipped: [] })),
     checkHooks: vi.fn(async () => ({ decision: 'pass' as const, results: [] })),
+    markChatReportsDone: vi.fn(async () => ({ ok: true })),
   },
 }));
 
@@ -83,11 +85,12 @@ async function reply(card: HTMLElement, text: string): Promise<void> {
 }
 
 beforeEach(() => {
+  vi.spyOn(sharedApi, 'readChats').mockResolvedValue({ done: 1, skipped: [] });
   localStorage.clear();
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   resetTriageSession();
   usePreferencesStore.setState({
-    preferences: { ...DEFAULT_PREFERENCES, experimentalTriage: true },
+    preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTriage: true },
   });
   ws.send.mockClear();
   ws.requestHistory.mockClear();
@@ -109,16 +112,25 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetOutbox();
+  useReportsStore.getState()._reset();
+  vi.mocked(api.markChatReportsDone).mockClear();
 });
 
 describe('TriagePage', () => {
-  it('shows every waiting chat at once, oldest first, each with its own composer', () => {
+  it('shows every waiting chat at once, oldest first, each with its own composer', async () => {
     mount();
     expect(titles()).toEqual(['first chat', 'second chat']);
-    expect(screen.getByTestId('triage-count').textContent).toBe('2 waiting');
+    expect(screen.queryByTestId('triage-count')).toBeNull();
     for (const c of cards()) expect(within(c).getByTestId('composer')).toBeTruthy();
-    expect(ws.requestHistory).toHaveBeenCalledWith('a');
+    await waitFor(() => expect(ws.requestHistory).toHaveBeenCalledWith('a'));
     expect(ws.requestHistory).toHaveBeenCalledWith('b');
+  });
+
+  it('opens the chat of each card, so its transcript is held and not only cached', async () => {
+    mount();
+    await waitFor(() => expect(ws.requestHistory).toHaveBeenCalledWith('b'));
+    expect(isResident('a')).toBe(true);
+    expect(isResident('b')).toBe(true);
   });
 
   it('draws the message as the chat does: markdown inside the message classes', () => {
@@ -129,12 +141,45 @@ describe('TriagePage', () => {
     expect(body.querySelectorAll('.content.md li')).toHaveLength(2);
   });
 
-  it('labels why each chat is waiting', () => {
+  it('shows no reason chip and a minimal composer: no call, model or context controls', () => {
     mount();
-    expect(cards().map((c) => within(c).getByTestId('triage-reason').textContent)).toEqual([
-      'Done',
-      'Question',
-    ]);
+    expect(screen.queryByTestId('triage-reason')).toBeNull();
+    const composer = within(cards()[0]!).getByTestId('composer');
+    expect(composer.classList.contains('is-minimal')).toBe(true);
+    expect(composer.querySelector('.composer-settings')).toBeNull();
+  });
+
+  it("shows the chat's open report in place of its last message", () => {
+    useReportsStore.getState().apply({
+      type: 'reports.state',
+      open: [
+        { id: 'r1', chatId: 'a', title: 'Morning email', body: '- Ruth\n- Plumber', createdAt: 5 },
+      ],
+    });
+    mount();
+    const report = within(cards()[0]!).getByTestId('triage-report');
+    expect(report.querySelector('.report-title')?.textContent).toBe('Morning email');
+    expect(report.querySelectorAll('.md li')).toHaveLength(2);
+    expect(within(cards()[0]!).getByTestId('triage-message').textContent).not.toContain(
+      'Message from',
+    );
+  });
+
+  it('Mark read on a chat with an open report marks its reports done', async () => {
+    useReportsStore.getState().apply({
+      type: 'reports.state',
+      open: [{ id: 'r1', chatId: 'a', title: 'Morning email', body: 'x', createdAt: 5 }],
+    });
+    mount();
+    fireEvent.click(within(cards()[0]!).getByTestId('triage-mark-read'));
+    await waitFor(() => expect(api.markChatReportsDone).toHaveBeenCalledWith('a'));
+  });
+
+  it('a reply to a chat with no open report does not touch reports', async () => {
+    mount();
+    await reply(cards()[1]!, 'ok');
+    await waitFor(() => expect(sentInputs()).toHaveLength(1));
+    expect(api.markChatReportsDone).not.toHaveBeenCalled();
   });
 
   it('sends a reply through the chat send path and moves the cursor on', async () => {
@@ -161,7 +206,7 @@ describe('TriagePage', () => {
     mount();
     fireEvent.click(within(cards()[1]!).getByTestId('triage-mark-read'));
     await waitFor(() => expect(titles()).toEqual(['first chat']));
-    expect(api.readChats).toHaveBeenCalledWith(['b']);
+    await waitFor(() => expect(sharedApi.readChats).toHaveBeenCalledWith(['b'], expect.anything()));
     expect(ws.send).not.toHaveBeenCalled();
     cleanup();
     mount();
@@ -257,7 +302,7 @@ describe('TriagePage', () => {
 
   it('says how to turn it on, and shows no cards, while the switch is off', () => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalTriage: false },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTriage: false },
     });
     mount();
     expect(screen.getByTestId('triage-off').textContent).toContain('Experimental features');

@@ -21,19 +21,24 @@ import { __clearLastAlert } from './stubs/react-native';
 import { clearCredential } from '../src/lib/credential';
 import { settingsFixture } from './testUtils/settingsFixtures';
 
+import { clearDeviceCopies } from '@patch/client';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
 vi.mock('../src/api/rest', () => ({
   api: {
     me: vi.fn(),
     healthz: vi.fn(async () => ({ ok: true, version: '1', gitSha: 'abc' })),
     version: vi.fn(() => new Promise(() => {})),
     models: vi.fn(async () => ({ models: [] })),
-    listJobs: vi.fn(),
     listAddresses: vi.fn(),
     enableJob: vi.fn(),
     disableJob: vi.fn(),
     settings: vi.fn(async () => settingsFixture()),
   },
 }));
+
+const listJobsSpy = vi.fn();
+const patchJobSpy = vi.fn();
 
 vi.mock('../src/lib/bootstrap', () => ({ teardown: vi.fn() }));
 
@@ -45,10 +50,15 @@ vi.mock('../src/lib/bootstrap', () => ({ teardown: vi.fn() }));
 const SCHEDULE_WORD = /\bschedules?\b/i;
 
 beforeEach(() => {
+  clearDeviceCopies();
+  resetOutbox();
+  listJobsSpy.mockReset();
+  patchJobSpy.mockReset().mockReturnValue(new Promise(() => {}));
+  mockClientApi({ listJobs: listJobsSpy, patchJob: patchJobSpy });
   vi.mocked(api.me)
     .mockReset()
     .mockReturnValue(new Promise(() => {}));
-  vi.mocked(api.listJobs).mockReset().mockResolvedValue({ jobs: [] });
+  listJobsSpy.mockReset().mockResolvedValue({ jobs: [] });
   vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   vi.mocked(api.enableJob).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.disableJob).mockReset().mockResolvedValue(undefined);
@@ -93,7 +103,7 @@ describe('Jobs naming — no "Schedule(s)" as a feature label', () => {
   });
 
   it('a populated Jobs screen routes rows to /settings/job-editor', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({
+    listJobsSpy.mockResolvedValue({
       jobs: [
         {
           id: 'job-1',

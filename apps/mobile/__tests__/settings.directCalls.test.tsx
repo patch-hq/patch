@@ -2,12 +2,12 @@
 // spec/15 § Settings tab): one setup for every device, On device or a cloud
 // engine at each step, checked against this phone.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react-test-renderer';
 import type { SpeechEngineReport } from '@patch/wire/direct-call';
-import { DirectCallRows } from '../src/components/settings/DirectCallsSection';
+import { DirectCallSetup } from '../src/components/settings/DirectCallsSection';
 import {
   renderRN as renderBase,
   findHost,
@@ -92,7 +92,6 @@ beforeEach(() => {
     .mockImplementation(async (patch) => ({
       preferences: { ...settingsFixture().preferences, ...patch },
     }));
-  usePreferencesStore.getState()._reset();
   resetHosts();
 });
 afterEach(() => {
@@ -101,8 +100,7 @@ afterEach(() => {
 
 /** The rows as the Call section draws them, from the loaded settings. */
 function Rows(): React.ReactElement {
-  const { details, preferences } = usePreferencesStore();
-  return <DirectCallRows devices={details!.devices} preferences={preferences} />;
+  return <DirectCallSetup />;
 }
 
 describe('Direct calls (phone)', () => {

@@ -25,7 +25,7 @@ import {
 import { SPECIAL_THREAD_IDS, stripMarkdown } from '@patch/wire';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { type Connection, useChatStore } from '@patch/client';
-import { SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from '../routes/settings/pages.js';
+import { SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from '@patch/wire/settings';
 import type { Kind, Ref, RefOf, Tab } from '../model/types.js';
 
 export interface TitleCtx {
@@ -465,6 +465,19 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
       (Lifecycle, { ref }) => (
         <Lifecycle section={ref.section} folder={ref.folder} host={ref.host} />
       ),
+    ),
+  },
+  web: {
+    title: (r) => new URL(r.url).host,
+    icon: Globe,
+    path: (r) => `/web${query({ url: r.url })}`,
+    parse: (url) => {
+      const target = url.searchParams.get('url');
+      return url.pathname === '/web' && target !== null ? { kind: 'web', url: target } : null;
+    },
+    Content: content(
+      () => import('../components/WebPane.js').then((m) => m.WebPane),
+      (Web, { ref, tab }) => <Web tabId={tab.id} url={ref.url} />,
     ),
   },
 };

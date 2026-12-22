@@ -61,7 +61,7 @@ function mount(a: ChatContextAnswer | Error, seq?: number): void {
 }
 
 beforeEach(() => {
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
 });
 afterEach(() => {
   cleanup();

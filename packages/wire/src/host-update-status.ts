@@ -6,6 +6,9 @@
 import { z } from 'zod';
 import type { HostInfoEvent } from './events.js';
 
+/** How long an update is held or failing before the host calls it stuck. */
+export const UPDATE_STUCK_AFTER_MS = 30 * 60_000;
+
 export const UPDATE_PHASES = ['download', 'verify', 'activate', 'restart', 'probation'] as const;
 export const UPDATE_RESULTS = ['succeeded', 'failed', 'rolled-back', 'held'] as const;
 export const UPDATE_CODES = [
@@ -98,28 +101,11 @@ const WHY: Record<(typeof UPDATE_CODES)[number], string> = {
   call: 'held by a call that has not ended',
 };
 
-/**
- * The status a surface should read: the host's own, or, for a host that predates
- * it, the one derived from its legacy `updateStuck`. Goes with the legacy fields.
- */
 /** A host's report as surfaces hold it, without its frame `type`. */
 export type HostReport = Omit<HostInfoEvent, 'type'>;
 
 export function updateStatusOf(host: HostReport): HostUpdateStatus | undefined {
-  if (host.update) return host.update;
-  const legacy = host.updateStuck;
-  if (!legacy) return undefined;
-  return {
-    ...(legacy.latestVersion ? { wanted: legacy.latestVersion } : {}),
-    since: legacy.since,
-    stuck: true,
-    outcome: {
-      result: legacy.reason === 'call' ? 'held' : 'failed',
-      code: legacy.reason === 'call' ? 'call' : 'installer',
-      message: legacy.error ?? '',
-      at: legacy.since,
-    },
-  };
+  return host.update;
 }
 
 /** Why a stuck update is stuck, in one line; undefined while the host does not call it stuck. */

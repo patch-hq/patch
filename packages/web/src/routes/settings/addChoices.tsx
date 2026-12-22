@@ -1,3 +1,4 @@
+import { writeShared } from '@patch/client';
 // The ways to add an account to each provider (spec/10 § Signing in, spec/14 §
 // Credit sources). A choice draws its own form in the provider's card; the
 // provider says which choices it has and the card does the rest.
@@ -10,7 +11,6 @@ import { ChatGPTSignIn } from '../../components/ChatGPTSignIn.js';
 import { ClaudeSignIn } from '../../components/ClaudeSignIn.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { addBedrock, BedrockForm } from './BedrockForm.js';
-import { writeShared } from './sharedWrite.js';
 
 export interface AddChoice {
   id: string;

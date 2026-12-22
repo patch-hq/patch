@@ -85,23 +85,22 @@ describe('RateLimitCard', () => {
     expect(queryHost(r.root, byTestId('rate-limit-account-b'))).toBeNull();
   });
 
-  it('a pinned chat says it stays on its account, and moving it says so and sends no re-send', () => {
+  it('a pinned chat names its account, offers Automatic then the others, and waits for the host after a choice', () => {
     accounts(['a', 'b']);
-    const pinned = {
-      ...row({ accountId: 'a', accountLabel: 'a' }),
-      preferredAccountId: 'a',
-    } as ChatRow;
+    const pinned = { ...row({ accountId: 'a' }), preferredAccountId: 'a' } as ChatRow;
     const r = renderRN(<RateLimitCard row={pinned} />);
-    expect(hasText(findHost(r.root, byTestId('rate-limit-next')), 'stays on a')).toBe(true);
-    const move = findHost(r.root, byTestId('rate-limit-account-b'));
-    expect(hasText(move, 'Move this chat to b')).toBe(true);
-    actSync(() => move.props.onPress());
-    expect(wsSend).toHaveBeenCalledTimes(1);
+    expect(hasText(findHost(r.root, byTestId('rate-limit-next')), 'Set to a')).toBe(true);
+    expect(queryHost(r.root, byTestId('rate-limit-account-a'))).toBeNull();
+    expect(hasText(findHost(r.root, byTestId('rate-limit-account-auto')), 'Use Automatic')).toBe(
+      true,
+    );
+    actSync(() => findHost(r.root, byTestId('rate-limit-account-b')).props.onPress());
     expect(wsSend).toHaveBeenCalledWith({
       type: 'chat.account_request',
       chatId: 'c1',
       preferredAccountId: 'b',
     });
+    expect(findHost(r.root, byTestId('rate-limit-account-auto')).props.disabled).toBe(true);
   });
 
   it('another provider with room is a row that drafts a linked chat on its model', async () => {

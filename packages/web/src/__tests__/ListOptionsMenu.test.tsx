@@ -1,11 +1,12 @@
 // ListOptionsMenu — grouping and sort as one menu beside the filter.
 
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
+import { useListViewStore } from '@patch/client';
+import { usePreferencesStore } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { ListOptionsMenu } from '../components/sidebar/ListOptionsMenu.js';
 import { SidebarViewMenu } from '../components/SidebarViewMenu.js';
-import { useUiStore } from '../stores/uiStore.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function openMenu(): void {
@@ -15,10 +16,14 @@ function openMenu(): void {
 describe('ListOptionsMenu', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     localStorage.clear();
-    useUiStore.setState({ chatSort: 'recent', groupSort: 'same-as-chats', grouping: 'project' });
+    useListViewStore.setState({
+      chatSort: 'recent',
+      groupSort: 'same-as-chats',
+      grouping: 'project',
+    });
   });
   afterEach(() => cleanup());
 
@@ -39,9 +44,8 @@ describe('ListOptionsMenu', () => {
     expect(screen.getByTestId('sidebar-chat-sort-recent')).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('sidebar-chat-sort-created')).toBeTruthy();
     fireEvent.click(screen.getByTestId('sidebar-chat-sort-name'));
-    expect(useUiStore.getState().chatSort).toBe('name');
-    expect(localStorage.getItem('patch.sidebar.chatSort')).toBe('name');
-    expect(useUiStore.getState().groupSort).toBe('same-as-chats');
+    expect(useListViewStore.getState().chatSort).toBe('name');
+    expect(useListViewStore.getState().groupSort).toBe('same-as-chats');
   });
 
   it('switches the grouping and persists it', () => {
@@ -49,8 +53,7 @@ describe('ListOptionsMenu', () => {
     openMenu();
     expect(screen.getByTestId('sidebar-grouping-project')).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByTestId('sidebar-grouping-status'));
-    expect(useUiStore.getState().grouping).toBe('status');
-    expect(localStorage.getItem('patch.sidebar.grouping')).toBe('status');
+    expect(useListViewStore.getState().grouping).toBe('status');
   });
 
   it('closes on Escape', () => {

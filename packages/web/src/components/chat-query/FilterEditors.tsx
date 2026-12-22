@@ -79,7 +79,7 @@ export function DateRangeEditor({
           <button
             key={p.id}
             type="button"
-            className="cq-pick"
+            className="chip"
             data-testid={`cq-pick-${p.id}`}
             onClick={() => set(p.range(now))}
           >

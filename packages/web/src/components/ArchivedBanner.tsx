@@ -1,52 +1,30 @@
-// ArchivedBanner — shown in the chat panel when the open chat is archived
-// (patch/todo.md: "Archived state does not show in chat. Need a way to show it
-// and unarchive it (archive should still allow sending messages)").
-//
-// An archived chat still opens with its full transcript AND composer — you can
-// keep talking to it while it stays archived (archive is sticky; sending does
-// NOT un-archive — spec/04 § Lifecycle). This banner makes the otherwise-
-// invisible archived state visible and offers the ONLY un-archive path: a
-// direct Unarchive control. Optimistic flip, reverting + surfacing a toast on
-// failure (NO FALLBACK) — mirrors the sidebar's per-row archive.
+// Shown when the open chat is archived. An archived chat keeps its transcript and composer;
+// sending does not un-archive it (spec/04 § Lifecycle), so this is the only way back.
 
 import type { JSX } from 'react';
-import { Archive, PackageOpen } from 'lucide-react';
-import { type ChatRow, useChatStore } from '@patch/client';
-import { useUiStore } from '../stores/uiStore.js';
-import { api } from '../api/rest.js';
-import { errorCopy } from '@patch/wire';
+import type { ChatRow } from '@patch/client';
+import { setArchived } from '../lib/chatChanges.js';
+import { Banner } from './Banner.js';
 
 export function ArchivedBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const patchRow = useChatStore((s) => s.patchRow);
-  const pushError = useUiStore((s) => s.pushError);
-
   if (row.status !== 'archived') return null;
-
-  async function unarchive(): Promise<void> {
-    patchRow(row.chatId, { status: 'active' });
-    try {
-      await api.archiveChat(row.chatId, false);
-    } catch (err) {
-      patchRow(row.chatId, { status: 'archived' });
-      pushError(errorCopy.failed('unarchive'), { detail: err as Error });
-    }
-  }
-
   return (
-    <div className="archived-banner" data-testid="archived-banner" role="status">
-      <span className="archived-banner-label">
-        <Archive size={14} aria-hidden />
-        Archived
-      </span>
-      <button
-        type="button"
-        className="chip archived-unarchive-btn"
-        data-testid="unarchive-btn"
-        onClick={() => void unarchive()}
-      >
-        <PackageOpen size={14} aria-hidden />
-        Unarchive
-      </button>
-    </div>
+    <Banner
+      tone="muted"
+      className="banner-chat"
+      testId="archived-banner"
+      actions={
+        <button
+          type="button"
+          className="btn btn-sm"
+          data-testid="unarchive-btn"
+          onClick={() => setArchived(row.chatId, false)}
+        >
+          Unarchive
+        </button>
+      }
+    >
+      Archived
+    </Banner>
   );
 }

@@ -2,98 +2,84 @@
 
 import {
   DEFAULT_SHARED_SETTINGS,
-  limitBehaviourFromAutoResume,
-  relayFrom,
   TTS_VOICE_SETTING,
   type SharedSettings,
-  type VoiceRelayInstructions,
+  type TtsBackendId,
 } from '@patch/wire';
 import type { CostLimits } from './audio/call-cost-guard.js';
 import type { HostStateFile, HostStateStore } from './hostState.js';
-import type { MeetingPrompts } from './meeting.js';
 
-/** Persisted, and given a value when host.json has none. */
-const DEFAULTED = [
-  'hostName',
-  'runsManager',
-  'ttsBackend',
-  'chatNameInterval',
-  'autoJobs',
-  'managerContextWindow',
-  'goalStringency',
-  'goalGuidance',
-  'goalModel',
-  'watchCheckInPrompt',
-  'watchCheckInMinutes',
-  'autoResumeRateLimit',
-  'limitBehaviour',
-  'autoUpdateHosts',
-  'questionExpiry',
-  'questionExpirySeconds',
-  'questionExpiredPrompt',
-  'toolPromptOverrides',
-  'promptOverrides',
-  'smallJobModels',
-  'harnessMemoryEnabled',
-  'harnessMcpServers',
-  'patchMcpEnabled',
-  'keepAwakeOnAc',
-  'voiceToolGroupsOff',
-  'agentToolGroupsOff',
-] as const satisfies readonly (keyof HostStateFile)[];
-type Defaulted = (typeof DEFAULTED)[number];
+/**
+ * How the host keeps each snapshot setting it mirrors. `own`: persisted, and the
+ * host fills its own default. `defaulted`: persisted, and the account's default
+ * until host.json says. `optional`: persisted, and absent until the account says.
+ * `live`: from the last snapshot, never persisted; the next connect sends it again.
+ */
+const KEPT = {
+  hostName: 'own',
+  ttsBackend: 'own',
+  keepAwakeOnAc: 'own',
+  autoJobs: 'defaulted',
+  managerContextWindow: 'defaulted',
+  goalStringency: 'defaulted',
+  goalModel: 'defaulted',
+  watchCheckInMinutes: 'defaulted',
+  limitBehaviour: 'defaulted',
+  autoUpdateHosts: 'defaulted',
+  questionExpiry: 'defaulted',
+  questionExpirySeconds: 'defaulted',
+  promptOverrides: 'defaulted',
+  smallJobModels: 'defaulted',
+  harnessMemoryEnabled: 'defaulted',
+  harnessMcpServers: 'defaulted',
+  patchMcpEnabled: 'defaulted',
+  voiceToolGroupsOff: 'defaulted',
+  agentToolGroupsOff: 'defaulted',
+  defaultModel: 'optional',
+  elevenLabsModel: 'optional',
+  elevenLabsSpeechModel: 'optional',
+  harnessSkills: 'optional',
+  ...(Object.fromEntries(Object.values(TTS_VOICE_SETTING).map((k) => [k, 'optional'])) as {
+    [K in (typeof TTS_VOICE_SETTING)[TtsBackendId]]: 'optional';
+  }),
+  experimentalPhoneControl: 'live',
+  experimentalComputerUse: 'live',
+  experimentalScreens: 'live',
+  agentsCanCall: 'live',
+  voiceConfig: 'live',
+  callMode: 'live',
+  voiceAgent: 'live',
+  voiceTones: 'live',
+  deviceDictation: 'live',
+  videoSharpness: 'live',
+  voiceStartMessages: 'live',
+  voiceProfiles: 'live',
+  voiceMatchThreshold: 'live',
+  sttNoSpeechThreshold: 'live',
+  sttLogprobThreshold: 'live',
+  meetingResearchSeconds: 'live',
+  meetingTranscriptionModel: 'live',
+  accountStrategy: 'live',
+  backgroundAccount: 'live',
+  folderAccounts: 'live',
+} as const;
 
-/** Persisted, and absent until the account says. */
-const OPTIONAL = [
-  'managerPrompt',
-  'managerFolder',
-  'defaultModel',
-  'elevenLabsModel',
-  'elevenLabsSpeechModel',
-  ...Object.values(TTS_VOICE_SETTING),
-  'harnessSystemPrompt',
-  'harnessToolsPrompt',
-  'harnessSkills',
-] as const satisfies readonly (keyof HostStateFile)[];
-type Optional = (typeof OPTIONAL)[number];
+type KeptAs<K extends 'own' | 'defaulted' | 'optional' | 'live'> = {
+  [Key in keyof typeof KEPT]: (typeof KEPT)[Key] extends K ? Key : never;
+}[keyof typeof KEPT];
+type Defaulted = KeptAs<'own' | 'defaulted'>;
+type Persisted = Required<Pick<HostStateFile, Defaulted>> & Pick<HostStateFile, KeptAs<'optional'>>;
 
-type Persisted = Required<Pick<HostStateFile, Defaulted>> & Pick<HostStateFile, Optional>;
+const keysKept = (...kinds: string[]): string[] =>
+  Object.entries(KEPT)
+    .filter(([, kind]) => kinds.includes(kind))
+    .map(([key]) => key);
 
-/** From the last snapshot, never persisted: the next connect sends them again. */
-const LIVE = [
-  'experimentalPhoneControl',
-  'experimentalComputerUse',
-  'experimentalScreens',
-  'agentsCanCall',
-  'voiceConfig',
-  'callMode',
-  'voiceAgent',
-  'voiceTones',
-  'deviceDictation',
-  'managerVoicePrompt',
-  'voiceInstructions',
-  'voiceDirectCallReply',
-  'videoSharpness',
-  'voiceStartMessages',
-  'voiceProfiles',
-  'voiceGuestPrompt',
-  'voiceMatchThreshold',
-  'sttNoSpeechThreshold',
-  'sttLogprobThreshold',
-  'meetingResearchSeconds',
-  'meetingTranscriptionModel',
-  'accountStrategy',
-  'backgroundAccount',
-  'folderAccounts',
-] as const satisfies readonly (keyof SharedSettings)[];
-
-type Live = Pick<SharedSettings, (typeof LIVE)[number]> & {
+type Live = Pick<SharedSettings, KeptAs<'live'>> & {
   agentDefaultModel?: string;
   specialThreadModel?: string;
   webBotAuthEnabled: boolean;
   callCostLimits: CostLimits;
-  voiceRelay: VoiceRelayInstructions;
-  meetingPrompts: MeetingPrompts;
   meetingModels: { analysis: string; cleanup: string; research: string };
 };
 
@@ -104,23 +90,10 @@ export type HostSettings = HostSettingsFields & {
 };
 
 /** Every persisted field; `set` writes the ones a patch names. */
-const PERSISTED_KEYS = new Set<string>([...DEFAULTED, ...OPTIONAL]);
+const PERSISTED_KEYS = new Set(keysKept('own', 'defaulted', 'optional'));
 
-/** Defaulted fields the host fills itself rather than from the account's defaults. */
-const OWN_DEFAULTS = [
-  'hostName',
-  'runsManager',
-  'ttsBackend',
-  'keepAwakeOnAc',
-] as const satisfies readonly Defaulted[];
-
-const FROM_DEFAULTS = [
-  ...LIVE,
-  ...DEFAULTED.filter(
-    (k): k is Exclude<Defaulted, (typeof OWN_DEFAULTS)[number]> =>
-      !(OWN_DEFAULTS as readonly string[]).includes(k),
-  ),
-] as const;
+/** What a host that has not heard from the account yet runs on: the account's own defaults. */
+const FROM_DEFAULTS = keysKept('defaulted', 'live') as KeptAs<'defaulted' | 'live'>[];
 
 const pick = <T, K extends keyof T>(o: T, keys: readonly K[]): Pick<T, K> =>
   Object.fromEntries(keys.map((k) => [k, o[k]])) as Pick<T, K>;
@@ -130,12 +103,6 @@ export const derivedFrom = (n: SharedSettings) => ({
   callCostLimits: {
     warnUsd: n.callCostWarnUsd,
     ...(n.callCostAutoStop ? { autoStopUsd: n.callCostAutoStopUsd } : {}),
-  },
-  voiceRelay: relayFrom(n),
-  meetingPrompts: {
-    now: n.meetingNowPrompt,
-    notes: n.meetingNotesPrompt,
-    actions: n.meetingActionsPrompt,
   },
   meetingModels: {
     analysis: n.meetingAnalysisModel,
@@ -151,7 +118,6 @@ export function createHostSettings(store: HostStateStore, hostName: string): Hos
     ...pick(DEFAULT_SHARED_SETTINGS, FROM_DEFAULTS),
     ...derivedFrom(DEFAULT_SHARED_SETTINGS),
     hostName,
-    runsManager: false,
     ttsBackend: 'kokoro',
     managerContextWindow: 200,
     webBotAuthEnabled: false,
@@ -163,8 +129,5 @@ export function createHostSettings(store: HostStateStore, hostName: string): Hos
       if (kept.length > 0) store.update(Object.fromEntries(kept));
     },
   };
-  // A host state written before the setting reads as what autoResumeRateLimit meant.
-  if (p.limitBehaviour === undefined)
-    settings.limitBehaviour = limitBehaviourFromAutoResume(settings.autoResumeRateLimit);
   return settings;
 }

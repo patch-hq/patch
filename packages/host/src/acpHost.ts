@@ -3,8 +3,8 @@
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
-import { readAccountExhaustion, writeAccountExhaustion } from './accountAvailabilityStore.js';
-import { AcpAccounts, type AcpRoute } from './acpAccounts.js';
+import type { AccountState } from './accounts/accountState.js';
+import { AcpAccounts } from './acpAccounts.js';
 import { AcpBackend } from './acpBackend.js';
 import { ACP_BACKEND_ID, AcpRegistry } from './acpRegistry.js';
 import type { HostSettings } from './hostSettings.js';
@@ -16,6 +16,7 @@ export interface AcpHostDeps {
   patchHome: string;
   logger: Logger;
   settings: Pick<HostSettings, 'accountStrategy'>;
+  state: AccountState;
   providerKeys: Pick<ProviderKeyStore, 'get'>;
   send: (event: WireEvent) => void;
   /** The configured agents or their state changed. */
@@ -24,34 +25,20 @@ export interface AcpHostDeps {
 
 export function createAcpHost(d: AcpHostDeps) {
   const { logger } = d;
-  // What an agent said about each account is reported to the server, which derives the
-  // account's state from it, and kept across a restart like Claude's.
-  const availabilityPath = join(d.patchHome, 'acp-account-availability.json');
-  const accounts: AcpAccounts = new AcpAccounts({
-    initial: readAccountExhaustion(availabilityPath),
-    onChange: (entries) => {
-      try {
-        writeAccountExhaustion(availabilityPath, entries);
-      } catch (err) {
-        logger.error(
-          { err: (err as Error).message },
-          'ACP account refusals could not be saved; they hold until the host restarts',
-        );
-      }
-      d.send(accounts.report(d.hostId, ACP_BACKEND_ID));
-    },
-  });
-  /** Which account a turn on this agent runs on: the shared order and the agent's strategy, or a chat's lock, which the shared limit behaviour never moves. */
-  const route = (agentId: string, preferred?: string): AcpRoute => ({
-    strategy: d.settings.accountStrategy.acp?.[agentId] ?? 'priority',
-    ...(preferred !== undefined ? { preferred } : {}),
+  const accounts: AcpAccounts = new AcpAccounts(d.state.ledger, () =>
+    d.send(accounts.report(d.hostId, ACP_BACKEND_ID)),
+  );
+  d.state.directory.register('acp', {
+    held: (scope) => accounts.held(scope),
+    strategy: (scope) => d.settings.accountStrategy.acp?.[scope.split(':')[1]!] ?? 'priority',
   });
   const registry = new AcpRegistry({
     providerKey: (id) => d.providerKeys.get(id),
-    accountKey: (agentId, accountId) =>
-      accountId !== undefined
-        ? accounts.get(accountId)?.apiKey
-        : accounts.resolve(agentId, route(agentId))?.apiKey,
+    accountKey: (agentId, accountId) => {
+      if (accountId !== undefined) return accounts.get(accountId)?.apiKey;
+      const choice = d.state.chooser.choose({ scope: `acp:${agentId}` });
+      return 'account' in choice ? accounts.get(choice.account.id)?.apiKey : undefined;
+    },
     baseEnv: () => ({ ...process.env }),
     scratchDir: join(d.patchHome, 'acp-probe'),
     clientVersion: VERSION,
@@ -68,5 +55,5 @@ export function createAcpHost(d: AcpHostDeps) {
     },
     worked: (accountId) => accounts.noteWorked(accountId),
   });
-  return { accounts, registry, backend, route, changed: d.onChange };
+  return { accounts, registry, backend, changed: d.onChange };
 }

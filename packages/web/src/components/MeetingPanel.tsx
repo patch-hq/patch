@@ -26,9 +26,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  DEFAULT_MEETING_ACTIONS_PROMPT,
-  DEFAULT_MEETING_NOTES_PROMPT,
-  DEFAULT_MEETING_NOW_PROMPT,
   MEETING_CLEANUP_INSTRUCTIONS,
   MEETING_NOTES_FRAME,
   MEETING_RESEARCH_INSTRUCTIONS,
@@ -44,6 +41,9 @@ import {
   type MeetingTopic,
   type DisplayBadge,
   deriveBadge,
+  PROMPT_CATALOGUE,
+  hashText,
+  promptTextById,
 } from '@patch/wire';
 import {
   addAction,
@@ -72,31 +72,15 @@ import {
 import { writeupBodyHtml, writeupFromBody, writeupText } from '../lib/meetingWriteup.js';
 import { isMeetingShown, useMeetingStore, type MeetingView } from '../stores/meetingStore.js';
 import { parseMeetingNotes, type MeetingNote } from '../lib/meetingNotes.js';
-import { patchShared } from '../routes/settings/sharedWrite.js';
-import { MeetingModelRows, MeetingTimingRows } from '../routes/settings/MeetingRows.js';
+import { SettingRows } from '../routes/settings/SettingsPageView.js';
 import { Group, Pills, Row } from '../routes/settings/ui.js';
 import { Toggle } from './Toggle.js';
 import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
-import {
-  useChatStore,
-  usePresenceStore,
-  type AccountPreferences,
-  usePreferencesStore,
-} from '@patch/client';
+import { savePrompts, useChatStore, useNow, usePreference, usePresenceStore } from '@patch/client';
+import { Tag, type TagTone } from './Tag.js';
 
 const DECISION = /^Decision:\s*/;
-
-function useNow(running: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return;
-    setNow(Date.now());
-    const h = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(h);
-  }, [running]);
-  return now;
-}
 
 /** The named speed matching what the host is running, else the saved choice. */
 function speedOf(meeting: MeetingState): string {
@@ -114,28 +98,10 @@ const MEETING_ENGINE_LABELS = pickerLabels<MeetingEngine>(pickerProviders('meeti
 
 type PromptKey = 'now' | 'notes' | 'actions';
 
-const PROMPT_FIELDS: Record<
-  PromptKey,
-  { title: string; when: string; field: keyof AccountPreferences; fallback: string }
-> = {
-  now: {
-    title: 'Now',
-    when: 'each notes pass',
-    field: 'meetingNowPrompt',
-    fallback: DEFAULT_MEETING_NOW_PROMPT,
-  },
-  notes: {
-    title: 'Notes',
-    when: 'each notes pass',
-    field: 'meetingNotesPrompt',
-    fallback: DEFAULT_MEETING_NOTES_PROMPT,
-  },
-  actions: {
-    title: 'Actions',
-    when: 'each notes pass',
-    field: 'meetingActionsPrompt',
-    fallback: DEFAULT_MEETING_ACTIONS_PROMPT,
-  },
+const PROMPT_FIELDS: Record<PromptKey, { title: string; when: string; id: string }> = {
+  now: { title: 'Now', when: 'each notes pass', id: 'meeting.now' },
+  notes: { title: 'Notes', when: 'each notes pass', id: 'meeting.notes' },
+  actions: { title: 'Actions', when: 'each notes pass', id: 'meeting.actions' },
 };
 
 /** The passes whose instructions are fixed in the host: shown so it is clear what each is told. */
@@ -168,16 +134,21 @@ const FIXED_PROMPTS: Array<{ id: string; title: string; when: string; text: stri
 
 /** One editable meeting prompt, folded to its name until opened; applies from the next pass. */
 export function PromptBlock({ k }: { k: PromptKey }) {
-  const { title, when, field, fallback } = PROMPT_FIELDS[k];
-  const saved = usePreferencesStore((s) => String(s.preferences[field]));
+  const { title, when, id } = PROMPT_FIELDS[k];
+  const saved = usePreference((p) => promptTextById(id, p.promptOverrides));
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(saved);
   // Reload the text when it is opened, not on every preference push mid-typing.
   useEffect(() => {
     if (open) setDraft(saved);
   }, [open]);
-  const save = (text: string) =>
-    void patchShared(`${title.toLowerCase()} prompt`, { [field]: text });
+  const save = (text: string | null) =>
+    void savePrompts({
+      [id]:
+        text === null
+          ? null
+          : { text, baseHash: hashText(PROMPT_CATALOGUE.get(id).default), editedAt: Date.now() },
+    });
   return (
     <div className="mm-prompt" data-testid={`meeting-prompt-${k}`} data-open={open}>
       <button
@@ -202,18 +173,18 @@ export function PromptBlock({ k }: { k: PromptKey }) {
           <div className="mm-prompt-actions">
             <button
               type="button"
-              className="mm-btn"
+              className="btn"
               data-testid="meeting-prompt-reset"
               onClick={() => {
-                setDraft(fallback);
-                save(fallback);
+                setDraft(promptTextById(id, {}));
+                save(null);
               }}
             >
               Reset to default
             </button>
             <button
               type="button"
-              className="mm-do"
+              className="btn btn-primary"
               data-testid="meeting-prompt-save"
               disabled={draft.trim() === '' || draft === saved}
               onClick={() => save(draft)}
@@ -323,14 +294,15 @@ function MeetingPill({ meeting, prefix }: { meeting: MeetingState; prefix?: stri
   const now = useNow(meeting.status === 'live');
   const elapsed = meetingElapsedMs(meeting, now);
   return (
-    <span
-      className={meeting.status === 'ended' ? 'mm-pill ended' : 'mm-pill'}
+    <Tag
+      tone={meeting.status === 'ended' ? undefined : 'accent'}
+      className="mm-pill"
       data-testid="meeting-pill"
     >
       {meeting.status === 'live' ? <span className="mm-dot" /> : null}
       {prefix ?? (meeting.status === 'paused' ? 'Paused · ' : '')}
       {formatMeetingClock(elapsed)}
-    </span>
+    </Tag>
   );
 }
 
@@ -591,7 +563,7 @@ function MeetingAlerts({ chatId, meeting }: { chatId: string; meeting: MeetingSt
         >
           <button
             type="button"
-            className="mm-btn"
+            className="btn btn-sm"
             data-testid="meeting-listen-here"
             onClick={(e) => {
               e.stopPropagation();
@@ -623,7 +595,7 @@ export function MeetingSwitches({ chatId, meeting }: { chatId: string; meeting: 
 /** What the settings button opens: this meeting, the models, timing, and every prompt. */
 function MeetingSettingsPane({ chatId, meeting }: { chatId: string; meeting: MeetingState }) {
   const speeds = Object.keys(MEETING_SPEEDS);
-  const defaultEngine = usePreferencesStore((s) => s.preferences.voiceConfig.meeting);
+  const defaultEngine = usePreference((p) => p.voiceConfig.meeting);
   return (
     <div className="mm-settings" data-testid="meeting-settings">
       <Group label="This meeting">
@@ -656,10 +628,12 @@ function MeetingSettingsPane({ chatId, meeting }: { chatId: string; meeting: Mee
         ) : null}
       </Group>
       <Group label="Models" testid="meeting-models">
-        <MeetingModelRows />
+        <SettingRows
+          ids={['meeting-analysis-model', 'meeting-cleanup-model', 'meeting-research-model']}
+        />
       </Group>
       <Group label="Timing" testid="meeting-timing">
-        <MeetingTimingRows />
+        <SettingRows ids={['meeting-analyse-seconds', 'meeting-research-seconds']} />
       </Group>
       <Group label="Prompts">
         <div className="mm-prompts" data-testid="meeting-prompts">
@@ -962,7 +936,7 @@ function FeedItemRow({ chatId, item }: { chatId: string; item: FeedItem }) {
   const a = item.action;
   return (
     <div className="mm-line" data-testid="meeting-feed-action" data-status={a.status}>
-      <span className="mm-chip act">{a.kind === 'agent' ? 'Agent task' : 'Action'}</span>
+      <Tag tone="waiting">{a.kind === 'agent' ? 'Agent task' : 'Action'}</Tag>
       <span className="mm-line-t">
         {actionOwnerLabel(a) ? `${actionOwnerLabel(a)}: ` : ''}
         {a.title}
@@ -975,7 +949,7 @@ function FeedItemRow({ chatId, item }: { chatId: string; item: FeedItem }) {
 function NoteRow({ chatId, note }: { chatId: string; note: MeetingNote }) {
   return (
     <div className="mm-line mine" data-testid="meeting-note">
-      <span className="mm-chip note">Note</span>
+      <Tag>Note</Tag>
       <Editable
         value={note.text}
         testid="meeting-note-text"
@@ -1200,7 +1174,7 @@ function WriteupFold({ chatId, meeting }: { chatId: string; meeting: MeetingStat
           <ChevronRight size={14} aria-hidden="true" />
         </button>
         <div className="nm">
-          <span className="mm-chip">Write-up</span>
+          <Tag tone="accent">Write-up</Tag>
           {w ? null : failure ? null : (
             <span className="mm-wait" data-testid="meeting-writeup-wait">
               Writing…
@@ -1309,7 +1283,17 @@ const CARD_LABEL: Record<MeetingCard['kind'], string> = {
   fact: 'Fact check',
   answer: 'Answer',
 };
+const CARD_TONE: Record<MeetingCard['kind'], TagTone> = {
+  explained: 'accent',
+  fact: 'waiting',
+  answer: 'permission',
+};
 const VERDICT_LABEL = { correct: 'Correct', off: 'Off', unclear: 'Unclear' } as const;
+const VERDICT_TONE: Record<keyof typeof VERDICT_LABEL, TagTone | undefined> = {
+  correct: 'accent',
+  off: 'waiting',
+  unclear: undefined,
+};
 
 /** A research card on one line: kind, what it is about, the verdict and source. Open by default, folds to one line. */
 function ResearchCard({ card }: { card: MeetingCard }) {
@@ -1322,20 +1306,20 @@ function ResearchCard({ card }: { card: MeetingCard }) {
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <span className="mm-chip" data-testid="meeting-card-kind">
+        <Tag tone={CARD_TONE[card.kind]} data-testid="meeting-card-kind">
           {CARD_LABEL[card.kind]}
-        </span>
+        </Tag>
         <span className="mm-line-t" data-testid="meeting-card-title">
           {card.title}
         </span>
         {card.verdict ? (
-          <span
-            className="mm-verdict"
+          <Tag
+            tone={VERDICT_TONE[card.verdict]}
             data-testid="meeting-card-verdict"
             data-verdict={card.verdict}
           >
             {VERDICT_LABEL[card.verdict]}
-          </span>
+          </Tag>
         ) : null}
         <ChevronDown className="mm-card-chev" size={14} aria-hidden="true" />
       </button>
@@ -1390,9 +1374,9 @@ export function MeetingEditChips({
   return (
     <div className="mm-edit-chips">
       {mine.map((e) => (
-        <span key={e.id} className="mm-edit-chip" data-testid="meeting-edit-chip">
+        <Tag key={e.id} tone="accent" data-testid="meeting-edit-chip">
           ✓ {e.label}
-        </span>
+        </Tag>
       ))}
     </div>
   );

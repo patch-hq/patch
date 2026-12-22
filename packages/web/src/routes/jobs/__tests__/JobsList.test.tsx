@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api as sharedApi } from '@patch/client';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { Job } from '@patch/wire/jobs';
-import { JOBS_CACHE_KEY, loadCachedJobs } from '@patch/client';
+import { jobsCopy } from '@patch/client';
 import { NO_JOB_FILTER } from '../../../lib/jobFilter.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { api } from '../../../api/rest.js';
 import { JobsList } from '../list/JobsList.js';
-import { follows, makeJob } from './fixtures.js';
+import { follows, makeJob } from '@patch/client/testing';
 
 const openRef = vi.hoisted(() => vi.fn());
 vi.mock('../../../lib/open.js', async (orig) => ({
@@ -20,7 +21,7 @@ vi.mock('../../../lib/open.js', async (orig) => ({
 type Row = Job & { latestRun?: { ts: number; status: string } | null; inFlight?: number };
 
 function serve(jobs: Row[]): void {
-  vi.spyOn(api, 'listJobs').mockResolvedValue({ jobs });
+  vi.spyOn(sharedApi, 'listJobs').mockResolvedValue({ jobs });
 }
 
 function renderList() {
@@ -151,15 +152,17 @@ describe('row actions', () => {
 
   it('Archive patches the job; an archived job offers Unarchive', async () => {
     serve([makeJob({ id: 'a' })]);
-    const patch = vi.spyOn(api, 'patchJob').mockResolvedValue({});
+    const patch = vi.spyOn(sharedApi, 'patchJob').mockResolvedValue({});
     renderList();
     fireEvent.click(within(await menuFor('a')).getByText('Archive'));
-    await waitFor(() => expect(patch).toHaveBeenCalledWith('a', { archived: true }));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith('a', { archived: true }, expect.anything()),
+    );
   });
 
   it('Delete asks naming the job, and deletes only on yes', async () => {
     serve([makeJob({ id: 'a', name: 'Alpha' })]);
-    const del = vi.spyOn(api, 'deleteJob').mockResolvedValue({});
+    const del = vi.spyOn(sharedApi, 'deleteJob').mockResolvedValue({});
     const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     useUiStore.setState({ confirm });
     renderList();
@@ -168,7 +171,7 @@ describe('row actions', () => {
     expect(confirm.mock.calls[0]?.[0].message).toContain('Alpha');
     expect(del).not.toHaveBeenCalled();
     fireEvent.click(within(await menuFor('a')).getByText('Delete'));
-    await waitFor(() => expect(del).toHaveBeenCalledWith('a'));
+    await waitFor(() => expect(del).toHaveBeenCalledWith('a', expect.anything()));
   });
 
   it('Duplicate and Add next step open a new job seeded with the right draft', async () => {
@@ -238,7 +241,7 @@ describe('sections', () => {
   });
 
   it('a failed load says so and retries', async () => {
-    const list = vi.spyOn(api, 'listJobs').mockRejectedValueOnce(new Error('down'));
+    const list = vi.spyOn(sharedApi, 'listJobs').mockRejectedValueOnce(new Error('down'));
     renderList();
     expect(await screen.findByTestId('jobs-error')).toHaveTextContent('down');
     list.mockResolvedValue({ jobs: [makeJob({ id: 'a' })] });
@@ -266,15 +269,12 @@ describe('Filter menu', () => {
   });
 });
 
-describe('read cache', () => {
-  it('paints the cached list at once, then swaps in the live one', async () => {
-    window.localStorage.setItem(
-      JOBS_CACHE_KEY,
-      JSON.stringify([makeJob({ id: 'a', name: 'cached-job' })]),
-    );
+describe('device copy', () => {
+  it('paints the held list at once, then swaps in the live one', async () => {
+    jobsCopy().set({ jobs: [makeJob({ id: 'a', name: 'cached-job' })] });
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    vi.spyOn(api, 'listJobs').mockImplementation(async () => {
+    vi.spyOn(sharedApi, 'listJobs').mockImplementation(async () => {
       await gate;
       return { jobs: [makeJob({ id: 'b', name: 'live-job' })] };
     });
@@ -284,6 +284,15 @@ describe('read cache', () => {
     release();
     await waitFor(() => expect(screen.getByText('live-job')).toBeTruthy());
     expect(screen.queryByText('cached-job')).toBeNull();
-    expect(loadCachedJobs<{ id: string }>()?.[0]?.id).toBe('b');
+  });
+
+  it('keeps the held list on screen when the refresh is refused', async () => {
+    jobsCopy().set({ jobs: [makeJob({ id: 'a', name: 'cached-job' })] });
+    const list = vi.spyOn(sharedApi, 'listJobs').mockRejectedValue(new Error('down'));
+    renderList();
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    await waitFor(() => expect(jobsCopy().use.getState().error).toBe('down'));
+    expect(screen.getByText('cached-job')).toBeTruthy();
+    expect(screen.queryByTestId('jobs-error')).toBeNull();
   });
 });

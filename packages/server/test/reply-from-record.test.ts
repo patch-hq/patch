@@ -251,8 +251,16 @@ describe('patch_peek carries where a chat says it stands', () => {
       chatId: 'c-laptop',
       hostId: 'host-b',
       folder: '/work/build',
-      branches: [],
-      activeBranchId: null,
+      branches: [
+        {
+          branchId: 'c-laptop-b0',
+          parentBranchId: null,
+          forkFromSeq: null,
+          label: 'main',
+          createdAt: 0,
+        },
+      ],
+      activeBranchId: 'c-laptop-b0',
       statusSummary: 'Tests green',
       goalSet: goalSet(),
       todos: [{ text: 'tag the release', status: 'pending' }],

@@ -1,6 +1,5 @@
 // Document editor — the pure half (spec/14 § Document editor, spec/15 §
-// Document editor). The phone twin of packages/web/src/lib/quoteSelection.ts
-// and the panels' ordering rules: selection quoting into the composer draft,
+// Document editor). Selection quoting into the composer draft,
 // pending-before-resolved lists, the chat-folder path helpers, and the
 // save-conflict check the plain editor uses.
 
@@ -129,20 +128,4 @@ export function docsRoute(chatId: string, path?: string): Href {
     pathname: '/chats/[chatId]/docs',
     params: path === undefined || path === '' ? { chatId } : { chatId, path },
   } as unknown as Href;
-}
-
-/**
- * Save-conflict check (web: detectSaveConflict, Zed's model). `baseline` is
- * what the draft was started against, `onDisk` a fresh read, `draft` what Save
- * would write. A conflict is the disk having moved to bytes that are neither.
- */
-export function detectSaveConflict(params: {
-  baseline: string;
-  onDisk: string;
-  draft: string;
-}): boolean {
-  const { baseline, onDisk, draft } = params;
-  if (onDisk === baseline) return false;
-  if (onDisk === draft) return false;
-  return true;
 }

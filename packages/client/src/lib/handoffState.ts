@@ -1,0 +1,28 @@
+import type { VoiceHandoffView } from '@patch/wire/rows';
+import { formatDuration } from './duration.js';
+
+/** "38s", "2m 05s", "1h 02m". */
+function took(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+  if (m > 0) return `${m}m ${String(s).padStart(2, '0')}s`;
+  return `${s}s`;
+}
+
+/** The row's state, as it reads at `now`. Null for a record that has none. */
+export function handoffStateLabel(h: VoiceHandoffView | undefined, now: number): string | null {
+  if (!h) return null;
+  switch (h.state) {
+    case 'waiting':
+      return 'waiting';
+    case 'working':
+      return `working ${formatDuration(now - (h.startedAt ?? h.sentAt), 'elapsed')}`;
+    case 'answered':
+      return `answered in ${took((h.endedAt ?? h.sentAt) - h.sentAt)}`;
+    case 'failed':
+      return 'failed';
+  }
+}

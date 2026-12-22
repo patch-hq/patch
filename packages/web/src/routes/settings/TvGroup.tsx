@@ -4,12 +4,13 @@
 
 import type { JSX } from 'react';
 import { useState } from 'react';
+import { usePreferencesStore } from '@patch/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tvSetupCommands } from '@patch/wire/device-control';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Note, OnlineDot, Row } from './ui.js';
-import { useDevices } from './DevicesPage.js';
+import { useDevices } from './DevicesRows.js';
 import { errorCopy } from '@patch/wire';
 import { serverOrigin } from '../../lib/serverOrigin.js';
 
@@ -28,7 +29,7 @@ function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
     try {
       const res = await api.addDevice('tv', label.trim());
       setToken(res.token);
-      void qc.invalidateQueries({ queryKey: ['settings'] });
+      void usePreferencesStore.getState().load();
       void qc.invalidateQueries({ queryKey: ['tv'] });
     } catch (e) {
       setError((e as Error).message);

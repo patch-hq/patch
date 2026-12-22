@@ -15,8 +15,8 @@ import React from 'react';
 import { ScrollView, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { agentToolGroupOf, PROMPT_CATALOGUE } from '@patch/wire';
-import { TOOL_CATALOG, type ToolCategory, useToolsStore, usePreferencesStore } from '@patch/client';
-import { promptHref } from './settings/PromptLink';
+import { TOOL_CATALOG, type ToolCategory, useToolsStore, usePreference } from '@patch/client';
+import { promptHref } from './settings/rows/PromptRow';
 import { SettingsButton } from './settings/ui';
 import { space, textMin, typography, useTheme } from '../lib/theme';
 
@@ -35,7 +35,7 @@ function ToolPromptLink({ tool }: { tool: string }): React.ReactElement | null {
   const colors = useTheme();
   const router = useRouter();
   const id = `tool.${tool}`;
-  const edited = usePreferencesStore((s) => s.preferences.promptOverrides[id] !== undefined);
+  const edited = usePreference((p) => p.promptOverrides[id] !== undefined);
   // Not every tool is Patch's: a built-in tool has no prompt of Patch's to edit.
   if (!PROMPT_CATALOGUE.has(id)) return null;
   return (
@@ -64,7 +64,7 @@ export function ToolsList({ chatId }: { chatId: string }): React.ReactElement {
   const toggle = useToolsStore((s) => s.toggle);
   const disabled = disabledByChat[chatId] ?? [];
   // Groups of Patch's tools switched off for every chat (Settings → Tools).
-  const groupsOff = usePreferencesStore((s) => s.preferences.agentToolGroupsOff);
+  const groupsOff = usePreference((p) => p.agentToolGroupsOff);
 
   return (
     <ScrollView testID="tools-scroll" contentContainerStyle={{ paddingBottom: space.lg }}>

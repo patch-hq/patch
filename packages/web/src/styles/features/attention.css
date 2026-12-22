@@ -25,7 +25,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  padding: var(--space-sm) var(--space-md);
   border-bottom: 1px solid var(--line);
   font-size: var(--text-min);
   font-weight: 600;
@@ -50,9 +50,9 @@
 .notif-item {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-sm);
   width: 100%;
-  padding: 8px 12px;
+  padding: var(--space-sm) var(--space-md);
   font-size: var(--text-min);
   border: 0;
   background: none;
@@ -91,7 +91,7 @@
   color: var(--ink-3);
 }
 .notif-empty {
-  padding: 16px 12px;
+  padding: var(--space-lg) var(--space-md);
   color: var(--ink-3);
 }
 /* Background work: rows at the top of the bell panel, a ring on the bell while any runs. */
@@ -112,15 +112,15 @@
 .notif-tasks {
   list-style: none;
   margin: 0;
-  padding: 4px 0;
+  padding: var(--space-xs) 0;
   border-bottom: 1px solid var(--line);
 }
 .notif-task {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
-  gap: 6px 12px;
-  padding: 8px 12px;
+  gap: 6px var(--space-md);
+  padding: var(--space-sm) var(--space-md);
   font-size: var(--text-min);
 }
 .notif-task-label {
@@ -187,8 +187,8 @@
 
 .notif-links {
   display: flex;
-  gap: 12px;
-  padding: 0 12px 6px 28px;
+  gap: var(--space-md);
+  padding: 0 var(--space-md) 6px 28px;
   font-size: var(--text-min);
 }
 .notif-links a {
@@ -200,7 +200,7 @@
 .status-checkin-form {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   color: var(--ink-3);
 }
 .status-checkin-form input {
@@ -212,18 +212,14 @@
   }
 }
 
-/* Triage (spec/14 § Triage): every waiting chat as a card — its last agent
-   message, then the chat's own composer. The list scrolls; each card sits on
-   the same 780px reading column as a chat. */
+/* Triage (spec/14 § Triage): every waiting chat as a card — its open report or
+   last agent message, then a reply box. No header: the cards are the page. The
+   list scrolls; each card sits on the same 780px reading column as a chat. */
 .triage-route {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-}
-.triage-count {
-  color: var(--ink-3);
-  font-size: var(--text-min);
 }
 .triage-list {
   flex: 1;
@@ -231,8 +227,8 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 8px 28px calc(28px + env(safe-area-inset-bottom));
+  gap: var(--space-lg);
+  padding: 16px 28px calc(28px + env(safe-area-inset-bottom));
 }
 .triage-card {
   width: 100%;
@@ -246,16 +242,10 @@
 .triage-card-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px 0 16px;
+  gap: var(--space-xs);
+  padding: 10px var(--space-md) 0 var(--space-lg);
   font-size: var(--text-min);
   color: var(--ink-3);
-}
-.triage-chip {
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-soft);
-  color: var(--ink-2);
 }
 .triage-title {
   flex: 1;
@@ -268,40 +258,22 @@
   font-weight: 600;
   color: var(--ink);
 }
-.triage-mark-read {
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--ink-3);
-  font: inherit;
-  cursor: pointer;
+.triage-when {
+  margin-right: var(--space-xs);
 }
-.triage-mark-read:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
-.triage-open {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-.triage-open:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
+/* The card's two actions, and the Inbox card's Open chat: small icon buttons. */
+
 .triage-message {
   display: flex;
   flex-direction: column;
-  padding: 4px 16px 0;
+  padding: var(--space-xs) var(--space-lg) 0;
+}
+/* A report on a card: its title over its body. */
+.report-title {
+  margin: var(--space-xs) 0 6px;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--ink);
 }
 /* A long message shows its first dozen lines, faded, with the chat's own
    expand chevron under it. */
@@ -314,12 +286,12 @@
   mask-image: linear-gradient(to bottom, black calc(100% - 1.65em), transparent 100%);
 }
 .triage-card .composer {
-  padding: 8px 12px 12px;
+  padding: var(--space-sm) var(--space-md) var(--space-md);
 }
 .triage-empty {
   color: var(--ink-3);
   text-align: center;
-  padding: 48px 16px;
+  padding: var(--space-xxxl) var(--space-lg);
 }
 /* Stands where the message will be, so it sits on the message's own line. */
 .triage-loading {
@@ -329,11 +301,11 @@
 @media (max-width: 700px) {
   .triage-list {
     padding: 8px 8px calc(16px + env(safe-area-inset-bottom));
-    gap: 12px;
+    gap: var(--space-md);
   }
 }
 
-/* Inbox (experimental): cards of agent questions and job reports. */
+/* Inbox (spec/14 § Inbox): open questions, then open reports, then Done. */
 .inbox-route {
   display: flex;
   flex-direction: column;
@@ -355,72 +327,86 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-md);
 }
-.inbox-card {
+.inbox-list > *,
+.inbox-list .dc-deck > * {
+  flex-shrink: 0;
+}
+.inbox-list .decision {
+  max-height: none;
+}
+.inbox-error {
+  margin: 0;
+  color: var(--danger);
+}
+/* A report: the Inbox's card, and the same card in a chat's transcript. */
+.report-card {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 16px;
+  padding: 14px var(--space-lg);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-elevated);
 }
-.inbox-card.is-done {
+.report-card.is-done {
   opacity: 0.6;
-  margin-top: 8px;
 }
-.inbox-card-head {
+.report-card-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.inbox-chip {
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-}
-.inbox-card[data-kind='report'] .inbox-chip {
-  background: var(--bg-soft);
-  color: var(--ink-2);
-}
-.inbox-from {
+.report-from {
   flex: 1;
-}
-.inbox-prompt,
-.inbox-title {
-  margin: 0;
-  font-size: var(--text-md);
-  color: var(--ink);
-}
-.inbox-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
   font-weight: 600;
 }
-.inbox-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.report-card-head .triage-icon-btn {
+  margin: -4px -6px -4px 0;
 }
-.inbox-answered {
+.report-card .report-title {
   margin: 0;
-  color: var(--ink-3);
 }
-.inbox-list .jobs-section-head {
-  padding: 12px 0 0;
+.report-card.in-transcript {
+  margin: 14px 0;
+  border-color: var(--accent-soft);
 }
-.inbox-tick {
+.report-done-btn {
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
+.inbox-done-head {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: var(--space-md) 0 0;
+  font: inherit;
+}
+.inbox-done-head svg {
+  color: var(--ink-3);
+}
+.inbox-done-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+.inbox-more {
+  align-self: center;
+}
 .inbox-empty {
   color: var(--ink-3);
   text-align: center;
-  padding: 48px 16px;
+  padding: var(--space-xxxl) var(--space-lg);
 }
 @media (max-width: 700px) {
   .inbox-list {
@@ -428,22 +414,36 @@
   }
 }
 
+/* Triage's reply box (spec/14 § Triage): the input and Send, in one row. */
+.composer.is-minimal .composer-row {
+  flex-direction: row;
+  align-items: center;
+}
+.composer.is-minimal .composer-input-wrap,
+.composer.is-minimal .composer-field {
+  flex: 1;
+  min-width: 0;
+}
+.composer.is-minimal .composer-actions {
+  width: auto;
+}
+
 /* Waiting page (spec/14 § Waiting view) */
 .waiting-list {
   list-style: none;
   margin: 0;
-  padding: 12px 28px;
+  padding: var(--space-md) 28px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .waiting-row {
   display: grid;
   grid-template-columns: minmax(120px, 220px) 1fr auto auto;
-  gap: 16px;
+  gap: var(--space-lg);
   align-items: center;
   width: 100%;
-  padding: 12px 14px;
+  padding: var(--space-md) 14px;
   text-align: left;
   background: var(--bg-panel);
   border: 1px solid var(--line);

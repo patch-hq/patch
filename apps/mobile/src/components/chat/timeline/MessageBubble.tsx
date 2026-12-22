@@ -15,7 +15,7 @@ import { MessageBody } from './MessageBody';
 import { DecisionRecordCard } from './DecisionRecordCard';
 import { MessageFooter } from './MessageFooter';
 import type { QueuedActions } from '../../MessageActions';
-import { promoteMessage, unqueueMessage } from '../../../lib/queuedActions';
+import { promoteMessage, unqueueMessage } from '@patch/client';
 
 /** One message: a user's turn is a bubble, the assistant's reply plain text at full width. */
 export function MessageBubble({

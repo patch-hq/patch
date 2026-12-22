@@ -9,10 +9,13 @@
 
 import { projectLabel } from '@patch/wire';
 import { byProject, roster, type Project } from '../stores/rosterIndex';
-import { type ChatRow } from '@patch/client';
+import {
+  type ChatRow,
+  type ChatStateFilter,
+  groupByStatus,
+  matchesStateFilter,
+} from '@patch/client';
 import { matchesQuery } from './chatFilter';
-import { groupByStatus } from './statusGroups';
-import { matchesStateFilter, type ChatStateFilter } from './stateFilter';
 import { buildTaskEntries, taskEntryKey, type TaskListEntry } from './tasksGrouping';
 
 export type CardPos = 'only' | 'first' | 'middle' | 'last';
@@ -29,8 +32,6 @@ export type ListEntry =
   | { kind: 'header'; key: string; label: string; project?: Project }
   | { kind: 'row'; chatId: string; pos: CardPos }
   | { kind: 'tasks'; entry: TaskListEntry }
-  /** Recent folders, less the `shown` ones that already have a card. */
-  | { kind: 'recent'; shown: readonly string[] }
   | { kind: 'empty'; reason: 'chats' | 'search' | 'unread' | 'state' };
 
 /** What the Tasks grouping reads besides the rows (spec/15 § Tasks grouping). */
@@ -89,7 +90,6 @@ export function buildList(input: ListInput): ListEntry[] {
     .filter(([, ids]) => ids.length > 0);
   let shown = pinned.length;
   for (const [, ids] of folders) shown += ids.length;
-  const carded: string[] = [];
 
   switch (grouping.by) {
     case 'project': {
@@ -106,7 +106,6 @@ export function buildList(input: ListInput): ListEntry[] {
           ...(project.folder === '' ? {} : { project }),
         });
         card(ids);
-        carded.push(project.key);
       }
       break;
     }
@@ -134,7 +133,6 @@ export function buildList(input: ListInput): ListEntry[] {
         query.trim() !== '' ? 'search' : unread !== null ? 'unread' : filtering ? 'state' : 'chats',
     });
   }
-  if (!filtering && grouping.by === 'project') out.push({ kind: 'recent', shown: carded });
   return out;
 }
 

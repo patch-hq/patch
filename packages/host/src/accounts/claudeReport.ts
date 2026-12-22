@@ -2,7 +2,8 @@
 
 import type { ClaudeStoredAccount } from '@patch/auth';
 import { CLAUDE_BACKEND_ID, type HostAccountEvent, type RateLimitWindow } from '@patch/wire';
-import type { AccountRotation } from '../accountFailover.js';
+import type { LedgerEntry } from './ledger.js';
+import { refusalField } from './refusalReport.js';
 import type { AccountUsageTracker } from '../accountUsage.js';
 
 type Usage = {
@@ -32,7 +33,7 @@ export function buildClaudeReport(c: {
   connected: boolean;
   credentialError: HostAccountEvent['credentialError'] | undefined;
   usageOf: (accountId: string) => ReturnType<AccountUsageTracker['get']>;
-  spent: ReturnType<AccountRotation['snapshot']>;
+  spent: readonly LedgerEntry[];
   signInError: (accountId: string) => string | undefined;
 }): HostAccountEvent {
   const { store } = c;
@@ -47,17 +48,7 @@ export function buildClaudeReport(c: {
     accountEmail: activeAccount?.credential?.email ?? null,
     ...(activeUsage ? { usage: activeUsage } : {}),
     accounts: store.accounts.map((a) => {
-      const spent = c.spent.find((e) => e.accountId === a.id);
-      const refusal = spent
-        ? {
-            refusal: {
-              kind: spent.kind,
-              ...(spent.until !== undefined ? { until: spent.until } : {}),
-              message: spent.reason || 'refused',
-              at: spent.at,
-            },
-          }
-        : {};
+      const refusal = refusalField(c.spent.find((e) => e.accountId === a.id));
       if (a.bedrock !== undefined) {
         // Never probed (a probe would be a paid call): its spend is the
         // server's, so only the profile's sign-in and a refusal are this host's.

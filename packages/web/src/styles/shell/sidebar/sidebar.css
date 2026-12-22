@@ -181,11 +181,11 @@
      fixed chrome outside `.sb-scroll`, so it has no scrollbar to clear, and the
      collapse chevron is the last thing before the sidebar's edge. */
   padding: 18px var(--sb-inset) 14px 20px;
-  gap: 8px;
+  gap: var(--space-sm);
   /* When the wordmark and the controls cannot share a line (the 200px floor)
      the controls drop to a second line rather than clipping either. */
   flex-wrap: wrap;
-  row-gap: 4px;
+  row-gap: var(--space-xs);
   border-bottom: 1px solid var(--line-soft);
 }
 
@@ -221,7 +221,7 @@
   align-items: center;
   /* Bell, open-window and collapse are three separate controls; at 1px they
      ran together (Tom, App Updates: "patch top bar, gap is too small"). */
-  gap: 8px;
+  gap: var(--space-sm);
   /* The sidebar's own controls are the one thing in this row that must never
      yield. `.sb` is `overflow: hidden` + `contain: layout paint`, so anything
      pushed past its right edge is clipped away AND stops hit-testing — the
@@ -309,10 +309,10 @@
 }
 
 .sb-pinned {
-  margin-top: 4px;
+  margin-top: var(--space-xs);
 }
 .pinned-div {
-  margin: 6px 16px 4px;
+  margin: 6px var(--space-lg) var(--space-xs);
   height: 1px;
   background: var(--line-soft);
 }
@@ -356,7 +356,7 @@
    free space between them and they'd drift apart as the sidebar widened. */
 .folder-head-count {
   margin-left: auto;
-  padding-left: 8px;
+  padding-left: var(--space-sm);
   color: var(--ink-3);
   font-size: var(--text-min);
   font-weight: 400;
@@ -371,7 +371,7 @@
 }
 .folder-head-count + .folder-head-badge {
   margin-left: 0;
-  padding-left: 8px;
+  padding-left: var(--space-sm);
 }
 .folder-head-count + .folder-head-actions {
   margin-left: 0;
@@ -420,8 +420,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin: 8px 0 0;
-  padding: 8px var(--sb-inset-right) 4px var(--sb-inset);
+  margin: var(--space-sm) 0 0;
+  padding: var(--space-sm) var(--sb-inset-right) var(--space-xs) var(--sb-inset);
   border-top: 1px solid var(--line-soft);
 }
 
@@ -435,11 +435,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 0 var(--sb-inset-right) 4px var(--sb-inset);
+  margin: 0 var(--sb-inset-right) var(--space-xs) var(--sb-inset);
   /* The gap under the divider lives on the bar, not on `.sb-lifecycle`: a
      sticky element pins inside its scroller's padding, so scroller padding
      leaves a strip above the bar that scrolled rows show through. */
-  padding-top: 8px;
+  padding-top: var(--space-sm);
   /* Pinned to the top of the scrolling `.sb-lifecycle` band: an open section
      scrolls beneath it, so the icons never scroll out of reach. */
   position: sticky;
@@ -508,7 +508,7 @@
   /* The list runs right to the lifecycle divider, so rows clip and the
      scrollbar ends at that line, not a margin above it. The breathing room
      is end padding, which scrolls away with the content. */
-  padding-bottom: 12px;
+  padding-bottom: var(--space-md);
 }
 
 /* Archived + Deleted group — sits directly above the bottom nav (todo:
@@ -590,7 +590,7 @@
    the compact styling above is still right. */
 .sb .empty-hint {
   margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 8px 14px;
+  padding: var(--space-sm) 14px;
 }
 /* Needs-attention's empty state (User: "'Nothing needs attention' has no
    spacing") sits directly in `.sb-scroll` under the "Needs attention" toggle
@@ -599,7 +599,7 @@
    from `.sb .empty-hint`; this must stay at equal-or-higher specificity than
    that rule or the margin here is overridden. */
 .sb [data-testid='attention-empty'] {
-  margin: 6px var(--sb-inset-right) 4px var(--sb-inset);
+  margin: 6px var(--sb-inset-right) var(--space-xs) var(--sb-inset);
 }
 
 .brand-row {
@@ -632,7 +632,7 @@
   right: calc(50% - 20px);
   min-width: 16px;
   height: 16px;
-  padding: 0 4px;
+  padding: 0 var(--space-xs);
   border-radius: var(--radius-md);
   background: var(--ink);
   color: var(--bg-elevated);
@@ -644,7 +644,7 @@
 
 /* The sidebar with no chats in it. */
 .sb-empty {
-  padding: 32px 20px;
+  padding: var(--space-xxl) 20px;
   text-align: center;
   color: var(--ink-3);
   font-size: var(--text-min);

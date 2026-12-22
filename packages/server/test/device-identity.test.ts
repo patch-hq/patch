@@ -85,31 +85,6 @@ describe('device identity', () => {
     }
   });
 
-  it('a pairing with no device id (an app from before identities) is served with a fresh entry', async () => {
-    const h = await setup();
-    try {
-      const start = await h.app.inject({
-        method: 'POST',
-        url: '/api/auth/pair/start',
-        headers: h.auth,
-        payload: {},
-      });
-      const { nonce } = start.json() as { nonce: string };
-      const done = await h.app.inject({
-        method: 'POST',
-        url: '/api/auth/pair/complete',
-        payload: {
-          nonce,
-          devicePublicKey: generateUserKeypair().publicKey,
-          clientType: 'surface-mobile',
-        },
-      });
-      expect(done.statusCode).toBe(200);
-    } finally {
-      await h.app.close();
-    }
-  });
-
   it('signing in again in the same browser lands on its entry', async () => {
     const h = await setup();
     try {

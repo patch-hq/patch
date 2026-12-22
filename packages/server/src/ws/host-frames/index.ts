@@ -1,6 +1,6 @@
 import type { WireEvent } from '@patch/wire';
 import type { ChatState } from '../../chat-state.js';
-import { forSurfaces } from '../../surface-entry.js';
+import { forSurfaces, onSurfaceTrack } from '../../surface-entry.js';
 import type { HostFrameVerdict } from '../../host-link.js';
 import type { HostIngest } from '../../host-ingest.js';
 import type { ChatHistory } from '../history.js';
@@ -148,10 +148,11 @@ export class HostFrames {
    * answers by not acknowledging it. Settles when the record has answered.
    */
   readonly handle = (
-    event: WireEvent,
+    sent: WireEvent,
     fromHostId: string | null,
   ): HostFrameVerdict | Promise<HostFrameVerdict> => {
     const { deps } = this;
+    const event = this.branched(sent);
     if (fromHostId !== null) deps.presence.heardFrom(fromHostId);
     const intake = this.intake[event.type] as
       | ((e: WireEvent, from: string | null) => 'consumed' | void)
@@ -167,8 +168,18 @@ export class HostFrames {
     );
   };
 
+  /** A host from before every request named its branch leaves it off a request on the chat's active one. */
+  private branched(event: WireEvent): WireEvent {
+    if (event.type !== 'chat.permission_request' || event.branchId !== undefined) return event;
+    const row = this.deps.chatState.held(event.chatId);
+    return row === undefined ? event : { ...event, branchId: row.activeBranchId };
+  }
+
   private show(event: WireEvent): void {
-    const surfaceEvent = forSurfaces(event);
+    const active = this.deps.chatState.held(
+      (event as { chatId?: string }).chatId ?? '',
+    )?.activeBranchId;
+    const surfaceEvent = forSurfaces(active === undefined ? event : onSurfaceTrack(event, active));
     if (NEVER_RELAYED.has(surfaceEvent.type)) return;
     const shape = this.shape[surfaceEvent.type] as ((e: WireEvent) => WireEvent) | undefined;
     fanOut(this.deps, shape ? shape(surfaceEvent) : surfaceEvent);

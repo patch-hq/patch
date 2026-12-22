@@ -45,7 +45,6 @@ describe('chat search wire', () => {
       nextOffset: null,
       counts: { active: 1, snoozed: 0, archived: 0, hidden: 0 },
       indexing: null,
-      hosts: [{ hostId: 'd1', hostName: null, state: 'searched' as const, searchedChats: 40 }],
     };
     expect(ChatSearchResponse.parse(res)).toEqual(res);
     expect(() =>
@@ -68,28 +67,8 @@ describe('chat search wire', () => {
       nextOffset: null,
       counts: { active: 1, snoozed: 0, archived: 0, hidden: 0 },
       indexing: { chatsDone: 3, chatsTotal: 10 },
-      hosts: [{ hostId: 'd1', hostName: 'hetzner', state: 'searched', searchedChats: 1 }],
     });
     expect(r.hits[0]!.snippet!.seq).toBeNull();
-  });
-
-  it('names an unsearched host explicitly', () => {
-    const r = ChatSearchResponse.parse({
-      query: 'boiler',
-      hits: [],
-      total: 0,
-      nextOffset: null,
-      counts: { active: 0, snoozed: 0, archived: 0, hidden: 0 },
-      indexing: null,
-      hosts: [{ hostId: 'mac', hostName: 'mac', state: 'offline' }],
-    });
-    expect(r.hosts[0]!.state).toBe('offline');
-    expect(() =>
-      ChatSearchResponse.parse({
-        ...r,
-        hosts: [{ hostId: 'mac', hostName: null, state: 'gone' }],
-      }),
-    ).toThrow();
   });
 
   it('orders name matches first, then by most recent activity', () => {

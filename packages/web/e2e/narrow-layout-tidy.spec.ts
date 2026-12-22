@@ -83,11 +83,11 @@ test.describe('Settings → Updates at phone width', () => {
   });
 
   test('the status row stays inside the page and shows no shas', async ({ page }) => {
-    const pageBox = (await page.getByTestId('settings-version').boundingBox())!;
+    const pageBox = (await page.getByTestId('settings-updates').boundingBox())!;
     const rowBox = (await page.getByTestId('version-status').boundingBox())!;
     expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(pageBox.x + pageBox.width + 0.5);
     expect(rowBox.width).toBeLessThanOrEqual(PHONE.width);
-    expect((await page.getByTestId('settings-version').textContent()) ?? '').not.toMatch(
+    expect((await page.getByTestId('settings-updates').textContent()) ?? '').not.toMatch(
       /[0-9a-f]{7,}/,
     );
   });

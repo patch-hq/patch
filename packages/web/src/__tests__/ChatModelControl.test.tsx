@@ -21,10 +21,16 @@ import { render as rtlRender, screen, fireEvent, cleanup, act } from '@testing-l
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
 import { ChatModelControl } from '../components/ChatModelControl.js';
-import { type ChatRow, useChatStore, usePreferencesStore } from '@patch/client';
+import {
+  type ChatRow,
+  useChatStore,
+  usePreferencesStore,
+  requirePreferences,
+  setModelCatalog,
+  resetModelCatalog,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
-import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
 import { toastText } from './helpers/errorTitle.js';
 
 vi.mock('../api/rest.js', () => ({
@@ -58,6 +64,7 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     lastUserActivity: 0,
     readSeq: -1,
     preview: null,
@@ -129,17 +136,17 @@ describe('composer model selector', () => {
   });
 
   it('a Manager that has not reported a model reads the account’s Manager model, not "Choose a model…"', () => {
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, specialThreadModel: 'claude-opus-4-1' },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), specialThreadModel: 'claude-opus-4-1' },
+    });
     render(row({ chatId: 'thread_manager', model: null }));
     expect(pillLabel()).toBe('Opus 4.1');
   });
 
   it('a regular chat with no reported model still reads empty, not a guess', () => {
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, specialThreadModel: 'claude-opus-4-1' },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), specialThreadModel: 'claude-opus-4-1' },
+    });
     render(row({ model: null }));
     expect(pillLabel()).not.toBe('Opus 4.1');
   });

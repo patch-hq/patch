@@ -1,7 +1,7 @@
 import { useState, type JSX } from 'react';
 import type { Job } from '@patch/wire/jobs';
 import type { SectionProps } from './Field.js';
-import { NEW_GROUP, buildGroupOptions } from './pickers.js';
+import { NEW_GROUP, buildGroupOptions } from '@patch/client';
 
 /** The job's name is the page's title; its group sits under it. */
 export function IdentityRow({

@@ -15,37 +15,7 @@
   text-align: center;
 }
 .bv-icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-.bv-icon:hover:not(:disabled) {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
-.bv-icon:disabled {
-  color: var(--line);
-  cursor: default;
-}
-.bv-chip {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 26px;
-  padding: 0 10px 0 9px;
-  border-radius: var(--radius-pill);
-  font-size: var(--text-min);
-  font-weight: 600;
-  white-space: nowrap;
+  --icon-btn-size: 30px;
 }
 .bv-chip i {
   width: 6px;
@@ -53,54 +23,13 @@
   border-radius: 50%;
   background: currentColor;
 }
-.bv-chip.is-agent {
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-}
-.bv-chip.is-agent i {
+.bv-chip.tag-accent i {
   animation: bv-breathe 1.6s ease-in-out infinite;
-}
-.bv-chip.is-user {
-  background: var(--permission-tint);
-  color: var(--permission);
-}
-.bv-chip.is-needs {
-  background: var(--waiting-tint);
-  color: var(--waiting);
 }
 @keyframes bv-breathe {
   50% {
     opacity: 0.35;
   }
-}
-.bv-pill {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 13px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-sm);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-min);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.bv-pill:hover {
-  background: var(--bg-soft);
-}
-.bv-pill.is-dark {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--bg-elevated);
-}
-.bv-pill.is-dark:hover {
-  background: var(--ink-2);
 }
 .bv-empty {
   margin: auto;
@@ -117,7 +46,7 @@
   max-width: 760px;
   min-height: 40px;
   margin: 6px auto 2px;
-  padding: 0 6px 0 12px;
+  padding: 0 6px 0 var(--space-md);
   background: var(--bg-elevated);
   border: 1px solid var(--line-soft);
   border-radius: 12px;
@@ -211,9 +140,9 @@
 .browser-mini-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   height: 42px;
-  padding: 0 6px 0 12px;
+  padding: 0 6px 0 var(--space-md);
   font-size: var(--text-min);
 }
 .browser-mini-site {
@@ -244,8 +173,8 @@
 .browser-mini-foot {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 8px 8px 12px;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md);
 }
 .browser-mini-line {
   flex: 1;
@@ -269,9 +198,9 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   height: 48px;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
   border-bottom: 1px solid var(--line-soft);
 }
 .bv-nav {
@@ -282,7 +211,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   height: 32px;
   padding: 0 10px;
   border-radius: 9px;
@@ -366,8 +295,8 @@
   stroke-linejoin: round;
 }
 .bv-agent-cursor span {
-  margin: 16px 0 0 -4px;
-  padding: 4px 8px;
+  margin: var(--space-lg) 0 0 -4px;
+  padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius);
   background: var(--accent);
   color: var(--white);
@@ -413,7 +342,7 @@
   inset: auto 0 0 0;
   display: flex;
   justify-content: center;
-  padding: 12px;
+  padding: var(--space-md);
   background: linear-gradient(transparent, color-mix(in srgb, var(--black) 18%, transparent));
 }
 .bv-signin {
@@ -428,7 +357,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-xs);
 }
 .bv-signin-top .bv-site-tile {
   width: 28px;
@@ -445,7 +374,7 @@
   display: block;
   width: 100%;
   height: 44px;
-  margin-top: 12px;
+  margin-top: var(--space-md);
   padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 11px;
@@ -474,7 +403,7 @@
 .bv-signin-alt {
   display: flex;
   justify-content: space-between;
-  margin-top: 12px;
+  margin-top: var(--space-md);
 }
 .bv-signin-alt button {
   padding: 0;
@@ -489,7 +418,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 12px 0 0;
+  margin: var(--space-md) 0 0;
   font-size: var(--text-min);
   color: var(--ink-faint);
 }

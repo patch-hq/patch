@@ -4,51 +4,34 @@
 // it now has) and an Open button that puts it beside this chat.
 
 import type { JSX } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Layers } from 'lucide-react';
-import { api } from '../api/rest.js';
+import { usePad } from '../lib/pads.js';
 import { openRef } from '../lib/open.js';
 import { PadBadge, PadThumb } from './PadsPage.js';
 import { count } from '@patch/wire';
+import { ResourceCard } from './ResourceCard.js';
 
 export function PadCard({ padId, title }: { padId: string; title: string }): JSX.Element {
-  const { data: pad, error } = useQuery({
-    queryKey: ['pad', padId],
-    queryFn: () => api.getPad(padId),
-    refetchInterval: 10_000,
-  });
+  const { pad, error: refused } = usePad(padId, 10_000);
+  const error = pad === undefined ? refused : null;
   const screens = pad?.screens.length ?? 0;
   return (
-    <div
-      className={`pads-card${pad?.device === 'phone' ? ' is-phone' : ''}`}
-      data-testid="pad-card"
-    >
-      {pad ? <PadThumb pad={pad} /> : <div className="pads-thumb" />}
-      <div className="pads-card-body">
-        <div className="pads-card-title">
-          <Layers size={14} aria-hidden />
-          <span>{title}</span>
-        </div>
-        <div className="pads-card-meta">
-          {error ? (
-            <span data-testid="pad-card-error">Pad unavailable: {(error as Error).message}</span>
-          ) : pad ? (
-            <>
-              {count(screens, 'screen')}
-              <PadBadge pad={pad} />
-            </>
-          ) : null}
-        </div>
-      </div>
-      <button
-        type="button"
-        className="pads-open"
-        data-testid="pad-card-open"
-        disabled={Boolean(error)}
-        onClick={() => openRef({ kind: 'pad', padId }, 'add')}
-      >
-        Open
-      </button>
-    </div>
+    <ResourceCard
+      testId="pad-card"
+      icon={<Layers size={14} aria-hidden />}
+      title={title}
+      thumb={pad ? <PadThumb pad={pad} /> : <div className="pads-thumb" />}
+      className={pad?.device === 'phone' ? 'is-phone' : undefined}
+      error={error ? `Pad unavailable: ${error}` : null}
+      meta={
+        pad ? (
+          <>
+            {count(screens, 'screen')}
+            <PadBadge pad={pad} />
+          </>
+        ) : null
+      }
+      onOpen={() => openRef({ kind: 'pad', padId }, 'add')}
+    />
   );
 }

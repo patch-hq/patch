@@ -12,6 +12,7 @@
 // The companion assertions guard what must NOT have changed: which events carry
 // a `seq` at all, and which are live-only.
 
+import { HOST_REQUIRED } from './support/hostRequired.js';
 import { describe, it, expect } from 'vitest';
 import { AUDIO_EVENT_SCHEMAS } from '../src/audio.js';
 import {
@@ -236,6 +237,7 @@ describe('the catalogue reports per-backend outcomes, not one host-wide verdict'
 describe("a host's self-description", () => {
   const base = {
     type: 'host.host' as const,
+    ...HOST_REQUIRED,
     hostId: 'd1',
     hostName: 'hetzner',
     platform: 'linux',
@@ -243,7 +245,6 @@ describe("a host's self-description", () => {
     hostVersion: '0.1.0',
     updateAvailable: false,
     permissionModeDefault: 'bypassPermissions' as const,
-    runsManager: false,
     backends: [],
     components: [],
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
@@ -308,7 +309,6 @@ describe('the greeting carries every registered host', () => {
     hostVersion: '0.1.0',
     updateAvailable: false,
     permissionModeDefault: 'bypassPermissions' as const,
-    runsManager: true,
     backends: [
       { id: 'claude-code', label: 'Claude Code', version: '2.1.0', state: 'present' as const },
     ],
@@ -316,11 +316,13 @@ describe('the greeting carries every registered host', () => {
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
     autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+    ...HOST_REQUIRED,
   };
 
   it('carries presence, the cached self-description and the per-backend accounts', () => {
     const ev = AuthOkEvent.parse({
       type: 'auth.ok',
+      protocol: 15,
       accountId: 'acct-1',
       surfaceId: 'srf-1',
       hosts: [

@@ -1,8 +1,7 @@
-import { usePreferencesStore } from '@patch/client';
+import { isoToLocalInputValue, localInputValueToIso, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { DateTimeField } from '../../../components/DateTimeField.js';
 import { Toggle } from '../../../components/Toggle.js';
-import { isoToLocalInputValue, localInputValueToIso } from '../../../lib/jobDateRangeFilter.js';
 import { Field, NumberField, type SectionProps } from './Field.js';
 import { timeZoneOptions } from './pickers.js';
 import { QueueingField } from './QueueingField.js';
@@ -10,7 +9,7 @@ import { QueueingField } from './QueueingField.js';
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
 function ActiveHours({ draft, update, problems }: SectionProps): JSX.Element {
-  const accountZone = usePreferencesStore((s) => s.preferences.timezone);
+  const accountZone = usePreference((p) => p.timezone);
   const { window } = draft;
   const set = (next: typeof window): void => update((d) => ({ ...d, window: next }));
   return (

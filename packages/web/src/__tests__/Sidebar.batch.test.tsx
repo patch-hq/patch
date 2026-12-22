@@ -5,7 +5,9 @@
 // (spec/14 § Batch mode — auto-membership), so there is no per-row control
 // here any more; `BatchPanel.test.tsx` covers the panel's own behaviour.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
@@ -14,11 +16,9 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
   useBatchStore,
 } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useUiStore } from '../stores/uiStore.js';
 import { api } from '@patch/client';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
@@ -38,6 +38,7 @@ function seedChat(chatId: string, name: string): void {
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     lastUserActivity: 0,
     readSeq: 5,
     preview: null,
@@ -66,14 +67,14 @@ function renderSidebar(): void {
 describe('Sidebar batch mode', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     localStorage.clear();
     useChatStore.getState()._reset();
     useBatchStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
   });
   afterEach(() => {
     cleanup();
@@ -128,7 +129,7 @@ describe('Sidebar batch mode', () => {
   });
 
   it('a running batch is not shown when the switch is off', () => {
-    usePreferencesStore.setState({ preferences: { ...DEFAULT_PREFERENCES } });
+    usePreferencesStore.setState({ preferences: { ...DEFAULT_SHARED_SETTINGS } });
     seedChat('c1', 'first chat');
     useBatchStore.setState({ batch: running, loaded: true });
     renderSidebar();

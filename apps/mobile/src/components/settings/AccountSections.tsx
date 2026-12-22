@@ -3,22 +3,16 @@
 // out (Deactivate).
 
 import React from 'react';
-import { Alert } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { api } from '../../api/rest';
 import { routeLabel } from '../../config';
 import { deactivateThisDevice } from '../../lib/signOut';
 import { decodeSurfaceClaims } from '../../lib/credential';
 import { friendlyDeviceName } from '../../lib/labels';
-import { useUiStore } from '../../stores/uiStore';
-import { timeZoneChoices } from '@patch/wire';
-import { OptionPicker } from '../OptionPicker';
-import { SettingsSection } from '../SettingsSection';
-import { SettingsPage } from './SettingsPage';
-import { SettingsButton, ToggleRow, ValueRow, WithSettings } from './ui';
+import { SettingsButton, ValueRow } from './ui';
 import { Row } from '../ui/Row';
-import { patchShared } from './sharedWrite';
 import { pushesToday, readLog, readTaskError } from '../../lib/handover';
+import { confirmDestructive, reportFailure } from '../../lib/dialogs';
 
 interface Me {
   account: { accountId: string; userPublicKey: string; createdAt: number };
@@ -41,75 +35,26 @@ function seededMe(): Me | null {
     : null;
 }
 
-/** The account's time zone, picked from every zone this phone knows; the server still checks it. */
-function TimeZoneRow({ current }: { current: string }): React.ReactElement {
-  const options = React.useMemo(
-    () => timeZoneChoices(current).map((zone) => ({ id: zone, label: zone })),
-    [current],
-  );
-  return (
-    <Row
-      title="Time zone"
-      subtitle="Every time an agent or the voice is told is in this zone."
-      right={
-        <OptionPicker
-          testID="timezone-field"
-          selectedId={current}
-          selectedLabel={current === '' ? 'Not set' : current}
-          options={options}
-          onSelect={(zone) => void patchShared('Time zone', { timezone: zone })}
-          emptyText="No time zones"
-        />
-      }
-    />
-  );
-}
-
 /** `patch.example.com` — the server's address without its scheme. */
 export function serverHost(url: string): string {
   return url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 }
 
-export function AccountPage(): React.ReactElement {
+export function AccountConnection(): React.ReactElement {
+  const router = useRouter();
   return (
-    <SettingsPage title="Account" testID="settings-page-account">
-      <AccountSection />
-      <SettingsSection title="Connection" testID="settings-connection">
-        <Row
-          title="Connection to the server"
-          subtitle="Check the link and reconnect"
-          right={
-            <SettingsButton
-              testID="account-connection"
-              label="Reconnect"
-              onPress={() => useUiStore.getState().setDiagnosticsOpen(true)}
-            />
-          }
+    <Row
+      title="Connection"
+      subtitle="This phone, the server and each host"
+      right={
+        <SettingsButton
+          testID="account-connection"
+          label="Check"
+          variant="quiet"
+          onPress={() => router.push('/settings/connection' as Href)}
         />
-      </SettingsSection>
-      <WithSettings testID="sync-position-settings">
-        {(data) => (
-          <SettingsSection testID="settings-sync">
-            <ToggleRow
-              label="Open where I left off on other devices"
-              subtitle="Switching device opens the chat and place you were last at."
-              testID="sync-position"
-              value={data.preferences.syncPosition}
-              onChange={(next) => void patchShared('Open where I left off', { syncPosition: next })}
-            />
-          </SettingsSection>
-        )}
-      </WithSettings>
-      <WithSettings testID="timezone-settings">
-        {(data) => (
-          <SettingsSection testID="settings-timezone">
-            <TimeZoneRow current={data.preferences.timezone} />
-          </SettingsSection>
-        )}
-      </WithSettings>
-      <HandoverSection />
-      <ThisSurfaceSection />
-    </SettingsPage>
+      }
+    />
   );
 }
 
@@ -119,7 +64,7 @@ export function AccountPage(): React.ReactElement {
  * paint. A failed refresh keeps the seeded identity: those values come from
  * the trusted credential, not /me.
  */
-export function AccountSection(): React.ReactElement {
+export function AccountDetails(): React.ReactElement {
   const [me, setMe] = React.useState<Me | null>(seededMe);
   const [loading, setLoading] = React.useState(() => decodeSurfaceClaims() === null);
 
@@ -142,7 +87,7 @@ export function AccountSection(): React.ReactElement {
   }, []);
 
   return (
-    <SettingsSection testID="settings-account">
+    <>
       <ValueRow
         label="Account"
         testID="account-id"
@@ -158,7 +103,7 @@ export function AccountSection(): React.ReactElement {
         }
         loading={loading}
       />
-    </SettingsSection>
+    </>
   );
 }
 
@@ -169,38 +114,34 @@ export function AccountSection(): React.ReactElement {
  * is a complete no-op. A failed revoke still clears locally and says so, so
  * what happened is visible.
  */
-export function ThisSurfaceSection(): React.ReactElement {
+export function AccountDevice(): React.ReactElement {
   const router = useRouter();
 
   const deactivate = async (): Promise<void> => {
     const failure = await deactivateThisDevice();
     router.replace('/pair');
-    if (failure !== null) Alert.alert('Revoke failed', failure);
+    if (failure !== null) reportFailure('revoke', failure);
   };
 
   return (
-    <SettingsSection title="This device" testID="settings-this-surface">
-      <Row
-        title="Sign this device out"
-        right={
-          <SettingsButton
-            testID="deactivate-surface"
-            label="Deactivate"
-            variant="danger"
-            onPress={() =>
-              Alert.alert(
-                'Sign this device out?',
-                'It is removed from your account and has to be paired again to be used.',
-                [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Deactivate', style: 'destructive', onPress: () => void deactivate() },
-                ],
-              )
-            }
-          />
-        }
-      />
-    </SettingsSection>
+    <Row
+      title="Sign this device out"
+      right={
+        <SettingsButton
+          testID="deactivate-surface"
+          label="Deactivate"
+          variant="danger"
+          onPress={() =>
+            confirmDestructive({
+              title: 'Sign this device out?',
+              message: 'It is removed from your account and has to be paired again to be used.',
+              action: 'Deactivate',
+              onConfirm: () => void deactivate(),
+            })
+          }
+        />
+      }
+    />
   );
 }
 
@@ -208,14 +149,14 @@ export function ThisSurfaceSection(): React.ReactElement {
  * Settings → Account → Handover (spec/05 § Handover — Seeing why): the phone's
  * last handover decisions, newest first, read fresh each time the page opens.
  */
-function HandoverSection(): React.ReactElement {
+export function AccountHandover(): React.ReactElement {
   const [log] = React.useState(readLog);
   const [pushes] = React.useState(() => pushesToday());
   const [taskError] = React.useState(readTaskError);
   const time = (at: number): string =>
     new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   return (
-    <SettingsSection title="Handover" testID="settings-handover">
+    <>
       <ValueRow label="Pushes today" value={String(pushes)} testID="handover-pushes" />
       <ValueRow
         label="Background push"
@@ -234,6 +175,6 @@ function HandoverSection(): React.ReactElement {
           />
         ))
       )}
-    </SettingsSection>
+    </>
   );
 }

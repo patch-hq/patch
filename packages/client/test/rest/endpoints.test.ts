@@ -1,7 +1,6 @@
 // The wire contract of every endpoint: what it sends. A change to a route shows here first.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { linkWait, signalLinkBack } from '@patch/wire';
 import { api, configureClient } from '../../src/index.js';
 import { platformBase } from '../memory.js';
 
@@ -39,6 +38,7 @@ const args: Record<string, unknown[]> = {
   callCommand: [{ requestId: 'r', op: 'end', callId: 'k' }],
   backgroundTaskStats: ['c', ['t1', 't2']],
   searchChats: ['q', { exclude: [], signal: new AbortController().signal }],
+  listDoneReports: [1700000000000, 20],
 };
 
 describe('every endpoint', () => {
@@ -78,6 +78,7 @@ describe('the options an endpoint takes', () => {
     await api.getDelegateHistory('p', 'd');
     await api.chatContext('c', 7);
     await api.chatContext('c');
+    await api.listDoneReports();
     await api.rotateChat('c', { carry: false });
     await api.rotateChat('c');
     await api.snoozeChat('c', 5);
@@ -143,31 +144,6 @@ describe('the options an endpoint takes', () => {
 describe('a voice upload', () => {
   const answer = (body: unknown, status = 200): Response =>
     new Response(JSON.stringify(body), { status });
-
-  it('waits for the link when the server cannot be reached, and sends again when it is back', async () => {
-    vi.useFakeTimers();
-    vi.mocked(fetch)
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(answer({ ok: true, transcript: 'hi' }));
-    const done = api.voiceTranscribe(AUDIO);
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(linkWait.get()).toBe(true);
-    signalLinkBack();
-    await expect(done).resolves.toMatchObject({ transcript: 'hi' });
-    expect(linkWait.get()).toBe(false);
-    vi.useRealTimers();
-  });
-
-  it('tries an unexplained 5xx three times, then fails', async () => {
-    vi.useFakeTimers();
-    vi.mocked(fetch).mockImplementation(async () => answer({ error: 'boom' }, 500));
-    const settled = expect(api.voiceNote('c', AUDIO)).rejects.toMatchObject({ status: 500 });
-    await vi.advanceTimersByTimeAsync(60_000);
-    await settled;
-    expect(fetch).toHaveBeenCalledTimes(3);
-    vi.useRealTimers();
-  });
 
   it('fails at once on a 4xx', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(answer({ error: 'bad audio' }, 400));

@@ -44,7 +44,7 @@ async function startUdsServer(): Promise<{
     });
   });
   const dir = mkdtempSync(join(tmpdir(), 'patch-uds-'));
-  const socketPath = join(dir, 'daemon.sock');
+  const socketPath = join(dir, 'host.sock');
   await new Promise<void>((resolve) => server.listen(socketPath, resolve));
   return {
     socketPath,

@@ -4,6 +4,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { BULK_ACTION_LABELS, type BulkAction } from '@patch/wire';
+import { useLinkDown } from '@patch/client';
 import { space, typography, useTheme } from '../../lib/theme';
 
 export function SelectionBar({
@@ -26,6 +27,8 @@ export function SelectionBar({
   onClear: () => void;
 }): React.ReactElement {
   const colors = useTheme();
+  // Every chat of a query is counted by the server; a picked few are changes the phone holds.
+  const needsServer = useLinkDown() && all;
   const text = { ...typography.label, color: colors.ink };
   return (
     <View
@@ -58,10 +61,16 @@ export function SelectionBar({
             key={a}
             testID={`bulk-${a}`}
             accessibilityRole="button"
-            disabled={busy || count === 0}
+            disabled={busy || count === 0 || needsServer}
             onPress={() => onAction(a)}
           >
-            <Text style={{ ...text, color: a === 'delete' ? colors.red : colors.leaf }}>
+            <Text
+              style={{
+                ...text,
+                color: a === 'delete' ? colors.red : colors.leaf,
+                opacity: needsServer ? 0.4 : 1,
+              }}
+            >
               {BULK_ACTION_LABELS[a]}
             </Text>
           </Pressable>

@@ -39,18 +39,21 @@ function audio(what: string): AudioContext {
     ctx = new Ctx();
     registerCallSink(ctx);
     master = ctx.createGain();
-    master.gain.value = volume();
+    followVolume();
     master.connect(ctx.destination);
   }
   return ctx;
 }
 
-const volume = (): number =>
-  usePreferencesStore.getState().preferences.callSoundVolume / CALL_SOUND_VOLUME_MAX;
+/** Hold the master gain at the call sound volume setting, once there is one. */
+function followVolume(): void {
+  const { preferences } = usePreferencesStore.getState();
+  if (master !== null && preferences !== null) {
+    master.gain.value = preferences.callSoundVolume / CALL_SOUND_VOLUME_MAX;
+  }
+}
 
-usePreferencesStore.subscribe(() => {
-  if (master !== null) master.gain.value = volume();
-});
+usePreferencesStore.subscribe(followVolume);
 
 /**
  * Render every call sound once, at app start, so a press never waits for one:

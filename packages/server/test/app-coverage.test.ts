@@ -313,28 +313,6 @@ describe('app.ts — /api/daemon/:name (the host install + artifact channel)', (
     }
   });
 
-  it('still answers the legacy daemon artifact names with the host files', async () => {
-    writeFileSync(join(downloadsDir, 'host-latest.json'), '{"version":"0.1.1"}');
-    writeFileSync(join(downloadsDir, 'patch-host-0.1.1-linux-x64.tar.gz'), 'tarball');
-    const registry = Registry.load(dir);
-    const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
-    try {
-      for (const prefix of ['/api/daemon', '/api/host']) {
-        const manifest = await app.inject({ method: 'GET', url: `${prefix}/daemon-latest.json` });
-        expect(manifest.statusCode).toBe(200);
-        expect(manifest.json()).toEqual({ version: '0.1.1' });
-        const art = await app.inject({
-          method: 'GET',
-          url: `${prefix}/patch-daemon-0.1.1-linux-x64.tar.gz`,
-        });
-        expect(art.statusCode).toBe(200);
-        expect(art.body).toBe('tarball');
-      }
-    } finally {
-      await app.close();
-    }
-  });
-
   it('serves the manifest and the per-platform artifacts', async () => {
     writeFileSync(join(downloadsDir, 'host-latest.json'), '{"version":"0.1.1"}');
     writeFileSync(join(downloadsDir, 'patch-host-0.1.1-linux-x64.tar.gz'), 'tarball');

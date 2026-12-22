@@ -4,12 +4,11 @@
 // has approved on any device. That makes it the sign-in for a headless host's
 // owner too: approve on a phone, and every host picks the login up.
 
-import { usePreferencesStore } from '@patch/client';
+import { problemText, usePreferencesStore } from '@patch/client';
 import type { ChatGPTSignInStarted } from '@patch/client';
 import type { JSX, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/rest.js';
-import { problemText } from '../routes/settings/sharedWrite.js';
 import { SignInTrouble } from './SignInTrouble.js';
 import { COPY_FAILED, selectText, writeClipboard } from '../lib/useCopy.js';
 import { noteSignInStarted } from '../lib/signInConfirm.js';

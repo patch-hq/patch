@@ -1,20 +1,18 @@
-import { usePreferencesStore } from '@patch/client';
+import { usePreference, withTriggerType } from '@patch/client';
 import type { JSX } from 'react';
 import type { Job } from '@patch/wire/jobs';
 import { openRef } from '../../../lib/open.js';
-import { buildSequences } from '../model/sequences.js';
 import { ScheduleBox } from './ScheduleBox.js';
 import { Segmented, type SectionProps } from './Field.js';
-import { blankAddress } from './webhookCheck.js';
-import { defaultCron } from './useJobDraft.js';
 import { WebhookSection } from './WebhookSection.js';
+import { buildSequences } from '../model/sequences.js';
 
 type When = 'schedule' | 'webhook';
 
 export function WhenSection(props: SectionProps & { jobs: readonly Job[] }): JSX.Element {
   const { draft, update, jobs } = props;
   const { trigger } = draft;
-  const zone = usePreferencesStore((s) => s.preferences.timezone);
+  const zone = usePreference((p) => p.timezone);
 
   if (trigger.type === 'follows') {
     const step = draft.base ? buildSequences(jobs).membership.get(draft.base.id) : undefined;
@@ -59,21 +57,10 @@ export function WhenSection(props: SectionProps & { jobs: readonly Job[] }): JSX
         ]}
         onChange={(next) => {
           if (next === mode) return;
-          // Going back to the kind the job was loaded with restores its trigger.
           const stored = draft.base?.trigger;
-          const storedMode = stored?.type === 'cron' || stored?.type === 'recurrence';
-          update((d) => ({
-            ...d,
-            schedule: { text: '' },
-            // A new webhook starts on a new address, ready to be named.
-            address: next === 'webhook' && !(stored?.type === 'webhook') ? blankAddress() : null,
-            trigger:
-              stored && storedMode === (next === 'schedule')
-                ? stored
-                : next === 'schedule'
-                  ? defaultCron(zone)
-                  : { type: 'webhook', address: '' },
-          }));
+          const type =
+            next === 'webhook' ? 'webhook' : stored?.type === 'recurrence' ? 'recurrence' : 'cron';
+          update((d) => withTriggerType(d, type, zone));
         }}
       />
       {trigger.type === 'cron' || trigger.type === 'recurrence' ? (

@@ -87,11 +87,7 @@ import {
   INVESTIGATOR_SYSTEM_PROMPT,
   RESEARCH_SYSTEM_PROMPT,
 } from '../../src/providers/claude/options.js';
-import {
-  backgroundToolDenyMessage,
-  docModeDenyMessage,
-  detachDenyMessage,
-} from '../../src/providers/claude/permissions.js';
+import { docModeDenyMessage, detachDenyMessage } from '../../src/providers/claude/permissions.js';
 import { buildPrompt as buildTitlePrompt } from '../../src/titleGen.js';
 import { buildToolRunPrompt } from '../../src/toolRunGen.js';
 import {
@@ -115,7 +111,6 @@ const withGuidance = new PromptStore({
       editedAt: 0,
     },
   }),
-  legacy: () => undefined,
 });
 
 const STRICTNESS: readonly GoalStrictness[] = ['trust', 'review', 'full'];
@@ -667,7 +662,6 @@ export function buildPromptGoldens(): Goldens {
   g['denial.doc-mode.edit'] = docModeDenyMessage('Edit', 'suggest');
   g['denial.doc-mode.write'] = docModeDenyMessage('Write', 'comment');
   g['denial.detach'] = detachDenyMessage();
-  g['denial.background-tool'] = backgroundToolDenyMessage('Bash');
 
   for (const [key, text] of Object.entries(g)) {
     if (typeof text !== 'string') throw new Error(`golden ${key} did not render to a string`);

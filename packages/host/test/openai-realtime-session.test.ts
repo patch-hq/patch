@@ -1,11 +1,12 @@
 // OpenAI Realtime session unit tests. The provider socket is an in-memory fake
 // — OpenAI Realtime is a paid API and nothing here may reach it.
 
+import type { VoiceCall } from '../src/audio/voiceCall.js';
 import { describe, test, expect, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import pino from 'pino';
 import {
-  OpenAIRealtimeSession,
+  openOpenAIRealtime,
   upsample16kTo24k,
   type OpenAIRealtimeDeps,
   type OpenAIWsCtor,
@@ -103,10 +104,7 @@ function makeDeps(overrides: Partial<OpenAIRealtimeDeps> = {}): {
   return { deps, events, binary, last, passed, link, onFatal, timeline };
 }
 
-async function open(
-  session: OpenAIRealtimeSession,
-  last: { ws?: FakeOpenAIWs },
-): Promise<FakeOpenAIWs> {
+async function open(session: VoiceCall, last: { ws?: FakeOpenAIWs }): Promise<FakeOpenAIWs> {
   session.onSessionStart();
   await vi.waitFor(() => expect(last.ws).toBeDefined());
   const ws = last.ws!;
@@ -125,7 +123,7 @@ function audioDelta(samples: number): { type: string; delta: string } {
 describe('the opening line', () => {
   test("a call answering an agent's ring opens with its reason: an item, then a response", async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(
+    const session = openOpenAIRealtime(
       makeInit({ callReason: 'The deploy failed; shall I roll back?' }),
       deps,
     );
@@ -140,7 +138,7 @@ describe('the opening line', () => {
 
   test('a call the user placed asks for no response until they speak', async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     expect(ws.ofType('response.create')).toHaveLength(0);
     await session.close();
@@ -151,7 +149,7 @@ describe('a server changing its tools during a call', () => {
   test('OpenAI takes the new tools in a session.update for the next turn', async () => {
     const live = liveToolbox();
     const { deps, last } = makeDeps({ toolbox: live.toolbox });
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     const names = (u: unknown): string[] =>
       (u as { session: { tools: Array<{ name: string }> } }).session.tools.map((t) => t.name);
@@ -178,7 +176,7 @@ describe('upsample16kTo24k', () => {
 describe('OpenAIRealtimeSession', () => {
   test('connects with a bearer key to the model URL and configures a 24 kHz audio session with the voice agent tools', async () => {
     const { deps, last, events } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     expect(ws.url).toBe('wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini');
     expect(ws.opts.headers['Authorization']).toBe('Bearer o-key');
@@ -212,14 +210,14 @@ describe('OpenAIRealtimeSession', () => {
 
   test("leaves truncation to the provider's own default", async () => {
     const { deps, last } = makeDeps();
-    const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
+    const ws = await open(openOpenAIRealtime(makeInit(), deps), last);
     const update = ws.ofType('session.update')[0] as { session: Record<string, unknown> };
     expect(update.session).not.toHaveProperty('truncation');
   });
 
   test('mic frames queued before setup are flushed afterwards, upsampled to 24 kHz', async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(last.ws).toBeDefined());
     await session.onMicFrame(new Int16Array(640));
@@ -237,7 +235,7 @@ describe('OpenAIRealtimeSession', () => {
 
   test('the instructions are the voice instructions, the tone, then the chat as it stands', async () => {
     const { deps, last } = makeDeps({ instructions: 'Be this chat.', tone: 'Warm.' });
-    const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
+    const ws = await open(openOpenAIRealtime(makeInit(), deps), last);
     const update = ws.ofType('session.update')[0] as { session: { instructions: string } };
     expect(update.session.instructions).toBe(
       `Be this chat.\n\nWarm.\n\n${FAKE_START_CONTEXT}\n\n${SPOKEN_REPLY_RULE}`,
@@ -247,7 +245,7 @@ describe('OpenAIRealtimeSession', () => {
 
   test('a full turn: partial words, final transcript, audio out, tts_end, back to listening', async () => {
     const { deps, last, events, binary, timeline } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend({
       type: 'conversation.item.input_audio_transcription.delta',
@@ -299,7 +297,7 @@ describe('OpenAIRealtimeSession', () => {
 
   test('pass_to_agent answers "received" at once and the voice carries on', async () => {
     const { deps, last, passed } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend({ type: 'response.created' });
     ws.serverSend({
@@ -331,7 +329,7 @@ describe('OpenAIRealtimeSession', () => {
 
   test("the agent's answer is pushed when the line is quiet, and the voice is asked to speak", async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend({ type: 'response.created' });
     session.pushMessage("Answer from the chat's agent: 14:05", { handoffSettled: true });
@@ -349,7 +347,7 @@ describe('OpenAIRealtimeSession', () => {
 
   test('a response with only a tool call and no speech is not a lost reply', async () => {
     const { deps, last, events } = makeDeps();
-    const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
+    const ws = await open(openOpenAIRealtime(makeInit(), deps), last);
     ws.serverSend({
       type: 'response.done',
       response: { status: 'completed', output: [{ type: 'function_call' }] },
@@ -359,7 +357,7 @@ describe('OpenAIRealtimeSession', () => {
 
   test('a completed reply with no audio is reported loudly', async () => {
     const { deps, last, events } = makeDeps();
-    const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
+    const ws = await open(openOpenAIRealtime(makeInit(), deps), last);
     ws.serverSend({
       type: 'response.done',
       response: { status: 'completed', output: [{ type: 'message' }] },
@@ -376,7 +374,7 @@ describe('OpenAIRealtimeSession', () => {
   test('the session limit carries the call on: no error shown, the call handed to the next session', async () => {
     const onSessionEnded = vi.fn();
     const { deps, last, events, onFatal } = makeDeps({ onSessionEnded });
-    const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
+    const ws = await open(openOpenAIRealtime(makeInit(), deps), last);
     ws.serverSend({
       type: 'error',
       error: { code: 'session_expired', message: 'maximum duration of 60 minutes' },
@@ -389,7 +387,7 @@ describe('OpenAIRealtimeSession', () => {
 
   test('a failed response, an error event, and a failed transcription all surface as openai_unavailable', async () => {
     const { deps, last, events, onFatal } = makeDeps();
-    const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
+    const ws = await open(openOpenAIRealtime(makeInit(), deps), last);
     ws.serverSend({
       type: 'response.done',
       response: { status: 'failed', status_details: { error: { message: 'server_error' } } },
@@ -416,9 +414,25 @@ describe('OpenAIRealtimeSession', () => {
     expect(onFatal).not.toHaveBeenCalled();
   });
 
+  test('a reply still playing after a later response with no audio is cut in OpenAI', async () => {
+    const { deps, last } = makeDeps();
+    const session = openOpenAIRealtime(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.serverSend({ type: 'response.created' });
+    ws.serverSend({ type: 'response.output_audio_transcript.delta', delta: 'Let me check.' });
+    ws.serverSend({ ...audioDelta(48_000), item_id: 'a1' });
+    ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
+    ws.serverSend({ type: 'response.created' });
+    ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
+    await new Promise((r) => setTimeout(r, 300));
+    ws.serverSend({ type: 'input_audio_buffer.speech_started' });
+    expect(ws.ofType('conversation.item.truncate')[0]).toMatchObject({ item_id: 'a1' });
+    await session.close('test');
+  });
+
   test('barge-in cuts the reply in OpenAI and in the chat to what had played', async () => {
     const { deps, last, timeline } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend({ type: 'response.created' });
     ws.serverSend({
@@ -451,7 +465,7 @@ describe('OpenAIRealtimeSession', () => {
 
   test('barge-in in a call: speech_started while speaking flushes the surface', async () => {
     const { deps, last, events } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(audioDelta(240));
     expect(session.getState()).toBe('speaking');
@@ -466,7 +480,7 @@ describe('OpenAIRealtimeSession', () => {
 
   test('hands-free: the gate interrupting a reply cancels the response and cuts it like a barge-in', async () => {
     const { deps, last, events, timeline } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend({ type: 'response.created' });
     ws.serverSend({ type: 'response.output_audio_transcript.delta', delta: 'Once upon a time.' });
@@ -485,7 +499,7 @@ describe('OpenAIRealtimeSession', () => {
 
   test('hands-free: interrupting when nothing is being said does nothing', async () => {
     const { deps, last, events } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     session.interruptReply();
     expect(ws.ofType('response.cancel')).toHaveLength(0);
@@ -495,7 +509,7 @@ describe('OpenAIRealtimeSession', () => {
   describe('fatal failures end the surface session (NO SILENT FALLBACK)', () => {
     test('the socket never opens', async () => {
       const { deps, last, events, onFatal } = makeDeps();
-      const session = new OpenAIRealtimeSession(makeInit(), deps);
+      const session = openOpenAIRealtime(makeInit(), deps);
       session.onSessionStart();
       await vi.waitFor(() => expect(last.ws).toBeDefined());
       last.ws!.emit('error', new Error('ECONNREFUSED'));
@@ -511,7 +525,7 @@ describe('OpenAIRealtimeSession', () => {
 
     test('the provider rejects the session config', async () => {
       const { deps, last, events, onFatal } = makeDeps();
-      const session = new OpenAIRealtimeSession(makeInit(), deps);
+      const session = openOpenAIRealtime(makeInit(), deps);
       session.onSessionStart();
       await vi.waitFor(() => expect(last.ws).toBeDefined());
       last.ws!.emit('open');
@@ -530,7 +544,7 @@ describe('OpenAIRealtimeSession', () => {
 
     test('the provider hangs up mid-call; later mic frames are dropped', async () => {
       const { deps, last, events, onFatal } = makeDeps();
-      const session = new OpenAIRealtimeSession(makeInit(), deps);
+      const session = openOpenAIRealtime(makeInit(), deps);
       const ws = await open(session, last);
       ws.emit('close', 1003, Buffer.from(''));
       expect(onFatal).toHaveBeenCalledTimes(1);
@@ -545,7 +559,7 @@ describe('OpenAIRealtimeSession', () => {
 
     test('our own close() is not a failure', async () => {
       const { deps, last, events, onFatal } = makeDeps();
-      const session = new OpenAIRealtimeSession(makeInit(), deps);
+      const session = openOpenAIRealtime(makeInit(), deps);
       const ws = await open(session, last);
       await session.close();
       ws.emit('close', 1000, Buffer.from(''));
@@ -557,7 +571,7 @@ describe('OpenAIRealtimeSession', () => {
 
   test('speak() asks for an out-of-band verbatim reply; injectTranscript() drives a real turn', async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     await session.speak('Your parcel is here');
     expect(ws.ofType('response.create')[0]).toMatchObject({
@@ -584,7 +598,7 @@ describe('OpenAIRealtimeSession', () => {
 describe('one conversation with the chat', () => {
   test('writes the user words before the reply even when the transcript lands after the reply starts', async () => {
     const { deps, last, timeline } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
 
     ws.serverSend({ type: 'input_audio_buffer.speech_started' });
@@ -613,7 +627,7 @@ describe('one conversation with the chat', () => {
 
   test("a hand-off goes to the chat's agent, and what the voice says of the answer is written too", async () => {
     const { deps, last, timeline, passed } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
 
     ws.serverSend({ type: 'input_audio_buffer.speech_started' });
@@ -660,7 +674,7 @@ describe('one conversation with the chat', () => {
 
   test('look_back and check_status are answered at once from the host', async () => {
     const { deps, last, link } = makeDeps();
-    const ws = await open(new OpenAIRealtimeSession(makeInit({ chatId: 'chat-9' }), deps), last);
+    const ws = await open(openOpenAIRealtime(makeInit({ chatId: 'chat-9' }), deps), last);
     ws.serverSend({
       type: 'response.function_call_arguments.done',
       name: 'look_back',
@@ -675,20 +689,23 @@ describe('one conversation with the chat', () => {
     });
     await vi.waitFor(() => expect(link.lookBack).toHaveBeenCalledWith('chat-9', 'archived'));
     await vi.waitFor(() => expect(link.checkStatus).toHaveBeenCalledWith('sess-1', 'chat-9'));
-    const outs = ws
-      .ofType('conversation.item.create')
-      .map((m) => m['item'] as { type: string; output?: string })
-      .filter((i) => i.type === 'function_call_output')
-      .map((i) => JSON.parse(i.output!) as { result: string });
-    expect(outs).toEqual([
-      { result: 'found in chat-9: dentist on Tuesday' },
-      { result: 'status of chat-9' },
-    ]);
+    const outs = (): Array<{ result: string }> =>
+      ws
+        .ofType('conversation.item.create')
+        .map((m) => m['item'] as { type: string; output?: string })
+        .filter((i) => i.type === 'function_call_output')
+        .map((i) => JSON.parse(i.output!) as { result: string });
+    await vi.waitFor(() =>
+      expect(outs()).toEqual([
+        { result: 'found in chat-9: dentist on Tuesday' },
+        { result: 'status of chat-9' },
+      ]),
+    );
   });
 
   test('tallies the usage each response reports', async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     const usage = (text: number, audio: number, cached: number, outAudio: number) => ({
       input_tokens: text + audio,
@@ -773,7 +790,7 @@ describe('a voice device session', () => {
 
   /** Two seconds of one voice, then the provider's VAD marks it. */
   async function speak(
-    session: OpenAIRealtimeSession,
+    session: VoiceCall,
     ws: FakeOpenAIWs,
     level: number,
     item: string,
@@ -801,7 +818,7 @@ describe('a voice device session', () => {
 
   test('is told it is heard out loud, and keeps each voice for enrolment', async () => {
     const { deps, last, recent } = deviceDeps([]);
-    const session = new OpenAIRealtimeSession(makeInit({ surfaceKind: 'device' }), deps);
+    const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     expect(instructions(ws, 0)).toContain('SPOKEN ALOUD RULES');
     // No profiles: answered as before, by the provider's own VAD, history and all.
@@ -819,10 +836,7 @@ describe('a voice device session', () => {
 
   test('with profiles, starts treating the speaker as a stranger: no history, no agent', async () => {
     const { deps, last } = deviceDeps([TOM, ELEANOR]);
-    const ws = await open(
-      new OpenAIRealtimeSession(makeInit({ surfaceKind: 'device' }), deps),
-      last,
-    );
+    const ws = await open(openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps), last);
     const first = instructions(ws, 0);
     expect(first).toContain('The speaker is a guest');
     expect(first).toContain('GUEST DEFAULT');
@@ -836,7 +850,7 @@ describe('a voice device session', () => {
 
   test('recognises the owner before replying, and gives them the history and the agent', async () => {
     const { deps, last, timeline } = deviceDeps([TOM, ELEANOR]);
-    const session = new OpenAIRealtimeSession(makeInit({ surfaceKind: 'device' }), deps);
+    const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     await speak(session, ws, 1000, 'i1', 0);
     await vi.waitFor(() => expect(ws.ofType('response.create')).toHaveLength(1));
@@ -850,7 +864,7 @@ describe('a voice device session', () => {
     expect(told.indexOf('TOM PROMPT')).toBeLessThan(told.indexOf('my bank balance is private'));
     expect(instructions(ws, 1)).toContain('my bank balance is private');
     expect(toolNames(ws, 1)).toContain(PASS_TO_AGENT_TOOL_NAME);
-    expect(session.getSpeaker()?.name).toBe('Tom');
+    expect(session.adapter.speakers.speaker?.name).toBe('Tom');
     ws.serverSend({
       type: 'conversation.item.input_audio_transcription.completed',
       item_id: 'i1',
@@ -867,10 +881,10 @@ describe('a voice device session', () => {
         passToAgent: (req) => passed.push(req),
       }).link,
     });
-    const session = new OpenAIRealtimeSession(makeInit({ surfaceKind: 'device' }), deps);
+    const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     await speak(session, ws, 2000, 'i1', 0);
-    await vi.waitFor(() => expect(session.getSpeaker()?.name).toBe('Eleanor'));
+    await vi.waitFor(() => expect(session.adapter.speakers.speaker?.name).toBe('Eleanor'));
     expect(instructions(ws, 1)).not.toContain('my bank balance is private');
     // No prompt of her own: the default for a person, with her name.
     expect(instructions(ws, 1)).toContain('You are speaking with Eleanor.');
@@ -894,11 +908,11 @@ describe('a voice device session', () => {
       link: fakeVoiceAgentLink({ passToAgent: (req) => passed.push(req) }).link,
       toolbox: emptyToolbox(),
     });
-    const session = new OpenAIRealtimeSession(makeInit({ surfaceKind: 'device' }), deps);
+    const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     await speak(session, ws, 5000, 'i1', 0);
     await vi.waitFor(() => expect(ws.ofType('response.create')).toHaveLength(1));
-    expect(session.getSpeaker()).toBeNull();
+    expect(session.adapter.speakers.speaker).toBeNull();
     ws.serverSend({
       type: 'response.function_call_arguments.done',
       name: PASS_TO_AGENT_TOOL_NAME,
@@ -934,7 +948,7 @@ describe('a voice device session', () => {
         recent,
       },
     });
-    const session = new OpenAIRealtimeSession(makeInit({ surfaceKind: 'device' }), deps);
+    const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     await speak(session, ws, 1000, 'i1', 0);
     ws.serverSend({
@@ -950,11 +964,11 @@ describe('a voice device session', () => {
 
   test('a reply asked for while another is still being spoken follows it', async () => {
     const { deps, last } = deviceDeps([TOM]);
-    const session = new OpenAIRealtimeSession(makeInit({ surfaceKind: 'device' }), deps);
+    const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     ws.serverSend({ type: 'response.created' });
     await speak(session, ws, 1000, 'i1', 0);
-    await vi.waitFor(() => expect(session.getSpeaker()?.name).toBe('Tom'));
+    await vi.waitFor(() => expect(session.adapter.speakers.speaker?.name).toBe('Tom'));
     expect(ws.ofType('response.create')).toHaveLength(0);
     ws.serverSend({ type: 'response.done', response: { status: 'cancelled' } });
     expect(ws.ofType('response.create')).toHaveLength(1);
@@ -972,19 +986,19 @@ describe('a voice device session', () => {
         recent: new RecentVoices(),
       },
     });
-    const session = new OpenAIRealtimeSession(makeInit({ surfaceKind: 'device' }), deps);
+    const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     await speak(session, ws, 1000, 'i1', 0);
     await vi.waitFor(() => expect(ws.ofType('response.create')).toHaveLength(1));
-    expect(session.getSpeaker()).toBeNull();
+    expect(session.adapter.speakers.speaker).toBeNull();
   });
 
   test('a word too short to tell keeps the speaker and still gets its reply', async () => {
     const { deps, last } = deviceDeps([TOM]);
-    const session = new OpenAIRealtimeSession(makeInit({ surfaceKind: 'device' }), deps);
+    const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     await speak(session, ws, 1000, 'i1', 0);
-    await vi.waitFor(() => expect(session.getSpeaker()?.name).toBe('Tom'));
+    await vi.waitFor(() => expect(session.adapter.speakers.speaker?.name).toBe('Tom'));
     embed.mockClear();
     ws.serverSend({
       type: 'input_audio_buffer.speech_started',
@@ -996,14 +1010,14 @@ describe('a voice device session', () => {
     ws.serverSend({ type: 'input_audio_buffer.speech_stopped', item_id: 'i2', audio_end_ms: 3200 });
     await vi.waitFor(() => expect(ws.ofType('response.create')).toHaveLength(2));
     expect(embed).not.toHaveBeenCalled();
-    expect(session.getSpeaker()?.name).toBe('Tom');
+    expect(session.adapter.speakers.speaker?.name).toBe('Tom');
   });
 });
 
 describe('one response at a time', () => {
   test('a push and a tool result arriving mid-response wait for it and are not dropped', async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     await session.speak('first');
     expect(ws.ofType('response.create')).toHaveLength(1);
@@ -1027,7 +1041,7 @@ describe('one response at a time', () => {
 
   test('a refused response.create is recoverable: requeued, call carries on', async () => {
     const { deps, last, events, onFatal } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     await session.injectTranscript('hi');
     expect(ws.ofType('response.create')).toHaveLength(1);
@@ -1059,7 +1073,7 @@ describe('OpenAIRealtimeSession — out of credits', () => {
 
   test('insufficient_quota ends the call saying the account is out of credits', async () => {
     const { deps, events, onFatal, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend({
       type: 'error',
@@ -1071,7 +1085,7 @@ describe('OpenAIRealtimeSession — out of credits', () => {
 
   test('insufficient_quota while connecting says the same', async () => {
     const { deps, events, onFatal, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(last.ws).toBeDefined());
     last.ws!.emit('open');
@@ -1083,7 +1097,7 @@ describe('OpenAIRealtimeSession — out of credits', () => {
 
   test('a failed reply for insufficient_quota says the same', async () => {
     const { deps, events, onFatal, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend({
       type: 'response.done',
@@ -1098,7 +1112,7 @@ describe('OpenAIRealtimeSession — out of credits', () => {
 
   test('a busy-minute rate limit is not out of credits', async () => {
     const { deps, events, onFatal, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend({ type: 'error', error: { code: 'rate_limit_exceeded', message: 'slow down' } });
     expect(events.find((e) => e.type === 'audio.error')).toMatchObject({
@@ -1111,7 +1125,7 @@ describe('OpenAIRealtimeSession — out of credits', () => {
 describe('OpenAIRealtimeSession — a call nobody is speaking into', () => {
   test('pings the socket every beat for 10 minutes without sending any model input', async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const ws = await open(session, last);
     try {
@@ -1137,7 +1151,7 @@ describe('OpenAIRealtimeSession — a call nobody is speaking into', () => {
     ] as const) {
       const onSessionEnded = vi.fn();
       const { deps, last, onFatal } = makeDeps({ onSessionEnded });
-      const ws = await open(new OpenAIRealtimeSession(makeInit(), deps), last);
+      const ws = await open(openOpenAIRealtime(makeInit(), deps), last);
       ws.emit('close', code, Buffer.from(''));
       expect(onSessionEnded).toHaveBeenCalledTimes(ended ? 1 : 0);
       expect(onFatal).toHaveBeenCalledTimes(ended ? 0 : 1);
@@ -1162,7 +1176,7 @@ describe('OpenAIRealtimeSession — video', () => {
 
   test('adds a frame as an input image item', async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     session.onVideoFrame(frame('QUJD'));
     expect(items(ws)).toHaveLength(1);
@@ -1176,7 +1190,7 @@ describe('OpenAIRealtimeSession — video', () => {
 
   test('keeps one frame in the conversation: each new frame deletes the one before', async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     session.onVideoFrame(frame('QQ=='));
     session.onVideoFrame(frame('Qg=='));
@@ -1193,7 +1207,7 @@ describe('OpenAIRealtimeSession — video', () => {
 
   test('stopping the video deletes the last frame, and a second stop deletes nothing', async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     session.onVideoFrame(frame('QQ=='));
     const id = (items(ws)[0]!['item'] as { id: string }).id;
@@ -1205,7 +1219,7 @@ describe('OpenAIRealtimeSession — video', () => {
 
   test('prices the image tokens a response reports, apart from text', async () => {
     const { deps, last } = makeDeps();
-    const session = new OpenAIRealtimeSession(makeInit(), deps);
+    const session = openOpenAIRealtime(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend({
       type: 'response.done',

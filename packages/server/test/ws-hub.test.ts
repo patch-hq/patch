@@ -11,7 +11,6 @@ import { WireTestClient } from '@patch/wire/test-client';
 import {
   AUTH_CLOSE_REASONS,
   CLOSE_SERVER_RESTARTING,
-  RENEWAL_PROTOCOL,
   restartingVersion,
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
@@ -159,9 +158,7 @@ describe('WS hub auth gate', () => {
       const expired = frames.find((f) => f.includes('"auth.expired"'));
       expect(expired).toBeDefined();
       expect(JSON.parse(expired as string).reason).toMatch(/expired/);
-      // It says it renews: a surface reads a server below RENEWAL_PROTOCOL as too old to.
       expect(JSON.parse(expired as string).protocol).toBe(WIRE_PROTOCOL_VERSION);
-      expect(WIRE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(RENEWAL_PROTOCOL);
     } finally {
       await h.close();
     }
@@ -712,6 +709,7 @@ describe('WS hub relay', () => {
             title: 'Report',
             url: '/a/1',
             path: 'r.html',
+            ref: { kind: 'artifact', chatId: 'chat-1', artifactId: 'a1' },
             updatedAt: 1,
             seq: 1,
           },
@@ -1207,7 +1205,6 @@ describe('WS hub relay', () => {
         cpuCount: 4,
         eventLoopLagMs: 1,
         intervalMs: 15000,
-        power: { onBattery: true, percent: 3 },
         topProcesses: [],
       });
       const offlinePromise = client.waitFor('host.offline');
@@ -1890,6 +1887,74 @@ describe('WS hub host gate', () => {
 
       await surface.close();
       await host1.close();
+    } finally {
+      await h.close();
+    }
+  });
+
+  // The production race: the phone opens a new chat and announces focus while the spawn is still with the
+  // host. The server knows that chat's host from the spawn, so the focus produces no chat.error and cannot
+  // fail the spawn; a retry of a spawn the host already made is confirmed again and succeeds.
+  it('a focus racing a spawn neither errors nor fails the spawn, and a repeat of an already-made spawn confirms again', async () => {
+    const { registry, user } = bootstrappedRegistry(73);
+    registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
+    registry.setDaemonKey({ hostId: 'daemon-2', publicKey: user.publicKey, issuedAt: 1 });
+    registry.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'b', issuedAt: 1 });
+    const h = await startRealServer(registry);
+    const daemonKey = await mintDaemonKey({
+      userPrivateKey: user.privateKey,
+      hostId: 'daemon-1',
+      label: 'd1',
+    });
+    try {
+      const jwt = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId: 'srf-1',
+        surfaceKind: 'web',
+        label: 'b',
+      });
+      const surface = new WireTestClient({ url: h.url, auth: jwt });
+      await surface.connect();
+      const host = new WireTestClient({ url: h.url, clientType: 'host', auth: daemonKey });
+      await host.connect();
+      await host.waitFor('auth.ok');
+
+      const chatId = '67859b77-45e1-4d7d-864d-5dc7ae83ec14';
+      const errors: unknown[] = [];
+      surface.on('chat.error', (e) => errors.push(e));
+      const focused: unknown[] = [];
+      host.on('chat.focus_change', (e) => focused.push(e));
+      // The host confirms a spawn_request after the surface's focus has gone out; the second request is a repeat.
+      let requests = 0;
+      host.on('chat.spawn_request', (e) => {
+        requests += 1;
+        surface.send({ type: 'chat.focus_change', chatId });
+        setTimeout(() => {
+          host.send({
+            type: 'chat.spawned',
+            chatId,
+            hostId: 'daemon-1',
+            folder: e.folder,
+          } as never);
+        }, 100);
+      });
+      const base = h.url.replace('ws://', 'http://').replace('/ws', '');
+      const post = () =>
+        fetch(`${base}/api/chats`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ hostId: 'daemon-1', folder: '/x', chatId, localId: 'L-1' }),
+        });
+      const first = await post();
+      expect(first.status).toBe(202);
+      expect(errors).toEqual([]);
+      expect(focused).toHaveLength(1);
+      // The host already has the chat; the retry is re-confirmed rather than timing out.
+      const again = await post();
+      expect(again.status).toBe(202);
+      expect(requests).toBeGreaterThanOrEqual(1);
+      await surface.close();
+      await host.close();
     } finally {
       await h.close();
     }

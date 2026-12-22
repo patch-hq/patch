@@ -2,7 +2,7 @@
 // first surface sets it, a phone somewhere else offers to switch, and "Not now"
 // holds for that zone until the phone moves to another.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -18,9 +18,10 @@ import {
 import { __clearAllMmkv } from './stubs/mmkv';
 import { api } from '../src/api/rest';
 import { TimeZoneOffer } from '../src/components/TimeZoneOffer';
-import { AccountPage } from '../src/components/settings/AccountSections';
 import { settingsFixture, putSettings } from './testUtils/settingsFixtures';
+import { __setSafeAreaInsets } from './stubs/safe-area-context';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 let deviceZone = 'Europe/London';
 vi.mock('@patch/wire', async (importOriginal) => ({
@@ -42,7 +43,7 @@ beforeEach(() => {
   vi.mocked(api.setPreferences)
     .mockReset()
     .mockImplementation(async (patch) => ({
-      preferences: { ...usePreferencesStore.getState().preferences, ...patch },
+      preferences: { ...requirePreferences(), ...patch },
     }));
   vi.mocked(api.me).mockReset().mockRejectedValue(new Error('offline'));
 });
@@ -78,6 +79,19 @@ describe('TimeZoneOffer', () => {
     expect(offerNode(view.root)).toBeNull();
   });
 
+  it('sits clear of the tab bar and the system navigation bar: at the top, below the status bar', () => {
+    __setSafeAreaInsets({ top: 24, bottom: 48 });
+    deviceZone = 'Europe/Paris';
+    account('Europe/London');
+    const view = renderRN(<TimeZoneOffer />);
+    const style = findHost(view.root, byTestId('timezone-offer')).props.style as Record<
+      string,
+      unknown
+    >;
+    expect(style.bottom).toBeUndefined();
+    expect(style.top as number).toBeGreaterThanOrEqual(24);
+  });
+
   it('Not now is remembered for that zone, and asked again when the zone changes', () => {
     deviceZone = 'Europe/Paris';
     account('Europe/London');
@@ -98,11 +112,11 @@ describe('TimeZoneOffer', () => {
 describe('Settings → Account time zone', () => {
   it('shows the account zone and writes the one picked from the list', async () => {
     account('Europe/London');
-    const view = renderRN(<AccountPage />);
-    expect(hasText(findHost(view.root, byTestId('timezone-field')), 'Europe/London')).toBe(true);
-    actSync(() => findHost(view.root, byTestId('timezone-field')).props.onPress());
+    const view = renderRN(<SettingsPageView pageId="account" />);
+    expect(hasText(findHost(view.root, byTestId('timezone-select')), 'Europe/London')).toBe(true);
+    actSync(() => findHost(view.root, byTestId('timezone-select')).props.onPress());
     await actAsync(async () => {
-      findHost(view.root, byTestId('timezone-field-option-America/New_York')).props.onPress();
+      findHost(view.root, byTestId('timezone-select-option-America/New_York')).props.onPress();
       await flush();
     });
     expect(api.setPreferences).toHaveBeenCalledWith({ timezone: 'America/New_York' });
@@ -110,7 +124,7 @@ describe('Settings → Account time zone', () => {
 
   it('an unset zone reads Not set', () => {
     account('');
-    const view = renderRN(<AccountPage />);
-    expect(hasText(findHost(view.root, byTestId('timezone-field')), 'Not set')).toBe(true);
+    const view = renderRN(<SettingsPageView pageId="account" />);
+    expect(hasText(findHost(view.root, byTestId('timezone-select')), 'Not set')).toBe(true);
   });
 });

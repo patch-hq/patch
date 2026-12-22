@@ -4,15 +4,22 @@
 // change that leaves the draft equal to the job drops the stored edits, so
 // there is no separate flag to keep in step.
 
+import { useJobs } from '../../../lib/jobs.js';
 import { useCallback, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import type { Job, JobTrigger } from '@patch/wire/jobs';
+import type { Job } from '@patch/wire/jobs';
 import { useShallow } from 'zustand/react/shallow';
-import { api } from '../../../api/rest.js';
-import { useChatStore, usePreferencesStore } from '@patch/client';
+import {
+  type JobDraft,
+  blankDraft,
+  NEW_JOB_ID,
+  type Problems,
+  draftFromJob,
+  isDirty,
+  useChatStore,
+  usePreference,
+  validateDraft,
+} from '@patch/client';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
-import { NEW_JOB_ID, draftFromJob, isDirty, newDraft, type JobDraft } from '../model/draft.js';
-import { validateDraft, type Problems } from '../model/validate.js';
 import type { Edit } from './Field.js';
 import { mostRecentPair } from './pickers.js';
 
@@ -30,31 +37,11 @@ export type JobDraftState =
       update: Edit;
     };
 
-/** A morning cron in the account's zone; absent means UTC on the wire. */
-export function defaultCron(zone: string): JobTrigger {
-  return {
-    type: 'cron',
-    expression: '0 9 * * *',
-    ...(zone !== '' && zone !== 'UTC' ? { timezone: zone } : {}),
-  };
-}
-
-/** A blank job, in the folder last worked in. */
-function blankDraft(zone: string, pair: { hostId: string; folder: string } | null): JobDraft {
-  return newDraft({
-    trigger: defaultCron(zone),
-    action: { type: 'spawn', hostId: pair?.hostId ?? '', folder: pair?.folder ?? '', prompt: '' },
-  });
-}
-
 export function useJobDraft(jobId: string): JobDraftState {
   const isNew = jobId === NEW_JOB_ID;
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['jobs'],
-    queryFn: () => api.listJobs() as Promise<{ jobs: Job[] }>,
-  });
+  const { data, isLoading, error } = useJobs<Job>();
   const stored = useJobDraftStore((s) => s.drafts[jobId]);
-  const zone = usePreferencesStore((s) => s.preferences.timezone);
+  const zone = usePreference((p) => p.timezone);
   const pair = useChatStore(
     useShallow((s) => (isNew ? mostRecentPair(Object.values(s.chats)) : null)),
   );

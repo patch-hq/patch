@@ -1,6 +1,6 @@
 // Small pieces every view of the agent's browser on the phone shares (spec/15
 // § Browser): a site's mark, who has the tab, and the one action that changes
-// it. Mirrors packages/web/src/components/BrowserView.tsx's.
+// it.
 
 import React, { type ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -60,20 +60,18 @@ export function DriveChip({ state }: { state: DriveState }): ReactElement {
   );
 }
 
-/** Take over, Hand back, or Done when the agent asked. Nothing on a host too old to take over. */
+/** Take over, Hand back, or Done when the agent asked. */
 export function DriveAction({
   chatId,
   tabId,
   state,
   handoffId,
-  canDrive,
   onTakeOver,
 }: {
   chatId: string;
   tabId: string | undefined;
   state: DriveState;
   handoffId: string | undefined;
-  canDrive: boolean;
   onTakeOver?: () => void;
 }): ReactElement | null {
   const colors = useTheme();
@@ -109,7 +107,7 @@ export function DriveAction({
       </Pressable>
     );
   }
-  if (!tabId || !canDrive) return null;
+  if (!tabId) return null;
   if (state === 'user') {
     return (
       <Pressable

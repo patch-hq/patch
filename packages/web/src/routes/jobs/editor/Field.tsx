@@ -1,6 +1,5 @@
 import type { JSX, ReactNode } from 'react';
-import type { JobDraft } from '../model/draft.js';
-import type { Problems } from '../model/validate.js';
+import { type JobDraft, type Problems } from '@patch/client';
 
 export type Edit = (change: (draft: JobDraft) => JobDraft) => void;
 

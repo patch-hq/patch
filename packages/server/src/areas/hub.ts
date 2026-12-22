@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { CallCommandEvent, heldMessageExpiredText, SESSION_HOST_PROTOCOL } from '@patch/wire';
+import { CallCommandEvent, heldMessageExpiredText } from '@patch/wire';
 import { authed } from '../http/authed.js';
 import type { BuildOptions } from '../app.js';
 import { attachApiRpcBridge } from '../api-rpc-bridge.js';
@@ -10,7 +10,7 @@ import { HostHealthTracker } from '../host-health.js';
 import { InboundHostLink } from '../host-link.js';
 import { QueueTracker } from '../queue-tracker.js';
 import { ServerQueue } from '../server-queue.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import { VERSION } from '../version.js';
 import { sendExpoData } from '../notifications/expo.js';
 import { ringEndedPush } from '../notifications/ring-ended-push.js';
@@ -92,10 +92,8 @@ export function buildHubArea(
     hostHealth.observe({ type: status === 'online' ? 'host.online' : 'host.offline', hostId });
   });
 
-  // The queue takes a message only for a host that reports it can take queued
-  // messages from the server, so an older host keeps its own queue. The hub
-  // reads the queue and the queue's expiry tells the hub, so each sees the other
-  // only from callbacks that run after both exist.
+  // The hub reads the queue and the queue's expiry tells the hub, so each sees
+  // the other only from callbacks that run after both exist.
   const serverQueue: ServerQueue = new ServerQueue({
     chats: {
       ...heldChats,
@@ -109,10 +107,6 @@ export function buildHubArea(
       await Promise.all(chatIds.map((id) => chatState.open(id)));
     },
     hostCritical: (hostId) => hostHealth.critical(hostId),
-    takesStraightIn: (chatId) => {
-      const chat = chatState.held(chatId);
-      return chat !== undefined && hostLink.hostProtocol(chat.hostId) >= SESSION_HOST_PROTOCOL;
-    },
     userWaiting: (chatId) => notifications.chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => void chatState.recompute(chatId),
@@ -149,7 +143,10 @@ export function buildHubArea(
   hostLink.onHostStatus((hostId, status) => {
     if (status === 'online') serverQueue.hostAttached(hostId);
   });
-  chatState.connect({ owed: (chatId) => serverQueue.owes(chatId) });
+  chatState.connect({
+    owed: (chatId) => serverQueue.owes(chatId),
+    heldFields: (hostId, chatId, applied) => core.hostInbox.heldFields(hostId, chatId, applied),
+  });
   chatState.onHostFacts((chatId, hostId) => serverQueue.hostSnapshot(chatId, hostId));
   // The server alone decides a chat's status: the registry applies each host
   // frame's facts before anything else sees it, so every reader downstream gets
@@ -165,15 +162,6 @@ export function buildHubArea(
   });
   // Every message for a host goes through the queue, whoever sends it.
   hostLink.setInputRouter?.((surfaceId, event) => serverQueue.enqueue(surfaceId, event));
-  // A host asks at a tool boundary what is waiting.
-  hostLink.onEvent((event, from) => {
-    if (event.type !== 'patch.queue_pull.request' || from === null) return;
-    hostLink.sendTo(from, '_server', {
-      type: 'patch.queue_pull.response',
-      requestId: event.requestId,
-      items: serverQueue.pull(event.chatId),
-    });
-  });
   const hub = createWsHub(
     {
       hostOfflineReason: (hostId) => hostHealth.offlineReason(hostId),
@@ -202,10 +190,12 @@ export function buildHubArea(
       composerDrafts: drafts.composerDrafts,
       onUserInput: artifacts.sendPendingPads,
       viewPosition: drafts.viewPosition,
+      listView: drafts.listView,
       readMarks: core.readMarks,
       speechEngines: devices.speechEngines,
       newChatDrafts: drafts.newChatDrafts,
       tasks: drafts.tasks,
+      agentReports: drafts.agentReports,
       composerAttachments: drafts.composerAttachments,
       newChatAttachments: drafts.newChatAttachments,
       idGenerator,
@@ -226,6 +216,22 @@ export function buildHubArea(
     { connections, networks },
   );
   hub.register(app);
+  // A person's archive, delete, pin, snooze or hide is the server's to show at once; the host's report of it waits
+  // for the host to have applied it. Archiving or deleting drops what the server holds for the chat.
+  core.hostInbox.onPersonChange((_hostId, event) => {
+    const { chatId } = event as { chatId: string };
+    if (
+      (event.type === 'chat.archive_request' && event.archived) ||
+      (event.type === 'chat.delete_request' && event.deleted)
+    )
+      serverQueue.clear(chatId);
+    chatState
+      .changeByPerson(chatId, event)
+      .then((state) => state && hub.broadcastChatState(state))
+      .catch((err: unknown) =>
+        log.error({ err, chatId, type: event.type }, 'person change not applied'),
+      );
+  });
   // spec/15 § Incoming call: a phone declines a ring from a background task, with no socket
   // open, so a call command can also come over REST. The surface is the caller's credential.
   app.post(

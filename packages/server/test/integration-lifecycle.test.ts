@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
-import { type WireEvent, type ChatErrorCode, WIRE_PROTOCOL_VERSION } from '@patch/wire';
+import { type WireEvent, type ChatErrorCode } from '@patch/wire';
 import { Daemon } from '../../host/src/chatRunner.js';
 import { ChatNotFoundError, FolderNotFoundError } from '../../host/src/chat/errors.js';
 import { createMetaStore } from '../../host/src/meta.js';
@@ -123,13 +123,11 @@ class WiredHostLink implements HostLink {
   isOnline(hostId: string): boolean {
     return hostId === 'd1';
   }
-  hostProtocol(): number {
-    return WIRE_PROTOCOL_VERSION;
-  }
   sendTo(_hostId: string, surfaceId: string, event: WireEvent): boolean {
     this.send(surfaceId, event);
     return true;
   }
+  moveOwed(): void {}
   onHostStatus(h: (hostId: string, s: 'online' | 'offline') => void): () => void {
     this.hostStatusHandlers.add(h);
     return () => this.hostStatusHandlers.delete(h);
@@ -140,6 +138,8 @@ class WiredHostLink implements HostLink {
   injectHostEvent(event: WireEvent): void {
     this.emit(event);
   }
+  expectSpawn(): void {}
+  forgetSpawn(): void {}
   forget(): boolean {
     return false;
   }

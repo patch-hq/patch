@@ -16,7 +16,7 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderRN, actSync, hasText } from './testUtils/render';
-import { STORE_BATCH_MS, useChatStore, usePresenceStore } from '@patch/client';
+import { api, STORE_BATCH_MS, useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams } from './stubs/expo-router';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { saveCredential } from '../src/lib/credential';
@@ -25,17 +25,6 @@ import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 
 vi.mock('../src/api/rest', () => ({
   api: {
-    // The pushed chat is not in the roster; the screen finds it by id.
-    getChat: vi.fn(async () => ({
-      chatId: 'c_from_push',
-      name: 'Pushed',
-      folder: '~/p',
-      chatStatus: { state: 'idle', since: 0 },
-      status: 'active',
-      pinned: false,
-      pinnedAt: null,
-      lastUpdated: 1,
-    })),
     getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
     markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
     deleteChat: vi.fn(async () => ({ ok: true as const })),
@@ -50,6 +39,17 @@ const PUSHED_CHAT = 'c_from_push';
 let ChatDetailScreen: React.ComponentType;
 
 beforeEach(async () => {
+  // The pushed chat is not in the roster; the screen finds it by id.
+  vi.spyOn(api, 'getChat').mockResolvedValue({
+    chatId: 'c_from_push',
+    name: 'Pushed',
+    folder: '~/p',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    lastUpdated: 1,
+  } as never);
   installFakeWebSocket();
   vi.useFakeTimers();
   saveCredential('a.b.c');

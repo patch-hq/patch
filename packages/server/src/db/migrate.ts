@@ -1,6 +1,7 @@
-// Brings a database up to the newest schema, one migration per transaction, recording `user_version` with it.
+// Brings a database up to the newest schema: an empty one is built in one step, an existing one is taken forward
+// one migration per transaction, recording `user_version` with it.
 
-import type { Migration } from './schema.js';
+import type { Schema } from './schema.js';
 import type { Sqlite } from './sqlite.js';
 
 function userVersion(db: Sqlite): number {
@@ -13,28 +14,45 @@ function tablePages(db: Sqlite): Map<string, number> {
   return new Map(rows.map((r) => [String(r.name), Number(r.rootpage)]));
 }
 
-export function migrate(db: Sqlite, migrations: Migration[]): void {
-  const newest = migrations.at(-1)?.version ?? 0;
-  const current = userVersion(db);
+function inTransaction(db: Sqlite, work: () => void): void {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    work();
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export function migrate(db: Sqlite, schema: Schema): void {
+  const newest = schema.migrations.at(-1)?.version ?? schema.baselineVersion;
+  let current = userVersion(db);
   if (current > newest) {
     throw new Error(`database is at schema ${current}, this build only knows ${newest}`);
   }
-  for (const migration of migrations.filter((m) => m.version > current)) {
+  if (current === 0) {
+    inTransaction(db, () => {
+      schema.baseline(db);
+      db.exec(`PRAGMA user_version = ${schema.baselineVersion}`);
+    });
+    current = schema.baselineVersion;
+  } else if (current < schema.oldestVersion) {
+    throw new Error(
+      `database is at schema ${current}, this build can only upgrade from ${schema.oldestVersion}`,
+    );
+  }
+  for (const migration of schema.migrations.filter((m) => m.version > current)) {
     const before = tablePages(db);
-    db.exec('BEGIN IMMEDIATE');
-    try {
+    inTransaction(db, () => {
       migration.up(db);
       const after = tablePages(db);
       for (const [name, page] of before) {
-        if (after.get(name) !== page) {
+        if (after.get(name) !== page && !migration.drops?.includes(name)) {
           throw new Error(`migration ${migration.version} rewrote table ${name}`);
         }
       }
       db.exec(`PRAGMA user_version = ${migration.version}`);
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
 }

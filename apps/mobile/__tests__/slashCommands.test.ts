@@ -1,11 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import {
-  matchModel,
-  parseClear,
-  runSlashCommand,
-  SLASH_COMMANDS,
-  type SlashDeps,
-} from '../src/lib/slashCommands';
+import { runSlashCommand, SLASH_COMMANDS, type SlashDeps } from '../src/lib/slashCommands';
 
 /** A title as the copy module made it: matched by its text. */
 const title = (text: string): unknown => expect.objectContaining({ text });
@@ -46,15 +40,12 @@ describe('slash commands', () => {
 
   it('an ordinary message is not a command', () => {
     const d = deps();
-    expect(runSlashCommand('hello /goal', d)).toEqual({ handled: false, text: 'hello /goal' });
     expect(runSlashCommand('/clearance', d)).toEqual({ handled: false, text: '/clearance' });
     expect(runSlashCommand('/goals x', d)).toEqual({ handled: false, text: '/goals x' });
   });
 
   it('/clear clears the visible transcript only, with no arguments', () => {
     const d = deps();
-    expect(parseClear(' /CLEAR ')).toBe(true);
-    expect(parseClear('/clear foo')).toBe(false);
     expect(runSlashCommand('/clear', d)).toEqual({ handled: true });
     expect(d.clearTimeline).toHaveBeenCalled();
   });
@@ -62,7 +53,7 @@ describe('slash commands', () => {
   it('/goal <text> opens the goal editor on the text and sends nothing yet', () => {
     const d = deps();
     expect(runSlashCommand('/goal ship it', d)).toEqual({ handled: true });
-    expect(d.editGoal).toHaveBeenCalledWith('ship it');
+    expect(d.editGoal).toHaveBeenCalledWith('ship it', 'ship it');
     expect(d.clearGoal).not.toHaveBeenCalled();
   });
 
@@ -106,7 +97,7 @@ describe('slash commands', () => {
     expect(d.pushError).toHaveBeenCalledWith(
       title('Set reminder failed'),
       expect.objectContaining({
-        detail: expect.objectContaining({ message: expect.stringContaining('needs text') }),
+        detail: expect.stringContaining('needs text'),
       }),
     );
   });
@@ -119,7 +110,7 @@ describe('slash commands', () => {
     expect(d.api.setLoop).toHaveBeenLastCalledWith('c1', null);
     runSlashCommand('/loop 5m', d);
     expect(d.pushError).toHaveBeenCalledWith(title('Invalid command'), {
-      detail: 'Usage: /loop <interval> <message>',
+      detail: 'Usage: /loop <interval> [--in <delay> | --at <HH:MM>] <message>',
     });
     expect(d.api.setLoop).toHaveBeenCalledTimes(2);
     d.api.setLoop.mockRejectedValue(new Error('x'));
@@ -167,13 +158,5 @@ describe('slash commands', () => {
     expect(broken.pushError).toHaveBeenCalledWith(title('Switch model failed'), {
       detail: new Error('offline'),
     });
-  });
-
-  it('matchModel prefers an exact match over substrings', () => {
-    const models = [
-      { id: 'a', label: 'Opus' },
-      { id: 'b', label: 'Opus Max' },
-    ];
-    expect(matchModel('opus', models)).toEqual({ status: 'found', modelId: 'a' });
   });
 });

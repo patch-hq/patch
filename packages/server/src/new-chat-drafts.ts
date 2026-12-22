@@ -10,7 +10,6 @@
 // corrupt file is logged loudly and the store starts empty. `dataDir` is
 // optional (a bare-registry test): in memory only then.
 
-import { parsePersisted } from './persisted-json.js';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
@@ -41,7 +40,7 @@ export class NewChatDraftStore {
     if (!this.path || !existsSync(this.path)) return {};
     let raw: unknown;
     try {
-      raw = parsePersisted(readFileSync(this.path, 'utf8'));
+      raw = JSON.parse(readFileSync(this.path, 'utf8'));
     } catch (err) {
       this.logger?.warn(
         { path: this.path, err: (err as Error).message },

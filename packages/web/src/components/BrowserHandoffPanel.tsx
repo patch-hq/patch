@@ -19,7 +19,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, Maximize2, X } from 'lucide-react';
-import { useBrowserHandoffStore, useChatStore } from '@patch/client';
+import { useBrowserHandoffStore, useChatStore, useNow } from '@patch/client';
 import { useBrowserViewStore } from '../stores/browserViewStore.js';
 import { formatStopwatch } from '../lib/elapsed.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -37,7 +37,7 @@ import {
   viewedTab,
   type PreviewPosition,
 } from '../lib/browserHandoff.js';
-import { useBrowserWatch, useNow } from '../lib/browserView.js';
+import { useBrowserWatch } from '../lib/browserView.js';
 import { dismissBrowser, expandBrowser } from '../lib/browserLayout.js';
 import { visibleRefs } from '../model/select.js';
 import { refKey } from '../model/tab.js';
@@ -107,7 +107,7 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
       <span className="browser-bar-sep" aria-hidden />
       <button
         type="button"
-        className="bv-icon"
+        className="icon-btn bv-icon"
         aria-label="Watch"
         title="Watch"
         data-testid="browser-watch"
@@ -117,7 +117,7 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
       </button>
       <button
         type="button"
-        className="bv-icon"
+        className="icon-btn bv-icon"
         aria-label="Dismiss browser"
         title="Dismiss browser"
         data-testid="browser-stop"
@@ -151,7 +151,6 @@ function BrowserMini({
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
   const state = driveState(handoff, status, tabId);
   const shown = frame && frame.tabId === tabId ? frame : undefined;
-  const v2 = (frame?.inputVersion ?? 0) >= 2;
   useBrowserWatch(chatId, true, tabId, null);
 
   const cardRef = useRef<HTMLElement>(null);
@@ -275,7 +274,7 @@ function BrowserMini({
         <span className="browser-mini-gap" />
         <button
           type="button"
-          className="bv-icon"
+          className="icon-btn bv-icon"
           aria-label="Expand browser"
           data-testid="browser-handoff-expand"
           onClick={() => expandBrowser(chatId)}
@@ -284,7 +283,7 @@ function BrowserMini({
         </button>
         <button
           type="button"
-          className="bv-icon"
+          className="icon-btn bv-icon"
           aria-label="Close browser view"
           data-testid="browser-watch-close"
           onClick={onClose}
@@ -319,7 +318,6 @@ function BrowserMini({
           tabId={tabId}
           state={state}
           handoffId={handoff?.handoffId}
-          canDrive={v2}
           onTakeOver={() => expandBrowser(chatId)}
         />
       </footer>

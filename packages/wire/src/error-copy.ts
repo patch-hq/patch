@@ -46,6 +46,7 @@ const FAILED_VERBS = [
   'revoke',
   'remove',
   'save',
+  'search',
   'send',
   'share',
   'copy',
@@ -108,6 +109,10 @@ const FAILED_VERBS = [
   'sign out',
   'change screen control',
   'open System Settings',
+  'export',
+  'load',
+  'toggle',
+  'save settings',
 ] as const;
 
 export type FailedVerb = (typeof FAILED_VERBS)[number];
@@ -153,10 +158,12 @@ const TITLES = {
   loadChatsFailed: 'Couldn’t load chats',
   loadProjectsFailed: 'Couldn’t load projects',
   loadSettingsFailed: 'Couldn’t load settings',
+  loadToolsFailed: 'Couldn’t load tool switches',
   loadModelsFailed: 'Couldn’t load models',
   loadListFailed: 'Couldn’t load list',
   loadFilesFailed: 'Couldn’t load files',
   loadSkillsFailed: 'Couldn’t load skills',
+  openSkillFailed: 'Couldn’t open skill',
   loadJobsFailed: 'Couldn’t load jobs',
   // Saving.
   settingsNotSaved: 'Couldn’t save settings',

@@ -1,15 +1,14 @@
 import React from 'react';
-import { type ChatEventEntry } from '@patch/client';
+import { type ChatEventEntry, request } from '@patch/client';
 import { Pressable, Text, View } from 'react-native';
 import { ToolBox } from '../../ToolBox';
 import { ToolCodeText } from './toolParts';
-import { apiUrl } from '../../../config';
-import { asBlobRef, formatBytes } from './helpers';
+import { asBlobRef } from './helpers';
 import { copyableText } from '../../../lib/messageText';
 import { showMessageActions } from '../../MessageActions';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { toolCallSummary } from '@patch/wire/rows';
-import { toolSource } from '@patch/wire';
+import { toolSource, formatBytes } from '@patch/wire';
 
 /**
  * A tool result's body. Replay sends a reference for bulky output (spec/04 § History — blobs); it
@@ -42,11 +41,7 @@ export function ToolResultBody({
   const load = React.useCallback((): void => {
     if (sha === undefined) return;
     setError(null);
-    fetch(apiUrl(`/api/chats/${encodeURIComponent(chatId)}/blob/${sha}`))
-      .then(async (r) => {
-        if (!r.ok) throw new Error(`${r.status}`);
-        return (await r.json()) as unknown;
-      })
+    request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/blob/${sha}`)
       .then((v) => setLoaded(v))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, [chatId, sha]);

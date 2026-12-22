@@ -361,3 +361,21 @@ describe('resolveNotificationAction — the deep-link gate', () => {
     expect(r.action).toEqual({ type: 'external', url: 'CityMapper://Directions' });
   });
 });
+
+describe('resolveNotificationAction — reports (spec/09 § patch_report)', () => {
+  it('opens the report a report push names', () => {
+    const r = resolveNotificationAction(
+      { chatId: 'chat_abc', kind: 'report', reportId: 'r1' },
+      { title: 'Patch', body: 'Morning email: 3 emails need a reply today' },
+    );
+    expect(r.action).toEqual({ type: 'report', reportId: 'r1' });
+  });
+
+  it('opens the chat when a report push carries no report id', () => {
+    const r = resolveNotificationAction(
+      { chatId: 'chat_abc', kind: 'report' },
+      { title: 'Patch', body: 'Morning email: done' },
+    );
+    expect(r.action).toEqual({ type: 'chat', route: '/chats/chat_abc' });
+  });
+});

@@ -4,6 +4,7 @@
 // was dropped. It now belongs to lib/padDictation, with the pane only binding
 // the frame it currently has.
 
+import { api as sharedApi } from '@patch/client';
 import type { PadView } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/react';
@@ -16,7 +17,6 @@ import * as previews from '../lib/dictationPreview.js';
 import { forwardFrameKey } from '../lib/padFrameKeys.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePadsStore } from '../stores/padsStore.js';
 import { composerHotkeyDown } from '../lib/composerMic.js';
 import { intersect } from './setup.js';
 
@@ -57,10 +57,9 @@ describe('a Pad dictation', () => {
   let partial: (t: string) => void;
 
   beforeEach(() => {
-    useDictationSessionStore.getState()._reset();
+    useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
     useUiStore.setState({ errors: [] });
-    usePadsStore.setState({ pads: null, error: null });
-    vi.spyOn(api, 'getPad').mockResolvedValue(pad());
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());
     rec = { stop: vi.fn().mockResolvedValue(clip), cancel: vi.fn() };
     vi.spyOn(recorder, 'startRecording').mockResolvedValue({
       ...rec,

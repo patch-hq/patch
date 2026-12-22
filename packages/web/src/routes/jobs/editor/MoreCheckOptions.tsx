@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import type { WebhookHandshake, WebhookSource } from '@patch/wire/jobs';
 import { Field } from './Field.js';
-import type { Signature } from './webhookCheck.js';
+import { type Signature } from '@patch/client';
 
 type Edit = (next: Signature) => void;
 type Where = 'none' | 'sigkey' | 'header' | 'query' | 'body';

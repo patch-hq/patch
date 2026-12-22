@@ -1,13 +1,6 @@
 import React from 'react';
 import { AskHumanCard } from './AskHumanCard';
-import {
-  CancelCommandButton,
-  CancelledChip,
-  DeepLinkRow,
-  ToolCodeText,
-  ToolTurnClock,
-  cancelRequested,
-} from './toolParts';
+import { DeepLinkRow, ToolCodeText, ToolTurnClock } from './toolParts';
 import { type ChatEventEntry, isTurnOpen, useChatStore } from '@patch/client';
 import { DelegateToolCallItem } from './DelegateToolCallItem';
 import { LinkFileCard, ViewFileCard } from './FileCards';
@@ -109,7 +102,6 @@ export function ToolCallItem({
     typeof (entry.toolArgs as Record<string, unknown>)['deepLink'] === 'string'
       ? ((entry.toolArgs as Record<string, unknown>)['deepLink'] as string)
       : null;
-  const cancelled = result?.toolIsError && entry.callId && cancelRequested.has(entry.callId);
   return (
     <ToolBox
       testID="tool-call"
@@ -120,16 +112,7 @@ export function ToolCallItem({
       onLongPress={() => showMessageActions(copyableText(entry) ?? '')}
       accessibilityLabel={`Tool call ${entry.tool ?? ''} — tap to expand`}
       right={
-        inFlight ? (
-          <>
-            {turnSince !== undefined ? <ToolTurnClock turnSince={turnSince} /> : null}
-            {entry.tool === 'Bash' && entry.callId ? (
-              <CancelCommandButton chatId={chatId} callId={entry.callId} />
-            ) : null}
-          </>
-        ) : cancelled ? (
-          <CancelledChip />
-        ) : undefined
+        inFlight && turnSince !== undefined ? <ToolTurnClock turnSince={turnSince} /> : undefined
       }
       extra={deepLink ? <DeepLinkRow deepLink={deepLink} /> : undefined}
     >

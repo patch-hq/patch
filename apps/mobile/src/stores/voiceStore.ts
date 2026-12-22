@@ -1,5 +1,5 @@
 // Voice store — incoming-call request, active session, voice-note overlay.
-// Mirrors the web one. NO FALLBACK: empty audioUrl means "session not yet
+// NO FALLBACK: empty audioUrl means "session not yet
 // established" and the overlay must surface that to the user.
 
 import { callFacts, type CallStore, type IncomingCall } from '@patch/wire/call-controller';
@@ -41,7 +41,7 @@ export interface CallOutputs {
   current: string;
   /**
    * The phone's own list, read while the call is let go of Android's call (paused or held):
-   * enough to see a headset arrive, not where a live call's audio is. Absent from older builds.
+   * enough to see a headset arrive, not where a live call's audio is.
    */
   watching?: boolean;
 }

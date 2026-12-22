@@ -1,5 +1,5 @@
 // Wires the UI activity log (ui-activity-log.ts) to Electron: windows, every
-// web contents (main app, in-app browser, popups) and password-field focus.
+// web contents (main app, web tabs, popups) and password-field focus.
 import { app, BrowserWindow, webContents, type WebContents } from 'electron';
 import { PASSWORD_MARKER, PASSWORD_WATCH_SCRIPT, redactUrl, uiLog } from './ui-activity-log';
 

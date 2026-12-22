@@ -1,4 +1,3 @@
-import { removeRetiredHostState } from './assemble/retired.js';
 import { randomUUID } from 'node:crypto';
 import { ServerApiClient } from './accountsClient.js';
 import { createDarkWake } from './darkWake.js';
@@ -157,7 +156,7 @@ async function startHost(
     hostId: selfHostId,
     emit,
   });
-  const { oauth, rawSdkBackend, claudeAccounts } = booted;
+  const { oauth, rawSdkBackend, claudeAccounts, accountState } = booted;
   const sdkBackend = withMemorySync(booted.sdkBackend, memories, logger);
   /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
@@ -174,6 +173,7 @@ async function startHost(
     settings,
     providerKeys,
     claudeAccounts,
+    state: accountState,
     sdkBackend,
     claudeHome,
     send: port.send,
@@ -239,7 +239,6 @@ async function startHost(
       }),
   });
   lifecycle.own('voice MCP clients', 'edges', () => harness.close());
-  if (persistedHostState.harnessClaudeMdEnabled === false) harness.ignoreClaudeMdOff('host.json');
   // MCP Apps: the servers a chat's agent sees are the ones its UI may talk to.
   const mcpApps = new McpApps({
     logger,
@@ -419,6 +418,10 @@ async function startHost(
       daemon.parks.lookForConnection();
     },
     onFrame: router.route,
+    onPersonChangeApplied: (event) => {
+      const { chatId } = event as { chatId: string };
+      if (daemon.chatState.get(chatId)) daemon.emitState(chatId);
+    },
     onDisconnected: greeting.onDisconnected,
   });
   lifecycle.own('server link', 'transport', () => link.close());
@@ -472,7 +475,6 @@ async function startHost(
 
   // 4. Host (chat_state owner).
   const metaStore = createMetaStore(config.patchHome);
-  removeRetiredHostState(config.patchHome, metaStore, logger);
   // The special threads' folders live under the host user's own ~/.patch, never the working directory.
   const hostCwd = config.patchHome;
 
@@ -519,10 +521,10 @@ async function startHost(
     daemon,
     outbox: hostOutbox,
     settings,
-    metaStore,
     ...port,
     onCredentialState: () => emit(describeHost()),
   });
+  accountState.ledger.onLift(() => daemon.parks.creditSeen());
   voiceWiring.attach(daemon);
   const recordImports = createRecordImports({
     patchHome: config.patchHome,
@@ -609,7 +611,6 @@ async function startHost(
     forward,
     logger,
   });
-  if (settings.runsManager) specialThreads.create();
 
   const snapshot = createSnapshotHost({
     hostId: selfHostId,

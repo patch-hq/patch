@@ -14,12 +14,17 @@ import {
   screenPermissionSteps,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
-import { type ChatEventEntry, hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  type ChatEventEntry,
+  hostNameOf,
+  useChatStore,
+  usePresenceStore,
+  useNow,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { imageDataUri } from '../chat/timeline/tools/blobs.js';
 import { ImageLightbox } from './ImageLightbox.js';
 import { formatStopwatch } from '../lib/elapsed.js';
-import { useNow } from '../lib/browserView.js';
 
 const EMPTY: readonly ChatEventEntry[] = [];
 
@@ -106,7 +111,7 @@ export function ScreenControlBar({ chatId }: { chatId: string }): JSX.Element | 
         </button>
         <button
           type="button"
-          className="bv-icon"
+          className="icon-btn bv-icon"
           aria-label="Stop"
           title="Stop"
           data-testid="screen-control-stop"
@@ -135,7 +140,7 @@ export function ScreenControlBar({ chatId }: { chatId: string }): JSX.Element | 
       <span className="browser-bar-sep" aria-hidden />
       <button
         type="button"
-        className="bv-icon"
+        className="icon-btn bv-icon"
         aria-label="Watch"
         title="Watch"
         data-testid="screen-control-watch"
@@ -146,7 +151,7 @@ export function ScreenControlBar({ chatId }: { chatId: string }): JSX.Element | 
       </button>
       <button
         type="button"
-        className="bv-icon"
+        className="icon-btn bv-icon"
         aria-label="Stop"
         title="Stop"
         data-testid="screen-control-stop"

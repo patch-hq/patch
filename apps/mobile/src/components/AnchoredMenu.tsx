@@ -8,19 +8,11 @@
 // is ticked (`selected`).
 
 import React from 'react';
-import {
-  BackHandler,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Check, type LucideIcon } from 'lucide-react-native';
-import { registerOverlay } from '../lib/stallWatchdog';
-import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
+import { type Anchor, usePopoverPlace } from '../lib/popoverPlace';
+import { fonts, space, textMin, useTheme } from '../lib/theme';
+import { Popover } from './ui/Popover';
 
 export interface AnchoredMenuItem {
   id: string;
@@ -46,14 +38,6 @@ export type AnchoredMenuEntry =
   | { heading: string }
   | { row: AnchoredMenuItem[] };
 
-/** A control's rectangle in window coordinates (`measureInWindow`): the card drops from under it. */
-export interface MenuAnchor {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 export function AnchoredMenu({
   visible,
   items,
@@ -74,11 +58,10 @@ export function AnchoredMenu({
    */
   placement?: 'top' | 'bottom';
   /**
-   * Drop from under this control instead of the screen's edge, right-aligned
-   * with it (the call strip's output button, which sits mid-row). Overrides
-   * `placement`; modal only.
+   * Drop from under this control instead of the screen's edge, aligned to the
+   * edge on its side of the window. Overrides `placement`; modal only.
    */
-  anchorTo?: MenuAnchor;
+  anchorTo?: Anchor;
   /**
    * Skip react-native's <Modal>. On Android, Modal always clears
    * FLAG_NOT_FOCUSABLE right after showing (it has to, to receive touches),
@@ -93,23 +76,8 @@ export function AnchoredMenu({
    */
   nonModal?: boolean;
 }): React.ReactElement | null {
-  const insets = useSafeAreaInsets();
   const colors = useTheme();
-  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
-
-  React.useEffect(() => {
-    if (!visible) return undefined;
-    return registerOverlay(nonModal ? 'AnchoredMenu (non-modal)' : 'AnchoredMenu (modal)');
-  }, [nonModal, visible]);
-
-  React.useEffect(() => {
-    if (!nonModal || !visible) return undefined;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onDismiss();
-      return true;
-    });
-    return () => sub.remove();
-  }, [nonModal, visible, onDismiss]);
+  const { atEdge, beside } = usePopoverPlace();
 
   // Items without an icon keep their label in the icon column of the others.
   const hasLeadingIcon = items.some((e) => 'icon' in e && e.icon !== undefined && !e.iconAfter);
@@ -167,38 +135,17 @@ export function AnchoredMenu({
     );
   };
 
-  const below = anchorTo !== undefined || placement === 'top';
-  const anchor = anchorTo
-    ? anchorTo.y + anchorTo.height + space.sm
-    : placement === 'top'
-      ? insets.top + 52
-      : insets.bottom + space.xxxl + space.md;
-  const right = anchorTo ? Math.max(space.md, windowWidth - anchorTo.x - anchorTo.width) : space.md;
-  // The card stops short of the opposite edge of the window and scrolls, so a
-  // long menu never runs off the screen.
-  const maxHeight = windowHeight - anchor - (below ? insets.bottom : insets.top) - space.md;
-  const card = (
-    <View
+  const place = anchorTo ? beside(anchorTo) : atEdge(placement === 'top' ? 'top' : 'bottom');
+
+  return (
+    <Popover
       testID="anchored-menu-card"
-      style={{
-        position: 'absolute',
-        ...(below ? { top: anchor } : { bottom: anchor }),
-        maxHeight,
-        right,
-        minWidth: 180,
-        maxWidth: windowWidth - right - space.md,
-        backgroundColor: colors.paperRaised,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.divider,
-        overflow: 'hidden',
-        // Elevation/shadow so it reads as a floating menu.
-        elevation: 8,
-        shadowColor: fixed.shadow,
-        shadowOpacity: 0.18,
-        shadowRadius: 12,
-        shadowOffset: { width: 0, height: 4 },
-      }}
+      name="AnchoredMenu"
+      visible={visible}
+      onClose={onDismiss}
+      place={place}
+      dismissLabel="Dismiss menu"
+      nonModal={nonModal}
     >
       <ScrollView
         testID="anchored-menu-scroll"
@@ -247,34 +194,6 @@ export function AnchoredMenu({
           return renderItem(entry, false);
         })}
       </ScrollView>
-    </View>
-  );
-
-  if (nonModal) {
-    if (!visible) return null;
-    return (
-      <View
-        pointerEvents="box-none"
-        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: windowHeight }}
-      >
-        {/* Backdrop sized to the window height and anchored to this
-            component's own bottom edge — which, for the composer padlock,
-            coincides with the screen's bottom edge (nothing renders below the
-            composer), so it reaches the full visible area above without
-            measuring it. Tap anywhere on it, outside the card, to dismiss. */}
-        <Pressable style={{ flex: 1 }} onPress={onDismiss} accessibilityLabel="Dismiss menu">
-          {card}
-        </Pressable>
-      </View>
-    );
-  }
-
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
-      {/* Full-screen backdrop — tap anywhere outside to dismiss. */}
-      <Pressable style={{ flex: 1 }} onPress={onDismiss} accessibilityLabel="Dismiss menu">
-        {card}
-      </Pressable>
-    </Modal>
+    </Popover>
   );
 }

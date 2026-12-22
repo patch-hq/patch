@@ -3,7 +3,7 @@
      controls inside all of them. */
   z-index: var(--z-tooltip);
   max-width: 280px;
-  padding: 4px 8px;
+  padding: var(--space-xs) var(--space-sm);
   background: var(--ink);
   color: var(--bg-elevated);
   border-radius: var(--radius-sm);

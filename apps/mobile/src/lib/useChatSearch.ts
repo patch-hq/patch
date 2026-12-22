@@ -6,7 +6,7 @@
 import React from 'react';
 import type { ChatSearchFilter, ChatSearchResponse } from '@patch/wire';
 import { api } from '../api/rest';
-import { searchableQuery } from './chatSearch';
+import { searchFailedText, searchableQuery } from '@patch/client';
 
 const DEBOUNCE_MS = 300;
 
@@ -41,9 +41,9 @@ export function useChatSearch(rawQuery: string, exclude: readonly ChatSearchFilt
         setResponse(r);
         setDone({ key, error: null });
       },
-      (e: unknown) => {
+      () => {
         if (ctrl.signal.aborted) return;
-        setDone({ key, error: e instanceof Error ? e.message : String(e) });
+        setDone({ key, error: searchFailedText() });
       },
     );
     return () => ctrl.abort();

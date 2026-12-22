@@ -4,11 +4,15 @@
 
 import { describe, it, expect } from 'vitest';
 import { chatStateFromMeta, ChatStateMap, type ChatState } from '../src/chatState.js';
+import { rootBranch, rootBranchId } from '@patch/wire';
 import type { ChatMeta } from '../src/meta.js';
 
 function meta(over: Partial<ChatMeta> = {}): ChatMeta {
+  const chatId = over.chatId ?? 'c1';
   return {
-    chatId: 'c1',
+    chatId,
+    activeBranchId: rootBranchId(chatId),
+    branches: [rootBranch(chatId, 1)],
     folder: '/work',
     name: null,
     nextSeq: 0,

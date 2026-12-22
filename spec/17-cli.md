@@ -41,8 +41,6 @@ patch hosts claude-settings [--host H]                    # that host's Claude C
 patch hosts claude-settings set <file> [--host H]         # replace that host's settings.json from a file
 patch hosts memory remove <project> <file> [--host H]     # delete one Claude Code memory entry
 patch hosts remove --host H               # revoke a host (confirmed; names its chat count). The Manager's home is refused while another host remains: move the home first. Not available from a host (revocation is not relayable): it fails with a pointer to Settings → Hosts → Remove
-patch manager home                        # the Manager's home host (06-threads-manager-speakers.md § Changing home)
-patch manager home --set H [--message M | --no-message] [--yes]   # move it: shows the drafted handover message and asks y/N; --yes confirms without asking; without a terminal or --yes (or with --json) it only previews
 
 patch settings                            # every shared setting, and each host's applied version (01-server.md § Settings)
 patch settings set <key> <value>          # change a shared setting, e.g. permission-mode, question-expiry, default-model, manager-voice-prompt, voice-match-threshold, hands-free-follow-up (0|10|30|60 seconds, default 30), speech-to-text (groq|whisper|parakeet|elevenlabs), dictation-tidy (on|off), tts-backend (kokoro|elevenlabs|openai|gemini), kokoro-voice, elevenlabs-voice, openai-voice, gemini-voice timezone
@@ -95,7 +93,7 @@ patch jobs list                           # list all jobs
 patch jobs get <id>
 patch jobs create <file.json>             # job definition from JSON
 patch jobs create --cron <expr> --action script \
-  --daemon-id <id> --folder <path> --command <cmd>   # a tick with no chat
+  --host-id <id> --folder <path> --command <cmd>   # a tick with no chat
 patch jobs create --cron <expr> --script <cmd>       # same, one-liner: folder = cwd, host = this machine
 patch jobs update <id> <file.json>
 patch jobs delete <id>
@@ -194,7 +192,7 @@ socket, which carries one endpoint per host-scoped control for that reason
 name this host, because the server owns what they change rather than the
 host: `hosts add`, `hosts rename` and `hosts remove`.
 
-Every list of chats the CLI prints — `patch list`, `chats list`, `host list`,
+Every list of chats the CLI prints — `patch list`, `chats list`,
 `threads list` and the terminal chat browser — is the server's account-wide
 list, with the server's status for each chat (`12-error-and-offline.md` §
 Chat status). The status is printed in the words the web and phone use (`Mac is offline`,
@@ -210,7 +208,7 @@ value is an error listing the candidates.
 
 ## Auth
 
-Local — the CLI talks to the local host over a Unix socket at `~/.patch/daemon.sock`, presenting the host's local key as a `Bearer` like every other caller of that socket. It reads that key from `~/.patch/local.key`, where the host that minted it keeps it (`02-host.md` § Control IPC). The `0600` socket carries the same-user boundary; the key is defence in depth over it.
+Local — the CLI talks to the local host over a Unix socket at `~/.patch/host.sock`, presenting the host's local key as a `Bearer` like every other caller of that socket. It reads that key from `~/.patch/local.key`, where the host that minted it keeps it (`02-host.md` § Control IPC). The `0600` socket carries the same-user boundary; the key is defence in depth over it.
 
 Remote use goes through the same HTTP API the web app uses, with the same QR-paired token (see `10-auth.md`). The `patch --server <url>` flag flips to HTTP mode. `--server` names the server; `--host` names a host (§ Hosts and the CLI).
 

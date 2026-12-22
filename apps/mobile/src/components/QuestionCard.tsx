@@ -1,5 +1,4 @@
-// The inline card for an `AskUserQuestion` permission request (mirrors `packages/web/src/components/QuestionCard.tsx`,
-// deliberately duplicated rather than shared, same convention as `toolsCatalog.ts`).
+// The inline card for an `AskUserQuestion` permission request (the answer rules are shared with web, in @patch/client).
 //
 // The agent asking the user to choose is NOT an approval: "Approve" returns no answer at all, so the agent
 // carries on having asked and heard nothing. This card renders what was asked and returns the selections
@@ -7,18 +6,25 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { type ChatEventEntry } from '@patch/client';
-import { joinAnswer, parseAskUserQuestion, parseStoredAnswer, type AskQuestion } from '@patch/wire';
+import {
+  NO_PICKS,
+  QUESTION_OTHER_LABEL,
+  answersOf,
+  picksFromAnswers,
+  toggleOther,
+  togglePick,
+  typeOther,
+  useQuestionActivity,
+  type ChatEventEntry,
+  type QuestionPicks,
+} from '@patch/client';
+import { parseAskUserQuestion, type AskQuestion } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { Group } from './ui/Group';
 import { Row } from './ui/Row';
 import { SectionHeader } from './ui/SectionHeader';
 import { StateChip } from './ui/StateChip';
 import { QuestionCountdown } from './QuestionCountdown';
-import { useQuestionActivity } from './useQuestionActivity';
-
-/** The label of the free-text escape hatch Claude Code always offers. */
-const OTHER = 'Other';
 
 export function QuestionCard({
   entry,
@@ -118,7 +124,7 @@ function QuestionFooter({
           style={{
             flex: 1,
             backgroundColor: submit.disabled ? colors.divider : colors.leaf,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             paddingVertical: space.md,
             alignItems: 'center',
           }}
@@ -133,7 +139,7 @@ function QuestionFooter({
           flex: submit ? undefined : 1,
           paddingVertical: space.md,
           paddingHorizontal: space.md,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           backgroundColor: colors.paperRaised,
           alignItems: 'center',
         }}
@@ -186,10 +192,8 @@ function QuestionForm({
   const colors = useTheme();
   const resolved = entry.permissionResolved;
   const requestId = entry.requestId;
-  // `otherOn` is separate from the text so an empty `Other` still counts as chosen-but-unanswered.
-  const [picked, setPicked] = useState<Record<string, string[]>>({});
-  const [otherOn, setOtherOn] = useState<Record<string, boolean>>({});
-  const [otherText, setOtherText] = useState<Record<string, string>>({});
+  const [picks, setPicks] = useState<QuestionPicks>(NO_PICKS);
+  const { picked, otherOn, otherText } = picks;
   useQuestionActivity(
     !resolved,
     [picked, otherOn, otherText],
@@ -199,63 +203,20 @@ function QuestionForm({
 
   // A resolved card redraws from the store's durable `permissionAnswers`; the state above is gone on remount.
   const storedAnswers = entry.permissionAnswers;
-  const resolvedDisplay = useMemo(() => {
-    if (!storedAnswers) return null;
-    const p: Record<string, string[]> = {};
-    const o: Record<string, boolean> = {};
-    const t: Record<string, string> = {};
-    for (const q of questions) {
-      const answer = storedAnswers[q.question];
-      if (answer === undefined) continue;
-      const parsed = parseStoredAnswer(answer, q.options, q.multiSelect);
-      p[q.question] = parsed.picked;
-      if (parsed.other !== null) {
-        o[q.question] = true;
-        t[q.question] = parsed.other;
-      }
-    }
-    return { picked: p, otherOn: o, otherText: t };
-  }, [storedAnswers, questions]);
+  const resolvedDisplay = useMemo(
+    () => (storedAnswers ? picksFromAnswers(storedAnswers, questions) : null),
+    [storedAnswers, questions],
+  );
 
-  function answerFor(question: string): string {
-    const labels = picked[question] ?? [];
-    const free = otherOn[question] ? (otherText[question] ?? '').trim() : '';
-    const multi = questions.find((q) => q.question === question)?.multiSelect === true;
-    if (otherOn[question] && free.length === 0 && !multi) return OTHER;
-    return joinAnswer(free.length > 0 ? [...labels, free] : labels);
-  }
-
-  const complete = questions.every((q) => answerFor(q.question).length > 0);
-
-  function toggle(question: string, label: string, multiSelect: boolean): void {
-    setPicked((prev) => {
-      const current = prev[question] ?? [];
-      if (!multiSelect) {
-        return { ...prev, [question]: current.includes(label) ? [] : [label] };
-      }
-      return {
-        ...prev,
-        [question]: current.includes(label)
-          ? current.filter((l) => l !== label)
-          : [...current, label],
-      };
-    });
-    // A single-select question has exactly one answer: picking an option puts Other away.
-    if (!multiSelect) setOtherOn((prev) => ({ ...prev, [question]: false }));
-  }
-
-  function toggleOther(question: string, multiSelect: boolean): void {
-    setOtherOn((prev) => {
-      const next = prev[question] !== true;
-      if (next && !multiSelect) setPicked((p) => ({ ...p, [question]: [] }));
-      return { ...prev, [question]: next };
-    });
-  }
+  const answers = answersOf(questions, picks);
+  const answered = Object.keys(answers).length > 0;
+  const toggle = (question: string, label: string, multiSelect: boolean): void =>
+    setPicks((prev) => togglePick(prev, question, label, multiSelect));
+  const toggleOtherOn = (question: string, multiSelect: boolean): void =>
+    setPicks((prev) => toggleOther(prev, question, multiSelect));
 
   function submit(): void {
-    if (!requestId || !complete) return;
-    const answers: Record<string, string> = {};
-    for (const q of questions) answers[q.question] = answerFor(q.question);
+    if (!requestId || !answered) return;
     onAnswer(requestId, answers);
   }
 
@@ -310,10 +271,12 @@ function QuestionForm({
                 testID="question-other"
                 role={kind}
                 accessibilityState={{ checked: otherActive, disabled: resolved !== undefined }}
-                title={OTHER}
+                title={QUESTION_OTHER_LABEL}
                 leading={<OptionIndicator multiSelect={q.multiSelect} on={otherActive} />}
                 onPress={
-                  resolved !== undefined ? undefined : () => toggleOther(q.question, q.multiSelect)
+                  resolved !== undefined
+                    ? undefined
+                    : () => toggleOtherOn(q.question, q.multiSelect)
                 }
               />
             </Group>
@@ -326,7 +289,7 @@ function QuestionForm({
                 onFocus={() => onInputFocusChange?.(true)}
                 onBlur={() => onInputFocusChange?.(false)}
                 value={otherText[q.question] ?? ''}
-                onChangeText={(text) => setOtherText((prev) => ({ ...prev, [q.question]: text }))}
+                onChangeText={(text) => setPicks((prev) => typeOther(prev, q.question, text))}
                 style={{ ...answerField(colors), minHeight: 40 }}
               />
             ) : null}
@@ -344,7 +307,7 @@ function QuestionForm({
       <QuestionFooter
         entry={entry}
         onCancel={onCancel}
-        submit={{ disabled: !complete, onPress: submit }}
+        submit={{ disabled: !answered, onPress: submit }}
       />
     </View>
   );
@@ -355,7 +318,7 @@ function answerField(colors: ReturnType<typeof useTheme>) {
     ...typography.body,
     color: colors.ink,
     backgroundColor: colors.paperRaised,
-    borderRadius: radii.md,
+    borderRadius: radii.radius,
     padding: space.sm,
     marginTop: space.sm,
   } as const;

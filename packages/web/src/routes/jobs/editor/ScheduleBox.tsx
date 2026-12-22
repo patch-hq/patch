@@ -1,10 +1,13 @@
-import { defaultHostId, usePresenceStore } from '@patch/client';
+import {
+  deepEqual,
+  defaultHostId,
+  shortCron,
+  triggerFromText,
+  usePresenceStore,
+} from '@patch/client';
 import { useState, type JSX } from 'react';
 import { ApiError, api } from '../../../api/rest.js';
-import { describeCron } from '@patch/wire';
-import { describeRecurrenceRule } from '../../../lib/jobDescribe.js';
-import { deepEqual } from '../model/draft.js';
-import { shortCron, triggerFromText } from '../model/schedule.js';
+import { describeCron, recurrenceLabel } from '@patch/wire';
 import { describeApiError } from './describeApiError.js';
 import { Field, type SectionProps } from './Field.js';
 import { timeZoneOptions } from './pickers.js';
@@ -16,7 +19,7 @@ const city = (zone: string): string => (zone.split('/').pop() ?? zone).replaceAl
 
 /** What the box says before it is touched: the stored schedule in words. */
 function describe(t: Scheduled): string {
-  return t.type === 'cron' ? describeCron(t.expression) : describeRecurrenceRule(t.rrule);
+  return t.type === 'cron' ? describeCron(t.expression) : recurrenceLabel(t.rrule);
 }
 
 function summary(t: Scheduled): string {

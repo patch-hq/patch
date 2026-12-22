@@ -148,7 +148,7 @@ export function queueChip(args: {
       tone: 'normal',
     };
   }
-  // Older server: no delivery statement, so only the place is known.
+  // No delivery statement: only the place is known.
   return {
     text: 'Queued',
     title: 'Waiting to be sent',
@@ -186,8 +186,7 @@ export interface TurnEndLike {
 }
 
 /**
- * Whether the end is a stop the user pressed. A `stopped` end with no `stoppedBy`
- * comes from an older host, which only the user could state (compat).
+ * Whether the end is a stop the user pressed: a `stopped` end not stated as `other`.
  */
 export function endedByUserStop(end: TurnEndLike | null | undefined): boolean {
   return end?.cause === 'stopped' && end.stoppedBy !== 'other';
@@ -214,28 +213,26 @@ export function turnEndOffersContinue(end: TurnEndLike | null | undefined): bool
 /**
  * Whether Stop is offered: a live turn, or a turn parked on something a stop
  * releases (an approval, a hand-off). A question only the person can answer is
- * not stopped. An older host states no `waitingOn`; its `reason` reads as before.
+ * not stopped.
  */
 export function stopOffered(
-  status: Pick<StatusLike, 'state' | 'reason' | 'waitingOn'> | null | undefined,
+  status: Pick<StatusLike, 'state' | 'waitingOn'> | null | undefined,
 ): boolean {
   if (!status) return false;
   if (status.state === 'running') return true;
-  if (status.state !== 'waiting_for_user') return false;
-  const on = status.waitingOn ?? (status.reason === 'question' ? 'question' : 'permission');
-  return on !== 'question';
+  return status.state === 'waiting_for_user' && status.waitingOn !== 'question';
 }
 
 /** What the header pill says for a chat parked on the person, or null. */
 export function headerPill(
-  status: Pick<StatusLike, 'state' | 'reason' | 'message' | 'waitingOn'> | null | undefined,
+  status: Pick<StatusLike, 'state' | 'message' | 'waitingOn'> | null | undefined,
 ): { text: string } | null {
   if (status?.state !== 'waiting_for_user') return null;
   if (status.waitingOn === 'handoff') {
     const why = status.message?.trim();
     return { text: why ? `Needs you: ${why}` : 'Needs you' };
   }
-  if (status.waitingOn === 'question' || status.reason === 'question') {
+  if (status.waitingOn === 'question') {
     return { text: 'Needs your answer' };
   }
   return { text: 'Needs your approval' };
@@ -255,15 +252,12 @@ export function sendLabel(
 
 /**
  * The goal is on hold because the person stopped the chat: the last turn ended
- * in the user's stop and none has run since. `legacyPausedByStop` is the goal's own flag,
- * read ONLY for a host too old to state `lastEnd` (compat, not a fallback).
+ * in the user's stop and none has run since.
  */
 export function goalPausedByStop(
   status: Pick<StatusLike, 'state' | 'lastEnd'> | null | undefined,
-  legacyPausedByStop?: boolean,
 ): boolean {
-  if (status?.lastEnd) return endedByUserStop(status.lastEnd) && status.state !== 'running';
-  return legacyPausedByStop === true;
+  return status?.lastEnd ? endedByUserStop(status.lastEnd) && status.state !== 'running' : false;
 }
 
 export const GOAL_PAUSED_BY_STOP_TEXT = 'Paused because you stopped the chat';

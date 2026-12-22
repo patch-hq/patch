@@ -4,15 +4,13 @@
 
 import { usePresenceStore } from '@patch/client';
 import React, { useEffect } from 'react';
-import { Pressable, Text } from 'react-native';
 import { appName } from '../lib/appVariant';
 import { installApk, useApkInstallStore } from '../lib/apkInstall';
 import { logPromptChange } from '../lib/updaterLog';
 import { usePublishedApkStore } from '../lib/publishedApk';
-import { radii, space, typography, useTheme } from '../lib/theme';
+import { Banner } from './ui/Banner';
 
 export function AppUpdateBanner(): React.ReactElement | null {
-  const colors = useTheme();
   const apk = usePublishedApkStore((s) => s.apk);
   const install = useApkInstallStore((s) => s.state);
   const updateNeeded = usePresenceStore((s) => s.updateNeeded);
@@ -32,23 +30,12 @@ export function AppUpdateBanner(): React.ReactElement | null {
   useEffect(() => logPromptChange('apk', shown), [shown]);
   if (!apk || !needsInstall || text === null) return null;
   return (
-    <Pressable
+    <Banner
       testID="app-update-banner"
-      onPress={() => void installApk(apk.url, apk.version)}
+      tone="info"
+      lines={[text]}
       disabled={busy}
-      accessibilityRole="button"
-      accessibilityLabel={text}
-      style={{
-        backgroundColor: colors.accentTint,
-        borderColor: colors.leaf,
-        borderWidth: 1,
-        paddingHorizontal: space.md,
-        paddingVertical: space.sm,
-        borderRadius: radii.md,
-        margin: space.sm,
-      }}
-    >
-      <Text style={{ color: colors.leafSoft, ...typography.meta }}>{text}</Text>
-    </Pressable>
+      onPress={() => void installApk(apk.url, apk.version)}
+    />
   );
 }

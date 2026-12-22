@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatBytes, type ServerMovePreflight } from '@patch/wire';
 import { ApiError, api } from '../../../api/rest.js';
 import { CommandBox, joinProblem } from '../../../components/AddMachine.js';
-import { Group, SettingsPage } from '../ui.js';
+import { Group } from '../ui.js';
 
 const NEW_DEVICE = 'new';
 
@@ -173,7 +173,8 @@ export function MoveChoose({ onClose }: { onClose: () => void }): JSX.Element {
     gcTime: 0,
   });
   return (
-    <SettingsPage title="Move server" testid="settings-server-move">
+    <div data-testid="settings-server-move">
+      <h2 className="set-label">Move server</h2>
       {error ? (
         <p className="set-error" role="alert">
           {refusal(error)}
@@ -197,6 +198,6 @@ export function MoveChoose({ onClose }: { onClose: () => void }): JSX.Element {
       ) : data ? (
         <Choices preflight={data} onClose={onClose} />
       ) : null}
-    </SettingsPage>
+    </div>
   );
 }

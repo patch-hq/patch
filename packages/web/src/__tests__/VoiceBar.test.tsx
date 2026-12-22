@@ -3,10 +3,11 @@
 // the call's chat, and keeps the engines and cost on the card over the timer.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render as renderIn, screen, act, cleanup, fireEvent } from '@testing-library/react';
 import { VoiceBar } from '../components/VoiceBar.js';
 import { useVoiceStore, type PauseReason } from '../stores/voiceStore.js';
-import { useChatStore, usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
+import { useChatStore, usePreferencesStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusedChatId } from '../model/select.js';
 import { openRef } from '../lib/open.js';
@@ -54,8 +55,8 @@ describe('call bar', () => {
   beforeEach(() => {
     clearCalls();
     useChatStore.setState({ chats: {} });
-    useLayoutStore.getState()._reset();
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: true });
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
   });
   afterEach(() => {
     __setAudioOpenerForTests(null);
@@ -223,7 +224,7 @@ describe('call bar', () => {
     act(() => openRef({ kind: 'chat', chatId: 'other' }));
     render(<VoiceBar />);
     expect(screen.getByTestId('voice-bar-chat').tagName).toBe('BUTTON');
-    act(() => useLayoutStore.getState()._reset());
+    act(() => useLayoutStore.setState(useLayoutStore.getInitialState(), true));
     expect(screen.getByTestId('voice-bar-chat').tagName).toBe('BUTTON');
   });
 
@@ -328,7 +329,7 @@ describe('call bar', () => {
 describe('voice bar — video and spend warnings', () => {
   beforeEach(() => {
     clearCalls();
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: true });
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
   });
   afterEach(() => cleanup());
 
@@ -382,11 +383,10 @@ describe('voice bar — video and spend warnings', () => {
   });
 
   it('a voice agent that takes no video says why when the camera is pressed', () => {
-    const agent = structuredClone(DEFAULT_PREFERENCES.voiceAgent);
+    const agent = structuredClone(DEFAULT_SHARED_SETTINGS.voiceAgent);
     agent.provider = 'elevenlabs';
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, voiceAgent: agent },
-      loaded: true,
+      preferences: { ...DEFAULT_SHARED_SETTINGS, voiceAgent: agent },
     });
     open('call');
     render(<VoiceBar />);

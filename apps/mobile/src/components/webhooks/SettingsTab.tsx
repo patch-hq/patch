@@ -51,7 +51,7 @@ function Box({
         backgroundColor: colors.paperRaised,
         borderWidth: 1,
         borderColor: colors.divider,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         paddingHorizontal: space.md,
         paddingVertical: space.sm,
       }}
@@ -264,7 +264,7 @@ export function SettingsTab({
               style={{
                 paddingHorizontal: space.lg,
                 paddingVertical: space.sm,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 backgroundColor: colors.leaf,
               }}
             >

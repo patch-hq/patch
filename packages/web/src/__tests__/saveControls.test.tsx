@@ -11,11 +11,11 @@
 
 import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { readAppCss } from '../styles/readAppCss.js';
+import { readAppCss, readStylesheet } from '../styles/readAppCss.js';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SettingsFrame } from './helpers/settingsFrame.js';
-import { HostsPage } from '../routes/settings/HostsPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
 import { setActiveWs } from '../api/ws.js';
@@ -51,28 +51,14 @@ describe('the file editor Save is drawn as a button', () => {
   });
 });
 
-describe('the commit controls carry the app focus ring', () => {
-  // A real <button> is already a tab stop; without a ring of its own the cursor
-  // simply cannot be seen on it.
-  const ring = ruleFor('.browse-actions button:focus-visible');
+describe('every control carries the app focus ring', () => {
+  const focus = readStylesheet('base/focus.css');
 
-  it('is the accent outline the fields already use', () => {
-    expect(ring).toMatch(/outline:\s*2px solid var\(--accent\);/);
-    expect(ring).toMatch(/outline-offset:\s*1px;/);
-  });
-
-  it.each([
-    '.diff-panel-actions button:focus-visible',
-    '.msg-edit-save:focus-visible',
-    '.btn:focus-visible',
-    '.set-nav button:focus-visible',
-    '.model-option:focus-visible',
-  ])('covers %s too', (selector) => {
-    const rule = ruleFor(selector);
-    // Asserted against the outline itself, not just against `ring` — two
-    // controls with no rule at all would otherwise agree with each other.
-    expect(rule).toMatch(/outline:\s*2px solid var\(--accent\);/);
-    expect(rule).toBe(ring);
+  it('is one accent outline for anything tabbable except text fields', () => {
+    expect(focus).toMatch(/outline:\s*2px solid var\(--accent\);/);
+    const selector = /^(:focus-visible[^{]*)\{/m.exec(focus)?.[1] ?? '';
+    expect(selector).toContain('input');
+    expect(selector).not.toContain('button');
   });
 });
 
@@ -85,7 +71,7 @@ describe('the host rename commits from the field', () => {
     render(
       <QueryClientProvider client={qc}>
         <SettingsFrame>
-          <HostsPage />
+          <SettingsPageView pageId="hosts" />
         </SettingsFrame>
       </QueryClientProvider>,
     );

@@ -4,18 +4,30 @@
 
 import { errorCopy } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
-import { outbox, useChatStore } from '@patch/client';
+import { outbox, usePresenceStore, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import './outbox'; // registers the phone's delivery platform
 import { adviseNotes, checkHooks } from './hookCheck';
+
+/** The check runs on the server, so it waits for the link rather than failing for want of one. */
+const linkUp = (): Promise<void> =>
+  new Promise((resolve) => {
+    if (usePresenceStore.getState().connection === 'connected') return resolve();
+    const stop = usePresenceStore.subscribe((s) => {
+      if (s.connection !== 'connected') return;
+      stop();
+      resolve();
+    });
+  });
 
 export async function checkHeld(
   chatId: string,
   localId: string,
   onBlocked: (results: HookRunResult[]) => void,
 ): Promise<void> {
-  const entry = outbox.get(chatId, localId);
+  const entry = outbox.turn(chatId, localId);
   if (!entry) return;
+  await linkUp();
   const res = await checkHooks(
     chatId,
     entry.text,
@@ -40,7 +52,7 @@ export async function checkHeld(
  */
 export async function resumeOutbox(): Promise<void> {
   await outbox.resume();
-  for (const entry of outbox.list().filter((e) => e.held && !e.failure)) {
+  for (const entry of outbox.turns().filter((e) => e.held && !e.failure)) {
     void checkHeld(entry.chatId, entry.localId, (results) => {
       const analysis = results.find((r) => r.decision === 'block')?.analysis ?? 'A hook blocked it';
       outbox.block(entry.chatId, entry.localId, analysis);

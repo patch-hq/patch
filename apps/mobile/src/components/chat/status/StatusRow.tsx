@@ -75,7 +75,7 @@ export function StatusRow({
           item.tier === 'running' && item.ended !== true ? (
             <Spinner color={colors.leaf} size={18} />
           ) : (
-            <Icon size={18} color={item.warn ? colors.amber : colors.ink3} />
+            <Icon size={18} color={item.warn ? colors.waiting : colors.ink3} />
           )
         }
         title={

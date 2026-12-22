@@ -38,7 +38,7 @@ interface ChatSnapshot {
 }
 
 export interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
-  /** The roster, committed in place: a changed row is a new object, the container is not. Select a row, or `useChatRows`. */
+  /** The roster, committed in place: a changed row is a new object, the container is not. Select a row (`useChatRow`, `useChatRowsOf`) or the list (`useChatList`). */
   chats: Record<string, ChatRow>;
   /** Moves whenever any row does. */
   rowsVersion: number;
@@ -74,13 +74,8 @@ export interface ChatState extends OptimisticActions, PermissionActions, History
   ensureChat(chatId: string, folder: string): void;
   /** Optimistic local update of a row; the caller sends and reverts on failure. */
   patchRow(chatId: string, patch: Partial<ChatRow>): void;
-  /** `pinnedAt` puts back the time a refused unpin took away; omitted, a pin is stamped now. */
-  setPinned(chatId: string, pinned: boolean, pinnedAt?: number | null): void;
   /** Clearing the reminder clears its cadence too. */
   setReminder(chatId: string, reminder: string | null, every?: ReminderEvery | null): void;
-  /** Moves past the roster held, so a stale one cannot undo it; the host's own bump is at least as high. */
-  setSnoozed(chatId: string, snoozedUntil: number | null): void;
-  setHidden(chatId: string, hidden: boolean): void;
   /** Drop a chat and everything held for it; returns what was held, to `restoreChat` if the delete is refused. */
   removeChat(chatId: string): ChatSnapshot | null;
   restoreChat(snapshot: ChatSnapshot): void;
@@ -167,7 +162,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     for (const id of Object.keys(timelines)) {
       if (isShown(id) && recent[0] !== id) recent = [id, ...recent.filter((r) => r !== id)];
     }
-    recent = recent.slice(0, chatPlatform().recentChats ?? RESIDENT_CHATS);
+    recent = recent.slice(0, RESIDENT_CHATS);
     const evicted = Object.keys(timelines).filter((id) => !isResident(id));
     if (evicted.length === 0) return timelines;
     const kept = { ...timelines };
@@ -291,22 +286,8 @@ export const useChatStore = create<ChatState>((set, get) => {
       if (row) commitRows({ [chatId]: { ...row, ...patch } });
     },
 
-    setPinned(chatId, pinned, pinnedAt) {
-      get().patchRow(chatId, { pinned, pinnedAt: pinned ? (pinnedAt ?? Date.now()) : null });
-    },
-
     setReminder(chatId, reminder, every = null) {
       get().patchRow(chatId, { reminder, reminderEvery: reminder === null ? null : every });
-    },
-
-    setSnoozed(chatId, snoozedUntil) {
-      const row = get().chats[chatId];
-      if (row) get().patchRow(chatId, { snoozedUntil, lastUpdated: row.lastUpdated + 1 });
-    },
-
-    setHidden(chatId, hidden) {
-      const row = get().chats[chatId];
-      if (row) get().patchRow(chatId, { hidden, lastUpdated: row.lastUpdated + 1 });
     },
 
     removeChat(chatId) {

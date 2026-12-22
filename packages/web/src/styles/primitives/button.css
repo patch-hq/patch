@@ -2,9 +2,12 @@
 
    .btn               the standard button: bordered, on the raised surface
    .btn-primary       the one commit action in its group (accent fill)
+   .btn[aria-pressed] a toggle: the accent fill marks it as on
    .btn-danger        a destructive confirm (danger fill)
    .btn-ghost         no border or fill, for secondary actions in a row
    .btn-ghost.btn-danger  a quiet destructive action (danger text)
+   .btn-sm            buttons inside a banner strip
+   .card-actions      the row of buttons under a card (components/CardActions.tsx)
    .btn-lg            dialog and page-level buttons; takes its text size from
                       the surrounding copy
 
@@ -16,7 +19,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 6px 12px;
+  padding: 6px var(--space-md);
   border-radius: var(--radius-md);
   border: 1px solid var(--line);
   background: var(--bg-elevated);
@@ -31,20 +34,35 @@
 .btn:hover {
   background: var(--bg-soft);
 }
-.btn:disabled {
+.btn:disabled,
+.btn[aria-disabled='true'] {
   opacity: 0.55;
   cursor: default;
 }
 .btn-lg {
-  padding: 8px 14px;
+  padding: var(--space-sm) 14px;
   font-size: inherit;
 }
-.btn-primary {
+.btn-sm {
+  padding: 3px 10px;
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.card-actions.end {
+  justify-content: flex-end;
+}
+.btn-primary,
+.btn[aria-pressed='true'] {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
 }
-.btn-primary:hover {
+.btn-primary:hover,
+.btn[aria-pressed='true']:hover {
   background: var(--accent-strong);
 }
 .btn-danger {
@@ -67,17 +85,28 @@
   background: var(--danger-tint);
 }
 
-/* The app's focus ring on every control that commits something (spec/14
-   § Controls). Each of these is a real `<button>` and so was already a tab
-   stop, but with no ring of its own the cursor was invisible on it — reachable
-   by keyboard and impossible to see. One rule rather than one per control, so a
-   new save control joins by name instead of re-deriving the treatment. */
-.btn:focus-visible,
-.browse-actions button:focus-visible,
-.diff-panel-actions button:focus-visible,
-.msg-edit-save:focus-visible,
-.set-nav button:focus-visible,
-.model-option:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+/* A square button that holds one glyph: close, more, undo. The surrounding row
+   sets the size with --icon-btn-size when 28px is too big for it; the glyph
+   takes its colour from `color`, so a control on a coloured ground sets that. */
+.icon-btn {
+  --icon-btn-size: 28px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--icon-btn-size);
+  height: var(--icon-btn-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }

@@ -29,14 +29,13 @@ describe('host ingest', () => {
     setMessageCount: async () => undefined,
   };
 
-  async function make(managerHostId?: () => string | null) {
+  async function make() {
     const { store: records } = await openStore();
     const ingest = new HostIngest({
       records,
       chatState,
       logger,
       dataDir: dir,
-      ...(managerHostId ? { managerHostId } : {}),
     });
     return { records, ingest };
   }
@@ -89,12 +88,12 @@ describe('host ingest', () => {
       ).toEqual({ verdict: 'ignored', broadcast: true });
     });
 
-    it('knows a thread that is not the sender’s to write', async () => {
-      const { ingest } = await make(() => 'd-manager');
-      const stray = { ...say(0), chatId: 'thread_manager' } as WireEvent;
-      expect(ingest.isForeignSpecialThread(stray, 'd-other')).toBe(true);
-      expect(ingest.isForeignSpecialThread(stray, 'd-manager')).toBe(false);
-      expect(ingest.isForeignSpecialThread(say(0), 'd-other')).toBe(false);
+    it('says when everything recorded so far is on disk', async () => {
+      const { ingest, records } = await make();
+      const pending = Promise.all([ingest.record(say(0)), ingest.record(say(1))]);
+      await ingest.drained();
+      expect((await records.facts('c1')).highWater).toBe(1);
+      await pending;
     });
   });
 
@@ -129,6 +128,7 @@ describe('host ingest', () => {
           chatId: 'c1',
           requestId,
           seq: 3,
+          branchId: 'c1-b0',
           request: { tool, input: {} },
         }) as unknown as WireEvent;
       await ingest.record(ask('a', 'Bash'));

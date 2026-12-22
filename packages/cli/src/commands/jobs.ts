@@ -145,7 +145,7 @@ export function registerJobsCommands(program: Command): void {
     .option('--chat-id <id>', 'Target chat when --action message')
     .option('--command <cmd>', 'Shell command to run when --action script')
     .option(
-      '--daemon-id <id>',
+      '--host-id <id>',
       'Host the command runs on when --action script (default: this machine)',
     )
     .option(
@@ -181,7 +181,7 @@ export function registerJobsCommands(program: Command): void {
           folder?: string;
           chatId?: string;
           command?: string;
-          daemonId?: string;
+          hostId?: string;
           script?: string;
           timeoutMs?: string;
           prompt?: string;
@@ -221,17 +221,17 @@ export function registerJobsCommands(program: Command): void {
             opts.action = 'script';
             opts.command = opts.script;
             folder = folder ?? process.cwd();
-            if (opts.daemonId === undefined) {
+            if (opts.hostId === undefined) {
               const t = getTransport(opts);
               if (t.kind !== 'uds') {
                 throw new Error(
-                  '--script cannot tell which machine this is without the local host; pass --daemon-id <hostId>',
+                  '--script cannot tell which machine this is without the local host; pass --host-id <hostId>',
                 );
               }
               const me = await t.call(hostDescribe, {});
               if (!me.hostId)
-                throw new Error('local host reported no hostId; pass --daemon-id <hostId>');
-              opts.daemonId = me.hostId;
+                throw new Error('local host reported no hostId; pass --host-id <hostId>');
+              opts.hostId = me.hostId;
             }
           }
           if (file !== undefined) {
@@ -252,13 +252,13 @@ export function registerJobsCommands(program: Command): void {
             if (opts.action === 'script') {
               if (!opts.command) throw new Error('--command is required when --action script');
               if (!folder) throw new Error('--folder is required when --action script');
-              if (!opts.daemonId) throw new Error('--daemon-id is required when --action script');
+              if (!opts.hostId) throw new Error('--host-id is required when --action script');
               if (opts.prompt !== undefined || opts.skill !== undefined) {
                 throw new Error('--action script takes --command, not --prompt / --skill');
               }
               action['command'] = opts.command;
               action['folder'] = folder;
-              action['hostId'] = opts.daemonId;
+              action['hostId'] = opts.hostId;
               if (opts.timeoutMs !== undefined) {
                 const ms = Number(opts.timeoutMs);
                 if (!Number.isInteger(ms)) throw new Error('--timeout-ms must be a whole number');

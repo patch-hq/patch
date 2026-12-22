@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { ShortcutsPage } from '../routes/settings/ShortcutsPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { useShortcuts, type ShortcutHandlers } from '../lib/shortcuts.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { DEFAULT_DICTATE_CHORD } from '../lib/dictateChord.js';
@@ -10,7 +10,7 @@ import { SettingsFrame } from './helpers/settingsFrame.js';
 function ShortcutsPageInRouter(): JSX.Element {
   return (
     <SettingsFrame>
-      <ShortcutsPage />
+      <SettingsPageView pageId="shortcuts" />
     </SettingsFrame>
   );
 }

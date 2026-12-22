@@ -2,12 +2,12 @@
 // All/Edited filter, the editor with its slots, Compare with default, Save and Reset, the server's
 // refusal shown under the prompt it names, the "not sent" marks, and the anchor a link lands on.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PROMPT_CATALOGUE } from '@patch/wire';
 import { ErrorToasts } from '../components/ErrorToasts.js';
-import { PromptsPage } from '../routes/settings/PromptsPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { RequestedPromptProvider } from '../routes/settings/ui.js';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import {
@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 const serve = () => {
-  const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+  const server = preferencesServer(() => ({ ...requirePreferences() }));
   vi.stubGlobal('fetch', makeFetch({}, server.handler));
   return server;
 };
@@ -44,7 +44,7 @@ describe('Settings → Prompts', () => {
   it('lists the catalogue by group, each prompt with a Default chip', async () => {
     serve();
     renderSettings('/settings/prompts');
-    expect(await screen.findByTestId('settings-prompts-page')).toBeTruthy();
+    expect(await screen.findByTestId('settings-prompts')).toBeTruthy();
     expect(screen.getByTestId('prompts-group-Goal judge')).toBeTruthy();
     expect(screen.getByTestId('prompt-goal.judge.core-state').textContent).toBe('Default');
     expect(screen.getByTestId('prompt-goal.judge.core-shown').textContent).toBe(
@@ -95,7 +95,7 @@ describe('Settings → Prompts', () => {
     const server = serve();
     usePreferencesStore.setState({
       preferences: {
-        ...usePreferencesStore.getState().preferences,
+        ...requirePreferences(),
         promptOverrides: {
           'goal.judge.core': { text: 'Mine {goals}', baseHash: 'x', editedAt: 1 },
         },
@@ -163,12 +163,12 @@ describe('Settings → Prompts', () => {
     serve();
     usePreferencesStore.setState({
       preferences: {
-        ...usePreferencesStore.getState().preferences,
+        ...requirePreferences(),
         promptOverrides: { 'note.goal-set': { text: 'Goal: {goal}', baseHash: 'x', editedAt: 1 } },
       },
     });
     renderSettings('/settings/prompts');
-    await screen.findByTestId('settings-prompts-page');
+    await screen.findByTestId('settings-prompts');
     fireEvent.click(screen.getByTestId('prompts-filter-Edited'));
     expect(screen.getByTestId('prompt-note.goal-set')).toBeTruthy();
     expect(screen.queryByTestId('prompt-goal.judge.core')).toBeNull();
@@ -193,14 +193,14 @@ describe('Settings → Prompts', () => {
     serve();
     usePreferencesStore.setState({
       preferences: {
-        ...usePreferencesStore.getState().preferences,
+        ...requirePreferences(),
         promptOverrides: {
           'note.goal-set': { text: 'Goal: {goal}', baseHash: 'old', editedAt: 1 },
         },
       },
     });
     renderSettings('/settings/prompts');
-    await screen.findByTestId('settings-prompts-page');
+    await screen.findByTestId('settings-prompts');
     fireEvent.click(screen.getByTestId('prompts-more-Notes added to a chat'));
     expect(await screen.findByTestId('prompt-note.goal-set-moved')).toBeTruthy();
   });
@@ -233,7 +233,7 @@ describe('Settings → Prompts', () => {
     render(
       <SettingsFrame>
         <RequestedPromptProvider value={target.id}>
-          <PromptsPage />
+          <SettingsPageView pageId="prompts" />
         </RequestedPromptProvider>
         <ErrorToasts />
       </SettingsFrame>,

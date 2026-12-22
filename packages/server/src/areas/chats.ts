@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { createHostBlobRelay, registerBlobRoutes } from '../blob-routes.js';
 import { registerContextRoutes } from '../context-routes.js';
+import type { ChatMove } from '../chat-rehome.js';
 import { registerChatContinueRoutes } from '../chat-continue-routes.js';
 import { registerChatQueryRoutes } from '../chat-query-routes.js';
 import { registerChatRoutes } from '../chat-routes/index.js';
@@ -10,7 +11,8 @@ import { sendExpoData } from '../notifications/expo.js';
 import { startReadMarkPush } from '../read-marks-push.js';
 import { registerReadMarkRoutes } from '../read-marks-routes.js';
 import { DEFAULT_SETTINGS } from '../settings.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { ServerQueue } from '../server-queue.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { WsHub } from '../ws-hub.js';
 import type { ArtifactsArea } from './artifacts.js';
 import type { CoreArea } from './core.js';
@@ -23,13 +25,16 @@ export function buildChatsArea(
   core: CoreArea,
   deps: {
     hub: WsHub;
+    serverQueue: ServerQueue;
     settings: SharedSettingsService;
     drafts: DraftsArea;
     artifacts: ArtifactsArea;
+    rehome: (move: ChatMove) => Promise<void>;
   },
 ): void {
-  const { log, registry, accountDir, idGenerator, chatState, hostLink } = core;
-  const { hub, settings, drafts, artifacts } = deps;
+  const { log, registry, idGenerator, chatState, hostLink } = core;
+  const { hub, serverQueue, settings, drafts, artifacts } = deps;
+  const dropHeld = (chatId: string): void => serverQueue.clear(chatId);
   registerChatRoutes(app, {
     artifactsDir: artifacts.artifactsDir,
     continueChat: (chatId, surfaceId) => hub.forwardContinue(chatId, surfaceId),
@@ -42,9 +47,10 @@ export function buildChatsArea(
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
+    dropHeld,
+    rehome: deps.rehome,
     idGenerator,
     accountReport: (hostId, backendId) => hub.accountReport(hostId, backendId),
-    hostTakesClear: (hostId) => hub.hostManagerClear(hostId),
     broadcastChatState: (event) => hub.broadcastChatState(event),
     // Read per request so a change in Settings reaches the next spawn.
     defaultModel: () => settings.current().defaultModel ?? DEFAULT_SETTINGS.defaultModel,
@@ -59,6 +65,7 @@ export function buildChatsArea(
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
+    dropHeld,
   });
   chatState.onSectionsMoved(
     (moved) => void hub.sendToAll({ type: 'chats.moved', count: moved.length }),
@@ -80,7 +87,7 @@ export function buildChatsArea(
     logger: log.child({ component: 'read-marks' }),
   });
   app.addHook('onClose', async () => stopReadMarkPush());
-  registerChatSearchRoutes(app, { registry, hostLink, store: core.store });
+  registerChatSearchRoutes(app, { registry, store: core.store });
   // Where a tool-output body comes from once a reader opens that row of a replay.
   const blobDeps = {
     logger: log.child({ component: 'blob-routes' }),
@@ -102,7 +109,6 @@ export function buildChatsArea(
   // Provider switch, move, and a session that is gone.
   registerChatContinueRoutes(app, {
     logger: log.child({ component: 'chat-continue-routes' }),
-    accountDir,
     registry,
     hostLink,
     roster: core.store.roster,

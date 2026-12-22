@@ -2,7 +2,9 @@
 // a visible tab, a bottom-nav row for the subject of the focused group. Nothing is read
 // from the URL or from `chatStore.activeChatId` (spec/14 § Sidebar §7).
 
+import { useListViewStore } from '@patch/client';
 import { focusChat } from './helpers/focusChat.js';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { JSX } from 'react';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
@@ -12,13 +14,7 @@ import { focusedRef } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
-import {
-  type ChatRow,
-  useChatStore,
-  usePresenceStore,
-  usePreferencesStore,
-  DEFAULT_PREFERENCES,
-} from '@patch/client';
+import { type ChatRow, useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -56,14 +52,14 @@ function mount(ui: JSX.Element = <Sidebar />): void {
 describe('Sidebar selection tracks the page you are actually on', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON, experimentalTriage: true },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON, experimentalTriage: true },
     });
     window.localStorage.clear();
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.setState({ errors: [] });
     useUiStore.getState().setSearchQuery('');
     useUiStore.getState().resolveConfirm(false);
@@ -180,7 +176,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
   it('leaves Triage out of the nav while its own switch is off', () => {
     usePreferencesStore.setState({
       preferences: {
-        ...DEFAULT_PREFERENCES,
+        ...DEFAULT_SHARED_SETTINGS,
         ...EXPERIMENTAL_ON,
         experimentalTriage: false,
       },

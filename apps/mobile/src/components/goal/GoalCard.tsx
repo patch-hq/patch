@@ -32,7 +32,7 @@ export function GoalCard({
       style={{
         gap: space.sm,
         padding: space.md,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         borderWidth: 1,
         borderColor: colors.divider,
       }}

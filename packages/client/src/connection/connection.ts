@@ -5,14 +5,18 @@ import {
   encode,
   isDurable,
   restartingVersion,
-  signalLinkBack,
   type WireEvent,
 } from '@patch/wire';
 import { connectionPlatform, credentialPlatform } from '../platform.js';
 import { Batcher } from './batch.js';
 import { Credentials } from './credentials.js';
 import { Feed, type FollowSource } from './feed.js';
-import { SERVER_TOO_OLD, olderServerProtocol, readFrame, sayServerTooOld } from './frames.js';
+import {
+  SERVER_TOO_OLD,
+  createFrameReader,
+  olderServerProtocol,
+  sayServerTooOld,
+} from './frames.js';
 import { History, type HistoryPort } from './history.js';
 import { Liveness } from './liveness.js';
 import { Redial, TOO_OLD_RETRY_MS } from './reconnect.js';
@@ -82,6 +86,7 @@ export class Connection {
   readonly registry = new EventRegistry();
   /** What this device holds of each chat's history; it outlives sockets. */
   readonly history: HistoryLedger;
+  private readonly frames = createFrameReader();
   private readonly reads: History | null;
   private readonly feed: Feed;
   private readonly liveness: Liveness;
@@ -131,9 +136,6 @@ export class Connection {
       reconnecting: () => this.setState('reconnecting'),
       redialNow: () => this.reconnectNow(),
       redialLater: () => this.redial.schedule(),
-      serverTooOld: () => {
-        this.serverTooOld = true;
-      },
     });
     this.batcher = new Batcher({
       committed: (batch) => {
@@ -337,7 +339,6 @@ export class Connection {
       // A socket already replaced can still deliver a frame it had in flight; answering on the successor may still be CONNECTING.
       if (this.ws !== ws || this.serverTooOld) return;
       this.liveness.inbound();
-      signalLinkBack();
       const data = typeof msg.data === 'string' ? msg.data : '';
       const older = olderServerProtocol(data);
       if (older !== null) {
@@ -346,7 +347,7 @@ export class Connection {
         ws.close();
         return;
       }
-      const event = readFrame(data, this.serverVersion);
+      const event = this.frames.read(data, this.serverVersion);
       if (event) this.route(event);
     };
 
@@ -425,9 +426,8 @@ export class Connection {
     platform.report.endCondition(SERVER_TOO_OLD);
     this.serverVersion = ok.serverVersion;
     this.redial.greeted();
-    signalLinkBack();
     credentialPlatform()
-      .ensureDeviceKey(ok.protocol)
+      .ensureDeviceKey()
       .catch((error: unknown) =>
         console.error('[patch] could not register this device key:', (error as Error).message),
       );

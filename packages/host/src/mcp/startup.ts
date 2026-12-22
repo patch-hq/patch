@@ -25,11 +25,11 @@ export function parseToolPromptOverrides(parsed: unknown): Record<string, string
 
 export async function runPatchToolsServerStdio(): Promise<void> {
   const chatId = process.env['PATCH_CHAT_ID'];
-  const hostSocketPath = process.env['PATCH_HOST_SOCKET'] ?? process.env['PATCH_DAEMON_SOCKET'];
-  const localKey = process.env['PATCH_DAEMON_LOCAL_KEY'];
+  const hostSocketPath = process.env['PATCH_HOST_SOCKET'];
+  const localKey = process.env['PATCH_HOST_LOCAL_KEY'];
   // This process outlives a host restart and the host mints a new key on every
   // start, so the launch-time env value goes stale; the file is re-read on each call.
-  const localKeyFile = process.env['PATCH_DAEMON_LOCAL_KEY_FILE'];
+  const localKeyFile = process.env['PATCH_HOST_LOCAL_KEY_FILE'];
   // Unset for a turn on the chat's active branch, which has no send-back to make.
   const branchId = process.env['PATCH_BRANCH_ID'];
   if (!chatId || chatId.length === 0) {
@@ -42,7 +42,7 @@ export async function runPatchToolsServerStdio(): Promise<void> {
   // this process was not started by a host, and every call it makes would be
   // refused anyway — so it fails here, where the reason is legible.
   if (!localKey || localKey.length === 0) {
-    throw new Error('patch-tools-server: PATCH_DAEMON_LOCAL_KEY env var missing (NO FALLBACK)');
+    throw new Error('patch-tools-server: PATCH_HOST_LOCAL_KEY env var missing (NO FALLBACK)');
   }
   const currentKey = (): string =>
     localKeyFile && localKeyFile.length > 0 ? readFileSync(localKeyFile, 'utf8').trim() : localKey;

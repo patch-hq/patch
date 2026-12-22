@@ -1,7 +1,9 @@
 // Sidebar — the Tasks grouping and Move to task (spec/14 § Tasks view),
 // against the real Sidebar with the tasks store fed as `tasks.state` would.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
   render,
   screen,
@@ -26,7 +28,6 @@ import {
   type ChatRow,
   type Connection,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -73,9 +74,9 @@ function feed(loadError?: string): void {
 
 function setup(tasksOn = true, grouping: 'tasks' | 'project' = 'tasks'): void {
   usePreferencesStore.setState({
-    preferences: { ...DEFAULT_PREFERENCES, experimentalTasks: tasksOn },
+    preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTasks: tasksOn },
   });
-  useUiStore.setState({ grouping });
+  useListViewStore.setState({ grouping });
   render(
     <MemoryRouter initialEntries={['/chats/new']}>
       <Sidebar />
@@ -92,7 +93,7 @@ describe('Sidebar — Tasks grouping', () => {
       useNewChatDraftStore.getState().remove(id);
     sent.length = 0;
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useTasksStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useUiStore.setState({ collapsedFolders: [], errors: [] });
@@ -146,7 +147,7 @@ describe('Sidebar — Tasks grouping', () => {
     setup(false, 'tasks');
     expect(screen.queryByTestId('tasks-list')).toBeNull();
     expect(screen.queryByTestId('sidebar-grouping-tasks')).toBeNull();
-    expect(useUiStore.getState().grouping).toBe('tasks');
+    expect(useListViewStore.getState().grouping).toBe('tasks');
     expect(screen.getByTestId('chat-row-c1')).toBeInTheDocument();
   });
 

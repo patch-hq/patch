@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '@patch/client';
+import { usePreference, withAction, permissionModeLabel } from '@patch/client';
 import { useState, type JSX } from 'react';
 import {
   goalEditorFrom,
@@ -15,8 +15,6 @@ import { GoalEditor } from '../../../components/goal/GoalEditor.js';
 import { uuidV4 } from '../../../lib/deviceId.js';
 import { Toggle } from '../../../components/Toggle.js';
 import { PERMISSION_MODES } from '../../../lib/approvalModes.js';
-import { permissionModeLabel } from '../../../lib/permissionModeLabel.js';
-import { withAction } from './actionEdit.js';
 import { Field, type SectionProps } from './Field.js';
 import { AccountField } from './ModelFields.js';
 
@@ -34,7 +32,7 @@ function GoalsField({
   set: (fields: Record<string, unknown>) => void;
   error: string | undefined;
 }): JSX.Element {
-  const stringency = usePreferencesStore((s) => s.preferences.goalStringency);
+  const stringency = usePreference((p) => p.goalStringency);
   const [state, setState] = useState(() =>
     goalEditorFrom(goals ?? null, { id: uuidV4(), strictness: strictnessFromSetting(stringency) }),
   );

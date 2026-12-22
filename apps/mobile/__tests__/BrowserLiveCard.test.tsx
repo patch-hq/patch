@@ -8,13 +8,7 @@ import { act } from 'react-test-renderer';
 import { renderRN, queryHost, byTestId, textOf } from './testUtils/render';
 import { useChatStore, useBrowserHandoffStore } from '@patch/client';
 import { useBrowserViewStore } from '../src/stores/browserViewStore';
-import {
-  browsingSummary,
-  driveState,
-  formatElapsed,
-  siteOf,
-  toViewport,
-} from '../src/lib/browserHandoff';
+import { browsingSummary, driveState, siteOf, toViewport } from '../src/lib/browserHandoff';
 import { KEYS_SENTINEL, keysEvents } from '../src/lib/browserKeys';
 import type { WireEvent } from '@patch/wire';
 
@@ -30,7 +24,6 @@ const frame = {
   height: 500,
   url: 'https://accounts.example.com/signin',
   title: 'Sign in',
-  inputVersion: 2,
   canGoBack: true,
   canGoForward: false,
 };
@@ -221,24 +214,6 @@ describe('the open browser', () => {
     expect(useBrowserViewStore.getState().views.c1).toBe('card');
   });
 
-  it('on a host that takes nothing else, uses a hand-off’s own input', () => {
-    act(() => {
-      useBrowserHandoffStore.getState().applyFrame('c1', { ...frame, inputVersion: undefined });
-      useBrowserHandoffStore.getState().applyState(waiting);
-    });
-    const r = openView();
-    const pic = queryHost(r.root, byTestId('browser-handoff-frame'))!;
-    act(() => pic.props.onPress({ nativeEvent: { locationX: 250, locationY: 125 } }));
-    expect(sentOfType('patch.browser_view.input')).toHaveLength(0);
-    expect(sentOfType('patch.browser_handoff.input').at(-1)).toEqual({
-      type: 'patch.browser_handoff.input',
-      chatId: 'c1',
-      handoffId: 'h1',
-      input: { kind: 'pointer', action: 'click', x: 500, y: 250 },
-    });
-    expect(queryHost(r.root, byTestId('browser-take-over'))).toBeNull();
-  });
-
   it('keeps every control at least 44dp for a thumb', () => {
     act(() => {
       useBrowserHandoffStore.getState().applyStatus(status());
@@ -279,7 +254,6 @@ describe('browser helpers (mobile)', () => {
 
   it('names sites, times, who has the tab and what it is for', () => {
     expect(siteOf('https://www.bbc.co.uk/x')).toBe('bbc.co.uk');
-    expect(formatElapsed(725_000)).toBe('12:05');
     expect(driveState({ tabId: 't1' }, undefined, 't1')).toBe('needs');
     expect(driveState(undefined, { tabs: [{ tabId: 't1', driver: 'user' }] }, 't1')).toBe('user');
     expect(

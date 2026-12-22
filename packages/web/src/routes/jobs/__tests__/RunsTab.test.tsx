@@ -3,7 +3,7 @@
 // failed, held and script fires apart.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { openRef } from '../../../lib/open.js';
 import { groupRefs } from '../../../__tests__/layoutFixtures.js';
@@ -89,7 +89,7 @@ const chat = (chatId: string) => ({ kind: 'chat', chatId });
 const links = () => Array.from(document.querySelectorAll<HTMLElement>('a.run-line'));
 
 beforeEach(() => {
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   posted = [];
   world = {
     job: base,
@@ -372,6 +372,20 @@ describe('the header and facts', () => {
     await waitFor(() => expect(posted).toContain('/api/jobs/j1/run'));
     fireEvent.click(screen.getByTestId('runs-edit'));
     expect(groups()[0]).toContainEqual({ kind: 'job', jobId: 'j1' });
+  });
+
+  it('the switch label follows the job: Off for a disabled job, On for an enabled one', async () => {
+    world.job = { ...base, enabled: false };
+    renderTab();
+    const toggle = await screen.findByTestId('runs-enabled');
+    expect(toggle).not.toBeChecked();
+    expect(toggle.closest('label')).toHaveTextContent('Off');
+    cleanup();
+    world.job = { ...base, enabled: true };
+    renderTab();
+    const on = await screen.findByTestId('runs-enabled');
+    expect(on).toBeChecked();
+    expect(on.closest('label')).toHaveTextContent('On');
   });
 
   it('says so when the job does not exist', async () => {

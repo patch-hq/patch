@@ -7,38 +7,38 @@
 // never given a fabricated name or platform. Every edit is addressed to that
 // host and refused up front, naming it, when it cannot hear it.
 
-import { usePresenceStore, type HostPresence } from '@patch/client';
+import { useLinkDown, usePresenceStore, type HostPresence } from '@patch/client';
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { hostSubtitle } from '../../lib/hostLabels';
-import { SettingsSection } from '../SettingsSection';
 import { AddHost } from './AddHost';
 import { HostDetails } from './HostDetails';
 import { NoticeRow, hostName, sortedHosts } from './hostText';
-import { SettingsPage } from './SettingsPage';
 import { Row } from '../ui/Row';
 import { Dot, SettingsButton } from './ui';
 
-export function HostsPage(): React.ReactElement {
+/** Add a host: the button, and its install command and pairing code once opened. */
+export function HostAdd(): React.ReactElement {
   const [adding, setAdding] = React.useState(false);
-  return (
-    <SettingsPage
-      title="Hosts"
-      testID="settings-page-hosts"
+  return adding ? (
+    <AddHost onClose={() => setAdding(false)} />
+  ) : (
+    <Row
+      title="Add a host"
       right={
-        adding ? null : (
-          <SettingsButton testID="add-host" label="Add a host" onPress={() => setAdding(true)} />
-        )
+        <SettingsButton
+          testID="add-host"
+          label="Add a host"
+          variant="quiet"
+          onPress={() => setAdding(true)}
+        />
       }
-    >
-      {adding ? <AddHost onClose={() => setAdding(false)} /> : null}
-      <HostsSection />
-    </SettingsPage>
+    />
   );
 }
 
 /** Every registered host, one accordion row each; the host named in the route starts open. */
-export function HostsSection(): React.ReactElement {
+export function HostsList(): React.ReactElement {
   const { hostId } = useLocalSearchParams<{ hostId?: string }>();
   const hosts = usePresenceStore((s) => s.hosts);
   const [open, setOpen] = React.useState<ReadonlySet<string>>(
@@ -52,7 +52,7 @@ export function HostsSection(): React.ReactElement {
     });
   const rows = sortedHosts(hosts);
   return (
-    <SettingsSection testID="settings-hosts">
+    <>
       {rows.length === 0 ? (
         <NoticeRow testID="hosts-empty" text="No hosts yet" />
       ) : (
@@ -60,7 +60,7 @@ export function HostsSection(): React.ReactElement {
           <HostRow key={h.hostId} host={h} open={open.has(h.hostId)} onToggle={toggle} />
         ))
       )}
-    </SettingsSection>
+    </>
   );
 }
 
@@ -73,16 +73,17 @@ function HostRow({
   open: boolean;
   onToggle: (hostId: string) => void;
 }): React.ReactElement {
+  const linkDown = useLinkDown();
   return (
     <>
       <Row
         testID={`host-${host.hostId}`}
         accessibilityLabel={hostName(host)}
         onPress={() => onToggle(host.hostId)}
-        leading={<Dot on={host.online} />}
+        leading={linkDown ? undefined : <Dot on={host.online} />}
         title={hostName(host)}
         titleTestID={`host-${host.hostId}-name`}
-        subtitle={hostSubtitle(host)}
+        subtitle={hostSubtitle(host, linkDown)}
         subtitleTestID={`host-${host.hostId}-status`}
       />
       {open ? <HostDetails host={host} /> : null}

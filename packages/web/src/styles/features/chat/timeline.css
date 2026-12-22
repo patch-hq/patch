@@ -6,16 +6,6 @@
    give one state two different colours on two surfaces of the same screen. */
 .waiting-pill {
   align-self: center;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  background: var(--permission-tint);
-  color: var(--permission);
-  padding: 3px 10px 3px 8px;
-  border-radius: var(--radius-pill);
-  font-size: var(--text-min);
-  font-weight: 500;
 }
 
 /* The transcript scrolls; its content is capped to a comfortable reading
@@ -29,7 +19,7 @@
      never touches the header rule and the last never presses on the composer,
      which is what made the page read as cramped. Deeper at the foot than the
      head because the composer sits right below it. */
-  padding: 32px 32px 40px;
+  padding: var(--space-xxl) var(--space-xxl) 40px;
   /* The scroll box ends where the composer's own 14px top padding begins, so a
      message scrolling past was cut off hard with a dead band between the cut
      and the input. Run the box down under that transparent padding (the
@@ -90,7 +80,7 @@
 .compaction-figures {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 1px 12px;
+  gap: 1px var(--space-md);
   margin: 0;
 }
 .compaction-figures dt {
@@ -111,8 +101,8 @@
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 12px;
-  margin: 12px 0;
+  padding: var(--space-md);
+  margin: var(--space-md) 0;
 }
 /* Only a card waiting on you is orange; resolved and error cards are neutral. */
 .permission:not(.resolved):not(.question-card-broken) {
@@ -172,8 +162,8 @@
 .sysline-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 16px 0;
+  gap: var(--space-xs);
+  margin: var(--space-lg) 0;
 }
 .sysline {
   font-size: var(--text-sm);
@@ -233,7 +223,7 @@
   transform: rotate(90deg);
 }
 .sysline .sl-action {
-  margin-left: 4px;
+  margin-left: var(--space-xs);
   color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -283,15 +273,15 @@
   color: var(--ink-3);
 }
 .inbound + .inbound {
-  margin-top: 4px;
+  margin-top: var(--space-xs);
 }
 .inbound-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   width: 100%;
   min-width: 0;
-  padding: 7px 12px;
+  padding: 7px var(--space-md);
   border: 0;
   background: none;
   font: inherit;
@@ -308,16 +298,6 @@
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.inbound-chip {
-  flex: none;
-  font-size: var(--text-min);
-  line-height: 18px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--bg-elevated);
-  color: var(--ink-3);
 }
 .inbound-name {
   flex: none;
@@ -348,22 +328,22 @@
   transform: rotate(90deg);
 }
 .inbound-body {
-  padding: 2px 14px 12px 35px;
+  padding: 2px 14px var(--space-md) 35px;
   color: var(--ink-2);
   font-size: var(--text-sm);
   line-height: 1.55;
 }
 .inbound-items {
   list-style: none;
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-sm);
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .inbound-item-row {
   display: flex;
-  gap: 8px;
+  gap: var(--space-sm);
   width: 100%;
   min-width: 0;
   padding: 0;
@@ -387,7 +367,7 @@
   color: var(--ink-3);
 }
 .inbound-item-text {
-  margin: 4px 0 8px;
+  margin: var(--space-xs) 0 var(--space-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: var(--text-min);

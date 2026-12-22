@@ -1,28 +1,17 @@
-// Applying a snooze on the web (spec/04 § Snooze): the rules live in `@patch/wire`;
-// this supplies the store, the request, the toast and the move off the open chat.
+// What a snooze does on the web beyond the shared flow: the toast with Undo and the move off the open chat.
 
-import { runSnooze, type SnoozeGoalDeps, type SnoozeRequest, stripMarkdown } from '@patch/wire';
-import { api } from '../api/rest.js';
-import { type ChatRow, useChatStore } from '@patch/client';
+import { runSnooze, stripMarkdown, type SnoozeGoalDeps, type SnoozeRequest } from '@patch/wire';
+import { snoozeDeps as shared, type ChatRow } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { leaveChats } from './leaveChats.js';
 import { deriveChatTitle } from './chatTitle.js';
 
-export function snoozeDeps(): SnoozeGoalDeps {
-  return {
-    setLocal: (chatId, until) => useChatStore.getState().patchRow(chatId, { snoozedUntil: until }),
-    request: (chatId, until, setId, waitForSet) => api.snoozeChat(chatId, until, setId, waitForSet),
+export const snoozeDeps = (): SnoozeGoalDeps =>
+  shared({
     toast: (title, undo) => useUiStore.getState().pushNotice(title, { label: 'Undo', run: undo }),
-    error: (title, detail) => useUiStore.getState().pushError(title, { detail }),
-    leave: (chatIds) => leaveChats(chatIds),
-    setGoal: (chatId, goals) => api.setGoal(chatId, goals),
-  };
-}
+    leave: leaveChats,
+  });
 
-export function chatName(row: ChatRow): string {
-  return stripMarkdown(deriveChatTitle(row.name ?? null));
-}
+export const chatName = (row: ChatRow): string => stripMarkdown(deriveChatTitle(row.name ?? null));
 
-export function snooze(req: SnoozeRequest): void {
-  void runSnooze(snoozeDeps(), req);
-}
+export const snooze = (req: SnoozeRequest): void => void runSnooze(snoozeDeps(), req);

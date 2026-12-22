@@ -4,6 +4,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { AlarmClock, Archive } from 'lucide-react-native';
+import { useLinkDown } from '@patch/client';
 import type { Project } from '../../stores/rosterIndex';
 import { archiveAllInProject } from '../../lib/bulkChats';
 import { space, typography, useTheme } from '../../lib/theme';
@@ -18,6 +19,7 @@ export function ProjectHeader({
   project?: Project;
 }): React.ReactElement {
   const colors = useTheme();
+  const linkDown = useLinkDown();
   return (
     <View
       accessibilityRole="header"
@@ -43,8 +45,9 @@ export function ProjectHeader({
           accessibilityRole="button"
           accessibilityLabel={`Archive all in ${label}`}
           hitSlop={10}
+          disabled={linkDown}
           onPress={() => void archiveAllInProject(project)}
-          style={{ paddingLeft: space.sm }}
+          style={{ paddingLeft: space.sm, opacity: linkDown ? 0.4 : 1 }}
         >
           <Archive size={16} color={colors.ink3} />
         </Pressable>
@@ -55,7 +58,14 @@ export function ProjectHeader({
           accessibilityRole="button"
           accessibilityLabel={`Snooze all in ${label}`}
           hitSlop={10}
-          onPress={() => showSnoozeSheet({ kind: 'project', project, name: label })}
+          onPress={() =>
+            showSnoozeSheet({
+              kind: 'project',
+              folder: project.folder,
+              hostId: project.hostId,
+              name: label,
+            })
+          }
           style={{ paddingLeft: space.sm }}
         >
           <AlarmClock size={16} color={colors.ink3} />

@@ -1,4 +1,4 @@
-// New Pad (spec/14 § Pads — Starting a Pad, way (c), mirrored on the phone): a
+// New Pad (spec/14 § Pads — Starting a Pad, way (c)): a
 // name; Based on Blank or an app, then which earlier captures of that app to
 // start from; Desktop or Phone; the chat that owns it. Create makes the Pad
 // and opens it.
@@ -8,7 +8,7 @@
 // `chatId` and `app` params preselect the owner and the app ("Design a change
 // to Chat" from the chat menu).
 
-import type { PadLibrary } from '@patch/client';
+import { useLinkDown, type PadLibrary } from '@patch/client';
 import React from 'react';
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
@@ -41,6 +41,7 @@ export default function NewPadScreen(): React.ReactElement {
   const [device, setDevice] = React.useState<'desktop' | 'phone'>('desktop');
   const [chatId, setChatId] = React.useState(params.chatId ?? '');
   const [busy, setBusy] = React.useState(false);
+  const linkDown = useLinkDown();
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -94,7 +95,7 @@ export default function NewPadScreen(): React.ReactElement {
     backgroundColor: on ? colors.accentTint : colors.paperRaised,
   });
   const label = { ...typography.meta, color: colors.ink3, marginTop: space.md };
-  const create_ok = canCreate({ name, chatId, busy });
+  const create_ok = canCreate({ name, chatId, busy }) && !linkDown;
 
   return (
     <View testID="new-pad-screen" style={{ flex: 1, backgroundColor: colors.paper }}>
@@ -135,7 +136,7 @@ export default function NewPadScreen(): React.ReactElement {
           style={{
             borderWidth: 1,
             borderColor: colors.divider,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             paddingHorizontal: space.md,
             paddingVertical: space.xs + 2,
             color: colors.ink,
@@ -185,7 +186,7 @@ export default function NewPadScreen(): React.ReactElement {
                     style={{
                       width: 104,
                       padding: space.xs,
-                      borderRadius: radii.md,
+                      borderRadius: radii.radius,
                       borderWidth: 2,
                       borderColor: on ? colors.leaf : colors.divider,
                       backgroundColor: colors.paperRaised,
@@ -270,13 +271,13 @@ export default function NewPadScreen(): React.ReactElement {
             marginTop: space.lg,
             alignItems: 'center',
             padding: space.md,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             backgroundColor: colors.leaf,
             opacity: create_ok ? 1 : 0.5,
           }}
         >
           <Text style={{ color: colors.onAccent, fontFamily: fonts.bodyMedium }}>
-            {busy ? 'Creating…' : 'Create'}
+            {busy ? 'Creating…' : linkDown ? 'Needs a connection' : 'Create'}
           </Text>
         </Pressable>
       </ScrollView>

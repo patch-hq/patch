@@ -6,11 +6,11 @@
 // Mirrors the server's registry.ts fsync discipline. Read-modify-write callers
 // go through `update` to keep updates serialised per chatId.
 
-import { mkdirSync, readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { z } from 'zod';
-import { StoredGoalSet, migrateGoalMeta } from './chat/goalSet.js';
+import { StoredGoalSet } from './chat/goalSet.js';
 import { StoredDecision } from './chat/decisions.js';
 import {
   ChatActivity,
@@ -18,6 +18,7 @@ import {
   EffortLevel,
   HarnessId,
   PermissionMode,
+  rootBranch,
   GoalTriggerKind,
   ReminderEvery,
   SnoozeRecord,
@@ -214,10 +215,8 @@ export const ChatMeta = z
     /**
      * The chat's track graph (spec/04 § Branching). A chat is a graph, not a
      * line: editing a user turn forks a new track from it. Oldest-first, root
-     * (`parentBranchId: null`) at index 0. Optional for back-compat — a meta
-     * written before branching existed gets its root branch synthesised on
-     * first read (see `BranchGraph.graph`), never a second source of
-     * truth.
+     * (`parentBranchId: null`) at index 0. The store starts the graph with the
+     * chat's main branch (`withRootBranch`) when a meta arrives without one.
      */
     branches: z
       .array(
@@ -270,7 +269,7 @@ export const ChatMeta = z
           })
           .strict(),
       )
-      .optional(),
+      .min(1),
     /**
      * spec/04 § Handoff budget — the provider-switch handoff in flight or last
      * run: its idempotency key and where it got to (planned → sent →
@@ -338,7 +337,7 @@ export const ChatMeta = z
      */
     managerPromptNoted: z.boolean().optional(),
     /** Which track the chat IS right now (spec/04 § Branching). */
-    activeBranchId: z.string().min(1).optional(),
+    activeBranchId: z.string().min(1),
     /** Per-chat monotonic sequence — next value to stamp. Strictly increasing. */
     nextSeq: z.number().int().nonnegative(),
     /** Pinned chats appear above the folder list (spec/04). */
@@ -380,12 +379,6 @@ export const ChatMeta = z
      * "Connection to the host was lost. Message will resend."
      */
     pendingTurn: OwedTurn.optional(),
-    /**
-     * Turns an older host recorded beyond the one it owes: read from its
-     * `pendingTurns` list, handed to the server's queue once at the next start
-     * and never written back.
-     */
-    strayTurns: z.array(OwedTurn).optional(),
     /**
      * Side branches' turns waiting to go again (spec/12 § Continue), by branch id, in the owed turn's own
      * shape: `message` is what is sent on that branch when the wait ends, `waitingFor` is `connection`.
@@ -438,13 +431,6 @@ export const ChatMeta = z
      * (a chat that needs the user is shown). Absent ⇒ not hidden.
      */
     hidden: z.boolean().optional(),
-    /**
-     * Legacy, no longer read or written: "Hide until complete" was removed. Kept
-     * only so a meta.json written by an older host still parses (the schema is strict).
-     */
-    hideUntilComplete: z.boolean().optional(),
-    /** Legacy like `hideUntilComplete`: whether a person hid the chat is no longer recorded. */
-    hiddenByUser: z.boolean().optional(),
     /**
      * The chat whose `patch_spawn` created this one; absent for a chat a person
      * or a job started. Set once at spawn and never changed — surfaces show it
@@ -517,6 +503,23 @@ export interface UnreadableChat {
   error: string;
 }
 
+/** A meta before the store has given it a branch graph: the main branch is the store's to start. */
+export type NewChatMeta = Omit<ChatMeta, 'activeBranchId' | 'branches'> &
+  Partial<Pick<ChatMeta, 'activeBranchId' | 'branches'>>;
+
+/** The meta with its graph started: a chat's main branch is the one every chat has. */
+function withRootBranch(meta: NewChatMeta): ChatMeta {
+  if (
+    meta.activeBranchId !== undefined &&
+    meta.branches !== undefined &&
+    meta.branches.length > 0
+  ) {
+    return meta as ChatMeta;
+  }
+  const root = rootBranch(meta.chatId, meta.createdAt);
+  return { ...meta, activeBranchId: root.branchId, branches: [root] };
+}
+
 export interface MetaStore {
   /** Returns absolute path of meta.json for chatId (file may not exist). */
   pathFor(chatId: string): string;
@@ -538,21 +541,11 @@ export interface MetaStore {
   /** The chats the most recent `list()` could not read, and why. */
   unreadable(): UnreadableChat[];
   read(chatId: string): ChatMeta | undefined;
-  write(meta: ChatMeta): void;
+  write(meta: NewChatMeta): void;
   /** Called with every meta this store writes, after it is durable. One observer. */
   observeWrites?(fn: (meta: ChatMeta) => void): void;
   /** Atomic increment helper: reads, runs `mut`, writes back. Caller must serialise. */
   update(chatId: string, mut: (m: ChatMeta) => ChatMeta): ChatMeta;
-  /**
-   * Atomically persist the per-chat monotonic sequence to
-   * `~/.patch/chats/<chatId>/seq` (spec/02-host.md "Sequence durability").
-   * Written after every emit; `readSeq` recovers it on restart. This is the
-   * canonical seq location named by the spec; meta.json mirrors it as
-   * `nextSeq` for the single-read hydrate path.
-   */
-  writeSeq(chatId: string, nextSeq: number): void;
-  /** Read the persisted seq counter; undefined if the file is absent. */
-  readSeq(chatId: string): number | undefined;
 }
 
 /** A zod failure names each offending field; anything else, its message. */
@@ -584,155 +577,6 @@ export function createMetaStore(patchHome: string): MetaStore {
     return join(root, chatId, 'meta.json');
   }
 
-  function seqPathFor(chatId: string): string {
-    return join(root, chatId, 'seq');
-  }
-
-  function writeSeq(chatId: string, nextSeq: number): void {
-    if (!Number.isInteger(nextSeq) || nextSeq < 0) {
-      throw new Error(`writeSeq: invalid nextSeq ${nextSeq} for ${chatId}`);
-    }
-    writeFileAtomicSync(seqPathFor(chatId), String(nextSeq), 0o600);
-  }
-
-  function readSeq(chatId: string): number | undefined {
-    let raw: string;
-    try {
-      raw = readFileSync(seqPathFor(chatId), 'utf8');
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-      throw err;
-    }
-    const n = Number(raw.trim());
-    if (!Number.isInteger(n) || n < 0) {
-      throw new Error(`readSeq: corrupt seq file for ${chatId}: ${JSON.stringify(raw)}`);
-    }
-    return n;
-  }
-
-  /**
-   * Keys a chat's meta used to carry and no longer may.
-   *
-   * `ChatMeta` is `.strict()`, so a key that has been retired makes every meta
-   * file written before the retirement unreadable — which for `accountId` would
-   * have been every chat on the host. Dropped on read; the key leaves the disk
-   * for good the next time that chat's meta is written.
-   *
-   * `accountId` — a chat pinned the Claude account its turns ran on. A chat has
-   * no account now: every turn resolves the host's stored keys in order and
-   * takes the first with credit (spec/10-auth.md § Backend credentials).
-   *
-   * `retryMarks` — which user messages were re-sends, kept so a history rebuilt
-   * from the provider's transcript could fold them back together. History now
-   * comes only from Patch's record, whose entries carry `retryOfSeq` themselves.
-   *
-   * `interrupted` — a turn cut off by a restart left the chat waiting for Continue. A cut-off
-   * turn is now reported as stopped, and a turn's `waitingFor: 'retry'` goes the same way.
-   */
-  const RETIRED_META_KEYS = ['accountId', 'retryMarks', 'interrupted'] as const;
-
-  function dropRetiredKeys(parsed: unknown): unknown {
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
-    const rest = { ...(parsed as Record<string, unknown>) };
-    for (const key of RETIRED_META_KEYS) delete rest[key];
-    const owed = rest['pendingTurn'];
-    if (
-      owed !== null &&
-      typeof owed === 'object' &&
-      'waitingFor' in owed &&
-      owed.waitingFor === 'retry'
-    ) {
-      const { waitingFor: _retry, ...kept } = owed as Record<string, unknown>;
-      rest['pendingTurn'] = kept;
-    }
-    return renameLegacyKeys(migrateGoalMeta(rest));
-  }
-
-  /**
-   * Field names meta keeps ON DISK under the names older builds read, while the
-   * code uses the provider-neutral ones (spec/02 § Provider adapters):
-   * `claudeSessionId` ↔ `sessionId`, `claudeSessionAccountId` ↔
-   * `sessionAccountId`, and a queued fork turn's `fork.resumeAtUuid` ↔
-   * `fork.throughNativeId`.
-   *
-   * Why the old names stay on disk: self-update rolls a host back to the
-   * previous build when the new one fails probation, and that build parses meta
-   * strictly, so a new name on disk would make the chat unreadable to it.
-   * Reading takes either name, the new one first, so a later build that writes
-   * the new names is read fine. Disk switches to the new names once the
-   * minimum supported host version is past this build.
-   */
-  const DISK_NAMES: ReadonlyArray<readonly [code: string, disk: string]> = [
-    ['sessionId', 'claudeSessionId'],
-    ['sessionAccountId', 'claudeSessionAccountId'],
-  ];
-  const FORK_DISK_NAMES = ['throughNativeId', 'resumeAtUuid'] as const;
-
-  /** `obj` with each key named by `code` (new first) or `disk`, under `code`. */
-  function toCodeNames(
-    obj: Record<string, unknown>,
-    names: ReadonlyArray<readonly [string, string]>,
-  ): Record<string, unknown> {
-    const out = { ...obj };
-    for (const [code, disk] of names) {
-      if (!(disk in out)) continue;
-      if (!(code in out)) out[code] = out[disk];
-      delete out[disk];
-    }
-    return out;
-  }
-
-  /** `obj` with each key named by `code` moved to `disk`. */
-  function toDiskNames(
-    obj: Record<string, unknown>,
-    names: ReadonlyArray<readonly [string, string]>,
-  ): Record<string, unknown> {
-    const out = { ...obj };
-    for (const [code, disk] of names) {
-      if (!(code in out)) continue;
-      out[disk] = out[code];
-      delete out[code];
-    }
-    return out;
-  }
-
-  function mapFork(
-    turn: unknown,
-    fn: (fork: Record<string, unknown>) => Record<string, unknown>,
-  ): unknown {
-    const fork = (turn as { fork?: Record<string, unknown> } | null)?.fork;
-    return fork ? { ...(turn as Record<string, unknown>), fork: fn(fork) } : turn;
-  }
-
-  /**
-   * On disk the owed turn stays a one-entry `pendingTurns` list, the shape older
-   * builds read. Read: the first entry is the turn, any further ones are
-   * `strayTurns` for the host to hand to the server's queue.
-   */
-  function renameLegacyKeys(meta: Record<string, unknown>): Record<string, unknown> {
-    const { pendingTurns, ...rest } = toCodeNames(meta, DISK_NAMES);
-    if (!Array.isArray(pendingTurns)) return rest;
-    const [turn, ...stray] = pendingTurns.map((t: unknown) =>
-      mapFork(t, (f) => toCodeNames(f, [FORK_DISK_NAMES])),
-    );
-    return {
-      ...rest,
-      ...(turn !== undefined ? { pendingTurn: turn } : {}),
-      ...(stray.length > 0 ? { strayTurns: stray } : {}),
-    };
-  }
-
-  /** What `write` puts on disk: the names older builds read (`DISK_NAMES`). */
-  function forDisk(meta: ChatMeta): Record<string, unknown> {
-    const { pendingTurn, strayTurns: _stray, ...rest } = meta;
-    return {
-      ...toDiskNames(rest as Record<string, unknown>, DISK_NAMES),
-      ...(pendingTurn
-        ? { pendingTurns: [mapFork(pendingTurn, (f) => toDiskNames(f, [FORK_DISK_NAMES]))] }
-        : {}),
-    };
-  }
-
   /**
    * Parsed meta keyed by the file's identity. Every replay lists every chat on
    * the host (`listDelegates`), and re-reading and re-validating thousands of
@@ -741,23 +585,6 @@ export function createMetaStore(patchHome: string): MetaStore {
    * write renames a new file into place, so a write always changes the inode.
    */
   const parsedCache = new Map<string, { key: string; meta: ChatMeta }>();
-
-  /**
-   * Files earlier builds left in a chat's directory that nothing reads: temp
-   * files from a write that never finished, and the sequence index. Removed the
-   * first time this process reads the chat, once, never on a timer.
-   */
-  const LEFTOVER = /^(meta\.json\.tmp\..*|seqindex\.jsonl)$/;
-  const tidied = new Set<string>();
-
-  function tidyChatDir(chatId: string): void {
-    if (tidied.has(chatId)) return;
-    tidied.add(chatId);
-    const dir = join(root, chatId);
-    for (const name of readdirSync(dir)) {
-      if (LEFTOVER.test(name)) rmSync(join(dir, name), { force: true });
-    }
-  }
 
   function read(chatId: string): ChatMeta | undefined {
     const p = pathFor(chatId);
@@ -773,7 +600,6 @@ export function createMetaStore(patchHome: string): MetaStore {
       }
       throw err;
     }
-    tidyChatDir(chatId);
     const hit = parsedCache.get(chatId);
     if (hit && hit.key === key) return structuredClone(hit.meta);
     let raw: string;
@@ -784,7 +610,7 @@ export function createMetaStore(patchHome: string): MetaStore {
       throw err;
     }
     const parsed: unknown = JSON.parse(raw);
-    const meta = ChatMeta.parse(dropRetiredKeys(parsed));
+    const meta = ChatMeta.parse(withRootBranch(parsed as NewChatMeta));
     parsedCache.set(chatId, { key, meta: structuredClone(meta) });
     return meta;
   }
@@ -794,8 +620,9 @@ export function createMetaStore(patchHome: string): MetaStore {
     writeObserver = fn;
   }
 
-  function write(meta: ChatMeta): void {
-    writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(forDisk(meta), null, 2), 0o600);
+  function write(given: NewChatMeta): void {
+    const meta = withRootBranch(given);
+    writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(meta, null, 2), 0o600);
     writeObserver?.(meta);
   }
 
@@ -858,5 +685,5 @@ export function createMetaStore(patchHome: string): MetaStore {
 
   ensureRoot();
 
-  return { pathFor, read, write, observeWrites, list, ids, unreadable, update, writeSeq, readSeq };
+  return { pathFor, read, write, observeWrites, list, ids, unreadable, update };
 }

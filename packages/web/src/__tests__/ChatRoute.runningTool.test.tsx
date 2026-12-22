@@ -4,7 +4,7 @@ import { deriveBadge } from '@patch/wire';
 // the host's `activity` has gone idle.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
@@ -41,6 +41,7 @@ function seed(): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet: null,
       reminder: null,
       pendingWake: null,
@@ -212,6 +213,7 @@ describe('running tool call', () => {
       chatId: 'c1',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 1,
+      lastActivityAt: 1,
     });
     useChatStore.getState().applyEvent({ type: 'chat.stopped', chatId: 'c1' } as never);
     expect(useChatStore.getState().chats['c1']!.chatStatus?.state).toBe('running');
@@ -302,7 +304,7 @@ describe('running tool call', () => {
   });
 });
 
-describe('cancel one running command', () => {
+describe('a running command', () => {
   const sent: unknown[] = [];
   beforeEach(() => {
     sent.length = 0;
@@ -326,29 +328,11 @@ describe('cancel one running command', () => {
     startedAt: Date.now(),
   };
 
-  it('sends chat.tool_cancel_request for just that call, then shows the chip once it returns as an error', () => {
+  it('a running Bash call has no control of its own: Stop is the only way to end it', () => {
     seed();
     useChatStore.getState().applyEvent(call);
     renderChat();
-    expect(screen.getByTestId('tool-cancel').getAttribute('title')).toBe('Cancel command');
-    expect(screen.getByTestId('tool-cancel').textContent).toBe('');
-    fireEvent.click(screen.getByTestId('tool-cancel'));
-    expect(sent.filter((e) => (e as { type: string }).type === 'chat.tool_cancel_request')).toEqual(
-      [{ type: 'chat.tool_cancel_request', chatId: 'c1', callId: 'call-cancel' }],
-    );
-    expect(screen.queryByTestId('tool-cancelled')).toBeNull();
-    act(() => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.tool_result',
-        chatId: 'c1',
-        tool: 'Bash',
-        callId: 'call-cancel',
-        result: 'Exit code 130',
-        isError: true,
-        seq: 2,
-      });
-    });
-    expect(screen.getByTestId('tool-cancelled').textContent).toBe('Cancelled by you');
+    expect(screen.getByTestId('tool-call').getAttribute('data-state')).toBe('working');
     expect(screen.queryByTestId('tool-cancel')).toBeNull();
   });
 
@@ -402,12 +386,5 @@ describe('cancel one running command', () => {
     });
     renderChat();
     expect(screen.getByTestId('tool-group').getAttribute('data-state')).toBe(expected);
-  });
-
-  it('offers no cancel on a non-Bash call', () => {
-    seed();
-    useChatStore.getState().applyEvent({ ...call, tool: 'Read', args: { file_path: '/x' } });
-    renderChat();
-    expect(screen.queryByTestId('tool-cancel')).toBeNull();
   });
 });

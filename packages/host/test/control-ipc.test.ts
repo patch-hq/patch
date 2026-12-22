@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
+import { rootBranch, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { ChatNotFoundError } from '../src/chat/errors.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
@@ -3399,7 +3399,16 @@ describe('POST /chats/:id/archive: rethrows a non-ChatNotFoundError from setArch
   it('500s', async () => {
     const chatState = new ChatStateMap();
     chatState.hydrate([
-      { chatId: 'x', folder: '/work', name: null, nextSeq: 0, createdAt: 0, updatedAt: 0 },
+      {
+        chatId: 'x',
+        activeBranchId: 'x-b0',
+        branches: [rootBranch('x', 0)],
+        folder: '/work',
+        name: null,
+        nextSeq: 0,
+        createdAt: 0,
+        updatedAt: 0,
+      },
     ]);
     const daemon = fakeHost({
       chatState,
@@ -3600,11 +3609,28 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
     hostVersion: '9.9.9',
     updateAvailable: false,
     permissionModeDefault: 'default' as const,
-    runsManager: true,
     backends: [
       { id: 'claude-code', label: 'Claude Code', version: null, state: 'present' as const },
     ],
     components: [],
+    questionExpiry: true,
+    questionExpirySeconds: 60,
+    harnessMemoryEnabled: true,
+    unsupportedMcpEntries: [],
+    keepAwakeOnAc: false,
+    mcpTools: {},
+    voiceUsage: {
+      monthUsd: 0,
+      monthCalls: 0,
+      allUsd: 0,
+      allCalls: 0,
+      monthTokens: 0,
+      allTokens: 0,
+      monthSubscriptionTokens: 0,
+      allSubscriptionTokens: 0,
+      monthCredits: 0,
+      allCredits: 0,
+    },
   };
 
   function hostHooks(over: Record<string, unknown> = {}) {

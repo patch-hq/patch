@@ -3,8 +3,7 @@
 // tested without a browser.
 
 import { groupChats } from '../lib/chatGroups.js';
-import { matchesStateFilter } from '../lib/chatGroups.js';
-import { relativeTime } from '../lib/relativeTime.js';
+import { matchesStateFilter } from '@patch/client';
 import { type ChatEventEntry, type ChatRow } from '@patch/client';
 import { count, stripMarkdown } from '@patch/wire';
 
@@ -47,11 +46,6 @@ export function activeCount(c: ScreenChats): number {
 
 export function chatTitle(r: ChatRow): string {
   return r.name ?? r.preview ?? 'New chat';
-}
-
-/** "just now", "6m", "1h", "3d": the compact age the list shows. */
-export function ago(ms: number, now: number): string {
-  return relativeTime(ms, { now }).replace(' ago', '');
 }
 
 export type ChatState = 'waiting' | 'working' | 'idle';

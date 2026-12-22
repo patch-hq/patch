@@ -8,7 +8,7 @@ function Chip({ chip, onPress }: { chip: StatusChip; onPress: () => void }): Rea
   const colors = useTheme();
   const running = isLiveKind(chip.kind);
   const Icon = chip.icon;
-  const tone = chip.warn ? colors.amber : running ? colors.leaf : colors.ink2;
+  const tone = chip.warn ? colors.waiting : running ? colors.leaf : colors.ink2;
   return (
     <Pressable
       testID={`status-chip-${chip.id}`}
@@ -22,7 +22,7 @@ function Chip({ chip, onPress }: { chip: StatusChip; onPress: () => void }): Rea
         minHeight: 36,
         maxWidth: 220,
         paddingHorizontal: space.md,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         backgroundColor: running ? colors.accentTint : colors.paperRaised,
       }}
     >

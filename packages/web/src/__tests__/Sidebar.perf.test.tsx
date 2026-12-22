@@ -16,6 +16,7 @@
 //   2. component — `StatusBadge` is mocked with a counting stub, so each call
 //      is one sidebar row render. A burst of deltas must render zero rows.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -51,6 +52,7 @@ function seed(): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 1_000 + i,
+      lastActivityAt: 1_000 + i,
     });
   }
   useChatStore.getState().hydrate(rows);
@@ -89,7 +91,7 @@ describe('sidebar render cost while a reply streams', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.setState({ errors: [] });
     useUiStore.getState().setSearchQuery('');
     counter.rows = 0;

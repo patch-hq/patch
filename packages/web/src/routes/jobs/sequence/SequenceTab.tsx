@@ -2,13 +2,11 @@
 // the ways to change it. A sequence is not stored; saving rewrites the
 // `follows` triggers of its step jobs (edit.ts, useSequenceSave).
 
+import { NotSentChanges } from '../../../chat/timeline/DeliveryStatus.js';
 import { useMemo, useState, type JSX } from 'react';
 import { indents } from '../list/jobsView.js';
 import { useJobsQuery } from '../list/useJobsQuery.js';
 import { openNewJob } from '../list/useRowActions.js';
-import { followsDraft } from '../model/draft.js';
-import { shortSchedule } from '../model/schedule.js';
-import { buildSequences } from '../model/sequences.js';
 import {
   applyEdit,
   canSwap,
@@ -21,11 +19,13 @@ import {
 import { useTabDirty } from '../useTabDirty.js';
 import { StepRow } from './StepRow.js';
 import { useSequenceSave } from './useSequenceSave.js';
+import { followsDraft, shortSchedule } from '@patch/client';
+import { buildSequences } from '../model/sequences.js';
 
 export function SequenceTab({ head, tabId }: { head: string; tabId: string }): JSX.Element {
   const { data, isLoading } = useJobsQuery();
   const [edit, setEdit] = useState(NO_EDIT);
-  const { saving, save } = useSequenceSave(() => setEdit(NO_EDIT));
+  const { saving, save } = useSequenceSave(head, () => setEdit(NO_EDIT));
 
   const jobs = useMemo(() => data?.jobs ?? [], [data]);
   const shown = useMemo(() => applyEdit(jobs, edit), [jobs, edit]);
@@ -46,6 +46,7 @@ export function SequenceTab({ head, tabId }: { head: string; tabId: string }): J
 
   return (
     <main className="seq-page" data-testid="job-sequence-tab" data-head={head}>
+      <NotSentChanges lane={head} />
       <h1 className="seq-title">{headJob.name} sequence</h1>
       <ol className="seq-list">
         <li className="seq-item">

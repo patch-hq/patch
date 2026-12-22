@@ -19,12 +19,13 @@
 // or on another chat is editing a chat nobody is looking at. Switching the left
 // sidebar's view (Chats/Batch) is not a route change and leaves it alone.
 
+import { useCloseOnEscape } from '../lib/dismissOnClickOff.js';
 import { useEffect, type JSX } from 'react';
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { PROMPT_CATALOGUE, agentToolGroupOf } from '@patch/wire';
-import { TOOL_CATALOG, type ToolCategory, useToolsStore, usePreferencesStore } from '@patch/client';
+import { TOOL_CATALOG, type ToolCategory, useToolsStore, usePreference } from '@patch/client';
 import { OpenableLink } from './OpenableLink.js';
 import { Toggle } from './Toggle.js';
 import { ColumnDivider } from './ColumnDivider.js';
@@ -41,7 +42,7 @@ const CATEGORY_LABEL: Record<ToolCategory, string> = {
  */
 function ToolPromptLink({ tool }: { tool: string }): JSX.Element | null {
   const id = `tool.${tool}`;
-  const edited = usePreferencesStore((s) => s.preferences.promptOverrides[id] !== undefined);
+  const edited = usePreference((p) => p.promptOverrides[id] !== undefined);
   // Not every tool is Patch's: a built-in tool has no prompt of Patch's to edit.
   if (!PROMPT_CATALOGUE.has(id)) return null;
   return (
@@ -74,7 +75,7 @@ export function ToolsPanel(): JSX.Element | null {
   const disabledByChat = useToolsStore((s) => s.disabledByChat);
   const toggle = useToolsStore((s) => s.toggle);
   // Groups of Patch's tools switched off for every chat (Settings → Tools).
-  const groupsOff = usePreferencesStore((s) => s.preferences.agentToolGroupsOff);
+  const groupsOff = usePreference((p) => p.agentToolGroupsOff);
   const focusedChat = useLayoutStore((s) => focusedChatId(s));
 
   useEffect(() => {
@@ -82,17 +83,7 @@ export function ToolsPanel(): JSX.Element | null {
     if (chatId !== focusedChat) close(null);
   }, [chatId, focusedChat, close]);
 
-  useEffect(() => {
-    if (chatId === null) return;
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        close(null);
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [chatId, close]);
+  useCloseOnEscape(chatId !== null, () => close(null));
 
   // Renders only for the chat actually on screen, so the column goes in the
   // same frame as the navigation rather than one render later.
@@ -120,7 +111,7 @@ export function ToolsPanel(): JSX.Element | null {
           <h2 className="tools-sidebar-title">Tools</h2>
           <button
             type="button"
-            className="tools-sidebar-close"
+            className="icon-btn tools-sidebar-close"
             data-testid="tools-panel-close"
             aria-label="Close Tools"
             title="Close Tools"

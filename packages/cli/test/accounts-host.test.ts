@@ -49,8 +49,8 @@ async function withHostSocket(
   await new Promise<void>((r) => server.listen(socket, r));
   const saved = { ...process.env };
   process.env.PATCH_HOME = dir; // no credential.jwt, no identity.key in here
-  process.env.PATCH_DAEMON_SOCKET = socket;
-  process.env.PATCH_DAEMON_LOCAL_KEY = 'host-key';
+  process.env.PATCH_HOST_SOCKET = socket;
+  process.env.PATCH_HOST_LOCAL_KEY = 'host-key';
   delete process.env.PATCH_CONFIG_DIR;
   try {
     await body({ seen });

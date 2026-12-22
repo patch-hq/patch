@@ -1,7 +1,6 @@
 import type { JSX } from 'react';
 import {
   parseDecisionTurn,
-  WAITING_BUBBLE_TEXT,
   type TrackNav,
   QUEUE_EDIT_LABEL,
   QUEUE_PROMOTE_LABEL,
@@ -20,7 +19,7 @@ import {
   hostNameOf,
   outbox,
   useChatStore,
-  useLinkWait,
+  useLinkDown,
   usePresenceStore,
 } from '@patch/client';
 import { MessageEditor } from '../../components/composer/MessageEditor.js';
@@ -41,7 +40,6 @@ import {
   Mic,
   Pencil,
   ArrowUp,
-  Clock,
 } from 'lucide-react';
 import { CloseIcon } from '../../components/icons.js';
 import { MessageAttachments } from './MessageAttachments.js';
@@ -54,11 +52,11 @@ import {
   MessageMarkdown,
   MessageReadButton,
   SideThreadMarker,
-  SystemContextDisclosures,
   formatMessageTime,
   retriedLabel,
 } from './messageParts.js';
 import { openPath } from '../../lib/open.js';
+import { NotSentLine, PendingLine } from './DeliveryStatus.js';
 
 /** One message turn. */
 export function MessageEntry({
@@ -73,7 +71,6 @@ export function MessageEntry({
   queuedDraft,
   onQueuedDraft,
   onEditQueued,
-  onRetryDelivery,
   onRetryTurn,
   onEditTurn,
   branchPoint,
@@ -98,7 +95,6 @@ export function MessageEntry({
   onQueuedDraft?(localId: string, text: string | null): void;
   /** Save a queued message's edit (`chat.edit_queued_request`). */
   onEditQueued?(entry: ChatEventEntry, text: string): void;
-  onRetryDelivery?(localId: string): void;
   onRetryTurn?(entry: ChatEventEntry): void;
   /** Nudge a `turnStopped` chat onward with a fresh turn. */
   /** Set only on the newest failed turn of an idle chat: the failure then offers Continue and Retry. */
@@ -113,7 +109,7 @@ export function MessageEntry({
   attemptAt?: number;
   onAttemptAt?(seq: number, idx: number, lastSeq: number): void;
 }): JSX.Element {
-  const waiting = useLinkWait();
+  const waiting = useLinkDown();
   // A queued entry on a chat paused for credit says so.
   const pauseKey = useChatStore((s) => {
     const p = entry.queued ? creditPause(s.chats[chatId] ?? {}) : null;
@@ -325,7 +321,7 @@ export function MessageEntry({
       {editable && draft === null ? (
         <button
           type="button"
-          className="msg-edit"
+          className="icon-btn msg-edit"
           data-testid="msg-edit"
           aria-label="edit this message"
           title="Edit"
@@ -339,7 +335,7 @@ export function MessageEntry({
         <div className="track-switcher" data-testid="track-switcher">
           <button
             type="button"
-            className="track-prev"
+            className="icon-btn track-prev"
             data-testid="track-prev"
             aria-label="previous track"
             disabled={tracks.prevBranchId === null}
@@ -352,7 +348,7 @@ export function MessageEntry({
           </span>
           <button
             type="button"
-            className="track-next"
+            className="icon-btn track-next"
             data-testid="track-next"
             aria-label="next track"
             disabled={tracks.nextBranchId === null}
@@ -367,7 +363,7 @@ export function MessageEntry({
         <div className="track-switcher" data-testid="attempt-switcher">
           <button
             type="button"
-            className="track-prev"
+            className="icon-btn track-prev"
             data-testid="attempt-prev"
             aria-label="previous attempt"
             disabled={pager.index === 0}
@@ -380,7 +376,7 @@ export function MessageEntry({
           </span>
           <button
             type="button"
-            className="track-next"
+            className="icon-btn track-next"
             data-testid="attempt-next"
             aria-label="next attempt"
             disabled={pager.index === pager.count - 1}
@@ -468,7 +464,7 @@ export function MessageEntry({
             </button>
             <button
               type="button"
-              className="upload-discard"
+              className="icon-btn upload-discard"
               data-testid="upload-discard"
               aria-label="discard message"
               title="Discard"
@@ -483,35 +479,9 @@ export function MessageEntry({
           </div>
         )
       ) : entry.deliveryFailed ? (
-        <div className="delivery-status failed" data-testid="delivery-failed">
-          <span>Not delivered.</span>
-          {entry.localId && onRetryDelivery ? (
-            <button
-              type="button"
-              className="delivery-retry"
-              data-testid="delivery-retry"
-              onClick={() => onRetryDelivery(entry.localId!)}
-            >
-              Retry
-            </button>
-          ) : null}
-        </div>
+        <NotSentLine lane={chatId} localId={entry.localId} />
       ) : entry.deliveryPending && !entry.queued ? (
-        <div
-          className="delivery-status pending"
-          data-testid="delivery-pending"
-          data-waiting={hostOnline ? undefined : 'true'}
-          aria-live="polite"
-        >
-          <span
-            className="delivery-pending-icon"
-            data-testid="delivery-pending-icon"
-            data-icon="clock"
-          >
-            <Clock size={12} strokeWidth={2.5} aria-hidden />
-          </span>
-          {hostOnline ? 'Sending…' : WAITING_BUBBLE_TEXT}
-        </div>
+        <PendingLine hostOnline={hostOnline === true} />
       ) : null}
       {/* The per-message meta strip: facts ABOUT the turn rather than of it. */}
       {canSideThread ||
@@ -562,9 +532,6 @@ export function MessageEntry({
             <span data-testid="msg-meta-retries">{retriedLabel(attemptCount - 1)}</span>
           ) : null}
         </div>
-      ) : null}
-      {entry.systemContext && entry.systemContext.length > 0 ? (
-        <SystemContextDisclosures items={entry.systemContext} />
       ) : null}
       {settledTurn ? (
         <ContextMenu

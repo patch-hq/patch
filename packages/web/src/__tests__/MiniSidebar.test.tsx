@@ -7,15 +7,9 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { MiniSidebar } from '../components/MiniSidebar.js';
-import {
-  type ChatRow,
-  useChatStore,
-  useBatchStore,
-  usePreferencesStore,
-  DEFAULT_PREFERENCES,
-} from '@patch/client';
+import { type ChatRow, useChatStore, useBatchStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 import { chat, single } from './layoutFixtures.js';
 
@@ -60,7 +54,7 @@ describe('MiniSidebar', () => {
   beforeEach(() => {
     useLayoutStore.getState().load(single([chat('a')]));
     useUiStore.setState({ sidebarMini: true });
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
     useChatStore.setState({
       chats: {
         a: row('a', { chatStatus: { state: 'running', since: 0 } }),
@@ -79,7 +73,7 @@ describe('MiniSidebar', () => {
     expect(screen.queryByTestId(`mini-row-${manager.chatId}`)).toBeNull();
     cleanup();
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     mount();
     expect(screen.getByTestId(`mini-row-${manager.chatId}`)).toBeInTheDocument();
@@ -112,7 +106,7 @@ describe('MiniSidebar', () => {
   describe('while a batch runs', () => {
     beforeEach(() => {
       usePreferencesStore.setState({
-        preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+        preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
       });
       useBatchStore.setState({
         batch: {
@@ -138,7 +132,7 @@ describe('MiniSidebar', () => {
     });
 
     it('shows nothing batch-related with the switch off', () => {
-      usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
+      usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
       mount();
       expect(screen.queryByTestId('mini-batch')).toBeNull();
       expect(screen.getByTestId('mini-row-a')).toBeInTheDocument();

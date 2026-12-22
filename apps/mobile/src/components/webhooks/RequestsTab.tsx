@@ -2,12 +2,14 @@
 // and a row that opens to the whole request as JSON (spec/08 § Request log; design phone-requests).
 
 import React from 'react';
+import { Inbox } from 'lucide-react-native';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import type { WebhookRequest } from '@patch/wire/jobs';
 import { api } from '../../api/rest';
 import { count, oneLine, prettyBody, whenLabel } from '../../lib/webhooks';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
+import { EmptyState } from '../EmptyState';
 
 const PAGE = 20;
 const DEBOUNCE_MS = 300;
@@ -167,7 +169,7 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
             backgroundColor: colors.paperRaised,
             borderWidth: 1,
             borderColor: colors.divider,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             paddingHorizontal: space.md,
             paddingVertical: space.sm,
           }}
@@ -188,9 +190,11 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
           <Text style={{ color: colors.ink3 }}>Loading…</Text>
         ) : null
       ) : requests.length === 0 ? (
-        <Text testID="wh-no-requests" style={{ color: colors.ink3 }}>
-          {filter ? 'No requests match' : 'No requests yet'}
-        </Text>
+        <EmptyState
+          testID="wh-no-requests"
+          icon={Inbox}
+          title={filter ? 'No requests match' : 'No requests yet'}
+        />
       ) : (
         <ScrollView
           scrollEnabled={false}

@@ -2,65 +2,37 @@
 // Chats tab. With auto-update on a version gap shows nothing; the notice names each host and
 // what failed. One button across all hosts. Not dismissible: it ends when the update does.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
-import React, { useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
-import { updateNotice } from '@patch/wire';
+import { useApplyHostUpdates, useHostUpdateNotice } from '@patch/client';
+import React from 'react';
+import type { UpdateNotice } from '@patch/wire';
 import { api } from '../api/rest';
 import { sendToHost } from './settings/hostSend';
-import { radii, space, typography, useTheme } from '../lib/theme';
+import { Banner } from './ui/Banner';
 
 export function NeedsUpdateBanner(): React.ReactElement | null {
-  const colors = useTheme();
-  const hosts = usePresenceStore((s) => s.hosts);
-  const autoUpdate = usePreferencesStore((s) => s.preferences.autoUpdateHosts !== false);
-  const [busy, setBusy] = useState(false);
-  const notice = updateNotice(
-    Object.values(hosts).flatMap((h) => (h.host ? [{ hostId: h.hostId, report: h.host }] : [])),
-    autoUpdate,
-  );
-  if (!notice) return null;
-  const press = (): void => {
-    for (const hostId of notice.hostIds) {
-      sendToHost(hostId, { type: 'host.update', hostId }, 'Update');
-    }
-    if (notice.updateServer) {
-      setBusy(true);
-      api.updateAll().catch((e: Error) => {
-        setBusy(false);
-        Alert.alert('Update failed', e.message);
-      });
-    }
-  };
+  const notice = useHostUpdateNotice();
+  return notice ? <Notice notice={notice} /> : null;
+}
+
+function Notice({ notice }: { notice: UpdateNotice }): React.ReactElement {
+  const { apply, busy, failure } = useApplyHostUpdates(notice, {
+    updateHost: (hostId) => void sendToHost(hostId, { type: 'host.update', hostId }, 'update'),
+    updateAll: () => api.updateAll(),
+  });
   return (
-    <View
+    <Banner
       testID="needs-update"
-      accessibilityRole="alert"
-      style={{
-        backgroundColor: colors.accentTint,
-        borderColor: colors.leaf,
-        borderWidth: 1,
-        padding: space.sm,
-        borderRadius: radii.md,
-        margin: space.sm,
-        gap: space.sm,
-      }}
-    >
-      {notice.lines.map((line) => (
-        <Text key={line} style={{ color: colors.leafSoft, ...typography.meta }}>
-          {line}
-        </Text>
-      ))}
-      <Pressable
-        testID="needs-update-button"
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={press}
-      >
-        <Text style={{ color: colors.leafSoft, ...typography.meta }}>
-          {busy ? 'Updating…' : 'Try again'}
-        </Text>
-      </Pressable>
-    </View>
+      tone="warn"
+      dot
+      lines={failure === null ? notice.lines : [...notice.lines, failure]}
+      actions={[
+        {
+          label: busy ? 'Updating…' : 'Try again',
+          testID: 'needs-update-button',
+          disabled: busy,
+          onPress: apply,
+        },
+      ]}
+    />
   );
 }

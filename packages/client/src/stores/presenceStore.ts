@@ -105,9 +105,6 @@ export function hostAccount(
  * `null` until the default has reached that host, in which case a model-less
  * spawn there is an error the host raises (`no_model_catalogue`) rather than
  * something the surface papers over.
- *
- * This used to report the host's own LAST-USED model, which was derived from
- * whatever chat last ran there and drifted accordingly.
  */
 export function hostDefaultModel(
   hosts: Record<string, HostPresence>,
@@ -162,6 +159,9 @@ interface PresenceState {
   authRejected: string | null;
   setAuthRejected(reason: string | null): void;
   setRestarting(r: { version: string | null; at: number } | null): void;
+  /** Whether the device itself has a network, as its OS says. Not whether the server answers. */
+  hasInternet: boolean;
+  setHasInternet(on: boolean): void;
   /** Account / surface info, populated after `auth.ok`. */
   accountId: string | null;
   surfaceId: string | null;
@@ -251,6 +251,10 @@ export const usePresenceStore = create<PresenceState>((set) => ({
   lastClose: null,
   nextRetryAt: null,
   restarting: null,
+  hasInternet: true,
+  setHasInternet(on) {
+    set({ hasInternet: on });
+  },
   updateNeeded: null,
   setUpdateNeeded(u) {
     set({ updateNeeded: u });

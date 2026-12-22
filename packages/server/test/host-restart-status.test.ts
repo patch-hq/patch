@@ -192,7 +192,7 @@ describe('host restart statuses', () => {
     send(h.ws, running('c1'));
     await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
 
-    h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1' }));
+    h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1', reason: 'restart' }));
     await s.log.until(() => s.log.statuses('c1').includes('host_restarting'), 'host_restarting');
     const offlineFrames = (): number =>
       s.log.frames.filter((f) => f.type === 'host.offline').length;
@@ -255,7 +255,7 @@ describe('host restart statuses', () => {
     await s.log.until(() => s.log.has('host.online'), 'host.online');
     spawn(h.ws, 'quiet');
     await new Promise((r) => setTimeout(r, 50));
-    h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1' }));
+    h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1', reason: 'restart' }));
     await s.log.until(() => s.log.statuses('quiet').includes('host_restarting'), 'restarting');
     h.ws.close();
     await s.log.until(() => s.log.statuses('quiet').at(-1) === 'host_offline', 'offline', 3000);
@@ -298,7 +298,7 @@ describe('host restart statuses', () => {
     back.ws.close();
   });
 
-  it('a host back after going offline gets one quiet line for each chat it touched', async () => {
+  it('a host back after going offline gets one quiet line for each chat it interrupted, none for an idle one', async () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
@@ -322,7 +322,7 @@ describe('host restart statuses', () => {
       from: number;
       to: number;
     }>;
-    expect(lines.map((l) => l.chatId).sort()).toEqual(['busy', 'quiet']);
+    expect(lines.map((l) => l.chatId)).toEqual(['busy']);
     expect(lines[0]!.from).toBeLessThan(lines[0]!.to);
     expect(lines[0]!.hostName.length).toBeGreaterThan(0);
     back.ws.close();
@@ -335,7 +335,7 @@ describe('host restart statuses', () => {
     spawn(h.ws, 'busy');
     send(h.ws, running('busy'));
     await s.log.until(() => s.log.statuses('busy').includes('running'), 'running');
-    h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1' }));
+    h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1', reason: 'restart' }));
     await s.log.until(() => s.log.statuses('busy').at(-1) === 'host_restarting', 'restarting');
     h.ws.close();
     const back = await host();

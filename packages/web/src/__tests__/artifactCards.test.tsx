@@ -43,7 +43,7 @@ describe('chat.artifact cards', () => {
     useChatStore.getState().show('c-unresolved');
   });
 
-  it('a card with a view ref opens a view tab, and a card stamped before refs does too', () => {
+  it('a card with a view ref opens a view tab', () => {
     const chatId = 'c-view';
     const store = useChatStore.getState();
     store.applyEvent(
@@ -53,7 +53,6 @@ describe('chat.artifact cards', () => {
         ref: { kind: 'view', chatId, viewId: 'v1' },
       }),
     );
-    store.applyEvent(card(chatId, 2, { artifactId: 'view-v2', url: '/views/v2' }));
     focusChat(chatId);
     renderChat(chatId);
 
@@ -61,7 +60,6 @@ describe('chat.artifact cards', () => {
 
     const layout = useLayoutStore.getState();
     expect(findTab(layout, { kind: 'view', chatId, viewId: 'v1' })).toBeDefined();
-    expect(findTab(layout, { kind: 'view', chatId, viewId: 'v2' })).toBeDefined();
   });
 
   it('a card that names no page is a disabled button with the problem, and the chat renders', () => {

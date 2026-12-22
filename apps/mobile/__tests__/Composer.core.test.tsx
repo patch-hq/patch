@@ -29,6 +29,7 @@ import { useVoiceStore } from '../src/stores/voiceStore';
 import {
   type ConnectionState,
   type HostLinkState,
+  outbox,
   useChatStore,
   usePresenceStore,
   useComposerDraftStore,
@@ -129,7 +130,7 @@ describe('Composer — draft + text-only send', () => {
 
   it('sends the chat’s current Tools OFF set alongside the message', async () => {
     const { useToolsStore } = await import('@patch/client');
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
     useToolsStore.getState().toggle('c1', 'Bash');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     findHost(r.root, byType('TextInput')).props['onChangeText']('hi');
@@ -138,7 +139,7 @@ describe('Composer — draft + text-only send', () => {
     await flushMicrotasks();
     const disabledTools = submitSpy.mock.calls[0]?.[5];
     expect(disabledTools).toEqual(['Bash']);
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
   });
 
   it('Send stays disabled (and un-pressable) while the draft is whitespace-only with no attachments', () => {
@@ -206,7 +207,7 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
       findHost(r.root, byLabel('Dictate unavailable — Connecting…')).props['accessibilityState'],
     ).toEqual({ disabled: true });
     const input = findHost(r.root, byType('TextInput'));
-    expect(input.props['placeholder']).toBe('Connecting…');
+    expect(input.props['placeholder']).toBe('Message');
     // Typing AND sending stay possible while the link is down (Todoist
     // 6hWrcpCQFqXGJpF6) — a send here queues and flushes on reconnect, same
     // as daemon-offline (spec/12).
@@ -217,15 +218,15 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     expect(send.props['disabled']).toBe(false);
     send.props['onPress']();
     await flushMicrotasks();
-    expect(submitSpy).toHaveBeenCalledTimes(1);
+    expect(outbox.list()).toHaveLength(1);
   });
 
-  it('WS offline: attach/voice named "Offline — no connection to the server."; send stays queued+enabled', () => {
+  it('WS offline: attach/voice named "Needs a connection"; send stays queued+enabled', () => {
     setPresence('offline', 'unknown');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const reason = 'Offline — no connection to the server.';
+    const reason = 'Needs a connection';
     expect(findAllHost(r.root, byLabel(`Attach unavailable — ${reason}`))).toHaveLength(1);
-    expect(findHost(r.root, byType('TextInput')).props['placeholder']).toBe(reason);
+    expect(findHost(r.root, byType('TextInput')).props['placeholder']).toBe('Message');
     const input = findHost(r.root, byType('TextInput'));
     input.props['onChangeText']('hi');
     update(r, <Composer chatId="c1" folder="work" />);
@@ -233,10 +234,10 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     expect(send.props['disabled']).toBe(false);
   });
 
-  it('WS reconnecting: attach/voice named "Reconnecting to server…"; send stays queued+enabled', () => {
+  it('WS reconnecting: attach/voice named "Needs a connection"; send stays queued+enabled', () => {
     setPresence('reconnecting', 'unknown');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const reason = 'Reconnecting to server…';
+    const reason = 'Needs a connection';
     expect(findAllHost(r.root, byLabel(`Attach unavailable — ${reason}`))).toHaveLength(1);
     const input = findHost(r.root, byType('TextInput'));
     input.props['onChangeText']('hi');

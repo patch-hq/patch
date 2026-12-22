@@ -50,6 +50,7 @@ function seedChat(chatId: string): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
 }
@@ -93,7 +94,7 @@ function openRail(): void {
 describe('FilesPage — inline "untitled" create', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     openRail();
   });
   afterEach(() => {
@@ -226,7 +227,7 @@ describe('FilesPage — inline "untitled" create', () => {
 describe('FilesPage — Rename from the row menu', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     openRail();
   });
   afterEach(() => {

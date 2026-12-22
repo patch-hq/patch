@@ -14,7 +14,7 @@
 // fallback, and it is flagged `stale` so the surface can say so.
 
 import { ANTHROPIC_API_VERSION, anthropicAuthHeaders } from '@patch/auth';
-import type { RunOnAccountWithCredit } from './accountFailover.js';
+import type { RunOnAccountWithCredit } from './accounts/oneShots.js';
 
 /** How long a successfully read catalogue is served before re-reading. */
 export const MODELS_TTL_MS = 6 * 60 * 60 * 1000; // 6h

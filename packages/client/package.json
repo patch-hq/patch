@@ -27,7 +27,8 @@
   },
   "dependencies": {
     "@patch/outbox": "workspace:*",
-    "@patch/wire": "workspace:*"
+    "@patch/wire": "workspace:*",
+    "react-querybuilder": "^8.24.1"
   },
   "peerDependencies": {
     "react": "^19.0.0",
@@ -38,6 +39,7 @@
     "@types/react": "^19.0.0",
     "@types/react-test-renderer": "^19.0.0",
     "@vitest/coverage-v8": "2.1.9",
+    "jsonata": "^2.1.0",
     "react": "^19.0.0",
     "react-test-renderer": "^19.0.0",
     "typescript": "^5.7.2",

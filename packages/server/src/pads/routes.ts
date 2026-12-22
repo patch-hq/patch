@@ -51,6 +51,7 @@ import {
   PadStore,
   slugify,
   validId,
+  deviceId,
   type Batch,
   type Device,
   type PadRecord,
@@ -386,11 +387,13 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     }
   }
 
-  async function sendBatch(id: string, origin: string): Promise<Batch> {
+  async function sendBatch(id: string, origin: string, batchId?: string): Promise<Batch> {
+    const already = batchId && store.mustGet(id).batches.find((b) => b.id === batchId);
+    if (already) return already;
     if (sending.has(id)) throw new PadError(409, 'a send for this pad is already in progress');
     sending.add(id);
     try {
-      const { pad, batch, pending } = store.openBatch(id);
+      const { pad, batch, pending } = store.openBatch(id, batchId);
       // Screen by screen, in the pad's own order: the numbering the chat reads,
       // the pictures' numbers and the batch all use this one order.
       const screens = screensOf(id);
@@ -624,12 +627,14 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
 
   const PFX = '/api/padx/:id/:sig';
 
+  // One worker for every Pad: its scope is /api/padx/, and it keeps a cache per Pad.
+  app.get('/api/padx/sw.js', async (_req, reply) => sendFile(reply, PUBLIC, 'sw.js'));
   app.get(PFX, async (req, reply) => reply.redirect(`${req.url.split('?')[0]}/`, 301));
   app.get(
     `${PFX}/`,
     withPad((_req, reply) => sendFile(reply, PUBLIC, 'editor.html')),
   );
-  for (const asset of ['editor.js', 'editor.css', 'icon.svg']) {
+  for (const asset of ['editor.js', 'editor.css', 'queue.js', 'pad-view.js', 'icon.svg']) {
     app.get(
       `${PFX}/${asset}`,
       withPad((_req, reply) => sendFile(reply, PUBLIC, asset)),
@@ -683,6 +688,10 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     withShared((_req, reply) => sendFile(reply, PUBLIC, 'shared.html')),
   );
   app.get(
+    `${SHARED}/pad-view.js`,
+    withShared((_req, reply) => sendFile(reply, PUBLIC, 'pad-view.js')),
+  );
+  app.get(
     `${SHARED}/api`,
     withShared((_req, _reply, pad) => ({
       name: pad.name,
@@ -701,14 +710,22 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   // The editor's own API.
   app.get(
     `${PFX}/api`,
-    withPad((_req, _reply, pad) => ({
-      design: { id: pad.id, name: pad.name, working: pad.batches.some((b) => b.status === 'sent') },
-      rev: pad.filesRev,
-      screens: screensOf(pad.id),
-      changes: pad.changes,
-      batches: pad.batches,
-      device: pad.device,
-    })),
+    withPad((_req, reply, pad) => {
+      // The worker drops its copy of the design's files when this changes.
+      reply.header('pad-rev', String(pad.filesRev));
+      return {
+        design: {
+          id: pad.id,
+          name: pad.name,
+          working: pad.batches.some((b) => b.status === 'sent'),
+        },
+        rev: pad.filesRev,
+        screens: screensOf(pad.id),
+        changes: pad.changes,
+        batches: pad.batches,
+        device: pad.device,
+      };
+    }),
   );
   app.post(
     `${PFX}/api/changes`,
@@ -753,7 +770,9 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   );
   app.post(
     `${PFX}/api/send`,
-    withPad((req, _reply, pad) => sendBatch(pad.id, originOf(req))),
+    withPad((req, _reply, pad) =>
+      sendBatch(pad.id, originOf(req), deviceId(((req.body ?? {}) as { id?: unknown }).id)),
+    ),
   );
 
   // ------------------------------------------------ 3. agent tools (link) --

@@ -15,7 +15,6 @@ import {
   existsSync,
   readFileSync,
   writeFileSync,
-  rmSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -255,25 +254,6 @@ describe('resuming turns a host restart interrupted', () => {
     await vi.waitFor(() => expect(g2.prompts).toEqual([CONTINUE_TEXT]));
     await g2.drain();
     expect(g2.prompts).toEqual([CONTINUE_TEXT, 'handed']);
-  });
-
-  it('takes over the owed turn an older host kept in the chat’s meta, once', async () => {
-    const g = gatedBackend();
-    const { home, folder } = setup();
-    const { daemon, metaStore } = hostOver(home, g.backend);
-    const chatId = await chatWithHistory(daemon, folder, g);
-    rmSync(join(chatDirOf(metaStore, chatId), 'session.json'));
-    metaStore.update(chatId, (m) => ({ ...m, pendingTurn: { message: 'owed', localId: 'L2' } }));
-    writeFileSync(
-      join(dirname(dirname(dirname(metaStore.pathFor('_')))), 'live-chats.json'),
-      JSON.stringify({ chats: [chatId] }),
-    );
-
-    const g2 = gatedBackend();
-    const second = hostOver(home, g2.backend);
-    second.daemon.startup.hydrate();
-    await vi.waitFor(() => expect(g2.prompts).toEqual(['owed']));
-    expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
   });
 
   // The restart's resume ends the turns the previous process left open. A turn this

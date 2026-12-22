@@ -50,7 +50,16 @@ const AskHumanBody = z
   })
   .strict();
 
-const SurfaceBody = z.object({ summary: z.string().min(1).max(200), ...caller }).strict();
+/** `patch_report` (spec/09 § `patch_report`): a finished piece of work for the user to read on its own. */
+export const REPORT_TITLE_MAX = 120;
+export const REPORT_BODY_MAX = 8000;
+const ReportBody = z
+  .object({
+    title: z.string().trim().min(1).max(REPORT_TITLE_MAX),
+    body: z.string().trim().min(1).max(REPORT_BODY_MAX),
+    ...caller,
+  })
+  .strict();
 
 const PhoneBody = z.object({ ...caller, command: PhoneCommand }).strict();
 
@@ -123,11 +132,11 @@ export const askHumanDone = route({
   result: z.object({ ok: z.boolean() }),
 });
 
-export const surface = route({
+export const report = route({
   method: 'POST',
-  path: '/internal/surface',
-  body: SurfaceBody,
-  result: z.object({ ok: z.boolean() }),
+  path: '/internal/report',
+  body: ReportBody,
+  result: z.object({ ok: z.boolean(), id: z.string() }),
 });
 
 export const placeCall = route({

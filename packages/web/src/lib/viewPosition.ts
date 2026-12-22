@@ -1,14 +1,8 @@
 // Handover between surfaces (spec/05 § Handover): the pure mapping between
 // what a tab shows and the surface-neutral page/position the wire carries.
 
-import type { ViewPage } from '@patch/wire';
+import type { ViewPositionTarget } from '@patch/client';
 import type { Ref } from '../model/types.js';
-
-export interface ViewPositionTarget {
-  page: ViewPage;
-  id?: string;
-  seq?: number;
-}
 
 /** The position a ref stands for; null for pages with no cross-surface equivalent. */
 export function positionFromRef(ref: Ref, scrollSeq: number | null): ViewPositionTarget | null {

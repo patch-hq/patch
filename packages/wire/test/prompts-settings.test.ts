@@ -4,7 +4,6 @@ import {
   ContextManifest,
   DEFAULT_SHARED_SETTINGS,
   EVENT_SCHEMAS,
-  LEGACY_PROMPT_FIELDS,
   PROMPT_CATALOGUE,
   PROMPT_ENTRIES,
   PROMPT_GROUPS,
@@ -12,9 +11,7 @@ import {
   SharedSettings,
   SharedSettingsPatch,
   WireEvent,
-  legacyFieldForPrompt,
 } from '../src/index.js';
-import { goldenKeys, goldenPrompt } from './golden/index.js';
 
 const override = { text: 'Be brief.', baseHash: 'abc', editedAt: 1_700_000_000_000 };
 
@@ -55,70 +52,13 @@ describe('the promptOverrides patch', () => {
   });
 
   it('still takes any other setting alone, and stays strict', () => {
-    expect(SharedSettingsPatch.parse({ goalGuidance: 'x' })).toEqual({ goalGuidance: 'x' });
+    expect(SharedSettingsPatch.parse({ goalModel: 'x' })).toEqual({ goalModel: 'x' });
     expect(SharedSettingsPatch.safeParse({ nonsense: 1 }).success).toBe(false);
   });
-});
 
-describe('LEGACY_PROMPT_FIELDS', () => {
-  it('covers the nineteen settings that held a prompt', () => {
-    expect(LEGACY_PROMPT_FIELDS.map((f) => f.field).sort()).toEqual(
-      [
-        'goalGuidance',
-        'harnessSystemPrompt',
-        'harnessToolsPrompt',
-        'jobAutonomyPrompt',
-        'managerPrompt',
-        'managerVoicePrompt',
-        'meetingActionsPrompt',
-        'meetingNotesPrompt',
-        'meetingNowPrompt',
-        'questionExpiredPrompt',
-        'toolPromptOverrides',
-        'voiceDirectCallReply',
-        'voiceGuestPrompt',
-        'voiceInstructions',
-        'voiceRelayChatReply',
-        'voiceRelayFailure',
-        'voiceRelayHandoffAnswer',
-        'voiceRelayUnprompted',
-        'watchCheckInPrompt',
-      ].sort(),
-    );
-  });
-
-  it('names every field once and every id once', () => {
-    const fields = LEGACY_PROMPT_FIELDS.map((f) => f.field);
-    expect(new Set(fields).size).toBe(fields.length);
-    const ids = LEGACY_PROMPT_FIELDS.map((f) => (f.kind === 'record' ? f.idPrefix : f.id));
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it('holds, for a text field, exactly the value the settings default to', () => {
-    for (const f of LEGACY_PROMPT_FIELDS) {
-      if (f.kind === 'text') expect(DEFAULT_SHARED_SETTINGS[f.field], f.field).toBe(f.defaultText);
-    }
-    const nullable = LEGACY_PROMPT_FIELDS.find((f) => f.kind === 'nullable');
-    expect(DEFAULT_SHARED_SETTINGS[nullable!.field]).toBeNull();
-    const record = LEGACY_PROMPT_FIELDS.find((f) => f.kind === 'record');
-    expect(DEFAULT_SHARED_SETTINGS[record!.field]).toEqual({});
-  });
-
-  it('keys each non-empty default to a golden prompt with the same text', () => {
-    const keys = new Set(goldenKeys());
-    for (const f of LEGACY_PROMPT_FIELDS) {
-      if (f.kind !== 'text' || f.defaultText === '') continue;
-      expect(keys.has(f.id), f.id).toBe(true);
-      expect(goldenPrompt(f.id), f.id).toBe(f.defaultText);
-    }
-    expect(keys.has('agent.tools-guidance')).toBe(true);
-  });
-
-  it('finds the field for a prompt id', () => {
-    expect(legacyFieldForPrompt('goal.judge.guidance')?.field).toBe('goalGuidance');
-    expect(legacyFieldForPrompt('agent.tools-guidance')?.field).toBe('harnessToolsPrompt');
-    expect(legacyFieldForPrompt('tool.patch_notify')?.field).toBe('toolPromptOverrides');
-    expect(legacyFieldForPrompt('note.goal-set')).toBeUndefined();
+  it('refuses a setting nothing reads', () => {
+    expect(SharedSettingsPatch.safeParse({ managerPrompt: 'x' }).success).toBe(false);
+    expect(SharedSettingsPatch.safeParse({ sweepEnabled: true }).success).toBe(false);
   });
 });
 

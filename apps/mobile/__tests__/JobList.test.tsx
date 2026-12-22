@@ -17,25 +17,26 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
+import { outbox } from '@patch/client';
+import '../src/lib/refreshOnDelivery';
 import { JobList } from '../src/components/JobList';
-import { api } from '../src/api/rest';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { saveCachedJobs } from '@patch/client';
+import { clearDeviceCopies, jobsCopy, usePresenceStore } from '@patch/client';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
 
-vi.mock('../src/api/rest', () => ({
-  api: {
-    listJobs: vi.fn(),
-    enableJob: vi.fn(),
-    disableJob: vi.fn(),
-  },
-}));
+const listJobs = vi.fn();
+const patchJob = vi.fn();
 
 beforeEach(() => {
   __clearAllMmkv();
-  vi.mocked(api.listJobs).mockReset();
-  vi.mocked(api.enableJob).mockReset().mockResolvedValue(undefined);
-  vi.mocked(api.disableJob).mockReset().mockResolvedValue(undefined);
+  clearDeviceCopies();
+  resetOutbox();
+  listJobs.mockReset();
+  patchJob.mockReset().mockResolvedValue({});
+  mockClientApi({ listJobs, patchJob });
+  usePresenceStore.getState().setConnection('connected');
   __clearLastAlert();
 });
 
@@ -57,7 +58,7 @@ function deferred<T>(): {
 describe('JobList — loading state', () => {
   it('shows "Loading…" until listJobs settles', async () => {
     const d = deferred<{ jobs: unknown[] }>();
-    vi.mocked(api.listJobs).mockReturnValue(d.promise);
+    listJobs.mockReturnValue(d.promise);
     const r = renderRN(<JobList onOpen={() => {}} />);
     expect(hasText(r.root, 'Loading…')).toBe(true);
     await actAsync(async () => {
@@ -67,27 +68,27 @@ describe('JobList — loading state', () => {
     expect(hasText(r.root, 'Loading…')).toBe(false);
   });
 
-  it('surfaces an Alert and stops loading when listJobs rejects', async () => {
-    const d = deferred<{ jobs: unknown[] }>();
-    vi.mocked(api.listJobs).mockReturnValue(d.promise);
+  it('says the jobs open when the link is back, not a failure, while it is down and none are held', async () => {
+    usePresenceStore.getState().setConnection('offline');
+    listJobs.mockReturnValue(new Promise(() => {}));
     const r = renderRN(<JobList onOpen={() => {}} />);
-    d.promise.catch(() => undefined); // avoid an unhandled-rejection warning racing the assertion below
-    await actAsync(async () => {
-      d.reject(new Error('network down'));
-      await flush();
-    });
-    expect(hasText(r.root, 'Loading…')).toBe(false);
-    expect(__getLastAlert()).toEqual({
-      title: 'Failed to load jobs',
-      message: 'network down',
-      buttons: undefined,
-    });
+    await flush();
+    expect(hasText(r.root, "Opens when you're back online")).toBe(true);
+    expect(__getLastAlert()).toBeNull();
+  });
+
+  it('says what the server answered, in place of the list, when it refuses and none are held', async () => {
+    listJobs.mockRejectedValue(new Error('HTTP 500'));
+    const r = renderRN(<JobList onOpen={() => {}} />);
+    await flush();
+    expect(hasText(r.root, 'HTTP 500')).toBe(true);
+    expect(__getLastAlert()).toBeNull();
   });
 });
 
 describe('JobList — empty state', () => {
   it('renders the jobs EmptyState AND the add affordance (never a dead end)', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [] });
+    listJobs.mockResolvedValue({ jobs: [] });
     const r = renderRN(<JobList onOpen={() => {}} />);
     await flush();
     expect(findHost(r.root, byTestId('empty-state'))).toBeDefined();
@@ -96,7 +97,7 @@ describe('JobList — empty state', () => {
   });
 
   it('the add button calls onOpen with no jobId (create mode)', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [] });
+    listJobs.mockResolvedValue({ jobs: [] });
     const onOpen = vi.fn();
     const r = renderRN(<JobList onOpen={onOpen} />);
     await flush();
@@ -133,7 +134,7 @@ describe('JobList — job rows', () => {
   ];
 
   it('renders every row with its resolved name/subtitle and the add button after the list', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs });
+    listJobs.mockResolvedValue({ jobs });
     const r = renderRN(<JobList onOpen={() => {}} />);
     await flush();
 
@@ -169,7 +170,7 @@ describe('JobList — job rows', () => {
   });
 
   it('mutes the name of a disabled row so it reads as off, not just the Switch', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs });
+    listJobs.mockResolvedValue({ jobs });
     const r = renderRN(<JobList onOpen={() => {}} />);
     await flush();
     const colour = (id: string) => {
@@ -181,7 +182,7 @@ describe('JobList — job rows', () => {
   });
 
   it('fades the whole body of a disabled row, not just the name', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs });
+    listJobs.mockResolvedValue({ jobs });
     const r = renderRN(<JobList onOpen={() => {}} />);
     await flush();
     const opacity = (id: string) => {
@@ -193,7 +194,7 @@ describe('JobList — job rows', () => {
   });
 
   it('tapping a row calls onOpen with that job id', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs });
+    listJobs.mockResolvedValue({ jobs });
     const onOpen = vi.fn();
     const r = renderRN(<JobList onOpen={onOpen} />);
     await flush();
@@ -201,10 +202,11 @@ describe('JobList — job rows', () => {
     expect(onOpen).toHaveBeenCalledWith('job-1');
   });
 
-  it("toggling ONE row's Switch OFF optimistically flips only that row, and commits via api.disableJob", async () => {
+  it("toggling ONE row's Switch OFF flips only that row at once, and the outbox sends the patch", async () => {
+    patchJob.mockReturnValue(new Promise(() => {}));
     // A multi-job list so the setJobs map's per-row ternary is exercised on
     // BOTH branches: the toggled row (match) AND every other row (no-op pass-through).
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs });
+    listJobs.mockResolvedValue({ jobs });
     const r = renderRN(<JobList onOpen={() => {}} />);
     await flush();
     const row1Switch = (): ReturnType<typeof findHost> => findAllHost(r.root, byType('Switch'))[0]!;
@@ -220,11 +222,14 @@ describe('JobList — job rows', () => {
     expect(switchesAfter[0]!.props.value).toBe(false); // job-1 flipped off
     // Every OTHER row's value is untouched — pins the map's "no match" branch.
     expect(switchesAfter.slice(1).map((s) => s.props.value)).toEqual(otherSwitchesBefore);
-    expect(api.disableJob).toHaveBeenCalledWith('job-1');
+    await vi.waitFor(() =>
+      expect(patchJob).toHaveBeenCalledWith('job-1', { enabled: false }, expect.anything()),
+    );
   });
 
-  it("toggling a disabled row's Switch ON commits via api.enableJob (the other half of the on/off ternary)", async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs });
+  it("toggling a disabled row's Switch ON sends enabled: true", async () => {
+    patchJob.mockReturnValue(new Promise(() => {}));
+    listJobs.mockResolvedValue({ jobs });
     const r = renderRN(<JobList onOpen={() => {}} />);
     await flush();
     // job-4 starts disabled; it's the 4th row (index 3).
@@ -235,35 +240,26 @@ describe('JobList — job rows', () => {
       await flush();
     });
     expect(job4Switch().props.value).toBe(true);
-    expect(api.enableJob).toHaveBeenCalledWith('job-4');
+    await vi.waitFor(() =>
+      expect(patchJob).toHaveBeenCalledWith('job-4', { enabled: true }, expect.anything()),
+    );
   });
 
-  it('reverts ONLY the toggled row and alerts when the commit rejects', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs });
-    vi.mocked(api.disableJob).mockRejectedValue(new Error('server rejected'));
+  it('a refused toggle stays as a change that was not sent, with no alert', async () => {
+    listJobs.mockResolvedValue({ jobs });
+    patchJob.mockRejectedValue(new Error('server rejected'));
     const r = renderRN(<JobList onOpen={() => {}} />);
     await flush();
-    const otherSwitchesBefore = findAllHost(r.root, byType('Switch'))
-      .slice(1)
-      .map((s) => s.props.value);
     await actAsync(async () => {
       findAllHost(r.root, byType('Switch'))[0]!.props.onValueChange(false);
       await flush();
     });
-    const switchesAfter = findAllHost(r.root, byType('Switch'));
-    // Reverted back to enabled after the rejected disableJob call.
-    expect(switchesAfter[0]!.props.value).toBe(true);
-    // The revert map also only touches the matching row.
-    expect(switchesAfter.slice(1).map((s) => s.props.value)).toEqual(otherSwitchesBefore);
-    expect(__getLastAlert()).toEqual({
-      title: 'Toggle failed',
-      message: 'server rejected',
-      buttons: undefined,
-    });
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('server rejected'));
+    expect(__getLastAlert()).toBeNull();
   });
 
   it('multiple rows each render their own Switch bound to their own job', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs });
+    listJobs.mockResolvedValue({ jobs });
     const r = renderRN(<JobList onOpen={() => {}} />);
     await flush();
     const switches = findAllHost(r.root, byType('Switch'));
@@ -271,11 +267,11 @@ describe('JobList — job rows', () => {
   });
 });
 
-describe('JobList — read cache', () => {
-  it('paints cached jobs on first render without "Loading…", then the fetch replaces them', async () => {
-    saveCachedJobs([{ id: 'c1', name: 'cached-job', enabled: true }]);
+describe('JobList — device copy', () => {
+  it('paints the held jobs on first render without "Loading…", then the answer replaces them', async () => {
+    jobsCopy().set({ jobs: [{ id: 'c1', name: 'cached-job', enabled: true }] });
     const d = deferred<{ jobs: unknown[] }>();
-    vi.mocked(api.listJobs).mockReturnValue(d.promise);
+    listJobs.mockReturnValue(d.promise);
     const r = renderRN(<JobList onOpen={() => {}} />);
     expect(hasText(r.root, 'Loading…')).toBe(false);
     expect(hasText(r.root, 'cached-job')).toBe(true);
@@ -285,5 +281,14 @@ describe('JobList — read cache', () => {
     });
     expect(hasText(r.root, 'live-job')).toBe(true);
     expect(hasText(r.root, 'cached-job')).toBe(false);
+  });
+
+  it('keeps the held jobs when the refresh is refused, with no alert', async () => {
+    jobsCopy().set({ jobs: [{ id: 'c1', name: 'cached-job', enabled: true }] });
+    listJobs.mockRejectedValue(new Error('HTTP 500'));
+    const r = renderRN(<JobList onOpen={() => {}} />);
+    await flush();
+    expect(hasText(r.root, 'cached-job')).toBe(true);
+    expect(__getLastAlert()).toBeNull();
   });
 });

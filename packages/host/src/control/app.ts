@@ -1,5 +1,5 @@
 // Loopback HTTP control plane for the host, on the Unix-domain socket at
-// ~/.patch/daemon.sock. One bearer key gates the whole socket (spec/02 § Control
+// ~/.patch/host.sock. One bearer key gates the whole socket (spec/02 § Control
 // IPC): the local CLI (`/chats/*`) and the cross-chat tool MCP child (`/internal/*`)
 // reach it the same way, as the same user on the same host.
 
@@ -21,6 +21,7 @@ import type { ControlDeps } from './deps.js';
 import { registerDeviceLog } from './deviceLog.js';
 import { registerDiag } from './diag.js';
 import { registerExperimental } from './experimental.js';
+import { registerManager } from './manager.js';
 import { registerDocs } from './docs.js';
 import { registerDecisions } from './decisions.js';
 import { installErrorHandlers } from './errors.js';
@@ -98,6 +99,7 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   registerDocs(app, kit, deps);
   registerArtifacts(app, kit, deps);
   registerExperimental(app, kit, deps);
+  registerManager(app, kit, deps);
   registerHostSettings(app, kit, deps);
   registerAccount(app, kit, deps);
   registerVoice(app, kit, deps);

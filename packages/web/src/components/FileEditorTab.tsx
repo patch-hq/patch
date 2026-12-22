@@ -22,7 +22,6 @@ import {
   SaveConflictModal,
   BrowseSkeleton,
   useSaveHotkey,
-  detectSaveConflict,
   agentBaselineForFile,
   agentDiffPlan,
   headDiffPlan,
@@ -34,7 +33,7 @@ import {
 } from './EditorRail.js';
 import { isNoHeadBaseline, relativeToChatFolder } from '../lib/openDiff.js';
 import { isHostAway, errorCopy } from '@patch/wire';
-import { type Connection, useChatStore } from '@patch/client';
+import { type Connection, useChatStore, detectSaveConflict } from '@patch/client';
 import { DocumentEditor } from './DocumentEditor.js';
 import { DocModeSelect, SuggestionsPanel, CommentsPanel, HistoryPanel } from './DocToolsPanel.js';
 import { useDocView } from '../lib/docEditor.js';
@@ -212,18 +211,6 @@ function PlainFileEditor({
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [rawBlob]);
-
-  useEffect(() => {
-    if (rawBlobError) onError((rawBlobError as Error).message);
-  }, [rawBlobError, onError]);
-  useEffect(() => {
-    if (fileContentError) onError((fileContentError as Error).message);
-  }, [fileContentError, onError]);
-  useEffect(() => {
-    if (headContentError && !isNoHeadBaseline(headContentError)) {
-      onError((headContentError as Error).message);
-    }
-  }, [headContentError, onError]);
 
   // Draft is IN MEMORY ONLY, same convention the old rail's `browseByChat`
   // draft used — lost on tab close/reload, never written to
@@ -421,7 +408,7 @@ function PlainFileEditor({
           <>
             <button
               type="button"
-              className="browse-meta-btn"
+              className="btn btn-sm"
               title={
                 gitDiffEnabled ? 'Diff against git HEAD' : 'Unchanged since HEAD — nothing to diff'
               }
@@ -434,7 +421,7 @@ function PlainFileEditor({
             </button>
             <button
               type="button"
-              className="browse-meta-btn"
+              className="btn btn-sm"
               title={
                 agentDiffEnabled
                   ? "Diff against the agent's last edit"
@@ -450,7 +437,7 @@ function PlainFileEditor({
             {isMarkdownPath(name) ? (
               <button
                 type="button"
-                className="browse-meta-btn"
+                className="btn btn-sm"
                 title={openAsSource ? 'Switch to rich text' : 'Open as source'}
                 data-testid="document-editor-source-toggle"
                 aria-pressed={openAsSource}
@@ -463,7 +450,7 @@ function PlainFileEditor({
               <span className="browse-meta-export-group" data-testid="document-editor-export">
                 <button
                   type="button"
-                  className="browse-meta-btn"
+                  className="btn btn-sm"
                   data-testid="document-editor-export-docx"
                   disabled={exporting}
                   title="Download as Word document"
@@ -473,7 +460,7 @@ function PlainFileEditor({
                 </button>
                 <button
                   type="button"
-                  className="browse-meta-btn"
+                  className="btn btn-sm"
                   data-testid="document-editor-export-pdf"
                   disabled={exporting}
                   title="Download as PDF"
@@ -483,7 +470,7 @@ function PlainFileEditor({
                 </button>
                 <button
                   type="button"
-                  className="browse-meta-btn"
+                  className="btn btn-sm"
                   data-testid="document-editor-export-md"
                   disabled={exporting}
                   title="Download as Markdown"
@@ -501,7 +488,7 @@ function PlainFileEditor({
                 />
                 <button
                   type="button"
-                  className="browse-meta-btn"
+                  className="btn btn-sm"
                   data-testid="doc-toggle-suggestions"
                   aria-pressed={diffToggle === 'suggestions'}
                   onClick={() => setDiffToggle((t) => (t === 'suggestions' ? null : 'suggestions'))}
@@ -513,7 +500,7 @@ function PlainFileEditor({
                 </button>
                 <button
                   type="button"
-                  className="browse-meta-btn"
+                  className="btn btn-sm"
                   data-testid="doc-toggle-comments"
                   aria-pressed={diffToggle === 'comments'}
                   onClick={() => setDiffToggle((t) => (t === 'comments' ? null : 'comments'))}
@@ -525,7 +512,7 @@ function PlainFileEditor({
                 </button>
                 <button
                   type="button"
-                  className="browse-meta-btn"
+                  className="btn btn-sm"
                   data-testid="doc-toggle-history"
                   aria-pressed={diffToggle === 'history'}
                   onClick={() => setDiffToggle((t) => (t === 'history' ? null : 'history'))}
@@ -534,7 +521,7 @@ function PlainFileEditor({
                 </button>
                 <button
                   type="button"
-                  className="browse-meta-btn"
+                  className="btn btn-sm"
                   title="Open in new tab"
                   data-testid="doc-open-new-tab"
                   onClick={() => openRefInNewWindow({ kind: 'file', chatId, path })}

@@ -20,10 +20,9 @@ import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-nativ
 import { Mic } from 'lucide-react-native';
 import { useVoiceStore } from '../stores/voiceStore';
 import { endVoiceNote } from '../lib/voiceNote';
-import { useLinkWait } from '@patch/client';
+import { useLinkDown, useNow } from '@patch/client';
 import { formatElapsed } from '../lib/callStatus';
 import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
-import { useNow } from './CallParts';
 
 /**
  * How long a finished transcript stays up: long enough to read it (about
@@ -40,7 +39,7 @@ export function VoiceNoteOverlay(): React.ReactElement | null {
   const chatId = useVoiceStore((s) => s.voiceNoteChatId);
   const transcript = useVoiceStore((s) => s.voiceNoteTranscript);
   const state = useVoiceStore((s) => s.voiceNoteState);
-  const waiting = useLinkWait();
+  const waiting = useLinkDown();
   const partial = useVoiceStore((s) => s.voiceNotePartial);
   const startedAt = useVoiceStore((s) => s.voiceNoteStartedAt);
   const recording = chatId !== null && state === 'recording';
@@ -200,7 +199,7 @@ export function VoiceNoteOverlay(): React.ReactElement | null {
               backgroundColor: colors.leaf,
               paddingHorizontal: space.md,
               paddingVertical: space.sm,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               marginLeft: space.sm,
               opacity: state === 'sending' ? 0.4 : 1,
             }}

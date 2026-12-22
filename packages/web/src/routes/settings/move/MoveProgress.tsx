@@ -4,7 +4,7 @@ import type { JSX } from 'react';
 import { Check, X } from 'lucide-react';
 import { formatBytes, type ServerMoveRecord, type ServerMoveStep } from '@patch/wire';
 import { api } from '../../../api/rest.js';
-import { Group, SettingsPage } from '../ui.js';
+import { Group } from '../ui.js';
 
 const LABEL: Record<ServerMoveStep, string> = {
   install: 'Install the server',
@@ -36,7 +36,8 @@ export function MoveProgress({ move }: { move: ServerMoveRecord }): JSX.Element 
   const fraction = move.copy && move.copy.bytes > 0 ? move.copy.bytesDone / move.copy.bytes : 0;
   const over = move.state !== 'running';
   return (
-    <SettingsPage title={TITLE[move.state](move.targetName)} testid="settings-server-move">
+    <div data-testid="settings-server-move">
+      <h2 className="set-label">{TITLE[move.state](move.targetName)}</h2>
       <Group testid="move-progress">
         {move.state === 'running' ? (
           <div className="srv-state" data-testid="move-unavailable">
@@ -109,6 +110,6 @@ export function MoveProgress({ move }: { move: ServerMoveRecord }): JSX.Element 
           </button>
         ) : null}
       </div>
-    </SettingsPage>
+    </div>
   );
 }

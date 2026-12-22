@@ -18,13 +18,13 @@ import {
   chooseView,
   clockText,
   deviceIdOf,
-  formatLeft,
   leftMs,
   pickActive,
   timerName,
   type ScreenTimer,
 } from './model.js';
 import { applyTheme } from './theme.js';
+import { NOTIFICATION_SOUNDS, TIMER_RING_S } from '../lib/notificationSoundSynth.js';
 import { activeCount, callTurns, groupForScreen, threadItems } from './chats.js';
 import {
   alarmView,
@@ -44,7 +44,7 @@ import { reportCallToApp } from './appCall.js';
 import { reloadWhenStale } from './liveUpdate.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { getActiveWs } from '../api/ws.js';
-import { useChatStore } from '@patch/client';
+import { formatDuration, useChatStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
@@ -379,7 +379,7 @@ function syncBubbles(shown: readonly ScreenTimer[], now: number): void {
       bubblesEl.append(b.root);
     }
     b.name.textContent = timerName(t);
-    b.time.textContent = formatLeft(leftMs(t, now, state.skewMs));
+    b.time.textContent = formatDuration(leftMs(t, now, state.skewMs), 'clock');
   });
 }
 
@@ -416,15 +416,10 @@ function syncPages(active: ScreenPage | null): void {
 let audio: AudioContext | null = null;
 let beeper: ReturnType<typeof setInterval> | undefined;
 
-function beep(): void {
+// The timer notification sound (spec/09 § Notification sounds), rung again and again.
+function ring(): void {
   if (!audio) return;
-  const osc = audio.createOscillator();
-  const gain = audio.createGain();
-  osc.frequency.value = 880;
-  gain.gain.value = 0.25;
-  osc.connect(gain).connect(audio.destination);
-  osc.start();
-  osc.stop(audio.currentTime + 0.25);
+  NOTIFICATION_SOUNDS.timer(audio, audio.currentTime + 0.02);
 }
 
 function setRinging(ringing: boolean): void {
@@ -438,8 +433,9 @@ function setRinging(ringing: boolean): void {
   void audio.resume().then(() => {
     // A browser keeps a page silent until someone has touched it; say so rather than ring unheard.
     if (audio?.state !== 'running') showStatus('Touch the screen to hear the alarm', true);
+    else ring();
   });
-  beeper = setInterval(beep, 1000);
+  beeper = setInterval(ring, TIMER_RING_S * 1000);
 }
 document.addEventListener('pointerdown', () => {
   if (audio?.state === 'suspended') {

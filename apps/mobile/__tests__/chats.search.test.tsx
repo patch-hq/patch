@@ -99,7 +99,6 @@ function answer(
     nextOffset: null,
     counts: COUNTS,
     indexing: opts.indexing ?? null,
-    hosts: [],
   };
 }
 
@@ -296,13 +295,26 @@ describe('server search — request', () => {
     expect(hasText(r.root, 'Next hit')).toBe(true);
   });
 
-  it('a failed search is a visible row with the message, not a toast', async () => {
+  it('a search held by a down link says it runs when back online, not an error', async () => {
+    usePresenceStore.setState({ connection: 'reconnecting' });
+    searchSpy.mockReturnValue(new Promise(() => {}));
+    const r = renderRN(<ChatsScreen />);
+    openSearch(r);
+    type(r, 'pancakes');
+    await settle();
+    expect(textOf(findHost(r.root, byTestId('chat-search-waiting')))).toBe(
+      'Searches when you’re back online',
+    );
+    expect(queryHost(r.root, byTestId('chat-search-error'))).toBeNull();
+  });
+
+  it('a failed search is a visible row with the plain sentence, not a toast', async () => {
     searchSpy.mockRejectedValue(new Error('boom'));
     const r = renderRN(<ChatsScreen />);
     openSearch(r);
     type(r, 'pancakes');
     await settle();
-    expect(textOf(findHost(r.root, byTestId('chat-search-error')))).toBe('Search failed: boom');
+    expect(textOf(findHost(r.root, byTestId('chat-search-error')))).toBe('Search failed');
     expect(useUiStore.getState().errors).toEqual([]);
   });
 });

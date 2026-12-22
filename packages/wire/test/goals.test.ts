@@ -11,9 +11,6 @@ import {
   strictnessFromSetting,
   type GoalView,
   WireEvent,
-  MIN_HOST_PROTOCOL,
-  MIN_SERVER_PROTOCOL,
-  MIN_SURFACE_PROTOCOL,
 } from '../src/index.js';
 
 const options = { strictness: 'review', checkInEvery: null, remindEvery: null } as const;
@@ -162,10 +159,6 @@ describe('goals on the wire', () => {
   it('clears the goal with a null request', () => {
     const event = { type: 'chat.goal_request', chatId: 'c1', goals: null } as const;
     expect(decode(encode(event))).toEqual(event);
-  });
-
-  it('speaks protocol 11 and nothing older', () => {
-    expect([MIN_HOST_PROTOCOL, MIN_SERVER_PROTOCOL, MIN_SURFACE_PROTOCOL]).toEqual([11, 11, 11]);
   });
 });
 

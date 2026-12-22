@@ -7,10 +7,11 @@
 import { usePreferencesStore } from '@patch/client';
 import type { SettingsResponse } from '@patch/client';
 import React from 'react';
-import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { Separator, separated } from '../ui/Group';
 import { Row } from '../ui/Row';
+import { Spinner } from '../ui/Spinner';
 
 /**
  * `primary` is the filled accent (one per page, the page's main action);
@@ -227,7 +228,7 @@ export function ValueRow({
       subtitle={subtitle}
       right={
         loading && (value === undefined || value === null) ? (
-          <ActivityIndicator size="small" color={colors.ink3} accessibilityLabel="Loading" />
+          <Spinner color={colors.ink3} />
         ) : (
           <RowValue testID={testID}>
             {value != null && value.length > 0 ? value : 'Unavailable'}
@@ -480,7 +481,8 @@ export function WithSettings({
   const shared = usePreferencesStore((s) => s.shared);
   const details = usePreferencesStore((s) => s.details);
   const error = usePreferencesStore((s) => s.error);
-  if (details) return <>{children({ ...details, preferences, ...(shared ? { shared } : {}) })}</>;
+  if (details && preferences)
+    return <>{children({ ...details, preferences, ...(shared ? { shared } : {}) })}</>;
   if (error) {
     return (
       <View style={{ padding: space.md }}>
@@ -494,12 +496,7 @@ export function WithSettings({
   }
   return (
     <View style={{ padding: space.md }}>
-      <ActivityIndicator
-        testID={`${testID}-loading`}
-        size="small"
-        color={colors.ink3}
-        accessibilityLabel="Loading"
-      />
+      <Spinner testID={`${testID}-loading`} color={colors.ink3} />
     </View>
   );
 }

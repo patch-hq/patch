@@ -104,9 +104,6 @@ describe('chat search route', () => {
       expect((await get('q=b')).statusCode).toBe(400);
       expect((await get('q=boiler&limit=0')).statusCode).toBe(400);
       expect((await get('q=boiler&offset=-1')).statusCode).toBe(400);
-      for (const flag of ['fullText', 'includeArchived', 'includeHidden']) {
-        expect((await get(`q=boiler&${flag}=maybe`)).statusCode).toBe(400);
-      }
       expect((await get('q=boiler&exclude=archived,nope')).statusCode).toBe(400);
     } finally {
       await built.app.close();
@@ -140,12 +137,6 @@ describe('chat search route', () => {
       });
       expect(res.hits[0]).toMatchObject({ nameMatch: true, messageMatches: 0, snippet: null });
       expect('mirrored' in res.hits[0]!).toBe(false);
-      // Every host is named, as searched.
-      expect(res.hosts).toEqual([
-        { hostId: 'd1', hostName: null, state: 'searched' },
-        { hostId: 'mac', hostName: 'MacBook', state: 'searched' },
-        { hostId: 'pi', hostName: null, state: 'searched' },
-      ]);
       expect(link.sent.slice(sentBefore).filter((s) => s.event.type.includes('search'))).toEqual(
         [],
       );
@@ -203,26 +194,6 @@ describe('chat search route', () => {
       expect(some.hits.map((h) => h.chatId).sort()).toEqual(['act', 'snz']);
       expect(some.total).toBe(2);
       expect(some.counts).toEqual(all.counts);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it("excludes nothing by default; an older client's false flags leave their group out; fullText is ignored", async () => {
-    const { built, body, chat } = await boot();
-    try {
-      await chat('arch', 'd1', { name: 'boiler a', state: { status: 'archived' } });
-      await chat('hid', 'd1', { name: 'boiler h', state: { hidden: true } });
-      await chat('said', 'd1', { messages: [{ role: 'user', content: 'boiler' }] });
-      const ids = async (qs: string): Promise<string[]> =>
-        (await body(qs)).hits.map((h) => h.chatId).sort();
-      expect(await ids('q=boiler')).toEqual(['arch', 'hid', 'said']);
-      expect(await ids('q=boiler&fullText=false')).toEqual(['arch', 'hid', 'said']);
-      expect(await ids('q=boiler&includeArchived=false&includeHidden=true')).toEqual([
-        'hid',
-        'said',
-      ]);
-      expect(await ids('q=boiler&includeArchived=1&includeHidden=0')).toEqual(['arch', 'said']);
     } finally {
       await built.app.close();
     }

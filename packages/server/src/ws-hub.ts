@@ -23,6 +23,7 @@ import type { HostIngest } from './host-ingest.js';
 import type { HostLink } from './host-link.js';
 import type { NewChatDraftStore } from './new-chat-drafts.js';
 import type { TaskStore } from './tasks.js';
+import type { ReportStore } from './reports.js';
 import type { ClientBuildInfo, PresenceTracker } from './presence.js';
 import type { QueueTracker } from './queue-tracker.js';
 import type { Registry } from './registry.js';
@@ -30,6 +31,7 @@ import type { ServerQueue } from './server-queue.js';
 import type { SpeechEngineStore } from './speech-engines.js';
 import type { ReadMarkStore } from './read-marks.js';
 import type { ViewPositionStore } from './view-position.js';
+import type { ListViewStore } from './list-view.js';
 import type { ChatStateRelay } from './ws/chat-state.js';
 import type { HostHello } from './ws/host-hello.js';
 import type { HostPresence } from './ws/host-presence.js';
@@ -84,6 +86,7 @@ export interface WsHubDeps {
   /** Told of each message a person sends to a chat, once it is handed on. */
   onUserInput?: (chatId: string) => Promise<void>;
   viewPosition?: ViewPositionStore;
+  listView?: ListViewStore;
   /** The account's read marks; a change reaches every surface as the chat's `chat.state`. */
   readMarks?: ReadMarkStore;
   /** Each surface's last speech-engine report (spec/05 § Speech engines). */
@@ -106,6 +109,7 @@ export interface WsHubDeps {
   /** Server-owned new-chat drafts (spec/14 § New chat drafts). */
   newChatDrafts?: NewChatDraftStore;
   tasks?: TaskStore;
+  agentReports?: ReportStore;
   /**
    * The files attached to unsent drafts (spec/14 § Composer → Attachments), one
    * store per draft kind. Their changes fan out like the draft text's do.
@@ -116,11 +120,7 @@ export interface WsHubDeps {
    * Bind the host's authenticated socket to the host link. Absent: host hellos
    * are rejected (the in-process test link cannot accept a real socket).
    */
-  attachHost?: (
-    socket: WebSocket,
-    hostId: string,
-    opts: { outboxEpoch: string; protocol: number },
-  ) => void;
+  attachHost?: (socket: WebSocket, hostId: string, opts: { outboxEpoch: string }) => void;
   /** Override clock for tests (returns unix seconds). */
   nowSec?: () => number;
   /** Hello-frame timeout (override for tests). */
@@ -230,19 +230,9 @@ export class WsHub {
     return this.parts.reports.offeredComponents(hostId);
   }
 
-  /** Has `hostId` declared it hands script fires their trigger event (spec/08)? */
-  takesScriptPayload(hostId: string): boolean {
-    return this.parts.reports.takesScriptPayload(hostId);
-  }
-
-  /** Does this host take `manager.finished_run`? Undefined until it has described itself. */
-  hostManagerFinished(hostId: string): boolean | undefined {
-    return this.parts.reports.hostManagerFinished(hostId);
-  }
-
-  /** Does this host honour Clear (`chat.rotate_request.carry: false`)? */
-  hostManagerClear(hostId: string): boolean {
-    return this.parts.reports.hostManagerClear(hostId);
+  /** Has the host described itself since the server started? */
+  hostDescribed(hostId: string): boolean {
+    return this.parts.reports.hostDescribed(hostId);
   }
 
   /**
@@ -270,14 +260,6 @@ export class WsHub {
     this.parts.reports.republishAll();
   }
 
-  /** A closing page of a build that predates call commands ends its call by this request, which has no socket to answer on. */
-  relayLegacyCallEnd(
-    surfaceId: string,
-    event: Extract<WireEvent, { type: 'voice.end_call_request' }>,
-  ): Promise<unknown> {
-    return this.parts.calls.legacyEnd(surfaceId, event);
-  }
-
   /** Send a `chat.state` the server itself produced to every surface. */
   broadcastChatState(event: Extract<WireEvent, { type: 'chat.state' }>): void {
     this.parts.chatRelay.broadcast(event);
@@ -302,10 +284,6 @@ export class WsHub {
 
   sendToSurface(surfaceId: string, event: WireEvent): boolean {
     return this.parts.connections.sendToSurface(surfaceId, event);
-  }
-
-  sendToKinds(surfaceKinds: ReadonlySet<SurfaceKind>, event: WireEvent): number {
-    return this.parts.connections.sendToKinds(surfaceKinds, event);
   }
 
   sendToKind(

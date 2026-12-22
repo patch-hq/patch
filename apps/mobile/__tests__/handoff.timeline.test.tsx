@@ -60,6 +60,12 @@ describe('handoff on mobile', () => {
       seq: 5,
       role: 'system',
       content: DIVIDER,
+      line: {
+        type: 'provider_switch',
+        harness: 'codex',
+        model: 'openai/gpt-6-astra',
+        seededMessages: 120,
+      },
       sessionChange: {
         harness: 'codex',
         model: 'openai/gpt-6-astra',
@@ -112,6 +118,7 @@ describe('handoff on mobile', () => {
       role: 'system',
       content: 'Continued in a linked fresh chat',
       handoffLink: { chatId: 'c2' },
+      line: { type: 'linked_chat', chatId: 'c2' },
     });
     const r = renderRN(<ChatDetailScreen />);
     expect(findHost(r.root, byTestId('line-linked_chat'))).toBeTruthy();

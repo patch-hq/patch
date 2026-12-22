@@ -5,13 +5,18 @@
 // runs in Codex, an Anthropic-compatible one in Claude Code. The list is a
 // shared setting; a key is a shared secret, written once and never shown.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import {
+  saveSettings,
+  usePreference,
+  usePreferencesStore,
+  usePresenceStore,
+  writeShared,
+} from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { endpointIdFor, type ModelEndpoint, type ModelEndpointApi } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { patchShared, writeShared } from './sharedWrite.js';
 import { Group, Note, Row } from './ui.js';
 
 export const API_LABEL: Record<ModelEndpointApi, string> = {
@@ -29,8 +34,7 @@ interface Draft {
 const EMPTY: Draft = { label: '', api: 'openai', baseUrl: '', models: '', key: '' };
 
 export function ModelEndpoints(): JSX.Element {
-  const endpoints = usePreferencesStore((s) => s.preferences.modelEndpoints) ?? [];
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const endpoints = usePreference((p) => p.modelEndpoints) ?? [];
   const shared = usePreferencesStore((s) => s.shared);
   const reachable = usePresenceStore((s) => s.connection) === 'connected';
   const [adding, setAdding] = useState<Draft | null>(null);
@@ -67,7 +71,7 @@ export function ModelEndpoints(): JSX.Element {
         : {}),
     };
     await busyWhile(async () => {
-      if (!(await patchShared('Model endpoint', { modelEndpoints: [...endpoints, endpoint] })))
+      if (!(await saveSettings('Model endpoint', { modelEndpoints: [...endpoints, endpoint] })))
         return;
       const key = d.key.trim();
       if (key && !(await writeShared('Endpoint key', () => api.setEndpointKey(endpoint.id, key))))
@@ -85,7 +89,7 @@ export function ModelEndpoints(): JSX.Element {
     });
     if (!ok) return;
     await busyWhile(() =>
-      patchShared('Model endpoint', { modelEndpoints: endpoints.filter((x) => x.id !== e.id) }),
+      saveSettings('Model endpoint', { modelEndpoints: endpoints.filter((x) => x.id !== e.id) }),
     );
   }
 
@@ -209,7 +213,7 @@ export function ModelEndpoints(): JSX.Element {
             type="button"
             className="btn btn-primary"
             data-testid="model-endpoint-add"
-            disabled={!loaded || !reachable}
+            disabled={!reachable}
             onClick={() => setAdding(EMPTY)}
           >
             Add

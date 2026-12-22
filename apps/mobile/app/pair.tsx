@@ -24,13 +24,14 @@
 
 import { usePresenceStore } from '@patch/client';
 import React from 'react';
-import { Alert, BackHandler, Linking, Pressable, Share, Text, TextInput, View } from 'react-native';
+import { BackHandler, Linking, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
 import { homeRoute, isVoiceApp, unpairedRoute } from '../src/lib/appVariant';
 import { pairWithCode } from '../src/lib/pairing';
 import { parsePairingUri, signedOutReason } from '@patch/wire';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../src/lib/theme';
+import { reportFailure } from '../src/lib/dialogs';
 
 const SITE_URL = 'https://patchhq.dev';
 
@@ -79,7 +80,7 @@ export default function Pair(): React.ReactElement {
 
   const shareLink = (): void => {
     Share.share({ message: SITE_URL }).catch((e: Error) => {
-      Alert.alert('Could not share', e.message);
+      reportFailure('share', e);
     });
   };
 
@@ -91,7 +92,7 @@ export default function Pair(): React.ReactElement {
   const signedOut = why ? (
     <Text
       testID="pair-signed-out"
-      style={{ color: colors.amber, fontFamily: fonts.bodyBold, marginBottom: space.sm }}
+      style={{ color: colors.waiting, fontFamily: fonts.bodyBold, marginBottom: space.sm }}
     >
       Signed out. {why} Scan a new code to link it again.
     </Text>
@@ -135,7 +136,7 @@ export default function Pair(): React.ReactElement {
       testID="pair-problem"
       accessibilityRole="alert"
       style={{
-        color: colors.amber,
+        color: colors.waiting,
         fontFamily: fonts.bodyMedium,
         fontSize: 15,
         marginTop: space.sm,
@@ -161,7 +162,7 @@ export default function Pair(): React.ReactElement {
           flex: 1,
           color: colors.ink,
           backgroundColor: colors.paper,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           paddingHorizontal: space.md,
           paddingVertical: space.sm,
         }}
@@ -175,7 +176,7 @@ export default function Pair(): React.ReactElement {
           backgroundColor: colors.leaf,
           paddingHorizontal: space.lg,
           justifyContent: 'center',
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
         }}
       >
         <Text style={{ color: colors.onAccent, fontFamily: fonts.bodyMedium }}>Pair</Text>

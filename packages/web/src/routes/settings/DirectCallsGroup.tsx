@@ -20,48 +20,23 @@ import {
   DirectSttChoice,
   DirectTtsChoice,
 } from '@patch/wire/direct-call';
-import {
-  DEFAULT_TURN_END_QUIET_MS,
-  directCallVadSettings,
-  speechTuningIsCustom,
-  sttLogprobThreshold,
-  sttNoSpeechThreshold,
-} from '@patch/wire/silero-vad';
-import { directCallTurnComplete } from '@patch/wire/smart-turn';
+
 import {
   directCallFluxSettings,
   FLUX_EAGER_EOT_THRESHOLD_MAX,
   FLUX_EAGER_EOT_THRESHOLD_MIN,
-  FLUX_EOT_THRESHOLD_MAX,
-  FLUX_EOT_THRESHOLD_MIN,
-  FLUX_EOT_TIMEOUT_MS_MAX,
-  FLUX_EOT_TIMEOUT_MS_MIN,
 } from '@patch/wire/flux';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
-import {
-  DIRECT_CALL_END_BAND_MAX,
-  DIRECT_CALL_END_BAND_MIN,
-  DIRECT_CALL_TURN_COMPLETE_MAX,
-  DIRECT_CALL_TURN_COMPLETE_MIN,
-  DIRECT_CALL_VAD_THRESHOLD_MAX,
-  DIRECT_CALL_VAD_THRESHOLD_MIN,
-  STT_LOGPROB_THRESHOLD_MAX,
-  STT_NO_SPEECH_THRESHOLD_MAX,
-  STT_NO_SPEECH_THRESHOLD_MIN,
-  compactModelLabel,
-} from '@patch/wire';
-import { patchShared } from './sharedWrite.js';
-import { useDevices } from './DevicesPage.js';
-import { useChatStore, usePreferencesStore } from '@patch/client';
+import { compactModelLabel } from '@patch/wire';
+import { useDevices } from './DevicesRows.js';
+import { saveSettings, useChatStore, usePreference, useVoiceCatalog } from '@patch/client';
 import { Disclosure, Note, Pills, Row } from './ui.js';
-import { NumberInput } from './NumberInput.js';
 import { Toggle } from '../../components/Toggle.js';
-import { PromptLink } from './PromptLink.js';
 import {} from '@patch/wire';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { LOCAL_TTS_TASK, downloadLocalTtsModel } from '../../lib/localTtsModel.js';
 import { useAppTasksStore } from '../../stores/appTasksStore.js';
-import { CatalogLine, SoundControls, useVoiceCatalog } from './VoiceAgentGroup.js';
+import { CatalogLine, SoundControls } from './VoiceAgentGroup.js';
 
 /** A choice from a provider's list. A stored one the list no longer has stays shown. */
 function ListSelect({
@@ -194,12 +169,12 @@ function LocalTtsDownload(): JSX.Element | null {
 }
 
 function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
-  const setup = usePreferencesStore((s) => s.preferences.directCall);
-  const tones = usePreferencesStore((s) => s.preferences.voiceTones);
+  const setup = usePreference((p) => p.directCall);
+  const tones = usePreference((p) => p.voiceTones);
   const steps = directCallSteps(report, setup, tones);
   const id = 'direct';
   const change = (c: DirectCallChange): void =>
-    void patchShared('direct calls', { directCall: changeDirectCall(steps, c) });
+    void saveSettings('direct calls', { directCall: changeDirectCall(steps, c) });
   const pickedStt = steps.stt.engine;
   const sttEngine =
     pickedStt !== undefined && DirectSttChoice.isKnown(pickedStt) ? pickedStt : undefined;
@@ -295,7 +270,6 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
             stored={steps.sound}
             voice={steps.voice.value as string}
             catalog={undefined}
-            disabled={false}
             testid={id}
             onChange={(sound) => change({ step: 'sound', sound })}
           />
@@ -324,7 +298,6 @@ export function DirectCallRows(): JSX.Element {
 
 function ThresholdSlider({
   value,
-  disabled,
   min,
   max,
   step,
@@ -333,7 +306,6 @@ function ThresholdSlider({
   onCommit,
 }: {
   value: number;
-  disabled: boolean;
   min: number;
   max: number;
   step: number;
@@ -356,7 +328,6 @@ function ThresholdSlider({
         max={max}
         step={step}
         value={shown}
-        disabled={disabled}
         aria-label={label}
         data-testid={testid}
         onChange={(e) => setDraft(Number(e.target.value))}
@@ -371,299 +342,39 @@ function ThresholdSlider({
   );
 }
 
-/**
- * How a direct call hands over to the agent (spec/07 § Direct calls): how much
- * speech over a reply interrupts it, and how long a quiet ends the turn.
- */
-/** How Deepgram Flux ends a turn (spec/07 § Direct calls): its own end-of-turn parameters. */
-export function FluxRows(): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const flux = directCallFluxSettings(prefs);
-  const eager = flux.eagerEotThreshold;
+/** Deepgram Flux's eager end of turn (spec/07 § Direct calls): off by default, with its own threshold once on. */
+export function FluxEagerRow(): JSX.Element {
+  const eager = usePreference((p) => directCallFluxSettings(p).eagerEotThreshold);
   return (
-    <>
-      <Row
-        title="Flux end-of-turn confidence"
-        sub="How sure Flux must be that you have finished. Higher waits longer. Deepgram's default is 0.7."
-        testid="flux-eot-threshold-row"
-        className="stack set-row-choices"
-      >
-        <ThresholdSlider
-          value={flux.eotThreshold}
-          disabled={!loaded}
-          min={FLUX_EOT_THRESHOLD_MIN}
-          max={FLUX_EOT_THRESHOLD_MAX}
-          step={0.05}
-          label="Flux end-of-turn confidence"
-          testid="flux-eot-threshold"
-          onCommit={(n) => void patchShared('Flux end of turn', { directCallFluxEotThreshold: n })}
-        />
-      </Row>
-      <Row
-        title="Flux eager end of turn"
-        sub="Flux says early when you may have finished, and again if you carry on. Patch only logs it. Off by default."
-        testid="flux-eager-row"
-        className="stack set-row-choices"
-      >
-        <Toggle
-          checked={eager !== undefined}
-          disabled={!loaded}
-          ariaLabel="Flux eager end of turn"
-          testid="flux-eager-enabled"
-          onChange={(on) =>
-            void patchShared('Flux eager end of turn', {
-              directCallFluxEagerEotThreshold: on ? FLUX_EAGER_EOT_THRESHOLD_MIN + 0.2 : null,
-            })
-          }
-        />
-        {eager !== undefined ? (
-          <ThresholdSlider
-            value={eager}
-            disabled={!loaded}
-            min={FLUX_EAGER_EOT_THRESHOLD_MIN}
-            max={FLUX_EAGER_EOT_THRESHOLD_MAX}
-            step={0.05}
-            label="Flux eager end-of-turn confidence"
-            testid="flux-eager-threshold"
-            onCommit={(n) =>
-              void patchShared('Flux eager end of turn', { directCallFluxEagerEotThreshold: n })
-            }
-          />
-        ) : null}
-      </Row>
-      <Row
-        title="Flux silence limit"
-        sub="Quiet after which Flux ends the turn whatever it thinks. Deepgram's default is 5000."
-        testid="flux-eot-timeout-row"
-      >
-        <NumberInput
-          value={flux.eotTimeoutMs}
-          integer
-          min={FLUX_EOT_TIMEOUT_MS_MIN}
-          max={FLUX_EOT_TIMEOUT_MS_MAX}
-          ariaLabel="Flux silence limit (milliseconds)"
-          testid="flux-eot-timeout"
-          disabled={!loaded}
-          onCommit={(next) =>
-            void patchShared('Flux silence limit', { directCallFluxEotTimeoutMs: next })
-          }
-        />
-        <span className="set-unit">ms</span>
-      </Row>
-    </>
-  );
-}
-
-export function DirectCallSpeechRows(): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
-  // Flux ends turns itself and tells when speech starts: the quiet timer, Smart Turn and the speech-length rows do not apply.
-  if (prefs.directCall?.stt.engine === 'deepgram-flux') return <FluxRows />;
-  const { interruptMinSpeechMs, pauseMs, endBand } = directCallVadSettings(prefs);
-  const turnEndQuietMs = prefs.directCallTurnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS;
-  const turnEndQuietEnabled = prefs.directCallTurnEndQuietEnabled !== false;
-  return (
-    <>
-      <Row
-        title="Speech needed to interrupt"
-        sub="How long you must speak over the agent to stop it."
-        testid="direct-interrupt-row"
-      >
-        <NumberInput
-          value={interruptMinSpeechMs}
-          integer
-          min={0}
-          ariaLabel="Speech to interrupt"
-          testid="direct-interrupt"
-          disabled={!loaded}
-          onCommit={(next) =>
-            void patchShared('interrupt speech', { directCallInterruptMinSpeechMs: next })
-          }
-        />
-        <span className="set-unit">ms</span>
-      </Row>
-      <Row
-        title="Speech ends below the threshold by"
-        sub="How far a soft syllable can dip under the speech threshold before it counts as a pause."
-        testid="direct-end-band-row"
-        className="stack set-row-choices"
-      >
-        <ThresholdSlider
-          value={endBand}
-          disabled={!loaded}
-          min={DIRECT_CALL_END_BAND_MIN}
-          max={DIRECT_CALL_END_BAND_MAX}
-          step={0.05}
-          label="Speech end band"
-          testid="direct-end-band"
-          onCommit={(n) => void patchShared('speech end band', { directCallEndBand: n })}
-        />
-      </Row>
-      <Row
-        title="Pause before checking"
-        sub="Quiet after you speak before Patch checks whether you have finished."
-        testid="direct-pause-row"
-      >
-        <NumberInput
-          value={pauseMs}
-          integer
-          min={0}
-          ariaLabel="Pause before checking"
-          testid="direct-pause"
-          disabled={!loaded}
-          onCommit={(next) =>
-            void patchShared('pause before checking', { directCallPauseMs: next })
-          }
-        />
-        <span className="set-unit">ms</span>
-      </Row>
-      <Row
-        title="Wait before replying"
-        sub="Quiet after which what you said is sent even if you may not be finished. Off, only Smart Turn decides."
-        testid="direct-turn-end-row"
-      >
-        <Toggle
-          checked={turnEndQuietEnabled}
-          disabled={!loaded}
-          ariaLabel="Wait before replying"
-          testid="direct-turn-end-enabled"
-          onChange={(on) =>
-            void patchShared('wait before replying', { directCallTurnEndQuietEnabled: on })
-          }
-        />
-        {turnEndQuietEnabled ? (
-          <>
-            <NumberInput
-              value={turnEndQuietMs}
-              integer
-              min={0}
-              ariaLabel="Wait before replying (milliseconds)"
-              testid="direct-turn-end"
-              disabled={!loaded}
-              onCommit={(next) =>
-                void patchShared('wait before replying', { directCallTurnEndQuietMs: next })
-              }
-            />
-            <span className="set-unit">ms</span>
-          </>
-        ) : null}
-      </Row>
-    </>
-  );
-}
-
-/**
- * What counts as speech, for every way the microphone is listened to (spec/07 §
- * Direct calls, hands-free, dictation): Silero VAD's threshold, the least speech
- * that counts, Smart Turn's finished threshold, and the no-speech confidence.
- */
-export function SpeechDetectionRows(): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const { threshold, minSpeechMs } = directCallVadSettings(prefs);
-  const turnComplete = directCallTurnComplete(prefs);
-  const noSpeech = sttNoSpeechThreshold(prefs);
-  const logprob = sttLogprobThreshold(prefs);
-  return (
-    <>
-      <Row
-        title="Speech sensitivity threshold"
-        sub="Higher ignores more background noise but may miss quiet speech."
-        testid="direct-vad-threshold-row"
-        className="stack set-row-choices"
-      >
-        <ThresholdSlider
-          value={threshold}
-          disabled={!loaded}
-          min={DIRECT_CALL_VAD_THRESHOLD_MIN}
-          max={DIRECT_CALL_VAD_THRESHOLD_MAX}
-          step={0.05}
-          label="Speech threshold"
-          testid="direct-vad-threshold"
-          onCommit={(n) => void patchShared('speech threshold', { directCallVadThreshold: n })}
-        />
-      </Row>
-      <Row title="Shortest speech that counts" testid="direct-vad-min-speech-row">
-        <NumberInput
-          value={minSpeechMs}
-          integer
-          min={0}
-          ariaLabel="Shortest speech"
-          testid="direct-vad-min-speech"
-          disabled={!loaded}
-          onCommit={(next) => void patchShared('shortest speech', { directCallMinSpeechMs: next })}
-        />
-        <span className="set-unit">ms</span>
-      </Row>
-      <Row
-        title="Finished-speaking threshold"
-        sub="Smart Turn's confidence that you have finished before what you said is sent. Higher waits longer."
-        testid="direct-turn-complete-row"
-        className="stack set-row-choices"
-      >
-        <ThresholdSlider
-          value={turnComplete}
-          disabled={!loaded}
-          min={DIRECT_CALL_TURN_COMPLETE_MIN}
-          max={DIRECT_CALL_TURN_COMPLETE_MAX}
-          step={0.01}
-          label="Finished threshold"
-          testid="direct-turn-complete"
-          onCommit={(n) => void patchShared('finished threshold', { directCallTurnComplete: n })}
-        />
-      </Row>
-      <Row
-        title="No-speech confidence"
-        sub="A transcribed segment the speech model itself rates this likely to be silence or noise is dropped. Lower drops more."
-        testid="stt-no-speech-row"
-      >
-        <NumberInput
-          value={noSpeech}
-          min={STT_NO_SPEECH_THRESHOLD_MIN}
-          max={STT_NO_SPEECH_THRESHOLD_MAX}
-          ariaLabel="No-speech confidence"
-          testid="stt-no-speech"
-          disabled={!loaded}
-          onCommit={(next) =>
-            void patchShared('no-speech confidence', { sttNoSpeechThreshold: next })
-          }
-        />
-      </Row>
-      <Row
-        title="Word confidence"
-        sub="A transcribed segment whose words the speech model is less sure of than this is dropped. Higher drops more."
-        testid="stt-logprob-row"
-      >
-        <NumberInput
-          value={logprob}
-          max={STT_LOGPROB_THRESHOLD_MAX}
-          ariaLabel="Word confidence"
-          testid="stt-logprob"
-          disabled={!loaded}
-          onCommit={(next) => void patchShared('word confidence', { sttLogprobThreshold: next })}
-        />
-      </Row>
-    </>
-  );
-}
-
-/** The thresholds and timings behind speech detection, folded away: the defaults suit most people. */
-export function FineTuning(): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
-  return (
-    <Disclosure
-      title="Fine tuning"
-      summary={speechTuningIsCustom(prefs) ? 'Custom' : 'Default'}
-      testid="speech-fine-tuning"
+    <Row
+      title="Flux eager end of turn"
+      sub="Flux says early when you may have finished, and again if you carry on. Patch only logs it. Off by default."
+      testid="flux-eager-row"
+      className="stack set-row-choices"
     >
-      <SpeechDetectionRows />
-      {prefs.callMode === 'direct' ? <DirectCallSpeechRows /> : null}
-    </Disclosure>
+      <Toggle
+        checked={eager !== undefined}
+        ariaLabel="Flux eager end of turn"
+        testid="flux-eager-enabled"
+        onChange={(on) =>
+          void saveSettings('Flux eager end of turn', {
+            directCallFluxEagerEotThreshold: on ? FLUX_EAGER_EOT_THRESHOLD_MIN + 0.2 : null,
+          })
+        }
+      />
+      {eager !== undefined ? (
+        <ThresholdSlider
+          value={eager}
+          min={FLUX_EAGER_EOT_THRESHOLD_MIN}
+          max={FLUX_EAGER_EOT_THRESHOLD_MAX}
+          step={0.05}
+          label="Flux eager end-of-turn confidence"
+          testid="flux-eager-threshold"
+          onCommit={(n) =>
+            void saveSettings('Flux eager end of turn', { directCallFluxEagerEotThreshold: n })
+          }
+        />
+      ) : null}
+    </Row>
   );
-}
-
-/** What the chat's agent is told on each turn spoken on a direct call (spec/07 § Direct calls). */
-export function DirectCallReplyRow(): JSX.Element {
-  return <PromptLink id="voice.direct-call-reply" title="How the agent answers on a call" />;
 }

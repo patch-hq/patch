@@ -10,11 +10,18 @@ import {
   type OutboxEntry,
   type OutboxTurn,
 } from '@patch/outbox';
+import { ApiError } from '../rest/request.js';
+import { changeKinds, type ChangeName } from '../changes/kinds.js';
+import { changeLanded } from '../changes/landed.js';
 import { errorCopy, isTransientChatError, type WireEvent } from '@patch/wire';
 import { useChatStore } from '../chat/store.js';
 import type { ChatEventEntry } from '../chat/types.js';
 import { deliveryPlatform, platform } from '../platform.js';
 import { useToolsStore } from '../stores/toolsStore.js';
+
+/** A chat the server has never heard of or no longer holds: the change has nothing left to apply to. */
+const goneOnNotFound = (entry: { name: string }): boolean =>
+  entry.name.startsWith('chat.') && entry.name !== 'chat.spawn';
 
 export const outbox = new Outbox({
   storage: {
@@ -41,6 +48,23 @@ export const outbox = new Outbox({
       });
     }
   },
+  sendChange: async (entry, signal) => {
+    const kind = changeKinds[entry.name as ChangeName] as
+      | { send(body: unknown, signal: AbortSignal): Promise<unknown> }
+      | undefined;
+    if (!kind) throw new Error(`unknown change ${entry.name}`);
+    try {
+      const answer = await kind.send(entry.body, signal);
+      changeLanded.emit({ name: entry.name, body: entry.body, answer, gone: false });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404 && goneOnNotFound(entry)) {
+        useChatStore.getState().removeChat(entry.lane);
+        changeLanded.emit({ name: entry.name, body: entry.body, answer: null, gone: true });
+        return;
+      }
+      throw e instanceof ApiError ? new Error(e.detail ?? e.message) : e;
+    }
+  },
   release: (entry) => deliveryPlatform().outbox.release?.(entry),
 });
 
@@ -49,8 +73,8 @@ function rowPatch(entry: OutboxEntry): Partial<ChatEventEntry> {
   const refs = entry.files.flatMap((f) => (f.ref ? [f.ref] : []));
   const upload = { done: refs.length, total: entry.files.length };
   switch (phaseOf(entry)) {
-    case 'failed':
-      return entry.failure!.stage === 'upload'
+    case 'notSent':
+      return entry.failure?.stage === 'upload'
         ? { upload: { ...upload, failed: true }, deliveryPending: false }
         : { upload: undefined, deliveryPending: false, deliveryFailed: true };
     case 'uploading':
@@ -99,22 +123,19 @@ export function echo(entry: OutboxEntry): void {
 
 function mirror(change: OutboxChange): void {
   const chats = useChatStore.getState();
-  switch (change.type) {
-    case 'failed':
-      if (change.entry.retryOfSeq !== undefined) {
-        chats.cancelRetryAttempt(change.entry.chatId, change.entry.retryOfSeq);
-        platform().toast.error(errorCopy.failed('send'), { detail: change.entry.failure!.message });
-        return;
-      }
-      echo(change.entry);
-      return;
-    case 'upsert':
-      echo(change.entry);
-      return;
-    case 'remove':
-      if (change.delivered) chats.clearDelivery(change.chatId, change.localId);
-      else chats.removeLocalMessage(change.chatId, change.localId);
+  if (change.type === 'remove') {
+    if (change.delivered) chats.clearDelivery(change.lane, change.localId);
+    else chats.removeLocalMessage(change.lane, change.localId);
+    return;
   }
+  const { entry } = change;
+  if (entry.kind !== 'turn') return;
+  if (change.type === 'failed' && entry.retryOfSeq !== undefined) {
+    chats.cancelRetryAttempt(entry.chatId, entry.retryOfSeq);
+    platform().toast.error(errorCopy.failed('send'), { detail: entry.failure!.message });
+    return;
+  }
+  echo(entry);
 }
 outbox.subscribe(mirror);
 

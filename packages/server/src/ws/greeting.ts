@@ -5,7 +5,9 @@ import type { DraftAttachmentStore } from '../draft-attachments.js';
 import type { HostLink } from '../host-link.js';
 import type { NewChatDraftStore } from '../new-chat-drafts.js';
 import type { TaskStore } from '../tasks.js';
+import type { ReportStore } from '../reports.js';
 import type { ViewPositionStore } from '../view-position.js';
+import type { ListViewStore } from '../list-view.js';
 import type { HostPresence } from './host-presence.js';
 import type { HostReports } from './host-reports.js';
 import type { CallRelay } from './call-relay.js';
@@ -18,8 +20,10 @@ export interface GreetingDeps {
   composerDrafts?: Pick<ComposerDraftStore, 'list'>;
   composerAttachments?: Pick<DraftAttachmentStore, 'list'>;
   viewPosition?: Pick<ViewPositionStore, 'get'>;
+  listView?: Pick<ListViewStore, 'get'>;
   newChatDrafts?: Pick<NewChatDraftStore, 'list'>;
   tasks?: Pick<TaskStore, 'state'>;
+  agentReports?: Pick<ReportStore, 'state'>;
   newChatAttachments?: Pick<DraftAttachmentStore, 'list'>;
   /** The chat record is held, so a surface follows chats on the account feed. */
   accountFeed: boolean;
@@ -74,8 +78,10 @@ export function sendGreeting(
   }
   const viewPosition = deps.viewPosition?.get();
   if (viewPosition) send({ type: 'view_position.updated', ...viewPosition });
+  if (deps.listView) send({ type: 'list_view.updated', ...deps.listView.get() });
   if (deps.newChatDrafts) send({ type: 'new_chat_draft.list', drafts: deps.newChatDrafts.list() });
   if (deps.tasks) send(deps.tasks.state());
+  if (deps.agentReports) send(deps.agentReports.state());
   if (deps.newChatAttachments) {
     send({
       type: 'new_chat_draft.attachments_list',
@@ -99,7 +105,7 @@ export function sendGreeting(
     const folders = deps.reports.foldersOf(hostId);
     if (folders) send(folders);
   }
-  for (const event of deps.calls.snapshot()) send(event);
+  send(deps.calls.snapshot());
   const shared = deps.sharedSettings?.();
   if (shared) send(shared);
   const timersNow = deps.timersSnapshot?.();

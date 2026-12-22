@@ -20,10 +20,6 @@ function show(row: ChatRowT): React.ReactElement {
 vi.mock('../src/components/ChatLongPressSheet', () => ({
   showChatLongPressSheet: vi.fn(),
   showChatSnoozeSheet: vi.fn(),
-  showHiddenChat: vi.fn(),
-  toggleArchive: vi.fn(),
-  togglePin: vi.fn(),
-  unsnoozeChat: vi.fn(),
 }));
 
 function makeRow(chatId: string, hostId: string, name = 'Fix login'): ChatRowT {

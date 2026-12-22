@@ -12,10 +12,12 @@
 // in `welcomeSlots`, and draw it in `STEP_VIEWS`.
 
 import {
-  usePresenceStore,
-  DEFAULT_PREFERENCES,
   anyProviderConnected,
+  saveSettings,
+  usePreference,
   usePreferencesStore,
+  usePresenceStore,
+  permissionModeLabel,
 } from '@patch/client';
 import type { JSX } from 'react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
@@ -26,6 +28,7 @@ import { enterApp } from '../layout/boot.js';
 import { useQuery } from '@tanstack/react-query';
 import {
   ACCOUNT_PROVIDERS,
+  DEFAULT_SHARED_SETTINGS,
   accountsForBackend,
   accountsKeyForBackend,
   backendIdForModel,
@@ -44,15 +47,13 @@ import { api } from '../api/rest.js';
 import { ErrorDetail } from '../components/ErrorDetail.js';
 import { requestInstall } from '../lib/useInstallPickedProviders.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
-import { permissionModeLabel } from '../lib/permissionModeLabel.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { backendTaskId } from '../lib/backendTasks.js';
 import { noUsageText, useBackendLimit } from '../lib/accountLimits.js';
 import { MachinesStep } from './welcome/MachinesStep.js';
 import { usePairedPhone } from '../lib/usePairedPhone.js';
 import { PROVIDERS as PROVIDER_CARDS } from './settings/providers.js';
-import { useModelOptions } from './settings/modelOptions.js';
-import { patchShared } from './settings/sharedWrite.js';
+import { useModelOptions } from '@patch/client';
 import { serverOrigin } from '../lib/serverOrigin.js';
 
 /** Where a new user gets the phone app. */
@@ -183,14 +184,14 @@ const BackContext = createContext<(() => void) | null>(null);
 
 function Footer({
   onNext,
-  ready,
+  ready = true,
   label = 'Continue',
   skip,
   onSkip = onNext,
   primary = true,
 }: {
   onNext: () => void;
-  ready: boolean;
+  ready?: boolean;
   label?: string;
   skip?: string;
   /** What the quiet action does; it moves on unless told otherwise. */
@@ -402,8 +403,7 @@ function useJustInstalled(installing: boolean, failed: boolean): boolean {
 }
 
 function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
-  const value = usePreferencesStore((s) => s.preferences.permissionModeDefault);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const value = usePreference((p) => p.permissionModeDefault);
   const connectedIds = useConnectedProviderIds();
   // Only what the connected providers can run, each described by what it does.
   // A stored default none of them can run (`auto` with only Codex) is moved to
@@ -412,10 +412,10 @@ function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
   const modes = permissionModesForProviders(connectedIds);
   const shown = permissionModeForProviders(value, connectedIds);
   useEffect(() => {
-    if (loaded && shown !== value) {
-      void patchShared('permission mode', { permissionModeDefault: shown });
+    if (shown !== value) {
+      void saveSettings('permission mode', { permissionModeDefault: shown });
     }
-  }, [loaded, shown, value]);
+  }, [shown, value]);
   return (
     <section className="welcome-step" data-testid="welcome-permissions">
       <h1>How much should agents ask first?</h1>
@@ -425,17 +425,16 @@ function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
             key={m}
             id={`welcome-mode-${m}`}
             checked={shown === m}
-            disabled={!loaded}
             title={permissionModeLabel(m)}
             hint={permissionModeHint(m, connectedIds)}
             warn={PERMISSION_MODE_COPY[m].warns}
             onPick={() =>
-              void patchShared('permission mode', { permissionModeDefault: m as PermissionMode })
+              void saveSettings('permission mode', { permissionModeDefault: m as PermissionMode })
             }
           />
         ))}
       </div>
-      <Footer onNext={onNext} ready={loaded} />
+      <Footer onNext={onNext} />
     </section>
   );
 }
@@ -483,9 +482,8 @@ export function recommendedModels<T extends { id: string }>(
 }
 
 function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
-  const preferences = usePreferencesStore((s) => s.preferences);
+  const preferences = usePreference((p) => p);
   const value = preferences.defaultModel;
-  const loaded = usePreferencesStore((s) => s.loaded);
   const secrets = usePreferencesStore((s) => s.shared?.secrets);
   const connected = usePreferencesStore((s) => anyProviderConnected(s.shared)) === true;
   const { options: all, problem, loading } = useModelOptions(value);
@@ -505,7 +503,7 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
     // The Manager and jobs start on the model chosen here, so what is shown
     // chosen is what every new thing uses.
     const others = Object.fromEntries(CHAT_MODEL_SETTINGS.map((k) => [k, id]));
-    void patchShared('default model', { defaultModel: id, ...others });
+    void saveSettings('default model', { defaultModel: id, ...others });
   };
   // A default on a provider that isn't connected, or the untouched factory
   // default (the dearest model), reads as the recommended one and is written
@@ -513,9 +511,7 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
   // Nothing is written on arrival: the list may still be loading.
   const start = def?.id;
   const replaced =
-    loaded &&
-    secrets !== undefined &&
-    (!runnable(value) || value === DEFAULT_PREFERENCES.defaultModel);
+    secrets !== undefined && (!runnable(value) || value === DEFAULT_SHARED_SETTINGS.defaultModel);
   // What the person clicked wins, even when it is the factory default.
   const [picked, setPicked] = useState<string | null>(null);
   const current = picked ?? (replaced && start !== undefined ? start : value);
@@ -534,7 +530,6 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
             key={m.id}
             id={`welcome-model-${m.id}`}
             checked={current === m.id}
-            disabled={!loaded}
             title={compactModelLabel(m.id, m.label === m.id ? undefined : m.label)}
             onPick={() => {
               setPicked(m.id);
@@ -568,7 +563,7 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
           ) : null}
         </div>
       ) : null}
-      <Footer onNext={advance} ready={loaded && !loading && (!connected || runnable(current))} />
+      <Footer onNext={advance} ready={!loading && (!connected || runnable(current))} />
     </section>
   );
 }
@@ -762,7 +757,6 @@ function QrCode({
 function Option({
   id,
   checked,
-  disabled,
   title,
   hint,
   warn = false,
@@ -770,7 +764,6 @@ function Option({
 }: {
   id: string;
   checked: boolean;
-  disabled: boolean;
   title: string;
   hint?: string | undefined;
   /** Draw the hint as a warning. */
@@ -782,7 +775,6 @@ function Option({
       <input
         type="radio"
         checked={checked}
-        disabled={disabled}
         onChange={() => {
           if (!checked) onPick();
         }}

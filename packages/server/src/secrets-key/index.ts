@@ -5,7 +5,7 @@
 // cannot keep the key, and says so.
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { defaultServerHome } from '../config.js';
 import { decrypt } from './crypto.js';
@@ -50,38 +50,11 @@ function checkSecrets(key: Buffer, secretsPath: string): void {
 /** The key is not stored anywhere, but the secrets it locked are. */
 export class KeyMissing extends Error {}
 
-/**
- * The account's key, from its store. A server from before keys left the data
- * folder still has `secrets.key` there: it is wrapped into the store, checked
- * against `secrets.json` by reading it back, and only then deleted. Anything
- * that fails leaves the file where it is. A fresh account gets a key made
- * straight into the store.
- */
+/** The account's key, from its store. A fresh account gets a key made straight into the store. */
 export function obtainKey(store: AccountKeyStore, accountDir: string): Buffer {
-  const secretsPath = join(accountDir, 'secrets.json');
-  const legacy = join(accountDir, 'secrets.key');
-  if (existsSync(legacy)) {
-    try {
-      const key = keyFromText(readFileSync(legacy, 'utf8'));
-      const held = store.get();
-      if (held && !held.equals(key)) {
-        throw new Error('a different key is already stored for this account');
-      }
-      store.set(key);
-      const stored = store.get();
-      if (!stored?.equals(key)) throw new Error('the stored key did not read back the same');
-      checkSecrets(stored, secretsPath);
-      rmSync(legacy);
-      return stored;
-    } catch (err) {
-      throw new KeyStoreError(
-        `${legacy} could not be moved out of the data folder, so it stays there: ${(err as Error).message}`,
-      );
-    }
-  }
   const stored = store.get();
   if (stored) return stored;
-  if (existsSync(secretsPath)) throw new KeyMissing();
+  if (existsSync(join(accountDir, 'secrets.json'))) throw new KeyMissing();
   const made = randomBytes(32);
   store.set(made);
   return made;

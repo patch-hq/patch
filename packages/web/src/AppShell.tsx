@@ -7,16 +7,16 @@
 // keyboard-shortcut wiring, the offline banner, the incoming-call banner,
 // and the routed main panel.
 
+import { watchChangeNotices } from './lib/changeNotices.js';
 import type { JSX } from 'react';
 import { useSidebarStore } from './stores/sidebarStore.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useInstallPickedProviders } from './lib/useInstallPickedProviders.js';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   SPECIAL_THREAD_IDS,
   errorCopy,
-  whenReached,
   inSnoozedSection,
   type ExperimentalFeatureKey,
   deriveBadge,
@@ -33,16 +33,15 @@ import { ToolsPanel } from './components/ToolsPanel.js';
 import { ContextPanel } from './components/ContextPanel.js';
 import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThreadsPanel.js';
 import { ColumnDivider } from './components/ColumnDivider.js';
-import { OfflineBanner } from './components/OfflineBanner.js';
+import { OfflineLine } from './components/OfflineLine.js';
+import { UpdateNeededBanner } from './components/UpdateNeededBanner.js';
 import { TimersBar } from './components/TimersBar.js';
 import { CardsBar } from './components/CardsBar.js';
 import { initDesktopTimers } from './lib/desktopTimers.js';
-import { HostOfflineBanner } from './components/HostOfflineBanner.js';
 import { HostNotRespondingBanner } from './components/HostNotRespondingBanner.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
-import { ConnectionDiagnosticsGate } from './components/ConnectionDiagnostics.js';
 import { IncomingCallBanner } from './components/IncomingCallBanner.js';
 import { callSurface } from './lib/callSurface.js';
 import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
@@ -78,7 +77,7 @@ import { toggleArchive } from './components/chatActions.js';
 import { focusedChatId, focusedRef, focusedWorkspace } from './model/select.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { captureScreenForAgents } from './lib/captureScreen.js';
-import { useShiftClickGuard } from './lib/shiftClickGuard.js';
+import { useLinkClick } from './lib/linkClick.js';
 import { useResponsiveShell } from './lib/responsiveShell.js';
 import { useZenMode } from './lib/zenMode.js';
 import { useSectionCounts } from './lib/sectionCounts.js';
@@ -90,7 +89,12 @@ import {
   permissionResponses,
   useChatStore,
   useBatchView,
-  usePreferencesStore,
+  requirePreferences,
+  useBatchWatcher,
+  chatFoldersCopy,
+  hostsCopy,
+  useLink,
+  usePresenceStore,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
@@ -103,12 +107,11 @@ import { loadChatIndex } from './lib/chatIndex.js';
 
 /** A shortcut for an experimental feature does nothing until that feature's switch in Settings → Experimental features is on. */
 function experimentalOn(key: ExperimentalFeatureKey): boolean {
-  return usePreferencesStore.getState().preferences[key];
+  return requirePreferences()[key];
 }
 import { useVoiceStore } from './stores/voiceStore.js';
 import { activePadMic } from './lib/padMic.js';
 import { composerHotkeyDown, composerHotkeyUp } from './lib/composerMic.js';
-import { api } from './api/rest.js';
 import { useDiscardUnsentNewChats } from './lib/unsentNewChat.js';
 import { setActiveWs } from './api/ws.js';
 import { CHAT_INDEX_STALE_EVENT } from './connection/chatEvents.js';
@@ -123,7 +126,6 @@ import {
 } from './lib/voiceController.js';
 import { getDesktopBridge } from './lib/desktopBridge.js';
 import { initNotificationActionBridge } from './lib/notificationActionBridge.js';
-import { useBatchWatcher } from './lib/batchNotifier.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
@@ -139,9 +141,8 @@ export function AppShell(): JSX.Element {
   useBatchWatcher();
   // Manager per project/batch (patch/todo.md § Features to add): wake on the
   // interval or when an agent stops, and surface the decisions that need you.
-  // spec/14 § Links and the web panel: a shift-click on an in-app link would
-  // otherwise fall through to the browser and reload the single window.
-  useShiftClickGuard();
+  // spec/14 § Links and web tabs: where a clicked link goes.
+  useLinkClick();
   // spec/09 § `### desktop` — clicking a native toast opens the chat it came
   // from, and the tray's "Version & updates…" opens Settings. Main can only
   // raise the window; the routing has to happen here.
@@ -173,7 +174,6 @@ export function AppShell(): JSX.Element {
   // (spec/14 § New chat drafts).
   useDiscardUnsentNewChats();
   const focusedChat = useLayoutStore((s) => focusedChatId(s));
-  const newChatFocused = useLayoutStore((s) => focusedRef(s)?.kind === 'newChat');
   useStatusIndicators();
   useLeaveWhenArchivedElsewhere();
   const pushError = useUiStore((s) => s.pushError);
@@ -188,14 +188,14 @@ export function AppShell(): JSX.Element {
   }, [queryClient]);
 
   // Cold-start: GET /api/chats → hydrate sidebar BEFORE the WS arrives.
-  const { error: chatsError, isSuccess: chatsLoaded } = useQuery({
+  const { isSuccess: chatsLoaded } = useQuery({
     queryKey: ['chats'],
     queryFn: loadChatIndex,
   });
 
   // The snapshot above leaves snoozed chats out; the sidebar folds them into
   // their project, so they follow it in (after it, because hydrate replaces).
-  const { error: snoozedError } = useQuery({
+  useQuery({
     queryKey: ['chats-snoozed'],
     queryFn: async () => {
       await loadSnoozedChats();
@@ -203,46 +203,19 @@ export function AppShell(): JSX.Element {
     },
     enabled: chatsLoaded,
   });
-  useEffect(() => {
-    if (snoozedError) {
-      pushError(errorCopy.title('loadChatsFailed'), { detail: snoozedError as Error });
-    }
-  }, [snoozedError, pushError]);
 
+  // The folder roster (spec/04 § Folders → Folder roster), read from the device copy and refreshed
+  // when the link is up. Separate from the chats above because that query excludes archived chats,
+  // so it cannot see a folder whose chats are ALL archived — which is exactly the folder the new-chat picker has to keep offering.
+  const folderRoster = chatFoldersCopy();
+  const folders = folderRoster.use((c) => c.value?.folders);
+  const link = useLink();
   useEffect(() => {
-    if (chatsError) {
-      pushError(errorCopy.title('loadChatsFailed'), { detail: chatsError as Error });
-    }
-  }, [chatsError, pushError]);
-
-  // Cold-start: GET /api/chats/folders → the folder roster (spec/04 § Folders →
-  // Folder roster). Separate from the chats query above because that one
-  // excludes archived chats, so it cannot see a folder whose chats are ALL
-  // archived — which is exactly the folder the new-chat picker has to keep offering. One row per folder, so it stays cheap.
-  const { error: folderRosterError } = useQuery({
-    queryKey: ['chat-folders'],
-    queryFn: async () => {
-      const r = await whenReached(() => api.listChatFolders());
-      // NO FALLBACK: a response without a `folders` array is a broken server,
-      // not an empty roster. Throwing routes it to the toast below; coercing it
-      // to `[]` would silently render the very bug this roster exists to fix.
-      if (!Array.isArray(r.folders)) {
-        throw new Error(`malformed folder roster: ${JSON.stringify(r)}`);
-      }
-      useSidebarStore.getState().setFolderRoster(r.folders);
-      return r;
-    },
-  });
-
+    if (link === 'up') void folderRoster.refresh();
+  }, [link, folderRoster]);
   useEffect(() => {
-    // NO FALLBACK — a roster that failed to load is a visibly short Recent
-    // projects list, so say so rather than quietly rendering the stale one.
-    if (folderRosterError) {
-      pushError(errorCopy.title('loadProjectsFailed'), {
-        detail: folderRosterError as Error,
-      });
-    }
-  }, [folderRosterError, pushError]);
+    if (folders) useSidebarStore.getState().setFolderRoster(folders);
+  }, [folders]);
 
   // Cold-start + live refresh of the sidebar's section counts (spec/04
   // § Section counts). Shared with the dev harness so the e2e suite drives the
@@ -254,20 +227,6 @@ export function AppShell(): JSX.Element {
   // each one (see lib/documentTitle.ts).
   useDocumentTitleSync();
   useFrontChatReport();
-
-  // The account preferences the voice layer reads without an await — the
-  // address word a quiet call gates utterances on (spec/07 § Session modes).
-  // Settings re-reads them on its own poll; this is the boot load, so a call
-  // opened before Settings was ever visited still carries the right word.
-  useEffect(() => {
-    void usePreferencesStore
-      .getState()
-      .load()
-      .then(() => {
-        const { error } = usePreferencesStore.getState();
-        if (error !== null) pushError(errorCopy.title('loadSettingsFailed'), { detail: error });
-      });
-  }, [pushError]);
 
   // Info and ok toasts do not follow the person to another view; an error stays
   // until it is dismissed (spec/14 § Toasts).
@@ -281,6 +240,13 @@ export function AppShell(): JSX.Element {
 
   // Follow a call to the chat it moves to (spec/07 § Switching a call's chat).
   useEffect(() => startCallSwitchFollow(), []);
+  useEffect(() => watchChangeNotices(), []);
+
+  // Hosts read as last known until the server greets this device.
+  useEffect(() => {
+    const known = hostsCopy().use.getState().value;
+    if (known) usePresenceStore.getState().setHosts(known);
+  }, []);
 
   // Open the WS once.
   useEffect(() => {
@@ -361,7 +327,7 @@ export function AppShell(): JSX.Element {
       offs.push(
         bridge.onMeetingSignal(({ phase }) => {
           // Experimental: with Meeting mode off the shell's call detection is ignored.
-          if (!usePreferencesStore.getState().preferences.experimentalMeetings) return;
+          if (!requirePreferences().experimentalMeetings) return;
           if (phase === 'ended') {
             const capturing = useMeetingStore.getState().capturingChatId;
             if (capturing) endMeeting(capturing);
@@ -389,33 +355,6 @@ export function AppShell(): JSX.Element {
   // spec/16 § Timers and alarms — the desktop shell rings a timer natively when
   // its window is hidden; this hands it the timers and takes its Stop back.
   useEffect(() => initDesktopTimers(), []);
-
-  // Electron bridge: the embedded web panel is a SIDE panel (spec/14 § Links
-  // and the web panel). Main docks it to the right edge and tells the renderer
-  // how wide it is; the app pads itself by exactly that width so the chat and
-  // composer stay visible and usable beside it instead of being covered. 0 =
-  // closed → the padding is removed entirely, restoring the full-width app.
-  // The same width drives the floating divider below, so it tracks main's
-  // pushes (a drag it started, a window resize keeping the same share) as well
-  // as a resize this renderer itself just asked for.
-  const [panelWidth, setPanelWidth] = useState(0);
-  useEffect(() => {
-    const bridge = getDesktopBridge();
-    if (!bridge?.onPanelInset) return;
-    const off = bridge.onPanelInset(({ width }) => {
-      document.body.style.paddingRight = width > 0 ? `${width}px` : '';
-      // Native panel draws above the page, so modals must stop at its edge.
-      if (width > 0) document.documentElement.style.setProperty('--panel-inset', `${width}px`);
-      else document.documentElement.style.removeProperty('--panel-inset');
-      setPanelWidth(width);
-    });
-    return () => {
-      off();
-      document.body.style.paddingRight = '';
-      document.documentElement.style.removeProperty('--panel-inset');
-      setPanelWidth(0);
-    };
-  }, []);
 
   // Global voice-overlay keys (spec/07 ## Voice-input modes):
   //   - Esc cancels an in-flight voice note (no send) or ends a call.
@@ -678,19 +617,12 @@ export function AppShell(): JSX.Element {
 
   return (
     <div className={`app-shell${zen ? ' zen' : ''}`} data-testid="app-shell">
-      <OfflineBanner />
+      <OfflineLine />
+      <UpdateNeededBanner />
       <TimersBar />
       <CardsBar />
       <ViewPositionSync ws={wsRef.current} />
-      {/* App-level, not per-chat: the WS can be connected while every daemon
-          is offline, and that is just as true on Jobs/Settings/New chat as it
-          is inside an open chat (Patch Updates: "a bar when something not
-          connected on main screen"). Rendering it once here, instead of inside
-          ChatRoute, means it is never missing on the screens that aren't a
-          chat, and never doubled on the ones that are. */}
       <HostNotRespondingBanner />
-      {/* A chat on an away host says so in its own banner; this one speaks only where none does. */}
-      {focusedChat === null ? <HostOfflineBanner newChat={newChatFocused} /> : null}
       {/* The one update prompt: a newer shell build or page is ready and
           waiting to be asked. Renders nothing until one is. */}
       <UpdateBanner />
@@ -734,23 +666,6 @@ export function AppShell(): JSX.Element {
         <SideThreadsReconciler />
         {zen ? null : <SideThreadsPanel floating />}
       </div>
-      {/* The web panel is a native Electron view outside this DOM (spec/14 §
-          Links and the web panel), so its divider can't be a flex sibling like
-          the sidebar's or the editor rail's — it floats at the boundary of the
-          `paddingRight` inset above, fixed to the window. Dragging it tells
-          main to resize the real views; the resulting `patch:panel-inset`
-          echo (onPanelInset above) is what moves it and the padding together. */}
-      {panelWidth > 0 ? (
-        <ColumnDivider
-          side="right"
-          width={panelWidth}
-          onResize={(next) => getDesktopBridge()?.resizePanel?.(next)}
-          onReset={() => getDesktopBridge()?.resetPanelWidth?.()}
-          testId="panel-divider"
-          className="panel-divider"
-          style={{ right: panelWidth }}
-        />
-      ) : null}
       <IncomingCallBanner
         onAccept={(callId, chatId) => acceptCall(callId, chatId)}
         onDismiss={(callId) => callSurface.decline(callId)}
@@ -788,7 +703,6 @@ export function AppShell(): JSX.Element {
         }}
       />
       <ShortcutCheatSheet />
-      <ConnectionDiagnosticsGate />
       <ErrorToasts />
       <SnoozeSheet />
       <GoalEditorHost />

@@ -6,13 +6,13 @@
 
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { problemText, usePreferencesStore } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { voiceDeviceState } from '@patch/wire/audio';
-import { Chip, Row } from './ui.js';
-import { useDevices, type LinkedDevice } from './DevicesPage.js';
-import { problemText } from './sharedWrite.js';
+import { Row } from './ui.js';
+import { useDevices, type LinkedDevice } from './DevicesRows.js';
 import { serverOrigin } from '../../lib/serverOrigin.js';
+import { Tag } from '../../components/Tag.js';
 
 /** Where the Voice PE firmware's web setup page lives. */
 const VOICE_PE_SETUP_URL = 'https://patch-hq.github.io/patch-voice-pe/';
@@ -92,7 +92,6 @@ function Connect({
 
 /** The rows of the Voice devices section. */
 export function VoiceDevicesRows(): JSX.Element {
-  const qc = useQueryClient();
   const { devices, revoke } = useVoiceDevices();
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
@@ -120,7 +119,7 @@ export function VoiceDevicesRows(): JSX.Element {
       setNaming(false);
       setName('');
       // The new device is in the list at once, waiting for it to connect.
-      await qc.invalidateQueries({ queryKey: ['settings'] });
+      await usePreferencesStore.getState().load();
     } catch (e) {
       setError(problemText(e));
     } finally {
@@ -140,12 +139,12 @@ export function VoiceDevicesRows(): JSX.Element {
             {...(d.fwVersion ? { sub: `Firmware ${d.fwVersion}` } : {})}
             testid={`device-${d.surfaceId}`}
           >
-            <Chip
-              {...(st.state === 'off' ? {} : { state: st.state })}
-              testid={`device-${d.surfaceId}-state`}
+            <Tag
+              {...(st.state === 'on' ? { tone: 'accent' as const } : {})}
+              data-testid={`device-${d.surfaceId}-state`}
             >
               {st.text}
-            </Chip>
+            </Tag>
             <button
               type="button"
               className="btn btn-ghost"

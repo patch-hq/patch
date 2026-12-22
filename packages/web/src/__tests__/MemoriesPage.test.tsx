@@ -3,11 +3,11 @@
 // memory's text when it is opened, and nothing is patched locally: an edit or a
 // delete goes to the server and the list is read again.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act } from '@testing-library/react';
 import type { MemoryDetail } from '@patch/wire';
-import { scopeLabel } from '../routes/settings/MemoriesPage.js';
+import { scopeLabel } from '../routes/settings/MemoriesRows.js';
 import { MEMORIES_CHANGED_EVENT } from '../connection/accountEvents.js';
 import { setActiveWs } from '../api/ws.js';
 import {
@@ -105,15 +105,14 @@ function memoriesServer(initial: MemoryDetail[]) {
 
 async function openPage(all: MemoryDetail[], memoryEnabled = true) {
   const server = memoriesServer(all);
-  const prefs = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+  const prefs = preferencesServer(() => requirePreferences() as never);
   vi.stubGlobal(
     'fetch',
     makeFetch({}, (u, init) => server.handler(u, init) ?? prefs.handler(u, init)),
   );
   usePreferencesStore.setState({
-    loaded: true,
     preferences: {
-      ...usePreferencesStore.getState().preferences,
+      ...requirePreferences(),
       harnessMemoryEnabled: memoryEnabled,
     },
   });

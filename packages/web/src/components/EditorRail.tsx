@@ -7,7 +7,7 @@
 // tree) and `FileEditorTab.tsx` (one open file, one pane tab) are built
 // from: `WholeFileEditor`/`InlineDiffView`/`FileDiffPanel`/`DiffPanel`/
 // `SaveConflictModal`/`BrowseSkeleton`/`FileTreeRows`/`FileSearch` and a
-// handful of pure helpers (`detectSaveConflict`, `agentDiffPlan`,
+// handful of pure helpers (`agentDiffPlan`,
 // `headDiffPlan`, `buildFileTree`, `isPreviewableBinary`, `inferLanguage`, …).
 //
 // NO FALLBACK: if Monaco fails to mount, callers surface an error toast
@@ -21,8 +21,9 @@ import { useChatStore } from '@patch/client';
 import { MONACO_THEME } from '../lib/monacoTheme.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
 import { isSubmitChord } from '../lib/submitChord.js';
-import { ModalOverlay } from './ModalOverlay.js';
+import { Modal } from './Modal.js';
 import { isPlainEnter } from '../lib/submitChord.js';
+import { Tag } from './Tag.js';
 
 /**
  * Pull in the self-hosted Monaco bootstrap (installs `MonacoEnvironment` and
@@ -172,37 +173,6 @@ export function useDiffEditorCleanup(): {
  */
 export function isWholeFileView(original: string): boolean {
   return original === '';
-}
-
-/**
- * Save-conflict check (spec/14 § File browser — save conflicts). Zed's model:
- * no merge, no OT/CRDT — a save either lands cleanly or the user is asked to
- * choose, explicitly, between the two whole-file outcomes.
- *
- * `baseline` is the on-disk content the open draft was FIRST typed against
- * (`BrowseChatState.draftBaseline`); `onDisk` is what a fresh read says is
- * there right now; `draft` is what Save is about to write. A conflict exists
- * only when the disk has genuinely moved AND that move isn't already the
- * exact bytes this save would produce anyway:
- *
- *   - `onDisk === baseline` → nothing else touched the file since this draft
- *     started. A plain, ordinary save.
- *   - `onDisk === draft` → the file already reads exactly what would be
- *     written (e.g. a duplicate save, or another surface wrote the identical
- *     content). Nothing would actually be lost by proceeding.
- *   - otherwise → the disk holds bytes neither this draft's starting point
- *     nor its ending point — someone else's edit is sitting there, and
- *     overwriting it silently would be real data loss.
- */
-export function detectSaveConflict(params: {
-  baseline: string;
-  onDisk: string;
-  draft: string;
-}): boolean {
-  const { baseline, onDisk, draft } = params;
-  if (onDisk === baseline) return false;
-  if (onDisk === draft) return false;
-  return true;
 }
 
 /**
@@ -669,9 +639,9 @@ export function DiffPanel({
       data-view={wholeFile ? 'file' : 'diff'}
     >
       <header className="diff-panel-header">
-        <span className="diff-panel-tool" data-testid="diff-panel-tool">
+        <Tag tone="accent" className="diff-panel-tool" data-testid="diff-panel-tool">
           {diff.tool}
-        </span>
+        </Tag>
         <span className="diff-panel-path" data-testid="diff-panel-path">
           {diff.filePath}
         </span>
@@ -844,64 +814,49 @@ export function SaveConflictModal({
   onOverwrite?: () => void;
   onCancel: () => void;
 }): JSX.Element {
-  useEffect(() => {
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCancel();
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
-
   return (
-    <ModalOverlay testId="save-conflict-overlay">
-      <div className="modal-backdrop" data-testid="save-conflict-backdrop" onClick={onCancel} />
-      <div
-        className="modal-card save-conflict-modal"
-        data-testid="save-conflict-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="File changed elsewhere"
-      >
-        <h2 className="modal-title">File changed elsewhere</h2>
-        <p className="modal-message">
-          {path} was changed on disk since you started editing it. Reload to discard your changes
-          and see the latest version, or overwrite it with what you have here.
-        </p>
-        <div className="modal-actions">
+    <Modal
+      testId="save-conflict-modal"
+      label="File changed elsewhere"
+      className="modal-card save-conflict-modal"
+      onClose={onCancel}
+    >
+      <h2 className="modal-title">File changed elsewhere</h2>
+      <p className="modal-message">
+        {path} was changed on disk since you started editing it. Reload to discard your changes and
+        see the latest version, or overwrite it with what you have here.
+      </p>
+      <div className="modal-actions">
+        <button
+          type="button"
+          className="btn btn-lg"
+          data-testid="save-conflict-cancel"
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-lg"
+          data-testid="save-conflict-reload"
+          autoFocus={onOverwrite === undefined}
+          onClick={onReload}
+        >
+          Reload
+        </button>
+        {onOverwrite ? (
           <button
             type="button"
-            className="btn btn-lg"
-            data-testid="save-conflict-cancel"
-            onClick={onCancel}
+            className="btn btn-lg btn-danger"
+            data-testid="save-conflict-overwrite"
+            autoFocus
+            onClick={onOverwrite}
           >
-            Cancel
+            Overwrite
           </button>
-          <button
-            type="button"
-            className="btn btn-lg"
-            data-testid="save-conflict-reload"
-            autoFocus={onOverwrite === undefined}
-            onClick={onReload}
-          >
-            Reload
-          </button>
-          {onOverwrite ? (
-            <button
-              type="button"
-              className="btn btn-lg btn-danger"
-              data-testid="save-conflict-overwrite"
-              autoFocus
-              onClick={onOverwrite}
-            >
-              Overwrite
-            </button>
-          ) : null}
-        </div>
+        ) : null}
       </div>
-    </ModalOverlay>
+    </Modal>
   );
 }
 
@@ -1407,8 +1362,8 @@ export interface TreeNode {
  * directory at a time. Pure + exported so the flat-to-tree conversion is
  * unit-testable without mounting anything.
  *
- * Tolerant of the flat list omitting some intermediate directory (an older
- * host, or a hand-built fixture in a test): a file whose parent directory
+ * The flat list names files, not the directories above them (the host's git
+ * listing carries only files and empty directories): a file whose parent directory
  * has no explicit entry gets one SYNTHESIZED so it still has somewhere to
  * live. When the real entry for that directory turns up later in the list
  * (order is not assumed), it fills in the synthesized placeholder's type/

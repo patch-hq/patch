@@ -1,6 +1,6 @@
 // Root layout: bootstraps services, mounts persistent overlays.
 
-import { useBatchStore } from '@patch/client';
+import { useBatchStore, useBatchWatcher } from '@patch/client';
 import { CallStrip } from '../src/components/CallStrip';
 import { useFollowCallSwitch } from '../src/lib/callSwitchFollow';
 import { CallCamera } from '../src/components/CallCamera';
@@ -9,6 +9,7 @@ import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RootFrame, StatusBarStrip, useDefaultTextStyle } from '../src/components/RootFrame';
 import { isVoiceApp } from '../src/lib/appVariant';
+import { SettingsGate, gatedScreen } from '../src/components/SettingsGate';
 import { VoiceRootLayout } from '../src/voice/VoiceRootLayout';
 import { Stack, useRootNavigationState, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { AppErrorScreen } from '../src/components/AppErrorScreen';
@@ -34,7 +35,6 @@ import { initShareIntent } from '../src/lib/nativeShare';
 import { useShareStore } from '../src/stores/shareStore';
 import { startVoiceNote } from '../src/lib/voiceNote';
 import { startCall } from '../src/lib/voiceCall';
-import { useBatchWatcher } from '../src/lib/batchNotifier';
 import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
 import { SignInApprovalSheet } from '../src/components/SignInApprovalSheet';
 import { ChatLongPressSheet } from '../src/components/ChatLongPressSheet';
@@ -43,7 +43,7 @@ import { NotificationsDrawer } from '../src/components/NotificationsDrawer';
 import { SnoozeSheet } from '../src/components/SnoozeSheet';
 import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
 import { ContextSheet } from '../src/components/chat/ContextSheet';
-import { ConnectionDiagnosticsGate } from '../src/components/ConnectionDiagnostics';
+import { OfflineLine } from '../src/components/OfflineLine';
 import { SignedOutRedirect } from '../src/components/SignedOutRedirect';
 import { TimeZoneOffer } from '../src/components/TimeZoneOffer';
 import {
@@ -74,6 +74,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.React
 /** Every in-app destination this layout can be asked to open. */
 type NavTarget =
   | `/chats/${string}`
+  | `/reports/${string}`
   | `/settings/hosts?hostId=${string}`
   | '/new-chat'
   | '/share'
@@ -252,6 +253,8 @@ function RootLayout(): React.ReactElement | null {
       // download starts at once when the push named the file.
       navigateWhenReady('/settings/updates');
       if (action.url) void installApk(action.url, action.version ?? 'update');
+    } else if (action.type === 'report') {
+      navigateWhenReady(`/reports/${encodeURIComponent(action.reportId)}`);
     } else if (action.type === 'host') {
       navigateWhenReady(`/settings/hosts?hostId=${encodeURIComponent(action.hostId)}`);
     } else if (action.type === 'settings') {
@@ -354,41 +357,45 @@ function RootLayout(): React.ReactElement | null {
           {/* Pinned above every screen while a call runs (spec/15 § Voice states). */}
           {/* A screen is a display, not a phone (spec/16 § Screens): it draws the
             timers itself and shows no call or handover UI. */}
+          {onScreen ? null : <OfflineLine />}
           {onScreen ? null : (
-            <>
+            <SettingsGate quiet>
               <CallStrip />
               <RemoteCallPill />
               <TimersBar />
               <CardsBar />
-            </>
+            </SettingsGate>
           )}
           {/* The call's self-preview floats over the screens, below the call bar (spec/07 § Video on a call). */}
           <View style={{ flex: 1 }}>
-            <Stack screenOptions={{ headerShown: false }}>
+            <Stack screenOptions={{ headerShown: false }} screenLayout={gatedScreen}>
               {/* New-chat is an INLINE flow — no slide-up-from-the-bottom animation
                 and no dimmed/black overlay. It appears instantly, matching the
                 web new-chat's "rendered immediately, no flash" feel (spec/15
                 ## New chat flow). */}
               <Stack.Screen name="new-chat" options={{ animation: 'none' }} />
             </Stack>
-            <CallCamera />
+            <SettingsGate quiet>
+              <CallCamera />
+            </SettingsGate>
           </View>
-          {onScreen ? null : (
-            <>
-              <ViewPositionSync />
-              <HandoverChip />
-            </>
-          )}
-          <TimeZoneOffer />
-          <SignInApprovalSheet />
-          <VoiceNoteOverlay />
-          <ChatLongPressSheet />
-          <TaskSheets />
-          <SnoozeSheet />
-          <GoalEditorSheet />
-          <ContextSheet />
-          <NotificationsDrawer />
-          <ConnectionDiagnosticsGate />
+          <SettingsGate quiet>
+            {onScreen ? null : (
+              <>
+                <ViewPositionSync />
+                <HandoverChip />
+              </>
+            )}
+            <TimeZoneOffer />
+            <SignInApprovalSheet />
+            <VoiceNoteOverlay />
+            <ChatLongPressSheet />
+            <TaskSheets />
+            <SnoozeSheet />
+            <GoalEditorSheet />
+            <ContextSheet />
+            <NotificationsDrawer />
+          </SettingsGate>
           {/* A credential the server REFUSED is terminal, not a link that might
             come back — leave for pairing rather than sit in a shell that can
             never load anything (spec/10 § Surface). */}
@@ -397,7 +404,9 @@ function RootLayout(): React.ReactElement | null {
             this the app pushes errors nowhere and a failure reads as a dead
             control (NO SILENT FAILURE). Mounted last so it draws on top. */}
           {/* A dictation whose input is not on screen: the pill, spec/07. */}
-          <DictationPill />
+          <SettingsGate quiet>
+            <DictationPill />
+          </SettingsGate>
           <ErrorToasts />
           {/* A ringing call goes over the toasts: nothing may cover Accept and Decline. */}
           <PermissionExplainerModal />

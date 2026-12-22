@@ -1,5 +1,4 @@
-// The first-run guide on the phone. Mirrors packages/web/src/lib/guide.ts —
-// keep the wording in step.
+// The first-run guide on the phone.
 export const GUIDE_PURPOSE = 'Patch runs your coding agents, on this machine or any other.';
 export const GUIDE_ITEMS: readonly string[] = [
   'Start a chat in a folder',

@@ -22,9 +22,10 @@ import {
 import { api } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
-import { BottomSheet } from '../BottomSheet';
-import { promptHref } from '../settings/PromptLink';
-import { problemText } from '../settings/sharedWrite';
+import { Sheet } from '../ui/Sheet';
+import { SheetHeader } from '../ui/SheetHeader';
+import { promptHref } from '../settings/rows/PromptRow';
+import { problemText } from '@patch/client';
 import { Chips, ErrorLine, GroupLabel, Muted, SettingsButton } from '../settings/ui';
 import { StateChip, type StateTone } from '../ui/StateChip';
 
@@ -53,24 +54,15 @@ function useLoaded<T>(
   return state;
 }
 
-function SheetTitle(): React.ReactElement {
-  const colors = useTheme();
-  return (
-    <Text accessibilityRole="header" style={{ ...typography.sectionHeader, color: colors.ink }}>
-      What the agent received
-    </Text>
-  );
-}
-
 export function ContextSheet(): React.ReactElement | null {
   const target = useUiStore((s) => s.contextSheet);
   const close = useUiStore((s) => s.openContextSheet);
   if (target === null) return null;
   return (
-    <BottomSheet testID="context-sheet" onClose={() => close(null)}>
-      <SheetTitle />
+    <Sheet testID="context-sheet" onClose={() => close(null)}>
+      <SheetHeader title="What the agent received" />
       <ContextBody chatId={target.chatId} openedAt={target.seq} onClose={() => close(null)} />
-    </BottomSheet>
+    </Sheet>
   );
 }
 

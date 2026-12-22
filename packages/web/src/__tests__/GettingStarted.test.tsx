@@ -1,4 +1,5 @@
-import { usePresenceStore, usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -24,10 +25,10 @@ beforeEach(() => {
   usePreferencesStore.setState({
     // Dictation on Deepgram with no key saved: not ready, so its step is open.
     preferences: {
-      ...DEFAULT_PREFERENCES,
+      ...DEFAULT_SHARED_SETTINGS,
       voiceConfig: {
-        ...DEFAULT_PREFERENCES.voiceConfig,
-        dictation: { ...DEFAULT_PREFERENCES.voiceConfig.dictation, computer: 'deepgram' },
+        ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+        dictation: { ...DEFAULT_SHARED_SETTINGS.voiceConfig.dictation, computer: 'deepgram' },
       },
     },
     loaded: true,
@@ -50,10 +51,10 @@ describe('getting started card', () => {
     // A key engine whose key the account holds is ready: the step needs no dropping.
     usePreferencesStore.setState({
       preferences: {
-        ...DEFAULT_PREFERENCES,
+        ...DEFAULT_SHARED_SETTINGS,
         voiceConfig: {
-          ...DEFAULT_PREFERENCES.voiceConfig,
-          dictation: { ...DEFAULT_PREFERENCES.voiceConfig.dictation, computer: 'deepgram' },
+          ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+          dictation: { ...DEFAULT_SHARED_SETTINGS.voiceConfig.dictation, computer: 'deepgram' },
         },
       },
       shared: { secrets: { claude: [], codex: [], providerKeys: [{ id: 'deepgram', set: true }] } },
@@ -98,7 +99,7 @@ describe('getting started card', () => {
   it('leaves out dropped steps and counts only the rest', async () => {
     usePreferencesStore.setState({
       preferences: {
-        ...DEFAULT_PREFERENCES,
+        ...DEFAULT_SHARED_SETTINGS,
         guideStepsDismissed: ['dictation', 'machine', 'phone'],
       },
     });
@@ -117,21 +118,16 @@ describe('getting started card', () => {
     expect(update).toHaveBeenCalledTimes(2);
   });
 
-  it('is absent once hidden, before preferences load, and when every step is dropped', async () => {
+  it('is absent once hidden, and when every step is dropped', async () => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, introDismissed: true },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, introDismissed: true },
     });
     const first = renderCard();
     expect(screen.queryByTestId('getting-started-card')).toBeNull();
     first.unmount();
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: false });
-    const second = renderCard();
-    expect(screen.queryByTestId('getting-started-card')).toBeNull();
-    second.unmount();
     usePreferencesStore.setState({
-      loaded: true,
       preferences: {
-        ...DEFAULT_PREFERENCES,
+        ...DEFAULT_SHARED_SETTINGS,
         guideStepsDismissed: ['connect', 'chat', 'phone', 'dictation', 'machine'],
       },
     });

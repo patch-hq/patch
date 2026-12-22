@@ -1,13 +1,10 @@
 import { useRef, type JSX } from 'react';
 import { Link } from 'react-router-dom';
-import { providerForModel } from '@patch/wire';
 import { AccountUsageStrip } from '../../components/AccountUsageStrip.js';
 import { CONNECT_PATH, providerNameForModel } from '../../components/ClaudeDisconnectedBanner.js';
 import { HostPicker } from '../../components/HostPicker.js';
 import { pathOf } from '../../layout/tabKinds.js';
-import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 import { useOpenable } from '../../lib/useOpenable.js';
-import { usePopupPlacement } from '../../lib/popupPlacement.js';
 import { hostNameOf, useChatStore } from '@patch/client';
 import { useDraftTaskStore } from '../../stores/draftTaskStore.js';
 import { useChosenTask } from './useChosenTask.js';
@@ -60,11 +57,6 @@ export function SetupRow({
   const folderAnchorRef = useRef<HTMLDivElement | null>(null);
   const modelAnchorRef = useRef<HTMLDivElement | null>(null);
   const modelOpen = openPicker === 'model';
-  const modelPlacement = usePopupPlacement(modelAnchorRef, modelOpen);
-  // A press anywhere outside the open picker closes it and selects nothing.
-  useDismissOnClickOff(openPicker !== null, [folderAnchorRef, modelAnchorRef], () =>
-    setOpenPicker(null),
-  );
   return (
     <div className="new-chat-setup" data-testid="new-chat-setup">
       {m.signedOut ? (
@@ -134,10 +126,9 @@ export function SetupRow({
             open={modelOpen}
             setOpen={(open) => setOpenPicker(open ? 'model' : null)}
             anchorRef={modelAnchorRef}
-            placement={modelPlacement}
           />
         )}
-        {m.preferableAccounts.length > 1 ? (
+        {m.accounts.choosable ? (
           <>
             <span className="new-chat-setup-label">Account</span>
             <div
@@ -146,39 +137,30 @@ export function SetupRow({
               aria-label="Account"
               data-testid="new-chat-account"
             >
-              <button
-                type="button"
-                role="radio"
-                className={`chip folder-quick ${m.preferredAccountId === null ? 'selected' : ''}`}
-                data-testid="new-chat-account-auto"
-                aria-checked={m.preferredAccountId === null}
-                onClick={() => m.chooseAccount(null)}
-              >
-                Auto
-              </button>
-              {m.preferableAccounts.map((a) => (
+              {m.accounts.options.map((o) => (
                 <button
-                  key={a.id}
+                  key={o.id ?? 'automatic'}
                   type="button"
                   role="radio"
-                  className={`chip folder-quick ${m.preferredAccountId === a.id ? 'selected' : ''}`}
-                  data-testid={`new-chat-account-${a.id}`}
-                  aria-checked={m.preferredAccountId === a.id}
-                  onClick={() => m.chooseAccount(a.id)}
+                  className={`chip folder-quick ${m.accounts.pinned === o.id ? 'selected' : ''}`}
+                  data-testid={o.id === null ? 'new-chat-account-auto' : `new-chat-account-${o.id}`}
+                  aria-checked={m.accounts.pinned === o.id}
+                  onClick={() => m.chooseAccount(o.id)}
                 >
-                  {a.label}
+                  {o.label}
+                  {o.detail ? <span className="new-chat-usage-backend"> · {o.detail}</span> : null}
                 </button>
               ))}
+              {m.accounts.pinned === null && m.accounts.automaticOn !== undefined ? (
+                <span className="new-chat-setup-hint" data-testid="new-chat-account-starts-on">
+                  Starts on {m.accounts.automaticOn}
+                </span>
+              ) : null}
             </div>
           </>
         ) : null}
       </div>
-      <AccountUsageStrip
-        providerId={providerForModel(m.effectiveModel)}
-        hostId={f.pickerHostId}
-        usedAccountId={m.usedAccountId}
-        onSelect={m.chooseAccount}
-      />
+      <AccountUsageStrip hostId={f.pickerHostId} />
     </div>
   );
 }

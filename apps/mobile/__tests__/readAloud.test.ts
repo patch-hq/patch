@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as VideoStub from '../__tests__/stubs/expo-video';
 import { api } from '../src/api/rest';
-import { chatIdOfKey, plainSpeech, useReadAloud } from '../src/lib/readAloud';
+import { chatIdOfKey, useReadAloud } from '../src/lib/readAloud';
 import { freshReply, latestAssistantSeq } from '../src/lib/readEverything';
 import { chatKebabItems as kebabItems } from '../src/lib/chatActions';
 
@@ -22,14 +22,6 @@ beforeEach(() => {
   video.__resetVideo();
   vi.restoreAllMocks();
   useReadAloud.setState({ speaking: null, loading: false, readAll: false, rate: 1 });
-});
-
-describe('plainSpeech', () => {
-  it('drops markup, and skips code silently (spec/07 § What a call skips)', () => {
-    expect(plainSpeech('# Hi\n\n**bold** [link](http://x) `c`\n\n```\ncode\n```')).toBe(
-      'Hi. bold link c',
-    );
-  });
 });
 
 describe('useReadAloud', () => {

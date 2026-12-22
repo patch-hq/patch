@@ -22,6 +22,7 @@
 // (packages/host/src/index.ts). The host-side frame routing below mirrors
 // index.ts's onFrame / onAuthed / emit closures faithfully.
 
+import { HOST_REQUIRED } from '../helpers/host-required.js';
 import * as nodeFs from 'node:fs';
 import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -52,7 +53,7 @@ import { createServerLink, type ServerLink } from '../../../host/src/serverLink.
 import { Outbox } from '../../../host/src/outbox.js';
 import { InboxCursor } from '../../../host/src/inboxCursor.js';
 import { describeHost } from '../../../host/src/host.js';
-import { ensureSpecialThreads } from '../../../host/src/specialThreads.js';
+import { ensureSpecialThread } from '../../../host/src/specialThreads.js';
 import { handleGoalDraftRequest } from '../../../host/src/link/surfaceRequests.js';
 // J1: the REAL host files handler (server↔host file-content round-trip was
 // previously untested end-to-end — see files.e2e.test.ts). `handleFileOpRequest`
@@ -332,17 +333,20 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     hostDaemon.startup.hydrate();
 
     if (opts.specialThreads && id === hostId) {
-      ensureSpecialThreads({
-        // The special threads live under the host's `~/.patch` (spec/06 § Where
-        // special threads run), not under the project folder — same `patchHome`
-        // the MetaStore is built on, so meta and folders agree.
-        patchHome: hostHome,
-        metaStore,
-        chatState: hostDaemon.chatState,
-        now: () => Date.now(),
-        logger: silent,
-        permissionModeDefault: hostDaemon.permissionMode.default(),
-      });
+      ensureSpecialThread(
+        {
+          // The special threads live under the host's `~/.patch` (spec/06 § Where
+          // special threads run), not under the project folder — same `patchHome`
+          // the MetaStore is built on, so meta and folders agree.
+          patchHome: hostHome,
+          metaStore,
+          chatState: hostDaemon.chatState,
+          now: () => Date.now(),
+          logger: silent,
+          permissionModeDefault: hostDaemon.permissionMode.default(),
+        },
+        'thread_manager',
+      );
     }
 
     const daemonKey = await mintDaemonKey({
@@ -382,12 +386,10 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           describeHost({
             hostId: id,
             hostName: id,
+            ...HOST_REQUIRED,
             hostVersion: '1',
             updateAvailable: false,
             permissionModeDefault: 'default',
-            runsManager: opts.specialThreads === true && id === hostId,
-            managerFinished: true,
-            managerClear: true,
             backends: [],
             components: [],
             voiceLocal: { whisper: false, parakeet: false, kokoro: false },
@@ -411,6 +413,11 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
         if (event.type === 'call.surface_gone') return calls.surfaceGone(event.surfaceId);
         if (event.type === 'chat.call_request') return calls.ring(event);
         routeInboundFrame(event, hostDaemon, transcribe, send);
+      },
+      // Mirror index.ts: the state a person's change made, said once the position counts as applied.
+      onPersonChangeApplied: (event) => {
+        const { chatId } = event as { chatId: string };
+        if (hostDaemon.chatState.get(chatId)) hostDaemon.emitState(chatId);
       },
       onDisconnected: () => {
         /* nothing — the server resolves in-flight chats on its own onStatus */
@@ -618,7 +625,6 @@ async function handleServerEvent(
           ...(event.name !== undefined ? { name: event.name } : {}),
           ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
           ...(event.localId !== undefined ? { localId: event.localId } : {}),
-          ...(event.archived !== undefined ? { archived: event.archived } : {}),
           ...(event.model !== undefined ? { model: event.model } : {}),
           ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
         });
@@ -647,6 +653,9 @@ async function handleServerEvent(
         return;
       case 'chat.archive_request':
         await daemon.lifecycle.setArchived(event.chatId, event.archived);
+        return;
+      case 'chat.delete_request':
+        await daemon.lifecycle.setDeleted(event.chatId, event.deleted);
         return;
       case 'chat.rename_request':
         await daemon.lifecycle.setName(event.chatId, event.name);

@@ -13,6 +13,8 @@ import {
   type SharedBackendId,
   type SharedState,
   usePreferencesStore,
+  type UsageScope,
+  usePreference,
 } from '@patch/client';
 import React from 'react';
 import {
@@ -25,10 +27,9 @@ import {
   type HostAccountSummary,
 } from '@patch/wire';
 import { api } from '../../api/rest';
-import type { UsageScope } from '../../lib/usage';
 import { acpChoices, chatgptChoices, claudeChoices, type AddChoice } from './addChoices';
 import { ChatGPTSignInFlow, ClaudeSignInFlow } from './SignInFlows';
-import { writeShared } from './sharedWrite';
+import { writeShared } from '@patch/client';
 
 /** One account as the server stores it, whichever provider it is for. */
 export interface SharedRow {
@@ -48,7 +49,7 @@ export interface SharedRow {
 }
 
 /** What an account can be changed to; the entry says how each reaches the server. */
-export interface AccountChange {
+interface AccountChange {
   label?: string;
   auto?: boolean;
   /** A new key, for a provider whose accounts take one. */
@@ -162,8 +163,8 @@ function acpEntry(
 /** Claude, ChatGPT, then every ACP agent that takes an API key, as the page draws them; null until settings load. */
 export function useProviderEntries(): ProviderEntry[] | null {
   const shared = usePreferencesStore((s) => s.shared);
-  const strategies = usePreferencesStore((s) => s.preferences.accountStrategy);
-  const configured = usePreferencesStore((s) => s.preferences.acpAgents);
+  const strategies = usePreference((p) => p.accountStrategy);
+  const configured = usePreference((p) => p.acpAgents);
   const hosts = usePresenceStore((s) => s.hosts);
   return React.useMemo(() => {
     if (shared === null || strategies === undefined) return null;

@@ -8,7 +8,7 @@ import { multipartByteRanges, parseByteRanges } from '../byte-range.js';
 import { MobileUpdateNotifier, registerMobileUpdateRoutes } from '../mobile-updates.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { RELEASE_REPO } from '../release-channel.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import { UpdateControl } from '../update-control.js';
 import { GIT_SHA, VERSION } from '../version.js';
 import { desktopBuild, type ReleaseRun, releaseRunFor } from '../version-report.js';
@@ -209,10 +209,7 @@ export function buildDownloadsArea(
   // this server's public URL substituted in, so the pasted one-liner takes no arguments.
   for (const path of ['/api/daemon/:name', '/api/host/:name'])
     app.get<{ Params: { name: string } }>(path, { logLevel: 'warn' }, async (req, reply) => {
-      // Older builds and clients still ask for the `daemon` names; they resolve to the same files.
-      const name = req.params.name
-        .replace(/^daemon-latest\.json$/, 'host-latest.json')
-        .replace(/^patch-daemon-/, 'patch-host-');
+      const { name } = req.params;
       const isScript = name === 'install.sh';
       const isManifest = name === 'host-latest.json';
       const isArtifact = /^patch-(host|voice)-[A-Za-z0-9._-]+\.tar\.gz(\.sig)?$/.test(name);

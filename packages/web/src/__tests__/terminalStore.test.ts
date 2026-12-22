@@ -10,7 +10,7 @@ const store = (): ReturnType<typeof useTerminalStore.getState> => useTerminalSto
 
 describe('terminalStore', () => {
   beforeEach(() => {
-    store()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
   });
 
   it('routes host frames to the chat that owns the session', () => {
@@ -135,7 +135,7 @@ describe('terminalStore', () => {
 // and printed nothing" from "still going".
 describe('terminalStore — command completion', () => {
   beforeEach(() => {
-    store()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
   });
 
   it('a sent command is running until the host says it finished', () => {
@@ -209,7 +209,7 @@ describe('terminalStore — command completion', () => {
 
 describe('terminalStore — a link that dies without an exit frame', () => {
   beforeEach(() => {
-    store()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
   });
 
   const live = (chatId: string, sessionId: string, hostId: string): void => {

@@ -1,11 +1,11 @@
 // A new install's sidebar says what to do, rather than showing nothing.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
-import { useUiStore } from '../stores/uiStore.js';
 import { clearSharedAccounts, setSharedAccounts } from './presenceHelpers.js';
 
 function renderSidebar(): ReturnType<typeof render> {
@@ -22,7 +22,7 @@ describe('Sidebar with no chats', () => {
     useChatStore.getState()._reset();
     useChatStore.setState({ hydrated: true });
     usePresenceStore.getState().setConnection('connected');
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
   });
   afterEach(() => {
     cleanup();
@@ -63,6 +63,7 @@ describe('Sidebar with no chats', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
         lastUserActivity: 1,
         jobId: null,
         model: null,

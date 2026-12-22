@@ -17,9 +17,14 @@
 
 import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { api } from '../api/rest.js';
 import { visibleChatIds } from '../model/select.js';
-import { useChatStore, clearComposerDraft, useComposerDraftStore } from '@patch/client';
+import {
+  useChatStore,
+  clearComposerDraft,
+  useComposerDraftStore,
+  submitChange,
+  outbox,
+} from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -66,6 +71,9 @@ function hasContent(chatId: string): boolean {
   return useComposerDraftStore.getState().get(chatId) !== '';
 }
 
+const spawnWaiting = (chatId: string): boolean =>
+  outbox.list().some((e) => e.kind === 'change' && e.name === 'chat.spawn' && e.lane === chatId);
+
 function inUse(chatId: string): boolean {
   const voice = useVoiceStore.getState();
   return voice.note?.chatId === chatId || voice.call?.chatId === chatId;
@@ -77,7 +85,7 @@ export function discardUnsentNewChats(onScreen: ReadonlySet<string>): void {
   for (const chatId of [...unsent]) {
     // Before the roster has loaded an empty-looking chat may just be unloaded,
     // and a chat missing from a loaded roster is already gone.
-    if (hydrated && chats[chatId] === undefined) {
+    if (hydrated && chats[chatId] === undefined && !spawnWaiting(chatId)) {
       unsent.delete(chatId);
       continue;
     }
@@ -90,11 +98,7 @@ export function discardUnsentNewChats(onScreen: ReadonlySet<string>): void {
     unsent.delete(chatId);
     useChatStore.getState().removeChat(chatId);
     clearComposerDraft(chatId);
-    // NO FALLBACK: a refused delete leaves a real empty chat behind, which the
-    // user must hear about rather than find later.
-    void api.deleteChat(chatId).catch((e: unknown) => {
-      console.error('empty new chat removal:', (e as Error).message);
-    });
+    void submitChange('chat.delete', { chatId, deleted: true });
   }
 }
 

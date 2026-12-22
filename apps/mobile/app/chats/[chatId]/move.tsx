@@ -9,7 +9,7 @@
 // reason.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { defaultMoveFolder } from '@patch/wire';
@@ -25,6 +25,7 @@ import {
 import { useFolderStore } from '../../../src/stores/folderStore';
 import { useGoBack } from '../../../src/lib/goBack';
 import { space, typography, useTheme } from '../../../src/lib/theme';
+import { Spinner } from '../../../src/components/ui/Spinner';
 
 function hostName(h: HostPresence): string {
   return hostNameOf(h, h.hostId);
@@ -243,7 +244,7 @@ export default function ChatMoveScreen(): React.ReactElement {
             backgroundColor: canMove ? colors.leaf : colors.divider,
           }}
         >
-          {moving ? <ActivityIndicator size="small" color={colors.onAccent} /> : null}
+          {moving ? <Spinner color={colors.onAccent} /> : null}
           <Text style={{ ...typography.label, color: colors.onAccent }}>
             {moving ? 'Moving…' : 'Move'}
           </Text>

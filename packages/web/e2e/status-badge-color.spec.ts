@@ -55,6 +55,7 @@ test.describe('status badge — each state has its own hue', () => {
         chatStatus: { state: 'waiting_for_user', since: 0 },
         permissionMode: 'auto',
         lastUpdated: Date.now(),
+        lastActivityAt: Date.now(),
       });
     });
 
@@ -92,6 +93,7 @@ test.describe('status badge — each state has its own hue', () => {
         chatStatus: { state: 'waiting_for_user', since: 0 },
         permissionMode: 'auto',
         lastUpdated: Date.now(),
+        lastActivityAt: Date.now(),
       });
     });
 
@@ -143,6 +145,7 @@ test.describe('status badge — dark mode', () => {
         chatStatus: { state: 'waiting_for_user', since: 0 },
         permissionMode: 'auto',
         lastUpdated: Date.now(),
+        lastActivityAt: Date.now(),
       });
     });
 

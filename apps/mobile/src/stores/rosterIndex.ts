@@ -9,11 +9,10 @@
 
 import React from 'react';
 import { AppState } from 'react-native';
-import { needsAttention } from '../lib/attentionQueue';
 import { isContinued } from '../lib/chatThreads';
 import { SPECIAL_THREAD_IDS, inSnoozedSection, type ChatSearchSection } from '@patch/wire';
 import { deriveBadge, folderGroupKey, type DisplayBadge } from '@patch/wire';
-import { type ChatRow, isHidden, rowsMoved, useChatStore } from '@patch/client';
+import { type ChatRow, isHidden, needsAttention, rowsMoved, useChatStore } from '@patch/client';
 import { deriveChatTitle } from '../lib/labels';
 
 /** Hidden and archived chats are in no list here: the lifecycle screens hold their own pages of them. */

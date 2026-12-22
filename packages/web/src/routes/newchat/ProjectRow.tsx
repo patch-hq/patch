@@ -1,6 +1,7 @@
 import { useRef, type JSX, type KeyboardEvent, type RefObject } from 'react';
 import { Search } from 'lucide-react';
 import { folderName } from '@patch/wire';
+import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 import { FolderPicker } from '../../components/FolderPicker.js';
 import type { FolderChoice } from './useFolderChoice.js';
 
@@ -25,6 +26,8 @@ export function ProjectRow({
   seed,
 }: ProjectRowProps): JSX.Element {
   const { folder, quickFolders } = choice;
+  // The folder sheet is fixed to the window but lives inside the cell, so a press in it is a press in the cell.
+  useDismissOnClickOff(open, [anchorRef], () => setOpen(false));
   const folderIsQuick = folder !== '' && quickFolders.includes(folder);
   const projectRowEmpty = quickFolders.length === 0 && folder.trim() === '';
   // Left/Right walk the chips like a segmented control, only while one of them has

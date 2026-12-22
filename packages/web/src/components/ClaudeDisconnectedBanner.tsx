@@ -20,6 +20,7 @@ import { providerConnectedForModel, usePreferencesStore } from '@patch/client';
 import { providerLabelForModel } from '@patch/wire';
 import type { JSX } from 'react';
 import { Link } from 'react-router-dom';
+import { Banner } from './Banner.js';
 
 /** Where every "Sign in" for a chat that can't run goes. */
 export const CONNECT_PATH = '/connect';
@@ -35,16 +36,9 @@ export function ClaudeDisconnectedBanner({ model }: { model?: string }): JSX.Ele
   const connected = usePreferencesStore((s) => providerConnectedForModel(s.shared, model));
   if (connected !== false) return null;
   return (
-    <div
-      className="claude-disconnected-banner"
-      data-testid="claude-disconnected-banner"
-      role="alert"
-    >
-      <span className="dot" aria-hidden />
-      <span>
-        Not signed in to {providerNameForModel(model)}. Chats can’t run.{' '}
-        <Link to={CONNECT_PATH}>Sign in</Link>
-      </span>
-    </div>
+    <Banner tone="danger" className="banner-chat" testId="claude-disconnected-banner">
+      Not signed in to {providerNameForModel(model)}. Chats can’t run.{' '}
+      <Link to={CONNECT_PATH}>Sign in</Link>
+    </Banner>
   );
 }

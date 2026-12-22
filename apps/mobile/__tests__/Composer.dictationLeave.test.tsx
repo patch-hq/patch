@@ -63,7 +63,7 @@ beforeEach(() => {
   seedDictation('whisper');
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
-  useDictationSessionStore.getState()._reset();
+  useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
   useNewChatDraftStore.setState({ drafts: {}, order: [] });
   usePresenceStore.setState({
     connection: 'connected',

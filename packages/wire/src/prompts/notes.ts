@@ -74,7 +74,7 @@ Keep working towards it.`,
     id: 'note.hidden',
     title: 'Note: the chat was hidden',
     noteLabel: { text: 'Hidden' },
-    default: `This chat is now in hidden mode: the user has moved it out of their chat list. You are still running and nothing about the task changes, but they are not watching. Use patch_ask_human if you need them, or patch_surface for something worth seeing; either brings the chat back into the list.`,
+    default: `This chat is now in hidden mode: the user has moved it out of their chat list. You are still running and nothing about the task changes, but they are not watching. Use patch_ask_human if you need them, or patch_report for something worth reading; either brings the chat back into the list.`,
   }),
   note({
     id: 'note.shown',

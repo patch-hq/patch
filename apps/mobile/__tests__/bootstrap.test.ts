@@ -156,13 +156,17 @@ describe('bootstrap()', () => {
     const { useUiStore } = await import('../src/stores/uiStore');
     const { useFolderStore } = await import('../src/stores/folderStore');
     await bootstrap();
-    expect(
-      useUiStore.getState().errors.some((e) => toastText(e).includes('Couldn’t load chats')),
-    ).toBe(true);
+    await vi.waitFor(
+      () =>
+        expect(
+          useUiStore.getState().errors.some((e) => toastText(e).includes('Couldn’t load chats')),
+        ).toBe(true),
+      { timeout: 5000 },
+    );
     expect(useFolderStore.getState().byHost).toEqual({});
   });
 
-  it('surfaces a folders failure as a banner but still boots', async () => {
+  it('a refused folders read raises no banner and still boots', async () => {
     const { saveCredential } = await import('../src/lib/credential');
     saveCredential('a.b.c');
     apiMocks.folders.mockRejectedValue(new Error('folders boom'));
@@ -171,7 +175,7 @@ describe('bootstrap()', () => {
     await bootstrap();
     expect(
       useUiStore.getState().errors.some((e) => toastText(e).includes('Couldn’t load projects')),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('starts the native ring once the chat list is in', async () => {
@@ -204,33 +208,17 @@ describe('bootstrap()', () => {
     expect(stops[1]).not.toHaveBeenCalled();
   });
 
-  it('agent calls on but no full-screen ringing: asks on open (spec/15 § Ringing full screen)', async () => {
+  it('asks for no permission on open, even with agent calls on and no full-screen ringing (spec/15 § Ringing full screen)', async () => {
     const { saveCredential } = await import('../src/lib/credential');
     saveCredential('a.b.c');
     const ensurePermission = vi.fn(async () => true);
     vi.doMock('../src/lib/permissionGate', () => ({ ensurePermission }));
     vi.doMock('../src/lib/ringModule', () => ({ canRingFullScreen: async () => false }));
-    vi.doMock('../src/lib/preferences', () => ({
-      loadPreferences: async () => ({ agentsCanCall: true }),
-    }));
+    const loadPreferences = vi.fn(async () => ({ agentsCanCall: true }));
+    vi.doMock('../src/lib/preferences', () => ({ loadPreferences }));
     const { bootstrap } = await import('../src/lib/bootstrap');
     await bootstrap();
-    await vi.waitFor(() => expect(ensurePermission).toHaveBeenCalledWith('fullScreen'));
-  });
-
-  it('agent calls off, or full-screen ringing allowed: asks nothing on open', async () => {
-    const { saveCredential } = await import('../src/lib/credential');
-    saveCredential('a.b.c');
-    const ensurePermission = vi.fn(async () => true);
-    const canRing = vi.fn(async () => true);
-    vi.doMock('../src/lib/permissionGate', () => ({ ensurePermission }));
-    vi.doMock('../src/lib/ringModule', () => ({ canRingFullScreen: canRing }));
-    vi.doMock('../src/lib/preferences', () => ({
-      loadPreferences: async () => ({ agentsCanCall: true }),
-    }));
-    const { bootstrap } = await import('../src/lib/bootstrap');
-    await bootstrap();
-    await vi.waitFor(() => expect(canRing).toHaveBeenCalled());
+    await vi.waitFor(() => expect(loadPreferences).toHaveBeenCalled());
     expect(ensurePermission).not.toHaveBeenCalled();
   });
 });
@@ -263,11 +251,11 @@ describe('teardown() — the next account starts from nothing', () => {
     const { teardown } = await import('../src/lib/bootstrap');
     await prefs.loadPreferences();
     expect(addressWordOrNull()).toBe('jarvis');
-    expect(usePreferencesStore.getState().loaded).toBe(true);
+    expect(usePreferencesStore.getState().preferences).not.toBeNull();
 
     teardown();
 
-    expect(usePreferencesStore.getState().loaded).toBe(false);
+    expect(usePreferencesStore.getState().preferences).toBeNull();
     expect(addressWordOrNull()).toBeNull();
     expect(prefs.voiceConfigOrNull()).toBeNull();
   });

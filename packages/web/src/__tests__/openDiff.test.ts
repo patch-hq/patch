@@ -46,6 +46,7 @@ function seed(chatId: string, folder: string, timeline: unknown[]): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
   useChatStore.setState((s) => ({ timelines: { ...s.timelines, [chatId]: timeline as never } }));
@@ -74,7 +75,7 @@ describe('relativeToChatFolder', () => {
 describe('openDiffForFile', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useUiStore.getState().clearFileDiff();
     getFileContent.mockReset();
     getFileContentAtHead.mockReset();

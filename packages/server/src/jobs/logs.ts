@@ -9,7 +9,6 @@
 // not transactional state. The job DEFINITION (which is transactional) is
 // fsync'd in store.ts.
 
-import { parsePersisted } from '../persisted-json.js';
 import {
   appendFileSync,
   closeSync,
@@ -279,7 +278,7 @@ function readJsonlTail<T>(path: string, limit: number): T[] {
     /* v8 ignore next */
     if (line === undefined) continue;
     try {
-      out.push(parsePersisted(line) as T);
+      out.push(JSON.parse(line) as T);
     } catch {
       // Skip malformed lines — observability log, not transactional state.
     }
@@ -313,7 +312,7 @@ function readJsonlLastEntry<T>(path: string, accept: (entry: T) => boolean = () 
     if (line.length === 0) continue;
     let entry: T;
     try {
-      entry = parsePersisted(line) as T;
+      entry = JSON.parse(line) as T;
     } catch {
       // Not an entry. Keep walking back, same as readJsonlTail.
       continue;

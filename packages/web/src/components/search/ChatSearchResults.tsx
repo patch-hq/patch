@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { searchNote, useLinkDown } from '@patch/client';
 import { focusedChatId } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -16,6 +17,7 @@ export function ChatSearchResults({ query }: { query: string }): JSX.Element {
   const toggle = useUiStore((s) => s.toggleSearchExclude);
   const { response, loading, error } = useChatSearch(query, exclude);
   const focused = useLayoutStore(focusedChatId);
+  const held = searchNote(error, useLinkDown(), loading);
   return (
     <>
       <SearchFilterChips counts={response?.counts ?? null} exclude={exclude} onToggle={toggle} />
@@ -28,9 +30,12 @@ export function ChatSearchResults({ query }: { query: string }): JSX.Element {
         className={`sb-scroll sr-list${loading ? ' is-loading' : ''}`}
         data-testid="chat-search-results"
       >
-        {error !== null ? (
-          <div className="empty-hint" data-testid="chat-search-error">
-            Search failed: {error}
+        {held !== null && (held.failed || response === null) ? (
+          <div
+            className="empty-hint"
+            data-testid={held.failed ? 'chat-search-error' : 'chat-search-waiting'}
+          >
+            {held.text}
           </div>
         ) : response === null ? null : response.hits.length === 0 && !loading ? (
           <div className="empty-hint" data-testid="chat-search-empty">

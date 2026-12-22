@@ -103,10 +103,11 @@ describe('toRow', () => {
       seq: 4,
       request: { tool },
     });
-    expect(toRow(ask('AskUserQuestion'), 'c', { activeBranchId: 'live' })).toMatchObject({
+    expect(toRow({ ...ask('AskUserQuestion'), branchId: 'live' }, 'c')).toMatchObject({
       kind: 'question',
       branchId: 'live',
     });
+    expect(() => toRow(ask('AskUserQuestion'), 'c')).toThrow('names no branch');
     expect(toRow(ask('Bash'), 'c')).toBeNull();
     expect(
       toRow({ type: 'chat.permission_response', chatId: 'c', requestId: 'r' }, 'c'),

@@ -13,12 +13,10 @@ import type { JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Check, RotateCcw, X } from 'lucide-react';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
-import { useLinkWait } from '@patch/client';
+import { useLinkDown, splitLiveWords } from '@patch/client';
 import { openDictationTarget } from '../lib/dictationTarget.js';
 
 const STORAGE_KEY = 'patch.dictationPopup.position';
-/** How many of the newest words are shown dimmer: they may still change. */
-export const DIM_WORDS = 3;
 /** Distance of the default position's top edge above the window's bottom (Natter: 168). */
 const DEFAULT_RISE_PX = 168;
 const EDGE_PX = 8;
@@ -40,13 +38,6 @@ function loadAnchor(): Anchor | null {
   return { x: v.x, y: v.y };
 }
 
-/** Split a transcript into the settled words and the newest (dimmer) ones. */
-export function splitLiveWords(text: string): { settled: string; fresh: string } {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  const cut = Math.max(0, words.length - DIM_WORDS);
-  return { settled: words.slice(0, cut).join(' '), fresh: words.slice(cut).join(' ') };
-}
-
 function pxFor(anchor: Anchor | null, vw: number, vh: number): { x: number; y: number } {
   const half = Math.min(300, vw / 2);
   const x = anchor ? anchor.x * vw : vw / 2;
@@ -59,7 +50,7 @@ function pxFor(anchor: Anchor | null, vw: number, vh: number): { x: number; y: n
 
 export function DictationPopup(): JSX.Element | null {
   const session = useDictationSessionStore((s) => s.session);
-  const waiting = useLinkWait();
+  const waiting = useLinkDown();
   const [anchor, setAnchor] = useState<Anchor | null>(() => loadAnchor());
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   const textRef = useRef<HTMLDivElement>(null);

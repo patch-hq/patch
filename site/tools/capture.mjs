@@ -449,7 +449,6 @@ async function stageChats(
         type: 'host.host',
         hostId: 'd2',
         hostName: 'server',
-        runsManager: false,
       });
       presence.setHostOnline('d2', true);
       for (const hostId of ['d1', 'd2']) {

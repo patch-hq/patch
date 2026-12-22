@@ -41,7 +41,7 @@ export function groupPads(
 }
 
 /**
- * Open a published artifact the way web's openArtifact does: a Pad card opens
+ * Open a published artifact a Pad card opens
  * the Pad, anything else opens in the artifact viewer.
  */
 export function openArtifactTarget(

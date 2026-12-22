@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ClaudeTokenValidation } from '@patch/auth';
 import type { HostAccountEvent, SettingsChangedEvent, WireEvent } from '@patch/wire';
-import { SharedSettingsService } from '../src/shared-settings.js';
+import { SharedSettingsService } from '../src/shared-settings/index.js';
 import { memoryKeyStore } from './helpers/key-store.js';
 
 const TOKEN = 'sk-ant-oat01-fake-token-aaaaaaaaaaaa';
@@ -166,8 +166,8 @@ describe('account states on the server', () => {
     const { id } = await service.addClaude(TOKEN, 'One');
     // Give it a credential that is due for renewal.
     (
-      service as unknown as { secrets: { claude: { credential: object }[] } }
-    ).secrets.claude[0]!.credential = { accessToken: TOKEN, refreshToken: 'r', expiresAt: 1 };
+      service as unknown as { store: { secrets: { claude: { credential: object }[] } } }
+    ).store.secrets.claude[0]!.credential = { accessToken: TOKEN, refreshToken: 'r', expiresAt: 1 };
     await service.refreshCredentials();
     expect(stateOf(id)).toEqual({
       state: 'broken',

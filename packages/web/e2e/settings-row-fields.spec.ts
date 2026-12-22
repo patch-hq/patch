@@ -27,7 +27,6 @@ async function openPage(page: Page, name: string): Promise<void> {
   // The speech voices are the ones a host reports it can read out (host.ttsVoices),
   // and the select sits in the "Spoken alerts" disclosure under More.
   if (name === 'voice') {
-    await page.getByTestId('settings-spoken-speech-toggle').click();
     await reportHost(page, {
       ttsVoices: {
         kokoro: {
@@ -44,9 +43,9 @@ async function openPage(page: Page, name: string): Promise<void> {
 
 test.describe('Settings rows — label and value are distinct, bordered fields', () => {
   // The shared settings (spec/01 § Settings) carry a Kokoro voice and a
-  // chat-name interval, so both fields have a value to size to.
+  // cleanup period, so both fields have a value to size to.
   test.beforeEach(async ({ page }) => {
-    await stubSettingsApi(page, { preferences: { kokoroVoice: 'af_heart', chatNameInterval: 3 } });
+    await stubSettingsApi(page, { preferences: { kokoroVoice: 'af_heart', cleanupPeriodDays: 3 } });
   });
 
   for (const f of FIELDS) {

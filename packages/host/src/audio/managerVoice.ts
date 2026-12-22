@@ -264,7 +264,7 @@ export function stringArgs(raw: unknown): Record<string, string> {
   );
 }
 
-/** The built-in voice prompt; Settings → Manager can replace it (`managerVoicePrompt`). */
+/** The built-in voice prompt; Settings → Prompts can replace it (`voice.manager.prompt`). */
 /**
  * The Manager voice's rule for a speaker who pauses mid-sentence. (An ordinary
  * call's voice agent is told only the user's voice instructions; spec/07 §
@@ -294,9 +294,9 @@ export interface ManagerQuickContext {
 }
 
 export interface ManagerVoiceTools {
-  /** Who the voice is told it is (`host.settings` → `managerVoicePrompt`). Absent: the built-in text. */
+  /** Who the voice is told it is (`voice.manager.prompt`). Absent: the built-in text. */
   voicePrompt?: () => string;
-  /** The Manager chat's own prompt (`managerPrompt`), put ahead of the voice prompt. Absent or blank: none. */
+  /** The Manager chat's own prompt (`agent.manager-prompt`), put ahead of the voice prompt. Absent or blank: none. */
   managerPrompt?: () => string | undefined;
   /** Run one of {@link MANAGER_QUICK_TOOLS}; rejects when the action failed or is not set up. */
   quick(name: string, args: unknown, ctx?: ManagerQuickContext): Promise<string>;

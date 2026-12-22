@@ -1,14 +1,12 @@
 import type { ChatMessageEvent } from '../events.js';
 import type { SystemLine } from '../line.js';
-import { legacyLine, storedLine } from './legacyLine.js';
 
 /**
  * What a `chat.message` is as a transcript line, or null for a person's message or the agent's
- * reply. The one place a record becomes a line: the typed `line` when the record has one, else
- * what older records say through their separate fields and text.
+ * reply. A `line` this build cannot read (a type added after it) is dropped on parse, so it is null.
  */
 export function lineOf(e: ChatMessageEvent): SystemLine | null {
-  return e.line ? storedLine(e.line) : legacyLine(e);
+  return e.line ?? null;
 }
 
 /**

@@ -54,7 +54,7 @@ describe('chatMenuItems', () => {
     expect(ids('c1', { active: false, archived: true })).not.toContain('hide');
   });
 
-  it('the Manager can be cleared but not renamed, disabled or put through the lifecycle', () => {
+  it('the Manager can be cleared and moved but not renamed, disabled or archived', () => {
     expect(ids(SPECIAL_THREAD_IDS.manager)).toEqual([
       'tools',
       'context',
@@ -63,6 +63,7 @@ describe('chatMenuItems', () => {
       'zen',
       'copy-id',
       'clear-context',
+      'move',
     ]);
   });
 });

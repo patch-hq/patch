@@ -4,7 +4,7 @@
 import { loadModules } from './registry.js';
 import { migrate } from './migrate.js';
 import { runBatch } from './batch.js';
-import { MIGRATIONS } from './schema.js';
+import { SCHEMA } from './schema.js';
 import { openWriter } from './sqlite.js';
 import {
   toWireError,
@@ -23,7 +23,7 @@ export async function serveWriter(
   try {
     await loadModules(config.modules);
     const db = openWriter(config.path);
-    migrate(db, MIGRATIONS);
+    migrate(db, SCHEMA);
     tx = new Tx(db);
   } catch (error) {
     port.postMessage({ kind: 'startup-failed', error: toWireError(error) });

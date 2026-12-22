@@ -85,7 +85,7 @@ describeRealBrowser('agent browser tools — MCP to Chromium', () => {
       emit: (e) => events.push(e),
       logger: silent,
     });
-    const socketPath = join(home, 'daemon.sock');
+    const socketPath = join(home, 'host.sock');
     app = await buildControl(
       testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: new MemoryJobsStore() }),
     );

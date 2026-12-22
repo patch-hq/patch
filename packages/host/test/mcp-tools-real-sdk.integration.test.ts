@@ -11,7 +11,7 @@
 // in-memory MCP client — proving the tool wire shapes) this test boots the FULL
 // real stack: a Host with createRealSdkBackend(), the actual
 // dist/bin/patch-tools-server.js launched per-query by the SDK with
-// PATCH_CHAT_ID + PATCH_DAEMON_SOCKET baked in, and a real Fastify control app
+// PATCH_CHAT_ID + PATCH_HOST_SOCKET baked in, and a real Fastify control app
 // listening on that UDS. The model is steered by the chat folder's CLAUDE.md to
 // call specific tools; we assert the host-side effects, NOT the model's prose.
 //
@@ -118,7 +118,7 @@ maybe(
     // `/internal/*` call must present the host's local key as a Bearer, and
     // the MCP child reads it from the environment the host sets for it
     // (production: index.ts `mintLocalKey` → buildControl({ localKey }) +
-    // mcpServer.env.PATCH_DAEMON_LOCAL_KEY). This harness builds the stack
+    // mcpServer.env.PATCH_HOST_LOCAL_KEY). This harness builds the stack
     // itself, so it must mirror both halves — without the env var the child
     // hard-fails at startup (NO FALLBACK) and the whole patch_* toolset simply
     // does not exist in the session.
@@ -152,7 +152,7 @@ maybe(
 
     beforeAll(async () => {
       home = makeTempDir('patch-mcp-real-home-');
-      socketPath = join(home, 'daemon.sock');
+      socketPath = join(home, 'host.sock');
       callerFolder = makeTempDir('patch-mcp-real-caller-');
       targetFolder = makeTempDir('patch-mcp-real-target-');
       spawnTargetFolder = makeTempDir('patch-mcp-real-spawned-');
@@ -195,7 +195,7 @@ maybe(
         mcpServer: {
           command: process.execPath,
           args: [mcpBin],
-          env: { PATCH_DAEMON_SOCKET: socketPath, PATCH_DAEMON_LOCAL_KEY: localKey },
+          env: { PATCH_HOST_SOCKET: socketPath, PATCH_HOST_LOCAL_KEY: localKey },
         },
       });
       // emitWire mirrors production wiring (index.ts: `emitWire: emit`) so the

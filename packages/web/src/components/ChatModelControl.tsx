@@ -4,7 +4,13 @@
 // with the message about to be sent rather than in the header.
 
 import { useEffect, useRef, useState, type JSX } from 'react';
-import { harnessForModel, isReservedSpecialThread, lockableAccounts, errorCopy } from '@patch/wire';
+import {
+  accountChoice,
+  accountRows,
+  errorCopy,
+  harnessForModel,
+  isReservedSpecialThread,
+} from '@patch/wire';
 import { Cpu, UserRound } from 'lucide-react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import {
@@ -17,15 +23,15 @@ import {
   usePreferencesStore,
   draftLinkedChat,
   linkedChatError,
+  loadModels,
+  usePreference,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { ModelPicker } from './ModelPicker.js';
 import { PopupSelect } from './PopupSelect.js';
-import { usePopupPlacement } from '../lib/popupPlacement.js';
-import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
-import { loadModels } from '../lib/models.js';
 import { getActiveWs } from '../api/ws.js';
 import { openPath } from '../lib/open.js';
+import { formatReset } from '../lib/usage.js';
 
 export function ChatModelControl({ chatId }: { chatId: string }): JSX.Element | null {
   const row = useChatStore((s) => s.chats[chatId]);
@@ -59,18 +65,26 @@ export function AccountControl({
   const row = useChatStore((s) => s.chats[chatId])!;
   const pushError = useUiStore((s) => s.pushError);
   const hostLabel = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId).trim());
-  const shared = usePreferencesStore((s) => s.shared?.secrets);
-  // A Bedrock account runs only on its own host, so it is offered only there.
-  const accounts = lockableAccounts(shared, row.model, row.hostId);
-  const choices = accounts.filter((a) => a.connected);
+  const shared = usePreferencesStore((s) => s.shared);
+  const hosts = usePresenceStore((s) => s.hosts);
   const settled = row.preferredAccountId ?? null;
   const pending = usePendingConfirm<string | null>({
     settled: (value) => settled === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
     onFail: () => pushError(errorCopy.title('accountNotSwitched'), { detail: hostLabel }),
   });
+  const choice = accountChoice({
+    pinnedId: pending.shown(settled),
+    ranOnId: row.account?.id,
+    model: row.model,
+    hostId: row.hostId,
+    secrets: shared?.secrets,
+    rows: accountRows(hosts, shared),
+    now: Date.now(),
+    formatAt: formatReset,
+  });
 
-  if (choices.length < 2) {
+  if (!choice.choosable) {
     if (changeLabel !== undefined) return null;
     return row.account ? (
       <span
@@ -80,26 +94,19 @@ export function AccountControl({
       >
         <UserRound size={18} aria-hidden />
         <span className="setting-word" data-collapsible="">
-          {row.account.label}
+          {choice.label}
         </span>
       </span>
     ) : null;
   }
-  const shown = pending.shown(settled);
-  // The trigger names the account the chat is on: the one it is locked to, or
-  // under Switch automatically the one its latest turn ran on.
-  const locked = shown !== null ? choices.find((a) => a.id === shown) : undefined;
-  const onNow = locked?.label ?? row.account?.label;
   return (
     <PopupSelect
       testId={testId}
       ariaLabel="Account"
       icon={<UserRound size={18} aria-hidden />}
-      {...(changeLabel === undefined ? { triggerLabel: onNow ?? 'Automatic' } : {})}
-      // No native tooltip: one already showing when the list opens draws over it,
-      // and the Automatic option already names the account in use.
+      {...(changeLabel === undefined ? { triggerLabel: choice.label } : {})}
       pending={pending.pending}
-      value={changeLabel !== undefined ? '__change' : (shown ?? '')}
+      value={changeLabel !== undefined ? '__change' : (choice.pinned ?? '')}
       onChange={(v) => {
         const next = v === '' ? null : v;
         if (next === settled) return;
@@ -114,16 +121,10 @@ export function AccountControl({
         ...(changeLabel !== undefined
           ? [{ value: '__change', label: changeLabel, hidden: true, disabled: true }]
           : []),
-        {
-          value: '',
-          label: 'Switch automatically',
-          ...(row.account && settled === null
-            ? { description: `Current: ${row.account.label}` }
-            : {}),
-        },
-        ...choices.map((a) => ({
-          value: a.id,
-          label: a.bedrock ? `Always ${a.label} (pay per use)` : `Always ${a.label}`,
+        ...choice.options.map((o) => ({
+          value: o.id ?? '',
+          label: o.label,
+          ...(o.detail ? { description: o.detail } : {}),
         })),
       ]}
     />
@@ -159,14 +160,6 @@ export function ModelControl({
     },
   });
   const modelAnchorRef = useRef<HTMLDivElement | null>(null);
-  // The pop-up is PORTALLED to the body (the `crumb` variant), so it is not
-  // inside the anchor and has to be a
-  // click-off region in its own right — without it a pointer-down on the list
-  // reads as a press outside, and the list closes before the click can ever
-  // reach an option.
-  const modelPopupRef = useRef<HTMLDivElement | null>(null);
-  const modelPlacement = usePopupPlacement(modelAnchorRef, modelOpen);
-  useDismissOnClickOff(modelOpen, [modelAnchorRef, modelPopupRef], () => setModelOpen(false));
   // The catalogue is per HOST — offering this surface's last-loaded list for
   // a chat on another host would show models that host cannot run. Loaded on
   // mount, not on open, because the pill itself reads the catalogue's name.
@@ -175,7 +168,7 @@ export function ModelControl({
   // A Manager or Speakers thread that has not reported a model yet (its host
   // puts it on the account's Manager model as soon as it can) reads that
   // model, not an empty "Choose a model…": it is the one its next turn starts on.
-  const specialThreadModel = usePreferencesStore((s) => s.preferences.specialThreadModel);
+  const specialThreadModel = usePreference((p) => p.specialThreadModel);
   const shownModel =
     row.model ??
     (isReservedSpecialThread(row.chatId) && specialThreadModel ? specialThreadModel : null);
@@ -237,8 +230,6 @@ export function ModelControl({
         open={modelOpen}
         onToggle={() => setModelOpen((v) => !v)}
         anchorRef={modelAnchorRef}
-        popupRef={modelPopupRef}
-        placement={modelPlacement}
         testId={testId}
         triggerLabel={triggerLabel}
         {...(triggerLabel === undefined ? { icon: <Cpu size={18} aria-hidden /> } : {})}

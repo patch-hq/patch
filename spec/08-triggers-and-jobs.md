@@ -181,8 +181,6 @@ A delivery shows in the chat as an inbound row from the webhook, marked Automati
 
 The delivery says what it is, so no surface reads the message's text to find out. The dispatcher puts `webhook: { sender, line }` on the `job` source of the `chat.input` for a subscription, or a `patch_watch_webhook` watch, delivering a request (`sender` is the webhook that took it, `line` the subscription's line or the watch's name); every such request carries `webhook: { id, name }` beside its payload, so a subscription on one webhook names the sender as a group's does. The host writes the turn as a `trigger` line with source `job` (as before) and a `webhook: { sender, line }` field. It keeps `jobTrigger`, so the message is still a job fire. The row reads "<Sender> webhook", Automatic, summary the line, and opens to the payload. The row is the same after the chat unsubscribes.
 
-Older clients: the wire contract forbids a new value in the closed `source` list, so the delivery is a new optional field on the existing source instead. A `trigger` line is strict, so a client built before `webhook` fails to read it and drops the line (as it does an unknown line type); it then draws the turn from `jobTrigger` and the message's text as the "Job fired" row it always was. Older hosts ignore `source.webhook` and write no line, which draws the same. Nothing about the older path is lost, so no protocol version is raised.
-
 ## Chat access
 
 One setting covers every webhook: Any chat, or Chats I allow (a list of chats), in `<dataDir>/webhook-access.json`. Every chat can list webhooks and groups. Reading a secret (`patch_webhook_get` with `show_secret`) or the request log, subscribing, and creating, changing or deleting webhooks and groups need access. A chat without it that calls `patch_subscribe` gets its subscription made but disabled, and an Allow card in the chat asks the user: Allow adds the chat to the list and turns the subscription on; Deny deletes it. Other calls without access are refused with a message saying the user must allow the chat in Jobs → Webhooks → Chat access. Chats the user started are not treated differently.
@@ -477,7 +475,7 @@ templates read it too (`github.event = 'check_suite'`).
 
 ## Autonomy prompt
 
-Every fire is unattended — there is nobody at the keyboard to answer a question a chat stops to ask — so every fire carries an autonomy prompt, text prepended to the fire's first user-turn. There is no way to turn it off. It is set ONCE for all jobs, as the account setting `jobAutonomyPrompt` (the Jobs page's defaults area, `14-design-web.md` § Jobs view), whose default is:
+Every fire is unattended — there is nobody at the keyboard to answer a question a chat stops to ask — so every fire carries an autonomy prompt, text prepended to the fire's first user-turn. There is no way to turn it off. It is set ONCE for all jobs, as the prompt `job.autonomy` (the Jobs page's defaults area, `14-design-web.md` § Jobs view), whose default is:
 
 > You are running autonomously, don't stop to ask the user questions
 

@@ -230,7 +230,7 @@ export function TaskBar({ row }: { row: ChatRow }): JSX.Element | null {
           {draft.length > 0 || newTask.trim() !== '' ? (
             <button
               type="button"
-              className="task-done-btn"
+              className="btn btn-sm"
               data-testid="task-draft-done"
               onClick={release}
             >

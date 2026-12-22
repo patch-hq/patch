@@ -10,8 +10,6 @@ import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { AgentPage } from '../src/components/settings/AgentBehaviorSection';
-import { ProviderSettingsPage } from '../src/components/settings/ProviderSettingsSection';
 import {
   renderRN,
   findHost,
@@ -22,15 +20,19 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
+import { __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import {
   reportHost,
   resetHosts,
   seedSettings,
   settingsFixture,
+  putSettings,
 } from './testUtils/settingsFixtures';
+import { useUiStore } from '../src/stores/uiStore';
+import { toastText } from './helpers/errorTitle';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
@@ -69,14 +71,14 @@ async function pick(r: R, picker: string, id: string): Promise<void> {
 }
 
 async function renderProviderSettings(): Promise<R> {
-  const r = mount(<ProviderSettingsPage />);
+  const r = mount(<SettingsPageView pageId="provider-settings" />);
   await flush();
   return r;
 }
 
 /** Render the Agent page and let the model catalogue settle. */
 async function renderAgent(): Promise<R> {
-  const r = mount(<AgentPage />);
+  const r = mount(<SettingsPageView pageId="agent" />);
   await flush();
   return r;
 }
@@ -84,8 +86,8 @@ async function renderAgent(): Promise<R> {
 beforeEach(() => {
   send.mockReset();
   __clearLastAlert();
+  useUiStore.setState({ errors: [] });
   __resetRouterMock();
-  usePreferencesStore.getState()._reset();
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.setPreferences)
     .mockReset()
@@ -96,7 +98,6 @@ beforeEach(() => {
   resetHosts();
   reportHost('d1', {
     hostName: 'laptop',
-    runsManager: true,
     harnessToolsPromptDefault: 'Use patch tools.',
     harnessSystemPrompt: '',
     questionExpiry: true,
@@ -123,7 +124,7 @@ describe('Agent page: frame', () => {
     resetHosts();
     const r = await renderAgent();
     expect(get(r, 'default-model')).toBeTruthy();
-    expect(get(r, 'permission-default')).toBeTruthy();
+    expect(get(r, 'permission-default-plan')).toBeTruthy();
     expect(get(r, 'question-expiry-toggle')).toBeTruthy();
     expect(query(r, 'harness-config')).toBeNull();
     expect(query(r, 'host-switcher')).toBeNull();
@@ -182,21 +183,19 @@ describe('Agent page: Model for new chats', () => {
     vi.mocked(api.setPreferences).mockRejectedValue(new Error('HTTP 400'));
     const r = await renderAgent();
     await pick(r, 'default-model', 'claude-sonnet-5');
-    expect(__getLastAlert()).toEqual({
-      title: 'Settings failed',
-      message: 'HTTP 400',
-      buttons: undefined,
-    });
+    expect(useUiStore.getState().errors.map(toastText)).toEqual([
+      'Couldn’t save settings: Model for new chats: HTTP 400',
+    ]);
     expect(textOf(get(r, 'default-model'))).toBe('Opus 5');
   });
 
   it('draws a loading affordance until settings load, then the failure', async () => {
-    usePreferencesStore.getState()._reset();
+    putSettings(null);
     const r = await renderAgent();
-    expect(get(r, 'agent-defaults-loading')).toBeTruthy();
+    expect(get(r, 'agent-loading')).toBeTruthy();
     expect(query(r, 'default-model')).toBeNull();
     await actAsync(() => usePreferencesStore.setState({ error: 'HTTP 502' }));
-    expect(textOf(get(r, 'agent-defaults-error'))).toBe('Couldn’t load settings: HTTP 502');
+    expect(textOf(get(r, 'agent-error'))).toBe('Couldn’t load settings: HTTP 502');
   });
 });
 
@@ -206,32 +205,32 @@ describe('Agent page: Permission mode', () => {
       preferences: { ...settingsFixture().preferences, permissionModeDefault: 'acceptEdits' },
     });
     const r = await renderAgent();
-    expect(textOf(get(r, 'permission-default'))).toBe('Allow edits');
-    await pick(r, 'permission-default', 'plan');
+    expect(get(r, 'permission-default-acceptEdits').props.accessibilityState.selected).toBe(true);
+    await actAsync(async () => {
+      get(r, 'permission-default-plan').props.onPress();
+      await flush();
+    });
     expect(api.setPreferences).toHaveBeenCalledWith({ permissionModeDefault: 'plan' });
     expect(send).not.toHaveBeenCalled();
   });
 
   it('says which providers start a new chat on Ask first instead', async () => {
     const r = await renderAgent();
-    expect(textOf(get(r, 'permission-row'))).toContain(
-      'ChatGPT and ACP agent chats start on Ask first.',
-    );
+    expect(textOf(r.root)).toContain('ChatGPT and ACP agent chats start on Ask first.');
     expect(query(r, 'permission-default-codex')).toBeNull();
   });
 
   it('offers exactly the five SDK modes', async () => {
     const r = await renderAgent();
-    await openPicker(r, 'permission-default');
     for (const m of ['auto', 'default', 'acceptEdits', 'bypassPermissions', 'plan']) {
-      expect(get(r, `permission-default-option-${m}`)).toBeTruthy();
+      expect(get(r, `permission-default-${m}`)).toBeTruthy();
     }
   });
 
   it('is pressable with no host online — it is the server’s to change', async () => {
     resetHosts();
     const r = await renderAgent();
-    expect(get(r, 'permission-default').props.disabled).not.toBe(true);
+    expect(get(r, 'permission-default-plan').props.disabled).not.toBe(true);
   });
 });
 
@@ -246,7 +245,7 @@ describe('Agent page: Questions', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ questionExpiry: false });
     await actAsync(() => get(r, 'question-expiry-seconds').props.onChangeText('2'));
     await actAsync(() => get(r, 'question-expiry-seconds').props.onBlur());
-    expect(__getLastAlert()?.title).toBe('Invalid value');
+    expect(textOf(get(r, 'question-expiry-seconds-error'))).toBeTruthy();
     expect(get(r, 'question-expiry-seconds').props.value).toBe('600');
     await actAsync(() => get(r, 'question-expiry-seconds').props.onChangeText('120'));
     await actAsync(async () => {
@@ -265,7 +264,9 @@ describe('Agent page: Questions', () => {
       get(r, 'question-expiry-seconds').props.onBlur();
       await flush();
     });
-    expect(__getLastAlert()?.title).toBe('Question timeout failed');
+    expect(useUiStore.getState().errors.map(toastText)).toEqual([
+      'Couldn’t save settings: Expire after: HTTP 400',
+    ]);
     expect(get(r, 'question-expiry-seconds').props.value).toBe(was);
   });
 });
@@ -321,7 +322,7 @@ describe('Provider settings page: Layers added to Claude Code', () => {
     });
     const r = await renderProviderSettings();
     expect(textOf(get(r, 'prompt-agent.system-prompt-state'))).toBe('Edited');
-    expect(textOf(get(r, 'prompt-agent.system-prompt-shown'))).toBe('Be terse.');
+    expect(textOf(get(r, 'prompt-agent.system-prompt-shown'))).toBe('Be terse.\nAlways.');
   });
 
   it('each row opens that prompt in Prompts', async () => {

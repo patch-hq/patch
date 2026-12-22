@@ -4,6 +4,7 @@
 // moment detection recovers. Renders nothing in a browser.
 
 import { useEffect, useState, type JSX } from 'react';
+import { Banner } from './Banner.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 
 export function MeetingDetectionBanner(): JSX.Element | null {
@@ -25,12 +26,9 @@ export function MeetingDetectionBanner(): JSX.Element | null {
 
   if (!state?.off) return null;
   return (
-    <div className="meeting-detection-banner" data-testid="meeting-detection-banner" role="status">
-      <span className="dot" aria-hidden />
-      <span>
-        Meeting detection is off, so calls won&rsquo;t start or end on their own
-        {state.message ? ` (${state.message})` : ''}. Patch is retrying.
-      </span>
-    </div>
+    <Banner tone="danger" className="banner-shell" testId="meeting-detection-banner">
+      Meeting detection is off, so calls won&rsquo;t start or end on their own
+      {state.message ? ` (${state.message})` : ''}. Patch is retrying.
+    </Banner>
   );
 }

@@ -1,21 +1,20 @@
 // Settings → Provider settings: a provider's own settings (spec/10 § Provider settings) and
 // Claude Code's settings.json, one text for the account (spec/02 § Provider settings).
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
+import { spySave } from './helpers/settingsFrame.js';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import {
   ClaudeSettingsEditor,
   ProviderOwnSettings,
-} from '../routes/settings/ProviderSettingsPage.js';
-import * as write from '../routes/settings/sharedWrite.js';
+} from '../routes/settings/ProviderSettingsGroups.js';
 
 const ROW = 'provider-setting-claude-cleanupPeriodDays';
 
 function load(chosen?: number, claudeSettingsJson = ''): void {
-  const prefs = usePreferencesStore.getState().preferences;
+  const prefs = requirePreferences();
   usePreferencesStore.setState({
-    loaded: true,
     preferences: {
       ...prefs,
       claudeSettingsJson,
@@ -59,7 +58,7 @@ describe("Settings → Providers → a provider's own settings", () => {
   });
 
   it('writes a whole number on commit, nothing on a partial keystroke or an unchanged value', () => {
-    const spy = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
+    const spy = spySave();
     load();
     show();
     const input = screen.getByTestId(`${ROW}-input`) as HTMLInputElement;
@@ -72,14 +71,14 @@ describe("Settings → Providers → a provider's own settings", () => {
     fireEvent.change(input, { target: { value: '90' } });
     fireEvent.blur(input);
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy).toHaveBeenCalledWith('delete sessions after', {
+    expect(spy).toHaveBeenCalledWith({
       providerSettings: { claude: { cleanupPeriodDays: 90 } },
     });
   });
 
   it("shows Codex's prompt-history settings at Codex's own defaults, and a switch writes 0 or 1", () => {
     load();
-    const patch = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
+    const patch = spySave();
     show();
     const keep = screen.getByTestId(
       'provider-setting-codex-history.persistence-input',
@@ -92,14 +91,14 @@ describe("Settings → Providers → a provider's own settings", () => {
     expect(size.value).toBe('');
     expect(size.placeholder).toBe('No limit');
     fireEvent.click(keep);
-    expect(patch).toHaveBeenCalledWith('keep prompt history', {
+    expect(patch).toHaveBeenCalledWith({
       providerSettings: { codex: { 'history.persistence': 0 } },
     });
   });
 
   it("shows Gemini CLI's own session retention under its agent, and saves a number of days", () => {
     load();
-    const patch = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
+    const patch = spySave();
     show();
     expect(screen.getByTestId('provider-settings-acp:gemini').textContent).toContain(
       'Gemini settings',
@@ -110,15 +109,14 @@ describe("Settings → Providers → a provider's own settings", () => {
     expect(age.value).toBe('30');
     fireEvent.change(age, { target: { value: '7' } });
     fireEvent.blur(age);
-    expect(patch).toHaveBeenCalledWith('delete sessions after', {
+    expect(patch).toHaveBeenCalledWith({
       providerSettings: { 'acp:gemini': { 'general.sessionRetention.maxAge': 7 } },
     });
   });
 
   it('shows no group for an ACP agent that declares no settings of its own', () => {
-    const prefs = usePreferencesStore.getState().preferences;
+    const prefs = requirePreferences();
     usePreferencesStore.setState({
-      loaded: true,
       preferences: {
         ...prefs,
         providerSettings: {},
@@ -154,21 +152,21 @@ describe('Settings → Provider settings → Claude Code settings.json', () => {
   });
 
   it('opens with the account text and sends an edit to the server as a shared setting', async () => {
-    const patch = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
+    const patch = spySave();
     edit();
     const box = screen.getByTestId(`${ID}-json`) as HTMLTextAreaElement;
     expect(box.value).toBe('{"model":"opus"}');
     expect(screen.getByTestId(`${ID}-save`)).toBeDisabled();
     fireEvent.change(box, { target: { value: '{"model":"haiku"}' } });
     fireEvent.click(screen.getByTestId(`${ID}-save`));
-    expect(patch).toHaveBeenCalledWith('Claude Code settings', {
+    expect(patch).toHaveBeenCalledWith({
       claudeSettingsJson: '{"model":"haiku"}',
     });
     await waitFor(() => expect(screen.queryByTestId(`${ID}-json`)).toBeNull());
   });
 
   it('stays open with the text when the server refuses it', async () => {
-    const patch = vi.spyOn(write, 'patchShared').mockResolvedValue(false);
+    const patch = spySave(new Error('refused'));
     edit();
     fireEvent.change(screen.getByTestId(`${ID}-json`), { target: { value: '[1]' } });
     fireEvent.click(screen.getByTestId(`${ID}-save`));
@@ -177,7 +175,7 @@ describe('Settings → Provider settings → Claude Code settings.json', () => {
   });
 
   it('Cancel closes without sending', () => {
-    const patch = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
+    const patch = spySave();
     edit('{}');
     fireEvent.change(screen.getByTestId(`${ID}-json`), { target: { value: '{"a":1}' } });
     fireEvent.click(screen.getByTestId(`${ID}-cancel`));

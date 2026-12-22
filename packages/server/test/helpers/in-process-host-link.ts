@@ -2,7 +2,8 @@
 // instead of a real socket. Tests push synthetic host events with `emit` and
 // read what the server forwarded from `sent`.
 
-import { MIN_HOST_PROTOCOL, type WireEvent } from '@patch/wire';
+import { isInboxEvent, type WireEvent } from '@patch/wire';
+import type { HostInbox } from '../../src/host-inbox.js';
 import {
   fanOut,
   type HostEventGate,
@@ -71,13 +72,6 @@ export class InProcessHostLink implements HostLink {
     return [...ids];
   }
 
-  /** The protocol every host here speaks: the oldest supported, unless a test says otherwise. */
-  protocol: number = MIN_HOST_PROTOCOL;
-
-  hostProtocol(_hostId: string): number {
-    return this.protocol;
-  }
-
   isOnline(hostId: string): boolean {
     return this.onlineHostIds().includes(hostId);
   }
@@ -87,6 +81,10 @@ export class InProcessHostLink implements HostLink {
     return true;
   }
 
+  moveOwed(from: string, to: string, chatId: string, placeholder: WireEvent): void {
+    this.inbox?.moveChat(from, to, chatId, placeholder);
+  }
+
   onHostStatus(handler: (hostId: string, s: 'online' | 'offline') => void): () => void {
     this.hostStatusHandlers.add(handler);
     return () => {
@@ -94,8 +92,17 @@ export class InProcessHostLink implements HostLink {
     };
   }
 
+  private inbox: HostInbox | null = null;
+
+  /** Keep what a person asks of a host in the server's inbox, as the real link does, so the server shows it. */
+  keepInInbox(inbox: HostInbox): void {
+    this.inbox = inbox;
+  }
+
   send(surfaceId: string, event: WireEvent): boolean {
     this.sent.push({ surfaceId, event });
+    if (this.inbox && isInboxEvent(event))
+      this.inbox.append(this.attachedHostId ?? 'd1', surfaceId, event);
     return true;
   }
 
@@ -132,6 +139,12 @@ export class InProcessHostLink implements HostLink {
   /** Hosts `forget` was called for, in order — for tests to assert on. */
   readonly forgotten: string[] = [];
 
+  expectSpawn(): void {
+    /* routing is by the test's own hostId */
+  }
+  forgetSpawn(): void {
+    /* nothing held */
+  }
   forget(hostId: string): boolean {
     this.forgotten.push(hostId);
     const wasOnline = this.isOnline(hostId);

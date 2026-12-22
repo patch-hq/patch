@@ -4,7 +4,8 @@
 // phone call strip's output picker.
 
 import type { JSX } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { Popover } from './Popover.js';
 import { Check, Headphones } from 'lucide-react';
 import { errorCopy } from '@patch/wire';
 import {
@@ -58,22 +59,6 @@ export function CallDevicePicker(): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent): void => {
-      if (root.current !== null && !root.current.contains(e.target as Node)) setOpen(false);
-    };
-    const esc = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('mousedown', away);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [open]);
-
   // Not offered before the browser has listed something to choose between.
   if (inputs.length === 0 && outputs.length === 0) return null;
 
@@ -97,7 +82,14 @@ export function CallDevicePicker(): JSX.Element | null {
         <Headphones size={18} aria-hidden />
       </button>
       {open ? (
-        <div className="cb-devices" role="menu" data-testid="voice-bar-device-menu">
+        <Popover
+          anchorRef={root}
+          onClose={() => setOpen(false)}
+          align="end"
+          role="menu"
+          testId="voice-bar-device-menu"
+          className="cb-devices"
+        >
           <Group
             title="Speaker"
             testId="call-output"
@@ -115,7 +107,7 @@ export function CallDevicePicker(): JSX.Element | null {
             current={inputId}
             onPick={(id) => void chooseCallInput(id).catch(fail)}
           />
-        </div>
+        </Popover>
       ) : null}
     </span>
   );

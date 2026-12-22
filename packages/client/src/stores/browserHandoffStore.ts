@@ -13,15 +13,7 @@ import type {
 
 export type BrowserFrame = Pick<
   PatchBrowserViewFrameEvent,
-  | 'tabId'
-  | 'data'
-  | 'width'
-  | 'height'
-  | 'url'
-  | 'title'
-  | 'inputVersion'
-  | 'canGoBack'
-  | 'canGoForward'
+  'tabId' | 'data' | 'width' | 'height' | 'url' | 'title' | 'canGoBack' | 'canGoForward'
 >;
 export type BrowserHandoff = Pick<
   PatchBrowserHandoffStateEvent,

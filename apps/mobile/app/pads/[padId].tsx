@@ -1,4 +1,4 @@
-// One Pad (spec/14 § Pads, mirrored on the phone). The editor — View/Edit,
+// One Pad (spec/14 § Pads). The editor — View/Edit,
 // Select/Note/Draw, the screen list, the numbered changes and Send — is the
 // Pad's own page, served by the server from a signed URL and shown in a
 // WebView. The header around it is Patch's: the Pad's name (tap to rename), the
@@ -10,7 +10,6 @@
 
 import React from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -21,18 +20,20 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { WebView } from 'react-native-webview';
-import { PINCH_ZOOM_JS } from '../../src/lib/pinchZoom';
 import { ArrowLeft, MessageSquare, Trash2 } from 'lucide-react-native';
 import { api } from '../../src/api/rest';
 import { apiUrl } from '../../src/config';
 import { isRelayed } from '../../src/lib/servedFile';
-import { useChatStore } from '@patch/client';
+import { padCopy, submitChange, useChatStore, useLaneChanges, useLinkDown } from '@patch/client';
+import { NotLoaded } from '../../src/components/NotLoaded';
+import { hasOpenedPad, markPadOpened } from '../../src/lib/padOpened';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useGoBack } from '../../src/lib/goBack';
 import { QuickMessageBox } from '../../src/components/QuickMessageBox';
 import { padBadge, padLinkTarget } from '../../src/lib/pads';
 import { space, textMin, typography, useTheme } from '../../src/lib/theme';
-import { errorCopy, type PadView } from '@patch/wire';
+import { errorCopy } from '@patch/wire';
+import { confirmDestructive } from '../../src/lib/dialogs';
 
 export const PAD_POLL_MS = 5000;
 
@@ -41,74 +42,64 @@ export default function PadScreen(): React.ReactElement {
   const router = useRouter();
   const { padId } = useLocalSearchParams<{ padId: string }>();
   const goBack = useGoBack('/pads' as Href);
-  const [pad, setPad] = React.useState<PadView | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  const copy = padCopy(padId).use();
   const [name, setName] = React.useState<string | null>(null);
   const [frameError, setFrameError] = React.useState<string | null>(null);
+  const linkDown = useLinkDown();
+  const renamed = useLaneChanges(padId).flatMap(({ entry }) => {
+    const to = entry.kind === 'change' ? (entry.body as { name?: string }).name : undefined;
+    return to === undefined ? [] : [to];
+  });
+  const pad =
+    copy.value === undefined ? null : { ...copy.value, name: renamed.at(-1) ?? copy.value.name };
   const chatName = useChatStore((s) => (pad ? (s.chats[pad.chatId]?.name ?? pad.chatId) : ''));
 
+  // A page that could not load while the link was down is tried again when it returns.
   React.useEffect(() => {
-    let live = true;
-    const load = (): void => {
-      api.getPad(padId).then(
-        (p) => {
-          if (!live) return;
-          setPad(p);
-          setError(null);
-        },
-        (e: Error) => {
-          if (live) setError(e.message);
-        },
-      );
-    };
-    load();
-    const t = setInterval(load, PAD_POLL_MS);
-    return () => {
-      live = false;
-      clearInterval(t);
-    };
+    if (!linkDown) setFrameError(null);
+  }, [linkDown]);
+
+  React.useEffect(() => {
+    void padCopy(padId).refresh();
+    const t = setInterval(() => void padCopy(padId).refresh(), PAD_POLL_MS);
+    return () => clearInterval(t);
   }, [padId]);
 
-  const rename = async (next: string): Promise<void> => {
+  const rename = (next: string): void => {
     setName(null);
     const trimmed = next.trim();
     if (!pad || trimmed === '' || trimmed === pad.name) return;
-    try {
-      setPad(await api.patchPad(padId, { name: trimmed }));
-    } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('rename'), { detail: e as Error });
-    }
+    void submitChange('pad.patch', { id: padId, name: trimmed });
   };
 
   const remove = (): void => {
-    Alert.alert('Delete this Pad?', 'Its screens and any changes not yet sent are removed.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          api
-            .deletePad(padId)
-            .then(goBack, (e: Error) =>
-              useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: e }),
-            );
-        },
+    confirmDestructive({
+      title: 'Delete this Pad?',
+      message: 'Its screens and any changes not yet sent are removed.',
+      action: 'Delete',
+      onConfirm: () => {
+        api
+          .deletePad(padId)
+          .then(goBack, (e: Error) =>
+            useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: e }),
+          );
       },
-    ]);
+    });
   };
 
-  if (error && pad === null) {
+  if (pad === null) {
     return (
-      <View
-        testID="pad-error"
-        style={{ flex: 1, padding: space.md, backgroundColor: colors.paper }}
-      >
-        <Text style={{ color: colors.red }}>Failed to load this pad: {error}</Text>
+      <View testID="pad-screen" style={{ flex: 1, backgroundColor: colors.paper }}>
+        {copy.error ? (
+          <Text testID="pad-error" style={{ color: colors.red, padding: space.md }}>
+            Failed to load this pad: {copy.error}
+          </Text>
+        ) : (
+          <NotLoaded />
+        )}
       </View>
     );
   }
-  if (pad === null)
-    return <View testID="pad-screen" style={{ flex: 1, backgroundColor: colors.paper }} />;
 
   const badge = padBadge(pad);
   return (
@@ -144,8 +135,8 @@ export default function PadScreen(): React.ReactElement {
               value={name}
               autoFocus
               onChangeText={setName}
-              onSubmitEditing={() => void rename(name)}
-              onBlur={() => void rename(name)}
+              onSubmitEditing={() => rename(name)}
+              onBlur={() => rename(name)}
               style={{
                 color: colors.ink,
                 borderBottomWidth: 1,
@@ -183,6 +174,7 @@ export default function PadScreen(): React.ReactElement {
           accessibilityRole="button"
           accessibilityLabel="Delete pad"
           onPress={remove}
+          disabled={linkDown}
           hitSlop={space.sm}
         >
           <Trash2 size={20} color={colors.ink2} />
@@ -197,7 +189,9 @@ export default function PadScreen(): React.ReactElement {
           The Pad editor needs a direct connection to the server; this phone reaches it through a
           relay.
         </Text>
-      ) : frameError ? (
+      ) : linkDown && (frameError !== null || !hasOpenedPad(padId)) ? (
+        <NotLoaded />
+      ) : frameError !== null ? (
         <Text testID="pad-frame-error" style={{ color: colors.red, padding: space.md }}>
           The Pad editor failed to load: {frameError}
         </Text>
@@ -209,9 +203,6 @@ export default function PadScreen(): React.ReactElement {
           originWhitelist={['*']}
           javaScriptEnabled
           domStorageEnabled
-          scalesPageToFit
-          injectedJavaScriptBeforeContentLoaded={PINCH_ZOOM_JS}
-          injectedJavaScript={PINCH_ZOOM_JS}
           // A link in a screen asks for a new window; it opens in the browser, not in here.
           onOpenWindow={(e) => {
             try {
@@ -222,6 +213,7 @@ export default function PadScreen(): React.ReactElement {
               useUiStore.getState().pushError(errorCopy.failed('share'), { detail: err as Error });
             }
           }}
+          onLoad={() => markPadOpened(padId)}
           onError={(e) => setFrameError(e.nativeEvent.description)}
           onHttpError={(e) =>
             setFrameError(`HTTP ${e.nativeEvent.statusCode} from ${e.nativeEvent.url}`)

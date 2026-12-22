@@ -101,7 +101,7 @@ async function everything(
       ...over,
     }),
   );
-  // patch_surface. (patch_notify / patch_ask_human are delivered: see below.)
+  // patch_report. (patch_notify / patch_ask_human are delivered: see below.)
   await link.emit({ type: 'notify', chatId, kind: 'report', message: 'report' });
   // patch_call.
   await link.emit({ type: 'patch.call', chatId, message: 'ring ring' } as WireEvent);

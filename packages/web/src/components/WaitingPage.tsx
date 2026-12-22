@@ -2,26 +2,22 @@
 // One row per wait: the chat, what it is waiting for (a time, or a trigger
 // firing) and what it will do then. Click a row to open the chat.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useJobs } from '../lib/jobs.js';
+import { useMemo } from 'react';
 import type { JSX } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
-import { api } from '../api/rest.js';
-import { useChatRows, useExperimental, formatWakeCountdown } from '@patch/client';
+import {
+  useChatRows,
+  useExperimental,
+  formatWakeCountdown,
+  useNow,
+  relativeTime,
+} from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { deriveWaiting, type WaitingRow } from '../lib/waiting.js';
-import { relativeTime } from '../lib/relativeTime.js';
 import { OpenableButton } from './OpenableLink.js';
-import { DecisionDeck, type DeckEntry } from './DecisionCards.js';
-
-function useNow(intervalMs: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(t);
-  }, [intervalMs]);
-  return now;
-}
+import { DecisionDeck } from './DecisionCards.js';
+import { useOpenDecisions } from '../lib/openDecisions.js';
 
 function Row({ row, name, now }: { row: WaitingRow; name: string; now: number }): JSX.Element {
   const when =
@@ -66,27 +62,10 @@ export function WaitingPage(): JSX.Element {
 
 function WaitingList(): JSX.Element {
   const chats = useChatRows();
-  const now = useNow(1000);
-  const { data, error, isPending } = useQuery({
-    queryKey: ['jobs'],
-    queryFn: async () => (await api.listJobs()) as { jobs: Job[] },
-  });
+  const now = useNow(true, 1000);
+  const { data, error, isLoading: isPending } = useJobs<Job>();
   const rows = useMemo(() => deriveWaiting(chats, data?.jobs ?? []), [chats, data]);
-  // Every open decision card across chats, oldest first (spec/14 § Decision cards).
-  const decisions = useMemo<DeckEntry[]>(
-    () =>
-      Object.values(chats)
-        .filter((c) => c.status === 'active')
-        .flatMap((c) =>
-          (c.decisions ?? []).map((card) => ({
-            chatId: c.chatId,
-            card,
-            chatName: deriveChatTitle(c.name ?? null),
-          })),
-        )
-        .sort((a, b) => a.card.createdAt - b.card.createdAt),
-    [chats],
-  );
+  const decisions = useOpenDecisions();
 
   return (
     <main className="waiting-route pads-route" data-testid="waiting-route">

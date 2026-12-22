@@ -28,7 +28,6 @@ describe('voice readiness is checked when the user engages', () => {
     clearHosts();
     useUiStore.setState({ errors: [] });
     clearCalls();
-    usePreferencesStore.setState({ loaded: true });
   });
 
   it('turning on Auto-notify with no usable speech voice opens the setup window, not an error', () => {

@@ -251,21 +251,35 @@ describe('ChatState soft-delete (E5)', () => {
   it('setDeleted flips status to deleted → out of active/archived, into deleted-only; restore reverses it', async () => {
     const reg = await stateRig();
     await spawnActive(reg, 'c1');
-    await reg.state.setDeleted('c1', true);
+    await reg.state.changeByPerson('c1', {
+      type: 'chat.delete_request',
+      chatId: 'c1',
+      deleted: true,
+    });
     expect((await reg.list()).some((c) => c.chatId === 'c1')).toBe(false);
     expect(
       (await reg.list({ section: ['active', 'archived'] })).some((c) => c.chatId === 'c1'),
     ).toBe(false);
     expect((await reg.list({ section: 'archived' })).some((c) => c.chatId === 'c1')).toBe(false);
     expect((await reg.list({ section: 'deleted' })).map((c) => c.chatId)).toEqual(['c1']);
-    await reg.state.setDeleted('c1', false);
+    await reg.state.changeByPerson('c1', {
+      type: 'chat.delete_request',
+      chatId: 'c1',
+      deleted: false,
+    });
     expect((await reg.list()).some((c) => c.chatId === 'c1')).toBe(true);
     expect((await reg.list({ section: 'deleted' })).length).toBe(0);
   });
 
   it('setDeleted on an unknown chat is a no-op', async () => {
     const reg = await stateRig();
-    await expect(reg.state.setDeleted('nope', true)).resolves.toBeUndefined();
+    await expect(
+      reg.state.changeByPerson('nope', {
+        type: 'chat.delete_request',
+        chatId: 'nope',
+        deleted: true,
+      }),
+    ).resolves.toBeNull();
     expect(reg.get('nope')).toBeUndefined();
   });
 

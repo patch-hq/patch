@@ -12,8 +12,10 @@
 // the air. The published APK's runtime is what tells the last one apart from
 // genuinely current: that build is INSTALLED in place, from here.
 
-import { usePresenceStore, type HostPresence, hostNameOf } from '@patch/client';
+import { usePresenceStore, useLinkDown, type HostPresence, hostNameOf } from '@patch/client';
+import { DEV_CHANNEL_WARNING } from '@patch/wire/settings';
 import React from 'react';
+import { create } from 'zustand';
 import * as Application from 'expo-application';
 import * as Updates from 'expo-updates';
 import { useUpdates } from 'expo-updates';
@@ -28,10 +30,8 @@ import { updateSourceProblem } from '../../lib/updateSource';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
 import { sortedHosts } from './hostText';
-import { SettingsPage } from './SettingsPage';
-import { ErrorLine, RowValue, SettingsButton, ToggleRow, ValueRow, WithSettings } from './ui';
+import { ErrorLine, RowValue, SettingsButton, ToggleSwitch, ValueRow } from './ui';
 import { Row } from '../ui/Row';
-import { patchShared } from './sharedWrite';
 import * as Clipboard from 'expo-clipboard';
 import {
   clearExitLog,
@@ -69,7 +69,8 @@ export function useUpdatesBehind(): boolean {
   return isUpdatePending || (apk?.needsInstall ?? false) || hostBehind;
 }
 
-function hostStatus(h: HostPresence): string {
+function hostStatus(h: HostPresence, linkDown: boolean): string {
+  if (linkDown) return 'Not checked while offline';
   if (!h.online) return 'Offline';
   const stuck = h.host ? describeStuckUpdate(h.host) : undefined;
   if (stuck) return stuck;
@@ -88,7 +89,26 @@ const RELOAD_WAIT_MS = 4000;
  * Last checked and This phone. Hosts, the version report and the exit log
  * are the phone app's: the server refuses them to Patch Voice's credential.
  */
-export function UpdatesPage({ voiceOnly = false }: { voiceOnly?: boolean }): React.ReactElement {
+interface VersionReportState {
+  report: VersionReport | null;
+  error: string | null;
+  read: () => void;
+}
+
+/** The server's version report, read once for every row on the page that needs it. */
+const useVersionReport = create<VersionReportState>((set) => ({
+  report: null,
+  error: null,
+  read: () => {
+    set({ error: null });
+    api.version().then(
+      (report) => set({ report }),
+      (e: Error) => set({ error: e.message }),
+    );
+  },
+}));
+
+export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): React.ReactElement {
   const { isUpdatePending, isChecking, isDownloading, checkError } = useUpdates();
   const [lastChecked, setLastChecked] = React.useState<string | null>(() => getLastCheckedAt());
   const [checking, setChecking] = React.useState(false);
@@ -97,20 +117,15 @@ export function UpdatesPage({ voiceOnly = false }: { voiceOnly?: boolean }): Rea
   const install = useApkInstallStore((s) => s.state);
   const hosts = usePresenceStore((s) => s.hosts);
   const [restartError, setRestartError] = React.useState<string | null>(null);
-  const [report, setReport] = React.useState<VersionReport | null>(null);
-  const [reportError, setReportError] = React.useState<string | null>(null);
+  const { report, error: reportError, read: readReport } = useVersionReport();
 
   const sourceProblem = updateSourceProblem();
 
-  const readReport = React.useCallback(() => {
-    setReportError(null);
-    void api
-      .version()
-      .then(setReport)
-      .catch((e: Error) => setReportError(e.message));
-  }, []);
   React.useEffect(() => {
-    if (!voiceOnly) readReport();
+    if (voiceOnly) return;
+    // A page opened again says Checking until this read answers, never the last open's answer.
+    useVersionReport.setState({ report: null });
+    readReport();
   }, [readReport, voiceOnly]);
 
   const check = React.useCallback(async () => {
@@ -206,7 +221,7 @@ export function UpdatesPage({ voiceOnly = false }: { voiceOnly?: boolean }): Rea
         label="Update"
         onPress={() =>
           onlineBehind.forEach(
-            (h) => void sendToHost(h.hostId, { type: 'host.update', hostId: h.hostId }, 'Update'),
+            (h) => void sendToHost(h.hostId, { type: 'host.update', hostId: h.hostId }, 'update'),
           )
         }
       />
@@ -250,60 +265,75 @@ export function UpdatesPage({ voiceOnly = false }: { voiceOnly?: boolean }): Rea
       </SettingsSection>
     );
   }
-  const sections = (
+  return (
     <>
-      <SettingsSection testID="updates-status">
-        <Row title={sentence} titleTestID="update-status" right={action} />
-        {reportError ? (
-          <ErrorLine testID="version-error" message={reportError} onRetry={readReport} />
-        ) : null}
-      </SettingsSection>
-
-      <SettingsSection testID="version-phone">
-        <PhoneRow />
-      </SettingsSection>
-
-      {sortedHosts(hosts).length > 0 ? (
-        <SettingsSection testID="version-hosts" title="Hosts">
-          {sortedHosts(hosts).map((h) => (
-            <Row
-              key={h.hostId}
-              title={hostNameOf(h, h.hostId)}
-              subtitle={hostStatus(h)}
-              testID={`version-host-${h.hostId}`}
-              right={h.host ? <RowValue>{h.host.hostVersion}</RowValue> : null}
-            />
-          ))}
-        </SettingsSection>
+      <Row
+        title={sentence}
+        titleTestID="update-status"
+        right={
+          <>
+            {action}
+            {checkButton}
+          </>
+        }
+      />
+      {reportError ? (
+        <ErrorLine testID="version-error" message={reportError} onRetry={readReport} />
       ) : null}
-
-      <WithSettings testID="update-mode">
-        {(data) => (
-          <SettingsSection testID="updates-mode">
-            <ToggleRow
-              label="Update automatically"
-              testID="auto-update"
-              value={data.preferences.autoUpdateHosts}
-              onChange={(next) => void patchShared('Auto-update', { autoUpdateHosts: next })}
-            />
-          </SettingsSection>
-        )}
-      </WithSettings>
-
-      <SettingsSection testID="updates-last-checked">{lastCheckedRow}</SettingsSection>
-      <ExitLogSection />
+      {lastCheckedRow}
     </>
   );
-  if (voiceOnly) return sections;
+}
+
+/** Whether the server follows development builds, as web's Updates page offers it. */
+export function ReleaseChannel(): React.ReactElement | null {
+  const channel = useVersionReport((s) => s.report?.release?.channel ?? null);
+  const read = useVersionReport((s) => s.read);
+  const [error, setError] = React.useState<string | null>(null);
+  if (channel === null || channel === 'off') return null;
   return (
-    <SettingsPage title="Updates" testID="settings-version" right={checkButton}>
-      {sections}
-    </SettingsPage>
+    <Row
+      title="Include development builds"
+      subtitle={
+        error ?? (channel === 'dev' ? DEV_CHANNEL_WARNING : 'Off: tagged stable releases only.')
+      }
+      right={
+        <ToggleSwitch
+          testID="release-channel"
+          label="Include development builds"
+          value={channel === 'dev'}
+          onChange={(dev) => {
+            setError(null);
+            api
+              .setReleaseChannel(dev ? 'dev' : 'stable')
+              .then(read, (e: Error) => setError(e.message));
+          }}
+        />
+      }
+    />
+  );
+}
+
+export function UpdatesHosts(): React.ReactElement {
+  const hosts = usePresenceStore((s) => s.hosts);
+  const linkDown = useLinkDown();
+  return (
+    <>
+      {sortedHosts(hosts).map((h) => (
+        <Row
+          key={h.hostId}
+          title={hostNameOf(h, h.hostId)}
+          subtitle={hostStatus(h, linkDown)}
+          testID={`version-host-${h.hostId}`}
+          right={h.host ? <RowValue>{h.host.hostVersion}</RowValue> : null}
+        />
+      ))}
+    </>
   );
 }
 
 /** The JS bundle this phone runs, the APK under it, and when it last changed. */
-function PhoneRow(): React.ReactElement {
+export function PhoneRow(): React.ReactElement {
   const since = runningSince();
   const apk = Application.nativeApplicationVersion;
   return (
@@ -323,23 +353,33 @@ function PhoneRow(): React.ReactElement {
 
 const pad2 = (n: number): string => String(n).padStart(2, '0');
 
-/** Settings -> Updates -> Exits: the on-device record of why the app stopped. */
-function ExitLogSection(): React.ReactElement {
-  const [entries, setEntries] = React.useState(() => readExitLog());
+export function ShareCrashReports(): React.ReactElement {
   const [share, setShare] = React.useState(() => telemetryEnabled());
+  return (
+    <Row
+      title="Share crash reports"
+      subtitle="Off: exits and crashes stay on this phone"
+      right={
+        <ToggleSwitch
+          testID="share-crash-reports"
+          label="Share crash reports"
+          value={share}
+          onChange={(next) => {
+            setTelemetryEnabled(next);
+            setShare(next);
+          }}
+        />
+      }
+    />
+  );
+}
+
+/** The on-device record of why the app stopped. */
+export function ExitLog(): React.ReactElement {
+  const [entries, setEntries] = React.useState(() => readExitLog());
   const shown = [...entries].reverse().slice(0, 10);
   return (
-    <SettingsSection testID="exit-log" title="Exits">
-      <ToggleRow
-        label="Share crash reports"
-        subtitle="Off: exits and crashes stay on this phone"
-        testID="share-crash-reports"
-        value={share}
-        onChange={(next) => {
-          setTelemetryEnabled(next);
-          setShare(next);
-        }}
-      />
+    <>
       {shown.length === 0 ? (
         <Row title="Nothing recorded" testID="exit-log-empty" />
       ) : (
@@ -363,6 +403,7 @@ function ExitLogSection(): React.ReactElement {
             <SettingsButton
               testID="exit-log-clear"
               label="Clear"
+              variant="quiet"
               onPress={() => {
                 clearExitLog();
                 setEntries([]);
@@ -372,11 +413,16 @@ function ExitLogSection(): React.ReactElement {
           onPress={() => void Clipboard.setStringAsync(exitLogText(entries))}
         />
       ) : null}
-      <Row
-        title="Copy updater log"
-        testID="updater-log-copy"
-        onPress={() => void Clipboard.setStringAsync(updaterLogText(readUpdaterLog()))}
-      />
-    </SettingsSection>
+    </>
+  );
+}
+
+export function UpdaterLog(): React.ReactElement {
+  return (
+    <Row
+      title="Copy updater log"
+      testID="updater-log-copy"
+      onPress={() => void Clipboard.setStringAsync(updaterLogText(readUpdaterLog()))}
+    />
   );
 }

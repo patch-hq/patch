@@ -7,7 +7,6 @@ import type { AcpRegistry } from './acpRegistry.js';
 import type { Daemon } from './chatRunner.js';
 import type { HostStateStore } from './hostState.js';
 import { derivedFrom, type HostSettings, type HostSettingsFields } from './hostSettings.js';
-import { toolsPromptOverride } from './toolsPrompt.js';
 
 type Key = keyof HostSettingsFields & keyof SharedSettings;
 
@@ -50,7 +49,6 @@ export interface SharedSettingsDeps {
   acpRegistry: Pick<AcpRegistry, 'setConfigured'>;
   setDefaultModel: (model: string) => void;
   applySpecialThreadModel: () => void;
-  applyManagerSettings: () => void;
   applyHarnessConfig: () => void;
   refreshMcpTools: () => void;
   applySpeechEngine: () => void;
@@ -119,9 +117,6 @@ function table(d: SharedSettingsDeps): Entry[] {
       take: ['deviceDictation'],
       log: ['per-device dictation engines changed', 'deviceDictation'],
     },
-    { take: ['managerVoicePrompt'], log: ['manager voice prompt changed'] },
-    { take: ['voiceInstructions'], log: ['voice instructions changed'] },
-    { take: ['voiceDirectCallReply'], log: ['direct call reply note changed'] },
     {
       take: ['videoSharpness', 'voiceStartMessages'],
       read: derivedFrom,
@@ -139,7 +134,6 @@ function table(d: SharedSettingsDeps): Entry[] {
         'voice profiles changed',
       ],
     },
-    { take: ['voiceGuestPrompt'], log: ['voice guest prompt changed'] },
     {
       take: ['sttNoSpeechThreshold'],
       log: ['speech no-speech threshold changed', 'sttNoSpeechThreshold'],
@@ -153,17 +147,12 @@ function table(d: SharedSettingsDeps): Entry[] {
       log: ['voice match threshold changed', 'voiceMatchThreshold'],
     },
     {
-      take: ['managerPrompt', 'managerFolder'],
-      apply: d.applyManagerSettings,
-      log: ['manager prompt or folder changed', 'managerFolder'],
-    },
-    {
       take: ['managerContextWindow'],
       apply: () => daemon.specialThread.setContextWindow(s.managerContextWindow),
       log: ['manager context window changed', 'managerContextWindow'],
     },
     {
-      take: ['goalGuidance', 'goalModel', 'goalStringency'],
+      take: ['goalModel', 'goalStringency'],
       log: ['goal settings changed', 'goalModel', 'goalStringency'],
     },
     {
@@ -175,20 +164,18 @@ function table(d: SharedSettingsDeps): Entry[] {
       log: ['meeting transcription model changed', 'meetingTranscriptionModel'],
     },
     {
-      take: ['watchCheckInPrompt', 'watchCheckInMinutes'],
+      take: ['watchCheckInMinutes'],
       apply: () =>
         daemon.watches.configureCheckIn({
           intervalMs: s.watchCheckInMinutes * 60_000,
         }),
       log: ['watch check-in settings changed', 'watchCheckInMinutes'],
     },
-    { take: ['chatNameInterval'] },
     { take: ['autoJobs'], apply: () => daemon.setAutoJobs(s.autoJobs) },
-    { take: ['autoResumeRateLimit'] },
     { take: ['limitBehaviour'] },
     { take: ['autoUpdateHosts'] },
     {
-      take: ['questionExpiry', 'questionExpirySeconds', 'questionExpiredPrompt'],
+      take: ['questionExpiry', 'questionExpirySeconds'],
       apply: () =>
         daemon.permissions.setQuestionExpiry({
           enabled: s.questionExpiry,
@@ -198,8 +185,6 @@ function table(d: SharedSettingsDeps): Entry[] {
     {
       take: ['harnessMemoryEnabled'],
       read: (n) => ({
-        harnessSystemPrompt: n.harnessSystemPrompt || undefined,
-        harnessToolsPrompt: toolsPromptOverride(n.harnessToolsPrompt),
         harnessSkills: n.harnessSkills ?? undefined,
       }),
       apply: d.applyHarnessConfig,
@@ -221,7 +206,6 @@ function table(d: SharedSettingsDeps): Entry[] {
         'tools changed',
       ],
     },
-    { take: ['toolPromptOverrides'], log: ['tool prompt overrides changed'] },
     { take: ['promptOverrides'], log: ['prompt overrides changed'] },
     { take: ['smallJobModels'], log: ['small-job models changed', 'smallJobModels'] },
     { always: true, apply: d.applySpeechEngine },

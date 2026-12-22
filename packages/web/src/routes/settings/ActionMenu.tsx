@@ -3,7 +3,7 @@
 // it closes on a choice, a click elsewhere, or Escape.
 
 import type { JSX, ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { MenuButton } from '../../components/MenuButton.js';
 
 export interface MenuItem {
   label: string;
@@ -27,56 +27,35 @@ export function ActionMenu({
   className: string;
   children: ReactNode;
 }): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent): void => {
-      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
-    };
-    const key = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', key);
-    return () => {
-      document.removeEventListener('mousedown', away);
-      document.removeEventListener('keydown', key);
-    };
-  }, [open]);
   return (
-    <div className="set-acct-more" ref={wrap}>
-      <button
-        type="button"
-        className={className}
-        aria-label={ariaLabel}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        data-testid={testid}
-        onClick={() => setOpen((v) => !v)}
-      >
-        {children}
-      </button>
-      {open ? (
-        <div className="menu set-acct-menu" role="menu" data-testid={`${testid}-open`}>
-          {items.map((it) => (
-            <button
-              key={it.testid}
-              type="button"
-              role="menuitem"
-              className={`menu-item set-acct-menu-item${it.danger ? ' danger' : ''}`}
-              data-testid={it.testid}
-              onClick={() => {
-                setOpen(false);
-                it.onSelect();
-              }}
-            >
-              <span className="set-acct-menu-label">{it.label}</span>
-              {it.detail ? <span className="set-acct-menu-detail">{it.detail}</span> : null}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
+    <MenuButton
+      className="set-acct-more"
+      triggerClassName={className}
+      triggerTestId={testid}
+      ariaLabel={ariaLabel}
+      popup="menu"
+      popupClassName="menu set-acct-menu"
+      popupTestId={`${testid}-open`}
+      trigger={children}
+    >
+      {(close) =>
+        items.map((it) => (
+          <button
+            key={it.testid}
+            type="button"
+            role="menuitem"
+            className={`menu-item set-acct-menu-item${it.danger ? ' danger' : ''}`}
+            data-testid={it.testid}
+            onClick={() => {
+              close();
+              it.onSelect();
+            }}
+          >
+            <span className="set-acct-menu-label">{it.label}</span>
+            {it.detail ? <span className="set-acct-menu-detail">{it.detail}</span> : null}
+          </button>
+        ))
+      }
+    </MenuButton>
   );
 }

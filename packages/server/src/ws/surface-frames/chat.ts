@@ -18,7 +18,6 @@ import { rows, type FrameTable } from './table.js';
 const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
   'chat.stop_request',
   'chat.continue_request',
-  'chat.tool_cancel_request',
   'chat.resume_now_request',
 ]);
 
@@ -187,13 +186,10 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       const { forkPoint: _sent, ...request } = event;
       void _sent;
       const row = await deps.chatState.open(event.chatId);
-      const branchId =
-        event.type === 'chat.side_request'
-          ? (event.branchId ?? row?.activeBranchId ?? undefined)
-          : (row?.activeBranchId ?? undefined);
+      const branchId = event.type === 'chat.side_request' ? event.branchId : undefined;
       const point = await deps.records.forkPoint(
         event.chatId,
-        branchId !== undefined ? { branches: row?.branches ?? [], branchId } : undefined,
+        row ? { branches: row.branches, branchId: branchId ?? row.activeBranchId } : undefined,
         event.seq,
         event.type === 'chat.fork_request' ? 'edit' : 'side',
         row?.model,
@@ -229,12 +225,13 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       deps.serverQueue?.dropMachine(event.chatId);
       return relayChatRequest(event, conn);
     },
+    // Builds before the per-command cancel was removed still send it; a type with no entry closes the socket.
+    'chat.tool_cancel_request': () => {},
     ...rows(CHAT_REQUEST_TYPES, relayChatRequest),
   };
 }
 
 const CHAT_REQUEST_TYPES = [
-  'chat.tool_cancel_request',
   'chat.resume_now_request',
   'chat.branch_switch_request',
   'chat.branch_rename_request',

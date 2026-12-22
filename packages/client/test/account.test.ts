@@ -3,7 +3,7 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renewalProofMessage } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, renewalProofMessage } from '@patch/wire';
 import type { ChatJobTick } from '@patch/wire/jobs';
 import {
   ApiError,
@@ -115,6 +115,7 @@ describe('account events', () => {
     const handlers = new Map<string, (event: never) => void>();
     registerAccountStateEvents({
       own: (type: string, h: never) => handlers.set(type, h),
+      onLink: () => undefined,
     } as never as Connection);
     expect([...handlers.keys()].sort()).toEqual([
       'cards.changed',
@@ -170,14 +171,14 @@ describe('asking the user', () => {
 });
 
 describe('the keys the account holds', () => {
-  beforeEach(() => usePreferencesStore.getState()._reset());
+  beforeEach(() => usePreferencesStore.getState().forget());
 
   it('are unknown until the settings have loaded', () => {
     expect(accountKeys()).toBeNull();
     expect(mount(useAccountKeys).current()).toBeNull();
     usePreferencesStore.getState().apply({
       version: 1,
-      settings: usePreferencesStore.getState().preferences,
+      settings: DEFAULT_SHARED_SETTINGS,
       secrets: { providerKeys: [{ id: 'groq', set: true }] },
       hosts: [],
     } as never);
@@ -246,8 +247,7 @@ describe('credential renewal', () => {
     const bind = vi
       .spyOn(api, 'registerDeviceKey')
       .mockResolvedValue({ credential: 'bound.jwt.sig' });
-    expect(await ensureDeviceKey(undefined)).toBe(false);
-    expect(await ensureDeviceKey(1000, () => 1_800_000_000_000)).toBe(true);
+    expect(await ensureDeviceKey(() => 1_800_000_000_000)).toBe(true);
     expect(bind).toHaveBeenCalled();
     expect(saved.at(-1)).toBe('bound.jwt.sig');
   });
@@ -335,5 +335,25 @@ describe('scheduled job ticks', () => {
       expect(states[1]?.error).toMatch(/no jobs list/);
       view.unmount();
     });
+  });
+});
+
+describe('settings load', () => {
+  it('starts on every greeting, and overlapping reads share one request', async () => {
+    let greeted!: () => void;
+    registerAccountStateEvents({
+      own: () => undefined,
+      onLink: (hooks: { authenticated: () => void }) => (greeted = hooks.authenticated),
+    } as never as Connection);
+    const read = vi
+      .spyOn(api, 'settings')
+      .mockResolvedValue({ preferences: { addressWord: 'w' } } as never);
+    greeted();
+    greeted();
+    await usePreferencesStore.getState().load();
+    expect(read).toHaveBeenCalledTimes(1);
+    greeted();
+    await usePreferencesStore.getState().load();
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });

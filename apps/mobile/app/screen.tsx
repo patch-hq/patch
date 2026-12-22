@@ -4,7 +4,7 @@
 // stay up.
 
 import React from 'react';
-import { Alert, BackHandler, Text, View } from 'react-native';
+import { BackHandler, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -20,6 +20,7 @@ import {
   updateVoiceAudioService,
 } from '../src/lib/voiceAudioService';
 import { errorCopy } from '@patch/wire';
+import { confirmDestructive, reportFailure } from '../src/lib/dialogs';
 
 export default function ScreenRoute(): React.ReactElement {
   useKeepAwake();
@@ -56,17 +57,15 @@ export default function ScreenRoute(): React.ReactElement {
 
   React.useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      Alert.alert('Stop using this device as a screen?', undefined, [
-        { text: 'Keep showing', style: 'cancel' },
-        {
-          text: 'Stop',
-          style: 'destructive',
-          onPress: () => {
-            clearScreenToken();
-            router.replace('/');
-          },
+      confirmDestructive({
+        title: 'Stop using this device as a screen?',
+        cancel: 'Keep showing',
+        action: 'Stop',
+        onConfirm: () => {
+          clearScreenToken();
+          router.replace('/');
         },
-      ]);
+      });
       return true;
     });
     return () => sub.remove();
@@ -105,7 +104,7 @@ export default function ScreenRoute(): React.ReactElement {
         javaScriptEnabled
         domStorageEnabled
         mediaPlaybackRequiresUserAction={false}
-        onError={(e) => Alert.alert('The screen could not load', e.nativeEvent.description)}
+        onError={(e) => reportFailure('load', e.nativeEvent.description)}
       />
     </View>
   );

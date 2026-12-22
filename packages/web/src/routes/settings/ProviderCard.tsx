@@ -4,7 +4,7 @@
 // settings (spec/01 § Settings): every change is a server write and the card
 // settles on its answer.
 
-import { usePreferencesStore } from '@patch/client';
+import {} from '@patch/client';
 import type { JSX, ReactNode } from 'react';
 import { useState } from 'react';
 import type { AccountStrategy } from '@patch/wire';
@@ -35,7 +35,6 @@ const STRATEGY_TITLES: Record<AccountStrategy, string> = {
 };
 
 export function ProviderCard({ entry }: { entry: ProviderEntry }): JSX.Element {
-  const loaded = usePreferencesStore((s) => s.loaded);
   // The form an add or an edit opened, drawn in the card under the list.
   const [form, setForm] = useState<ReactNode>(null);
   const { accounts, ops, key, name } = entry;
@@ -82,7 +81,6 @@ export function ProviderCard({ entry }: { entry: ProviderEntry }): JSX.Element {
             label={`${name} account strategy`}
             options={STRATEGIES}
             value={entry.strategy}
-            disabled={!loaded}
             labels={STRATEGY_LABELS}
             titles={STRATEGY_TITLES}
             testid={`strategy-${key}`}

@@ -51,7 +51,7 @@ describe('webhook tools', () => {
       return answer(c);
     },
   };
-  const socketPath = join(home, 'daemon.sock');
+  const socketPath = join(home, 'host.sock');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let app: any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

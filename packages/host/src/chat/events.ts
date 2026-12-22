@@ -162,7 +162,9 @@ export class ChatEvents {
 
   /** The track the chat writes to: the active branch, which the chat's branch graph alone decides. */
   branchIdFor(chatId: string): string {
-    return this.host.metaStore.read(chatId)?.activeBranchId ?? `${chatId}-b0`;
+    const meta = this.host.metaStore.read(chatId);
+    if (!meta) throw new ChatNotFoundError(chatId);
+    return meta.activeBranchId;
   }
 
   historyFailure(chatId: string, track?: string): HistoryWriteError | undefined {
@@ -291,14 +293,13 @@ export class ChatEvents {
   }
 
   /**
-   * One line in the chat's record, from Patch and not the agent. `line` is what it is, or null for
-   * a recovery record, which surfaces no longer draw and only older clients read; `content` and
-   * `extra` carry the same thing in the fields a surface that predates `line` reads.
+   * One line in the chat's record, from Patch and not the agent. `line` is what it is; `content` and
+   * `extra` carry the same thing in the typed fields beside it.
    */
   notice(
     chatId: string,
     content: string,
-    line: SystemLine | null,
+    line: SystemLine,
     extra: Partial<ChatMessageEvent> = {},
     ctx?: EmitContext,
   ): void {
@@ -308,7 +309,7 @@ export class ChatEvents {
         chatId,
         role: 'system',
         content,
-        ...(line !== null ? { line } : {}),
+        line,
         ...extra,
         seq: this.nextSeq(chatId, ctx),
         createdAt: this.host.now(),

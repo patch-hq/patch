@@ -10,87 +10,25 @@
 // settings poll that keeps the preferences store in step with the server, and
 // the nav.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../api/rest.js';
+import { settingsPage, settingsPagesFor } from '@patch/wire/settings';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import {
-  ADVANCED_GROUP,
-  DEFAULT_SETTINGS_PAGE,
-  visibleSettingsPages,
-  EXPERIMENTAL_SETTINGS_PAGES,
-  type SettingsPageId,
-} from './settings/pages.js';
 import { PageFind } from '../components/PageFind.js';
 import {
   RequestedHostProvider,
   RequestedPromptProvider,
   SettingsNavProvider,
 } from './settings/ui.js';
-import { useBehind } from './settings/UpdatesPage.js';
-import { ChatsPage } from './settings/ChatsPage.js';
-import { AgentPage } from './settings/AgentPage.js';
-import { McpPage } from './settings/McpPage.js';
-import { MemoriesPage } from './settings/MemoriesPage.js';
-import { ProviderSettingsPage } from './settings/ProviderSettingsPage.js';
-import { ManagerPage } from './settings/ManagerPage.js';
-import { ExperimentalPage } from './settings/ExperimentalPage.js';
-import { GoalsPage } from './settings/GoalsPage.js';
-import { VoicePage } from './settings/VoicePage.js';
-import { DictationPage } from './settings/DictationPage.js';
-import { MeetingsPage } from './settings/MeetingsPage.js';
-import { ShortcutsPage } from './settings/ShortcutsPage.js';
-import { HooksPage } from './settings/HooksPage.js';
-import { ComputerUsePage } from './settings/ComputerUsePage.js';
-import { HostsPage } from './settings/HostsPage.js';
-import { ServerPage } from './settings/ServerPage.js';
-import { AgentIdentityPage } from './settings/AgentIdentityPage.js';
-import { ProvidersPage } from './settings/ProvidersPage.js';
-import { ServicesPage } from './settings/ServicesPage.js';
-import { DevicesPage } from './settings/DevicesPage.js';
-import { NotificationsPage } from './settings/NotificationsPage.js';
-import { UpdatesPage } from './settings/UpdatesPage.js';
-import { AccountPage } from './settings/AccountPage.js';
-import { JobsPage } from './settings/JobsPage.js';
-import { PromptsPage } from './settings/PromptsPage.js';
-import { BugReportsPage } from './settings/BugReportsPage.js';
-import { ReportProblemPage } from './settings/ReportProblemPage.js';
+import { SettingsPageView, useSettingsPlatform } from './settings/SettingsPageView.js';
+import { useBehind } from './settings/UpdatesRows.js';
 
-const PAGE_COMPONENTS: Record<SettingsPageId, () => JSX.Element> = {
-  chats: ChatsPage,
-  agent: AgentPage,
-  mcp: McpPage,
-  'provider-settings': ProviderSettingsPage,
-  memories: MemoriesPage,
-  prompts: PromptsPage,
-  manager: ManagerPage,
-  goals: GoalsPage,
-  jobs: JobsPage,
-  dictation: DictationPage,
-  meetings: MeetingsPage,
-  voice: VoicePage,
-  shortcuts: ShortcutsPage,
-  hooks: HooksPage,
-  computer: ComputerUsePage,
-  server: ServerPage,
-  hosts: HostsPage,
-  identity: AgentIdentityPage,
-  providers: ProvidersPage,
-  services: ServicesPage,
-  notifications: NotificationsPage,
-  devices: DevicesPage,
-  experimental: ExperimentalPage,
-  updates: UpdatesPage,
-  bugs: BugReportsPage,
-  report: ReportProblemPage,
-  account: AccountPage,
-};
+/** The page `/settings` itself shows beside the nav on a wide screen. */
+const DEFAULT_SETTINGS_PAGE = 'providers';
 
-function isPageId(page: string): page is SettingsPageId {
-  return page in PAGE_COMPONENTS;
-}
+/** Expert pages, folded away in the nav until asked for. */
+const ADVANCED_GROUP = 'Advanced';
 
 interface SettingsRouteProps {
   /** The page on screen; none is the phone-width nav list (desktop still shows the default beside it). */
@@ -103,43 +41,20 @@ interface SettingsRouteProps {
 }
 
 export function SettingsRoute({ page, host, prompt, tabId }: SettingsRouteProps): JSX.Element {
-  if (page !== undefined && !isPageId(page)) throw new Error(`Unknown settings page "${page}"`);
-  const current = page ?? null;
+  const current = page === undefined ? null : (settingsPage(page)?.id ?? null);
+  if (page !== undefined && current === null) throw new Error(`Unknown settings page "${page}"`);
   const mainRef = useRef<HTMLDivElement>(null);
-  const show = (next: SettingsPageId | null, nextHost?: string): void =>
+  const show = (next: string | null, nextHost?: string): void =>
     useLayoutStore.getState().navigate(tabId, {
       kind: 'settings',
       ...(next === null ? {} : { page: next }),
       ...(nextHost === undefined ? {} : { host: nextHost }),
     });
 
-  const {
-    data: settings,
-    error,
-    refetch,
-  } = useQuery({ queryKey: ['settings'], queryFn: () => api.settings(), refetchInterval: 15_000 });
+  // The preferences stay current through `settings.changed`; what only a read gives (linked
+  // devices, push, the daemon) is read when the page opens.
+  useEffect(() => void usePreferencesStore.getState().load(), []);
 
-  // One source of truth for the account preferences: whatever this poll last
-  // saw. The store is what the Manager, Agent and Voice pages' controls and a
-  // quiet voice call all read, so it must not drift from the server behind them.
-  const setPreferences = usePreferencesStore((s) => s.set);
-  const preferences = settings?.preferences;
-  useEffect(() => {
-    if (preferences) setPreferences(preferences);
-  }, [preferences, setPreferences]);
-
-  if (error) {
-    return (
-      <div className="route-error" data-testid="settings-error">
-        Failed to load settings: {(error as Error).message}
-        <button type="button" className="btn btn-lg" onClick={() => refetch()}>
-          Retry
-        </button>
-      </div>
-    );
-  }
-
-  const Current = PAGE_COMPONENTS[current ?? DEFAULT_SETTINGS_PAGE];
   return (
     <SettingsNavProvider value={show}>
       <RequestedHostProvider value={host}>
@@ -153,7 +68,7 @@ export function SettingsRoute({ page, host, prompt, tabId }: SettingsRouteProps)
             <PageFind streamRef={mainRef} label="settings" />
             <div className="set-main" data-testid="settings-main" ref={mainRef}>
               <SecretsProblem />
-              <Current />
+              <SettingsPageView pageId={current ?? DEFAULT_SETTINGS_PAGE} />
             </div>
           </main>
         </RequestedPromptProvider>
@@ -177,12 +92,12 @@ function SettingsNav({
   current,
   onSelect,
 }: {
-  current: SettingsPageId;
-  onSelect: (p: SettingsPageId) => void;
+  current: string;
+  onSelect: (p: string) => void;
 }): JSX.Element {
   const behind = useBehind();
-  const prefs = usePreferencesStore((s) => s.preferences);
-  const pages = visibleSettingsPages(prefs);
+  const prefs = usePreference((p) => p);
+  const pages = settingsPagesFor(useSettingsPlatform(), prefs);
   // Advanced pages stay folded until asked for — or until one is on screen.
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const advancedCurrent = pages.some((p) => p.group === ADVANCED_GROUP && p.id === current);
@@ -228,7 +143,7 @@ function SettingsNav({
             data-testid={`settings-nav-${p.id}`}
           >
             <span>{p.title}</span>
-            {EXPERIMENTAL_SETTINGS_PAGES[p.id] !== undefined ? (
+            {p.experimental !== undefined ? (
               <i className="set-exp-dot" title="Experimental" aria-label="Experimental" />
             ) : null}
             {p.id === 'updates' && behind.length > 0 ? (

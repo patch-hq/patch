@@ -237,8 +237,9 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
           status: 'uploading',
         };
         edit(draftKey, (list) => list.map((a) => (a.key === key ? entry : a)));
-        // The new upload supersedes the old server copy. Best effort: a chip still uploading has none yet.
-        void files.remove(target, key).catch(() => undefined);
+        // The new upload supersedes the old server copy; a chip still uploading has none yet.
+        if (held.status === 'uploaded')
+          files.remove(target, key).catch((err) => fail(err, 'remove'));
         start(draftKey, target, entry, file);
       },
 
@@ -265,7 +266,8 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
         edit(draftKey, () => []);
         for (const a of removed) {
           release(a);
-          if (a.status === 'uploaded') void files.remove(target, a.key).catch(() => undefined);
+          if (a.status === 'uploaded')
+            files.remove(target, a.key).catch((err) => fail(err, 'remove'));
         }
       },
 

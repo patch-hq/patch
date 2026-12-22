@@ -2,21 +2,20 @@ import { formatWhen } from '../../lib/formatDateTime.js';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { type ChatBranch, count, errorCopy, splitQuoteLines } from '@patch/wire';
 import {
-  type ChatBranch,
-  type SystemContextItem,
-  count,
-  errorCopy,
-  splitQuoteLines,
-} from '@patch/wire';
-import { type ChatEventEntry, useChatStore, usePreferencesStore } from '@patch/client';
+  type ChatEventEntry,
+  linkSkillTokens,
+  ownThreadEvents,
+  useChatStore,
+  usePreference,
+} from '@patch/client';
 import { api } from '../../api/rest.js';
 import { SkillRefChatContext } from '../../components/SkillRef.js';
-import { linkSkillTokens } from '../../lib/skillToken.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { copyImageToClipboard } from '../../lib/copyImage.js';
 import { Markdown } from '../../components/Markdown.js';
-import { openExistingSideThread, ownThreadEvents } from '../../lib/sideThreadActions.js';
+import { openExistingSideThread } from '../../lib/sideThreadActions.js';
 import { Copy, X, Check, Volume2, Square } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { useReadAloud } from '../../lib/readAloud.js';
@@ -253,7 +252,7 @@ export function SideThreadMarker({
   return (
     <button
       type="button"
-      className="msg-side-thread-marker"
+      className="tag tag-accent msg-side-thread-marker"
       data-testid={`side-thread-marker-${branch.branchId}`}
       onClick={() => openExistingSideThread(chatId, branch.branchId)}
     >
@@ -264,7 +263,7 @@ export function SideThreadMarker({
   );
 }
 
-/** A note's text, and the legacy disclosure of records written before notes were their own entries. */
+/** A note's text. */
 export function SystemContextText({ text }: { text: string }): JSX.Element {
   return (
     <div className="system-context-text">
@@ -281,25 +280,9 @@ export function SystemContextText({ text }: { text: string }): JSX.Element {
   );
 }
 
-export function SystemContextDisclosures({ items }: { items: SystemContextItem[] }): JSX.Element {
-  return (
-    <div className="system-context-group" data-testid="system-context-group">
-      {items.map((item, i) => (
-        <ToolDisclosure
-          key={i}
-          testid="system-context"
-          variant="system-context"
-          summary={item.label}
-          detail={<SystemContextText text={item.text} />}
-        />
-      ))}
-    </div>
-  );
-}
-
 /** Claude Code's OWN provider-level context this chat has received. */
 export function ProviderContextPanel({ chatId }: { chatId: string }): JSX.Element | null {
-  const verbosity = usePreferencesStore((s) => s.preferences.providerContextVerbosity);
+  const verbosity = usePreference((p) => p.providerContextVerbosity);
   const context = useChatStore((s) => s.providerContext[chatId]);
   const entries = Object.entries(context ?? {}).sort(([, a], [, b]) => a.firstSeq - b.firstSeq);
   if (entries.length === 0 || verbosity === 'off') return null;

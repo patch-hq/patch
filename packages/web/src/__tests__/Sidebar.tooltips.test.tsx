@@ -6,18 +6,14 @@
 // project" and "Clear selection" beside "unsnooze", "restore", "discard draft".
 // This file pins the resolved case so it can't drift back one control at a time.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
-import {
-  type ChatRow,
-  useChatStore,
-  usePresenceStore,
-  usePreferencesStore,
-  DEFAULT_PREFERENCES,
-} from '@patch/client';
+import { type ChatRow, useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
@@ -60,7 +56,7 @@ function expectSentenceCase(el: HTMLElement, expected: string): void {
 describe('Sidebar — tooltip copy', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     // Sidebar tests share one jsdom window (and its localStorage) across the
     // whole file, so a stale read watermark from a neighbouring test can decide
@@ -69,7 +65,7 @@ describe('Sidebar — tooltip copy', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.setState({ errors: [] });
     useUiStore.getState().setSearchQuery('');
     useUiStore.getState().resolveConfirm(false);

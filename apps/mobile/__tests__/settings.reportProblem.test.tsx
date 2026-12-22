@@ -26,8 +26,8 @@ vi.mock('../src/api/rest', () => ({
 
 import { Platform, __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from 'react-native';
 import { api } from '../src/api/rest';
-import { ReportProblemPage, toBase64 } from '../src/components/settings/ReportProblemSection';
-import { settingsPage } from '../src/components/settings/pages';
+import { toBase64 } from '../src/components/settings/ReportProblemSection';
+import { settingsPage } from '@patch/wire/settings';
 import {
   actAsync,
   byTestId,
@@ -37,6 +37,8 @@ import {
   renderRN,
   textOf,
 } from './testUtils/render';
+import { seedSettings } from './testUtils/settingsFixtures';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 const INFO = {
   repo: 'example/patch',
@@ -79,13 +81,14 @@ const mounted: R[] = [];
 const get = (r: R, id: string) => findHost(r.root, byTestId(id));
 
 async function mount(): Promise<R> {
-  const r = renderRN(<ReportProblemPage />);
+  const r = renderRN(<SettingsPageView pageId="report" />);
   mounted.push(r);
   await actAsync(flush);
   return r;
 }
 
 beforeEach(() => {
+  seedSettings();
   (Platform as unknown as { constants: { Release: string } }).constants = { Release: '16' };
   vi.mocked(api.problemReport).mockReset().mockResolvedValue(INFO);
   vi.mocked(api.problemReportLog)

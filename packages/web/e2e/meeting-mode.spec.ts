@@ -991,50 +991,6 @@ test.describe('meeting mode — capture with a real (fake) microphone', () => {
   });
 });
 
-test.describe('meeting mode — editing prompts mid-call', () => {
-  test('settings open a prompt in place, and Save and Reset write it without leaving the meeting', async ({
-    page,
-  }) => {
-    const writes: Record<string, unknown>[] = [];
-    await page.route('**/api/settings', async (route) => {
-      if (route.request().method() !== 'PATCH') return route.fallback();
-      const body = route.request().postDataJSON() as Record<string, unknown>;
-      writes.push(body);
-      const prefs = await page.evaluate(
-        () =>
-          (
-            window as unknown as {
-              __preferencesStore: { getState: () => { preferences: object } };
-            }
-          ).__preferencesStore.getState().preferences,
-      );
-      await route.fulfill({ json: { preferences: { ...prefs, ...body } } });
-    });
-    await page.goto(URL_LIVE);
-    await page.getByTestId('meeting-cog').click();
-    await expect(page.getByTestId('meeting-prompt-text')).toHaveCount(0);
-    await page.getByTestId('meeting-prompt-open-now').click();
-    const box = page.getByTestId('meeting-prompt-text');
-    await expect(box).toHaveValue(/headline/);
-    // A blank or unchanged draft cannot be saved: the server would refuse it.
-    await expect(page.getByTestId('meeting-prompt-save')).toBeDisabled();
-    await box.fill('   ');
-    await expect(page.getByTestId('meeting-prompt-save')).toBeDisabled();
-    await box.fill('Only a headline.');
-    await expect(page.getByTestId('meeting-prompt-save')).toBeEnabled();
-    await page.getByTestId('meeting-prompt-save').click();
-    await expect.poll(() => writes.length).toBe(1);
-    expect(writes).toEqual([{ meetingNowPrompt: 'Only a headline.' }]);
-    await expect(page.getByTestId('meeting-panel')).toBeVisible();
-    await page.getByTestId('meeting-prompt-open-now').click();
-    await page.getByTestId('meeting-prompt-open-actions').click();
-    await expect(page.getByTestId('meeting-prompt-text')).toHaveValue(/"actions"/);
-    await page.getByTestId('meeting-prompt-reset').click();
-    await expect.poll(() => writes.length).toBe(2);
-    expect(Object.keys(writes[1]!)).toEqual(['meetingActionsPrompt']);
-  });
-});
-
 test.describe('meeting mode — research cards', () => {
   test('one line each, the type by the chip colour, open by default, folding on click', async ({
     page,

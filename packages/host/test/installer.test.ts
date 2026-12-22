@@ -418,7 +418,7 @@ describe('a host that is already registered', () => {
   it('re-uses the stored credential rather than pairing again', async () => {
     const home = mkTmp('patch-home-');
     mkdirSync(join(home, '.patch'), { recursive: true });
-    writeFileSync(join(home, '.patch', 'daemon.key'), 'an-existing-daemon-key');
+    writeFileSync(join(home, '.patch', 'host.key'), 'an-existing-daemon-key');
     const ops = recordingOps();
     let paired = false;
     const ctx = makeCtx({
@@ -447,7 +447,7 @@ describe('re-running the installer WITH a code on a host already registered', ()
   it('re-uses the stored credential instead of failing with unusable advice', async () => {
     const home = mkTmp('patch-home-');
     mkdirSync(join(home, '.patch'), { recursive: true });
-    writeFileSync(join(home, '.patch', 'daemon.key'), 'an-existing-daemon-key');
+    writeFileSync(join(home, '.patch', 'host.key'), 'an-existing-daemon-key');
     const identity = loadOrCreateHostIdentity(join(home, '.patch'));
     const ops = recordingOps();
     const ctx = makeCtx({
@@ -640,8 +640,7 @@ describe('what the install puts on the host', () => {
     };
     const runtime = join(home, '.patch', 'runtime');
     mkdirSync(runtime, { recursive: true });
-    writeFileSync(join(home, '.patch', 'daemon.key'), 'an-existing-daemon-key');
-    writeFileSync(join(runtime, 'patch-host'), 'old bare binary');
+    writeFileSync(join(home, '.patch', 'host.key'), 'an-existing-daemon-key');
     const argv = ['--non-interactive', '--server', 'http://s'];
     await runInstaller(
       makeCtx({
@@ -659,39 +658,6 @@ describe('what the install puts on the host', () => {
     const plist = readFileSync(join(runtime, 'Patch Host.app', 'Contents', 'Info.plist'), 'utf8');
     // The signed bundle from the artifact, copied whole, never rewritten here.
     expect(plist).toBe('<string>io.github.patch-hq.host</string>\n');
-    expect(existsSync(join(runtime, 'patch-host'))).toBe(false);
-  });
-
-  it('leaves the old runtime binary alone when the update fails', async () => {
-    const home = mkTmp('patch-home-');
-    const ops: ServiceOps = {
-      async register() {
-        return { unitPath: '/u', notes: [] };
-      },
-      async start() {},
-      async status() {
-        return '';
-      },
-      async runState() {
-        return { running: false, detail: 'exited' };
-      },
-    };
-    const runtime = join(home, '.patch', 'runtime');
-    mkdirSync(runtime, { recursive: true });
-    writeFileSync(join(home, '.patch', 'daemon.key'), 'an-existing-daemon-key');
-    writeFileSync(join(runtime, 'patch-host'), 'running host binary');
-    const res = await runInstaller(
-      makeCtx({
-        home,
-        serviceOps: ops,
-        argv: ['--non-interactive', '--server', 'http://s'],
-        artifactDir: makeArtifact('darwin-arm64'),
-        platform: 'darwin',
-        arch: 'arm64',
-      }),
-    );
-    expect(res.code).not.toBe(0);
-    expect(readFileSync(join(runtime, 'patch-host'), 'utf8')).toBe('running host binary');
   });
 
   describe('pruning old version folders', () => {

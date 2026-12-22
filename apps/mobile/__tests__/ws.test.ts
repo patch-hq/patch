@@ -18,10 +18,10 @@ import {
   type Connection,
   usePreferencesStore,
   useTimersStore,
+  requirePreferences,
 } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { useBrowserViewStore } from '../src/stores/browserViewStore';
-import { DISCONNECT_GRACE_MS, SERVER_LOST_MS } from '../src/connection/outage';
 import { getWs, resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
 import { saveCredential, clearCredential } from '../src/lib/credential';
@@ -32,8 +32,8 @@ import { remoteCallsOf, useVoiceStore } from '../src/stores/voiceStore';
 import { callRecord, clearCalls } from './testUtils/calls';
 import { callSurface } from '../src/lib/callSurface';
 import { useTerminalStore } from '../src/stores/terminalStore';
+import '../src/lib/outbox';
 import { useUiStore } from '../src/stores/uiStore';
-import { useOutageStore } from '../src/stores/outageStore';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { api } from '../src/api/rest';
 import * as buildInfoModule from '../src/lib/buildInfo';
@@ -55,7 +55,6 @@ beforeEach(() => {
   // would spuriously suppress the connecting-state assertion below.
   usePresenceStore.getState().setConnection('connecting');
   usePresenceStore.setState({ hostOnline: false, hostsSeeded: false });
-  useOutageStore.setState({ outageVisible: false, serverLost: false });
   AppState.currentState = 'active';
   vi.spyOn(outbox, 'reconnected');
   vi.spyOn(outbox, 'ack');
@@ -364,118 +363,6 @@ describe('AppState-driven heartbeat', () => {
   });
 });
 
-// User: "Shows reconnecting every time you open the app". Android drops the
-// socket while the app is backgrounded, so every open used to flash the amber
-// banner for the second the reconnect took. The banner (`outageVisible`) is
-// for a link down DISCONNECT_GRACE_MS with the app on screen; `connection`
-// still reports the truth immediately, for diagnostics.
-describe('disconnect grace — banner only for a real foreground outage', () => {
-  const bannerShown = (): boolean => useOutageStore.getState().outageVisible;
-
-  it('background → close → foreground → reconnect within the grace shows no banner', () => {
-    connectAndOpen();
-    __emitAppStateChange('background');
-    FakeWebSocket.last().emitClose(1006, 'abnormal closure');
-    // The truth is reported at once — only the banner waits.
-    expect(usePresenceStore.getState().connection).toBe('reconnecting');
-    // Android suspends JS timers in the background, so the backoff redial
-    // has not fired by the time the app returns.
-    vi.advanceTimersByTime(500);
-    expect(bannerShown()).toBe(false);
-
-    const before = FakeWebSocket.instances.length;
-    __emitAppStateChange('active');
-    // Resume dials immediately rather than waiting out the backoff.
-    expect(FakeWebSocket.instances.length).toBe(before + 1);
-    vi.advanceTimersByTime(DISCONNECT_GRACE_MS - 500);
-    expect(bannerShown()).toBe(false);
-    FakeWebSocket.last().emitOpen();
-    expect(usePresenceStore.getState().connection).toBe('connected');
-    vi.advanceTimersByTime(DISCONNECT_GRACE_MS * 2);
-    expect(bannerShown()).toBe(false);
-  });
-
-  it('a long background idle with redials failing never raises the banner', () => {
-    connectAndOpen();
-    __emitAppStateChange('background');
-    FakeWebSocket.last().emitClose(1006, '');
-    for (let i = 0; i < 20; i++) {
-      vi.advanceTimersByTime(30_000);
-      FakeWebSocket.last().emitClose(1006, '');
-    }
-    expect(bannerShown()).toBe(false);
-  });
-
-  it('a close that only surfaces after foregrounding, then a quick reconnect, shows no banner', () => {
-    // Android often reports the dead socket only once the app is back.
-    connectAndOpen();
-    __emitAppStateChange('background');
-    __emitAppStateChange('active');
-    FakeWebSocket.last().emitClose(1006, '');
-    vi.advanceTimersByTime(1000); // first backoff step → redial
-    FakeWebSocket.last().emitOpen();
-    vi.advanceTimersByTime(DISCONNECT_GRACE_MS * 2);
-    expect(bannerShown()).toBe(false);
-  });
-
-  it('a foreground close lasting longer than the grace shows the banner', () => {
-    connectAndOpen();
-    FakeWebSocket.last().emitClose(1006, '');
-    vi.advanceTimersByTime(DISCONNECT_GRACE_MS - 1);
-    expect(bannerShown()).toBe(false);
-    // The redial at 1s failed too; the link is genuinely down.
-    FakeWebSocket.last().emitClose(1006, '');
-    vi.advanceTimersByTime(1);
-    expect(bannerShown()).toBe(true);
-    expect(usePresenceStore.getState().connection).toBe('reconnecting');
-  });
-
-  it('a foreground outage of a minute marks the server lost; reconnect clears it', () => {
-    connectAndOpen();
-    FakeWebSocket.last().emitClose(1006, '');
-    vi.advanceTimersByTime(SERVER_LOST_MS - 1);
-    expect(useOutageStore.getState().serverLost).toBe(false);
-    vi.advanceTimersByTime(1);
-    expect(useOutageStore.getState().serverLost).toBe(true);
-    FakeWebSocket.last().emitOpen();
-    expect(useOutageStore.getState().serverLost).toBe(false);
-  });
-
-  it('a successful reconnect clears the banner', () => {
-    connectAndOpen();
-    FakeWebSocket.last().emitClose(1006, '');
-    vi.advanceTimersByTime(1000);
-    FakeWebSocket.last().emitClose(1006, '');
-    vi.advanceTimersByTime(DISCONNECT_GRACE_MS);
-    expect(bannerShown()).toBe(true);
-    vi.advanceTimersByTime(2000); // second backoff step → redial
-    FakeWebSocket.last().emitOpen();
-    expect(bannerShown()).toBe(false);
-    expect(usePresenceStore.getState().connection).toBe('connected');
-  });
-
-  it('a real outage still showing when the app returns gets the banner back after the grace', () => {
-    connectAndOpen();
-    FakeWebSocket.last().emitClose(1006, '');
-    vi.advanceTimersByTime(DISCONNECT_GRACE_MS);
-    expect(bannerShown()).toBe(true);
-    __emitAppStateChange('background');
-    expect(bannerShown()).toBe(false);
-    __emitAppStateChange('active');
-    FakeWebSocket.last().emitClose(1006, ''); // the resume redial fails too
-    vi.advanceTimersByTime(DISCONNECT_GRACE_MS);
-    expect(bannerShown()).toBe(true);
-  });
-
-  it('close() cancels a pending grace', () => {
-    const ws = connectAndOpen();
-    FakeWebSocket.last().emitClose(1006, '');
-    ws.close();
-    vi.advanceTimersByTime(DISCONNECT_GRACE_MS * 2);
-    expect(bannerShown()).toBe(false);
-  });
-});
-
 describe('send() / safeSend()', () => {
   it('send() throws when not connected', () => {
     const ws = getWs();
@@ -623,7 +510,13 @@ describe('message dispatch', () => {
 
   it('auth.expired is not a sign-out and says nothing: the close that follows renews it', () => {
     const sock = open();
-    sock.emitMessage(JSON.stringify({ type: 'auth.expired', reason: 'credential expired' }));
+    sock.emitMessage(
+      JSON.stringify({
+        type: 'auth.expired',
+        protocol: WIRE_PROTOCOL_VERSION,
+        reason: 'credential expired',
+      }),
+    );
     expect(useUiStore.getState().errors).toEqual([]);
     expect(usePresenceStore.getState().connection).not.toBe('unauthenticated');
   });
@@ -802,19 +695,19 @@ describe('message dispatch', () => {
       },
       { error: null },
     );
-    const changed = (version: number, chatNameInterval: number) =>
+    const changed = (version: number, cleanupPeriodDays: number) =>
       JSON.stringify({
         type: 'settings.changed',
         version,
-        settings: { ...DEFAULT_SHARED_SETTINGS, chatNameInterval },
+        settings: { ...DEFAULT_SHARED_SETTINGS, cleanupPeriodDays },
         secrets: { claude: [], codex: [], providerKeys: [] },
         hosts: [],
       });
     sock.emitMessage(changed(3, 5));
-    expect(usePreferencesStore.getState().preferences.chatNameInterval).toBe(5);
+    expect(requirePreferences().cleanupPeriodDays).toBe(5);
     expect(usePreferencesStore.getState().shared?.version).toBe(3);
     sock.emitMessage(changed(2, 9));
-    expect(usePreferencesStore.getState().preferences.chatNameInterval).toBe(5);
+    expect(requirePreferences().cleanupPeriodDays).toBe(5);
   });
 
   // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.
@@ -860,7 +753,7 @@ describe('message dispatch', () => {
   // own store, unbatched, not through the chat fold.
   it('patch.terminal.* frames land in the terminal store at once', () => {
     const sock = open();
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     useTerminalStore.getState().start('t1', 'd1', '/srv');
     sock.emitMessage(
       JSON.stringify({ type: 'patch.terminal.ready', sessionId: 't1', cwd: '/srv', pty: true }),

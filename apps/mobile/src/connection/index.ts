@@ -7,10 +7,13 @@ import {
   registerDraftEvents,
   registerPresenceEvents,
   registerTaskEvents,
+  registerReportEvents,
   registerViewPositionEvents,
+  registerListViewEvents,
 } from '@patch/client';
 import { HistoryLedger } from '@patch/wire';
 import { isVoiceApp } from '../lib/appVariant';
+import { watchInternet } from '../lib/network';
 import { heldSpan } from '../lib/transcriptCache';
 import { registerAccountEvents } from './accountEvents';
 import { registerCallEvents } from './callEvents';
@@ -18,7 +21,6 @@ import { registerChatEvents, registerPhoneFollow } from './chatEvents';
 import { registerHostToolEvents } from './hostToolEvents';
 import { ignoredByPhone } from './ignored';
 import { mobileConnectionPlatform } from './platform';
-import { registerOutage } from './outage';
 import { registerPhoneReports } from './phoneReports';
 import { registerPresenceEffects } from './presenceEffects';
 import { registerVoiceApp } from './voiceApp';
@@ -31,14 +33,16 @@ export function createMobileConnection(): Connection {
     ledger: new HistoryLedger({ seed: heldSpan }),
     readsHistory: !voice,
   });
+  watchInternet();
   registerPresenceEvents(conn);
   registerPresenceEffects(conn);
-  registerOutage(conn);
   registerChatEvents(conn);
   registerDelivery(conn);
   registerAccountEvents(conn);
   registerTaskEvents(conn);
+  registerReportEvents(conn);
   registerViewPositionEvents(conn);
+  registerListViewEvents(conn);
   registerBrowserEvents(conn);
   registerDraftEvents(conn);
   registerHostToolEvents(conn);

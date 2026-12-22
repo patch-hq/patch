@@ -11,7 +11,7 @@
 
 import { usePresenceStore, hostNameOf, type HostFileEntry } from '@patch/client';
 import React from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CornerLeftUp, File, Folder, SquareTerminal } from 'lucide-react-native';
 import { folderName } from '@patch/wire';
@@ -32,6 +32,7 @@ import {
 } from '../../../src/lib/hostFiles';
 import { useFolderStore } from '../../../src/stores/folderStore';
 import { fonts, space, textMin, typography, useTheme } from '../../../src/lib/theme';
+import { Spinner } from '../../../src/components/ui/Spinner';
 
 interface Listing {
   path: string;
@@ -123,10 +124,11 @@ export default function HostFiles(): React.ReactElement {
           {error}
         </Text>
       ) : listing === null ? (
-        <ActivityIndicator
+        <Spinner
           testID="files-loading"
           color={colors.leaf}
           style={{ margin: space.xl }}
+          size={24}
         />
       ) : (
         <ScrollView contentContainerStyle={{ paddingBottom: space.xl }}>

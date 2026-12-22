@@ -1,3 +1,4 @@
+import { HOST_REQUIRED } from './support/hostRequired.js';
 import { describe, expect, it } from 'vitest';
 import {
   bedrockAtCap,
@@ -56,14 +57,15 @@ describe('Claude on Amazon Bedrock accounts (spec/10 § Backend credentials)', (
     expect(SharedSettings.parse(older).backgroundAccount).toBe('auto');
     expect(DEFAULT_SHARED_SETTINGS.backgroundAccount).toBe('auto');
     // A patch that does not name it does not set it.
-    expect(SharedSettingsPatch.parse({ experimentalFeatures: true })).toEqual({
-      experimentalFeatures: true,
+    expect(SharedSettingsPatch.parse({ experimentalTerminal: true })).toEqual({
+      experimentalTerminal: true,
     });
   });
 
   it('host.host carries awsProfiles, and a host without them still decodes', () => {
     const report = {
       type: 'host.host',
+      ...HOST_REQUIRED,
       hostId: 'host-a',
       hostName: 'Mac',
       platform: 'darwin',
@@ -72,7 +74,6 @@ describe('Claude on Amazon Bedrock accounts (spec/10 § Backend credentials)', (
       updateAvailable: false,
       permissionModeDefault: 'default',
       defaultModel: 'claude-opus-5',
-      runsManager: false,
       backends: [],
       components: [],
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },

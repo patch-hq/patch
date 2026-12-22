@@ -5,6 +5,7 @@ import {
   modelSupportsEffort,
   type ErrorTitle,
 } from '@patch/wire';
+import { jobsCopy } from '@patch/client';
 import { api } from '../api/rest.js';
 import {
   type ChatRow,
@@ -12,18 +13,20 @@ import {
   useChatStore,
   draftLinkedChat,
   linkedChatError,
+  getModelCatalog,
+  matchModel,
+  parseClearCommand,
+  parseGoalCommand,
+  parseLoopCommand,
+  parseModelCommand,
+  parseReminderCommand,
+  resolveStartAt,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { parseClearCommand } from './clearCommand.js';
 import { parseEffortCommand } from './effortCommand.js';
 import { setGoal } from '../components/goal/setGoal.js';
-import { parseGoalCommand } from './goalCommand.js';
 import { matchJob, parseJobCommand } from './jobCommand.js';
-import { parseLoopCommand, resolveStartAt } from './loopCommand.js';
 import { openPath } from './open.js';
-import { matchModel, parseModelCommand } from './modelCommand.js';
-import { getModelCatalog } from './models.js';
-import { parseReminderCommand } from './reminderCommand.js';
 
 export interface SlashContext {
   chatId: string;
@@ -105,7 +108,7 @@ const COMMANDS: SlashCommand[] = [
       const query = p.query;
       void (async () => {
         try {
-          const { jobs } = (await api.listJobs()) as { jobs: { id: string; name: string }[] };
+          const jobs = jobsCopy().use.getState().value?.jobs as { id: string; name: string }[];
           const m = matchJob(jobs, query);
           if (m.kind === 'none') toast(errorCopy.title('notFoundMatch'), query);
           else if (m.kind === 'many')

@@ -20,7 +20,6 @@ import { mintVoiceToken } from '@patch/auth';
 import { DeviceNetworks } from '../device-networks.js';
 import { lookupIp } from '../ip-geo.js';
 import { registerVoiceAppGuard } from '../http/voice-app-guard.js';
-import { settleCutover } from '../storage-boot.js';
 import { openStore, type Store } from '../store.js';
 import { SurfaceConnections } from './connections.js';
 
@@ -96,11 +95,6 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     ...(readers > 0 ? { readers } : {}),
   });
   app.addHook('onClose', async () => store.close());
-  await settleCutover(store, {
-    accountDir,
-    logger: log,
-    ...(opts.boot ? { onProgress: (p) => opts.boot!.setProgress(p) } : {}),
-  });
 
   const presence = new PresenceTracker();
   // Nothing else ages a silent surface to `stale`, so /api/presence would call it online forever.
@@ -154,7 +148,6 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     chatState,
     logger: log.child({ component: 'host-ingest' }),
     dataDir: accountDir,
-    managerHostId: () => registry.managerHostId(),
   });
   const hostInbox = new HostInbox({
     dataDir: accountDir,
@@ -173,7 +166,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
           importance: 'normal',
           ...(chatId !== undefined ? { chatId } : {}),
         }),
-      managerHostId: () => registry.managerHostId(),
+      chatName: (chatId: string) => chatState.held(chatId)?.name ?? undefined,
       registeredHostIds: () => registry.registeredHostIds(),
       hostName: (hostId: string) => registry.hostName(hostId),
     });

@@ -3,24 +3,29 @@
 // as the phone's, drawn from `limitCardView`; a chat carries on by itself, so
 // the only buttons are ones that can do something now.
 
+import { CardActions } from './CardActions.js';
 import { useEffect, useState, type JSX } from 'react';
 import {
+  accountChoice,
   accountRows,
   harnessForModel,
   errorCopy,
   limitCardView,
   type OwedLimit,
 } from '@patch/wire';
+import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import {
   type ChatRow,
+  usePendingConfirm,
   usePresenceStore,
   usePreferencesStore,
   draftLinkedChat,
   linkedChatError,
+  getModelCatalog,
+  loadModels,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
-import { getModelCatalog, loadModels } from '../lib/models.js';
 import { EXTRA_USAGE_URL, formatReset, formatResetDetail } from '../lib/usage.js';
 import { openPath } from '../lib/open.js';
 
@@ -43,13 +48,30 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
 
   const [now, setNow] = useState(() => Date.now());
   const providerId = harnessForModel(row.model);
+  const rows = accountRows(hosts, shared);
+  const pinned = row.preferredAccountId ?? null;
   const view = limitCardView({
     limit: block,
+    choice: accountChoice({
+      pinnedId: pinned,
+      ranOnId: row.account?.id,
+      model: row.model,
+      hostId: row.hostId,
+      secrets: shared?.secrets,
+      rows,
+      now,
+      formatAt: (at) => formatReset(at, now),
+    }),
     now,
     formatAt: (at) => formatReset(at, now),
-    pinnedAccountId: row.preferredAccountId ?? null,
     currentProviderId: providerId,
-    rows: accountRows(hosts, shared),
+    rows,
+  });
+  // The card goes when the host stops owing the turn; until it says so the buttons wait.
+  const choosing = usePendingConfirm<string | null>({
+    settled: (value) => pinned === value,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    onFail: () => pushError(errorCopy.title('accountNotSwitched')),
   });
   const resetsAt = block.resetsAt ?? block.resumeAt ?? null;
   useEffect(() => {
@@ -58,8 +80,8 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
     return () => window.clearInterval(id);
   }, [resetsAt]);
 
-  // The person is choosing another account for this chat: the host carries on at once if it has credit.
-  const moveTo = (accountId: string): void => {
+  const choose = (accountId: string | null): void => {
+    choosing.request(accountId);
     getActiveWs()?.send({
       type: 'chat.account_request',
       chatId: row.chatId,
@@ -102,23 +124,24 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
           {view.next}
         </p>
         {hasActions ? (
-          <div className="limit-actions">
-            {view.moves.map((m) => (
+          <CardActions>
+            {view.moves.map((m, i) => (
               <button
-                key={m.id}
+                key={m.id ?? 'auto'}
                 type="button"
-                className="limit-btn"
-                data-testid={`rate-limit-account-${m.id}`}
-                onClick={() => moveTo(m.id)}
+                className={`btn btn-lg${i === 0 ? ' btn-primary' : ''}`}
+                data-testid={`rate-limit-account-${m.id ?? 'auto'}`}
+                disabled={choosing.pending}
+                onClick={() => choose(m.id)}
               >
-                {m.text}
+                Use {m.label}
               </button>
             ))}
-            {view.providers.map((p) => (
+            {view.providers.map((p, i) => (
               <button
                 key={p.id}
                 type="button"
-                className="limit-btn"
+                className={`btn btn-lg${view.moves.length === 0 && i === 0 ? ' btn-primary' : ''}`}
                 data-testid={`rate-limit-provider-${p.id}`}
                 onClick={() => moveToProvider(p.id)}
               >
@@ -127,7 +150,7 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
             ))}
             {view.extraUsage ? (
               <a
-                className="limit-btn"
+                className={`btn btn-lg${view.moves.length + view.providers.length === 0 ? ' btn-primary' : ''}`}
                 data-testid="rate-limit-extra-usage"
                 href={EXTRA_USAGE_URLS[providerId] ?? EXTRA_USAGE_URL}
                 target="_blank"
@@ -136,7 +159,7 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
                 Extra usage ↗
               </a>
             ) : null}
-          </div>
+          </CardActions>
         ) : null}
       </div>
     </div>

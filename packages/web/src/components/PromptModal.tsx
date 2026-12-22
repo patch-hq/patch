@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useUiStore } from '../stores/uiStore.js';
-import { ModalOverlay } from './ModalOverlay.js';
+import { Modal } from './Modal.js';
 
 export function PromptModal(): JSX.Element | null {
   const dialog = useUiStore((s) => s.promptDialog);
@@ -26,70 +26,46 @@ export function PromptModal(): JSX.Element | null {
     inputRef.current?.select();
   }, [dialog?.id, dialog]);
 
-  useEffect(() => {
-    if (!dialog) return;
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        resolvePrompt(null);
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [dialog, resolvePrompt]);
-
   if (!dialog) return null;
 
   return (
-    <ModalOverlay testId="prompt-modal-overlay">
-      <div
-        className="modal-backdrop"
-        data-testid="prompt-modal-backdrop"
-        onClick={() => resolvePrompt(null)}
+    <Modal
+      testId="prompt-modal"
+      label={dialog.title}
+      className="modal-card confirm-modal"
+      onClose={() => resolvePrompt(null)}
+      onSubmit={() => resolvePrompt(value)}
+    >
+      <h2 className="modal-title">{dialog.title}</h2>
+      {dialog.message !== '' && <p className="modal-message">{dialog.message}</p>}
+      <input
+        ref={inputRef}
+        className="field"
+        data-testid="prompt-input"
+        type="text"
+        value={value}
+        placeholder={dialog.placeholder}
+        autoFocus
+        onChange={(e) => setValue(e.target.value)}
       />
-      <div
-        className="modal-card confirm-modal"
-        data-testid="prompt-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={dialog.title}
-      >
-        <h2 className="modal-title">{dialog.title}</h2>
-        {dialog.message !== '' && <p className="modal-message">{dialog.message}</p>}
-        <input
-          ref={inputRef}
-          className="prompt-modal-input"
-          data-testid="prompt-input"
-          type="text"
-          value={value}
-          placeholder={dialog.placeholder}
-          autoFocus
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            resolvePrompt(value);
-          }}
-        />
-        <div className="modal-actions">
-          <button
-            type="button"
-            className="btn btn-lg"
-            data-testid="prompt-cancel"
-            onClick={() => resolvePrompt(null)}
-          >
-            {dialog.cancelLabel}
-          </button>
-          <button
-            type="button"
-            className="btn btn-lg btn-primary"
-            data-testid="prompt-ok"
-            onClick={() => resolvePrompt(value)}
-          >
-            {dialog.confirmLabel}
-          </button>
-        </div>
+      <div className="modal-actions">
+        <button
+          type="button"
+          className="btn btn-lg"
+          data-testid="prompt-cancel"
+          onClick={() => resolvePrompt(null)}
+        >
+          {dialog.cancelLabel}
+        </button>
+        <button
+          type="button"
+          className="btn btn-lg btn-primary"
+          data-testid="prompt-ok"
+          onClick={() => resolvePrompt(value)}
+        >
+          {dialog.confirmLabel}
+        </button>
       </div>
-    </ModalOverlay>
+    </Modal>
   );
 }

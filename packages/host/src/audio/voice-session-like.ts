@@ -1,19 +1,10 @@
-// Shared narrow interface between the two voice-session implementations
-// (group: native voice tier).
-//
-// `VoiceSession` (session.ts, the fallback tier: Whisper → agent → Kokoro) and
-// `GeminiLiveSession` (gemini-live.ts, the native tier: hosted speech-to-speech)
-// are otherwise unrelated classes — different backends, different protocols,
-// different internal state machines. `audio/server.ts` needs to hold either
-// one polymorphically per open WSS connection without caring which tier a
-// session is running, so this is the exact surface it calls through. Both
-// classes satisfy it structurally; `VoiceSession` additionally declares
-// `implements VoiceSessionLike` so a signature drift is caught at compile
-// time rather than only at the call site in server.ts.
+// What the audio server calls through on a call's provider session: the same
+// surface whether the call runs on this host's own pipeline or a hosted voice agent.
 
 import type { AudioSessionMode, AudioVideoFrameEvent } from '@patch/wire/audio';
 import type { SessionState } from './session.js';
 import type { EngineCosting } from './voiceCost.js';
+import { VoiceCall } from './voiceCall.js';
 
 /**
  * spec/07 § Keeping voice and text as one conversation — how a fast voice
@@ -83,7 +74,7 @@ export interface VoiceSessionLike {
    * for the voice agent to speak about (a hand-off's answer, a reply that
    * ended a turn), held until nobody is talking. `handoffSettled`: it settles
    * one of this call's hand-offs. A session with no voice agent (the local
-   * tier, dictation) has nobody to tell: there the chat agent's reply is
+   * tier) has nobody to tell: there the chat agent's reply is
    * already what the session speaks or writes, so it ignores this.
    * `afterHangup`: what reaches the user in plain words if the call ends before
    * this is said. Returns true when the call takes it to say (spec/09 § Said in
@@ -108,7 +99,7 @@ export interface VoiceSessionLike {
 
 /**
  * What a session that takes video adds (spec/07 § Video on a call): the voice
- * agents on a provider that accepts pictures. Dictation, the Local agent and
+ * agents on a provider that accepts pictures. The Local agent and
  * ElevenLabs are not video sessions: a frame sent to one is refused, loudly.
  */
 export interface VideoSession {
@@ -119,5 +110,5 @@ export interface VideoSession {
 }
 
 export function takesVideo(s: VoiceSessionLike): s is VoiceSessionLike & VideoSession {
-  return 'onVideoFrame' in s && 'onVideoState' in s;
+  return s instanceof VoiceCall && s.takesVideo();
 }

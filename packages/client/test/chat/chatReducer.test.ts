@@ -77,4 +77,27 @@ describe('reduceEvents', () => {
     expect(d.ledger.rostered.has('n0')).toBe(false);
     expect(state.ledger.rostered.size).toBe(0);
   });
+
+  describe('a permission request', () => {
+    const ask = (branchId?: string): WireEvent =>
+      ({
+        type: 'chat.permission_request',
+        chatId: 'c1',
+        seq: 4,
+        requestId: 'r1',
+        request: { tool: 'AskUserQuestion', args: {} },
+        ...(branchId !== undefined ? { branchId } : {}),
+      }) as WireEvent;
+
+    it("on the active track, which names no branch, is the chat's own before its branches are known", () => {
+      const d = reduceEvents(base(), [ask()], all)!;
+      expect(d.chats.c1!.pendingPermissions.map((p) => p.requestId)).toEqual(['r1']);
+    });
+
+    it("on another branch goes to that branch's side panel", () => {
+      const d = reduceEvents(base(), [ask('c1-b1')], all)!;
+      expect(d.chats.c1!.pendingPermissions).toEqual([]);
+      expect(d.sideThreadPermissions['c1::c1-b1']!.map((p) => p.requestId)).toEqual(['r1']);
+    });
+  });
 });

@@ -1,10 +1,9 @@
-// Tests for HostOfflineBanner, OfflineBanner, and ColumnDivider.
+// Tests for OfflineLine and ColumnDivider.
 import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
 import { act } from 'react';
-import { HostOfflineBanner } from '../components/HostOfflineBanner.js';
-import { OfflineBanner } from '../components/OfflineBanner.js';
+import { OfflineLine } from '../components/OfflineLine.js';
 import { ColumnDivider } from '../components/ColumnDivider.js';
 
 afterEach(() => {
@@ -18,46 +17,48 @@ afterEach(() => {
     everConnected: false,
     hostsSeeded: false,
     restarting: null,
+    hasInternet: true,
   });
 });
 
-describe('HostOfflineBanner', () => {
-  it('renders nothing when not connected', () => {
-    usePresenceStore.setState({ connection: 'reconnecting', hostOnline: false });
-    const { container } = render(<HostOfflineBanner />);
-    expect(container.firstChild).toBeNull();
-  });
-
-  it('renders nothing when connected and host online', () => {
-    usePresenceStore.setState({ connection: 'connected', hostOnline: true });
-    const { container } = render(<HostOfflineBanner />);
-    expect(container.firstChild).toBeNull();
-  });
-
-  it('renders banner when connected but host offline', () => {
-    usePresenceStore.setState({ connection: 'connected', hostOnline: false, hostsSeeded: true });
-    render(<HostOfflineBanner />);
-    expect(screen.getByTestId('daemon-offline-banner')).toBeTruthy();
-    expect(screen.getByText(/No host is online/)).toBeTruthy();
-  });
-});
-
-describe('OfflineBanner', () => {
-  it('renders nothing when connected', () => {
+describe('OfflineLine', () => {
+  it('shows nothing while connected', () => {
     usePresenceStore.setState({ connection: 'connected' });
-    const { container } = render(<OfflineBanner />);
+    const { container } = render(<OfflineLine />);
     expect(container.firstChild).toBeNull();
   });
 
-  it('renders reconnecting banner when not connected', () => {
+  it('shows nothing on the first connect of a launch', () => {
+    usePresenceStore.setState({ connection: 'connecting' });
+    const { container } = render(<OfflineLine />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('says Offline when the link is down and the device has no internet, with nothing to press', () => {
     usePresenceStore.setState({
       connection: 'reconnecting',
       everConnected: true,
-      failedAttempts: 1,
+      hasInternet: false,
     });
-    render(<OfflineBanner />);
-    expect(screen.getByTestId('offline-banner')).toBeTruthy();
-    expect(screen.getByText('Reconnecting…')).toBeTruthy();
+    render(<OfflineLine />);
+    expect(screen.getByTestId('offline-line').textContent).toBe('Offline');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('says it cannot reach Patch when the device is online but the link is down', () => {
+    usePresenceStore.setState({ connection: 'reconnecting', everConnected: true });
+    render(<OfflineLine />);
+    expect(screen.getByTestId('offline-line').textContent).toBe('Can’t reach Patch');
+  });
+
+  it('reads a server restart on the same line', () => {
+    usePresenceStore.setState({
+      connection: 'reconnecting',
+      everConnected: true,
+      restarting: { version: null, at: 1 },
+    });
+    render(<OfflineLine />);
+    expect(screen.getByTestId('offline-line').textContent).toBe('Restarting');
   });
 });
 
@@ -124,14 +125,13 @@ describe('ColumnDivider', () => {
   });
 });
 
-describe('restart banners', () => {
-  it('hides Diagnose while the server is restarting', () => {
-    usePresenceStore.setState({
-      connection: 'reconnecting',
-      everConnected: true,
-      restarting: { version: '1.2.3', at: 1 },
-    });
-    render(<OfflineBanner />);
-    expect(screen.queryByTestId('offline-diagnose')).toBeNull();
+describe('the device network fact', () => {
+  it('follows the browser going offline and online', async () => {
+    const { createWebConnection } = await import('../connection/index.js');
+    createWebConnection();
+    window.dispatchEvent(new Event('offline'));
+    expect(usePresenceStore.getState().hasInternet).toBe(false);
+    window.dispatchEvent(new Event('online'));
+    expect(usePresenceStore.getState().hasInternet).toBe(true);
   });
 });

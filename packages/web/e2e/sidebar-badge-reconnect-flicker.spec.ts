@@ -39,6 +39,7 @@ function baseRow(activity: 'running' | 'idle'): unknown {
     pinnedAt: null,
     disabled: false,
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
     lastMessageSeq: 0,
     readSeq: -1,
   };

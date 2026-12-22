@@ -108,6 +108,7 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     pinnedAt: null,
     disabled: false,
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
     lastUserActivity: Date.now(),
     readSeq: -1,
     preview: null,
@@ -831,67 +832,5 @@ describe('integration: daemon-offline send renders queued then delivers', () => 
     await waitFor(() => expect(bubbleTexts()).toEqual(['send me later', 'got it, will do']));
     // The redelivery went back out on the wire (same localId; host dedups).
     expect(sentInputs(fake).filter((e) => e.localId === localId).length).toBeGreaterThanOrEqual(2);
-  });
-});
-
-// ===========================================================================
-// spec/02 § System-reminder disclosure — a host restart cut a turn off and
-// the resumed host re-sent it with a restart `<system-reminder>`, captured as
-// `systemContext` on the re-send. The re-send folds onto the bubble the turn
-// already has (spec/12), and the disclosure must come with it: the restart
-// notice was being dropped in the fold, so it never rendered anywhere.
-// ===========================================================================
-describe('integration: a restart re-send shows its system context at the turn', () => {
-  it('renders one bubble, retried once, with a collapsed restart disclosure that opens', async () => {
-    const { fake } = await mountApp('/chats/c1', [makeRow('c1')]);
-
-    const input = await screen.findByTestId('composer-input');
-    fireEvent.change(input, { target: { value: 'tidy the garden notes' } });
-    fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
-    await waitFor(() => expect(bubbleTexts()).toContain('tidy the garden notes'));
-    const localId = sentInputs(fake).find((e) => e.message === 'tidy the garden notes')!.localId;
-
-    act(() => {
-      fake.receive({ type: 'chat.input_ack', chatId: 'c1', localId } as WireEvent);
-      fake.receive({
-        type: 'chat.message',
-        chatId: 'c1',
-        seq: 2,
-        role: 'user',
-        content: 'tidy the garden notes',
-        localId,
-      } as WireEvent);
-      // The host died mid-turn; the new one re-sends it.
-      fake.receive({
-        type: 'chat.message',
-        chatId: 'c1',
-        seq: 5,
-        role: 'user',
-        content: 'Carry on',
-        retryOfSeq: 2,
-        systemContext: [
-          {
-            source: 'patch',
-            label: 'Turn interrupted by restart',
-            text: 'This turn was already running when the host restarted.',
-          },
-        ],
-      } as WireEvent);
-    });
-
-    await waitFor(() => expect(screen.getByTestId('system-context')).toBeInTheDocument());
-    expect(bubbles()).toHaveLength(1);
-    const bubble = bubbles()[0]!;
-    expect(within(bubble).getByTestId('msg-meta-retries')).toHaveTextContent('Retried once');
-    expect(within(bubble).getByTestId('system-context')).toHaveAttribute('data-open', 'false');
-    expect(within(bubble).getByTestId('system-context-summary')).toHaveTextContent(
-      'Turn interrupted by restart',
-    );
-    expect(screen.queryByTestId('system-context-detail')).not.toBeInTheDocument();
-
-    fireEvent.click(within(bubble).getByTestId('system-context-summary'));
-    expect(screen.getByTestId('system-context-detail')).toHaveTextContent(
-      'This turn was already running when the host restarted.',
-    );
   });
 });

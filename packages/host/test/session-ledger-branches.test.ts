@@ -1,18 +1,11 @@
-// A chat has a ledger per branch (spec/02 § Chat sessions): the root branch keeps the name a chat's ledger
-// had before branches had their own, any other branch's sits beside it, and a ledger written before
-// branches had their own goes to the branch that was active.
+// A chat has a ledger per branch (spec/02 § Chat sessions): the root branch keeps `session.json`, any
+// other branch's sits beside it.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  adoptUnstampedLedger,
-  anyLedgerOwes,
-  Ledger,
-  ledgerPath,
-  messageUuid,
-} from '../src/session/ledger.js';
+import { anyLedgerOwes, Ledger, ledgerPath, messageUuid } from '../src/session/ledger.js';
 
 const dirs: string[] = [];
 const chatDir = (): string => {
@@ -24,9 +17,9 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const owing = (branchId?: string): string =>
+const owing = (branchId: string): string =>
   JSON.stringify({
-    ...(branchId !== undefined ? { branchId } : {}),
+    branchId,
     entries: [
       {
         localId: 'm1',
@@ -67,30 +60,5 @@ describe('a branch’s ledger', () => {
     expect(anyLedgerOwes(dir)).toBe(false);
     writeFileSync(join(dir, 'session.b1.json'), owing('b1'));
     expect(anyLedgerOwes(dir)).toBe(true);
-  });
-});
-
-describe('a ledger written before branches had their own', () => {
-  it('moves to the branch that was active when that was not the root', () => {
-    const dir = chatDir();
-    writeFileSync(join(dir, 'session.json'), owing());
-    adoptUnstampedLedger(dir, 'b0', 'b2');
-    expect(existsSync(join(dir, 'session.json'))).toBe(false);
-    expect(existsSync(join(dir, 'session.b2.json'))).toBe(true);
-  });
-
-  it('stays the root’s when the root was the active branch', () => {
-    const dir = chatDir();
-    writeFileSync(join(dir, 'session.json'), owing());
-    adoptUnstampedLedger(dir, 'b0', 'b0');
-    expect(existsSync(join(dir, 'session.json'))).toBe(true);
-  });
-
-  it('is left alone once it names its branch', () => {
-    const dir = chatDir();
-    writeFileSync(join(dir, 'session.json'), owing('b0'));
-    adoptUnstampedLedger(dir, 'b0', 'b2');
-    expect(existsSync(join(dir, 'session.json'))).toBe(true);
-    expect(existsSync(join(dir, 'session.b2.json'))).toBe(false);
   });
 });

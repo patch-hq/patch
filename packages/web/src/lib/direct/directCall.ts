@@ -18,7 +18,6 @@ import {
   cloudFluxStream,
   newDirectCallMeter,
   reportDirectCallEnd,
-  reportDirectCallStart,
   startDirectCall as startRuntime,
   type DirectCall,
   type ReadingAt,
@@ -34,7 +33,14 @@ import { directCallTurnComplete } from '@patch/wire/smart-turn';
 import type { CallRecord } from '@patch/wire/call-model';
 import { api } from '../../api/rest.js';
 import { callSurface, mySurfaceId } from '../callSurface.js';
-import { isRunning, useChatStore, usePreferencesStore } from '@patch/client';
+import {
+  isRunning,
+  useChatStore,
+  requirePreferences,
+  directLineOf,
+  announceDirectCall,
+  reportDirectReading,
+} from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
 import { getDesktopBridge } from '../desktopBridge.js';
@@ -109,7 +115,7 @@ function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): 
 
 /** The engines this device would use, or why it can use none. */
 async function resolveEngines(): Promise<ReturnType<typeof resolveDirectCall>> {
-  const prefs = usePreferencesStore.getState().preferences;
+  const prefs = requirePreferences();
   return resolveDirectCall(await currentSpeechEngines(), prefs.directCall, prefs.voiceTones);
 }
 
@@ -172,15 +178,6 @@ interface DirectCallSpec {
 }
 let call: DirectCallSpec | null = null;
 
-/** Tell the call's host where reading would carry on, so a move to another device picks up there. */
-function reportReading(spec: DirectCallSpec, at: ReadingAt): void {
-  spec.readFrom = at;
-  const post = deps.post ?? api.voiceDirect;
-  post('/api/voice/direct/reading', { chatId: spec.chatId, callId: spec.callId, ...at }).catch(
-    (e: Error) => console.error('call reading:', e.message),
-  );
-}
-
 const trace = createDirectCallTrace(() => deps.post ?? api.voiceDirect);
 
 /** A line of the call's trace: in the console and desktop log, and in the chat's host log under the call's id. */
@@ -198,7 +195,7 @@ function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string):
 /** Open the line: the microphone, the engines and the chat, for a new or resumed call. */
 async function openLine(spec: DirectCallSpec): Promise<void> {
   const { chatId, resolved } = spec;
-  const prefs = usePreferencesStore.getState().preferences;
+  const prefs = requirePreferences();
   const player = deps.player
     ? deps.player()
     : createPcmPlayer(window.AudioContext, {
@@ -270,7 +267,7 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
         onTiming: (line) => logTrace(line),
         onWorkingSound: (on) => syncCallSoundLoop('agent-working', on),
         ...(spec.readFrom !== undefined ? { readFrom: spec.readFrom } : {}),
-        onReading: (at) => reportReading(spec, at),
+        onReading: (at) => reportDirectReading(deps.post ?? api.voiceDirect, spec, at),
         vadThreshold: speech.threshold,
         minSpeechMs: speech.minSpeechMs,
         interruptMinSpeechMs: speech.interruptMinSpeechMs,
@@ -346,8 +343,7 @@ function closeLine(): void {
 
 /** The call this device's line is for, from the moment it was told to dial, and the chat it is on. */
 export function directLine(): { callId: string; chatId?: string } | null {
-  if (line === null) return null;
-  return call?.callId === line.callId ? { callId: line.callId, chatId: call.chatId } : line;
+  return directLineOf(line, call);
 }
 
 /**
@@ -393,23 +389,14 @@ export async function dialDirect(record: CallRecord): Promise<void> {
           ...(record.readFrom !== undefined ? { readFrom: record.readFrom } : {}),
         };
   call = spec;
-  await announce(spec);
+  await announceDirectCall(deps.post ?? api.voiceDirect, spec);
   // Hung up while the host was being told.
   if (line?.callId === record.callId) await openLine(spec);
 }
 
-/** Tell the call's host this device is running its line, so the call is live there. */
-function announce(spec: DirectCallSpec): Promise<void> {
-  return reportDirectCallStart({
-    post: deps.post ?? api.voiceDirect,
-    chatId: spec.chatId,
-    callId: spec.callId,
-  }).catch((e: Error) => console.error('call record:', e.message));
-}
-
 /** The server link is back: the host may have marked the line lost while this device kept it. */
 export function reannounceDirect(): void {
-  if (active !== null && call !== null) void announce(call);
+  if (active !== null && call !== null) void announceDirectCall(deps.post ?? api.voiceDirect, call);
 }
 
 /**

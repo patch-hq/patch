@@ -4,9 +4,8 @@ import { editAroundDictation } from '../../lib/dictationInsert.js';
 import { chordGlyphs } from '../../lib/dictateChord.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutTitle } from '../../lib/shortcuts.js';
-import { chipEndingAt } from '../../lib/skillToken.js';
 import { cancelVoiceNote, sendVoiceNote } from '../../lib/voiceController.js';
-import { useLinkWait, usePresenceStore } from '@patch/client';
+import { chipEndingAt, useLinkDown, usePresenceStore, useOfflineLabel } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { CloseIcon } from '../icons.js';
 import { ChipMirror } from './ChipMirror.js';
@@ -40,7 +39,7 @@ export function ComposerInput({
   onEscape,
   addButton,
 }: Props): JSX.Element {
-  const waiting = useLinkWait();
+  const waiting = useLinkDown();
   const {
     inputRef,
     draftText,
@@ -66,6 +65,7 @@ export function ComposerInput({
   const { micState, livePartial, noteActive, dictationNeedsSetup } = dictation;
   const { chipTokens, knownChipNames } = skills;
   const offline = usePresenceStore((s) => s.connection) !== 'connected';
+  const offlineLabel = useOfflineLabel();
   const hostOnline = usePresenceStore((s) => s.hostOnline);
   const voiceDisabled = offline || !hostOnline;
   const dictateChord = useUiStore((s) => s.dictateChord);
@@ -135,7 +135,7 @@ export function ComposerInput({
           readOnly={micState === 'transcribing'}
           data-chips={showChipMirror ? 'true' : undefined}
           data-testid={inputTestId}
-          placeholder={suppressPlaceholder ? undefined : offline ? 'Reconnecting…' : placeholder}
+          placeholder={suppressPlaceholder ? undefined : (offlineLabel ?? placeholder)}
           onChange={(e) => {
             if (livePartial !== '') {
               // Editing while dictating: the edit lands in the draft and

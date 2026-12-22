@@ -1,3 +1,4 @@
+import { HOST_REQUIRED } from './support/hostRequired.js';
 import { describe, expect, it } from 'vitest';
 import {
   HostInfoEvent,
@@ -46,6 +47,7 @@ describe('host.host', () => {
   it('carries no key state: the account holds the keys, not the host', () => {
     const host = {
       type: 'host.host',
+      ...HOST_REQUIRED,
       hostId: 'h1',
       hostName: 'h1',
       platform: 'linux',
@@ -53,7 +55,6 @@ describe('host.host', () => {
       hostVersion: '1.0.0',
       updateAvailable: false,
       permissionModeDefault: 'default',
-      runsManager: true,
       backends: [],
       components: [],
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },

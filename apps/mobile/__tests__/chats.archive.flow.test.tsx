@@ -19,11 +19,13 @@ import {
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
 import LifecycleScreen from '../app/lifecycle/[kind]';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { outbox, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { toastText } from './helpers/errorTitle';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
+import '../src/stores/pendingRows';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -37,7 +39,6 @@ vi.mock('../src/api/rest', () => ({
   api: {
     queryChats: queryChatsSpy,
     listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
-    archiveChat: archiveChatSpy,
   },
 }));
 
@@ -75,7 +76,9 @@ function trayButton(r: ReturnType<typeof renderRN>, name: string, label: string)
 beforeEach(() => {
   __clearAllMmkv();
   queryChatsSpy.mockReset().mockResolvedValue({ chats: [], total: 0, nextCursor: null });
+  resetOutbox();
   archiveChatSpy.mockReset().mockResolvedValue({ ok: true });
+  mockClientApi({ archiveChat: archiveChatSpy });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.setState({
@@ -104,27 +107,11 @@ describe('archiving from the Chats tab', () => {
     actSync(() => trayButton(r, 'Plan the trip', 'Archive chat').props.onPress());
     await actAsync(async () => {});
 
-    expect(archiveChatSpy).toHaveBeenCalledWith('c1', true);
-    expect(useChatStore.getState().chats['c1']!.status).toBe('archived');
+    // The chat leaves the list at once, before the server has answered.
     expect(hasText(r.root, 'Plan the trip')).toBe(false);
-  });
-
-  it('says what the archive cancelled instead of failing', async () => {
-    archiveChatSpy.mockResolvedValue({
-      ok: true,
-      cancelled: { turn: false, wake: null, goal: null, watches: 2, agents: 0 },
-    });
-    useChatStore.getState().hydrate([row({ chatId: 'c1', name: 'Plan the trip' })]);
-    const r = renderRN(<ChatsScreen />);
-    await actAsync(async () => {});
-    touchRows(r.root);
-    actSync(() => trayButton(r, 'Plan the trip', 'Archive chat').props.onPress());
-    await actAsync(async () => {});
-    const toasts = useUiStore.getState().errors;
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ level: 'ok', message: 'Archived' });
-    expect(toasts[0]!.detail).toBe('Cancelled 2 running watches.');
-    expect(useChatStore.getState().chats['c1']!.status).toBe('archived');
+    await vi.waitFor(() =>
+      expect(archiveChatSpy).toHaveBeenCalledWith('c1', true, expect.anything()),
+    );
   });
 
   it('archiving one chat leaves its neighbours in the list', async () => {
@@ -144,20 +131,15 @@ describe('archiving from the Chats tab', () => {
     expect(useChatStore.getState().chats['c1']!.status).toBe('active');
   });
 
-  it('a refused archive puts the chat back in the list and raises an error', async () => {
+  it("a refused archive is kept as not sent, with the server's reason and no toast", async () => {
     archiveChatSpy.mockRejectedValue(new Error('host offline'));
     useChatStore.getState().hydrate([row({ chatId: 'c1', name: 'Plan the trip' })]);
     const r = renderRN(<ChatsScreen />);
     await actAsync(async () => {});
     touchRows(r.root);
     actSync(() => trayButton(r, 'Plan the trip', 'Archive chat').props.onPress());
-    await actAsync(async () => {});
-
-    expect(useChatStore.getState().chats['c1']!.status).toBe('active');
-    expect(hasText(r.root, 'Plan the trip')).toBe(true);
-    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
-      'Archive failed: host offline',
-    );
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('host offline'));
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 });
 
@@ -192,7 +174,9 @@ describe('unarchiving from the Archived screen', () => {
     actSync(() => trayButton(r, 'Old project', 'Unarchive chat').props.onPress());
     await actAsync(async () => {});
 
-    expect(archiveChatSpy).toHaveBeenCalledWith('a1', false);
+    await vi.waitFor(() =>
+      expect(archiveChatSpy).toHaveBeenCalledWith('a1', false, expect.anything()),
+    );
     // The server says chats moved; the screen asks again and the chat is no longer on it.
     queryChatsSpy.mockResolvedValue({ chats: [], total: 0, nextCursor: null });
     actSync(() => useChatStore.getState().hydrate([]));

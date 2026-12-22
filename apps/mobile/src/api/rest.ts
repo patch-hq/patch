@@ -4,7 +4,7 @@ import { api as shared, request } from '@patch/client';
 
 export { ApiError, isHostOffline } from '@patch/client';
 
-/** A crash the phone caught — mirrors the server's client-crash-routes schema. */
+/** A crash the phone caught, as the server's client-crash-routes schema takes it. */
 export interface CrashReport {
   source: 'boundary' | 'global' | 'native' | 'stall';
   message: string;
@@ -18,7 +18,7 @@ export interface CrashReport {
 }
 
 const own = {
-  pushRegister: (token: string, fresh = false, ringsNatively = false) =>
+  pushRegister: (token: string, fresh = false, ringsNatively = false, ringsTimers = false) =>
     request<unknown>('/api/auth/push/register', {
       method: 'POST',
       body: {
@@ -26,6 +26,7 @@ const own = {
         platform: 'android-expo',
         ...(fresh ? { fresh } : {}),
         ...(ringsNatively ? { ringsNatively } : {}),
+        ...(ringsTimers ? { ringsTimers } : {}),
       },
     }),
   /** Drop this device's push token (the master Notifications switch is off). */

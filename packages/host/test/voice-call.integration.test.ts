@@ -1,5 +1,5 @@
 import { createChatLookup } from '../src/audio/chatLookup.js';
-import { makeCalls } from './helpers/calls.js';
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 // A whole voice call, end to end, with only Gemini and the agent's model faked:
 // the surface's audio socket, the real audio server, the real Gemini session,
@@ -11,12 +11,7 @@ import { emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 // requests: a long unrelated turn finishing mid-call was charged to the call)
 // and no test drove a call through the real pieces to notice.
 
-import {
-  DEFAULT_SHARED_SETTINGS,
-  DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
-  DEFAULT_VOICE_RELAY_UNPROMPTED,
-  relayFrom,
-} from '@patch/wire';
+import { DEFAULT_VOICE_RELAY_HANDOFF_ANSWER, DEFAULT_VOICE_RELAY_UNPROMPTED } from '@patch/wire';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,14 +30,12 @@ import { createChatVoice } from '../src/audio/chatVoice.js';
 import { createVoiceReplyBridge } from '../src/audio/replyBridge.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
-import { createWhisper } from '../src/audio/whisper.js';
-import { createKokoro } from '../src/audio/kokoro.js';
-import { MockVad } from '../src/audio/vad.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { defaultRelay } from './helpers/defaultRelay.js';
 
 const keys = voiceTestKeys();
 const silent = pino({ level: 'silent' });
@@ -131,7 +124,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
   let server: (AudioServerHandle & { port: number }) | undefined;
   const glue = createChatVoice({
     replies: createVoiceReplyBridge(),
-    relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
+    relayInstructions: () => defaultRelay(),
     daemon,
     sessionsOnChat: (chatId) => server?.sessionsOnChat(chatId) ?? [],
     isDirectCall: () => false,
@@ -158,36 +151,32 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
     ...voiceConfig,
   };
   const start = async (): Promise<void> => {
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      port: 0,
-      logger: silent,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger: silent }),
-      tts: createKokoro({ backend: 'mock', logger: silent }),
-      makeVad: () => new MockVad(),
-      chatExists: (chatId) => chatId.startsWith('chat-'),
-      getVoiceConfig: () => config,
-      geminiApiKey: 'test-key',
-      geminiWsCtor: function (url: string): FakeGemini {
-        const g = new FakeGemini(url);
-        queueMicrotask(() => g.emit('open'));
-        geminis.push(g);
-        return g;
-      } as unknown as new (url: string) => WsSocket,
-      makeTimeline: (init) => glue.makeTimeline(init),
-      voiceAgentLink: glue.link,
-      voiceToolbox: emptyToolbox(),
-      getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
-      getVideoSharpness: () => 'low',
-      getCallCostLimits: () => ({ warnUsd: 1 }),
-      // Only the local tier runs a turn per utterance; a voice agent call never does.
-      submitUserTurn: async () => {
-        throw new Error('a voice agent call does not submit turns itself');
-      },
-      onCallEnded: (info) => glue.callEnded(info),
-      onCallRestored: (chatId) => daemon.voice.recordCallNote(chatId, 'Host back online'),
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        logger: silent,
+        chatExists: (chatId) => chatId.startsWith('chat-'),
+        getVoiceConfig: () => config,
+        geminiApiKey: 'test-key',
+        geminiWsCtor: function (url: string): FakeGemini {
+          const g = new FakeGemini(url);
+          queueMicrotask(() => g.emit('open'));
+          geminis.push(g);
+          return g;
+        } as unknown as new (url: string) => WsSocket,
+        makeTimeline: (init) => glue.makeTimeline(init),
+        voiceAgentLink: glue.link,
+        voiceToolbox: emptyToolbox(),
+        getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
+        getVideoSharpness: () => 'low',
+        getCallCostLimits: () => ({ warnUsd: 1 }),
+        // Only the local tier runs a turn per utterance; a voice agent call never does.
+        submitUserTurn: async () => {
+          throw new Error('a voice agent call does not submit turns itself');
+        },
+        onCallEnded: (info) => glue.callEnded(info),
+        onCallRestored: (chatId) => daemon.voice.recordCallNote(chatId, 'Host back online'),
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
   };
   const sockets: WebSocket[] = [];

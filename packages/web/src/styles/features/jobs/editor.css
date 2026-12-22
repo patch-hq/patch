@@ -20,7 +20,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 20px 28px 8px;
+  padding: 20px 28px var(--space-sm);
 }
 .je-body > * {
   max-width: 680px;
@@ -40,7 +40,7 @@
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  padding: 9px 12px;
+  padding: 9px var(--space-md);
   font: inherit;
   color: var(--ink);
 }
@@ -72,7 +72,7 @@
   color: var(--text-muted);
   display: flex;
   flex-wrap: wrap;
-  gap: 0 4px;
+  gap: 0 var(--space-xs);
   align-items: baseline;
 }
 .je-preview {
@@ -81,7 +81,7 @@
   margin-bottom: 6px;
 }
 .je-links {
-  gap: 0 16px;
+  gap: 0 var(--space-lg);
 }
 .je .link-btn {
   background: none;
@@ -94,11 +94,11 @@
 .je-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: var(--space-md);
 }
 .je-with-action {
   display: flex;
-  gap: 12px;
+  gap: var(--space-md);
   align-items: center;
 }
 .je-with-action > :first-child {
@@ -109,8 +109,8 @@
 /* Title: the name is the heading */
 .je-head {
   display: flex;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
 }
 .je-title {
   margin-bottom: 26px;
@@ -125,7 +125,7 @@
   border-color: transparent;
   margin-left: -9px;
   width: calc(100% + 9px);
-  padding: 4px 8px;
+  padding: var(--space-xs) var(--space-sm);
   background: none;
 }
 .je .je-name:hover,
@@ -150,10 +150,10 @@
   font-family: var(--font-display);
   font-weight: 500;
   font-size: 19px;
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-md);
 }
 .je-readonly {
-  padding: 10px 12px;
+  padding: 10px var(--space-md);
   border-radius: var(--radius-md);
   background: var(--bg-soft);
   margin-bottom: 14px;
@@ -169,13 +169,6 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.je-chip {
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-soft);
-  color: var(--text-muted);
-  font-weight: 400;
-}
 
 /* More options */
 .je-more {
@@ -186,7 +179,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   list-style: none;
   cursor: pointer;
 }
@@ -207,7 +200,7 @@
 }
 .je-sub .toggle {
   display: flex;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-md);
 }
 .je-row {
   margin-bottom: 14px;
@@ -219,7 +212,7 @@
 /* Folder: the host (with several), then a field that opens the shared folder picker */
 .je-folder-row {
   display: flex;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .je-folder-row select {
   flex: 0 1 180px;
@@ -229,11 +222,11 @@
   min-width: 0;
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-sm);
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  padding: 9px 12px;
+  padding: 9px var(--space-md);
   font: inherit;
   color: var(--ink);
   text-align: left;
@@ -263,7 +256,7 @@
 .je .prompt-editor-bar {
   justify-content: flex-start;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: var(--space-xs) var(--space-md);
 }
 .je .prompt-editor-tools {
   display: flex;
@@ -273,7 +266,7 @@
 }
 .je .prompt-editor-tools button {
   display: inline-flex;
-  padding: 4px 7px;
+  padding: var(--space-xs) 7px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -300,7 +293,7 @@
   align-items: center;
   width: 100%;
   box-sizing: border-box;
-  padding: 12px 28px 16px;
+  padding: var(--space-md) 28px var(--space-lg);
   border-top: 1px solid var(--line-soft);
   background: var(--bg-elevated);
 }
@@ -317,8 +310,8 @@
   max-width: 860px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: var(--space-md);
+  margin-bottom: var(--space-lg);
 }
 .je-prompt-head h1 {
   flex: 1;
@@ -346,7 +339,7 @@
 
 @media (max-width: 600px) {
   .je-body {
-    padding: 14px 14px 8px;
+    padding: 14px 14px var(--space-sm);
   }
   .je-bar {
     padding: 10px 14px 14px;
@@ -366,13 +359,13 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-md);
 }
 .job-script-editor-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-md);
   font-size: var(--text-sm);
   color: var(--ink-3);
 }
@@ -407,13 +400,13 @@
 .je-conds {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
 }
 .je-cond {
   display: grid;
   grid-template-columns: 1.2fr 0.8fr 1.2fr auto;
-  gap: 8px;
+  gap: var(--space-sm);
   align-items: center;
 }
 .je-conds > .link-btn {
@@ -422,7 +415,7 @@
 .je-cond .btn-icon {
   background: none;
   border: 0;
-  padding: 4px 8px;
+  padding: var(--space-xs) var(--space-sm);
   color: var(--text-muted);
   font: inherit;
   cursor: pointer;
@@ -432,7 +425,7 @@
 }
 .je-fold {
   border-top: 1px solid var(--line-soft);
-  padding: 12px 0 2px;
+  padding: var(--space-md) 0 2px;
   margin-top: 14px;
 }
 .je-fold > summary {
@@ -454,13 +447,13 @@
   transform: rotate(90deg);
 }
 .je-fold[open] > summary {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-md);
 }
 .je-fold .je-fold {
   margin-top: 6px;
 }
 .je-facts {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-sm);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -470,12 +463,12 @@
   color: var(--text-muted);
 }
 .je-facts dd {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-xs);
   word-break: break-all;
 }
 .je-facts pre {
   margin: 0;
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   background: var(--bg-soft);
   border-radius: var(--radius-sm);
   overflow: auto;
@@ -487,23 +480,18 @@
 .je-muted {
   color: var(--text-muted);
   font-size: var(--text-sm);
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-sm);
 }
 .je-picker-row {
   display: flex;
-  gap: 12px;
+  gap: var(--space-md);
   align-items: center;
 }
 .je-fieldchip {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--text-sm);
-  background: var(--bg-soft);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  padding: 3px 10px;
+  font-family: var(--font-mono);
 }
 .je-picker {
-  margin-top: 8px;
+  margin-top: var(--space-sm);
   padding: 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -515,7 +503,7 @@
   overflow: auto;
 }
 .je-picker-head {
-  margin: 4px 0 0;
+  margin: var(--space-xs) 0 0;
   font-size: var(--text-min);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -524,11 +512,11 @@
 .je-picker-item {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-md);
   background: none;
   border: 0;
   border-radius: var(--radius-sm);
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   font: inherit;
   color: var(--ink);
   text-align: left;

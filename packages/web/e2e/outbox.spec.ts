@@ -37,9 +37,7 @@ const json = (body: unknown, status = 200) => ({
   body: JSON.stringify(body),
 });
 
-test('send, send, call on a new chat make one chat with the image and both texts in it', async ({
-  page,
-}) => {
+test('a send on a new chat makes one chat, with the image and the text in it', async ({ page }) => {
   const spawns: Route[] = [];
   await page.route('**/api/chats', (r) => {
     if (r.request().method() !== 'POST') return r.fallback();
@@ -77,29 +75,19 @@ test('send, send, call on a new chat make one chat with the image and both texts
   const composer = page.getByTestId('composer-input');
   await composer.fill('one');
   await composer.press('Meta+Enter');
-  await composer.fill('two');
-  await composer.press('Meta+Enter');
-  await page.getByTestId('call-btn').click();
 
   await expect.poll(() => spawns.length).toBe(1);
-  await spawns[0]!.fulfill(
-    json({ chatId: 'c-e2e', folder: '/Users/dev/code', status: 'pending' }, 202),
-  );
+  // The device chose the chat's id; the host echoes it.
+  const chatId = (JSON.parse(spawns[0]!.request().postData() ?? '{}') as { localId: string })
+    .localId;
+  await spawns[0]!.fulfill(json({ chatId, folder: '/Users/dev/code', status: 'pending' }, 202));
   await expect.poll(async () => (await inputs(page)).length).toBe(1);
   const [first] = await inputs(page);
   expect(first).toMatchObject({
-    chatId: 'c-e2e',
+    chatId,
     message: 'one',
     attachments: [{ id: 'i1', kind: 'image' }],
   });
-  await page.evaluate(
-    (localId) =>
-      (
-        window as unknown as { __outbox: { ack(chatId: string, localId: string): void } }
-      ).__outbox.ack('c-e2e', localId),
-    first!.localId,
-  );
-  await expect.poll(async () => (await inputs(page)).map((e) => e.message)).toEqual(['one', 'two']);
   expect(spawns).toHaveLength(1);
 });
 

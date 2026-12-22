@@ -5,9 +5,9 @@ import type { JSX } from 'react';
 import { PromptEditor } from '../../../components/PromptEditor.js';
 import { openRef } from '../../../lib/open.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
-import { withAction } from '../editor/actionEdit.js';
 import { PromptToolbar } from '../editor/PromptToolbar.js';
 import { useJobDraft } from '../editor/useJobDraft.js';
+import { withAction } from '@patch/client';
 
 export function PromptTab({ jobId }: { jobId: string }): JSX.Element {
   return (

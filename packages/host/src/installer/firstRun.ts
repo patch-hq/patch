@@ -19,7 +19,6 @@ import { runPostTasks } from './post/index.js';
 import { provisionSandbox, SandboxProvisionError } from './sandbox.js';
 import { hostLogTail, type ServiceOps } from './service/index.js';
 import type { InstallerContext, InstallerIo, InstallResult } from './types.js';
-import { removeLegacyRuntimes } from '../migrations/legacy.js';
 
 /**
  * spec/10 § The authority of a turn: "The installer states what the host will
@@ -182,6 +181,5 @@ export async function runFirstRun(
     },
     io,
   );
-  removeLegacyRuntimes(patchHome, ctx.platform);
   return { code: EXIT.ok };
 }

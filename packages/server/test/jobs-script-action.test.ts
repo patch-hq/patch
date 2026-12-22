@@ -78,26 +78,22 @@ describe('script action', () => {
     disp.close();
   });
 
-  it('carries the trigger event to a host that takes it, and not to one that does not', async () => {
-    const fire = async (takes: boolean) => {
-      const link = new InProcessHostLink();
-      const disp = new JobDispatcher({
-        dataDir: dir,
-        logs: new JobLogs(dir),
-        hostLink: link,
-        logger: silentLogger,
-        idGenerator: () => `fire-${String(takes)}`,
-        hostTakesPayload: (hostId) => takes && hostId === 'd1',
-      });
-      await disp.dispatch(scriptJob(), { payload: { action: 'opened' }, now: 'x' }, 'webhook');
-      const sent = link.sent.find((s) => s.event.type === 'job.exec_request');
-      disp.close();
-      return sent?.event.type === 'job.exec_request' ? sent.event : undefined;
-    };
-    expect((await fire(true))?.payload).toEqual({ payload: { action: 'opened' }, now: 'x' });
-    // An older host's strict schema would refuse the whole request over the field.
-    expect(await fire(false)).toBeDefined();
-    expect('payload' in ((await fire(false)) ?? {})).toBe(false);
+  it('carries the trigger event to the host', async () => {
+    const link = new InProcessHostLink();
+    const disp = new JobDispatcher({
+      dataDir: dir,
+      logs: new JobLogs(dir),
+      hostLink: link,
+      logger: silentLogger,
+      idGenerator: () => 'fire-payload',
+    });
+    await disp.dispatch(scriptJob(), { payload: { action: 'opened' }, now: 'x' }, 'webhook');
+    const sent = link.sent.find((s) => s.event.type === 'job.exec_request');
+    disp.close();
+    expect(sent?.event.type === 'job.exec_request' ? sent.event.payload : undefined).toEqual({
+      payload: { action: 'opened' },
+      now: 'x',
+    });
   });
 
   it('a result event settles the run with the exit code and output, and no chatId', async () => {

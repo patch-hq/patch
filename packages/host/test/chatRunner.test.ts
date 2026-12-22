@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import pino from 'pino';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import type { WireEvent } from '@patch/wire';
-import { DEFAULT_AUTO_JOBS, SPECIAL_THREAD_IDS } from '@patch/wire';
+import { DEFAULT_AUTO_JOBS, SPECIAL_THREAD_IDS, rootBranch, rootBranchId } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { makePreviewSnippet } from '../src/chat/prompt.js';
 import { type HostOptions } from '../src/hostOptions.js';
@@ -1023,12 +1023,17 @@ describe('Host ChatRunner', () => {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-folder-real2-')));
     mkdirSync(folder, { recursive: true });
     const projectsRoot = mkdtempSync(join(tmpdir(), 'patch-projects2-'));
-    mkdirSync(join(projectsRoot, encodeFolder(folder)), { recursive: true });
+    const metaStore = createMetaStore(home);
+    const transcript = chatTranscriptPath(
+      dirname(metaStore.pathFor('resumable-chat')),
+      folder,
+      'real-sess-99',
+    );
+    mkdirSync(dirname(transcript), { recursive: true });
     writeFileSync(
-      join(projectsRoot, encodeFolder(folder), 'real-sess-99.jsonl'),
+      transcript,
       JSON.stringify({ type: 'user', message: { role: 'user', content: 'hi' } }) + '\n',
     );
-    const metaStore = createMetaStore(home);
     const events: WireEvent[] = [];
     const sdk = createMockSdkBackend();
     const daemon = new Daemon({
@@ -1385,7 +1390,7 @@ describe('Host ChatRunner', () => {
       mcpServer: {
         command: '/usr/bin/node',
         args: ['/tmp/mcp.js'],
-        env: { PATCH_DAEMON_SOCKET: '/tmp/sock' },
+        env: { PATCH_HOST_SOCKET: '/tmp/sock' },
       },
     });
     sdk.enqueue([{ type: 'result', sessionId: 'sess-A' }]);
@@ -1393,7 +1398,7 @@ describe('Host ChatRunner', () => {
     await new Promise((r) => setTimeout(r, 20));
     const opts = sdk.lastOptions();
     expect(opts?.mcpServer?.env).toMatchObject({
-      PATCH_DAEMON_SOCKET: '/tmp/sock',
+      PATCH_HOST_SOCKET: '/tmp/sock',
       PATCH_CHAT_ID: chatId,
     });
   });
@@ -2310,9 +2315,14 @@ describe('Host ChatRunner', () => {
       });
       const freshChat = await daemon.spawner.spawn({ folder }); // no session id
 
-      mkdirSync(join(projectsRoot, encodeFolder(folder)), { recursive: true });
+      const transcript = chatTranscriptPath(
+        dirname(metaStore.pathFor('resumable-clean')),
+        folder,
+        'sess-resumable',
+      );
+      mkdirSync(dirname(transcript), { recursive: true });
       writeFileSync(
-        join(projectsRoot, encodeFolder(folder), 'sess-resumable.jsonl'),
+        transcript,
         JSON.stringify({ type: 'user', message: { role: 'user', content: 'hi' } }) + '\n',
       );
       metaStore.write({
@@ -3413,7 +3423,7 @@ describe('Host ChatRunner', () => {
       const logDir = join(home, 'chats', chatId);
       mkdirSync(logDir, { recursive: true });
       const records = [
-        { v: 1, seq: 0, at: 1, branchId, rec: { k: 'log.start', legacyUpTo: 0 } },
+        { v: 1, seq: 0, at: 1, branchId, rec: { k: 'log.start' } },
         // Not a chat.message at all -> the `ev.type !== 'chat.message'` continue.
         {
           v: 1,
@@ -3488,6 +3498,8 @@ describe('Host ChatRunner', () => {
           id === 'requested-id'
             ? {
                 chatId: 'a-completely-different-id',
+                activeBranchId: 'a-completely-different-id-b0',
+                branches: [rootBranch('a-completely-different-id', 1)],
                 folder: '/tmp',
                 name: null,
                 nextSeq: 0,
@@ -3497,9 +3509,16 @@ describe('Host ChatRunner', () => {
             : undefined,
         write: () => undefined,
         update: (_id, mut) =>
-          mut({ chatId: _id, folder: '/tmp', name: null, nextSeq: 0, createdAt: 1, updatedAt: 2 }),
-        writeSeq: () => undefined,
-        readSeq: () => undefined,
+          mut({
+            chatId: _id,
+            activeBranchId: rootBranchId(_id),
+            branches: [rootBranch(_id, 1)],
+            folder: '/tmp',
+            name: null,
+            nextSeq: 0,
+            createdAt: 1,
+            updatedAt: 2,
+          }),
       };
       const daemon = new Daemon({
         hostId: 'd1',

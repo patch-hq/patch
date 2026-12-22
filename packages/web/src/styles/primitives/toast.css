@@ -8,7 +8,7 @@
   width: min(380px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-sm);
   pointer-events: none;
 }
 .toast {
@@ -17,7 +17,7 @@
   align-items: center;
   gap: 10px;
   min-height: 48px;
-  padding: 8px 8px 8px 14px;
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) 14px;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -70,7 +70,7 @@
 }
 .toast .t-body .t-act {
   align-self: flex-start;
-  margin: 4px 0 0 -10px;
+  margin: var(--space-xs) 0 0 -10px;
 }
 .toast:has(.t-detail) {
   align-items: flex-start;
@@ -82,21 +82,10 @@
   background: var(--bg-soft);
 }
 .toast .t-x {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
   border-radius: var(--radius-md);
-  background: transparent;
   color: var(--ink-faint);
-  cursor: pointer;
 }
-.toast .t-x:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
+
 .toast:not(:has(.t-x)) {
   padding-right: 14px;
 }
@@ -120,7 +109,7 @@
   color: var(--on-accent);
   border: none;
   border-radius: var(--radius-pill);
-  padding: 4px 10px;
+  padding: var(--space-xs) 10px;
   font-size: var(--text-min);
   font-family: var(--font-mono);
   cursor: pointer;
@@ -144,8 +133,8 @@
 .dev-error-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
   border-bottom: 1px solid var(--line);
   font-size: var(--text-min);
   font-weight: 600;
@@ -171,7 +160,7 @@
   background: var(--bg-soft);
 }
 .dev-error-empty {
-  padding: 12px;
+  padding: var(--space-md);
   font-size: var(--text-min);
   color: var(--ink-3);
   margin: 0;
@@ -186,9 +175,9 @@
 .dev-error-entry {
   display: grid;
   grid-template-columns: max-content max-content 1fr;
-  gap: 8px;
+  gap: var(--space-sm);
   align-items: start;
-  padding: 6px 12px;
+  padding: 6px var(--space-md);
   border-bottom: 1px solid var(--line-soft);
   font-size: var(--text-min);
   font-family: var(--font-mono);
@@ -210,7 +199,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
+  padding: 2px var(--space-sm);
   border-radius: var(--radius-pill);
   background: var(--accent-tint);
   color: var(--accent-strong);

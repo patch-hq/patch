@@ -32,14 +32,14 @@ const branches = [
   },
 ];
 
-async function setup(graph = true) {
+async function setup() {
   const { store } = await openStore();
   const row = {
     chatId: 'c1',
     hostId: 'd1',
     folder: '/w',
-    branches: graph ? branches : [],
-    activeBranchId: graph ? 'main' : null,
+    branches,
+    activeBranchId: 'main',
   } as unknown as ChatSummary;
   const history = new ChatHistory({
     logger: { error: (...a: unknown[]) => void console.error(...a) },
@@ -140,19 +140,13 @@ describe("answering history from the server's record", () => {
     expect(sent.some((e) => e.type === 'chat.message_delta')).toBe(false);
   });
 
-  it('sends the branch graph with the answer', async () => {
+  it('sends the branch graph before the history, so pending requests fold against it', async () => {
     const { take, ask, sent } = await setup();
     await take(say(0, 'main'));
     await ask();
-    const graph = sent.find((e) => e.type === 'chat.branches');
-    expect(graph).toMatchObject({ chatId: 'c1', activeBranchId: 'main' });
-  });
-
-  it('sends no graph for a chat that has only ever had one track', async () => {
-    const { take, ask, sent } = await setup(false);
-    await take(say(0));
-    await ask();
-    expect(sent.some((e) => e.type === 'chat.branches')).toBe(false);
+    const at = (type: string) => sent.findIndex((e) => e.type === type);
+    expect(sent[at('chat.branches')]).toMatchObject({ chatId: 'c1', activeBranchId: 'main' });
+    expect(at('chat.branches')).toBeLessThan(at('chat.history'));
   });
 
   it('sends each open question with the track it was raised on', async () => {
@@ -170,8 +164,10 @@ describe("answering history from the server's record", () => {
     await take(question('main-q', 'main'), question('side-q', 'side'));
     await ask();
     expect(last().pending.map((p) => (p as { requestId: string }).requestId)).toEqual(['main-q']);
+    expect(last().pending[0]).not.toHaveProperty('branchId');
     sent.length = 0;
     await ask({ branchId: 'side' });
     expect(last().pending.map((p) => (p as { requestId: string }).requestId)).toEqual(['side-q']);
+    expect(last().pending[0]).toMatchObject({ branchId: 'side' });
   });
 });

@@ -16,38 +16,33 @@
 //
 // Selections made but not yet sent survive a remount, via
 // `stores/questionDraftStore.ts`. The card is rebuilt far more often than it
-// looks — every chat switch remounts it — and because Send answer is disabled
-// until every question has an answer (spec/14), a card that silently emptied
-// itself could not be submitted at all.
+// looks — every chat switch remounts it — and a card that silently emptied
+// itself would lose answers the user had already given.
 
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type ChatEventEntry } from '@patch/client';
 import {
-  joinAnswer,
-  parseAskUserQuestion,
-  parseStoredAnswer,
-  type AskQuestion,
-  count,
-} from '@patch/wire';
+  NO_PICKS,
+  QUESTION_OTHER_LABEL,
+  answersOf,
+  picksFromAnswers,
+  toggleOther,
+  togglePick,
+  typeOther,
+  useQuestionActivity,
+  useQuestionCountdown,
+  type ChatEventEntry,
+  type QuestionExpiry,
+  type QuestionPicks,
+} from '@patch/client';
+import { parseAskUserQuestion, type AskQuestion } from '@patch/wire';
 import { sendChordSpoken } from '../lib/sendChord.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
 import { isSubmitChord } from '../lib/submitChord.js';
 import { useQuestionDraftStore } from '../stores/questionDraftStore.js';
 
-/** The label of the free-text escape hatch Claude Code always offers. */
-const OTHER = 'Other';
-
 /** The keys that move the cursor within one question's options. */
 const OPTION_NAV_KEYS = new Set(['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End']);
-
-/**
- * How often the countdown ring redraws. Four times a second reads as movement
- * rather than as a clock ticking, which is what "slowly going down" asks for,
- * and it is cheap: the card is one element and the tick only ever changes a
- * number and a dash offset.
- */
-const COUNTDOWN_TICK_MS = 250;
 
 /** The ring's geometry, in the SVG's own user units. */
 const RING_RADIUS = 9;
@@ -77,44 +72,13 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
  * that asks for it. The ring is not focusable and sits outside
  * `.question-options`, so the card's roving tabindex is untouched.
  */
-function QuestionCountdown({
-  expiry,
-  now,
-}: {
-  expiry: { at: number; windowMs: number; paused?: boolean };
-  now(): number;
-}): JSX.Element {
-  const [remainingMs, setRemainingMs] = useState(() => Math.max(0, expiry.at - now()));
-
-  useEffect(() => {
-    // Paused: the user is in the chat, so the clock is held at a full window.
-    if (expiry.paused) {
-      setRemainingMs(expiry.windowMs);
-      return;
-    }
-    setRemainingMs(Math.max(0, expiry.at - now()));
-    // An elapsed countdown has nothing left to animate; leaving an interval
-    // running on it would redraw the same empty ring forever.
-    if (expiry.at - now() <= 0) return;
-    const id = setInterval(() => {
-      const left = Math.max(0, expiry.at - now());
-      setRemainingMs(left);
-      if (left === 0) clearInterval(id);
-    }, COUNTDOWN_TICK_MS);
-    return () => clearInterval(id);
-  }, [expiry.at, expiry.windowMs, expiry.paused, now]);
-
-  const fraction = Math.min(1, Math.max(0, remainingMs / expiry.windowMs));
-  // Rounded UP, so the last whole second on screen is a second the user still
-  // has: a `floor` would show "0 seconds left" for the final 999ms of a window
-  // that has not run out.
-  const secondsLeft = Math.ceil(remainingMs / 1000);
-  const totalSeconds = Math.round(expiry.windowMs / 1000);
+function QuestionCountdown({ expiry }: { expiry: QuestionExpiry }): JSX.Element {
+  const { fraction, secondsLeft, totalSeconds, expired, paused, label } =
+    useQuestionCountdown(expiry);
   // Hover tooltip: how long is left out of the whole window.
-  const tooltip =
-    remainingMs === 0
-      ? `Expired (${totalSeconds}s window)`
-      : `${secondsLeft}s remaining of ${totalSeconds}s`;
+  const tooltip = expired
+    ? `Expired (${totalSeconds}s window)`
+    : `${secondsLeft}s remaining of ${totalSeconds}s`;
 
   return (
     <span
@@ -122,16 +86,10 @@ function QuestionCountdown({
       title={tooltip}
       data-testid="question-countdown"
       data-seconds-left={secondsLeft}
-      data-expired={remainingMs === 0 ? 'true' : 'false'}
-      data-paused={expiry.paused ? 'true' : 'false'}
+      data-expired={expired ? 'true' : 'false'}
+      data-paused={paused ? 'true' : 'false'}
       role="timer"
-      aria-label={
-        expiry.paused
-          ? `timer paused while you are in this chat, ${Math.round(expiry.windowMs / 1000)} seconds to answer once you leave`
-          : remainingMs === 0
-            ? 'question expired'
-            : `${count(secondsLeft, 'second')} left to answer`
-      }
+      aria-label={label}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <circle className="question-countdown-track" cx="12" cy="12" r={RING_RADIUS} />
@@ -226,7 +184,7 @@ export function QuestionCard({
             card CAN honestly say about a question it cannot render is how long
             is left to cancel it. */}
         {entry.permissionExpiry && !entry.permissionResolved ? (
-          <QuestionCountdown expiry={entry.permissionExpiry} now={Date.now} />
+          <QuestionCountdown expiry={entry.permissionExpiry} />
         ) : null}
         <p role="alert" data-testid="question-parse-error">
           Couldn’t read this question. Cancel it and ask again.
@@ -315,62 +273,6 @@ function Footer({
   );
 }
 
-/** Longest gap between activity pings — each one grants the host a full fresh window. */
-const ACTIVITY_PING_MS = 5_000;
-
-/**
- * Gap between pings for a given expiry window: the lesser of 5s and a third of
- * the window, so a short window is refreshed several times before it can lapse.
- */
-function activityPingGap(windowMs: number | undefined): number {
-  return windowMs && windowMs > 0 ? Math.min(ACTIVITY_PING_MS, windowMs / 3) : ACTIVITY_PING_MS;
-}
-
-/**
- * Tell the host the user is working on this open question (resets its expiry).
- * Throttled, trailing-edge: activity inside the gap is sent when the gap ends
- * rather than dropped, so the host's clock runs from the last activity.
- */
-function useQuestionActivity(
-  active: boolean,
-  signal: unknown[],
-  onActivity: (() => void) | undefined,
-  windowMs: number | undefined,
-): void {
-  const last = useRef(0);
-  const prev = useRef(signal);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ active, onActivity });
-  latest.current = { active, onActivity };
-  const gap = activityPingGap(windowMs);
-
-  const fire = (): void => {
-    timer.current = null;
-    if (!latest.current.active || !latest.current.onActivity) return;
-    last.current = Date.now();
-    latest.current.onActivity();
-  };
-
-  useEffect(() => {
-    // Mount (and StrictMode's repeat run) carries the same values: not activity.
-    const unchanged = prev.current.every((v, i) => Object.is(v, signal[i]));
-    prev.current = signal;
-    if (unchanged || !active || !onActivity) return;
-    if (timer.current) return; // a trailing ping is already queued
-    const wait = last.current + gap - Date.now();
-    if (wait <= 0) fire();
-    else timer.current = setTimeout(fire, wait);
-  }, signal);
-
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = null;
-    },
-    [],
-  );
-}
-
 function QuestionForm({
   entry,
   questions,
@@ -388,7 +290,7 @@ function QuestionForm({
   const requestId = entry.requestId;
   // Selected option labels per question, and the free-text `Other` answer.
   // `otherOn` is separate from the text so an empty `Other` still counts as
-  // chosen-but-unanswered, which is what keeps Submit disabled.
+  // chosen-but-unanswered.
   //
   // SEEDED FROM THE DRAFT STORE, not from empty. This component instance is
   // torn down and rebuilt constantly — switching chats and back, a reload, the
@@ -397,16 +299,10 @@ function QuestionForm({
   // `stores/questionDraftStore.ts`). Read once, at mount: the draft only ever
   // changes from this card's own clicks, so subscribing would re-render it on
   // its own writes for nothing.
-  const [picked, setPicked] = useState<Record<string, string[]>>(
-    () => (requestId ? useQuestionDraftStore.getState().get(requestId)?.picked : undefined) ?? {},
+  const [picks, setPicks] = useState<QuestionPicks>(
+    () => (requestId ? useQuestionDraftStore.getState().get(requestId) : undefined) ?? NO_PICKS,
   );
-  const [otherOn, setOtherOn] = useState<Record<string, boolean>>(
-    () => (requestId ? useQuestionDraftStore.getState().get(requestId)?.otherOn : undefined) ?? {},
-  );
-  const [otherText, setOtherText] = useState<Record<string, string>>(
-    () =>
-      (requestId ? useQuestionDraftStore.getState().get(requestId)?.otherText : undefined) ?? {},
-  );
+  const { picked, otherOn, otherText } = picks;
   // Which option in each question currently holds the roving tabindex
   // (spec/14 § Main chat panel — Question prompts). Keyed by question text, and
   // absent means the first option, so an untouched card needs no seeding.
@@ -427,23 +323,10 @@ function QuestionForm({
   // an answered card shows every option blank instead of what was actually
   // sent (spec/14 § Main chat panel — Question prompts).
   const storedAnswers = entry.permissionAnswers;
-  const resolvedDisplay = useMemo(() => {
-    if (!storedAnswers) return null;
-    const picked: Record<string, string[]> = {};
-    const otherOn: Record<string, boolean> = {};
-    const otherText: Record<string, string> = {};
-    for (const q of questions) {
-      const answer = storedAnswers[q.question];
-      if (answer === undefined) continue;
-      const parsed = parseStoredAnswer(answer, q.options, q.multiSelect);
-      picked[q.question] = parsed.picked;
-      if (parsed.other !== null) {
-        otherOn[q.question] = true;
-        otherText[q.question] = parsed.other;
-      }
-    }
-    return { picked, otherOn, otherText };
-  }, [storedAnswers, questions]);
+  const resolvedDisplay = useMemo(
+    () => (storedAnswers ? picksFromAnswers(storedAnswers, questions) : null),
+    [storedAnswers, questions],
+  );
 
   useEffect(() => {
     if (resolved || !requestId) return;
@@ -460,8 +343,8 @@ function QuestionForm({
   // record, and re-saving them here would keep a spent draft alive.
   useEffect(() => {
     if (!requestId || resolved) return;
-    useQuestionDraftStore.getState().set(requestId, { picked, otherOn, otherText });
-  }, [requestId, resolved, picked, otherOn, otherText]);
+    useQuestionDraftStore.getState().set(requestId, picks);
+  }, [requestId, resolved, picks]);
 
   // Answered, cancelled, or expired — the draft has done its job. Covers the
   // resolutions this surface did NOT originate too (another surface answered
@@ -514,52 +397,15 @@ function QuestionForm({
     options[next]?.focus();
   }
 
-  function answerFor(question: string): string {
-    const labels = picked[question] ?? [];
-    const free = otherOn[question] ? (otherText[question] ?? '').trim() : '';
-    // Single-select: `Other` is an option like any other, so choosing it with no
-    // comment is a complete answer — it sends the label itself.
-    if (otherOn[question] && free.length === 0 && !multiOf(question)) return OTHER;
-    return joinAnswer(free.length > 0 ? [...labels, free] : labels);
-  }
-
-  function multiOf(question: string): boolean {
-    return questions.find((q) => q.question === question)?.multiSelect === true;
-  }
-
-  const complete = questions.every((q) => answerFor(q.question).length > 0);
-
-  function toggle(question: string, label: string, multiSelect: boolean): void {
-    setPicked((prev) => {
-      const current = prev[question] ?? [];
-      if (!multiSelect) {
-        return { ...prev, [question]: current.includes(label) ? [] : [label] };
-      }
-      return {
-        ...prev,
-        [question]: current.includes(label)
-          ? current.filter((l) => l !== label)
-          : [...current, label],
-      };
-    });
-    // A single-select question has one answer: picking an option puts `Other`
-    // away, as picking `Other` puts the option away.
-    if (!multiSelect) setOtherOn((prev) => ({ ...prev, [question]: false }));
-  }
-
-  function toggleOther(question: string, multiSelect: boolean): void {
-    // Single-select: `Other` is another radio (App Updates: "patch other
-    // should be another radio button... select option 1, then other and it
-    // deselects anything else"), so turning it on clears the pick; the text
-    // is an optional comment. Multi-select: an addition that toggles on its own.
-    if (!multiSelect && otherOn[question] !== true) setPicked((p) => ({ ...p, [question]: [] }));
-    setOtherOn((prev) => ({ ...prev, [question]: prev[question] !== true }));
-  }
+  const answers = answersOf(questions, picks);
+  const answered = Object.keys(answers).length > 0;
+  const toggle = (question: string, label: string, multiSelect: boolean): void =>
+    setPicks((prev) => togglePick(prev, question, label, multiSelect));
+  const toggleOtherOn = (question: string, multiSelect: boolean): void =>
+    setPicks((prev) => toggleOther(prev, question, multiSelect));
 
   function submit(): void {
-    if (!requestId || !complete) return;
-    const answers: Record<string, string> = {};
-    for (const q of questions) answers[q.question] = answerFor(q.question);
+    if (!requestId || !answered) return;
     // Dropped as the answer goes out, not left to the resolution effect above:
     // the send is the moment the draft is spent, and a surface that never sees
     // its own resolution echo must not keep it.
@@ -581,7 +427,7 @@ function QuestionForm({
           a fact about anything, and a resolved card that kept ticking would
           read as still wanting an answer. */}
       {entry.permissionExpiry && !resolved ? (
-        <QuestionCountdown expiry={entry.permissionExpiry} now={Date.now} />
+        <QuestionCountdown expiry={entry.permissionExpiry} />
       ) : null}
       {questions.map((q) => {
         const selected = resolved
@@ -641,12 +487,12 @@ function QuestionForm({
                 }
                 onFocus={() => rememberFocus(q.question, q.options.length)}
                 {...optionActivation(resolved !== undefined, () =>
-                  toggleOther(q.question, q.multiSelect),
+                  toggleOtherOn(q.question, q.multiSelect),
                 )}
               >
                 <OptionIndicator multiSelect={q.multiSelect} on={otherActive} />
                 <span className="question-option-body">
-                  <span className="question-option-label">{OTHER}</span>
+                  <span className="question-option-label">{QUESTION_OTHER_LABEL}</span>
                 </span>
               </div>
             </div>
@@ -674,9 +520,7 @@ function QuestionForm({
                 rows={1}
                 autoFocus
                 value={otherText[q.question] ?? ''}
-                onChange={(e) =>
-                  setOtherText((prev) => ({ ...prev, [q.question]: e.target.value }))
-                }
+                onChange={(e) => setPicks((prev) => typeOther(prev, q.question, e.target.value))}
                 onKeyDown={(e) => {
                   // The DELIBERATE INVERSE of the composer's mapping (spec/14
                   // § Main chat panel — Question prompts): here `↵` and `⇧↵`
@@ -688,9 +532,9 @@ function QuestionForm({
                   // `⌘↵` is the send key, so it never leaves a stray newline
                   // behind either — prevented whether or not it can send.
                   e.preventDefault();
-                  // `submit()` is guarded on the same `complete` as the Send
+                  // `submit()` is guarded on the same `answered` as the Send
                   // answer button, so the shortcut cannot do what the button is
-                  // disabled from doing: submit a half-answered card.
+                  // disabled from doing: submit a card with no answer at all.
                   submit();
                 }}
               />
@@ -711,7 +555,7 @@ function QuestionForm({
       <Footer
         entry={entry}
         onCancel={onCancel}
-        submit={{ disabled: !complete, onClick: () => submit() }}
+        submit={{ disabled: !answered, onClick: () => submit() }}
       />
     </div>
   );

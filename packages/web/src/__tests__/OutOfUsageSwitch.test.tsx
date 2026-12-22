@@ -3,7 +3,12 @@
 // drafted by the server with the unanswered request in its first message
 // (spec/04 § Provider switches).
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import {
+  usePresenceStore,
+  usePreferencesStore,
+  setModelCatalog,
+  resetModelCatalog,
+} from '@patch/client';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import { openRef } from '../lib/open.js';
@@ -13,7 +18,6 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { HostAccountSummary, WireEvent } from '@patch/wire';
 import { OutOfUsageBanner } from '../components/OutOfUsageBanner.js';
 import { setActiveWs } from '../api/ws.js';
-import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
 import { clearHosts, reportAccounts } from './presenceHelpers.js';
 import { mockClientApi } from './mockClientApi.js';
 
@@ -57,7 +61,7 @@ const setShared = (claude: string[], codex: string[]): void =>
 
 const sent: WireEvent[] = [];
 const renderBanner = (model = 'claude-opus-5'): void => {
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   openRef(chat('c1'));
   render(
     <MemoryRouter initialEntries={['/chats/c1']}>

@@ -15,9 +15,11 @@ test('shift-click range-selects pinned chats, and across into the folders', asyn
   );
   await page.evaluate((pin) => {
     const store = (
-      window as unknown as { __store: { getState(): { setPinned(id: string, p: boolean): void } } }
+      window as unknown as {
+        __store: { getState(): { patchRow(id: string, p: object): void } };
+      }
     ).__store;
-    pin.slice(0, 3).forEach((id) => store.getState().setPinned(id, true));
+    pin.slice(0, 3).forEach((id) => store.getState().patchRow(id, { pinned: true, pinnedAt: 1 }));
   }, ids);
   await expect(
     page.getByTestId('pinned-section').locator('[data-testid^="chat-row-chat_"]'),

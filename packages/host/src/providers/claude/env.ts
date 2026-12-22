@@ -261,18 +261,14 @@ export function buildSdkEnv(opts: SdkRunOptions): {
   delete env['PATCH_CHAT_ID'];
   if (opts.chatId !== undefined) env['PATCH_CHAT_ID'] = opts.chatId;
   // Turn off the SDK's own auto-backgrounding of a foreground Bash/MCP-tool
-  // call that runs past its own idle threshold — a THIRD path into the same
-  // hole `RUN_IN_BACKGROUND_TOOLS` closes for the explicit `run_in_background`
-  // flag. That check only fires at the moment a tool is CALLED; this is the
-  // harness silently converting an already-running foreground command to a
-  // background one partway through, with no `canUseTool` gate to catch it —
+  // call that runs past its own idle threshold, as well as the explicit
+  // `run_in_background` flag. This is the harness silently converting an
+  // already-running foreground command to a background one partway through —
   // proven live (2026-09-18): an ordinary foreground `Bash` call with no
   // backgrounding flag at all ran past ~2 minutes and was auto-backgrounded,
   // then died the exact same way — orphaned, "no completion record" — when
   // this turn's process ended. Same root cause (backgroundTaskStats.ts: a
-  // process the host never gets a real pid for), a path the flag check
-  // cannot see because the decision happens after the tool already started,
-  // not at the call. Disabling it means a command either finishes in the
+  // process the host never gets a real pid for). Disabling it means a command either finishes in the
   // foreground or the turn's own timeout/kill handles it loudly — never a
   // silent handoff to bookkeeping that dies with this process.
   env['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS'] = '1';

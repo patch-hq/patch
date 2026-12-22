@@ -1,4 +1,4 @@
-import { headCodePoints, isRecoveryNotice } from '@patch/wire';
+import { headCodePoints } from '@patch/wire';
 import { lineOf, stripVoicePrefix } from '@patch/wire/rows';
 import { bump } from './draft.js';
 import type { Handlers } from './draft.js';
@@ -14,12 +14,7 @@ export const messageHandlers: Handlers = {
     const content =
       e.role === 'user' || e.role === 'assistant' ? stripVoicePrefix(e.content) : e.content;
     // The agent's reply is what a list card shows, not a failure, a divider or a notice the host wrote itself.
-    const said =
-      e.role === 'assistant' &&
-      !e.error &&
-      !e.synthetic &&
-      !isRecoveryNotice(e) &&
-      lineOf(e) === null;
+    const said = e.role === 'assistant' && !e.error && !e.synthetic && lineOf(e) === null;
     bump(d, e.chatId, e.seq, {
       ...(said ? { lastReply: headCodePoints(content, 140) } : {}),
       // Only a real agent message makes a chat unread.

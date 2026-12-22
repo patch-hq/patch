@@ -1,15 +1,15 @@
 // One aligned row: state dot + name, schedule, what runs, last run, switch, menu.
 // A sequence step swaps the schedule, switch and menu for its number and condition.
 
+import { NotSentChanges } from '../../../chat/timeline/DeliveryStatus.js';
 import { memo, type JSX, type MouseEvent } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { OpenableLink } from '../../../components/OpenableLink.js';
 import { Toggle } from '../../../components/Toggle.js';
-import { relativeTime } from '../../../lib/relativeTime.js';
 import { useSenderLabel } from '../editor/useAddresses.js';
-import { shortSchedule } from '../model/schedule.js';
 import { jobDot } from '../model/status.js';
 import { whatRuns, type ListJob } from './jobsView.js';
+import { shortSchedule, relativeTime } from '@patch/client';
 
 export interface RowStep {
   number: number;
@@ -90,7 +90,7 @@ export const JobRow = memo(function JobRow({
           />
           <button
             type="button"
-            className="jr-more"
+            className="icon-btn jr-more"
             aria-label="Job actions"
             aria-haspopup="menu"
             data-testid={`job-more-${job.id}`}
@@ -100,6 +100,7 @@ export const JobRow = memo(function JobRow({
           </button>
         </>
       )}
+      <NotSentChanges lane={job.id} />
     </li>
   );
 });

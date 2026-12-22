@@ -17,10 +17,15 @@ import { parseUrl } from '../layout/tabKinds.js';
 import type { RefOf } from '../model/types.js';
 import { NewChatTab } from './helpers/newChatTab.js';
 import { Sidebar } from '../components/Sidebar.js';
-import { useChatStore, usePresenceStore, useNewChatDraftStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  useNewChatDraftStore,
+  setModelCatalog,
+  resetModelCatalog,
+} from '@patch/client';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
 import { newChatPath } from '../lib/newChat.js';
 import { reportHost, clearHosts } from './presenceHelpers.js';
 

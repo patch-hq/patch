@@ -30,6 +30,7 @@ async function makeApp(opts: {
     spawnErrorWaitMs: opts.spawnErrorWaitMs ?? 50,
     ...(opts.idGenerator ? { idGenerator: opts.idGenerator } : {}),
   });
+  opts.hostLink.keepInInbox(built.hostInbox);
   if (opts.synced !== false) {
     await opts.hostLink.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
   }
@@ -113,49 +114,51 @@ describe('chat REST routes', () => {
 
   // A chat the server never registered is 404 whether or not every host has reported
   // (the registry is persisted, so a registered chat survives a restart).
-  it('POST /api/chats for an offline host is refused at once, naming the host, and nothing is left to run later', async () => {
-    // spec/04 § Spawn. It used to be forwarded: the link buffered it, the
-    // route answered "did not confirm, try again" after its wait, and each
-    // retry buffered another. When the host came back it started them all.
+  it('POST /api/chats for an offline host holds the spawn: answered at once, the chat exists under the id the device chose, a repeat makes no second one', async () => {
+    // spec/04 § Spawn. The inbox keeps the frame for the host; the chat's row stands until the host returns.
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink, spawnErrorWaitMs: 5_000 });
     try {
       hostLink.setStatus('offline');
+      const spawn = () =>
+        built.app.inject({
+          method: 'POST',
+          url: '/api/chats',
+          headers: { authorization: `Bearer ${jwt}` },
+          payload: {
+            hostId: 'd1',
+            folder: '/tmp/x',
+            prompt: 'do the thing',
+            chatId: 'device-chosen-id',
+            localId: 'device-chosen-id',
+          },
+        });
       const started = Date.now();
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { hostId: 'd1', folder: '/tmp/x', prompt: 'do the thing' },
-      });
-      expect(res.statusCode).toBe(503);
-      expect(res.json()).toMatchObject({ error: 'host_offline', hostId: 'd1' });
-      expect(res.json().message).toContain('d1');
+      const first = await spawn();
+      expect(first.statusCode).toBe(202);
+      expect(first.json()).toMatchObject({ chatId: 'device-chosen-id', folder: '/tmp/x' });
       expect(Date.now() - started).toBeLessThan(2_000);
-      expect(hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request')).toEqual([]);
-    } finally {
-      await built.app.close();
-    }
-  });
+      const frames = () => hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request');
+      expect(frames()).toHaveLength(1);
+      expect(frames()[0]!.event).toMatchObject({ chatId: 'device-chosen-id' });
 
-  it('POST /api/chats for a host that is updating says so instead of offline', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      hostLink.setStatus('offline');
-      built.chatState.connect({
-        awayOf: (hostId) => ({ kind: 'restarting', since: 1, hostName: hostId }),
-      });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats',
+      const repeat = await spawn();
+      expect(repeat.statusCode).toBe(202);
+      expect(repeat.json()).toMatchObject({ chatId: 'device-chosen-id' });
+      expect(frames()).toHaveLength(1);
+
+      const row = await built.app.inject({
+        method: 'GET',
+        url: '/api/chats/device-chosen-id',
         headers: { authorization: `Bearer ${jwt}` },
-        payload: { hostId: 'd1', folder: '/tmp/x', prompt: 'do the thing' },
       });
-      expect(res.statusCode).toBe(503);
-      expect(res.json().message).toBe('d1 is updating, so the chat was not started');
+      expect(row.statusCode).toBe(200);
+      expect(row.json()).toMatchObject({
+        chatId: 'device-chosen-id',
+        hostId: 'd1',
+        folder: '/tmp/x',
+      });
     } finally {
       await built.app.close();
     }
@@ -768,6 +771,7 @@ describe('chat REST routes', () => {
           title,
           url: `/api/chats/c-art/artifact/${artifactId}`,
           path: `${artifactId}.html`,
+          ref: { kind: 'artifact', chatId: 'c-art', artifactId },
           updatedAt: seq * 10,
           seq,
         });
@@ -808,6 +812,7 @@ describe('chat REST routes', () => {
         title: 'Page',
         url: '/api/chats/c-one/artifact/a-1?sig=abc',
         path: 'a.html',
+        ref: { kind: 'artifact', chatId: 'c-one', artifactId: 'a-1' },
         updatedAt: 10,
         seq: 1,
       });
@@ -851,6 +856,7 @@ describe('chat REST routes', () => {
           title: artifactId,
           url: `/api/chats/c-arch/artifact/${artifactId}`,
           path: `${artifactId}.html`,
+          ref: { kind: 'artifact', chatId: 'c-arch', artifactId },
           updatedAt,
           seq,
         });
@@ -917,6 +923,7 @@ describe('chat REST routes', () => {
           title: 'aa',
           url: '/api/chats/c-skew/artifact/aa',
           path: 'aa.html',
+          ref: { kind: 'artifact', chatId: 'c-skew', artifactId: 'aa' },
           updatedAt,
           seq,
         });
@@ -1618,44 +1625,10 @@ describe('chat REST routes', () => {
       hostVersion: '1.0.0',
       updateAvailable: false,
       permissionModeDefault: 'auto',
-      runsManager: true,
       ...(managerClear ? { managerClear: true } : {}),
       backends: [],
       components: [],
     }) as never;
-
-  it('POST /api/chats/:id/rotate {carry:false} on a host too old for Clear is refused, naming it', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit(hostReport(false));
-      await hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'thread_manager',
-        folder: '/m',
-      });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/thread_manager/rotate',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { carry: false },
-      });
-      expect(res.statusCode).toBe(409);
-      expect(res.json().error).toMatch(/needs updating to clear the Manager$/);
-      expect(hostLink.sent.some((s) => s.event.type === 'chat.rotate_request')).toBe(false);
-      // A rotation with carry-over is one any host takes.
-      const rotate = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats/thread_manager/rotate',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(rotate.statusCode).toBe(200);
-    } finally {
-      await built.app.close();
-    }
-  });
 
   it('POST /api/chats/:id/rotate {carry:false} is Clear: the request says so, and a bad carry is refused', async () => {
     const { registry, jwt } = await bootstrap();
@@ -3951,6 +3924,9 @@ describe('chat REST routes', () => {
               requestId: event.requestId,
               ok: true,
               skills: ['plant', 'deploy'],
+              paths: {},
+              descriptions: {},
+              frontmatter: {},
             });
           });
         }
@@ -3983,123 +3959,14 @@ describe('chat REST routes', () => {
     }
   });
 
-  // spec/01 § GET /api/skills — the response names the file each skill is
-  // defined in, which is what lets the job editor link to a skill's source
-  // (spec/14 § Jobs view). A host that doesn't name them omits the field
-  // entirely rather than sending an empty map, so a surface can tell "this host
-  // can't tell me" apart from "this host says there are none".
-  it('GET /api/skills carries the file each skill is defined in, and omits it when the host names none', async () => {
+  // spec/01 § GET /api/skills — the answer carries, per skill, the file it is defined in, its description
+  // and its whole frontmatter; one missing any of them is a host fault, not an empty list.
+  it('GET /api/skills carries each skill’s file, description and frontmatter, and refuses an incomplete answer', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      let namesFiles = true;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
-        if (event.type === 'patch.skills.request') {
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.skills.response',
-              requestId: event.requestId,
-              ok: true,
-              skills: ['plant'],
-              ...(namesFiles
-                ? { paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' } }
-                : {}),
-            });
-          });
-        }
-      };
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(200);
-      expect(res.json() as unknown).toEqual({
-        skills: ['plant'],
-        paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
-      });
-
-      namesFiles = false;
-      const older = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(older.statusCode).toBe(200);
-      expect(older.json() as unknown).toEqual({ skills: ['plant'] });
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  // spec/01 § GET /api/skills — each skill's frontmatter description passes
-  // through too (the chat transcript's Skill tool-call tooltip), with the same
-  // "omit rather than send empty" rule `paths` already follows: an older
-  // host that doesn't report descriptions is distinct from one that reports
-  // none.
-  it('GET /api/skills carries each skill’s description, and omits it when the host names none', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      let namesDescriptions = true;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
-        if (event.type === 'patch.skills.request') {
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.skills.response',
-              requestId: event.requestId,
-              ok: true,
-              skills: ['plant'],
-              paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
-              ...(namesDescriptions ? { descriptions: { plant: 'Sow what is in season.' } } : {}),
-            });
-          });
-        }
-      };
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(200);
-      expect(res.json() as unknown).toEqual({
-        skills: ['plant'],
-        paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
-        descriptions: { plant: 'Sow what is in season.' },
-      });
-
-      namesDescriptions = false;
-      const older = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(older.statusCode).toBe(200);
-      expect(older.json() as unknown).toEqual({
-        skills: ['plant'],
-        paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
-      });
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  // spec/14 § Skill autocomplete — the composer's preview panel needs the
-  // WHOLE frontmatter, not just `description`. Same "omit rather than send
-  // empty" rule: an older host that doesn't report it is distinct from one
-  // that reports none.
-  it('GET /api/skills carries each skill’s whole frontmatter, and omits it when the host names none', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      let namesFrontmatter = true;
+      let complete = true;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
@@ -4112,52 +3979,29 @@ describe('chat REST routes', () => {
               skills: ['plant'],
               paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
               descriptions: { plant: 'Sow what is in season.' },
-              ...(namesFrontmatter
-                ? {
-                    frontmatter: {
-                      plant: {
-                        name: 'plant',
-                        description: 'Sow what is in season.',
-                        'user-invocable': 'true',
-                      },
-                    },
-                  }
+              ...(complete
+                ? { frontmatter: { plant: { description: 'Sow what is in season.' } } }
                 : {}),
             });
           });
         }
       };
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
+      const ask = () =>
+        built.app.inject({
+          method: 'GET',
+          url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
+          headers: { authorization: `Bearer ${jwt}` },
+        });
+      const res = await ask();
       expect(res.statusCode).toBe(200);
       expect(res.json() as unknown).toEqual({
         skills: ['plant'],
         paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
         descriptions: { plant: 'Sow what is in season.' },
-        frontmatter: {
-          plant: {
-            name: 'plant',
-            description: 'Sow what is in season.',
-            'user-invocable': 'true',
-          },
-        },
+        frontmatter: { plant: { description: 'Sow what is in season.' } },
       });
-
-      namesFrontmatter = false;
-      const older = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(older.statusCode).toBe(200);
-      expect(older.json() as unknown).toEqual({
-        skills: ['plant'],
-        paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
-        descriptions: { plant: 'Sow what is in season.' },
-      });
+      complete = false;
+      expect((await ask()).statusCode).toBe(502);
     } finally {
       await built.app.close();
     }
@@ -4734,8 +4578,7 @@ describe('chat REST routes', () => {
         url: '/api/skills?folder=%2Fwork%2Fd&hostId=d1',
         headers: { authorization: `Bearer ${jwt}` },
       });
-      expect(skills.statusCode).toBe(200);
-      expect((skills.json() as { skills: unknown[] }).skills).toEqual([]);
+      expect(skills.statusCode).toBe(502);
     } finally {
       await built.app.close();
     }

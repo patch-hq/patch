@@ -2,14 +2,18 @@
 // cannot keep up is dropped rather than buffered without bound (spec/03 § Chat history).
 
 import { describe, expect, it, vi } from 'vitest';
-import { decode, type WireEvent } from '@patch/wire';
+import { decode, rootBranch, rootBranchId, type WireEvent } from '@patch/wire';
 import type { ConnectedSurface } from '../src/areas/connections.js';
 import type { ChatSummary } from '@patch/wire';
 import { CATCH_UP_BUFFER, ChatHistory } from '../src/ws/history.js';
 import { fanOut, SLOW_SURFACE_BYTES } from '../src/ws/host-frames/fan-out.js';
 import { message, openStore } from './records/fixture.js';
 
-const row = { chatId: 'c', branches: [], activeBranchId: null } as unknown as ChatSummary;
+const row = {
+  chatId: 'c',
+  branches: [rootBranch('c', 0)],
+  activeBranchId: rootBranchId('c'),
+} as unknown as ChatSummary;
 
 function surface(over: Record<string, unknown> = {}) {
   const sent: WireEvent[] = [];
@@ -68,7 +72,7 @@ describe('watching a chat', () => {
     await vi.waitFor(() => expect(seqs(sent)).toEqual([3]));
     const history_ = sent.find((e) => e.type === 'chat.history') as { entries: unknown[] };
     expect(history_.entries).toHaveLength(3);
-    expect(sent[0]!.type).toBe('chat.history');
+    expect(sent.map((e) => e.type).slice(0, 2)).toEqual(['chat.branches', 'chat.history']);
     expect(history.divert(conn, 'c', live(4))).toBe(false);
   });
 

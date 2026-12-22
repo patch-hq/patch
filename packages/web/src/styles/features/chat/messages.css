@@ -93,17 +93,8 @@
 /* spec/14 § Side threads panel — "IN THE MAIN CHAT" marker under a message
    that has a side thread forked from it. */
 .msg-side-thread-marker {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
   align-self: flex-start;
   margin-top: 6px;
-  font-size: var(--text-min);
-  color: var(--accent-strong);
-  background: var(--accent-tint);
-  border-radius: var(--radius-pill);
-  padding: 3px 10px;
-  border: 0;
 }
 .msg-user {
   align-items: flex-end;
@@ -175,7 +166,7 @@
 .content.md th,
 .content.md td {
   border: 1px solid var(--table-border);
-  padding: 4px 10px;
+  padding: var(--space-xs) 10px;
   text-align: left;
   /* The message body sets `overflow-wrap: anywhere` so a bare URL cannot burst
      the bubble. Inherited into a cell it also licenses a break mid-WORD, which
@@ -289,7 +280,7 @@
 .msg .msg-voice-mark {
   position: absolute;
   right: 100%;
-  margin-right: 8px;
+  margin-right: var(--space-sm);
   top: calc((1.65em - 14px) / 2 + 12px);
   display: inline-flex;
   color: var(--ink-3);
@@ -304,7 +295,7 @@
   right: auto;
   margin-right: 0;
   left: 100%;
-  margin-left: 8px;
+  margin-left: var(--space-sm);
 }
 .msg-user .content {
   /* The full column: a cap below it wrapped lines that fitted with room to
@@ -314,7 +305,7 @@
   border: 1px solid var(--accent-soft);
   color: var(--ink);
   /* Text must not press against the bubble edge (spec/14 § Breathing room). */
-  padding: 12px 16px;
+  padding: var(--space-md) var(--space-lg);
   /* Asymmetric radius (flat bottom-right corner) nods to the sender, iMessage-
      style, without shouting. */
   border-radius: 16px 16px 4px 16px;
@@ -339,6 +330,37 @@
   border-color: var(--accent-soft);
 }
 
+/* spec/14 § Skill chips in sent messages — a skill named in a sent message, as a
+   pill with its readable name, inline with the words around it. */
+.msg-skill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: baseline;
+  padding: 0 10px 0 var(--space-sm);
+  /* Fully round on one line; a wrapped long name reads as a rounded box. */
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--accent-soft);
+  background: var(--bg-elevated);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 500;
+  /* A long name wraps inside the pill rather than pushing past the bubble. */
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.msg-skill-chip svg {
+  flex: none;
+}
+button.msg-skill-chip {
+  cursor: pointer;
+}
+button.msg-skill-chip:hover {
+  border-color: var(--accent);
+}
+
 /* spec/04 ## Message queueing — a user turn parked behind the running turn.
    Dimmed + a dashed bubble outline to read as "pending, not yet sent to the
    agent", with a Queued chip and a remove (×) affordance. */
@@ -358,7 +380,7 @@
    quiet; no status text (spec/14 § Running-turn controls). */
 .queued-tools {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--space-xs);
   align-items: center;
   margin-top: 6px;
 }
@@ -390,10 +412,7 @@
 .queued-remove:focus-visible {
   color: var(--danger);
 }
-.queued-icon:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
+
 /* Hovering or focusing ↑: the messages Send now would send are outlined, the ones
    that would stay queued fade. */
 .msg-user.queued.scope-send .content {
@@ -411,16 +430,8 @@
    shown on hover of the turn and ALWAYS on keyboard focus / touch, so it is
    never hover-only. */
 .msg-edit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
-  background: transparent;
+  --icon-btn-size: 20px;
   color: var(--ink-faint);
-  border-radius: var(--radius-xs);
-  cursor: pointer;
   opacity: 0;
   transition: opacity 0.12s ease;
 }
@@ -432,10 +443,6 @@
   .msg-edit {
     opacity: 1;
   }
-}
-.msg-edit:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
 }
 /* The pencil belongs to the turn it edits and sits in a gutter to its LEFT
    (spec/14 § Main chat panel), not on a line of its own beneath the bubble —
@@ -495,7 +502,7 @@
   border: 1px solid var(--accent);
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .msg-edit-save:disabled {
   opacity: 0.5;
@@ -507,32 +514,15 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-top: 4px;
+  margin-top: var(--space-xs);
   color: var(--ink-faint);
 }
 .track-prev,
 .track-next {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
-  background: transparent;
+  --icon-btn-size: 20px;
   color: inherit;
-  border-radius: var(--radius-xs);
-  cursor: pointer;
 }
-.track-prev:hover:not(:disabled),
-.track-next:hover:not(:disabled) {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
-.track-prev:disabled,
-.track-next:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
+
 .track-count {
   font-size: var(--text-min);
   font-variant-numeric: tabular-nums;
@@ -585,14 +575,14 @@
   opacity: 0.72;
 }
 .delivery-status {
-  margin-top: 4px;
+  margin-top: var(--space-xs);
   font-size: var(--text-min);
   color: var(--ink-3);
 }
 .delivery-status.pending {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .delivery-status.pending[data-daemon-offline='true'] {
   font-style: italic;
@@ -600,7 +590,7 @@
 .delivery-status.failed {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   color: var(--danger);
 }
 .delivery-retry {
@@ -608,7 +598,7 @@
   background: transparent;
   color: inherit;
   border-radius: var(--radius-xs);
-  padding: 1px 8px;
+  padding: 1px var(--space-sm);
   font-size: var(--text-min);
   cursor: pointer;
 }
@@ -618,19 +608,8 @@
 /* spec/15 § Composer → Attachments — × discards a message whose upload
    failed. Same shape as the queued message's ×. */
 .upload-discard {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
-  background: transparent;
+  --icon-btn-size: 20px;
   color: inherit;
-  border-radius: var(--radius-xs);
-  cursor: pointer;
-}
-.upload-discard:hover {
-  background: var(--bg-soft);
 }
 
 /* spec/14 § Messages — the per-message meta strip. Facts ABOUT the turn, not
@@ -647,7 +626,7 @@
   line-height: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   color: var(--ink-faint);
   font-size: var(--text-min);
   opacity: 0;
@@ -697,7 +676,7 @@
     height: auto;
     flex-direction: column;
     align-items: flex-start;
-    gap: 4px;
+    gap: var(--space-xs);
     line-height: 1.3;
     overflow-wrap: anywhere;
   }
@@ -762,11 +741,11 @@
 .artifact-card {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   width: 100%;
   text-align: left;
   margin: 10px 0;
-  padding: 10px 12px;
+  padding: 10px var(--space-md);
   background: var(--bg-elevated);
   border: 1px solid var(--accent-soft);
   border-radius: var(--radius-sm);
@@ -810,7 +789,7 @@
 /* Lines starting with ">" in system messages: the chat markdown blockquote
    look (.md blockquote) — indented, italic, muted, no edge bar. */
 .system-context-text .system-context-quote {
-  margin: 8px 0;
+  margin: var(--space-sm) 0;
   padding-left: 10px;
   font-style: italic;
   color: var(--ink-2);
@@ -822,7 +801,7 @@
    furniture like `.system-context-group`, not a banner that competes for
    attention. */
 .provider-context-panel {
-  padding: 4px 16px 0;
+  padding: var(--space-xs) var(--space-lg) 0;
 }
 .provider-context-panel .tool-call.system-context {
   margin: 0 0 2px;
@@ -834,8 +813,8 @@
 .mode-change {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 8px 0;
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0;
   color: var(--ink-3);
   font-size: var(--text-min);
 }
@@ -853,8 +832,8 @@
 .msg-attachments {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
 }
 .msg-attachment-img-btn {
   padding: 0;
@@ -931,7 +910,7 @@
    message, this surface's session only. Quiet by default (muted text, no
    border) so it reads as metadata, not an alert — unlike the block card. */
 .msg-hook-advise {
-  margin-top: 4px;
+  margin-top: var(--space-xs);
 }
 .msg-hook-advise-toggle {
   background: none;
@@ -945,14 +924,14 @@
 .msg-hook-advise-body {
   color: var(--text-muted);
   font-size: var(--text-min);
-  margin-top: 4px;
+  margin-top: var(--space-xs);
 }
 
 /* The agent's plan (TodoWrite): a bordered checklist card, one marker per
    step — dashed ring pending, solid ring in progress, filled tick done. */
 .todo-card {
   list-style: none;
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-sm);
   padding: 14px 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -967,7 +946,7 @@
 .todo-card-item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
 }
 .todo-card-mark {
   flex: none;
@@ -1006,7 +985,7 @@
 .turn-divider {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   margin: 14px 0 6px;
   font-size: var(--text-min);
   line-height: 1.4;
@@ -1028,7 +1007,7 @@
   font: inherit;
   font-weight: 600;
   cursor: pointer;
-  padding: 4px 8px;
+  padding: var(--space-xs) var(--space-sm);
   margin-right: -8px;
   border-radius: var(--radius-sm);
 }

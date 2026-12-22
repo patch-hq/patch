@@ -1,3 +1,4 @@
+import { problemText } from '@patch/client';
 // ContextPanel — "What the agent received": everything a chat's agent was handed, by where it came
 // from, with how much Patch knows about each piece. Opened from the chat's ⋯ menu, and from a goal
 // row's ruling. It is its own column on the right, like the Tools panel.
@@ -7,6 +8,7 @@
 // so). A third party's tool or server shows where it came from. What Patch cannot see is marked as
 // not visible, and a capture that failed says why: nothing is shown as empty and fine.
 
+import { useCloseOnEscape } from '../lib/dismissOnClickOff.js';
 import type { ChatContextAnswer } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -17,16 +19,15 @@ import {
   groupContext,
   ownerLabel,
   sizeLabel,
-  type GradeChip,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { problemText } from '../routes/settings/sharedWrite.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { OpenableLink } from './OpenableLink.js';
+import { Tag } from './Tag.js';
 
 type Ruling = ChatContextAnswer['judgeRulings'][number];
 
@@ -42,16 +43,7 @@ export function ContextPanel(): JSX.Element | null {
   useEffect(() => {
     if (target !== null && target.chatId !== focusedChat) close(null);
   }, [target, focusedChat, close]);
-  useEffect(() => {
-    if (target === null) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      close(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [target, close]);
+  useCloseOnEscape(target !== null, () => close(null));
 
   if (target === null || target.chatId !== focusedChat) return null;
   return (
@@ -73,7 +65,7 @@ export function ContextPanel(): JSX.Element | null {
           <h2 className="tools-sidebar-title">What the agent received</h2>
           <button
             type="button"
-            className="tools-sidebar-close"
+            className="icon-btn tools-sidebar-close"
             data-testid="context-panel-close"
             aria-label="Close"
             title="Close"
@@ -175,14 +167,6 @@ function ContextBody({
   );
 }
 
-function Chip({ chip, testid }: { chip: GradeChip; testid: string }): JSX.Element {
-  return (
-    <span className={`vs-chip${chip.tone === 'ok' ? ' on' : ''}`} data-testid={testid}>
-      {chip.label}
-    </span>
-  );
-}
-
 /** One thing the agent was handed: what it is, who owns it, how well Patch knows it, and where to read it. */
 function ItemRow({ chatId, item }: { chatId: string; item: ContextItem }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -204,10 +188,13 @@ function ItemRow({ chatId, item }: { chatId: string; item: ContextItem }): JSX.E
           <span className="tool-row-name">{item.label}</span>
         </button>
         <span className="ctx-chips">
-          <span className="vs-chip" data-testid={`context-item-${item.id}-owner`}>
-            {ownerLabel(item.owner)}
-          </span>
-          <Chip chip={chip} testid={`context-item-${item.id}-grade`} />
+          <Tag data-testid={`context-item-${item.id}-owner`}>{ownerLabel(item.owner)}</Tag>
+          <Tag
+            tone={chip.tone === 'ok' ? 'accent' : undefined}
+            data-testid={`context-item-${item.id}-grade`}
+          >
+            {chip.label}
+          </Tag>
         </span>
       </div>
       {item.error !== undefined ? (
@@ -318,10 +305,10 @@ function RulingRow({
           <span className="tool-row-name">{new Date(ruling.at).toLocaleString()}</span>
         </button>
         <span className="ctx-chips">
-          <span className="vs-chip">{ruling.strictness}</span>
-          <span className="vs-chip on" data-testid={`context-ruling-${id}-grade`}>
+          <Tag>{ruling.strictness}</Tag>
+          <Tag tone="accent" data-testid={`context-ruling-${id}-grade`}>
             {ruling.error === undefined ? 'Exact' : 'Unavailable'}
-          </span>
+          </Tag>
         </span>
       </div>
       <code className="tool-row-def">

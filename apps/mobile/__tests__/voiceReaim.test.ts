@@ -1,7 +1,6 @@
 // Patch Voice aims at the account's Voice-only app address whenever it is set
 // (spec/07 § Voice-only app → Setting it up), however its code was scanned.
 
-import { usePreferencesStore } from '@patch/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ws = { connect: vi.fn() };
@@ -21,7 +20,6 @@ describe('reaimAtVoiceAddress', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearRoute();
-    usePreferencesStore.getState()._reset();
   });
 
   it('moves a route that came from a scanned code to the account address, and reconnects there', () => {

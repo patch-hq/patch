@@ -242,16 +242,26 @@ describe('DecisionCards', () => {
     });
   });
 
-  it('Dismiss posts a dismiss, labelled Dismiss with a hint', async () => {
+  it('Dismiss is an ✕ icon labelled Dismiss with a hint, and posts a dismiss', async () => {
     seed([card({ id: 'a' })]);
     const r = renderRN(<DecisionCards chatId="c1" />);
     const d = findHost(r.root, byTestId('decision-dismiss'));
-    expect(hasText(d, 'Dismiss')).toBe(true);
-    expect(hasText(d, 'Dismiss this one')).toBe(false);
+    expect(hasText(d, 'Dismiss')).toBe(false);
+    expect(d.props.accessibilityLabel).toBe('Dismiss');
     expect(d.props.accessibilityHint).toBe('Agent receives no response');
     press(r, 'decision-dismiss');
     await flushMicrotasks();
     expect(api.settleDecision).toHaveBeenCalledWith('c1', 'a', { action: 'dismiss' });
+  });
+
+  it('names its chat when given one, and not otherwise', () => {
+    seed([card({ id: 'a' })]);
+    const named = renderRN(<DecisionCards chatId="c1" chatName="Christmas shopping" />);
+    expect(hasText(findHost(named.root, byTestId('decision-chat')), 'Christmas shopping')).toBe(
+      true,
+    );
+    const plain = renderRN(<DecisionCards chatId="c1" />);
+    expect(plain.root.findAll((n) => n.props.testID === 'decision-chat')).toHaveLength(0);
   });
 
   it('arrows step through the cards, keeping what was typed on each', () => {

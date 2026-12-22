@@ -30,9 +30,9 @@ import {
 import { ClaudeAccounts } from './accounts/claudeAccounts.js';
 import { ModelCatalog } from './modelCatalog.js';
 import { HostStateStore } from './hostState.js';
+import { runHostMigrations } from './hostMigrations.js';
 import { createSharedSettingsApplier } from './sharedSettingsTable.js';
 import { ProviderKeyStore } from './providerKeys.js';
-import { handOffToAccount } from './handoff.js';
 import { overlayClaudeSettings } from './claudeSettingsOverlay.js';
 
 // Applying the account's settings snapshot (the table is sharedSettingsTable.ts).
@@ -55,7 +55,7 @@ export interface SnapshotHostDeps {
   providerAdapters: ProviderAdapters;
   webBotAuth: Parameters<typeof createSharedSettingsApplier>[0]['webBotAuth'];
   setDefaultModel: (model: string) => void;
-  specialThreads: Pick<SpecialThreadsHost, 'applyModel' | 'applyManagerSettings'>;
+  specialThreads: Pick<SpecialThreadsHost, 'applyModel'>;
   harness: Pick<Harness, 'apply' | 'refreshMcpTools'>;
   voice: Pick<VoiceHost, 'speech' | 'logGaps'>;
   daemon: () => Daemon;
@@ -144,7 +144,6 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     acpRegistry,
     setDefaultModel,
     applySpecialThreadModel: () => specialThreads.applyModel(),
-    applyManagerSettings: () => specialThreads.applyManagerSettings(),
     applyHarnessConfig: () => harness.apply(),
     refreshMcpTools: () => void harness.refreshMcpTools(),
     applySpeechEngine: () => voice.speech()?.stt.repick(),
@@ -180,14 +179,6 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
   };
   const applySnapshot = async (snapshot: SettingsSnapshotEvent): Promise<string | undefined> => {
     const errors: string[] = [];
-    handOffToAccount({
-      hostId: d.hostId,
-      patchHome: d.patchHome,
-      logger,
-      claudeHome: d.claudeHome,
-      store: hostStateStore,
-      send: d.send,
-    });
     const part = async (name: string, run: () => void | Promise<void>): Promise<void> => {
       try {
         await run();
@@ -215,6 +206,10 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     await part('ACP accounts', () => {
       if (acpAccounts.apply(snapshot.secrets.acp ?? [])) d.onAcpChange();
     });
+    // Before the settings, whose folder accounts pin chats again.
+    await part('migrations', () =>
+      runHostMigrations(hostStateStore, { daemon: d.daemon(), secrets: snapshot.secrets }),
+    );
     await part('settings', () => applySharedHostSettings(snapshot.settings));
     if (!cleanupRan) {
       cleanupRan = true;

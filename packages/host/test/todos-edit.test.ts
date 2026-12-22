@@ -122,7 +122,6 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
     // the user's own words, and nothing rides on it out-of-band.
     expect(note && userMsg && note.seq < (userMsg as { seq: number }).seq).toBe(true);
     expect(userMsg && 'content' in userMsg ? userMsg.content : undefined).toBe('carry on');
-    expect(userMsg).not.toHaveProperty('systemContext');
   });
 
   it('sends that reminder once, not on every later turn', async () => {

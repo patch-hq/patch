@@ -1,5 +1,6 @@
 // Patch Voice's root layout, Settings and pairing-link hook (spec/07 § Voice-only app).
 
+import { lastFailure } from './helpers/errorTitle';
 import React from 'react';
 import { Alert } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,7 +56,7 @@ vi.mock('../src/lib/callSounds', async (orig) => ({
   preloadCallSounds: vi.fn(async () => undefined),
 }));
 vi.mock('../src/lib/relayTransport', () => ({ installRelayTransport: vi.fn() }));
-vi.mock('../src/components/settings/VersionSection', () => ({ UpdatesPage: () => null }));
+vi.mock('../src/components/settings/VersionSection', () => ({ UpdatesStatus: () => null }));
 
 import { VoiceRootLayout } from '../src/voice/VoiceRootLayout';
 import { VoiceSettings } from '../src/voice/VoiceSettings';
@@ -236,7 +237,7 @@ describe('VoiceSettings', () => {
     findHost(r.root, byTestId('voice-sign-out')).props.onPress();
     const buttons = alert.mock.calls[0]![2] as { onPress?: () => void }[];
     await actAsync(async () => buttons[1]!.onPress!());
-    expect(alert).toHaveBeenLastCalledWith('Revoke failed', 'server said no');
+    expect(lastFailure()).toEqual({ title: 'Revoke failed', message: 'server said no' });
     void hasText;
   });
 });

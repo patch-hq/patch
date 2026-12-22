@@ -8,9 +8,8 @@
 // read when it is opened. Nothing is patched locally: a change goes to the
 // server and the list is read again when it says memories changed.
 
-import { usePreferencesStore } from '@patch/client';
 import React from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { MemoryDetail as MemoryText, MemoryList } from '@patch/wire';
 import { api } from '../../api/rest';
@@ -27,9 +26,10 @@ import { useMemoriesStore } from '../../stores/memoriesStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
-import { patchShared, problemText } from './sharedWrite';
-import { ButtonRow, Chips, ErrorLine, Field, GroupLabel, SettingsButton, ToggleRow } from './ui';
+import { problemText } from '@patch/client';
+import { ButtonRow, Chips, ErrorLine, Field, GroupLabel, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
+import { confirmDestructive } from '../../lib/dialogs';
 
 const ALL_PROJECTS = '';
 
@@ -86,33 +86,18 @@ function useMemories(query: string, type: MemoryTypeFilter, scope: string) {
   };
 }
 
-export function MemoriesPage(): React.ReactElement {
+export function MemoriesBrowser(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const [query, setQuery] = React.useState('');
   const [type, setType] = React.useState<MemoryTypeFilter>('all');
   const [scope, setScope] = React.useState(ALL_PROJECTS);
-  const enabled = usePreferencesStore((st) =>
-    st.loaded ? st.preferences.harnessMemoryEnabled : undefined,
-  );
   const list = useMemories(query, type, scope);
   const groups = groupByScope(list.entries);
   const filtered = query.trim() !== '' || type !== 'all' || scope !== ALL_PROJECTS;
 
   return (
-    <SettingsPage title="Memories" testID="settings-page-memories">
-      <SettingsSection testID="harness-memory">
-        {enabled === undefined ? (
-          <NoticeRow text="Settings haven’t loaded yet" />
-        ) : (
-          <ToggleRow
-            label="Remember between chats"
-            testID="harness-memory-enabled"
-            value={enabled}
-            onChange={(next) => void patchShared('Memory', { harnessMemoryEnabled: next })}
-          />
-        )}
-      </SettingsSection>
+    <>
       <View style={{ gap: space.sm, marginBottom: space.md }}>
         <Field
           testID="memories-search"
@@ -120,7 +105,7 @@ export function MemoriesPage(): React.ReactElement {
           value={query}
           onChangeText={setQuery}
           placeholder="Search memories"
-          style={{ backgroundColor: colors.paperRaised, borderRadius: radii.md }}
+          style={{ backgroundColor: colors.paperRaised, borderRadius: radii.radius }}
         />
         <Chips
           options={MEMORY_TYPES}
@@ -198,7 +183,7 @@ export function MemoriesPage(): React.ReactElement {
           ) : null}
         </>
       )}
-    </SettingsPage>
+    </>
   );
 }
 
@@ -260,14 +245,12 @@ export function MemoryDetail({ id }: { id: string }): React.ReactElement {
     }
   };
   const remove = (): void =>
-    Alert.alert(`Delete ${memoryTitle(memory)}?`, 'It is removed from every host.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => void run('delete', () => api.deleteMemory(id)),
-      },
-    ]);
+    confirmDestructive({
+      title: `Delete ${memoryTitle(memory)}?`,
+      message: 'It is removed from every host.',
+      action: 'Delete',
+      onConfirm: () => void run('delete', () => api.deleteMemory(id)),
+    });
 
   return (
     <SettingsPage
@@ -302,7 +285,7 @@ export function MemoryDetail({ id }: { id: string }): React.ReactElement {
           textAlignVertical: 'top',
           backgroundColor: colors.paperRaised,
           borderColor: colors.lineSoft,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           padding: space.md,
         }}
       />

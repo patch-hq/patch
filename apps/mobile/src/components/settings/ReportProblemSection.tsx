@@ -26,7 +26,6 @@ import { api } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { Row } from '../ui/Row';
-import { SettingsPage } from './SettingsPage';
 import {
   ButtonRow,
   Chips,
@@ -37,6 +36,7 @@ import {
   SettingsButton,
   ToggleSwitch,
 } from './ui';
+import { formatBytes } from '@patch/wire';
 
 type Hours = `${(typeof REPORT_WINDOW_HOURS)[number]}`;
 const HOUR_OPTIONS = REPORT_WINDOW_HOURS.map((h) => `${h}` as Hours);
@@ -58,12 +58,6 @@ function message(e: unknown): string {
 
 function lineCount(n: number): string {
   return `${n.toLocaleString()} ${n === 1 ? 'line' : 'lines'}`;
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /** Bytes as base64, for expo-file-system: chunked so a few MB never builds one huge argument list. */
@@ -95,7 +89,7 @@ function newSalt(): string {
   return randomUUID().replace(/-/g, '');
 }
 
-export function ReportProblemPage(): React.ReactElement {
+export function ReportProblem(): React.ReactElement {
   const colors = useTheme();
   const [info, setInfo] = useState<ProblemReportInfo | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
@@ -255,7 +249,7 @@ export function ReportProblemPage(): React.ReactElement {
 
   if (opened) {
     return (
-      <SettingsPage title="Report a problem" testID="settings-page-report">
+      <>
         {describe}
         <SettingsSection title="Finish on GitHub" testID="report-opened">
           <Row
@@ -283,7 +277,7 @@ export function ReportProblemPage(): React.ReactElement {
             </ButtonRow>
           </View>
         </SettingsSection>
-      </SettingsPage>
+      </>
     );
   }
 
@@ -293,7 +287,7 @@ export function ReportProblemPage(): React.ReactElement {
   const previewLog = previewCollected?.state === 'ready' ? previewCollected.log : null;
 
   return (
-    <SettingsPage title="Report a problem" testID="settings-page-report">
+    <>
       {describe}
       {infoError ? (
         <ErrorLine message={infoError} testID="report-info-error" onRetry={load} />
@@ -426,6 +420,6 @@ export function ReportProblemPage(): React.ReactElement {
           </ButtonRow>
         </View>
       </Modal>
-    </SettingsPage>
+    </>
   );
 }

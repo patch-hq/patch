@@ -20,7 +20,7 @@ import {
   ChatToolCallEvent,
   ChatToolResultEvent,
   NativeRef,
-  RecordedHarnessId,
+  HarnessId,
   PermissionDecision,
   PermissionMode,
   StoppedBy,
@@ -101,7 +101,7 @@ export const LogRecordBody = z.discriminatedUnion('k', [
   z
     .object({
       k: z.literal('turn.start'),
-      harness: RecordedHarnessId,
+      harness: HarnessId,
       /** Null when the chat names no model (the harness's own default ran). */
       model: z.string().min(1).nullable(),
       sessionId: z.string().min(1).optional(),
@@ -126,7 +126,7 @@ export const LogRecordBody = z.discriminatedUnion('k', [
   z
     .object({
       k: z.literal('session'),
-      harness: RecordedHarnessId,
+      harness: HarnessId,
       model: z.string().min(1).nullable(),
       sessionId: z.string().min(1),
       reason: SessionReason,
@@ -183,16 +183,13 @@ export const LogRecordBody = z.discriminatedUnion('k', [
   z
     .object({
       k: z.literal('import'),
-      harness: RecordedHarnessId,
+      harness: HarnessId,
       sessionId: z.string().min(1),
       records: z.number().int().nonnegative(),
     })
     .strict(),
-  /**
-   * First record of every log. Seqs below `legacyUpTo` were emitted before the
-   * log existed and live only in the harness transcript.
-   */
-  z.object({ k: z.literal('log.start'), legacyUpTo: z.number().int().nonnegative() }).strict(),
+  /** First record of every log. */
+  z.object({ k: z.literal('log.start') }).strict(),
 ]);
 export type LogRecordBody = z.infer<typeof LogRecordBody>;
 
@@ -245,8 +242,6 @@ export function isOutboxEvent(event: { type: string }): boolean {
  */
 export const HOST_OUTBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   'host.delegate_entry',
-  // What an earlier host kept to itself, handed to the account once.
-  'host.handoff',
   // What a run on a Bedrock account cost: lost, the cap would let turns past it.
   'host.account_spend',
 ]);
@@ -264,22 +259,45 @@ export const HOST_OUTBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
  */
 export const HOST_INBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   'chat.input',
+  'chat.spawn_request',
   'chat.permission_response',
   'chat.fork_request',
   'chat.side_request',
   'chat.archive_request',
+  'chat.delete_request',
   'chat.snooze_request',
   'chat.snooze_back_clear_request',
   'chat.pin_request',
   'chat.hide_request',
   'chat.ask_done_request',
+  'chat.report_seen_request',
   'chat.settings',
   'chat.model_request',
   'chat.account_request',
   'chat.branch_switch_request',
   'chat.branch_rename_request',
   'chat.held_input_expired',
+  'chat.moved',
 ]);
+
+/**
+ * The chat fields only a person changes, and the inbox request that changes each (spec/01 § Host inbox). The
+ * server applies the request to its row at once; a host's `chat.state` carries the field only once the host has
+ * applied the request.
+ */
+export const PERSON_CHANGE_FIELD = {
+  'chat.archive_request': 'status',
+  'chat.delete_request': 'status',
+  'chat.pin_request': 'pinned',
+  'chat.snooze_request': 'snoozedUntil',
+  'chat.hide_request': 'hidden',
+} as const;
+
+export type PersonField = (typeof PERSON_CHANGE_FIELD)[keyof typeof PERSON_CHANGE_FIELD];
+
+export function personFieldOf(event: { type: string }): PersonField | undefined {
+  return (PERSON_CHANGE_FIELD as Record<string, PersonField>)[event.type];
+}
 
 export function isInboxEvent(event: { type: string }): boolean {
   return HOST_INBOX_EVENT_TYPES.has(event.type);

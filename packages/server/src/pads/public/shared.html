@@ -56,14 +56,21 @@
         flex: 1;
         min-height: 0;
         display: flex;
-        justify-content: center;
         overflow: auto;
+      }
+      #sizer {
+        flex: none;
+        margin: 0 auto;
+      }
+      #wrap {
+        transform-origin: 0 0;
       }
       iframe {
         border: 0;
         background: #fff;
-        height: 100%;
+        display: block;
         width: 100%;
+        height: 100%;
       }
       #err {
         padding: 16px;
@@ -76,27 +83,17 @@
       <h1 id="name"></h1>
       <nav id="screens"></nav>
     </header>
-    <main><iframe id="view" title="Pad screen"></iframe></main>
+    <main>
+      <div id="sizer">
+        <div id="wrap"><iframe id="view" title="Pad screen"></iframe></div>
+      </div>
+    </main>
     <div id="err" hidden></div>
+    <script src="pad-view.js"></script>
     <script>
       (async () => {
         const base = location.pathname.replace(/\/?$/, '/');
         const frame = document.getElementById('view');
-        // A wide table inside a clipping card would hide its right-hand columns: let the card scroll.
-        frame.addEventListener('load', () => {
-          const d = frame.contentDocument;
-          d.querySelectorAll('table').forEach((t) => {
-            for (
-              let n = t.parentElement;
-              n && n !== d.body && n !== d.documentElement;
-              n = n.parentElement
-            ) {
-              const ox = frame.contentWindow.getComputedStyle(n).overflowX;
-              if ((ox === 'hidden' || ox === 'clip') && n.scrollWidth > n.clientWidth + 1)
-                n.style.overflowX = 'auto';
-            }
-          });
-        });
         try {
           const r = await fetch(base + 'api');
           if (!r.ok) throw new Error('This Pad is not shared (' + r.status + ')');
@@ -104,15 +101,21 @@
           document.title = pad.name;
           document.getElementById('name').textContent = pad.name;
           const nav = document.getElementById('screens');
+          let current = null;
+          const view = PadView.create({
+            stage: frame.closest('main'),
+            sizer: document.getElementById('sizer'),
+            wrap: document.getElementById('wrap'),
+            frame,
+            device: pad.device,
+            screen: () => current,
+          });
           const show = (s, btn) => {
             nav.querySelectorAll('button').forEach((b) => b.removeAttribute('aria-current'));
             btn.setAttribute('aria-current', 'true');
             const [file, hash] = s.path.split('#');
-            frame.style.width = s.width
-              ? s.width + 'px'
-              : pad.device === 'phone'
-                ? '390px'
-                : '100%';
+            current = s;
+            view.layout();
             frame.src =
               base +
               'f/' +

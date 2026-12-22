@@ -34,8 +34,7 @@ function getModule(): PatchVoiceTtsModule | null {
 }
 
 // Standard bytes → base64. RN/Hermes has no btoa, and pulling in a codec dep for
-// a hot audio path is overkill; this table encode is dependency-free and mirrors
-// the decoder in voiceMic.ts.
+// a hot audio path is overkill; this table encode is dependency-free.
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 function encodeBase64(bytes: Uint8Array): string {

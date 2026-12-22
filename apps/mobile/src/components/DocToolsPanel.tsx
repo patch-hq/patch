@@ -1,6 +1,6 @@
 // Document editor tools (spec/14 § Document editor, step 2 of 3; spec/15 §
 // Document editor): the mode picker and the Suggestions, Comments and History
-// panels that swap in for the text. The phone twin of web's DocToolsPanel.
+// panels that swap in for the text.
 //
 // Purely presentational. Every press hands ONE DocAction to `dispatch`; the
 // screen sends it to the host and replaces its view with the host's answer, so
@@ -61,7 +61,7 @@ function TextButton({
       style={({ pressed }) => ({
         paddingHorizontal: space.md,
         paddingVertical: space.xs,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         borderWidth: 1,
         borderColor: primary ? colors.leaf : colors.divider,
         backgroundColor: pressed ? colors.accentTint : 'transparent',
@@ -207,7 +207,7 @@ function ThreadCard({
               color: colors.ink,
               borderWidth: 1,
               borderColor: colors.divider,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               paddingHorizontal: space.sm,
               paddingVertical: space.xs,
             }}

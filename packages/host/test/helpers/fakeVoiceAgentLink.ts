@@ -2,7 +2,7 @@
 // tools asked the host for, and answers with fixed text.
 
 import { vi } from 'vitest';
-import { DEFAULT_SHARED_SETTINGS, relayFrom, type VoiceRelayInstructions } from '@patch/wire';
+import type { VoiceRelayInstructions } from '@patch/wire';
 import pino from 'pino';
 import { VoiceToolbox } from '../../src/audio/voiceTools.js';
 import type {
@@ -10,6 +10,7 @@ import type {
   SwitchOutcome,
   VoiceAgentLink,
 } from '../../src/audio/voiceAgent.js';
+import { defaultRelay } from './defaultRelay.js';
 
 /** A toolbox with no MCP servers and no Patch tool group turned off. */
 export function emptyToolbox(): VoiceToolbox {
@@ -43,7 +44,7 @@ export function fakeVoiceAgentLink(
   const afterHangup: Array<{ chatId: string; text: string; deviceId?: string }> = [];
   const link: VoiceAgentLink = {
     startContext: vi.fn(async () => (opts.startContext ?? (() => FAKE_START_CONTEXT))()),
-    relayInstructions: opts.relay ?? (() => relayFrom(DEFAULT_SHARED_SETTINGS)),
+    relayInstructions: opts.relay ?? (() => defaultRelay()),
     passToAgent: vi.fn((req) => {
       calls.push(`pass:${req.request}`);
       passed.push({ sessionId: req.sessionId, chatId: req.chatId, request: req.request });

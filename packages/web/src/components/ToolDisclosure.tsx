@@ -3,41 +3,7 @@
 
 import { useEffect, useState, type JSX } from 'react';
 import { Check, CircleAlert } from 'lucide-react';
-import { getActiveWs } from '../api/ws.js';
 import { formatStopwatch } from '../lib/elapsed.js';
-import { CloseIcon } from './icons.js';
-
-// Not a <button>: it sits inside the row's own summary button.
-function CancelCommandButton({ onCancel }: { onCancel: () => void }): JSX.Element | null {
-  // Asked once, no confirmation; the spinner keeps going until the call returns.
-  const [asked, setAsked] = useState(false);
-  if (asked) return <span className="tool-cancelling">Cancelling…</span>;
-  return (
-    <span
-      role="button"
-      tabIndex={0}
-      className="tool-cancel"
-      data-testid="tool-cancel"
-      title="Cancel command"
-      aria-label="Cancel command"
-      onClick={(e) => {
-        e.stopPropagation();
-        setAsked(true);
-        onCancel();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          setAsked(true);
-          onCancel();
-        }
-      }}
-    >
-      <CloseIcon />
-    </span>
-  );
-}
 
 // The turn's stopwatch (`3:44`) on a running call's box, in place of the
 // clock time. One clock for the whole turn; the individual step has none.
@@ -63,15 +29,6 @@ function ToolRunning({ turnSince }: { turnSince: number | undefined }): JSX.Elem
 // part of a group when the next call arrives, which remounts it; without this
 // the row the user just tapped open snaps shut under their finger.
 export const toolRowOpen = new Map<string, boolean>();
-
-// Calls the user asked to cancel. The chip only shows once the call comes back
-// as an error, so a cancel that raced a normal finish says nothing.
-export const cancelRequested = new Set<string>();
-
-export function requestToolCancel(chatId: string, callId: string): void {
-  cancelRequested.add(callId);
-  getActiveWs()?.send({ type: 'chat.tool_cancel_request', chatId, callId });
-}
 
 /** How a tool-call box stands: its icon is the state. */
 export type ToolBoxState = 'done' | 'working' | 'failed';
@@ -102,8 +59,6 @@ export function ToolDisclosure({
   badge,
   defaultOpen,
   runningSince,
-  onCancel,
-  cancelledChip,
   failedReason,
   attrs,
   extra,
@@ -114,10 +69,6 @@ export function ToolDisclosure({
   failedReason?: string;
   /** Extra data attributes on the box. */
   attrs?: Record<string, string | number>;
-  /** Cancel this one running command; the turn carries on. */
-  onCancel?: () => void;
-  /** The user cancelled this command and it has come back. */
-  cancelledChip?: boolean;
   /** Present while the call is running: the elapsed time when `at` (the real start) is known. */
   runningSince?: { at: number | undefined; turn?: number | undefined };
   /** Call id this row's open state survives remounts under. */
@@ -190,14 +141,6 @@ export function ToolDisclosure({
           >
             <CircleAlert size={16} strokeWidth={2} aria-hidden />
           </span>
-        ) : null}
-        {cancelledChip ? (
-          <span className="tool-cancelled-chip" data-testid="tool-cancelled">
-            Cancelled by you
-          </span>
-        ) : null}
-        {runningSince !== undefined && onCancel ? (
-          <CancelCommandButton onCancel={onCancel} />
         ) : null}
       </button>
       {extra}

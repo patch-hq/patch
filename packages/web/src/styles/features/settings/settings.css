@@ -18,7 +18,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 22px 12px;
+  padding: 22px var(--space-md);
   border-right: 1px solid var(--line-soft);
   background: var(--bg-panel);
   overflow-y: auto;
@@ -28,26 +28,26 @@
   /* Same box as a page header, so Back / Forward match every other screen. */
   min-height: var(--page-head-height);
   box-sizing: border-box;
-  margin: -22px -12px 8px;
+  margin: -22px -12px var(--space-sm);
   padding: 0 28px;
   border-bottom: 1px solid var(--line);
 }
 .set-nav h1 {
   font-size: 20px;
   font-weight: 600;
-  margin: 0 10px 16px;
+  margin: 0 10px var(--space-lg);
 }
 .set-nav .set-label {
-  margin: 14px 10px 4px;
+  margin: 14px 10px var(--space-xs);
 }
 .set-nav button.set-label {
   width: auto;
   padding: 0;
-  margin: 14px 10px 4px;
+  margin: 14px 10px var(--space-xs);
   border-radius: 0;
   background: none;
   justify-content: flex-start;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .set-nav button.set-label:disabled {
   cursor: default;
@@ -115,7 +115,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--space-md);
   margin-bottom: 22px;
 }
 .set-head h1 {
@@ -165,7 +165,7 @@
 }
 .three-col.sidebar-collapsed .set-nav h1,
 .three-col.sidebar-collapsed .set-head {
-  padding-left: 32px;
+  padding-left: var(--space-xxl);
 }
 .set-group {
   margin-bottom: 28px;
@@ -174,8 +174,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
+  gap: var(--space-md);
+  margin-bottom: var(--space-sm);
 }
 .set-group-head .set-label {
   margin-bottom: 0;
@@ -203,8 +203,6 @@ button.set-row-open {
   cursor: pointer;
 }
 button.set-row-open:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
   border-radius: var(--radius-xs);
 }
 .set-list {
@@ -213,7 +211,7 @@ button.set-row-open:focus-visible {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
   font-size: var(--text-min);
 }
 .set-list code {
@@ -221,7 +219,7 @@ button.set-row-open:focus-visible {
 }
 .set-note {
   margin: 0;
-  padding: 14px 16px;
+  padding: 14px var(--space-lg);
   color: var(--ink-3);
   font-size: var(--text-min);
 }
@@ -237,7 +235,7 @@ button.set-row-open:focus-visible {
 .set-slider {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
 }
 .set-slider input[type='range'] {
   width: 160px;
@@ -269,7 +267,7 @@ button.set-row-open:focus-visible {
 .set-add-bar {
   display: flex;
   justify-content: flex-end;
-  margin-top: 8px;
+  margin-top: var(--space-sm);
 }
 .set-add-bar.start {
   justify-content: flex-start;
@@ -307,7 +305,7 @@ button.set-row-open:focus-visible {
   border-radius: var(--radius-md);
   /* Was padding: 6px 10px with no min-height — ~36px tall, under spec/14 §
      Legibility's 44px (--tap-min) hit-target floor every control gets. */
-  padding: 10px 12px;
+  padding: 10px var(--space-md);
   min-height: var(--tap-min);
   min-width: 0;
 }
@@ -378,7 +376,7 @@ button.set-row-open:focus-visible {
   flex-direction: column;
   align-items: stretch;
   gap: 0;
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   white-space: normal;
   font-weight: 500;
 }
@@ -389,8 +387,8 @@ button.set-row-open:focus-visible {
   line-height: 1.35;
 }
 .settings-route .set-mem-body {
-  margin: 12px 0 10px;
-  padding: 14px 16px;
+  margin: var(--space-md) 0 10px;
+  padding: 14px var(--space-lg);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
   background: var(--bg-panel);
@@ -415,7 +413,7 @@ button.set-row-open:focus-visible {
   background: none;
   border: 0;
   cursor: pointer;
-  padding: 4px 10px 4px 2px;
+  padding: var(--space-xs) 10px var(--space-xs) 2px;
 }
 @media (max-width: 900px) {
   .settings-route {
@@ -430,7 +428,7 @@ button.set-row-open:focus-visible {
   }
   .set-nav h1 {
     font-size: 26px;
-    margin: 0 4px 8px;
+    margin: 0 var(--space-xs) var(--space-sm);
   }
   /* On a phone the sidebar's expand chevron sits in the tab strip, not over
      the page, so the titles keep the same left edge as the group labels. */
@@ -439,11 +437,11 @@ button.set-row-open:focus-visible {
     padding-left: 0;
   }
   .set-nav .set-label {
-    margin: 18px 4px 6px;
+    margin: 18px var(--space-xs) 6px;
   }
   /* One bordered block per group: rows share borders, the ends are rounded. */
   .set-nav > button {
-    padding: 14px 16px;
+    padding: 14px var(--space-lg);
     margin-top: -1px;
     border: 1px solid var(--line-soft);
     border-radius: 0;
@@ -503,14 +501,14 @@ button.set-row-open:focus-visible {
   }
   .set-acct {
     grid-template-columns: 18px 22px minmax(0, 1fr) auto;
-    padding: 12px;
+    padding: var(--space-md);
   }
   /* No room for a fourth column at phone width: the reset time and reason
      are dropped, as before, and the label column still fits "Extra usage"
      on one line. The phone app has its own Usage section. */
   .set-bars {
     grid-template-columns: 6em minmax(40px, 1fr) 3em;
-    gap: 4px 8px;
+    gap: var(--space-xs) var(--space-sm);
   }
   .set-bar-reset {
     display: none;
@@ -532,7 +530,7 @@ button.set-row-open:focus-visible {
 /* Its failure twin ("failed to load runs: …") — same place, danger ink.
    Unstyled, a load error read as ordinary content. */
 .error {
-  padding: 8px 2px;
+  padding: var(--space-sm) 2px;
   color: var(--danger);
 }
 
@@ -541,8 +539,8 @@ button.set-row-open:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 16px;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
   background: var(--accent-tint);
 }
 .set-computer-live-title {
@@ -562,8 +560,8 @@ button.set-row-open:focus-visible {
 }
 
 .set-nav-title {
-  margin: 4px 0 8px;
-  padding: 0 12px;
+  margin: var(--space-xs) 0 var(--space-sm);
+  padding: 0 var(--space-md);
   font-size: var(--text-lg);
   font-weight: 600;
 }
@@ -571,14 +569,14 @@ button.set-row-open:focus-visible {
 /* MCP Apps (SEP-1865): the server's template in a sandboxed frame under its tool row. */
 .mcp-switches {
   display: flex;
-  gap: 16px;
+  gap: var(--space-lg);
   align-items: center;
 }
 .mcp-switch {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
   font-size: var(--text-min);
 }
 
@@ -590,7 +588,7 @@ button.set-row-open:focus-visible {
 .vs-more .set-row-ctrl {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 button.set-row-open.vs-more-btn {
   flex-direction: row;
@@ -600,20 +598,6 @@ button.set-row-open.vs-more-btn {
 .vs-more-btn .set-row-text {
   flex: 1;
   min-width: 0;
-}
-.vs-chip {
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-pill);
-  padding: 1px 9px;
-}
-.vs-chip.on {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.vs-chip.wait {
-  color: var(--ink-2);
 }
 .vs-score {
   font-variant-numeric: tabular-nums;
@@ -632,8 +616,6 @@ button.set-row-open.vs-more-btn {
   letter-spacing: inherit;
 }
 .set-label-close:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
   border-radius: var(--radius-xs);
 }
 
@@ -657,7 +639,7 @@ button.set-row-open.vs-more-btn {
 }
 .prompts-diff {
   margin: 0;
-  padding: 10px 12px;
+  padding: 10px var(--space-md);
   max-height: 260px;
   overflow: auto;
   white-space: pre-wrap;
@@ -682,9 +664,9 @@ button.set-row-open.prompts-more {
 }
 .set-row-title.prompts-title {
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: var(--space-xs) var(--space-sm);
 }
-.prompts-title .vs-chip {
+.prompts-title .tag {
   max-width: 100%;
 }
 /* A prompt row linking to its entry on the Prompts page. */
@@ -714,8 +696,8 @@ button.set-row-open.prompts-more {
   width: 92%;
 }
 .report-pre {
-  margin: 0 0 16px;
-  padding: 10px 12px;
+  margin: 0 0 var(--space-lg);
+  padding: 10px var(--space-md);
   max-height: 50vh;
   overflow: auto;
   font: 12px/1.5 var(--font-mono);

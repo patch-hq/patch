@@ -94,7 +94,7 @@ describe('turnEndLine', () => {
     expect(turnEndLine(undefined)).toBeNull();
     expect(turnEndLine({})).toBeNull();
   });
-  it('reads a stop with no stoppedBy as the user (an older host)', () => {
+  it('reads a stop with no stoppedBy as the user', () => {
     expect(turnEndLine({ cause: 'stopped' })).toBe('Stopped');
     expect(turnEndOffersContinue({ cause: 'stopped' })).toBe(true);
   });
@@ -128,10 +128,6 @@ describe('stopOffered', () => {
     expect(stopOffered({ state: 'idle' })).toBe(false);
     expect(stopOffered(undefined)).toBe(false);
   });
-  it('reads an older host by its reason', () => {
-    expect(stopOffered({ state: 'waiting_for_user', reason: 'question' })).toBe(false);
-    expect(stopOffered({ state: 'waiting_for_user', reason: 'permission' })).toBe(true);
-  });
 });
 
 describe('headerPill', () => {
@@ -147,9 +143,6 @@ describe('headerPill', () => {
     expect(
       headerPill({ state: 'waiting_for_user', waitingOn: 'handoff', message: 'sign in' })?.text,
     ).toBe('Needs you: sign in');
-    expect(headerPill({ state: 'waiting_for_user', reason: 'question' })?.text).toBe(
-      'Needs your answer',
-    );
   });
 });
 
@@ -179,13 +172,6 @@ describe('goalPausedByStop', () => {
     expect(goalPausedByStop({ state: 'idle', lastEnd: { turnId: 't2', cause: 'completed' } })).toBe(
       false,
     );
-  });
-  it('lets lastEnd override the goal flag, and uses the flag only for an older host', () => {
-    expect(
-      goalPausedByStop({ state: 'idle', lastEnd: { turnId: 't', cause: 'completed' } }, true),
-    ).toBe(false);
-    expect(goalPausedByStop({ state: 'idle' }, true)).toBe(true);
-    expect(goalPausedByStop(undefined, false)).toBe(false);
   });
 });
 

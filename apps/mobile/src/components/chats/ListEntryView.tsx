@@ -11,7 +11,6 @@ import { EmptyState } from '../EmptyState';
 import { DraftsSection } from './DraftsSection';
 import { ManagerRow } from './ManagerCard';
 import { ProjectHeader } from './ProjectCard';
-import { RecentFolders } from './RecentFolders';
 
 const EMPTY = {
   chats: { icon: MessageCircle, copy: EMPTY_STATES.chats },
@@ -39,8 +38,6 @@ export function ListEntryView({
       return <ChatRowItem chatId={entry.chatId} position={entry.pos} />;
     case 'tasks':
       return renderTask(entry.entry);
-    case 'recent':
-      return <RecentFolders shown={entry.shown} />;
     case 'empty': {
       const { icon, copy } = EMPTY[entry.reason];
       return (

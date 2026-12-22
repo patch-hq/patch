@@ -1,6 +1,6 @@
 .composer-editing .msg-edit-cancel,
 .composer-editing .msg-edit-save {
-  padding: 5px 12px;
+  padding: 5px var(--space-md);
   font-size: var(--text-min);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -36,7 +36,7 @@
      (`.chat-stream-content`) and centred, so the input lines up with the message
      text rather than running the full page width (spec/14 § Composer). */
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 /* Drag-and-drop (spec/14 § Composer — attach by dropping a file, folder, or
    `.zip`). The dashed outline reads as a drop target without the layout shift
@@ -72,7 +72,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 /* Skill autocomplete dropdown (spec/14 § Composer) — `/` at the start of the
    composer lists the folder's skills, filtered as you type. Sits above the
@@ -96,7 +96,7 @@
   gap: 2px;
   max-height: 220px;
   overflow-y: auto;
-  padding: 4px;
+  padding: var(--space-xs);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -107,7 +107,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -144,7 +144,7 @@
   text-align: left;
 }
 .composer-skill-error {
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   color: var(--danger);
   font-size: var(--text-min);
 }
@@ -153,7 +153,7 @@
    at all"). Quieter than the error, which is a different thing entirely. */
 .composer-skill-empty {
   margin: 0;
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   color: var(--ink-3);
   font-size: var(--text-min);
 }
@@ -163,7 +163,7 @@
   min-width: 0;
   max-height: 220px;
   overflow-y: auto;
-  padding: 10px 12px;
+  padding: 10px var(--space-md);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -171,17 +171,17 @@
   font-size: var(--text-min);
 }
 .composer-skill-preview-name {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-xs);
   color: var(--ink);
   font-family: var(--font-mono);
   font-weight: 600;
 }
 .composer-skill-preview-desc {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-sm);
   color: var(--ink-2);
 }
 .composer-skill-preview-fields {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-sm);
 }
 .composer-skill-preview-field {
   display: flex;
@@ -203,7 +203,7 @@
 .composer-attachments {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .composer-attachment {
   position: relative;
@@ -211,7 +211,7 @@
   align-items: center;
   gap: 6px;
   max-width: 220px;
-  padding: 4px 6px;
+  padding: var(--space-xs) 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -247,7 +247,7 @@
 .composer-attachment .att-retry {
   flex: none;
   height: 30px;
-  padding: 0 12px;
+  padding: 0 var(--space-md);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -460,13 +460,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: var(--space-sm);
+  padding: 6px var(--space-md);
 }
 .composer-schedule .dtf-popover {
   top: auto;
   bottom: 100%;
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-xs);
 }
 .composer-schedule [role='alert'] {
   color: var(--danger);
@@ -548,10 +548,10 @@
 /* The 32px call button's centre sits under the + in the field (left 4px, 32px);
    the row gap tightens to pay for that 4px so the row still fits. */
 .composer-actions.is-compact {
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .composer-actions.is-compact .composer-tools {
-  margin-left: 4px;
+  margin-left: var(--space-xs);
 }
 /* Icons alone carry no caret: the icon is the control. */
 .composer-actions.is-compact .permission-mode.has-icon,
@@ -564,7 +564,7 @@
 }
 .composer-actions.is-compact .permission-mode.has-icon,
 .composer-actions.is-compact .model-pill.as-crumb.has-icon {
-  padding: 0 4px;
+  padding: 0 var(--space-xs);
 }
 /* The model keeps its name on a phone, so its icon yields the room instead. */
 .composer-actions.is-compact .model-pill.as-crumb:not(.has-icon) > svg {
@@ -582,7 +582,7 @@
   box-sizing: border-box;
   height: 40px;
   min-width: 0;
-  padding: 0 20px 0 8px;
+  padding: 0 20px 0 var(--space-sm);
   font: inherit;
   font-size: var(--text-min);
   color: var(--ink-3);
@@ -615,10 +615,6 @@
 .permission-mode:hover:not(:disabled) {
   color: var(--ink-2);
   background: var(--bg-soft);
-}
-.permission-mode:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 .permission-mode:disabled {
   opacity: 0.6;
@@ -754,7 +750,7 @@
 .composer-actions .model-pill.as-crumb {
   height: 40px;
   gap: 5px;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
   border-radius: var(--radius-sm);
   max-width: 100%;
   overflow: hidden;
@@ -780,7 +776,7 @@
   /* .send-btn is a fixed 40px square; the label needs to grow the button. */
   width: auto;
   min-width: 40px;
-  padding: 0 12px;
+  padding: 0 var(--space-md);
   white-space: nowrap;
 }
 /* In the composer row it reads as the quiet crumb its neighbours are. */
@@ -789,7 +785,7 @@
   align-items: center;
   flex: 0 0 auto;
   height: 40px;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
   border-color: transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -839,7 +835,7 @@ select.permission-mode.is-pending {
 .composer-quote {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-sm);
   padding: 6px 6px 6px 10px;
   border-radius: var(--radius-sm);
   background: var(--bg-soft);
@@ -879,7 +875,7 @@ select.permission-mode.is-pending {
   color: var(--ink);
   font: inherit;
   line-height: 1.4;
-  padding: 2px 8px;
+  padding: 2px var(--space-sm);
 }
 .composer-signed-out {
   width: 100%;
@@ -887,7 +883,7 @@ select.permission-mode.is-pending {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 0 8px;
+  padding: var(--space-xs) 0 var(--space-sm);
   font-size: var(--text-min);
   color: var(--ink-2);
 }
@@ -899,8 +895,8 @@ select.permission-mode.is-pending {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 4px 0;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
   font-size: var(--text-min);
   color: var(--ink-2);
 }
@@ -1013,8 +1009,8 @@ select.permission-mode.is-pending {
   /* One line at 360px is a budget: the wider boxes are paid for by a slimmer
      composer gutter and tighter gaps, not by dropping a control. */
   .composer {
-    padding-left: 8px;
-    padding-right: 8px;
+    padding-left: var(--space-sm);
+    padding-right: var(--space-sm);
   }
   .composer-skill-popover {
     left: 8px;
@@ -1033,7 +1029,7 @@ select.permission-mode.is-pending {
     width: 30px;
   }
   .composer .composer-actions .model-pill.as-crumb {
-    padding: 0 4px;
+    padding: 0 var(--space-xs);
   }
   .composer .composer-actions .permission-mode,
   .composer .composer-actions .permission-mode-wrap,

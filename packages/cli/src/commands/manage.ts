@@ -181,7 +181,7 @@ export function registerManageCommands(program: Command): void {
           // rather than silently completing against the wrong (local) box.
           throw new Error(
             'folder completion is host-mediated and requires the local host socket ' +
-              '(PATCH_DAEMON_SOCKET + PATCH_DAEMON_LOCAL_KEY); not available in remote/REST mode',
+              '(PATCH_HOST_SOCKET + PATCH_HOST_LOCAL_KEY); not available in remote/REST mode',
           );
         }
         emitFolders(

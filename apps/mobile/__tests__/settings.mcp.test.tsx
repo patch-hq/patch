@@ -4,12 +4,12 @@
 // WHOLE list to the server, validated first; there is no host to pick, and a
 // host that cannot run a server is named only as a problem.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import type { McpServerConfig } from '@patch/wire';
-import { McpPage, McpServerEditor } from '../src/components/settings/McpSection';
+import { McpServerEditor } from '../src/components/settings/McpSection';
 import {
   renderRN,
   findHost,
@@ -24,6 +24,7 @@ import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { api } from '../src/api/rest';
 import { reportHost, resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 mockClientApi({ setPreferences: vi.fn(), setMcpToken: vi.fn(), clearMcpToken: vi.fn() });
 
@@ -65,7 +66,7 @@ beforeEach(() => {
   vi.mocked(api.setPreferences)
     .mockReset()
     .mockImplementation(async (p) => ({
-      preferences: { ...usePreferencesStore.getState().preferences, ...p },
+      preferences: { ...requirePreferences(), ...p },
     }));
   __clearLastAlert();
   __resetRouterMock();
@@ -85,7 +86,7 @@ function pressAlert(text: string): void {
 
 describe('MCP page', () => {
   it('lists Patch, built in, then the account’s servers in order', () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     const rows = findAllHost(r.root, (i) =>
       /^mcp-server-[^-]+(-[a-z]+)*$/.test(String(i.props.testID)),
     )
@@ -107,7 +108,7 @@ describe('MCP page', () => {
   });
 
   it('a switch sends the whole list with that one server flipped', async () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-server-chrome-devtools-enabled')).props.onValueChange(true),
     );
@@ -117,26 +118,26 @@ describe('MCP page', () => {
   it('has no host picker, and needs no host online', () => {
     reportHost('d1', { hostName: 'laptop' }, false);
     reportHost('d2', { hostName: 'mac' });
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     expect(queryHost(r.root, byTestId('host-switcher'))).toBeNull();
     expect(findHost(r.root, byTestId('mcp-server-playwright-enabled')).props.disabled).toBeFalsy();
   });
 
   it('names a host that cannot run a server only as a problem', () => {
-    const quiet = render(<McpPage />);
+    const quiet = render(<SettingsPageView pageId="mcp" />);
     expect(queryHost(quiet.root, byTestId('mcp-problems'))).toBeNull();
     reportHost('d1', {
       hostName: 'laptop',
       mcpTools: { playwright: { error: "Can't start: npx isn't installed" } },
     });
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     expect(textOf(findHost(r.root, byTestId('mcp-problem-playwright')))).toBe(
       "playwrightCan't start: npx isn't installed",
     );
   });
 
   it('tapping a server opens it; Add server opens an empty one', () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     findHost(r.root, byTestId('mcp-server-playwright')).props.onPress();
     expect(routerMock.push).toHaveBeenLastCalledWith({
       pathname: '/settings/mcp-server',
@@ -144,12 +145,6 @@ describe('MCP page', () => {
     });
     findHost(r.root, byTestId('mcp-add')).props.onPress();
     expect(routerMock.push).toHaveBeenLastCalledWith({ pathname: '/settings/mcp-server' });
-  });
-
-  it('says settings have not loaded, and offers no Add server', () => {
-    putSettings(null);
-    const r = render(<McpPage />);
-    expect(queryHost(r.root, byTestId('mcp-add'))).toBeNull();
   });
 });
 
@@ -240,15 +235,10 @@ describe('MCP server editor', () => {
     expect(api.setPreferences).not.toHaveBeenCalled();
   });
 
-  it('says why it cannot edit: server gone, settings not loaded', () => {
-    let r = render(<McpServerEditor name="gone" />);
+  it('says why it cannot edit: the server is gone', () => {
+    const r = render(<McpServerEditor name="gone" />);
     expect(textOf(findHost(r.root, byTestId('mcp-editor-unavailable')))).toBe(
       'gone is no longer listed',
-    );
-    putSettings(null);
-    r = render(<McpServerEditor name={null} />);
-    expect(textOf(findHost(r.root, byTestId('mcp-editor-unavailable')))).toBe(
-      'Settings haven’t loaded yet',
     );
   });
 });
@@ -281,7 +271,7 @@ describe('tools for the voice', () => {
   });
 
   it('says how many tools a server has and how many are off, and counts the total', async () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     expect(textOf(findHost(r.root, byTestId('mcp-server-home')))).toContain(
       '2 tools · 1 turned off for the voice',
     );
@@ -289,7 +279,7 @@ describe('tools for the voice', () => {
   });
 
   it('a server has its own Voice and Agent switches', async () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-server-home-voice')).props.onValueChange(false),
     );
@@ -297,7 +287,7 @@ describe('tools for the voice', () => {
   });
 
   it('a built-in group has a Voice switch', async () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-group-chats-voice')).props.onValueChange(false),
     );
@@ -305,7 +295,7 @@ describe('tools for the voice', () => {
   });
 
   it('a built-in group has an Agent switch; a group with no agent tools has none', async () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-group-chats-enabled')).props.onValueChange(false),
     );
@@ -324,7 +314,7 @@ describe('tools for the voice', () => {
   it('saves the server’s token with the form, write-only, by address', async () => {
     vi.mocked(api.setMcpToken).mockResolvedValue({
       version: 2,
-      settings: usePreferencesStore.getState().preferences,
+      settings: requirePreferences(),
       secrets: { claude: [], codex: [], providerKeys: [], mcpTokens: [home.url] },
       hosts: [],
     } as never);

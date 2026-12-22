@@ -24,6 +24,7 @@ import { Registry } from '../../src/registry.js';
 import { writeChannel } from '../../src/release-channel.js';
 import { startServer, ServerNotStarted, MoveRefusal } from '../../src/start.js';
 import type { ServerConfig } from '../../src/config.js';
+import { HOST_REQUIRED } from '../helpers/host-required.js';
 
 const silent = pino({ level: process.env['WORLD_LOG'] ?? 'silent' });
 
@@ -142,10 +143,17 @@ export function seedData(dataDir: string): { files: number } {
   }
   put('accounts/main/blobs/big.bin', Buffer.alloc(48 * 1024 * 3 + 777, 9));
   put('accounts/main/private.json', '{}', 0o600);
-  put('notes/empty.txt', '');
+  put('accounts/main/notes/empty.txt', '');
+  put(
+    'accounts.json',
+    JSON.stringify({ version: 1, accounts: [{ folder: 'main', accountId: null }] }),
+  );
   mkdirSync(join(dataDir, 'accounts', 'main', 'pads'), { recursive: true });
-  symlinkSync(join(dataDir, 'accounts', 'main'), join(dataDir, 'legacy-alias'));
-  return { files: files + 3 };
+  symlinkSync(
+    join(dataDir, 'accounts', 'main', 'notes'),
+    join(dataDir, 'accounts', 'main', 'alias'),
+  );
+  return { files: files + 4 };
 }
 
 export interface HostWorld {
@@ -188,7 +196,6 @@ export interface World {
     id: string;
     name?: string;
     mover?: boolean;
-    capable?: boolean;
     installer?: ServerInstaller;
     /** The mover's fetch: tests hold a call here to stop a move at a chosen step. */
     fetchImpl?: typeof fetch;
@@ -368,6 +375,7 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
           connects += 1;
           send({
             type: 'host.host',
+            ...HOST_REQUIRED,
             hostId: h.id,
             hostName: name,
             hostVersion: '1',
@@ -376,8 +384,6 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
             updateAvailable: false,
             permissionModeDefault: 'default',
             permissionOverrides: 0,
-            runsManager: false,
-            ...(h.capable === false ? {} : { serverMove: true }),
             backends: [],
             components: [],
             voiceLocal: { whisper: false, parakeet: false, kokoro: false },

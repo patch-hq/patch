@@ -22,7 +22,7 @@ import {
   usePresenceStore,
   useToolsStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
+  api as clientApi,
 } from '@patch/client';
 import { resetOutbox, sendMessage } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
@@ -31,6 +31,9 @@ import {
   type ChatStatusInfo,
   type WireEvent,
   type ChatSummaryRow,
+  DEFAULT_SHARED_SETTINGS,
+  rootBranch,
+  rootBranchId,
 } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -100,6 +103,7 @@ function seedChat(
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       ...(opts.jobId !== undefined ? { jobId: opts.jobId } : {}),
     },
   ]);
@@ -187,6 +191,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     render(
@@ -214,6 +219,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: 1,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     render(
@@ -241,6 +247,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: 1,
         disabled: true,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     render(
@@ -1534,6 +1541,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     useChatStore.setState((s) => ({
@@ -1984,7 +1992,7 @@ describe('ChatRoute regression', () => {
 
   it('carries the per-chat Tools panel OFF set onto the chat.input (patch/todo — turn tools off)', async () => {
     const send = vi.fn();
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
     useToolsStore.getState().toggle('c-tools-send', 'Bash');
     seedChat('c-tools-send', []);
     renderChatSending('c-tools-send', { send, requestHistory() {} } as unknown as Parameters<
@@ -1998,12 +2006,12 @@ describe('ChatRoute regression', () => {
         expect.objectContaining({ type: 'chat.input', disabledTools: ['Bash'] }),
       ),
     );
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
   });
 
   it('sends no disabledTools when every tool is on (default)', async () => {
     const send = vi.fn();
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
     seedChat('c-tools-none', []);
     renderChatSending('c-tools-none', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
@@ -2142,7 +2150,7 @@ describe('ChatRoute regression', () => {
         localId: 'Q1',
       },
     ]);
-    renderChat('c-unqueue', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-unqueue', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
@@ -2183,7 +2191,7 @@ describe('ChatRoute regression', () => {
     seedChat('c-edit-refused', [
       { seq: 1, kind: 'message', role: 'user', content: 'old', queued: true, localId: 'E9' },
     ]);
-    renderChat('c-edit-refused', wsMock(send));
+    renderChatSending('c-edit-refused', wsMock(send));
     fireEvent.click(screen.getByTestId('msg-content'));
     const box = screen.getByTestId('msg-edit-input') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'new text' } });
@@ -2211,13 +2219,13 @@ describe('ChatRoute regression', () => {
   });
 
   it('unqueue whose ws.send throws surfaces "unqueue failed: …" (local removal already happened)', () => {
-    const send = vi.fn(() => {
-      throw new Error('down');
+    const send = vi.fn((e: { type: string }) => {
+      if (e.type === 'chat.unqueue_request') throw new Error('down');
     });
     seedChat('c-unqueue-throws', [
       { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true, localId: 'Q3' },
     ]);
-    renderChat('c-unqueue-throws', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-unqueue-throws', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('queued-remove'));
@@ -2250,7 +2258,7 @@ describe('ChatRoute regression', () => {
         localId: 'Q2',
       },
     ]);
-    renderChat('c-promote', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-promote', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     // Promote the SECOND queued turn.
@@ -2320,14 +2328,14 @@ describe('ChatRoute regression', () => {
   });
 
   it('promote whose ws.send throws surfaces "promote failed: …"', () => {
-    const send = vi.fn(() => {
-      throw new Error('down');
+    const send = vi.fn((e: { type: string }) => {
+      if (e.type === 'chat.promote_request') throw new Error('down');
     });
     seedChat('c-promote-throws', [
       { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'R1' },
       { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'R2' },
     ]);
-    renderChat('c-promote-throws', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-promote-throws', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getAllByTestId('queued-promote')[1]!);
@@ -2422,7 +2430,7 @@ describe('ChatRoute regression', () => {
         ],
         { chatStatus: { state: 'running', since: 0 } },
       );
-      renderChat('c-up-still', wsMock(send));
+      renderChatSending('c-up-still', wsMock(send));
       const up = screen.getByTestId('queued-promote');
       expect(up).toHaveAttribute('aria-label', 'Send now');
       expect(up).toHaveAttribute('title', 'Send now');
@@ -5069,7 +5077,7 @@ describe('ChatRoute regression', () => {
   // look the same: the roster hasn't landed (transient, no actions), and the
   // roster HAS landed without it (a real answer, with a way out).
   describe('unknown chat', () => {
-    const getChat = vi.mocked(api.getChat);
+    const getChat = vi.spyOn(clientApi, 'getChat');
 
     function summaryRow(chatId: string): ChatSummaryRow {
       return {
@@ -5089,7 +5097,25 @@ describe('ChatRoute regression', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
+        lastUserActivity: 0,
         jobId: null,
+        hidden: false,
+        decisions: [],
+        snoozedUntil: null,
+        snoozeRecords: [],
+        runningSince: null,
+        model: null,
+        effort: null,
+        context: null,
+        branches: [rootBranch(chatId, 0)],
+        activeBranchId: rootBranchId(chatId),
+        backgroundTasks: null,
+        runningAgents: null,
+        statusSummary: null,
+        statusKind: null,
+        statusDeclared: null,
+        statusItems: [],
       };
     }
 
@@ -5097,18 +5123,16 @@ describe('ChatRoute regression', () => {
       getChat.mockReset();
     });
 
-    it('shows the loading state and looks nothing up while the roster is still in flight', () => {
-      // `_reset()` in the outer beforeEach leaves `hydrated: false`.
+    it('shows the loading state while the lookup is in flight', () => {
+      getChat.mockReturnValue(new Promise(() => undefined));
       renderChat('c-unknown');
       expect(screen.getByTestId('chat-main-loading')).toBeInTheDocument();
       expect(screen.queryByTestId('chat-main-empty')).toBeNull();
       expect(screen.queryByTestId('chat-missing-retry')).toBeNull();
-      expect(getChat).not.toHaveBeenCalled();
     });
 
-    it('looks the chat up by id once the roster has landed without it', async () => {
+    it('looks the chat up by id when the roster holds no row for it', async () => {
       getChat.mockRejectedValue(new ApiError(404, 'chat not found: c-unknown', null));
-      useChatStore.getState().hydrate([]);
       renderChat('c-unknown');
       await waitFor(() => expect(getChat).toHaveBeenCalledWith('c-unknown'));
     });
@@ -5159,96 +5183,6 @@ describe('ChatRoute regression', () => {
       expect(screen.getByTestId('chat-missing-manager')).toBeInTheDocument();
       expect(screen.getByTestId('chat-missing-retry')).toBeInTheDocument();
     });
-  });
-});
-
-// LEGACY records only (written before notes were their own entries): a turn's
-// captured `<system-reminder>` blocks render as a collapsed, click-to-expand box
-// at that turn, never inlined into the bubble text and never open by default.
-describe('ChatRoute — legacy system-reminder disclosure', () => {
-  beforeEach(() => {
-    useChatStore.getState()._reset();
-  });
-  afterEach(() => {
-    cleanup();
-  });
-
-  it('renders a captured reminder collapsed by default, with the label as its summary', () => {
-    seedChat('c-sysctx', [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: 'carry on',
-        systemContext: [
-          {
-            source: 'patch',
-            label: 'Turn interrupted by restart',
-            text: 'This turn was already running when the host restarted.',
-          },
-        ],
-      },
-    ]);
-    renderChat('c-sysctx');
-
-    const disclosure = screen.getByTestId('system-context');
-    expect(disclosure.getAttribute('data-open')).toBe('false');
-    expect(screen.getByTestId('system-context-summary').textContent).toContain(
-      'Turn interrupted by restart',
-    );
-    expect(screen.queryByTestId('system-context-detail')).toBeNull();
-    expect(screen.queryByText('This turn was already running when the host restarted.')).toBeNull();
-  });
-
-  it('expands on click to show the raw reminder text', () => {
-    seedChat('c-sysctx-2', [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: 'go',
-        systemContext: [
-          {
-            source: 'patch',
-            label: 'Broadcast digest',
-            text: 'Recent broadcasts: bus leaves in 5',
-          },
-        ],
-      },
-    ]);
-    renderChat('c-sysctx-2');
-
-    fireEvent.click(screen.getByTestId('system-context-summary'));
-    expect(screen.getByTestId('system-context').getAttribute('data-open')).toBe('true');
-    expect(screen.getByTestId('system-context-detail').textContent).toContain(
-      'Recent broadcasts: bus leaves in 5',
-    );
-  });
-
-  it('renders one disclosure per captured reminder when a turn carried more than one', () => {
-    seedChat('c-sysctx-3', [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: 'go',
-        systemContext: [
-          { source: 'patch', label: 'Broadcast digest', text: 'bus leaves in 5' },
-          { source: 'patch', label: 'Todo list updated', text: 'the user edited the list' },
-        ],
-      },
-    ]);
-    renderChat('c-sysctx-3');
-
-    const disclosures = screen.getAllByTestId('system-context');
-    expect(disclosures).toHaveLength(2);
-  });
-
-  it('shows no disclosure at all on an ordinary turn', () => {
-    seedChat('c-sysctx-4', [{ seq: 0, kind: 'message', role: 'user', content: 'hello' }]);
-    renderChat('c-sysctx-4');
-
-    expect(screen.queryByTestId('system-context')).toBeNull();
   });
 });
 
@@ -5326,13 +5260,12 @@ describe('ChatRoute — provider-level context panel (spec/02)', () => {
 
   describe('providerContextVerbosity', () => {
     afterEach(() => {
-      usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: false });
+      usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
     });
 
     it('off hides the panel even though the chat has received entries', () => {
       usePreferencesStore.setState({
-        preferences: { ...DEFAULT_PREFERENCES, providerContextVerbosity: 'off' },
-        loaded: true,
+        preferences: { ...DEFAULT_SHARED_SETTINGS, providerContextVerbosity: 'off' },
       });
       seedChat('c-pctx-off', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
       useChatStore.getState().applyEvent({
@@ -5349,8 +5282,7 @@ describe('ChatRoute — provider-level context panel (spec/02)', () => {
 
     it('full opens every row by default', () => {
       usePreferencesStore.setState({
-        preferences: { ...DEFAULT_PREFERENCES, providerContextVerbosity: 'full' },
-        loaded: true,
+        preferences: { ...DEFAULT_SHARED_SETTINGS, providerContextVerbosity: 'full' },
       });
       seedChat('c-pctx-full', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
       useChatStore.getState().applyEvent({
@@ -5368,8 +5300,7 @@ describe('ChatRoute — provider-level context panel (spec/02)', () => {
 
     it('a per-row click still overrides full closed', () => {
       usePreferencesStore.setState({
-        preferences: { ...DEFAULT_PREFERENCES, providerContextVerbosity: 'full' },
-        loaded: true,
+        preferences: { ...DEFAULT_SHARED_SETTINGS, providerContextVerbosity: 'full' },
       });
       seedChat('c-pctx-full-toggle', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
       useChatStore.getState().applyEvent({

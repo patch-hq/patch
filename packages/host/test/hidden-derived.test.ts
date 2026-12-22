@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -191,14 +191,5 @@ describe('the intent changes only by the person', () => {
     await daemon.lifecycle.setHidden(chatId, false);
     expect(metaStore.read(chatId)?.hidden).toBe(false);
     expect(shown(events, chatId)).toBe(true);
-  });
-
-  it('a meta.json written with the retired hiddenByUser still loads', async () => {
-    const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
-    const file = metaStore.pathFor(chatId);
-    const meta = JSON.parse(readFileSync(file, 'utf8'));
-    writeFileSync(file, JSON.stringify({ ...meta, hiddenByUser: true }));
-    expect(metaStore.read(chatId)?.hidden).toBe(true);
   });
 });

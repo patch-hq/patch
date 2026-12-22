@@ -6,7 +6,8 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { barTone, visibleWindows, type RowUsage } from '@patch/wire';
 import { space, typography, useTheme } from '../../lib/theme';
-import { SCOPE_LABEL, formatReadAt, formatUtilization, type UsageScope } from '../../lib/usage';
+import { SCOPE_LABEL, formatUtilization, type UsageScope } from '@patch/client';
+import { formatReadAt } from '../../lib/usage';
 import { Muted } from './ui';
 
 export function UsageBars({
@@ -19,7 +20,7 @@ export function UsageBars({
   testID: string;
 }): React.ReactElement {
   const colors = useTheme();
-  const fill = { ok: colors.leaf, warn: colors.amber, blocked: colors.red };
+  const fill = { ok: colors.leaf, warn: colors.waiting, blocked: colors.red };
   if (usage === undefined) {
     return (
       <View testID={testID} style={{ marginTop: space.xs }}>

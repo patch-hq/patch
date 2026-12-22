@@ -13,7 +13,7 @@ const s1 = () => store().sessions['s1']!;
 
 describe('terminalStore', () => {
   beforeEach(() => {
-    store()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     store().start('s1', 'd1', '/home/tom');
   });
 
@@ -124,7 +124,7 @@ describe('terminalStore', () => {
 
 describe('undrawn', () => {
   beforeEach(() => {
-    store()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     store().start('s1', 'd1', '/');
   });
 
@@ -153,7 +153,7 @@ describe('undrawn', () => {
 
 describe('terminalStore — a link that dies without an exit frame', () => {
   beforeEach(() => {
-    store()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     store().start('s1', 'd1', '/home/tom');
     store().ingest({ type: 'patch.terminal.ready', sessionId: 's1', cwd: '/home/tom', pty: true });
   });
@@ -190,7 +190,7 @@ describe('terminalStore — a link that dies without an exit frame', () => {
 
 describe('terminalStore — a host that comes back', () => {
   beforeEach(() => {
-    store()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     store().start('s1', 'd1', '/home/tom');
     store().ingest({ type: 'patch.terminal.ready', sessionId: 's1', cwd: '/home/tom', pty: true });
     store().ingest({ type: 'patch.terminal.output', sessionId: 's1', stream: 'stdout', data: 'a' });

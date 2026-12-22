@@ -5,15 +5,15 @@
 import type { ComputerUseHost } from '@patch/client';
 import React from 'react';
 import { Text, View } from 'react-native';
-import type { ScreenMode, ScreenUseStatus } from '@patch/wire';
+import type { ScreenMode } from '@patch/wire';
 import { api } from '../../api/rest';
 import { useUiStore } from '../../stores/uiStore';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { SettingsPage } from './SettingsPage';
 import { Chips, ErrorLine, Muted, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 import { errorCopy, screenPermissionSteps } from '@patch/wire';
+import { reachLine, platformLabel } from '@patch/client';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
@@ -25,30 +25,11 @@ const MODE_LABEL: Record<ScreenMode, string> = {
   ask: 'Always ask',
   disabled: 'Disabled',
 };
-const PLATFORM_LABEL: Record<string, string> = { darwin: 'macOS', linux: 'Linux' };
-
 function windows(n: number): string {
   return n === 1 ? '1 browser window' : `${n} browser windows`;
 }
 
-/** Only what limits the host is said. */
-function reachLine(screen: ScreenUseStatus): string | undefined {
-  if (screen.reach === 'none') return 'No screen available';
-  if (screen.reach === 'controls' && screen.blocked?.permission !== 'screen-recording') {
-    return 'App controls only. Screenshots need a display.';
-  }
-  return undefined;
-}
-
-export function ComputerUsePage(): React.ReactElement {
-  return (
-    <SettingsPage title="Computer use" testID="settings-page-computer">
-      <ComputerUseList />
-    </SettingsPage>
-  );
-}
-
-function ComputerUseList(): React.ReactElement {
+export function ComputerUseList(): React.ReactElement {
   const [hosts, setHosts] = React.useState<ComputerUseHost[] | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -133,7 +114,7 @@ function HostSection({
   const colors = useTheme();
   const name = host.name ?? host.hostId;
   const screen = host.screen;
-  const title = screen ? `${name} · ${PLATFORM_LABEL[screen.platform] ?? screen.platform}` : name;
+  const title = screen ? `${name} · ${platformLabel(screen.platform)}` : name;
   const tabs = host.tabs ?? 0;
   if (host.error !== undefined && host.tabs === undefined) {
     return (
@@ -157,7 +138,7 @@ function HostSection({
             padding: space.md,
             gap: space.xs,
             backgroundColor: colors.accentTint,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
           }}
         >
           <Text style={{ ...typography.label, color: colors.ink }}>

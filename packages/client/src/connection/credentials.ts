@@ -1,13 +1,10 @@
 import {
   SESSION_EXPIRED,
-  cannotRenewDetail,
-  errorCopy,
   verdictOfClose,
   verdictOfFrame,
   type CredentialVerdict,
 } from '@patch/wire';
-import { connectionPlatform, credentialPlatform } from '../platform.js';
-import { SERVER_TOO_OLD } from './frames.js';
+import { credentialPlatform } from '../platform.js';
 
 /** What the server decided about this surface's credential, from a frame or from the close code, and what to do about it. */
 export class Credentials {
@@ -21,7 +18,6 @@ export class Credentials {
       reconnecting(): void;
       redialNow(): void;
       redialLater(): void;
-      serverTooOld(): void;
     },
   ) {}
 
@@ -43,17 +39,6 @@ export class Credentials {
     if (verdict?.kind === 'expired') {
       this.renewAndRedial();
       return true;
-    }
-    if (verdict?.kind === 'server too old') {
-      const platform = connectionPlatform();
-      console.error(
-        `[patch] credential expired; the server speaks protocol ${verdict.protocol} and cannot renew it`,
-      );
-      platform.report.error(errorCopy.title('serverTooOld'), {
-        detail: cannotRenewDetail(platform.surfaceNoun),
-        condition: SERVER_TOO_OLD,
-      });
-      this.link.serverTooOld();
     }
     return false;
   }

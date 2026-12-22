@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bootLayout, appPath, enterApp } from '../layout/boot.js';
-import { LAYOUT_KEY, LAYOUT_KEY_V2, encodeLayout } from '../layout/persist.js';
+import { LAYOUT_KEY, encodeLayout } from '../layout/persist.js';
 import { focusedRef, focusedTab, focusedWorkspace } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -23,7 +23,7 @@ const boot = (): void => {
 
 beforeEach(() => {
   localStorage.clear();
-  store()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   useUiStore.setState({ errors: [] } as never);
   at('/app/');
 });
@@ -100,24 +100,6 @@ describe('boot', () => {
     expect(useUiStore.getState().errors).toHaveLength(1);
     expect(focusedRef(store())).toMatchObject({ kind: 'newChat' });
     error.mockRestore();
-  });
-
-  it('a v2 layout is migrated and saved as v4, v2 left in place', () => {
-    const leaf = (id: string) => ({
-      type: 'leaf',
-      id: `p-${id}`,
-      activeTabId: `t-${id}`,
-      tabs: [{ id: `t-${id}`, descriptor: { kind: 'chat', chatId: id } }],
-    });
-    const v2 = JSON.stringify({
-      focusedGroupId: 'g',
-      groups: [{ id: 'g', size: 1, activePaneId: 'p-a', root: leaf('a') }],
-    });
-    localStorage.setItem(LAYOUT_KEY_V2, v2);
-    boot();
-    expect(focusedRef(store())).toEqual(chat('a'));
-    expect(localStorage.getItem(LAYOUT_KEY)).not.toBeNull();
-    expect(localStorage.getItem(LAYOUT_KEY_V2)).toBe(v2);
   });
 
   it('a path that opens nothing is reported, not shown as a silent empty page', () => {

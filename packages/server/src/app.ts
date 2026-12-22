@@ -19,6 +19,7 @@ import { buildHubArea } from './areas/hub.js';
 import { buildJobsArea, openJobStore } from './areas/jobs.js';
 import { buildManagerArea } from './areas/manager.js';
 import { buildMoveArea } from './areas/move.js';
+import { buildRehome } from './areas/rehome.js';
 import { buildNotificationsArea } from './areas/notifications.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
@@ -38,8 +39,10 @@ import type { ServerQueue } from './server-queue.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { ReadMarkStore } from './read-marks.js';
 import type { ViewPositionStore } from './view-position.js';
+import type { ListViewStore } from './list-view.js';
 import type { NewChatDraftStore } from './new-chat-drafts.js';
 import type { TaskStore } from './tasks.js';
+import type { ReportStore } from './reports.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import type { FolderRegistry } from './folder-registry.js';
 import type { JobsInterface } from './jobs/types.js';
@@ -60,13 +63,10 @@ import type { HostInbox } from './host-inbox.js';
 import type { IssueFiler } from './issue-filer.js';
 import type { GeoResult } from './ip-geo.js';
 import type { RelayService } from './relay-service.js';
-import type { BootGate } from './boot-gate.js';
 import type { MoveService } from './server-move/service.js';
 
 export interface BuildOptions {
   logger?: boolean | object;
-  /** Listening already, answering "migrating" while the account moves onto the database (boot-gate.ts). */
-  boot?: BootGate;
   /** Names at the top of the data folder the server itself holds open, such as its listening socket. */
   keepInDataDir?: string[];
   /** Where an address is, for sign-in requests (`ip-geo.ts` when unset). Tests inject. */
@@ -119,9 +119,11 @@ export interface BuildOptions {
   /** Inject a composer-draft store (tests); otherwise constructed from dataDir. */
   composerDrafts?: ComposerDraftStore;
   viewPosition?: ViewPositionStore;
+  listView?: ListViewStore;
   /** Inject a new-chat-draft store (tests); otherwise constructed from dataDir. */
   newChatDrafts?: NewChatDraftStore;
   tasks?: TaskStore;
+  agentReports?: ReportStore;
   /** Inject draft-attachment stores (tests); otherwise constructed from dataDir. */
   composerAttachments?: DraftAttachmentStore;
   newChatAttachments?: DraftAttachmentStore;
@@ -145,7 +147,7 @@ export interface BuildOptions {
   chatgptDevice?: import('./settings-routes.js').SettingsRoutesDeps['chatgptDevice'];
   mcpOAuth?: import('./settings-routes.js').SettingsRoutesDeps['mcpOAuth'];
   /** Inject the OpenAI key check (tests). */
-  validateOpenAIKey?: import('./shared-settings.js').ValidateOpenAIKey;
+  validateOpenAIKey?: import('./shared-settings/index.js').ValidateOpenAIKey;
   /** Inject the HTTP client for provider-key checks (tests). */
   keyCheckFetch?: import('./provider-key-check.js').FetchLike;
 }
@@ -162,6 +164,7 @@ export interface BuiltApp {
   serverQueue: ServerQueue;
   composerDrafts: ComposerDraftStore;
   viewPosition: ViewPositionStore;
+  listView: ListViewStore;
   newChatDrafts: NewChatDraftStore;
   tasks: TaskStore;
   composerAttachments: DraftAttachmentStore;
@@ -203,10 +206,7 @@ export { SCREEN_PAGE_CSP } from './areas/web.js';
  * order: each area registers its own `onClose` as it is built.
  */
 export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
-  const { app, logging } = await createServer({
-    ...opts,
-    ...(opts.boot ? { serverFactory: opts.boot.serverFactory } : {}),
-  });
+  const { app, logging } = await createServer(opts);
 
   const core = await buildCoreArea(app, opts);
   const settings = buildSettingsArea(app, opts, core);
@@ -215,7 +215,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const activity = buildActivityArea(app, core);
   buildMemoriesArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
-  const jobs = openJobStore(app, opts, core, settings);
+  const jobs = openJobStore(app, opts, core);
   const notifications = buildNotificationsArea(app, core, settings, devices, jobs);
   const downloads = buildDownloadsArea(app, opts, core, settings, notifications);
   const artifacts = buildArtifactsArea(app, core, settings);
@@ -230,6 +230,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     web,
   });
   const manager = buildManagerArea(app, core, { settings, notifications, hub });
+  const rehome = buildRehome(core, { hub });
   const hosts = buildHostsArea(app, opts, core, {
     hub,
     serverQueue,
@@ -238,8 +239,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
   buildServerInfoArea(app, core, buildBackupArea(app, core, settings, notifications.notify));
-  const voice = buildVoiceArea(app, opts, core, { hub, devices, managerHome: manager.managerHome });
-  buildChatsArea(app, opts, core, { hub, settings, drafts, artifacts });
+  const voice = buildVoiceArea(app, opts, core, { devices });
+  buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts, rehome });
   buildAccountsArea(app, opts, core, { settings });
   const issueFiler = buildSupportArea(app, core, logging, {
     deviceLogs: notifications.deviceLogs,
@@ -250,12 +251,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
     settings,
     devices,
-    hosts,
     notifications,
     downloadsDir: downloads.dir,
-    specialThreadHost: manager.specialThreadHost,
+    rehome,
   });
-  const scheduling = buildJobsArea(app, opts, core, { jobs, settings, notifications, hub });
+  const scheduling = buildJobsArea(app, opts, core, { jobs, settings, notifications });
 
   return {
     app,
@@ -269,6 +269,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     serverQueue,
     composerDrafts: drafts.composerDrafts,
     viewPosition: drafts.viewPosition,
+    listView: drafts.listView,
     newChatDrafts: drafts.newChatDrafts,
     tasks: drafts.tasks,
     composerAttachments: drafts.composerAttachments,

@@ -13,7 +13,7 @@
 // transcript, so nothing else is said here unless something is wrong.
 
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View, type ViewInstance } from 'react-native';
+import { Pressable, Text, View, type ViewInstance } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Ear,
@@ -37,9 +37,9 @@ import {
 import { callElapsedMs } from '@patch/wire/audio';
 import { errorCopy } from '@patch/wire';
 import { useVoiceStore } from '../stores/voiceStore';
-import type { MenuAnchor } from './AnchoredMenu';
+import { useAnchor } from '../lib/popoverPlace';
 import { CallOutputMenu, OUTPUT_ICON, outputLabel, useCurrentCallOutput } from './CallOutputMenu';
-import { useChatStore, useExperimental } from '@patch/client';
+import { useChatStore, useExperimental, useNow } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import {
   endVoiceCall,
@@ -54,7 +54,8 @@ import { callChatHref, onCallScreen } from '../lib/appVariant';
 import { callChatName, formatElapsed } from '../lib/callStatus';
 import { useCurrentRoute } from '../lib/currentRoute';
 import { fonts, radii, useTheme, type ThemeColors } from '../lib/theme';
-import { StatusIcon, useNow } from './CallParts';
+import { StatusIcon } from './CallParts';
+import { Spinner } from './ui/Spinner';
 
 const BUTTON = 32;
 
@@ -106,7 +107,7 @@ function Round({
         backgroundColor: background,
       }}
     >
-      {busy ? <ActivityIndicator size="small" color={color} /> : <Icon size={18} color={color} />}
+      {busy ? <Spinner color={color} /> : <Icon size={18} color={color} />}
     </Pressable>
   );
 }
@@ -126,8 +127,7 @@ export function CallStrip(): React.ReactElement | null {
   const muted = useVoiceStore((s) => s.callMuted);
   const current = useCurrentCallOutput();
   const outputPending = useVoiceStore((s) => s.callOutputPending) !== null;
-  const outputButton = React.useRef<ViewInstance>(null);
-  const [outputMenu, setOutputMenu] = React.useState<MenuAnchor | null>(null);
+  const output = useAnchor();
   const phase = useVoiceStore((s) => s.callPhase);
   const mode = useVoiceStore((s) => s.callMode);
   const error = useVoiceStore((s) => s.callError);
@@ -182,6 +182,7 @@ export function CallStrip(): React.ReactElement | null {
       <View
         style={{
           flexDirection: 'row',
+          flexWrap: 'wrap',
           alignItems: 'center',
           gap: 8,
           minHeight: 52,
@@ -195,7 +196,7 @@ export function CallStrip(): React.ReactElement | null {
           <Text
             testID="call-title"
             numberOfLines={1}
-            style={{ ...textStyle, flex: 1, minWidth: 0, color: colors.ink2 }}
+            style={{ ...textStyle, flex: 1, minWidth: 96, color: colors.ink2 }}
           >
             {title}
           </Text>
@@ -205,7 +206,7 @@ export function CallStrip(): React.ReactElement | null {
             onPress={() => router.navigate(callChatHref(session.chatId))}
             accessibilityRole="link"
             accessibilityLabel={`Go to ${title}`}
-            style={{ flex: 1, minWidth: 0 }}
+            style={{ flex: 1, minWidth: 96 }}
           >
             <Text numberOfLines={1} style={{ ...textStyle, color: colors.ink }}>
               {title}
@@ -245,13 +246,13 @@ export function CallStrip(): React.ReactElement | null {
             style={{
               fontFamily: fonts.body,
               fontSize: 14,
-              color: view.tint === 'lost' ? colors.red : colors.amber,
+              color: view.tint === 'lost' ? colors.red : colors.waiting,
             }}
           >
             {view.word}
           </Text>
         )}
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 'auto' }}>
           {failed ? (
             <Round
               testID="call-retry"
@@ -277,7 +278,7 @@ export function CallStrip(): React.ReactElement | null {
               />
               {current !== null ? (
                 <Round
-                  buttonRef={outputButton}
+                  buttonRef={output.ref}
                   testID="call-output"
                   label={
                     outputPending
@@ -286,12 +287,8 @@ export function CallStrip(): React.ReactElement | null {
                   }
                   icon={OUTPUT_ICON[current.kind]}
                   busy={outputPending}
-                  look={outputMenu !== null ? 'open' : 'plain'}
-                  onPress={() =>
-                    outputButton.current?.measureInWindow((x, y, width, height) =>
-                      setOutputMenu({ x, y, width, height }),
-                    )
-                  }
+                  look={output.anchor !== null ? 'open' : 'plain'}
+                  onPress={output.open}
                 />
               ) : null}
               {experimental ? (
@@ -367,7 +364,7 @@ export function CallStrip(): React.ReactElement | null {
           style={{
             fontFamily: fonts.body,
             fontSize: 14,
-            color: colors.amber,
+            color: colors.waiting,
             paddingHorizontal: 14,
             paddingBottom: 8,
           }}
@@ -375,7 +372,7 @@ export function CallStrip(): React.ReactElement | null {
           {warningText}
         </Text>
       ) : null}
-      <CallOutputMenu anchor={outputMenu} onDismiss={() => setOutputMenu(null)} />
+      <CallOutputMenu anchor={output.anchor} onDismiss={output.close} />
       {detailOpen ? (
         <View
           testID="call-details"
@@ -387,7 +384,7 @@ export function CallStrip(): React.ReactElement | null {
             gap: 6,
             paddingVertical: 10,
             paddingHorizontal: 14,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             borderWidth: 1,
             borderColor: colors.divider,
             backgroundColor: colors.bgElevated,

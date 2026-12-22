@@ -55,12 +55,6 @@ beforeEach(() => {
 });
 
 describe('Composer — disabled-reason fallback text (defensive, normally unreachable)', () => {
-  it('placeholder falls back to "Disconnected…" when linkReason resolves to null', () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const input = findAllHost(r.root, byType('TextInput'))[0]!;
-    expect(input.props['placeholder']).toBe('Disconnected…');
-  });
-
   it('attach buttons\' label falls back to "disconnected" when disabledReason resolves to null', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     expect(hasText(r.root, 'Attach unavailable — disconnected')).toBe(false); // Text nodes don't carry a11y labels

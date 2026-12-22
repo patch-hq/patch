@@ -17,6 +17,7 @@ import { generateUserKeypair, mintDaemonKey, mintSurfaceCredential } from '@patc
 import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
+import { chatRow } from './helpers/roster-rows.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 let dir: string;
@@ -66,7 +67,11 @@ async function setup(opts: { hostLink?: InProcessHostLink } = {}) {
     )
       .json()
       .hosts.map((h: { hostId: string }) => h.hostId);
-  return { registry, built, url, surfaceJwt, daemonKey, remove, hostIds };
+  /** The host the Manager's chat row names. */
+  const managerOn = async (hostId: string) => {
+    await built.store.roster.upsert(chatRow('thread_manager', { hostId, folder: '/m' }));
+  };
+  return { registry, built, url, surfaceJwt, daemonKey, remove, hostIds, managerOn };
 }
 
 describe('DELETE /api/hosts/:hostId', () => {
@@ -95,7 +100,6 @@ describe('DELETE /api/hosts/:hostId', () => {
         hostVersion: '0.0.0',
         updateAvailable: false,
         permissionModeDefault: 'auto',
-        runsManager: false,
         backends: [],
         components: [],
       } as never);
@@ -202,42 +206,31 @@ describe('DELETE /api/hosts/:hostId', () => {
     hostLink.setHostId('host-a');
     hostLink.addOnlineHost('host-b');
     const s = await setup({ hostLink });
-    s.registry.setManagerHostId('host-b');
+    await s.managerOn('host-b');
     s.registry.setHostName('host-b', 'box-b');
     try {
       const before = hostLink.sent.length;
       const res = await s.remove('host-b');
       expect(res.statusCode).toBe(409);
       expect(res.json()).toMatchObject({ error: 'manager_home', hostId: 'host-b' });
-      expect(res.json().message).toMatch(/box-b is the Manager's home.*Settings → Manager/);
-      // Nothing happened: still registered, still home, nobody told to move.
+      expect(res.json().message).toMatch(/box-b is where the Manager lives/);
+      // Nothing happened: still registered, nobody told anything.
       expect(s.registry.registeredHostIds()).toEqual(['host-a', 'host-b']);
-      expect(s.registry.managerHostId()).toBe('host-b');
       expect(hostLink.forgotten).toEqual([]);
-      expect(
-        hostLink.sent.slice(before).filter((m) => m.event.type === 'host.set_manager'),
-      ).toEqual([]);
+      expect(hostLink.sent.slice(before)).toEqual([]);
     } finally {
       await s.built.app.close();
     }
   });
 
-  it('removes the home once the user has moved it, and the last host even when it is home', async () => {
+  it('removes the home once the Manager has moved, and the last host even when it is home', async () => {
     const s = await setup();
-    s.registry.setManagerHostId('host-b');
+    await s.managerOn('host-b');
     try {
-      const moved = await s.built.app.inject({
-        method: 'PUT',
-        url: '/api/manager/home',
-        headers: { authorization: `Bearer ${s.surfaceJwt}` },
-        payload: { hostId: 'host-a', message: '' },
-      });
-      expect(moved.statusCode).toBe(200);
+      await s.managerOn('host-a');
       expect((await s.remove('host-b')).statusCode).toBe(200);
-      expect(s.registry.managerHostId()).toBe('host-a');
       // host-a is now the only host: nowhere else to go, so it can be removed.
       expect((await s.remove('host-a')).statusCode).toBe(200);
-      expect(s.registry.managerHostId()).toBeNull();
     } finally {
       await s.built.app.close();
     }
@@ -288,8 +281,9 @@ describe('POST /api/auth/revoke of one host', () => {
     }
   });
 
-  it('refuses to revoke the Manager home (here the default, never chosen) while another host remains', async () => {
+  it('refuses to revoke the Manager home while another host remains', async () => {
     const s = await setup();
+    await s.managerOn('host-a');
     try {
       const res = await s.built.app.inject({
         method: 'POST',
@@ -300,7 +294,6 @@ describe('POST /api/auth/revoke of one host', () => {
       expect(res.statusCode).toBe(409);
       expect(res.json()).toMatchObject({ error: 'manager_home', hostId: 'host-a' });
       expect(s.registry.isRevoked('host-a')).toBe(false);
-      expect(s.registry.managerHostId()).toBe('host-a');
     } finally {
       await s.built.app.close();
     }

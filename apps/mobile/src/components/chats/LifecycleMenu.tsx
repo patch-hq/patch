@@ -67,7 +67,7 @@ export function LifecycleMenu({ onClose }: { onClose: () => void }): React.React
                 gap: space.sm,
                 paddingVertical: space.md,
                 paddingHorizontal: space.xs,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 backgroundColor: colors.paperRaised,
               }}
             >

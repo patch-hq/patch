@@ -33,6 +33,7 @@ const artifact = (chatId: string): WireEvent => ({
   title: 'Bristol bus times',
   url: `/api/chats/${chatId}/artifact/abc123`,
   path: 'out/buses.html',
+  ref: { kind: 'artifact', chatId, artifactId: 'abc123' },
   updatedAt: 1_700_000_000_000,
   seq: 4,
 });
@@ -63,16 +64,14 @@ describe('ChatRoute — artifact card', () => {
 
   it('opens the artifact as a tab in the chat group when clicked, on desktop too', () => {
     const chatId = 'c-art2';
-    const openPanel = vi.fn();
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    (window as unknown as { patch?: unknown }).patch = { openPanel };
+    (window as unknown as { patch?: unknown }).patch = { webTabs: true };
     useChatStore.getState().applyEvent(artifact(chatId));
     focusChat(chatId);
 
     renderChat(chatId);
     fireEvent.click(screen.getByTestId('artifact-card'));
 
-    expect(openPanel).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
     const tab = findTab(useLayoutStore.getState(), {
       kind: 'artifact',

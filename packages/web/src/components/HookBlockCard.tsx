@@ -6,6 +6,7 @@
 
 import type { JSX } from 'react';
 import type { HookRunResult } from '@patch/wire/hooks';
+import { CardActions } from './CardActions.js';
 
 export interface HookBlockCardProps {
   results: HookRunResult[];
@@ -54,14 +55,24 @@ export function HookBlockCard({
           ) : null}
         </div>
       ))}
-      <div className="hook-block-actions">
-        <button type="button" data-testid="hook-block-edit" onClick={onEdit}>
+      <CardActions end>
+        <button
+          type="button"
+          className="btn btn-lg btn-primary"
+          data-testid="hook-block-edit"
+          onClick={onEdit}
+        >
           Edit
         </button>
-        <button type="button" data-testid="hook-block-send-anyway" onClick={onSendAnyway}>
+        <button
+          type="button"
+          className="btn btn-lg"
+          data-testid="hook-block-send-anyway"
+          onClick={onSendAnyway}
+        >
           Send anyway
         </button>
-      </div>
+      </CardActions>
     </div>
   );
 }

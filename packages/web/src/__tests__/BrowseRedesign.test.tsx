@@ -66,6 +66,7 @@ function seedChat(chatId: string): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
 }
@@ -73,7 +74,7 @@ function seedChat(chatId: string): void {
 describe('BrowsePanel redesign — tree contents', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useUiStore.setState({
       filePickerOpen: false,
       fileDiff: null,

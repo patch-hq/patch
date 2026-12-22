@@ -20,6 +20,10 @@
   var narrow = matchMedia('(max-width: 760px)');
 
   var state = { changes: [], batches: [], screens: [], design: null, rev: null };
+  // Every change is held here first; `state` is the server's answer with it applied.
+  var queue = PadQueue.create('pad.queue.' + slug, api, function () {
+    refresh().catch(fail);
+  });
   var screen = null; // the screen the frame is showing; null = somewhere that isn't one
   var tool = 'select';
   var sel = null; // selected element inside the frame
@@ -49,6 +53,7 @@
       t.classList.remove('show');
     }, ms || 2200);
   }
+  // Rejects with `status` set when the server answered, and without it when it did not.
   function api(method, path, body) {
     return fetch(API + path, {
       method: method,
@@ -62,7 +67,10 @@
           return {};
         })
         .then(function (d) {
-          if (!r.ok) throw new Error(d.error || method + ' ' + path + ' → ' + r.status);
+          if (!r.ok)
+            throw Object.assign(new Error(d.error || method + ' ' + path + ' → ' + r.status), {
+              status: r.status,
+            });
           return d;
         });
     });
@@ -73,14 +81,11 @@
     if (parent) parent.appendChild(e);
     return e;
   }
-  // A screen wider than the stage is scaled down to fit (see applyWidth); pointer
-  // distances are screen pixels, the design and the layer work in unscaled ones.
-  var scale = 1;
-  var zoom = 1,
-    ZOOM_MAX = 5;
+  // Pointer distances are screen pixels; the design and the layer work in unscaled ones
+  // (see pad-view.js).
   function local(e) {
     var r = layer.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
+    return { x: (e.clientX - r.left) / view.scale, y: (e.clientY - r.top) / view.scale };
   }
   function hit(pt) {
     var d = doc();
@@ -118,7 +123,8 @@
     ) {
       var r = p.getBoundingClientRect();
       // A page- or pane-sized wrapper (a main area beside a sidebar) isn't an object.
-      if ((r.width >= vw * 0.9 && r.height >= vh * 0.5) || r.width * r.height >= vw * vh * 0.4) break;
+      if ((r.width >= vw * 0.9 && r.height >= vh * 0.5) || r.width * r.height >= vw * vh * 0.4)
+        break;
       if (drawsBox(p)) return p;
     }
     return t;
@@ -379,74 +385,23 @@
       /* ignore */
     }
   }
-  // A captured screen keeps the width it was photographed at: the stage scrolls
-  // sideways rather than letting the design reflow into a different layout.
-  // When the stage is narrower than that (a phone), the whole screen is scaled
-  // down to fit instead, as a picture viewer would; pinching the page zooms in.
-  var zoom = 1,
-    zoomScreen = null;
-  function applyWidth() {
-    var w = screen && screen.width;
-    var fixed = w && !wrap.classList.contains('phone');
-    var stg = $('stage');
-    var avail = stg.clientWidth;
-    var fit = fixed && avail > 0 && avail < w ? avail / w : 1;
-    if (screen && screen.id !== zoomScreen) {
-      zoom = 1;
-      zoomScreen = screen.id;
-    }
-    wrap.style.width = '';
-    wrap.style.height = '';
-    wrap.style.margin = '';
-    wrap.style.marginRight = '';
-    wrap.style.transform = '';
-    wrap.style.transformOrigin = '';
-    wrap.style.minWidth = fixed && fit === 1 ? w + 'px' : '';
-    // The unscaled box the design lays out in: the screen's own width when it is
-    // being shrunk to fit, otherwise whatever the wrap naturally measures.
-    var w0 = fit < 1 ? w : wrap.offsetWidth;
-    var h0 = fit < 1 ? stg.clientHeight / fit : wrap.offsetHeight;
-    scale = fit * zoom;
-    if (scale !== 1) {
-      wrap.style.width = w0 + 'px';
-      wrap.style.minWidth = '';
-      wrap.style.height = h0 + 'px';
-      wrap.style.margin = '0';
-      wrap.style.transformOrigin = '0 0';
-      wrap.style.transform = 'scale(' + scale + ')';
-      wrap.style.marginRight = -(w0 - w0 * scale) + 'px';
-    }
-    stg.classList.toggle('zoomed', zoom > 1);
-    wrap.dataset.scale = String(scale);
-  }
-  // Zoom multiplies the fit scale (1 = fit). Pinch, Ctrl/Cmd-wheel and Ctrl/Cmd +, -, 0
-  // all land here; the point under the fingers stays put.
-  // A pinch passes the content point (ax, ay, unscaled) it grabbed, so the same call
-  // zooms and pans: that point follows the fingers' centre exactly.
-  function setZoom(z, cx, cy, ax, ay) {
-    z = Math.min(ZOOM_MAX, Math.max(1, z));
-    var pan = ax !== undefined;
-    if (z === zoom && !pan) return;
-    var stg = $('stage'),
-      r = stg.getBoundingClientRect(),
-      before = scale;
-    if (cx === undefined) {
-      cx = r.left + r.width / 2;
-      cy = r.top + r.height / 2;
-    }
-    var px = pan ? ax : (stg.scrollLeft + cx - r.left) / before,
-      py = pan ? ay : (stg.scrollTop + cy - r.top) / before;
-    var changed = z !== zoom;
-    zoom = z;
-    if (changed) {
-      applyWidth();
+  var view = PadView.create({
+    stage: $('stage'),
+    sizer: $('sizer'),
+    wrap: wrap,
+    frame: frame,
+    screen: function () {
+      return screen;
+    },
+    onLayout: function () {
       fitLayer();
       draw();
-    }
-    stg.scrollLeft = px * scale - (cx - r.left);
-    stg.scrollTop = py * scale - (cy - r.top);
-    if (changed) toast(Math.round(zoom * 100) + '%', 700);
-  }
+    },
+    toast: function (msg) {
+      toast(msg, 700);
+    },
+  });
+  view.bindGestures($('stage'));
   // The layer sits over the iframe, so it would swallow the design's own
   // scrollbar: leave that strip uncovered so it can be grabbed and dragged.
   function fitLayer() {
@@ -454,15 +409,10 @@
       bar = 0;
     if (d && d.documentElement)
       bar = Math.max(0, frame.clientWidth - d.documentElement.clientWidth);
-    layer.style.right = bar * scale + 'px';
+    layer.style.right = bar * view.scale + 'px';
   }
-  window.addEventListener('resize', function () {
-    applyWidth();
-    fitLayer();
-    draw();
-  });
   function renderScreens() {
-    applyWidth();
+    view.layout();
     var seen = seenIds();
     if (seen === null && state.screens.length) {
       markSeen(
@@ -588,41 +538,6 @@
     if (i >= 0 && i < state.screens.length - 1) setScreen(state.screens[i + 1]);
   });
   var observer = null;
-  // A wide table inside a card that clips (overflow:hidden) leaves its right-hand
-  // columns unreachable by touch: let that card scroll sideways instead.
-  function unclipTables() {
-    var d = doc();
-    if (!d || !d.body) return;
-    var w = win();
-    Array.prototype.forEach.call(d.querySelectorAll('table'), function (t) {
-      for (
-        var n = t.parentElement;
-        n && n !== d.body && n !== d.documentElement;
-        n = n.parentElement
-      ) {
-        var ox = w.getComputedStyle(n).overflowX;
-        if ((ox === 'hidden' || ox === 'clip') && n.scrollWidth > n.clientWidth + 1)
-          n.style.overflowX = 'auto';
-      }
-    });
-  }
-  // A design that sets overflow:hidden on its body (a full-screen layout) leaves a taller
-  // screen with no way to scroll: the wheel and a touch drag are both ignored. Hand the
-  // scrolling to the page itself so the whole screen can be read.
-  function unclipPage() {
-    var d = doc(),
-      w = win(),
-      root = d.documentElement;
-    if (!d.body) return;
-    var clipped = function (n) {
-      var cs = w.getComputedStyle(n).overflowY;
-      return cs === 'hidden' || cs === 'clip';
-    };
-    if ((clipped(root) || clipped(d.body)) && root.scrollHeight > root.clientHeight + 1) {
-      root.style.overflowY = 'auto';
-      if (clipped(d.body)) d.body.style.overflowY = 'visible';
-    }
-  }
   // Every link in a screen leaves the Pad. The design's own navigation (a click, a form
   // submit, a script setting location) would replace the screen inside the frame and
   // break the editor until a reload, so it is cancelled and the address opens in a new
@@ -672,25 +587,13 @@
     editorNav = false;
     notesLayer.style.visibility = '';
     keepInFrame();
-    unclipPage();
-    unclipTables();
+    PadView.unclip(d);
+    view.bindGestures(d, function (x, y) {
+      var r = frame.getBoundingClientRect();
+      return { x: r.left + x * view.scale, y: r.top + y * view.scale };
+    });
     fitLayer();
     applyPreviews();
-    if (restoring) {
-      var r = restoring;
-      restoring = null;
-      setTimeout(function () {
-        r.forEach(function (s) {
-          if (!s.sel) {
-            if (d.scrollingElement) d.scrollingElement.scrollTop = s.top;
-            return;
-          }
-          var n = find(s.sel);
-          if (n) n.scrollTop = s.top;
-        });
-        draw();
-      }, 60);
-    }
     d.addEventListener('scroll', draw, true);
     win().addEventListener('resize', draw);
     // Designs that render with JS (tabs, routes) swap DOM under us: replay the
@@ -704,19 +607,26 @@
         queued = false;
         applyPreviews();
         notesDirty = true;
-        unclipTables();
-        fitLayer();
-        draw();
+        PadView.unclip(d);
+        view.layout();
       });
     });
     observer.observe(d.documentElement, { subtree: true, childList: true, characterData: true });
     // A scrollbar appears or goes when the content's height crosses the pane's.
-    if (win().ResizeObserver) new (win().ResizeObserver)(fitLayer).observe(d.body);
+    if (win().ResizeObserver) new (win().ResizeObserver)(view.layout).observe(d.body);
     d.addEventListener('keydown', onKey, true);
     // A design that routes with the hash changes screen without a load.
     win().addEventListener('hashchange', syncScreen);
     notesDirty = true;
     syncScreen();
+    if (restoring) {
+      restoring.forEach(function (s) {
+        var n = s.sel ? find(s.sel) : d.scrollingElement;
+        if (n) n.scrollTop = s.top;
+      });
+      restoring = null;
+      draw();
+    }
   });
 
   // ---------- drawing the layer ----------
@@ -979,8 +889,9 @@
   });
 
   function setDevice(dv) {
-    wrap.classList.toggle('phone', dv === 'phone');
-    applyWidth();
+    view.device = dv;
+    $('sizer').classList.toggle('phone', dv === 'phone');
+    view.layout();
     document.querySelectorAll('[data-device]').forEach(function (b) {
       b.classList.toggle('on', b.dataset.device === dv);
     });
@@ -989,7 +900,6 @@
     } catch (e) {
       /* private mode */
     }
-    setTimeout(draw, 50);
   }
   document.querySelectorAll('[data-device]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -1018,60 +928,15 @@
     return one ? { x: +one[1], y: 0 } : { x: 0, y: 0 };
   }
 
-  // Two fingers on the layer pinch-zoom the screen instead of editing it.
-  var touches = {},
-    pinch = null;
-  function pinchState() {
-    var ids = Object.keys(touches),
-      a = touches[ids[0]],
-      b = touches[ids[1]];
-    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
-  }
   layer.addEventListener('pointerdown', function (e) {
-    if (e.pointerType !== 'touch' || tool === 'interact' || (drag && drag.stroke)) return;
-    touches[e.pointerId] = { x: e.clientX, y: e.clientY };
-    if (Object.keys(touches).length === 2) {
+    if (tool === 'interact' || e.button > 0) return;
+    // A second finger is a pinch (see pad-view.js), not an edit.
+    if (e.pointerType === 'touch' && !e.isPrimary) {
       drag = null;
       marquee.style.display = 'none';
       draw();
-      var p = pinchState(),
-        stg = $('stage'),
-        r = stg.getBoundingClientRect();
-      pinch = {
-        d0: p.d,
-        z0: zoom,
-        zooming: false,
-        ax: (stg.scrollLeft + p.cx - r.left) / scale,
-        ay: (stg.scrollTop + p.cy - r.top) / scale,
-      };
+      return;
     }
-    if (pinch) e.stopImmediatePropagation();
-  });
-  layer.addEventListener('pointermove', function (e) {
-    if (!touches[e.pointerId]) return;
-    touches[e.pointerId] = { x: e.clientX, y: e.clientY };
-    if (!pinch) return;
-    e.stopImmediatePropagation();
-    var p = pinchState();
-    // Two fingers sliding together pan the zoomed screen. Their spacing drifts a little
-    // while they slide, so it only counts as a zoom once it clearly changes.
-    var ratio = p.d / pinch.d0;
-    if (Math.abs(ratio - 1) > 0.12) pinch.zooming = true;
-    setZoom(pinch.zooming ? pinch.z0 * ratio : pinch.z0, p.cx, p.cy, pinch.ax, pinch.ay);
-  });
-  function endTouch(e) {
-    if (!touches[e.pointerId]) return;
-    delete touches[e.pointerId];
-    if (pinch) {
-      e.stopImmediatePropagation();
-      if (Object.keys(touches).length < 2) pinch = null;
-    }
-  }
-  layer.addEventListener('pointerup', endTouch);
-  layer.addEventListener('pointercancel', endTouch);
-
-  layer.addEventListener('pointerdown', function (e) {
-    if (tool === 'interact' || e.button > 0) return;
     lastPointer = e.pointerType;
     if (e.target.closest('.note, .handle, .del')) return;
     if (!screen) {
@@ -1124,8 +989,8 @@
       }
       return;
     }
-    var dx = (e.clientX - drag.x0) / scale,
-      dy = (e.clientY - drag.y0) / scale,
+    var dx = (e.clientX - drag.x0) / view.scale,
+      dy = (e.clientY - drag.y0) / view.scale,
       far = Math.abs(dx) + Math.abs(dy);
     if (drag.mode === 'press-sel' && far > 4) drag.mode = 'move';
     if (drag.mode === 'press' && far > 6)
@@ -1146,8 +1011,7 @@
       drag.el.style.translate = drag.base.x + dx + 'px ' + (drag.base.y + dy) + 'px';
       draw();
     } else if (drag.mode === 'pan') {
-      drag.scroller.scrollBy((drag.lx - e.clientX) / scale, (drag.ly - e.clientY) / scale);
-      $('stage').scrollLeft += drag.lx - e.clientX;
+      view.scrollBy(drag.scroller, drag.lx - e.clientX, drag.ly - e.clientY, 1 / view.scale);
       drag.lx = e.clientX;
       drag.ly = e.clientY;
     }
@@ -1172,8 +1036,8 @@
       return;
     }
     if (d.mode === 'move') {
-      var dx = (e.clientX - d.x0) / scale,
-        dy = (e.clientY - d.y0) / scale;
+      var dx = (e.clientX - d.x0) / view.scale,
+        dy = (e.clientY - d.y0) / view.scale;
       post({
         kind: 'move',
         target: target(d.el),
@@ -1255,17 +1119,9 @@
     function (e) {
       if (tool === 'interact') return;
       e.preventDefault();
-      if (e.ctrlKey || e.metaKey) {
-        setZoom(zoom * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
-        return;
-      }
-      // Wheel deltas are screen pixels; a scaled-down screen scrolls in unscaled ones.
+      if (e.ctrlKey || e.metaKey) return; // zoom: handled on the stage
       var unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? layer.clientHeight : 1;
-      scrollerFor(hit(local(e))).scrollBy({
-        left: (e.deltaX * unit) / scale,
-        top: (e.deltaY * unit) / scale,
-        behavior: 'instant',
-      });
+      view.scrollBy(scrollerFor(hit(local(e))), e.deltaX * unit, e.deltaY * unit, 1);
     },
     { passive: false },
   );
@@ -1452,8 +1308,8 @@
       moved = true;
       var sx = pos === 'ne' || pos === 'se' ? 1 : -1,
         sy = pos === 'sw' || pos === 'se' ? 1 : -1;
-      drag.nw = Math.max(4, drag.w + ((ev.clientX - drag.x0) / scale) * sx);
-      drag.nh = Math.max(4, drag.h + ((ev.clientY - drag.y0) / scale) * sy);
+      drag.nw = Math.max(4, drag.w + ((ev.clientX - drag.x0) / view.scale) * sx);
+      drag.nh = Math.max(4, drag.h + ((ev.clientY - drag.y0) / view.scale) * sy);
       setBoxSize(drag.el, Math.round(drag.nw), Math.round(drag.nh));
       // Text scales with its box.
       if (drag.fs) {
@@ -1701,7 +1557,8 @@
     var live = dict ? dict.btn : null;
     var box = document.activeElement;
     var btn = live;
-    if (!btn && box && box.tagName === 'TEXTAREA' && box.parentNode) btn = box.parentNode.querySelector('button.mic');
+    if (!btn && box && box.tagName === 'TEXTAREA' && box.parentNode)
+      btn = box.parentNode.querySelector('button.mic');
     if (!btn) return reply('no-box');
     var stopping = !!(dict && dict.state === 'recording');
     btn.click();
@@ -1774,8 +1631,8 @@
     var moved = false;
     var move = function (ev) {
       if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 4) moved = true;
-      n.style.left = l0 + (ev.clientX - x0) / scale + 'px';
-      n.style.top = t0 + (ev.clientY - y0) / scale + 'px';
+      n.style.left = l0 + (ev.clientX - x0) / view.scale + 'px';
+      n.style.top = t0 + (ev.clientY - y0) / view.scale + 'px';
     };
     var up = function (ev) {
       n.removeEventListener('pointermove', move);
@@ -1787,12 +1644,13 @@
       }
       if (moved) {
         var off = {
-          x: c.offset.x + Math.round((ev.clientX - x0) / scale),
-          y: c.offset.y + Math.round((ev.clientY - y0) / scale),
+          x: c.offset.x + Math.round((ev.clientX - x0) / view.scale),
+          y: c.offset.y + Math.round((ev.clientY - y0) / view.scale),
         };
         c.offset = off;
         ownPending = true;
-        api('PATCH', '/changes/' + c.id, { offset: off })
+        queue
+          .add('patch', { id: c.id, fields: { offset: off } })
           .then(function () {
             return refresh();
           })
@@ -1827,7 +1685,8 @@
         c.text = text;
         body.textContent = text;
         ownPending = true;
-        api('PATCH', '/changes/' + c.id, { text: text })
+        queue
+          .add('patch', { id: c.id, fields: { text: text } })
           .then(function () {
             return refresh();
           })
@@ -1917,8 +1776,8 @@
       k = e.key.toLowerCase();
     if (mod && !e.altKey && (k === '=' || k === '+' || k === '-' || k === '0')) {
       e.preventDefault();
-      if (k === '0') setZoom(1);
-      else setZoom(zoom * (k === '-' ? 1 / 1.25 : 1.25));
+      if (k === '0') view.setZoom(1);
+      else view.setZoom(view.zoom * (k === '-' ? 1 / 1.25 : 1.25));
       return;
     }
     if (typing) return;
@@ -2055,9 +1914,30 @@
   }
   document.addEventListener('keydown', onKey, true);
 
+  // ---------- offline ----------
+  // The worker keeps this Pad readable offline; it is asked to fetch the whole
+  // design whenever the design's files are new to this device.
+  if (navigator.serviceWorker) navigator.serviceWorker.register('../../sw.js').catch(fail);
+  function warm() {
+    var url = function (path) {
+      return new URL(path, location.href).href;
+    };
+    var pages = ['', 'api'].concat(
+      state.screens.map(function (s) {
+        return FRAME_SRC + s.path.split('#')[0];
+      }),
+    );
+    navigator.serviceWorker.ready.then(function (reg) {
+      reg.active.postMessage({ warm: pages.map(url) });
+    });
+  }
+  window.addEventListener('online', function () {
+    queue.flush();
+  });
+
   // ---------- server state ----------
   function fail(err) {
-    toast(err.message, 5000);
+    toast(err.status === undefined ? 'Needs a connection' : err.message, 5000);
   }
   // What this page just did is already on screen, so its own refresh must not
   // reload the frame; a change list altered anywhere else must.
@@ -2071,7 +1951,9 @@
     // The size the user was looking at, so the chat's picture is drawn the same.
     change.viewport = { w: layer.clientWidth, h: layer.clientHeight };
     ownPending = true;
-    return api('POST', '/changes', change)
+    change.id = PadQueue.newId();
+    return queue
+      .add('add', { change: change })
       .then(function () {
         return refresh();
       })
@@ -2101,14 +1983,15 @@
     });
   }
   function removeChange(id) {
-    api('DELETE', '/changes/' + id).then(function () {
+    queue.add('remove', { id: id }).then(function () {
       return refresh(true);
     }, fail);
   }
   function refresh(forceReload) {
     return api('GET', '').then(function (d) {
       var prevRev = state.rev;
-      state = d;
+      state = queue.overlay(d);
+      if (d.rev !== prevRev) warm();
       // Every refresh brings a fresh list: keep pointing at the same screen by id.
       if (screen)
         screen =
@@ -2156,6 +2039,7 @@
     duplicate: 'Copy',
     add: 'Add',
   };
+  var HELD = { patch: 'Edit to a change', remove: 'Undo', send: 'Send' };
   function describe(c) {
     var on = c.target.label;
     if (c.kind === 'move') return on + ' moved ' + phrase(c.dx, c.dy);
@@ -2177,7 +2061,8 @@
   // bar flash and the sent-picture thumbnails reload, so skip an unchanged one.
   var panelSig = null;
   function renderPanel() {
-    var sig2 = JSON.stringify([state.screens, state.changes, state.batches, sending]);
+    var held = queue.held();
+    var sig2 = JSON.stringify([state.screens, state.changes, state.batches, sending, held]);
     if (sig2 === panelSig) return;
     panelSig = sig2;
     var pending = state.changes.filter(function (c) {
@@ -2230,6 +2115,25 @@
         removeChange(c.id);
       });
     }
+    var heldList = $('held');
+    heldList.textContent = '';
+    held.forEach(function (e) {
+      var li = el('li', '', heldList);
+      el('span', 'k', li).textContent = 'Not sent';
+      el('span', '', li).textContent =
+        (e.op === 'add' ? describe(e.change) : HELD[e.op]) + ' · ' + e.reason;
+      var again = el('button', '', li);
+      again.textContent = 'Send again';
+      again.addEventListener('click', function () {
+        queue.again(e.n).then(refresh, fail);
+      });
+      var drop = el('button', '', li);
+      drop.textContent = 'Discard';
+      drop.addEventListener('click', function () {
+        queue.discard(e.n);
+        refresh().catch(fail);
+      });
+    });
     var count = $('count');
     count.textContent = pending.length;
     count.classList.toggle('has', pending.length > 0);
@@ -2257,7 +2161,8 @@
         });
       }
       if (b.reply) el('span', 'reply', li).textContent = b.reply;
-      else el('span', 'waiting', li).textContent = 'Waiting for the chat';
+      else
+        el('span', 'waiting', li).textContent = b.queued ? 'Not sent yet' : 'Waiting for the chat';
     });
   }
 
@@ -2266,20 +2171,11 @@
     if (editing) commitText();
     sending = true;
     renderPanel();
-    $('sendErr').hidden = true;
-    api('POST', '/send').then(
-      function () {
-        sending = false;
-        toast('Sent to the chat');
-        return refresh();
-      },
-      function (err) {
-        sending = false;
-        renderPanel();
-        $('sendErr').textContent = err.message;
-        $('sendErr').hidden = false;
-      },
-    );
+    queue.add('send', { batch: PadQueue.newId() }).then(function (landed) {
+      sending = false;
+      if (landed) toast('Sent to the chat');
+      return refresh();
+    }, fail);
   });
 
   function togglePanel(open) {
@@ -2289,7 +2185,6 @@
     } catch (e) {
       /* ignore */
     }
-    setTimeout(draw, 50);
   }
   $('panelBtn').addEventListener('click', function () {
     togglePanel();
@@ -2317,7 +2212,6 @@
     /* ignore */
   }
   setMode(savedMode === 'view' ? 'view' : 'edit');
-  window.addEventListener('resize', draw);
   refresh().then(
     function () {
       if (!savedDevice) setDevice(state.device === 'phone' ? 'phone' : 'desktop');
@@ -2338,15 +2232,18 @@
       toast(err.message, 8000);
     },
   );
-  // A dropped poll is retried; three in a row means the link is really down.
-  var misses = 0;
+  queue.flush();
+  // Having no connection is normal and silent; a poll the server answered with
+  // an error, three in a row, is not.
+  var refused = 0;
   setInterval(function () {
+    queue.flush();
     refresh().then(
       function () {
-        misses = 0;
+        refused = 0;
       },
       function (err) {
-        if (++misses === 3) toast('Lost the connection to Pad: ' + err.message, 6000);
+        if (err.status !== undefined && ++refused === 3) fail(err);
       },
     );
   }, 1500);

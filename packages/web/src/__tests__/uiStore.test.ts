@@ -251,7 +251,7 @@ describe('uiStore pending diffs + file diffs', () => {
   ];
 
   it('openFileDiff clamps the active index into range and opens a tab per file in the change set', () => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useUiStore.getState().openFileDiff({ chatId: 'chat-a', changeSet, activeIndex: 99 });
     const fd = useUiStore.getState().fileDiff;
     expect(fd?.activeIndex).toBe(1);

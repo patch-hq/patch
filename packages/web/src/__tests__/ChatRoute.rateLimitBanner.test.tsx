@@ -1,12 +1,17 @@
 // The limit bubble reads the chat's status limit (`chatStatus.limit`); a chat
 // whose status carries none shows no bubble.
 
-import { setModelCatalog, resetModelCatalog } from '../lib/models';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  setModelCatalog,
+  resetModelCatalog,
+} from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
@@ -65,6 +70,7 @@ function seed(resumeAt: number | null, block: Partial<import('@patch/wire').Owed
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet: null,
       reminder: null,
     },
@@ -190,7 +196,7 @@ describe('ChatRoute — the limit bubble', () => {
         /^Resets in 16 min · /,
       );
       expect(screen.getByTestId('rate-limit-next')).toHaveTextContent(
-        'This chat stays on Work and carries on by itself when it has credit again.',
+        'Set to Work, so it waits for it.',
       );
     });
 
@@ -210,7 +216,7 @@ describe('ChatRoute — the limit bubble', () => {
       }));
       renderChat();
       expect(screen.getByTestId('rate-limit-next')).toHaveTextContent(
-        'Carries on by itself on the first account with credit.',
+        'Carries on by itself on the first account back.',
       );
       expect(screen.queryByTestId('rate-limit-account-a2')).toBeNull();
     });
@@ -219,7 +225,7 @@ describe('ChatRoute — the limit bubble', () => {
       const sent = setup({ resetsAt: Date.now() + 60_000 });
       renderChat();
       const btn = screen.getByTestId('rate-limit-account-a2');
-      expect(btn).toHaveTextContent('Move this chat to Home');
+      expect(btn).toHaveTextContent('Use Home');
       fireEvent.click(btn);
       expect(sent).toContainEqual({
         type: 'chat.account_request',
@@ -294,6 +300,7 @@ describe('ChatRoute — the limit bubble', () => {
         chatStatus: { state: 'running', since: 0 },
         folder: '/tmp/foo',
         lastUpdated: 1,
+        lastActivityAt: 1,
         permissionMode: 'bypassPermissions' as const,
       });
     });

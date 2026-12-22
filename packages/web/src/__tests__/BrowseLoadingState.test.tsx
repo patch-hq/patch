@@ -29,7 +29,6 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
-import { toastText } from './helpers/errorTitle.js';
 
 vi.mock('../lib/monaco-loader.js', () => ({
   ensureMonacoLoaded: async () => undefined,
@@ -62,6 +61,7 @@ function seedChat(chatId: string): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
 }
@@ -86,7 +86,7 @@ type RecursiveListing = { entries: Array<{ name: string; type: 'file' | 'dir'; d
 describe('file browser — loading states', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useUiStore.getState().clearToasts();
     useUiStore.setState({
       filePickerOpen: false,
@@ -156,11 +156,7 @@ describe('file browser — loading states', () => {
 
     render(withQuery(<FilesPage chatId="c1" />));
 
-    await waitFor(() => {
-      expect(
-        useUiStore.getState().errors.some((e) => toastText(e).includes('listing failed')),
-      ).toBe(true);
-    });
+    expect(await screen.findByTestId('browse-tree-error')).toHaveTextContent('listing failed');
     expect(screen.queryByTestId('browse-tree-loading')).toBeNull();
   });
 
@@ -193,11 +189,9 @@ describe('file browser — loading states', () => {
 
     render(withQuery(<FileEditorTab chatId="c1" path="foo.ts" tabId="t1" focused ws={null} />));
 
-    await waitFor(() => {
-      expect(
-        useUiStore.getState().errors.some((e) => toastText(e).includes('content fetch failed')),
-      ).toBe(true);
-    });
+    expect(await screen.findByTestId('browse-content-error')).toHaveTextContent(
+      'content fetch failed',
+    );
     expect(screen.queryByTestId('browse-content-loading')).toBeNull();
   });
 
@@ -242,11 +236,7 @@ describe('file browser — loading states', () => {
       useUiStore.getState().setFilePickerOpen(true);
     });
 
-    await waitFor(() => {
-      expect(
-        useUiStore.getState().errors.some((e) => toastText(e).includes('recursive index failed')),
-      ).toBe(true);
-    });
-    expect(screen.queryByTestId('file-search-loading')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('file-search-loading')).toBeNull());
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 });

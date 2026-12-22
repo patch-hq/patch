@@ -21,11 +21,15 @@ export interface DraftSyncOptions {
   pendingKey: string;
   /** What the server should be told about `id` now: its current state, or its removal. */
   event(id: string): WireEvent;
+  /** Whether `event(id)` is a removal. */
+  removing(id: string): boolean;
 }
 
-export function createDraftSync<T>({ pendingKey, event }: DraftSyncOptions) {
+export function createDraftSync<T>({ pendingKey, event, removing }: DraftSyncOptions) {
   const pending = new Set<string>();
-  whenConfigured(() => readPending(pendingKey).forEach((id) => pending.add(id)));
+  whenConfigured(() => {
+    readIds(pendingKey).forEach((id) => pending.add(id));
+  });
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const editedAt = new Map<string, number>();
   const focused = new Set<string>();
@@ -48,7 +52,9 @@ export function createDraftSync<T>({ pendingKey, event }: DraftSyncOptions) {
     if (!pending.has(id)) return;
     try {
       deliveryPlatform().send(event(id));
-      settle(id);
+      // A removal is owed until the server says it is done: written into a connection that has already
+      // dropped, it is lost, and the draft would come back from the server's list.
+      if (!removing(id)) settle(id);
     } catch (err) {
       if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
       platform().toast.error(errorCopy.title('draftNotSavedToServer'), { detail: err as Error });
@@ -60,29 +66,31 @@ export function createDraftSync<T>({ pendingKey, event }: DraftSyncOptions) {
     timers.delete(id);
   };
 
+  /** A local edit of `id` the server has yet to hear: after the debounce, or at once. */
+  const owe = (id: string, immediately = false): void => {
+    editedAt.set(id, Date.now());
+    if (!pending.has(id)) {
+      pending.add(id);
+      savePending();
+    }
+    cancel(id);
+    if (immediately) flush(id);
+    else
+      timers.set(
+        id,
+        setTimeout(() => {
+          timers.delete(id);
+          flush(id);
+        }, DRAFT_SEND_DEBOUNCE_MS),
+      );
+  };
+
   return {
     isFocused: (id: string): boolean => focused.has(id),
     owes: (id: string): boolean => pending.has(id),
     editedAt: lastEdit,
 
-    /** A local edit of `id` the server has yet to hear: after the debounce, or at once. */
-    owe(id: string, immediately = false): void {
-      editedAt.set(id, Date.now());
-      if (!pending.has(id)) {
-        pending.add(id);
-        savePending();
-      }
-      cancel(id);
-      if (immediately) flush(id);
-      else
-        timers.set(
-          id,
-          setTimeout(() => {
-            timers.delete(id);
-            flush(id);
-          }, DRAFT_SEND_DEBOUNCE_MS),
-        );
-    },
+    owe,
 
     /** The server has told us where `id` stands, so what we owed for it is answered. */
     settle,
@@ -132,8 +140,8 @@ export function createDraftSync<T>({ pendingKey, event }: DraftSyncOptions) {
   };
 }
 
-/** A list that cannot be read is told of and read as empty: it is only a record of what to send again. */
-function readPending(key: string): string[] {
+/** A list that cannot be read is told of and read as empty: it only records what to send again or what to settle. */
+function readIds(key: string): string[] {
   try {
     const raw = platform().storage.getString(key);
     const parsed: unknown = raw === undefined ? [] : JSON.parse(raw);

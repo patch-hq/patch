@@ -2,26 +2,25 @@
 // every configured message hook as a row with its enable switch, an editor
 // opened by row or by Add with the same fields as web, and Save / Delete.
 
-import { usePresenceStore, hostNameOf } from '@patch/client';
+import { usePresenceStore, hostNameOf, projectsCopy } from '@patch/client';
 import React from 'react';
-import { Alert, Pressable, Switch, Text, View } from 'react-native';
+import { Pressable, Switch, Text, View } from 'react-native';
 import type { Hook, HookKind } from '@patch/wire/hooks';
 import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest';
 import { useRosterRows } from '../../stores/rosterIndex';
 import { useUiStore } from '../../stores/uiStore';
 import {
-  blankDraft,
+  blankHookDraft,
   canSave,
   draftFromHook,
   draftToBody,
   toggleIn,
   type HookDraft,
-} from '../../lib/hooksEditor';
+} from '@patch/client';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { ModelChoice } from './ModelChoice';
-import { SettingsPage } from './SettingsPage';
+import { ModelSelect } from './rows/ModelRow';
 import {
   ButtonRow,
   Chips,
@@ -33,18 +32,11 @@ import {
   ToggleRow,
 } from './ui';
 import { Row } from '../ui/Row';
+import { confirmDestructive } from '../../lib/dialogs';
 
 const KINDS: readonly HookKind[] = ['script', 'prompt'];
 
-export function HooksPage(): React.ReactElement {
-  return (
-    <SettingsPage title="Hooks" testID="settings-page-hooks">
-      <HooksList />
-    </SettingsPage>
-  );
-}
-
-function HooksList(): React.ReactElement {
+export function HooksList(): React.ReactElement {
   const [hooks, setHooks] = React.useState<Hook[] | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [editing, setEditing] = React.useState<HookDraft | null>(null);
@@ -83,22 +75,16 @@ function HooksList(): React.ReactElement {
   };
 
   const remove = (id: string, name: string): void => {
-    Alert.alert(
-      `Delete ${name}`,
-      `Delete the hook "${name}"? It stops checking messages immediately.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            void run(() => api.deleteHook(id)).then((ok) => {
-              if (ok) setEditing(null);
-            });
-          },
-        },
-      ],
-    );
+    confirmDestructive({
+      title: `Delete ${name}`,
+      message: `Delete the hook "${name}"? It stops checking messages immediately.`,
+      action: 'Delete',
+      onConfirm: () => {
+        void run(() => api.deleteHook(id)).then((ok) => {
+          if (ok) setEditing(null);
+        });
+      },
+    });
   };
 
   return (
@@ -160,7 +146,7 @@ function HooksList(): React.ReactElement {
             testID="hook-add"
             label="Add hook"
             variant="quiet"
-            onPress={() => setEditing(blankDraft())}
+            onPress={() => setEditing(blankHookDraft())}
           />
         </ButtonRow>
       )}
@@ -185,18 +171,16 @@ function HookEditor({
 }): React.ReactElement {
   const hosts = usePresenceStore((s) => s.hosts);
   const chats = useRosterRows();
-  const [folders, setFolders] = React.useState<string[]>([]);
-  const [folderError, setFolderError] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    api
-      .folders()
-      .then((r) =>
-        setFolders(
-          r.hosts.flatMap((h) => [...h.roots, ...h.recent.filter((f) => !isJunkFolder(f))]),
-        ),
-      )
-      .catch((e: Error) => setFolderError(e.message));
-  }, []);
+  const projects = projectsCopy().use((c) => c.value);
+  React.useEffect(() => void projectsCopy().refresh(), []);
+  const folders = React.useMemo(
+    () =>
+      (projects?.hosts ?? []).flatMap((h) => [
+        ...h.roots,
+        ...h.recent.filter((f) => !isJunkFolder(f)),
+      ]),
+    [projects],
+  );
 
   const hostOptions = Object.values(hosts).map((h) => ({
     value: h.hostId,
@@ -254,7 +238,7 @@ function HookEditor({
             value={draft.instructions}
             onChangeText={(instructions) => onChange({ ...draft, instructions })}
           />
-          <ModelChoice
+          <ModelSelect
             label="Model"
             testID="hook-editor-model"
             value={draft.model}
@@ -276,12 +260,6 @@ function HookEditor({
         options={folderOptions}
         onChange={(fs) => onChange({ ...draft, folders: fs })}
       />
-      {folderError ? (
-        <ErrorLine
-          testID="hook-editor-folders-error"
-          message={`Couldn’t load folders: ${folderError}`}
-        />
-      ) : null}
       <MultiChips
         label="Chats (none selected = any)"
         testID="hook-editor-chatids"

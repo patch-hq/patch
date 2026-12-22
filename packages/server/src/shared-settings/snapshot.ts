@@ -1,0 +1,299 @@
+import { hostSecrets } from '../provider-refresh.js';
+import {
+  PROVIDER_KEY_MIN_LENGTH,
+  PROVIDER_KEYS,
+  type HostSettingsState,
+  type SettingsChangedEvent,
+  type SharedClaudeAccount,
+  type SharedCodexAccount,
+  type SharedSecretsSummary,
+  type AccountState,
+  type AccountUsage,
+  type WireEvent,
+  isAnthropicApiKey,
+  type SharedAcpAccount,
+  type ClaudeBedrock,
+  bedrockAtCap,
+  bedrockCapResetsAt,
+} from '@patch/wire';
+import { type SettingsStore } from './store.js';
+
+/** A Bedrock account as surfaces see it: the applied spend ids are for its host only. */
+function withoutSpendIds({ spendIds: _forHost, ...bedrock }: ClaudeBedrock): ClaudeBedrock {
+  return bedrock;
+}
+
+export class Snapshots {
+  private readonly changeListeners = new Set<() => void>();
+  private readonly accountStateListeners = new Set<() => void>();
+  /** States as last sent, to tell surfaces only when one changed. */
+  sentStates: Map<string, string>;
+  /** Hosts whose provider keys (settings and environment) are in the account's store. */
+  readonly applied = new Map<string, { version?: number; error?: string }>();
+
+  constructor(private readonly store: SettingsStore) {
+    this.sentStates = this.stateKeys();
+  }
+
+  secretsSummary(): SharedSecretsSummary {
+    return {
+      claude: this.store.secrets.claude.map((a) => ({
+        id: a.id,
+        label: a.label,
+        // A Bedrock account holds no credential; it is connected while its profile is signed in.
+        connected: a.bedrock ? !this.store.bedrockSignedOut.has(a.id) : a.credential !== null,
+        ...(a.credential?.email ? { email: a.credential.email } : {}),
+        ...(a.credential && isAnthropicApiKey(a.credential.accessToken)
+          ? { kind: 'apiKey' as const }
+          : {}),
+        ...(a.credential?.organizationId ? { organizationId: a.credential.organizationId } : {}),
+        state: this.stateOf(a),
+        ...this.usageOf(a.id),
+        ...(a.auto !== undefined ? { auto: a.auto } : {}),
+        ...(a.bedrock ? { bedrock: withoutSpendIds(a.bedrock) } : {}),
+      })),
+      codex: this.store.secrets.codex.map((a) => ({
+        id: a.id,
+        label: a.label,
+        kind: a.kind,
+        connected: a.authJson !== null,
+        ...(a.email ? { email: a.email } : {}),
+        state: this.stateOf(a),
+        ...this.usageOf(a.id),
+        ...(a.auto !== undefined ? { auto: a.auto } : {}),
+      })),
+      providerKeys: PROVIDER_KEYS.map(({ id }) => {
+        const value = this.store.secrets.providerKeys[id];
+        if (!value) return { id, set: false };
+        const check = this.store.keyChecks.get(id);
+        const workspaceId =
+          id === 'anthropic' ? this.store.secrets.anthropicWorkspaceId : undefined;
+        return {
+          id,
+          set: true,
+          last4: value.slice(-4),
+          ...(workspaceId ? { workspaceId } : {}),
+          ...(check ? { check } : {}),
+        };
+      }),
+      ...(this.store.secrets.acp
+        ? {
+            acp: this.store.secrets.acp.map((a) => ({
+              id: a.id,
+              agentId: a.agentId,
+              label: a.label,
+              ...(a.apiKey.length >= PROVIDER_KEY_MIN_LENGTH ? { last4: a.apiKey.slice(-4) } : {}),
+              state: this.acpStateOf(a),
+              ...(a.auto !== undefined ? { auto: a.auto } : {}),
+            })),
+          }
+        : {}),
+      ...(this.store.secrets.mcpOAuth
+        ? {
+            mcpOAuth: Object.entries(this.store.secrets.mcpOAuth).map(([url, c]) => {
+              const error = this.store.mcpOAuthErrors.get(url);
+              return {
+                url,
+                ...(c.expiresAt !== undefined ? { expiresAt: c.expiresAt } : {}),
+                ...(error ? { error } : {}),
+              };
+            }),
+          }
+        : {}),
+      ...(this.store.secrets.mcpTokens
+        ? { mcpTokens: Object.keys(this.store.secrets.mcpTokens) }
+        : {}),
+      ...(this.store.secrets.endpointKeys
+        ? {
+            endpointKeys: Object.entries(this.store.secrets.endpointKeys).map(([id, value]) => ({
+              id,
+              ...(value.length >= PROVIDER_KEY_MIN_LENGTH ? { last4: value.slice(-4) } : {}),
+            })),
+          }
+        : {}),
+    };
+  }
+
+  problemText(): string {
+    if (this.store.problem !== undefined) return this.store.problem;
+    return [...this.store.renewalErrors]
+      .map(([id, message]) => {
+        const label = [...this.store.secrets.claude, ...this.store.secrets.codex].find(
+          (a) => a.id === id,
+        )?.label;
+        return `${label ?? id}: ${message}`;
+      })
+      .join('; ');
+  }
+
+  /** The usage field of an account's summary: absent until a host has read one. */
+  usageOf(accountId: string): { usage?: AccountUsage } {
+    const usage = this.store.accountStates.usageFor(accountId);
+    return usage ? { usage } : {};
+  }
+
+  stateOf(a: SharedClaudeAccount | SharedCodexAccount): AccountState {
+    if ('bedrock' in a && a.bedrock) return this.bedrockStateOf(a.id, a.bedrock);
+    const hasCredential = 'credential' in a ? a.credential !== null : a.authJson !== null;
+    const apiKey =
+      'credential' in a
+        ? a.credential !== null && isAnthropicApiKey(a.credential.accessToken)
+        : a.kind === 'apiKey';
+    const renewalError = this.store.renewalErrors.get(a.id);
+    return this.store.accountStates.stateFor(a.id, {
+      hasCredential,
+      renewalError,
+      apiKey,
+    });
+  }
+
+  /**
+   * A Bedrock account's state (spec/10 § Spending caps): signed out when its
+   * host says the profile is, limited until the first of next month (UTC) once
+   * the month's spend reaches the cap, otherwise what its host reported.
+   */
+  bedrockStateOf(id: string, bedrock: ClaudeBedrock): AccountState {
+    const reported = this.store.accountStates.stateFor(id, {
+      hasCredential: !this.store.bedrockSignedOut.has(id),
+      // Like an API key it has no subscription windows: no reading is about it.
+      apiKey: true,
+    });
+    if (reported.state === 'signed_out' || reported.state === 'out') return reported;
+    const now = (this.store.opts.now ?? Date.now)();
+    if (bedrockAtCap(bedrock, now)) return { state: 'limited', until: bedrockCapResetsAt(now) };
+    return reported;
+  }
+
+  /**
+   * An ACP account's state, from what its agent said on each host (decision
+   * 24): a refused key or missing sign-in is signed out, a limit is limited.
+   * ACP carries no usage windows; the host reports a turn the agent completed
+   * on the account as a reading taken then, which is what shows credit again
+   * after a limit that stated no reset.
+   */
+  acpStateOf(a: SharedAcpAccount): AccountState {
+    return this.store.accountStates.stateFor(a.id, { hasCredential: true });
+  }
+
+  stateKeys(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const a of [...this.store.secrets.claude, ...this.store.secrets.codex]) {
+      out.set(a.id, JSON.stringify(this.stateOf(a)));
+    }
+    for (const a of this.store.secrets.acp ?? []) out.set(a.id, JSON.stringify(this.acpStateOf(a)));
+    return out;
+  }
+
+  /** The state of one account, or undefined for an id the server does not hold. */
+  accountState(accountId: string): AccountState | undefined {
+    const account = [...this.store.secrets.claude, ...this.store.secrets.codex].find(
+      (a) => a.id === accountId,
+    );
+    if (account) return this.stateOf(account);
+    const acp = (this.store.secrets.acp ?? []).find((a) => a.id === accountId);
+    if (acp) return this.acpStateOf(acp);
+    return undefined;
+  }
+
+  /** Hear every time the settings change, after surfaces have been told. */
+  onChanged(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  broadcastChanged(): void {
+    this.store.opts.broadcast(this.changedEvent());
+    for (const listener of this.changeListeners) listener();
+  }
+
+  /** Hear when a fact behind any account's state moved, so what rests on it is worked out again. */
+  onAccountStates(listener: () => void): () => void {
+    this.accountStateListeners.add(listener);
+    return () => this.accountStateListeners.delete(listener);
+  }
+
+  /** A fact behind an account's state moved: tell surfaces if a state actually changed. */
+  accountStatesChanged(): void {
+    const next = this.stateKeys();
+    const same =
+      next.size === this.sentStates.size &&
+      [...next].every(([id, state]) => this.sentStates.get(id) === state);
+    this.sentStates = next;
+    if (!same) this.broadcastChanged();
+    for (const listener of this.accountStateListeners) {
+      try {
+        listener();
+      } catch (err) {
+        this.store.opts.logger?.error({ err }, 'shared settings: an account state listener threw');
+      }
+    }
+  }
+
+  hostStates(): HostSettingsState[] {
+    return [...this.applied.entries()].map(([hostId, s]) => ({
+      hostId,
+      ...(s.version !== undefined ? { appliedVersion: s.version } : {}),
+      ...(s.error ? { error: s.error } : {}),
+    }));
+  }
+
+  changedEvent(): SettingsChangedEvent {
+    this.sentStates = this.stateKeys();
+    return {
+      type: 'settings.changed',
+      version: this.store.version,
+      settings: this.store.current(),
+      secrets: this.secretsSummary(),
+      hosts: this.hostStates(),
+      ...(this.problemText() ? { problem: this.problemText() } : {}),
+    };
+  }
+
+  snapshotFor(hostId: string): WireEvent {
+    const { webBotAuthKey: _serverOnlyIdentity, ...sharedSecrets } = this.store.secrets;
+    // A Bedrock account runs on its own host only, and only on a host that
+    // says it can run one; no other host ever sees it (spec/10 § Backend credentials).
+    const capable = this.store.bedrockHosts.has(hostId);
+    const forHost = {
+      ...sharedSecrets,
+      claude: sharedSecrets.claude.filter(
+        (a) => !a.bedrock || (capable && a.bedrock.hostId === hostId),
+      ),
+    };
+    const elsewhere = sharedSecrets.claude.filter((a) => !forHost.claude.includes(a));
+    return {
+      type: 'settings.snapshot',
+      hostId,
+      version: this.store.version,
+      settings: this.store.current(),
+      secrets: hostSecrets(forHost, (account) => {
+        this.store.renewalErrors.set(
+          account.id,
+          `${account.label}: stored sign-in is not valid JSON; sign in again`,
+        );
+        this.store.opts.logger?.error(
+          { accountId: account.id, hostId },
+          'shared settings: ChatGPT account has malformed authJson and was left out of the snapshot',
+        );
+      }),
+      ...(elsewhere.length > 0
+        ? { claudeHeldElsewhere: elsewhere.map((a) => ({ id: a.id, label: a.label })) }
+        : {}),
+    };
+  }
+
+  pushAll(): void {
+    if (this.store.syncing) {
+      for (const hostId of this.store.opts.onlineHostIds()) {
+        this.store.opts.sendToHost(hostId, this.snapshotFor(hostId));
+      }
+    }
+    this.broadcastChanged();
+  }
+
+  /** A host connected: send it the snapshot. */
+  hostOnline(hostId: string): void {
+    if (!this.store.syncing) return;
+    this.store.opts.sendToHost(hostId, this.snapshotFor(hostId));
+  }
+}

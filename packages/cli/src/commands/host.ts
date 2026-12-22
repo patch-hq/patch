@@ -2,13 +2,12 @@
 //
 // start/stop are aliases to systemd / docker-compose commands; we expose
 // them as primitives so an agent can invoke them. status checks reachability.
-// `list` is an alias for `chats list`.
 
 import { Command } from 'commander';
 import { spawnSync } from 'node:child_process';
 import type { CommonOpts } from './_common.js';
 import { hostClean, hostHealthz } from '@patch/wire/control';
-import { emitJson, emitText, getTransport, listAccountChats, run } from './_common.js';
+import { emitJson, emitText, getTransport, run } from './_common.js';
 
 export function registerHostCommands(program: Command): void {
   const host = program.command('host').description('Host management');
@@ -35,7 +34,7 @@ export function registerHostCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (opts: CommonOpts) => {
       await run(opts, async () => {
-        const cmd = process.env.PATCH_DAEMON_START_CMD ?? 'docker compose up -d daemon';
+        const cmd = process.env.PATCH_HOST_START_CMD ?? 'docker compose up -d daemon';
         if (opts.json) {
           // Don't leak shell stderr through stdout in --json mode.
           const out = spawnSync(cmd, { shell: true });
@@ -63,7 +62,7 @@ export function registerHostCommands(program: Command): void {
     .option('--json', 'JSON output')
     .action(async (opts: CommonOpts) => {
       await run(opts, async () => {
-        const cmd = process.env.PATCH_DAEMON_STOP_CMD ?? 'docker compose stop daemon';
+        const cmd = process.env.PATCH_HOST_STOP_CMD ?? 'docker compose stop daemon';
         if (opts.json) {
           const out = spawnSync(cmd, { shell: true });
           if (out.status !== 0) {
@@ -95,26 +94,13 @@ export function registerHostCommands(program: Command): void {
         if (t.kind !== 'uds') {
           throw new Error(
             'host clean operates on the host box and requires the local host socket ' +
-              '(PATCH_DAEMON_SOCKET + PATCH_DAEMON_LOCAL_KEY); not available in remote/REST mode',
+              '(PATCH_HOST_SOCKET + PATCH_HOST_LOCAL_KEY); not available in remote/REST mode',
           );
         }
         const res = await t.call(hostClean, {});
         if (opts.json) emitJson(res);
         else if (res.removed.length === 0) emitText('(nothing to clean)');
         else emitText(`removed ${res.removed.length}: ${res.removed.join(', ')}`);
-      });
-    });
-
-  host
-    .command('list')
-    .description('List chats (alias for `chats list`)')
-    .option('--json', 'JSON output')
-    .action(async (opts: CommonOpts) => {
-      await run(opts, async () => {
-        const t = getTransport(opts);
-        const res = await listAccountChats(t, 'include');
-        if (opts.json) emitJson(res);
-        else emitText(JSON.stringify(res, null, 2));
       });
     });
 }

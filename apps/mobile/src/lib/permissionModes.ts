@@ -8,7 +8,6 @@
 // turn, so the list reads as a choice rather than a glossary.
 
 import {
-  PERMISSION_MODE_COPY,
   PERMISSION_MODE_ORDER as SHARED_ORDER,
   permissionModesFor,
   type PermissionMode,
@@ -28,16 +27,6 @@ const SHORT_LABELS: Record<PermissionMode, string> = {
 
 export function permissionModeShortLabel(mode: string): string {
   return (SHORT_LABELS as Record<string, string>)[mode] ?? mode;
-}
-
-/**
- * The on-screen name for a mode. A mode this build has never heard of (a newer
- * SDK's) reads as its own id rather than being dressed up as a known one.
- */
-export function permissionModeLabel(mode: string): string {
-  return (
-    (PERMISSION_MODE_COPY as Record<string, { label: string } | undefined>)[mode]?.label ?? mode
-  );
 }
 
 /**

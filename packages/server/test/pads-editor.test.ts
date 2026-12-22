@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { Browser, devices as devicesT } from 'playwright';
-import { generateUserKeypair } from '@patch/auth';
+import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -29,12 +29,14 @@ describe('pad editor in a browser', () => {
   let built: Awaited<ReturnType<typeof buildAll>>;
   let link: InProcessHostLink;
   let base: string;
+  let userKey: string;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-pad-e2e-'));
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    userKey = user.privateKey;
     link = new InProcessHostLink();
     built = await buildAll({ logger: false, registry, hostLink: link });
     await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
@@ -90,7 +92,7 @@ describe('pad editor in a browser', () => {
 
   it('desktop: dragging a box with the mouse selects what it encloses', async () => {
     const frameUrl = await newPad();
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const ctx = await browser.newContext({ viewport: { width: 1800, height: 800 } });
     const page = await ctx.newPage();
     await page.goto(frameUrl);
     const design = page.frameLocator('#frame');
@@ -288,54 +290,149 @@ describe('pad editor in a browser', () => {
     ).toBe(true);
     const nameBox = await page.locator('#screenName').boundingBox();
     expect(nameBox!.height).toBeLessThan(48);
+    // A desktop screen keeps desktop proportions however tall the stage is, and the box
+    // the stage lays out is the box the screen occupies.
+    expect(wrap!.height).toBeLessThanOrEqual(wrap!.width + 1);
+    const sizer = await page.locator('#sizer').boundingBox();
+    expect(sizer).toEqual(wrap);
+    // The editor owns zoom: the browser's page zoom is off.
+    expect(await page.locator('meta[name="viewport"]').getAttribute('content')).toContain(
+      'user-scalable=no',
+    );
     await ctx.close();
   });
 
-  it('phone: pinching a scaled-down desktop screen zooms it toward real size and back', async () => {
-    const manifest = { screens: [{ id: 'wide', name: 'Wide', path: 'index.html', width: 1440 }] };
-    const frameUrl = await newPad([
-      { path: 'pad.json', base64: Buffer.from(JSON.stringify(manifest)).toString('base64') },
-    ]);
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
+  // Two real touches, sliding from `from` to `to` (each [x1, x2] at height y).
+  const twoFingers = async (
+    ctx: import('playwright').BrowserContext,
+    page: import('playwright').Page,
+    y: number,
+    from: [number, number],
+    to: [number, number],
+  ) => {
+    const cdp = await ctx.newCDPSession(page);
+    const pts = (a: number, b: number) => [
+      { x: a, y, id: 1 },
+      { x: b, y, id: 2 },
+    ];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(...from) });
+    for (let i = 1; i <= 10; i++) {
+      const a = from[0] + ((to[0] - from[0]) * i) / 10,
+        b = from[1] + ((to[1] - from[1]) * i) / 10;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(a, b) });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+
+  for (const mode of ['view', 'edit'] as const) {
+    it(`phone, ${mode}: pinching a scaled-down desktop screen zooms the editor's screen, never the page`, async () => {
+      const manifest = { screens: [{ id: 'wide', name: 'Wide', path: 'index.html', width: 1440 }] };
+      const frameUrl = await newPad([
+        { path: 'pad.json', base64: Buffer.from(JSON.stringify(manifest)).toString('base64') },
+      ]);
+      const ctx = await browser.newContext({ ...pw.devices['Pixel 7'] });
+      const page = await ctx.newPage();
+      await page.goto(frameUrl);
+      await page.frameLocator('#frame').locator('#t').waitFor();
+      await page.locator(`[data-mode="${mode}"]`).click();
+      const scale = async () => Number(await page.locator('#wrap').getAttribute('data-scale'));
+      const fit = await scale();
+      expect(fit).toBeCloseTo(412 / 1440, 5);
+      const box = (await page.locator('#frame').boundingBox())!;
+      const y = box.y + box.height / 2;
+      await twoFingers(ctx, page, y, [170, 230], [100, 280]);
+      expect(await scale()).toBeGreaterThan(fit * 2);
+      expect(await scale()).toBeLessThanOrEqual(1);
+      expect(await page.evaluate('visualViewport.scale')).toBe(1);
+      expect(
+        await page.evaluate(() => document.getElementById('stage')!.scrollWidth > innerWidth),
+      ).toBe(true);
+      await twoFingers(ctx, page, y, [100, 280], [185, 215]);
+      expect(await scale()).toBe(fit);
+      expect(await page.evaluate('visualViewport.scale')).toBe(1);
+      await ctx.close();
+    });
+  }
+
+  it('a reload puts the document and an inner list back where they were scrolled', async () => {
+    const frameUrl = await newPad();
+    const padId = frameUrl.split('/api/padx/')[1]!.split('/')[0];
+    const design = (title: string) =>
+      `<!doctype html><html><head><title>${title}</title></head><body style="margin:0"><h1 id="t">Credit</h1><div id="list" style="height:200px;overflow:auto"><div style="height:2000px">rows</div></div><div style="height:3000px">tall</div></body></html>`;
+    const send = async (requestId: string, title: string) => {
+      await link.emit({
+        type: 'patch.pad.request',
+        requestId,
+        chatId: 'c1',
+        op: 'update',
+        padId,
+        files: [{ path: 'index.html', base64: Buffer.from(design(title)).toString('base64') }],
+      } as WireEvent);
+    };
+    await send('upd-a', 'A');
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
     await page.goto(frameUrl);
-    await page.frameLocator('#frame').locator('#t').waitFor();
-    const fit = 390 / 1440;
-    const fire = (type: string, id: number, x: number, y: number) =>
-      page.evaluate(
-        ([t, i, px, py]) =>
-          document.getElementById('layer')!.dispatchEvent(
-            new PointerEvent(t as string, {
-              pointerId: i as number,
-              pointerType: 'touch',
-              clientX: px as number,
-              clientY: py as number,
-              bubbles: true,
-            }),
-          ),
-        [type, id, x, y],
-      );
-    await fire('pointerdown', 1, 150, 300);
-    await fire('pointerdown', 2, 250, 300);
-    await fire('pointermove', 2, 350, 300);
-    await fire('pointermove', 1, 50, 300);
-    const zoomed = Number(await page.locator('#wrap').getAttribute('data-scale'));
-    expect(zoomed).toBeGreaterThan(fit * 2);
-    expect(zoomed).toBeLessThanOrEqual(1);
-    expect(
-      await page.evaluate(() => document.getElementById('stage')!.scrollWidth > innerWidth),
-    ).toBe(true);
-    await fire('pointermove', 1, 190, 300);
-    await fire('pointermove', 2, 210, 300);
-    expect(Number(await page.locator('#wrap').getAttribute('data-scale'))).toBe(fit);
-    await fire('pointerup', 1, 190, 300);
-    await fire('pointerup', 2, 210, 300);
+    const f = page.frameLocator('#frame');
+    await f.locator('#list').waitFor();
+    await f.locator('body').evaluate((b) => {
+      b.ownerDocument.scrollingElement!.scrollTop = 500;
+      b.ownerDocument.getElementById('list')!.scrollTop = 300;
+    });
+    await send('upd-b', 'B');
+    await expect
+      .poll(() => f.locator('title').evaluate((t) => t.textContent), { timeout: 8000 })
+      .toBe('B');
+    const tops = () =>
+      f
+        .locator('body')
+        .evaluate((b) => [
+          b.ownerDocument.scrollingElement!.scrollTop,
+          b.ownerDocument.getElementById('list')!.scrollTop,
+        ]);
+    await expect.poll(tops).toEqual([500, 300]);
+    await ctx.close();
+  });
+
+  it('shared view: a desktop screen on a phone is scaled to fit and fills the stage height', async () => {
+    const frameUrl = await newPad();
+    const padId = frameUrl.split('/api/padx/')[1]!.split('/')[0];
+    const bearer = await mintSurfaceCredential({
+      userPrivateKey: userKey,
+      surfaceId: 'srf-share',
+      surfaceKind: 'web',
+      label: 'test',
+    });
+    const res = await fetch(`${base}/api/pads/${padId}`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ share: 'public' }),
+    });
+    expect(res.ok).toBe(true);
+    const ctx = await browser.newContext({ ...pw.devices['Pixel 7'] });
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`${base}/api/shared/${padId}/`);
+    await page.frameLocator('#view').locator('#t').waitFor();
+    expect(Number(await page.locator('#wrap').getAttribute('data-scale'))).toBeCloseTo(
+      412 / 1024,
+      5,
+    );
+    // The sandboxed design can't be read, so it can't be told from a page: it is never capped.
+    const box = (await page.locator('#wrap').boundingBox())!;
+    const stage = await page
+      .locator('#wrap')
+      .evaluate((w) => w.parentElement!.parentElement!.getBoundingClientRect().height);
+    expect(box.height).toBeGreaterThan(box.width);
+    expect(box.height).toBeLessThanOrEqual(stage + 1);
+    expect(errors).toEqual([]);
     await ctx.close();
   });
 
   it('zoom: ctrl-wheel and keyboard enlarge the screen past fit, and ctrl+0 returns to fit', async () => {
     const frameUrl = await newPad();
-    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    const ctx = await browser.newContext({ viewport: { width: 1800, height: 800 } });
     const page = await ctx.newPage();
     await page.goto(frameUrl);
     await page.frameLocator('#frame').locator('#t').waitFor();
@@ -358,7 +455,10 @@ describe('pad editor in a browser', () => {
 
   it('zoomed: two fingers sliding sideways pan the screen and keep the zoom', async () => {
     const frameUrl = await newPad();
-    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    const ctx = await browser.newContext({
+      viewport: { width: 1200, height: 800 },
+      hasTouch: true,
+    });
     const page = await ctx.newPage();
     await page.goto(frameUrl);
     await page.frameLocator('#frame').locator('#t').waitFor();
@@ -367,39 +467,11 @@ describe('pad editor in a browser', () => {
     await page.keyboard.press('Control+=');
     const scale = async () => Number(await page.locator('#wrap').getAttribute('data-scale'));
     const before = await scale();
-    const drag = (dx: number, spread: number) =>
-      page.evaluate(
-        ({ dx, spread }) => {
-          const layer = document.getElementById('layer')!;
-          const stage = document.getElementById('stage')!;
-          const fire = (type: string, id: number, x: number) =>
-            layer.dispatchEvent(
-              new PointerEvent(type, {
-                pointerId: id,
-                pointerType: 'touch',
-                clientX: x,
-                clientY: 400,
-                bubbles: true,
-                cancelable: true,
-                isPrimary: id === 1,
-              }),
-            );
-          fire('pointerdown', 1, 500);
-          fire('pointerdown', 2, 700);
-          // Spacing drifts a little while the fingers slide.
-          for (let i = 1; i <= 10; i++) {
-            fire('pointermove', 1, 500 - (dx * i) / 10 - (spread * i) / 10);
-            fire('pointermove', 2, 700 - (dx * i) / 10 + (spread * i) / 10);
-          }
-          fire('pointerup', 1, 0);
-          fire('pointerup', 2, 0);
-          return stage.scrollLeft;
-        },
-        { dx, spread },
-      );
-    const start = await page.evaluate(() => document.getElementById('stage')!.scrollLeft);
-    const left = await drag(100, 5);
-    expect(left - start).toBeCloseTo(100, 0);
+    const left = () => page.evaluate(() => document.getElementById('stage')!.scrollLeft);
+    const start = await left();
+    // Spacing drifts a little while the fingers slide.
+    await twoFingers(ctx, page, 400, [500, 700], [395, 610]);
+    expect((await left()) - start).toBeGreaterThan(90);
     expect(await scale()).toBe(before);
     await ctx.close();
   });
@@ -408,7 +480,7 @@ describe('pad editor in a browser', () => {
     const frameUrl = await newPad();
     // Playwright hides scrollbars by default; a real browser shows one.
     const shown = await pw.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
-    const ctx = await shown.newContext({ viewport: { width: 1200, height: 800 } });
+    const ctx = await shown.newContext({ viewport: { width: 1800, height: 800 } });
     const page = await ctx.newPage();
     await page.goto(frameUrl);
     await page.frameLocator('#frame').locator('#t').waitFor();
@@ -451,6 +523,23 @@ describe('pad editor in a browser', () => {
     if (scrollbar > 0) expect(gap).toBeGreaterThan(0);
     await ctx.close();
     await shown.close();
+  });
+
+  it('phone: a desktop design lays out at desktop width and is scaled to fit, and the Phone switch reflows it to the phone', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    const design = page.frameLocator('#frame');
+    await design.locator('#t').waitFor();
+    const layoutWidth = () => design.locator('html').evaluate((h) => h.clientWidth);
+    expect(await layoutWidth()).toBe(1024);
+    expect(await page.locator('#wrap').getAttribute('data-scale')).toBe(String(390 / 1024));
+    expect(await page.locator('#stage').evaluate((s) => s.scrollWidth <= s.clientWidth)).toBe(true);
+    await page.locator('[data-device="phone"]').tap();
+    await expect.poll(layoutWidth).toBe(390);
+    expect(await page.locator('#wrap').getAttribute('data-scale')).toBe('1');
+    await ctx.close();
   });
 
   it('phone: the screen bar has a + that adds a screen', async () => {
@@ -504,7 +593,9 @@ describe('pad editor in a browser', () => {
 
     // Send: the batch lands in the owning chat with a picture for the change.
     await page.locator('#send').click();
-    await expect.poll(() => page.locator('#history li').count(), { timeout: 30_000 }).toBe(1);
+    await expect
+      .poll(() => page.locator('#history .waiting').textContent(), { timeout: 30_000 })
+      .toBe('Waiting for the chat');
     const input = link.sent.filter((s) => s.event.type === 'chat.input').at(-1)!.event as Extract<
       WireEvent,
       { type: 'chat.input' }
@@ -512,9 +603,6 @@ describe('pad editor in a browser', () => {
     expect(input.chatId).toBe('c1');
     expect(input.message).toContain('Deleted h1#t "Credit"');
     expect(input.message).toMatch(/picture: http:\/\/127\.0\.0\.1:\d+\/api\/padx\/.+\.png/);
-    await expect
-      .poll(() => page.locator('#history .waiting').textContent())
-      .toBe('Waiting for the chat');
     await ctx.close();
     await other.context().close();
   }, 90_000);

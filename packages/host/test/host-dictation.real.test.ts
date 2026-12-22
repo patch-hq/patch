@@ -22,22 +22,24 @@ describe.skipIf(!accurateDir || !liveDir || !wavPath)('host dictation (real mode
     await Promise.all([live.warm(), accurate.warm()]);
     const sent: Array<AudioEvent & { at: number }> = [];
     const t0 = Date.now();
-    const session = new HostDictationSession(
-      { sessionId: 's', chatId: 'c' },
-      { logger, sendAudio: (e) => sent.push({ ...e, at: Date.now() - t0 }), live, accurate },
-    );
-    session.onSessionStart();
+    const session = new HostDictationSession('s', {
+      logger,
+      sendAudio: (e) => sent.push({ ...e, at: Date.now() - t0 }),
+      live,
+      accurate,
+    });
+    session.start();
     const speech = pcmFromWav(readFileSync(wavPath!));
     const audio = new Int16Array(speech.length * 2 + 24000);
     audio.set(speech, 0);
     audio.set(speech, speech.length + 24000);
     // Real time: 100 ms chunks, 100 ms apart.
     for (let i = 0; i < audio.length; i += 1600) {
-      await session.onMicFrame(audio.subarray(i, i + 1600));
+      session.onMicFrame(audio.subarray(i, i + 1600));
       await new Promise((r) => setTimeout(r, 100));
     }
     const stopAt = Date.now();
-    await session.finishDictation();
+    await session.finish();
     const stopMs = Date.now() - stopAt;
     const partials = sent.filter((e) => e.type === 'audio.transcript_partial') as Array<{
       text: string;

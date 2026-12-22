@@ -14,6 +14,7 @@ export const COMPOSER_PENDING_KEY = 'patch.composerDraftPending';
 
 const sync = createDraftSync<string>({
   pendingKey: COMPOSER_PENDING_KEY,
+  removing: (chatId): boolean => useComposerDraftStore.getState().drafts[chatId] === undefined,
   event: (chatId): WireEvent => {
     const text = useComposerDraftStore.getState().drafts[chatId];
     return text === undefined

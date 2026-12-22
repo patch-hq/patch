@@ -1,6 +1,6 @@
 // The bar at the top of a chat tab: its chips, its tools and its ⋯ menu.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { ChatBar } from '../components/ChatBar.js';
 import { focusedRef } from '../model/select.js';
@@ -77,7 +77,7 @@ describe('the bar’s actions', () => {
     render(<ChatBar row={row()} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-pin'));
-    expect(pinChat).toHaveBeenCalledWith('c1', true);
+    await waitFor(() => expect(pinChat).toHaveBeenCalledWith('c1', true, expect.anything()));
     cleanup();
     render(<ChatBar row={row({ pinned: true })} />);
     fireEvent.click(screen.getByTestId('action-more'));

@@ -24,6 +24,9 @@ import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
+import '../src/stores/pendingRows';
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
@@ -34,7 +37,6 @@ const { snoozeChatSpy, queryChatsSpy } = vi.hoisted(() => ({
 }));
 vi.mock('../src/api/rest', () => ({
   api: {
-    snoozeChat: snoozeChatSpy,
     queryChats: queryChatsSpy,
     listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
   },
@@ -89,7 +91,9 @@ beforeEach(() => {
     surfaceId: null,
   });
   __resetRouterMock();
+  resetOutbox();
   snoozeChatSpy.mockClear();
+  mockClientApi({ snoozeChat: snoozeChatSpy });
 });
 
 afterEach(() => {
@@ -161,6 +165,8 @@ describe('Snoozed — grouped by when it wakes', () => {
     const tray = findHost(screen.root, byTestId('swipe-tray-left'));
     findHost(tray, (i) => i.props['accessibilityLabel'] === 'Unsnooze chat').props['onPress']();
 
-    expect(snoozeChatSpy).toHaveBeenCalledWith('c1', null);
+    await vi.waitFor(() =>
+      expect(snoozeChatSpy).toHaveBeenCalledWith('c1', null, undefined, false, expect.anything()),
+    );
   });
 });

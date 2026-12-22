@@ -2,7 +2,7 @@
 // first surface sets it, a device somewhere else offers to switch, and "Not
 // now" holds for that zone until the device moves to another.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import type { AccountPreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
@@ -14,11 +14,12 @@ vi.mock('@patch/wire', async (importOriginal) => ({
 }));
 
 import { TimeZoneOffer } from '../components/TimeZoneOffer.js';
-import { AccountPage } from '../routes/settings/AccountPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@patch/client';
 import { sharedState } from './sharedHelpers.js';
+import { readAppCssResolved } from '../styles/readAppCss.js';
 
 function account(timezone: string): void {
   usePreferencesStore.getState().apply(sharedState({ settings: { timezone } }));
@@ -32,7 +33,7 @@ beforeEach(() => {
   vi.spyOn(api, 'setPreferences').mockImplementation(async (patch) => {
     saved.push(patch);
     const preferences = {
-      ...usePreferencesStore.getState().preferences,
+      ...requirePreferences(),
       ...patch,
     } as AccountPreferences;
     return { preferences };
@@ -50,7 +51,7 @@ describe('TimeZoneOffer', () => {
     render(<TimeZoneOffer />);
     await waitFor(() => expect(saved).toEqual([{ timezone: 'Europe/London' }]));
     expect(screen.queryByTestId('timezone-offer')).toBeNull();
-    expect(usePreferencesStore.getState().preferences.timezone).toBe('Europe/London');
+    expect(requirePreferences().timezone).toBe('Europe/London');
   });
 
   it('a device in the account zone shows nothing', () => {
@@ -71,6 +72,13 @@ describe('TimeZoneOffer', () => {
     fireEvent.click(screen.getByTestId('timezone-offer-update'));
     await waitFor(() => expect(saved).toEqual([{ timezone: 'Europe/Paris' }]));
     await waitFor(() => expect(screen.queryByTestId('timezone-offer')).toBeNull());
+  });
+
+  it('is pinned to the top of the window, never the bottom where the composer Send button is', () => {
+    const rule = /\.tz-offer\s*\{([^{}]*)\}/.exec(readAppCssResolved())?.[1] ?? '';
+    expect(rule).toMatch(/position:\s*fixed/);
+    expect(rule).toMatch(/\btop:/);
+    expect(rule).not.toMatch(/\bbottom:/);
   });
 
   it('Not now is remembered for that zone, and asked again when the zone changes', () => {
@@ -106,7 +114,7 @@ describe('Settings → Account time zone', () => {
     render(
       <SettingsFrame>
         <QueryClientProvider client={new QueryClient()}>
-          <AccountPage />
+          <SettingsPageView pageId="account" />
         </QueryClientProvider>
       </SettingsFrame>,
     );

@@ -67,8 +67,13 @@ class FakeProvider implements ProviderSession {
   emit(e: SessionEvent): void {
     this.handler(e);
   }
-  crash(): void {
-    this.emit({ type: 'exited', code: 1, signal: null });
+  crash(detail?: string): void {
+    this.emit({
+      type: 'exited',
+      code: 1,
+      signal: null,
+      ...(detail === undefined ? {} : { detail }),
+    });
   }
 }
 
@@ -121,7 +126,7 @@ function harness(
     cutOff: [] as string[][],
     started: [] as string[],
     failed: [] as string[],
-    gaveUp: [] as { ids: string[]; code: number | null }[],
+    gaveUp: [] as { ids: string[]; code: number | null; detail?: string }[],
     startFailed: [] as { ids: string[]; error: string }[],
     get order() {
       return order;
@@ -142,7 +147,11 @@ function harness(
       return false;
     },
     gaveUp: (es, exit) => {
-      calls.gaveUp.push({ ids: es.map((e) => e.localId), code: exit.code });
+      calls.gaveUp.push({
+        ids: es.map((e) => e.localId),
+        code: exit.code,
+        ...(exit.detail === undefined ? {} : { detail: exit.detail }),
+      });
     },
     requiresAction: () => undefined,
     startFailed: (es, err) => {
@@ -235,24 +244,6 @@ describe('ledger', () => {
     }
     expect(l.has('m0')).toBe(false);
     expect(l.has(`m${KEPT_FINISHED + 4}`)).toBe(true);
-  });
-
-  it('migrates what an older host recorded, once', () => {
-    const path = join(dir, 'session.json');
-    const migrate = vi.fn(() => [
-      {
-        localId: 'old',
-        uuid: uuidOf('old'),
-        mode: 'normal' as const,
-        content: 'owed',
-        turn: {},
-      },
-    ]);
-    expect(new Ledger(path, 'b0', () => now, migrate).in('accepted').map((e) => e.localId)).toEqual(
-      ['old'],
-    );
-    new Ledger(path, 'b0', () => now, migrate);
-    expect(migrate).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -497,6 +488,18 @@ describe('ChatSession', () => {
     expect(h.procs).toHaveLength(3);
     expect(h.ledger.in('accepted')).toHaveLength(1);
     expect(h.calls.gaveUp).toEqual([{ ids: ['a'], code: 1 }]);
+  });
+
+  it('tells the owner why the process died when it gives up', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.crash();
+    await vi.waitFor(() => expect(h.procs).toHaveLength(2));
+    h.procs[1]!.crash();
+    await vi.waitFor(() => expect(h.procs).toHaveLength(3));
+    h.procs[2]!.crash('ENOSPC: no space left on device');
+    await vi.waitFor(() => expect(h.calls.gaveUp).toHaveLength(1));
+    expect(h.calls.gaveUp[0]!.detail).toBe('ENOSPC: no space left on device');
   });
 
   it('waits the retry policy before starting the process again, not at once', async () => {

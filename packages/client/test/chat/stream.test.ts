@@ -28,6 +28,7 @@ const row = (chatId: string): RowInput => ({
   pinnedAt: null,
   disabled: false,
   lastUpdated: 1,
+  lastActivityAt: 1,
   chatStatus: { state: 'idle', since: 0 },
 });
 const message = (chatId: string, seq: number, content = `m${seq}`) => ({
@@ -82,7 +83,6 @@ describe('the chat stream', () => {
     socket.receive({
       type: 'chat.error',
       chatId: 'c1',
-      seq: -1,
       error: { code: 'x', message: 'm' },
     });
     vi.advanceTimersByTime(STORE_BATCH_MS);
@@ -96,12 +96,11 @@ describe('the chat stream', () => {
     socket.receive({
       type: 'chat.error',
       chatId: 'c1',
-      seq: -1,
       error: { code: 'x', message: 'm' },
     });
     h.conn.flush();
     expect(store().replaying).toEqual({});
-    socket.receive({ type: 'chat.error', seq: -1, error: { code: 'x', message: 'm' } });
+    socket.receive({ type: 'chat.error', error: { code: 'x', message: 'm' } });
     h.conn.flush();
   });
 
@@ -111,7 +110,6 @@ describe('the chat stream', () => {
     const stop = hostRefused.subscribe(refused);
     socket.receive({
       type: 'chat.error',
-      seq: -1,
       chatId: 'pending-spawn',
       error: { code: 'host_error', message: 'no' },
     });

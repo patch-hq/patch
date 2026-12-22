@@ -1,7 +1,7 @@
 import React from 'react';
 import { type Href, useRouter } from 'expo-router';
 import { errorCopy, promptForNoteLabel } from '@patch/wire';
-import { promptHref } from '../../settings/PromptLink';
+import { promptHref } from '../../settings/rows/PromptRow';
 import { type ChatEventEntry, useChatStore, draftLinkedChat, linkedChatError } from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
 

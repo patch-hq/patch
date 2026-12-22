@@ -27,6 +27,7 @@ import { useChatStore, usePresenceStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
 import { lightColors } from '../src/lib/theme';
 import { putSettings } from './testUtils/settingsFixtures';
+import { __getLastAlert } from './stubs/react-native';
 
 /** The one registered host these screens address (spec/03 § Host events). */
 const HOST = 'd1';
@@ -35,33 +36,48 @@ function setKey(r: ReturnType<typeof renderRN>, v: string) {
   findHost(r.root, byTestId('job-ensure-key')).props.onChangeText(v);
 }
 
+import { clearDeviceCopies } from '@patch/client';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
 vi.mock('../src/api/rest', () => ({
   api: {
-    getJob: vi.fn(),
-    createJob: vi.fn(),
-    patchJob: vi.fn(),
     deleteJob: vi.fn(),
     skills: vi.fn(),
     models: vi.fn(),
-    listJobs: vi.fn(),
     listAddresses: vi.fn(),
   },
 }));
 
+const storedJob = vi.fn();
+const createJobSpy = vi.fn();
+const patchJobSpy = vi.fn();
+const listJobsSpy = vi.fn();
+
 beforeEach(() => {
+  clearDeviceCopies();
+  resetOutbox();
+  storedJob.mockReset();
+  createJobSpy.mockReset().mockResolvedValue({});
+  patchJobSpy.mockReset().mockResolvedValue({});
+  mockClientApi({
+    createJob: createJobSpy,
+    patchJob: patchJobSpy,
+    listJobs: async () => {
+      const others = (await listJobsSpy()) as { jobs: unknown[] };
+      const stored = await storedJob();
+      return { jobs: [...(stored ? [stored] : []), ...others.jobs] };
+    },
+  });
   putSettings({ preferences: { timezone: 'Europe/London' } });
-  vi.mocked(api.getJob).mockReset();
-  vi.mocked(api.createJob).mockReset();
-  vi.mocked(api.patchJob).mockReset();
   vi.mocked(api.deleteJob).mockReset();
   vi.mocked(api.skills).mockReset().mockResolvedValue({ skills: [] });
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
-  vi.mocked(api.listJobs).mockReset().mockResolvedValue({ jobs: [] });
+  listJobsSpy.mockReset().mockResolvedValue({ jobs: [] });
   vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   __resetRouterMock();
   __setLocalSearchParams({});
   useChatStore.getState()._reset();
-  useFolderStore.getState()._reset();
+  useFolderStore.setState(useFolderStore.getInitialState(), true);
   // Every folder list and every browse is scoped to ONE host (spec/04
   // § Folders / § Browsing), so the roster carries the single registered host
   // these screens address. Without it `defaultHostId` is null and the screen
@@ -256,7 +272,7 @@ describe('JobEditor — Skill picker', () => {
       },
     ]);
     vi.mocked(api.skills).mockResolvedValue({ skills: ['life-coach'] });
-    vi.mocked(api.patchJob).mockResolvedValue({});
+    patchJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     selectPill(r, 'job-action-type', 'Message an existing chat');
@@ -299,16 +315,6 @@ describe('JobEditor — Skill Edit link', () => {
     );
   });
 
-  it('shows the reason instead of a link when the host reports no skill files (an older host)', async () => {
-    useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.skills).mockResolvedValue({ skills: ['life-coach'] }); // no `paths`
-    const r = renderRN(<JobEditor />);
-    await flush();
-    pickOption(r, 'job-skill', 'life-coach');
-    expect(queryHost(r.root, byTestId('job-skill-edit'))).toBeNull();
-    expect(hasText(r.root, 'host does not report skill files')).toBe(true);
-  });
-
   it("for a message action, links through the RECIPIENT chat's host, not the spawn host", async () => {
     useChatStore.getState().hydrate([
       {
@@ -349,7 +355,7 @@ describe('JobEditor — Prompt field', () => {
     expect(findHost(r.root, byTestId('job-prompt')).props.value).toBe('summarize my day');
   });
 
-  it('binds to messagePrompt for message and updates on change, independent of spawnPrompt', async () => {
+  it('carries the prompt over when the action becomes a message, and edits the same prompt', async () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'c1',
@@ -366,7 +372,7 @@ describe('JobEditor — Prompt field', () => {
     await flush();
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('spawn text'); // still spawn mode
     selectPill(r, 'job-action-type', 'Message an existing chat');
-    expect(findHost(r.root, byTestId('job-prompt')).props.value).toBe(''); // messagePrompt starts empty
+    expect(findHost(r.root, byTestId('job-prompt')).props.value).toBe('spawn text');
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('message text');
     expect(findHost(r.root, byTestId('job-prompt')).props.value).toBe('message text');
   });
@@ -510,7 +516,7 @@ describe('JobEditor — action type: script', () => {
 
   it('saves the command, the folder and the timeout — and no skill or prompt', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.createJob).mockResolvedValue({});
+    createJobSpy.mockResolvedValue({});
     const GATE = 'set -euo pipefail\necho "queue empty — holding"\nexit 0';
     const r = renderRN(<JobEditor />);
     await flush();
@@ -522,8 +528,8 @@ describe('JobEditor — action type: script', () => {
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
 
-    expect(api.createJob).toHaveBeenCalledTimes(1);
-    const body = vi.mocked(api.createJob).mock.calls[0]![0] as {
+    expect(createJobSpy).toHaveBeenCalledTimes(1);
+    const body = createJobSpy.mock.calls[0]![0] as {
       action: Record<string, unknown>;
     };
     expect(body.action['type']).toBe('script');
@@ -535,12 +541,40 @@ describe('JobEditor — action type: script', () => {
     expect(body.action['prompt']).toBeUndefined();
   });
 
+  it('sends a padded timeout as the number, a blank one as none, and refuses one that is not a number', async () => {
+    useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
+    createJobSpy.mockResolvedValue({});
+    const r = renderRN(<JobEditor />);
+    await flush();
+    findHost(r.root, byTestId('job-name')).props.onChangeText('gate');
+    selectPill(r, 'job-action-type', 'Run a script');
+    await flush();
+    findHost(r.root, byTestId('job-script-command')).props.onChangeText('exit 0');
+    const save = async (timeout: string): Promise<void> => {
+      findHost(r.root, byTestId('job-script-timeout')).props.onChangeText(timeout);
+      findHost(r.root, byTestId('job-save')).props.onPress();
+      await flush();
+    };
+    await save('30s');
+    expect(createJobSpy).not.toHaveBeenCalled();
+    expect(__getLastAlert()?.title).toBe('Check the form');
+    await save('   ');
+    expect(createJobSpy.mock.calls[0]![0]).toMatchObject({
+      action: { command: 'exit 0' },
+    });
+    expect(createJobSpy.mock.calls[0]![0]).not.toHaveProperty('action.timeoutMs');
+    await save(' 90000 ');
+    expect(createJobSpy.mock.calls[1]![0]).toMatchObject({
+      action: { timeoutMs: 90000 },
+    });
+  });
+
   it('an existing gate job round-trips its command back out unchanged', async () => {
     // The phone must not be a way to LOSE a gate: it could already open one of
     // these jobs and save it, with the command nowhere on screen.
     const GATE = '#!/usr/bin/env bash\nQUIET_FROM=23\nexit 0';
     __setLocalSearchParams({ id: 'j_1' });
-    vi.mocked(api.getJob).mockResolvedValue({
+    storedJob.mockResolvedValue({
       id: 'j_1',
       name: 'Foreman: 15-min gate',
       enabled: true,
@@ -557,15 +591,15 @@ describe('JobEditor — action type: script', () => {
       createdAt: 1,
       updatedAt: 1,
     });
-    vi.mocked(api.patchJob).mockResolvedValue({});
+    patchJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     expect(findHost(r.root, byTestId('job-script-command')).props.value).toBe(GATE);
+    findHost(r.root, byTestId('job-name')).props.onChangeText('Renamed');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.patchJob).mock.calls[0]![1] as { action: Record<string, unknown> };
-    expect(body.action['command']).toBe(GATE);
-    expect(body.action['timeoutMs']).toBe(120000);
+    // Untouched, so not sent: the server keeps the command.
+    expect(patchJobSpy.mock.calls[0]![1]).toEqual({ name: 'Renamed' });
   });
 });
 
@@ -600,7 +634,7 @@ describe('JobEditor — the gate', () => {
 
   it('saves the gate alongside an ordinary spawn action', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.createJob).mockResolvedValue({});
+    createJobSpy.mockResolvedValue({});
     const GATE = 'set -euo pipefail\ntest -s queue || { echo "empty — holding"; exit 1; }';
     const r = renderRN(<JobEditor />);
     await flush();
@@ -612,7 +646,7 @@ describe('JobEditor — the gate', () => {
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
 
-    const body = vi.mocked(api.createJob).mock.calls[0]![0] as {
+    const body = createJobSpy.mock.calls[0]![0] as {
       gate: Record<string, unknown>;
       action: Record<string, unknown>;
     };
@@ -626,7 +660,7 @@ describe('JobEditor — the gate', () => {
   it('an existing gated job round-trips its gate back out unchanged', async () => {
     const GATE = '#!/usr/bin/env bash\nQUIET_FROM=23\nexit 1';
     __setLocalSearchParams({ id: 'j_1' });
-    vi.mocked(api.getJob).mockResolvedValue({
+    storedJob.mockResolvedValue({
       id: 'j_1',
       name: 'Foreman',
       enabled: true,
@@ -638,24 +672,23 @@ describe('JobEditor — the gate', () => {
       createdAt: 1,
       updatedAt: 1,
     });
-    vi.mocked(api.patchJob).mockResolvedValue({});
+    patchJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     // Arrives with the gate already on and its script in the field.
     expect(findHost(r.root, byTestId('job-gate-command')).props.value).toBe(GATE);
     expect(findHost(r.root, byTestId('job-gate-timeout')).props.value).toBe('120000');
+    findHost(r.root, byTestId('job-name')).props.onChangeText('Renamed');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.patchJob).mock.calls[0]![1] as { gate: Record<string, unknown> };
-    expect(body.gate['command']).toBe(GATE);
-    expect(body.gate['timeoutMs']).toBe(120000);
+    expect(patchJobSpy.mock.calls[0]![1]).toEqual({ name: 'Renamed' });
   });
 
   it('unticking the gate posts gate: null, so it actually clears', async () => {
     // An omitted key LEAVES the stored gate in place, so unticking has to say so
     // explicitly or the phone would silently fail to remove one.
     __setLocalSearchParams({ id: 'j_1' });
-    vi.mocked(api.getJob).mockResolvedValue({
+    storedJob.mockResolvedValue({
       id: 'j_1',
       name: 'Foreman',
       enabled: true,
@@ -666,7 +699,7 @@ describe('JobEditor — the gate', () => {
       createdAt: 1,
       updatedAt: 1,
     });
-    vi.mocked(api.patchJob).mockResolvedValue({});
+    patchJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     findHost(r.root, byTestId('job-gate-on')).props.onPress();
@@ -674,7 +707,7 @@ describe('JobEditor — the gate', () => {
     expect(findAllHost(r.root, byTestId('job-gate-command')).length).toBe(0);
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.patchJob).mock.calls[0]![1] as { gate: unknown };
+    const body = patchJobSpy.mock.calls[0]![1] as { gate: unknown };
     expect(body.gate).toBeNull();
   });
 
@@ -689,7 +722,7 @@ describe('JobEditor — the gate', () => {
     findHost(r.root, byTestId('job-gate-folder')).props.onChangeText('');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    expect(api.createJob).not.toHaveBeenCalled();
+    expect(createJobSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -699,10 +732,10 @@ describe('JobEditor — the gate', () => {
 describe('JobEditor — Group field', () => {
   it('is a dropdown of groups already in use, with New group… for free text, trimmed on create', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.listJobs).mockResolvedValue({
+    listJobsSpy.mockResolvedValue({
       jobs: [{ group: 'Finance' }, { group: 'Watchers' }],
     });
-    vi.mocked(api.createJob).mockResolvedValue({});
+    createJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     expect(pickerLabel(r, 'job-group')).toBe('Ungrouped');
@@ -713,13 +746,13 @@ describe('JobEditor — Group field', () => {
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('water the plants');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.createJob).mock.calls[0]![0] as { group: string };
+    const body = createJobSpy.mock.calls[0]![0] as { group: string };
     expect(body.group).toBe('Home');
   });
 
   it('picking an existing group needs no free-text field', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [{ group: 'Finance' }] });
+    listJobsSpy.mockResolvedValue({ jobs: [{ group: 'Finance' }] });
     const r = renderRN(<JobEditor />);
     await flush();
     pickOption(r, 'job-group', 'Finance');
@@ -731,7 +764,7 @@ describe('JobEditor — Group field', () => {
 describe('JobEditor — ensure action extras', () => {
   it('shows a Deduplication key field on create, and a key makes it a continue action', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.createJob).mockResolvedValue({});
+    createJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     expect(queryHost(r.root, byTestId('job-ensure-key'))).not.toBeNull();
@@ -743,7 +776,7 @@ describe('JobEditor — ensure action extras', () => {
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('remind');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.createJob).mock.calls[0]![0] as { action: Record<string, unknown> };
+    const body = createJobSpy.mock.calls[0]![0] as { action: Record<string, unknown> };
     expect(body.action['key']).toBe('{{payload.event_data.id}}');
     expect(body.action['type']).toBe('continue');
   });
@@ -752,7 +785,7 @@ describe('JobEditor — ensure action extras', () => {
 describe('JobEditor — Permission mode (spawn only)', () => {
   it('shows the mode picker only for spawn, defaults to Auto, and omits it unless changed', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.createJob).mockResolvedValue({});
+    createJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     expect(hasText(r.root, 'Permission mode')).toBe(true);
@@ -760,7 +793,7 @@ describe('JobEditor — Permission mode (spawn only)', () => {
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('sweep');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const untouched = vi.mocked(api.createJob).mock.calls[0]![0] as {
+    const untouched = createJobSpy.mock.calls[0]![0] as {
       action: Record<string, unknown>;
     };
     expect(untouched.action).not.toHaveProperty('permissionMode');
@@ -768,7 +801,7 @@ describe('JobEditor — Permission mode (spawn only)', () => {
 
   it('picking a mode other than Auto is posted, and the control is hidden for persistent chat', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.createJob).mockResolvedValue({});
+    createJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     selectPill(r, 'job-spawn-permission-mode', 'Plan only');
@@ -776,7 +809,7 @@ describe('JobEditor — Permission mode (spawn only)', () => {
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('sweep');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.createJob).mock.calls[0]![0] as { action: Record<string, unknown> };
+    const body = createJobSpy.mock.calls[0]![0] as { action: Record<string, unknown> };
     expect(body.action['permissionMode']).toBe('plan');
 
     selectPill(r, 'job-action-type', 'Create a new chat');
@@ -788,7 +821,7 @@ describe('JobEditor — Permission mode (spawn only)', () => {
 describe('JobEditor — Send agent trigger payload toggle', () => {
   it('unticking it posts includePayload: false', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.createJob).mockResolvedValue({});
+    createJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     expect(findHost(r.root, byTestId('job-include-payload')).props.value).toBe(true);
@@ -797,7 +830,7 @@ describe('JobEditor — Send agent trigger payload toggle', () => {
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('go');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.createJob).mock.calls[0]![0] as { action: Record<string, unknown> };
+    const body = createJobSpy.mock.calls[0]![0] as { action: Record<string, unknown> };
     expect(body.action['includePayload']).toBe(false);
   });
 });
@@ -805,7 +838,7 @@ describe('JobEditor — Send agent trigger payload toggle', () => {
 describe('JobEditor — Hide chat / Notify toggles', () => {
   it('default to off / on, and post only what changed from the default', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.createJob).mockResolvedValue({});
+    createJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     findHost(r.root, byTestId('job-spawn-hidden')).props.onValueChange(true);
@@ -814,7 +847,7 @@ describe('JobEditor — Hide chat / Notify toggles', () => {
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('go');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.createJob).mock.calls[0]![0] as { action: Record<string, unknown> };
+    const body = createJobSpy.mock.calls[0]![0] as { action: Record<string, unknown> };
     expect(body.action['startHidden']).toBe(true);
     expect(body.action['notifyOnComplete']).toBe(false);
   });

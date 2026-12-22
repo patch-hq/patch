@@ -144,12 +144,29 @@ describe('replacing a file', () => {
     await settle();
     expect(keys()).toEqual(['srv-edited.png:uploaded', 'srv-t.txt:uploaded']);
     expect(draftFiles.released).toEqual(['blob:p.png']);
+  });
+
+  it('says so when the old copy cannot be deleted, and still uploads the new one', async () => {
+    store().attach('c', chat, [txt]);
+    await settle();
     draftFiles.remove = async () => {
-      throw new Error('already gone');
+      throw new Error('no');
     };
     store().replaceFile('c', chat, 'srv-t.txt', txt);
     await settle();
-    expect(toasts.errors).toEqual([]);
+    expect(toasts.errors.map((e) => e.title)).toEqual([errorCopy.failed('remove')]);
+    expect(keys()).toEqual(['srv-t.txt:uploaded']);
+  });
+
+  it('says so when a discarded upload cannot be deleted', async () => {
+    store().attach('c', chat, [txt]);
+    await settle();
+    draftFiles.remove = async () => {
+      throw new Error('no');
+    };
+    store().discardAll('c', chat);
+    await settle();
+    expect(toasts.errors.map((e) => e.title)).toEqual([errorCopy.failed('remove')]);
   });
 });
 

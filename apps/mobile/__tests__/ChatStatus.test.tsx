@@ -18,7 +18,6 @@ import {
 } from './testUtils/render';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { useOutageStore } from '../src/stores/outageStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet, tapRow } from './testUtils/status';
 import { toastText } from './helpers/errorTitle';
@@ -39,9 +38,12 @@ const apiMocks = vi.hoisted(() => ({
   getJob: vi.fn(async () => ({ name: 'Nightly' })),
 }));
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
+import '../src/stores/pendingRows';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
+import { outbox } from '@patch/client';
 
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
-const { usePreferencesStore } = await import('@patch/client');
 
 const review = vi.fn();
 
@@ -81,6 +83,8 @@ const flush = async (): Promise<void> => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetOutbox();
+  mockClientApi({ archiveChat: apiMocks.archiveChat, hideChat: apiMocks.hideChat });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.setState({ hosts: {} });
@@ -201,7 +205,6 @@ describe('Goal', () => {
     actSync(() => findHost(r.root, byTestId('goal-edit-link')).props.onPress());
     expect(findHost(r.root, byTestId('goal-text')).props.value).toBe('Ship it');
     expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Save');
-    usePreferencesStore.getState()._reset();
   });
 
   it('Clear goal clears it; a refused clear puts it back and says so', async () => {
@@ -229,7 +232,7 @@ describe('Tasks', () => {
     expect(hasText(findHost(r.root, byTestId('status-tasks-open')), 'Add tasks')).toBe(true);
     expect(queryHost(r.root, byTestId('task-add-input'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('status-chip-tasks'))).not.toBeNull();
-    actSync(() => findHost(r.root, byTestId('status-sheet-backdrop')).props.onPress());
+    actSync(() => findHost(r.root, byTestId('status-sheet-scrim')).props.onPress());
     expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
     expect(useUiStore.getState().taskAddChatId).toBeNull();
   });
@@ -380,8 +383,10 @@ describe('Archived', () => {
     expect(hasText(findHost(r.root, byTestId('status-archived')), 'Archived')).toBe(true);
     actSync(() => findHost(r.root, byTestId('status-archived-unarchive')).props.onPress());
     await flush();
-    expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false);
-    expect(queryHost(r.root, byTestId('status-chip-archived'))).toBeNull();
+    await vi.waitFor(() =>
+      expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false, expect.anything()),
+    );
+    expect(useChatStore.getState().chats['c1']?.status).toBe('active');
   });
 });
 
@@ -393,23 +398,21 @@ describe('Hidden', () => {
     expect(hasText(findHost(r.root, byTestId('status-hidden')), 'Hidden')).toBe(true);
     actSync(() => findHost(r.root, byTestId('status-hidden-show')).props.onPress());
     await flush();
-    expect(apiMocks.hideChat).toHaveBeenCalledWith('c1', false);
+    await vi.waitFor(() =>
+      expect(apiMocks.hideChat).toHaveBeenCalledWith('c1', false, expect.anything()),
+    );
     expect(useChatStore.getState().chats['c1']?.hidden).toBe(false);
-    expect(queryHost(r.root, byTestId('status-chip-hidden'))).toBeNull();
   });
 
-  it('a refused Show puts the chat back in Hidden and says so', async () => {
+  it('a refused Show stays as a change that was not sent, with no toast', async () => {
     apiMocks.hideChat.mockRejectedValueOnce(new Error('host offline'));
     seed({ hidden: true });
     const r = renderRN(<Harness />);
     openSheet(r);
     actSync(() => findHost(r.root, byTestId('status-hidden-show')).props.onPress());
     await actAsync(async () => {});
-    expect(useChatStore.getState().chats['c1']?.hidden).toBe(true);
-    expect(queryHost(r.root, byTestId('status-chip-hidden'))).not.toBeNull();
-    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
-      'Show failed: host offline',
-    );
+    expect(outbox.list()[0]?.failure?.message).toBe('host offline');
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('an archived chat that keeps the flag shows Archived, not Hidden', () => {
@@ -464,13 +467,6 @@ describe('Signed out (no account connected)', () => {
     const r = renderRN(<Harness />);
     expect(queryHost(r.root, byTestId('status-signed-out'))).toBeNull();
   });
-
-  it('says nothing before the settings have loaded', () => {
-    seed();
-    putSettings(null);
-    const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-signed-out'))).toBeNull();
-  });
 });
 
 describe('Signed out (chat waiting for sign-in)', () => {
@@ -501,29 +497,6 @@ describe('Signed out (chat waiting for sign-in)', () => {
   });
 });
 
-describe('Retired local-model chat', () => {
-  it('says it cannot continue, and New chat opens the new-chat screen on its folder, host and successor model', () => {
-    accounts([true]);
-    seed({ model: 'local/qwen3:8b' });
-    const r = renderRN(<Harness />);
-    expect(hasText(findHost(r.root, byTestId('status-retired-model')), 'cannot continue')).toBe(
-      true,
-    );
-    findHost(r.root, byTestId('status-retired-model-action')).props.onPress();
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/new-chat',
-      params: { hostId: 'd1', folder: '/home/tom/p', model: expect.stringContaining('qwen3:8b') },
-    });
-  });
-
-  it('is absent on a chat on a current model', () => {
-    accounts([true]);
-    seed({ model: 'claude-sonnet-5' });
-    const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-retired-model'))).toBeNull();
-  });
-});
-
 describe('Usage limit', () => {
   it("is the rate-limit card's to say, so the status line carries no second line for it", () => {
     seed({
@@ -539,16 +512,26 @@ describe('Usage limit', () => {
 });
 
 describe('Connection', () => {
-  it('a dropped link is a broken line that opens diagnostics; nothing shows while connected', () => {
+  it("a dropped link adds no line to the chat: the Offline line is the root layout's", () => {
     seed();
-    const ok = renderRN(<Harness />);
-    expect(queryHost(ok.root, byTestId('offline-banner'))).toBeNull();
     usePresenceStore.getState().setConnection('offline');
-    useOutageStore.setState({ outageVisible: true });
     const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('offline-banner'))).not.toBeNull();
-    actSync(() => findHost(r.root, byTestId('offline-banner-action')).props.onPress());
-    expect(useUiStore.getState().diagnosticsOpen).toBe(true);
+    expect(queryHost(r.root, byTestId('offline-banner'))).toBeNull();
+  });
+
+  it('while the link is down the chat says nothing of its host: the phone cannot know', () => {
+    seed({
+      chatStatus: {
+        state: 'host_offline',
+        away: 'offline',
+        awaySince: 1,
+        hostName: 'Mac',
+        since: 1,
+      },
+    });
+    usePresenceStore.getState().setConnection('offline');
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('host-banner'))).toBeNull();
   });
 
   it('a chat the server says is offline is one line naming the host and when it was last seen', () => {

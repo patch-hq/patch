@@ -127,9 +127,15 @@ test('its buttons keep or discard, and it can be dragged where it is out of the 
   expect(Math.abs(again.x - after.x)).toBeLessThan(4);
 
   await page.evaluate(() => {
-    (window as unknown as { __dictationStore: { getState(): { _reset(): void } } }).__dictationStore
-      .getState()
-      ._reset();
+    const store = (
+      window as unknown as {
+        __dictationStore: {
+          setState(s: unknown, replace: boolean): void;
+          getInitialState(): unknown;
+        };
+      }
+    ).__dictationStore;
+    store.setState(store.getInitialState(), true);
   });
   await page.goto('/app/dev-harness.html?chat=thread_manager');
   const token3 = await page.evaluate(() => {

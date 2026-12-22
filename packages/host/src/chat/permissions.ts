@@ -193,9 +193,9 @@ export class ChatPermissions {
       perm.args && typeof perm.args === 'object' ? (perm.args as Record<string, unknown>) : {},
     );
     const window = answerWindow(tool, this.questionExpiry);
-    const resolvedBranch = branchId ?? this.host.events.branchIdFor(chatId);
-    const isActive =
-      resolvedBranch === (this.host.metaStore.read(chatId)?.activeBranchId ?? resolvedBranch);
+    const activeBranchId = this.host.events.branchIdFor(chatId);
+    const resolvedBranch = branchId ?? activeBranchId;
+    const isActive = resolvedBranch === activeBranchId;
     const ev: ChatPermissionRequestEvent = {
       type: 'chat.permission_request',
       chatId,
@@ -210,7 +210,7 @@ export class ChatPermissions {
       ...(window
         ? { expiry: { at: this.host.now() + window.timeoutMs, windowMs: window.timeoutMs } }
         : {}),
-      ...(isActive ? {} : { branchId: resolvedBranch }),
+      branchId: resolvedBranch,
     };
     this.requests.set(requestId, {
       ev,
@@ -232,7 +232,7 @@ export class ChatPermissions {
       outlivesTurn: true,
       // A message answers a question; an approval is a turn paused on purpose.
       ...(question ? { message: 'answers' as const } : {}),
-      ...(ev.branchId !== undefined ? { branchId: ev.branchId } : {}),
+      ...(isActive ? {} : { branchId: resolvedBranch }),
       release: (cause) => this.release(chatId, requestId, cause),
     });
     this.host.events.emit(ev);

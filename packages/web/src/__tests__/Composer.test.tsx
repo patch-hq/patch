@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
+import { api as sharedApi } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import {
@@ -7,7 +9,7 @@ import {
   usePresenceStore,
   useComposerDraftStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
+  requirePreferences,
 } from '@patch/client';
 import { Composer } from '../components/Composer.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -24,6 +26,7 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { composerMicFor } from '../lib/composerMic.js';
 import { api } from '../api/rest.js';
+import { skillsAnswer } from './helpers/skillsAnswer.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import * as imageResizeModule from '../lib/imageResize.js';
 import * as voiceRecorderModule from '../lib/voiceRecorder.js';
@@ -88,7 +91,7 @@ function setRunning(running: boolean): void {
 
 describe('Composer', () => {
   beforeEach(() => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useChatStore.setState({ chats: {} });
     clearSharedAccounts();
     usePresenceStore.getState().setConnection('connected');
@@ -323,7 +326,7 @@ describe('Composer', () => {
     usePresenceStore.getState().setConnection('reconnecting');
     render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).placeholder).toBe(
-      'Reconnecting…',
+      'Can’t reach Patch',
     );
   });
 
@@ -345,21 +348,15 @@ describe('Composer', () => {
     expect(onSend).toHaveBeenCalledWith('hello', {});
   });
 
-  it('blocks sending while offline for a brand-new, not-yet-spawned chat', () => {
-    // spec/12 § Host-offline UX — spawning a new chat can't validate its
-    // folder without a live link, so unlike an existing chat it's refused up
-    // front rather than queued.
+  it('sends a brand-new chat while offline: the chat is held on the device and starts when the link is back', () => {
     const onSend = vi.fn();
     usePresenceStore.getState().setConnection('reconnecting');
     render(<Composer chatId="new" hostId="d1" onSend={onSend} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    expect(input.disabled).toBe(false);
     fireEvent.change(input, { target: { value: 'hello' } });
-    const send = screen.getByTestId('send-btn') as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
+    expect((screen.getByTestId('send-btn') as HTMLButtonElement).disabled).toBe(false);
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onSend).not.toHaveBeenCalled();
-    expect(input.value).toBe('hello');
+    expect(onSend).toHaveBeenCalledWith('hello', {});
   });
 
   it('disables sending when Claude is disconnected, and says why', () => {
@@ -484,7 +481,7 @@ describe('Composer', () => {
         'fetch',
         vi.fn(
           async () =>
-            new Response(JSON.stringify({ skills: ['plant', 'plan-travel', 'deploy'] }), {
+            new Response(JSON.stringify(skillsAnswer(['plant', 'plan-travel', 'deploy'])), {
               status: 200,
               headers: { 'content-type': 'application/json' },
             }),
@@ -601,7 +598,7 @@ describe('Composer', () => {
     it('does not fetch skills when no folder is given, or the query is unchanged for the same folder', async () => {
       const fetchSpy = vi.fn(
         async () =>
-          new Response(JSON.stringify({ skills: ['plant'] }), {
+          new Response(JSON.stringify(skillsAnswer(['plant'])), {
             status: 200,
             headers: { 'content-type': 'application/json' },
           }),
@@ -621,8 +618,8 @@ describe('Composer', () => {
     it('re-fetches on each re-open, so a list that changed on the host shows up', async () => {
       const apiSkillsSpy = vi
         .spyOn(api, 'skills')
-        .mockResolvedValueOnce({ skills: ['plant'] })
-        .mockResolvedValueOnce({ skills: ['plant', 'brand-new-skill'] });
+        .mockResolvedValueOnce(skillsAnswer(['plant']))
+        .mockResolvedValueOnce(skillsAnswer(['plant', 'brand-new-skill']));
       render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/' } });
@@ -640,10 +637,10 @@ describe('Composer', () => {
     });
 
     it('keeps the already-loaded list on screen while a re-open re-fetches', async () => {
-      let resolveSecond!: (v: { skills: string[] }) => void;
+      let resolveSecond!: (v: Awaited<ReturnType<typeof api.skills>>) => void;
       const apiSkillsSpy = vi
         .spyOn(api, 'skills')
-        .mockResolvedValueOnce({ skills: ['plant'] })
+        .mockResolvedValueOnce(skillsAnswer(['plant']))
         .mockImplementationOnce(
           () =>
             new Promise((r) => {
@@ -662,7 +659,7 @@ describe('Composer', () => {
       expect(screen.getByTestId('composer-skill-menu')).toBeInTheDocument();
       expect(screen.getByTestId('composer-skill-option-plant')).toBeInTheDocument();
       expect(screen.queryByTestId('composer-skill-empty')).toBeNull();
-      resolveSecond({ skills: ['plant', 'deploy'] });
+      resolveSecond(skillsAnswer(['plant', 'deploy']));
       await waitFor(() => {
         expect(screen.getByTestId('composer-skill-option-deploy')).toBeInTheDocument();
       });
@@ -672,7 +669,7 @@ describe('Composer', () => {
     it('typing further within a single open does not re-fetch', async () => {
       const apiSkillsSpy = vi
         .spyOn(api, 'skills')
-        .mockResolvedValue({ skills: ['plant', 'plan-travel', 'deploy'] });
+        .mockResolvedValue(skillsAnswer(['plant', 'plan-travel', 'deploy']));
       render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/' } });
@@ -687,14 +684,14 @@ describe('Composer', () => {
     });
 
     it('a fetch that resolves after the folder changed again is ignored (stale-response guard)', async () => {
-      let resolveFirst!: (v: { skills: string[] }) => void;
+      let resolveFirst!: (v: Awaited<ReturnType<typeof api.skills>>) => void;
       const apiSkillsSpy = vi.spyOn(api, 'skills').mockImplementation((folder: string) => {
         if (folder === '/proj-a') {
           return new Promise((r) => {
             resolveFirst = r;
           });
         }
-        return Promise.resolve({ skills: ['b-skill'] });
+        return Promise.resolve(skillsAnswer(['b-skill']));
       });
       const { rerender } = render(
         <Composer chatId="c1" hostId="d1" folder="/proj-a" onSend={() => {}} />,
@@ -709,7 +706,7 @@ describe('Composer', () => {
         expect(screen.getByTestId('composer-skill-option-b-skill')).toBeInTheDocument();
       });
       // The stale first response now resolves — must not clobber the fresh list.
-      resolveFirst({ skills: ['a-skill'] });
+      resolveFirst(skillsAnswer(['a-skill']));
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.getByTestId('composer-skill-option-b-skill')).toBeInTheDocument();
       expect(screen.queryByTestId('composer-skill-option-a-skill')).toBeNull();
@@ -747,7 +744,7 @@ describe('Composer', () => {
         'fetch',
         vi.fn(
           async () =>
-            new Response(JSON.stringify({ skills: ['plant'] }), {
+            new Response(JSON.stringify(skillsAnswer(['plant'])), {
               status: 200,
               headers: { 'content-type': 'application/json' },
             }),
@@ -782,7 +779,7 @@ describe('Composer', () => {
     }
 
     it('lists jobs, filters as you type, and runs the picked one without sending', async () => {
-      vi.spyOn(api, 'listJobs').mockResolvedValue({ jobs });
+      vi.spyOn(sharedApi, 'listJobs').mockResolvedValue({ jobs });
       const run = vi.spyOn(api, 'runJob').mockResolvedValue({ status: 'sent', fireId: 'f' });
       const onSend = vi.fn();
       render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
@@ -800,14 +797,14 @@ describe('Composer', () => {
     });
 
     it('says so when the job list cannot be read', async () => {
-      vi.spyOn(api, 'listJobs').mockRejectedValue(new Error('boom'));
+      vi.spyOn(sharedApi, 'listJobs').mockRejectedValue(new Error('boom'));
       const input = mount();
       fireEvent.change(input, { target: { value: '#' } });
       expect(await screen.findByTestId('composer-job-error')).toHaveTextContent('boom');
     });
 
     it('surfaces a failed run', async () => {
-      vi.spyOn(api, 'listJobs').mockResolvedValue({ jobs });
+      vi.spyOn(sharedApi, 'listJobs').mockResolvedValue({ jobs });
       vi.spyOn(api, 'runJob').mockRejectedValue(new Error('nope'));
       const input = mount();
       fireEvent.change(input, { target: { value: '#' } });
@@ -829,7 +826,7 @@ describe('Composer', () => {
         'fetch',
         vi.fn(
           async () =>
-            new Response(JSON.stringify({ skills: ['plant', 'plan-travel', 'deploy'] }), {
+            new Response(JSON.stringify(skillsAnswer(['plant', 'plan-travel', 'deploy'])), {
               status: 200,
               headers: { 'content-type': 'application/json' },
             }),
@@ -1556,7 +1553,7 @@ describe('Composer', () => {
     });
 
     it('opens the dictation setup window when dictation needs a key the account lacks', () => {
-      const prefs = usePreferencesStore.getState().preferences;
+      const prefs = requirePreferences();
       const prevHosts = usePresenceStore.getState().hosts;
       usePreferencesStore.setState({
         preferences: {
@@ -1739,17 +1736,17 @@ describe('Composer', () => {
       const setEngine = (computer: 'deepgram' | 'elevenlabs' | 'whisper'): void =>
         usePreferencesStore.setState({
           preferences: {
-            ...DEFAULT_PREFERENCES,
+            ...DEFAULT_SHARED_SETTINGS,
             ...EXPERIMENTAL_ON,
             voiceConfig: {
-              ...DEFAULT_PREFERENCES.voiceConfig,
-              dictation: { ...DEFAULT_PREFERENCES.voiceConfig.dictation, computer },
+              ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+              dictation: { ...DEFAULT_SHARED_SETTINGS.voiceConfig.dictation, computer },
             },
           },
         });
       afterEach(() =>
         usePreferencesStore.setState({
-          preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+          preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
         }),
       );
 
@@ -2755,6 +2752,14 @@ describe('Composer', () => {
       const callIcon = call.querySelector('svg')!;
       expect(callIcon.getAttribute('width')).toBe(attachIcon.getAttribute('width'));
       expect(callIcon.getAttribute('height')).toBe(attachIcon.getAttribute('height'));
+    });
+
+    it('is off, with a calm reason, while the link is down — on a new chat too', () => {
+      usePresenceStore.getState().setConnection('reconnecting');
+      render(<Composer chatId="new" hostId="d1" onSend={() => {}} />);
+      const call = screen.getByTestId('call-btn') as HTMLButtonElement;
+      expect(call.disabled).toBe(true);
+      expect(call.title).toBe('Calls need a connection');
     });
 
     it('starts a call on this chat directly when the chat already exists', async () => {

@@ -22,7 +22,7 @@ import {
   prefixLabel,
 } from '../../lib/bedrock';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
-import { writeShared } from './sharedWrite';
+import { writeShared } from '@patch/client';
 import { ButtonRow, Chips, Field, FieldLabel, Muted, SettingsButton } from './ui';
 
 /** How a Bedrock account whose host says its profile is signed out reads (spec/10 § Settings). */
@@ -140,7 +140,7 @@ export function BedrockLines({
   const spent = bedrockSpentThisMonth(bedrock, now);
   const share = spent / bedrock.monthlyCapUsd;
   const pct = Math.min(100, Math.round(share * 100));
-  const fill = share >= 1 ? colors.red : share >= 0.75 ? colors.amber : colors.leaf;
+  const fill = share >= 1 ? colors.red : share >= 0.75 ? colors.waiting : colors.leaf;
   return (
     <View testID={testID}>
       <Line label="Host" testID={`${testID}-host`}>

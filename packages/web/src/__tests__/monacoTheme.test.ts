@@ -12,7 +12,7 @@
 //      contrast floor is asserted, not eyeballed.
 
 import { describe, it, expect, vi } from 'vitest';
-import { readAppCss } from '../styles/readAppCss.js';
+import { paletteBlock } from '../styles/readAppCss.js';
 import {
   DARK_SCHEME_QUERY,
   DIFF_LINE_ALPHA,
@@ -276,16 +276,6 @@ describe('startMonacoThemeSync', () => {
 // human can actually see on the dark surface.
 // ---------------------------------------------------------------------------
 
-const css = readAppCss();
-
-function paletteBlock(selector: string): string {
-  const at = css.indexOf(selector);
-  expect(at, `${selector} not found`).toBeGreaterThan(-1);
-  const open = css.indexOf('{', at);
-  const close = css.indexOf('}', open);
-  return css.slice(open + 1, close);
-}
-
 function tokenValue(block: string, name: string): string {
   const m = new RegExp(`${name}:\\s*([^;]+);`).exec(block);
   expect(m, `${name} missing from palette block`).not.toBeNull();
@@ -293,8 +283,8 @@ function tokenValue(block: string, name: string): string {
 }
 
 /** Read a whole MonacoPalette out of one `index.css` palette block. */
-function paletteFromCss(selector: string): MonacoPalette {
-  const block = paletteBlock(selector);
+function paletteFromCss(mode: 'light' | 'dark'): MonacoPalette {
+  const block = paletteBlock(mode);
   const read: Partial<MonacoPalette> = {};
   for (const [role, token] of Object.entries(MONACO_PALETTE_TOKENS)) {
     read[role as keyof MonacoPalette] = tokenValue(block, token);
@@ -334,14 +324,9 @@ function contrast(a: Rgb, b: Rgb): number {
 }
 
 describe("Monaco's diff is visible against the real palettes", () => {
-  const cases: Array<['light' | 'dark', string]> = [
-    ['light', ':root {'],
-    ['dark', ":root[data-theme='dark'] {"],
-  ];
-
-  for (const [mode, selector] of cases) {
+  for (const mode of ['light', 'dark'] as const) {
     it(`${mode}: added + removed line washes separate from the editor surface`, () => {
-      const palette = paletteFromCss(selector);
+      const palette = paletteFromCss(mode);
       const { colors } = buildMonacoTheme(mode, palette);
       const surface = parseHex(palette.surface).rgb;
       const added = composite(colors['diffEditor.insertedLineBackground']!, palette.surface);
@@ -360,7 +345,7 @@ describe("Monaco's diff is visible against the real palettes", () => {
     });
 
     it(`${mode}: the code on a changed line stays readable over the wash`, () => {
-      const palette = paletteFromCss(selector);
+      const palette = paletteFromCss(mode);
       const { colors } = buildMonacoTheme(mode, palette);
       const ink = parseHex(palette.ink).rgb;
       for (const key of [
@@ -374,10 +359,4 @@ describe("Monaco's diff is visible against the real palettes", () => {
       }
     });
   }
-
-  it('the two dark palette blocks agree on every token Monaco reads', () => {
-    const explicit = paletteFromCss(":root[data-theme='dark'] {");
-    const media = paletteFromCss(':root:not([data-theme]) {');
-    expect(media).toEqual(explicit);
-  });
 });

@@ -9,13 +9,13 @@ cascade order. Nothing else goes in it.
 Imported in this order, so a later layer overrides an earlier one at the same
 specificity.
 
-| Folder        | Holds                                                                                                                                                                                    |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tokens/`     | `color.css` (light, dark and fixed palettes, shadows) and `scale.css` (type, fonts, corners, layers, layout sizes)                                                                       |
-| `base/`       | the reset, scrollbars, body text, `.display` and `.mono`                                                                                                                                 |
-| `primitives/` | reusable pieces with no feature in their name: buttons, chips, menus, modals, tooltips, toasts, banners, status badges, page heads, setting rows, toggles, the date-time field, markdown |
-| `shell/`      | the frame every route sits in: window chrome, panes and tabs, the sidebar, the menu bar                                                                                                  |
-| `features/`   | one folder or file per feature, named after it                                                                                                                                           |
+| Folder        | Holds                                                                                                                                                                                                                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tokens/`     | `tokens.json` (the source of the themed colours, shadows, corners and spacing, for web, the phone and the desktop's first-run page), `tokens.generated.css` (its web output; `node scripts/gen-tokens.mjs` rewrites it), `color.css` (fixed palettes) and `scale.css` (type, fonts, layers, layout sizes) |
+| `base/`       | the reset, scrollbars, body text, `.display` and `.mono`                                                                                                                                                                                                                                                  |
+| `primitives/` | reusable pieces with no feature in their name: buttons, chips, menus, modals, tooltips, toasts, banners, status badges, page heads, setting rows, toggles, the date-time field, markdown                                                                                                                  |
+| `shell/`      | the frame every route sits in: window chrome, panes and tabs, the sidebar, the menu bar                                                                                                                                                                                                                   |
+| `features/`   | one folder or file per feature, named after it                                                                                                                                                                                                                                                            |
 
 ## Using the primitives
 
@@ -23,8 +23,15 @@ specificity.
   (`btn-ghost btn-danger` for a quiet destructive action), and `btn-lg` for
   dialog and page buttons.
 - Small pill controls: `chip`, with `selected` for the pressed choice.
+- Small static labels: `tag`, with `tag-accent`, `tag-waiting`, `tag-permission`
+  or `tag-danger` for the tone (`<Tag tone>` in `components/Tag.tsx`).
 - Floating lists: `menu` on the surface and `menu-item` on each row,
   `menu-sep` between groups.
+
+- Dialogs: `<Modal>` (components/Modal.tsx) owns the scrim, `role="dialog"`,
+  Escape, Enter, the focus trap and focus restore; callers pass only the card's
+  content. Pop-ups hanging off a button: `<MenuButton>`, or `useDismissOnClickOff`
+  for ones with their own shape.
 
 A feature class sits beside the primitive (`class="btn btn-primary pads-new"`)
 and only places it or adds what is genuinely its own. If a feature needs a
@@ -37,7 +44,7 @@ modifier, not in a one-off.
 
 - Every file is imported exactly once, in layer order.
 - No file over 1200 lines; split a big one by component.
-- Colours come from `tokens/color.css`. A shade of a token is
+- Colours come from `tokens/tokens.json` (themed) or `tokens/color.css` (fixed). A shade of a token is
   `color-mix(in srgb, var(--token) N%, transparent)`.
 - UI text sizes come from the type scale (`--text-min` to `--text-lg`); only
   display headings above 18px set their own size.

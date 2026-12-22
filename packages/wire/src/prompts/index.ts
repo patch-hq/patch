@@ -1,5 +1,4 @@
-// The prompt catalogue (BUILD-PLAN § 1). Part 0 ships the types, the renderer, the legacy-field
-// table and the context manifest; the entries arrive group by group in part 1.
+// The prompt catalogue (BUILD-PLAN § 1): the types, the renderer, the context manifest and the entries.
 
 import { createCatalogue } from './catalogue.js';
 import { AGENT_ENTRIES } from './agent.js';
@@ -14,7 +13,6 @@ import type { PromptEntry } from './types.js';
 export * from './types.js';
 export * from './render.js';
 export * from './catalogue.js';
-export * from './legacy.js';
 export * from './context.js';
 export * from './sent.js';
 export * from './diff.js';

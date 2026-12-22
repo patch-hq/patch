@@ -162,7 +162,7 @@ describe('loadConfig', () => {
 describe('the local control key is not configuration', () => {
   it('loadConfig exposes no localKey, even with the env var set', () => {
     const cfg = loadConfig({
-      env: { ...base, PATCH_DAEMON_LOCAL_KEY: 'smuggled-in-from-outside' },
+      env: { ...base, PATCH_HOST_LOCAL_KEY: 'smuggled-in-from-outside' },
     });
     expect('localKey' in cfg).toBe(false);
   });

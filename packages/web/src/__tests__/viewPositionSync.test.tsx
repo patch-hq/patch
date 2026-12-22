@@ -6,8 +6,9 @@ import {
   useRemotePositionStore,
   type Connection,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
+  VIEW_POSITION_DEBOUNCE_MS,
 } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act, fireEvent } from '@testing-library/react';
 import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
@@ -15,7 +16,7 @@ import { parseUrl } from '../layout/tabKinds.js';
 import { bootLayout } from '../layout/boot.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, shownPath, single } from './layoutFixtures.js';
-import { ViewPositionSync, VIEW_POSITION_DEBOUNCE_MS } from '../components/ViewPositionSync.js';
+import { ViewPositionSync } from '../components/ViewPositionSync.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
 
 /** Reports the chat as scrolled to `seq`'s top, or pinned to the end when null. */
@@ -72,7 +73,7 @@ describe('ViewPositionSync', () => {
     useViewPositionStore.setState({ handledAt: 0, scroll: null, launchTarget: false });
     useRemotePositionStore.setState({ remote: null });
     usePresenceStore.setState({ surfaceId: 'desk' });
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: true });
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
   });
   afterEach(() => {
     cleanup();
@@ -272,8 +273,7 @@ describe('ViewPositionSync', () => {
 
   it('neither adopts nor reports while "Sync position" is off', () => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, syncPosition: false },
-      loaded: true,
+      preferences: { ...DEFAULT_SHARED_SETTINGS, syncPosition: false },
     });
     const { send } = mount('/jobs');
     act(() => arrive(remote()));
@@ -284,14 +284,5 @@ describe('ViewPositionSync', () => {
       vi.advanceTimersByTime(VIEW_POSITION_DEBOUNCE_MS + 1);
     });
     expect(send).not.toHaveBeenCalled();
-  });
-
-  it('waits for the preferences to load before adopting the launch snapshot', () => {
-    usePreferencesStore.setState({ loaded: false });
-    mount('/jobs');
-    act(() => arrive(remote()));
-    expect(shownPath()).toBe('/jobs');
-    act(() => usePreferencesStore.setState({ loaded: true }));
-    expect(shownPath()).toBe('/chats/c9?seq=5');
   });
 });

@@ -5,11 +5,12 @@
 //   - the pill opens the folder picker sheet: one search box, recents with a
 //     host tag, host chips only with several hosts, path mode on `/` or `~`,
 //     and Browse… into the host's tree; a browse error is shown, never an
-//     empty tree; picking a folder picks its host, an offline host is refused
+//     empty tree; picking a folder picks its host, whether or not it is answering
 //   - NOTHING is created until the first send; that send creates the chat
 //     (POST /api/chats with only what the user chose), sends the message into
 //     it through the ordinary composer path, and navigates into it
-//   - a failed create keeps the draft and says why; an attachment send
+//   - the send is held as a chat.spawn change, so it works offline; a refused
+//     create stays in the list as not sent with its reason; an attachment send
 //     navigates at once and its upload runs on in the new chat (spec/15 §
 //     Composer → Attachments), a failed upload staying there as Not uploaded
 //   - leaving without sending creates nothing and deletes nothing
@@ -31,6 +32,7 @@ import {
   textOf,
 } from './testUtils/render';
 import {
+  outbox,
   loadLastNewChat,
   saveLastNewChat,
   useChatStore,
@@ -44,7 +46,9 @@ import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { captureSends } from './testUtils/outbox';
+import { mockClientApi } from './testUtils/mockClientApi';
 import { resetOutbox } from './testUtils/outbox';
+import '../src/stores/pendingRows';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
@@ -53,6 +57,7 @@ import { __clearAllMmkv } from './stubs/mmkv';
 
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn(), startCall: vi.fn() }));
 vi.mock('../src/lib/callVideo', () => ({ startVideoCall: vi.fn() }));
+vi.mock('expo-crypto', () => ({ randomUUID: () => 'chat_new' }));
 
 const { api, ApiErrorClass } = vi.hoisted(() => {
   class ApiErrorClass extends Error {
@@ -70,7 +75,6 @@ const { api, ApiErrorClass } = vi.hoisted(() => {
       browseFolders: vi.fn(),
       createFolder: vi.fn(),
       createChat: vi.fn(),
-      models: vi.fn(),
       deleteChat: vi.fn(),
       uploadAttachment: vi.fn(),
       // Step 3 of 3 (spec/14 & spec/15 § Composer → Attachments) — a
@@ -84,6 +88,7 @@ const { api, ApiErrorClass } = vi.hoisted(() => {
     },
   };
 });
+const { modelsSpy } = vi.hoisted(() => ({ modelsSpy: vi.fn() }));
 vi.mock('../src/api/rest', () => ({ api, ApiError: ApiErrorClass }));
 const wsSend = vi.fn();
 const socket = {
@@ -129,6 +134,7 @@ function chat(partial: Partial<ChatRow> & { chatId: string }): ChatRow {
 let submitSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  mockClientApi({ models: modelsSpy, createChat: api.createChat, deleteChat: api.deleteChat });
   seedSettings();
   vi.mocked(startVoiceCall).mockClear();
   vi.mocked(startCall).mockClear();
@@ -138,7 +144,7 @@ beforeEach(() => {
   useNewChatDraftStore.getState()._reset();
   useChatStore.getState()._reset();
   resetOutbox();
-  useFolderStore.getState()._reset();
+  useFolderStore.setState(useFolderStore.getInitialState(), true);
   useComposerAttachmentStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.setState({
@@ -148,7 +154,7 @@ beforeEach(() => {
     hosts: { [HOST]: host(HOST) },
   });
   for (const f of Object.values(api)) f.mockReset();
-  api.models.mockResolvedValue({
+  modelsSpy.mockResolvedValue({
     models: [
       { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
       { id: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
@@ -170,6 +176,12 @@ afterEach(() => {
 
 /** Pre-create a draft (optionally with text) and point the screen at it via
  * `?draftId=`, the way opening it from the phone's Drafts list would. */
+async function expectSpawn(body: Record<string, unknown>): Promise<void> {
+  await vi.waitFor(() =>
+    expect(api.createChat).toHaveBeenCalledWith(expect.objectContaining(body), expect.anything()),
+  );
+}
+
 function seedDraft(text?: string): string {
   const id = useNewChatDraftStore.getState().create();
   if (text !== undefined) useNewChatDraftStore.getState().update(id, { text });
@@ -412,13 +424,13 @@ describe('NewChat — setup quick picks', () => {
   // thing". The list dropped from under the header, where the chat kebab menu
   // opens, rather than over the composer the way the Permissions list right
   // below it does.
-  it('All models… opens the full list over the composer, not under the header', async () => {
+  it('All models… opens the full list at the pill, not at the screen edge', async () => {
     const r = await renderReady();
     await press(r, 'composer-model-pill');
     await press(r, 'model-menu-all');
     const list = findHost(r.root, byTestId('model-picker-list'));
-    expect(list.props.style.bottom).toEqual(expect.any(Number));
-    expect(list.props.style.top).toBeUndefined();
+    expect(list.props.style.left).toBe(16);
+    expect(list.props.style.right).toBeUndefined();
   });
 
   it('model menu leads with the last model the USER chose, not a newer job chat or thread', async () => {
@@ -483,7 +495,7 @@ describe('NewChat — setup quick picks', () => {
     expect(wsSend.mock.calls.filter((c) => c[0]?.type === 'chat.effort_request')).toHaveLength(0);
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({
+    await expectSpawn({
       hostId: HOST,
       folder: '/p/one',
       localId: expect.any(String),
@@ -493,6 +505,27 @@ describe('NewChat — setup quick picks', () => {
       chatId: 'chat_new',
       effort: 'high',
     });
+  });
+
+  it('offline, the effort pick waits in the chat’s lane behind the spawn, and goes when the link is back', async () => {
+    api.createChat.mockReturnValue(new Promise(() => {}));
+    usePresenceStore.setState({
+      connection: 'offline',
+      hosts: { [HOST]: host(HOST, true, { defaultModel: 'claude-opus-5-5' }) },
+    });
+    __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
+    const r = await renderReady();
+    await press(r, 'composer-effort');
+    await press(r, 'effort-option-high');
+    typeText(r, 'go');
+    await send(r);
+    await vi.waitFor(() =>
+      expect(outbox.list().flatMap((e) => (e.kind === 'change' ? [e.name] : []))).toEqual([
+        'chat.spawn',
+        'chat.effort',
+      ]),
+    );
+    expect(wsSend.mock.calls.filter((c) => c[0]?.type === 'chat.effort_request')).toHaveLength(0);
   });
 
   it('untouched effort sends no effort request', async () => {
@@ -530,7 +563,7 @@ describe('NewChat — folder picker sheet', () => {
     expect(hasText(row, 'one')).toBe(true);
     expect(hasText(row, '~/projects/one')).toBe(true);
     // The chosen folder is ticked; rows carry no host tag or time.
-    expect(row.props.accessibilityState).toEqual({ selected: true });
+    expect(row.props.accessibilityState).toMatchObject({ selected: true });
     expect(hasText(row, 'd1-box')).toBe(false);
   });
 
@@ -556,7 +589,7 @@ describe('NewChat — folder picker sheet', () => {
     expect(pillText(r)).toBe('two · d1-box');
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({
+    await expectSpawn({
       hostId: HOST,
       folder: '/p/two',
       localId: expect.any(String),
@@ -566,7 +599,7 @@ describe('NewChat — folder picker sheet', () => {
   it('the backdrop dismisses without changing the choice', async () => {
     const r = await renderReady();
     await openSheet(r);
-    await press(r, 'folder-sheet-backdrop');
+    await press(r, 'folder-sheet-scrim');
     expect(findAllHost(r.root, byTestId('folder-sheet'))).toHaveLength(0);
     expect(pillText(r)).toBe('one · d1-box');
   });
@@ -629,8 +662,8 @@ describe('NewChat — folder picker sheet', () => {
     await openSheet(r);
     await press(r, 'folder-sheet-browse');
     expect(api.browseFolders).toHaveBeenCalledWith(HOST, undefined);
-    // No breadcrumb and nothing to Use at the roots view.
-    expect(findAllHost(r.root, byTestId('folder-sheet-breadcrumb'))).toHaveLength(0);
+    // The roots view is titled Browse, with nothing to Use.
+    expect(hasText(findHost(r.root, byTestId('folder-sheet-breadcrumb')), 'Browse')).toBe(true);
     expect(findAllHost(r.root, byTestId('folder-sheet-use-folder'))).toHaveLength(0);
     await press(r, 'folder-sheet-browse-entry-projects');
     expect(api.browseFolders).toHaveBeenLastCalledWith(HOST, '/p');
@@ -711,7 +744,7 @@ describe('NewChat — folder picker sheet, several hosts', () => {
   beforeEach(() => {
     saveLastNewChat({ hostId: HOST, folder: '/p/one', model: null, permissionMode: null });
     usePresenceStore.setState({
-      hosts: { [HOST]: host(HOST, true, { runsManager: true }), [OTHER]: host(OTHER, true) },
+      hosts: { [HOST]: host(HOST, true), [OTHER]: host(OTHER, true) },
     });
     useChatStore.setState({
       chats: {
@@ -745,24 +778,24 @@ describe('NewChat — folder picker sheet, several hosts', () => {
     expect(pillText(r)).toBe('other · d2-box');
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({
+    await expectSpawn({
       hostId: OTHER,
       folder: '/p/other',
       localId: expect.any(String),
     });
   });
 
-  it('a folder on an offline host is refused, loudly', async () => {
+  it('a folder on a host that is not answering is chosen like any other', async () => {
     usePresenceStore.setState({
-      hosts: { [HOST]: host(HOST, true, { runsManager: true }), [OTHER]: host(OTHER, false) },
+      hosts: { [HOST]: host(HOST, true), [OTHER]: host(OTHER, false) },
     });
     const r = await renderReady();
     await openSheet(r);
     await press(r, 'folder-sheet-host');
     await press(r, `folder-sheet-host-${OTHER}`);
     await press(r, 'folder-sheet-row-/p/other');
-    expect(pillText(r)).toBe('one · d1-box');
-    expect(toastText(useUiStore.getState().errors[0]!)).toContain('Host offline: d2-box');
+    expect(pillText(r)).toBe('other · d2-box');
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('with several hosts, none home, and no chats — no host is guessed', async () => {
@@ -789,7 +822,7 @@ describe('NewChat — the first send creates the chat', () => {
     expect(api.createChat).not.toHaveBeenCalled();
     typeText(r, '  fix the build  ');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({
+    await expectSpawn({
       hostId: HOST,
       folder: '/p/one',
       localId: expect.any(String),
@@ -814,7 +847,7 @@ describe('NewChat — the first send creates the chat', () => {
     expect(modePillLabel(r)).toBe('Permission mode: Plan only');
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({
+    await expectSpawn({
       hostId: HOST,
       folder: '/p/one',
       localId: expect.any(String),
@@ -842,57 +875,20 @@ describe('NewChat — the first send creates the chat', () => {
     expect(findHost(r.root, byType('TextInput')).props.value).toBe('keep me');
   });
 
-  it('a refused create says why, retracts any ghost row, and keeps the draft', async () => {
-    useChatStore.getState().ensureChat('chat_ghost', '/p/one');
-    api.createChat.mockRejectedValue(
-      new ApiErrorClass(400, 'folder_not_found', { retractChatId: 'chat_ghost' }),
-    );
-    const draftId = seedDraft();
-    const r = await renderReady();
-    typeText(r, 'hello');
-    await send(r);
-    expect(toastText(useUiStore.getState().errors[0]!)).toBe(
-      'Couldn’t create chat: folder_not_found',
-    );
-    expect(useChatStore.getState().chats['chat_ghost']).toBeUndefined();
-    expect(routerMock.replace).not.toHaveBeenCalled();
-    expect(useNewChatDraftStore.getState().drafts[draftId]?.text).toBe('hello');
-  });
-
-  it('a refused create stays as a failed chat with its message and error, and resends', async () => {
-    api.createChat.mockRejectedValueOnce(new ApiErrorClass(400, 'folder_not_found', null));
-    const draftId = seedDraft();
+  it('a refused create leaves the chat in the list as not sent, with its reason and no toast', async () => {
+    api.createChat.mockRejectedValue(new ApiErrorClass(400, 'folder_not_found', null));
+    seedDraft();
     const r = await renderReady();
     typeText(r, 'a long first message');
     await send(r);
-    const failed = useNewChatDraftStore.getState().drafts[draftId];
-    expect(failed?.text).toBe('a long first message');
-    expect(failed?.failure?.sentence).toBe('Couldn’t create chat: folder_not_found');
-    expect(hasText(findHost(r.root, byTestId('new-chat-failed-error')), 'folder_not_found')).toBe(
-      true,
+    await vi.waitFor(() =>
+      expect(outbox.list().find((e) => e.kind === 'change')?.failure?.message).toBe(
+        'folder_not_found',
+      ),
     );
-
-    api.createChat.mockResolvedValueOnce({
-      chatId: 'chat_new',
-      folder: '/p/one',
-      status: 'pending',
-    });
-    await press(r, 'new-chat-resend');
-    await actAsync(async () => {
-      await flush();
-      await flush();
-    });
-    expect(api.createChat).toHaveBeenCalledTimes(2);
-    expect(useNewChatDraftStore.getState().drafts[draftId]).toBeUndefined();
-    expect(routerMock.replace).toHaveBeenCalled();
-  });
-
-  it('a create that fails with a plain error still reports it', async () => {
-    api.createChat.mockRejectedValue(new Error('network down'));
-    const r = await renderReady();
-    typeText(r, 'hello');
-    await send(r);
-    expect(toastText(useUiStore.getState().errors[0]!)).toBe('Couldn’t create chat: network down');
+    expect(routerMock.replace).toHaveBeenCalledWith('/chats/chat_new?justCreated=1');
+    expect(useChatStore.getState().chats['chat_new']).toBeDefined();
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('a shared file waiting in the new-chat composer uploads into the NEW chat', async () => {
@@ -1047,8 +1043,8 @@ it('refreshes models when ChatGPT connects on the current host', async () => {
   const r = await renderReady();
   // The compact pill reads the catalogue from its first open on.
   await press(r, 'composer-model-pill');
-  const calls = api.models.mock.calls.length;
-  api.models.mockResolvedValue({ models: [{ id: 'openai/test', label: 'ChatGPT test' }] });
+  const calls = modelsSpy.mock.calls.length;
+  modelsSpy.mockResolvedValue({ models: [{ id: 'openai/test', label: 'ChatGPT test' }] });
   await actAsync(async () => {
     usePresenceStore.getState().setHostAccount({
       type: 'host.account',
@@ -1058,7 +1054,7 @@ it('refreshes models when ChatGPT connects on the current host', async () => {
     });
     await flush();
   });
-  expect(api.models.mock.calls.length).toBeGreaterThan(calls);
+  expect(modelsSpy.mock.calls.length).toBeGreaterThan(calls);
   expect(findHost(r.root, byTestId('model-menu-option-openai/test'))).toBeTruthy();
 });
 
@@ -1104,20 +1100,18 @@ describe('NewChat — account menu', () => {
     });
   }
 
-  it('lists each connected account with its 5-hour and weekly usage beside it, plus By strategy', async () => {
+  it('lists Automatic, ticked, and each connected account', async () => {
     connect();
     const r = await renderReady();
     await press(r, 'chat-account');
     const work = textOf(findHost(r.root, byTestId('account-option-c0')));
     expect(work).toContain('Work');
-    expect(work).toContain('42%');
-    expect(work).toContain('10%');
-    expect(textOf(findHost(r.root, byTestId('account-option-c1')))).toContain('not read');
+    expect(textOf(findHost(r.root, byTestId('account-option-c1')))).toContain('Home');
     expect(findAllHost(r.root, byTestId('account-option-c2'))).toHaveLength(0);
-    expect(selected(r, 'account-option-strategy')).toBe(true);
+    expect(selected(r, 'account-option-automatic')).toBe(true);
   });
 
-  it('picking an account sets preferredAccountId on the new chat; By strategy clears it', async () => {
+  it('picking an account sets preferredAccountId on the new chat; Automatic clears it', async () => {
     connect();
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
     const r = await renderReady();
@@ -1125,7 +1119,7 @@ describe('NewChat — account menu', () => {
     await press(r, 'account-option-c1');
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({
+    await expectSpawn({
       hostId: HOST,
       folder: '/p/one',
       localId: expect.any(String),
@@ -1142,7 +1136,7 @@ describe('NewChat — account menu', () => {
     expect(api.createChat.mock.calls[0]![0]).not.toHaveProperty('preferredAccountId');
   });
 
-  it('offers a Bedrock account only on its own host, with the month’s spend in place of usage', async () => {
+  it('offers a Bedrock account only on its own host', async () => {
     const d = new Date();
     const spentMonth = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
     const bedrock = (hostId: string) => ({
@@ -1174,14 +1168,12 @@ describe('NewChat — account menu', () => {
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
     const r = await renderReady();
     await press(r, 'chat-account');
-    expect(textOf(findHost(r.root, byTestId('account-option-b1')))).toContain(
-      '$18.42 of $100 this month · estimated',
-    );
+    expect(textOf(findHost(r.root, byTestId('account-option-b1')))).toContain('Here AWS');
     expect(findAllHost(r.root, byTestId('account-option-b2'))).toHaveLength(0);
     await press(r, 'account-option-b1');
     typeText(r, 'go');
     await send(r);
-    expect(api.createChat).toHaveBeenCalledWith({
+    await expectSpawn({
       hostId: HOST,
       folder: '/p/one',
       localId: expect.any(String),
@@ -1220,7 +1212,7 @@ describe('NewChat — header call buttons', () => {
     const r = await renderReady();
     typeText(r, 'half a thought');
     await press(r, 'new-chat-call');
-    expect(api.createChat).toHaveBeenCalledWith({
+    await expectSpawn({
       hostId: HOST,
       folder: '/p/one',
       localId: expect.any(String),
@@ -1230,25 +1222,6 @@ describe('NewChat — header call buttons', () => {
     expect(Object.values(useNewChatDraftStore.getState().drafts).map((d) => d.text)).toContain(
       'half a thought',
     );
-  });
-
-  it('Send and Call while the chat is still being created share one chat', async () => {
-    let resolveCreate!: (v: { chatId: string; folder: string; status: string }) => void;
-    api.createChat.mockReturnValue(new Promise((res) => (resolveCreate = res)));
-    __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
-    const r = await renderReady();
-    typeText(r, 'first');
-    await send(r);
-    await press(r, 'new-chat-call');
-    await actAsync(async () => {
-      resolveCreate({ chatId: 'chat_new', folder: '/p/one', status: 'pending' });
-      await flush();
-    });
-    expect(api.createChat).toHaveBeenCalledTimes(1);
-    expect(startCall).toHaveBeenCalledWith('chat_new');
-    await vi.waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1));
-    expect(submitSpy.mock.calls[0]?.[0]).toBe('chat_new');
-    expect(submitSpy.mock.calls[0]?.[1]).toBe('first');
   });
 
   it('Hands-free opens the same call in hands-free mode', async () => {
@@ -1292,15 +1265,15 @@ describe('NewChat — header call buttons', () => {
     expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
   });
 
-  it('a refused create is reported and starts no call', async () => {
+  it('a refused create raises no toast; the chat waits as not sent', async () => {
     api.createChat.mockRejectedValue(new Error('boom'));
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
     const r = await renderReady();
     await press(r, 'new-chat-call');
-    expect(startCall).not.toHaveBeenCalled();
-    expect(startVoiceCall).not.toHaveBeenCalled();
-    expect(routerMock.replace).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
+    await vi.waitFor(() =>
+      expect(outbox.list().find((e) => e.kind === 'change')?.failure?.message).toBe('boom'),
+    );
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 });
 

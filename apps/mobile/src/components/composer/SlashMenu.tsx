@@ -8,7 +8,7 @@ export function SlashMenu({ menu }: { menu: Slash }): React.ReactElement {
   const colors = useTheme();
   const box = {
     marginBottom: space.xs,
-    borderRadius: radii.md,
+    borderRadius: radii.radius,
     backgroundColor: colors.paperRaised,
     overflow: 'hidden' as const,
     maxHeight: 200,

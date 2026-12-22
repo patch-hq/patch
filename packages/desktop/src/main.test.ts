@@ -134,52 +134,22 @@ test('preload.ts exposes onNavigate, the channel a clicked notification routes o
   assert.match(src, /onNavigate/);
 });
 
-test('main.ts sends user link clicks to the REAL browser via BOTH window-open and will-navigate', () => {
-  // spec/14 § Links and the web panel: a link the USER clicks leaves Patch for
-  // the OS browser — it must NOT load in the embedded web panel (that panel is
-  // for pages Patch itself wants to show) and must never navigate the SPA away.
-  // Two paths reach here: setWindowOpenHandler (window.open / target=_blank) and
-  // will-navigate (a plain <a href> click is an in-place navigation of the main
-  // webContents). Both go through routeLink (link-policy.test.ts).
-  //
-  // Both paths — and the context menu — are wired by attachWindowLinkPolicy,
-  // shared between createMainWindow and openChildWindow (spec/14 § New
-  // windows) so a link inside a detached window behaves identically.
+test('main.ts keeps the safety net behind the renderer: window-open → real browser, off-origin navigation refused', () => {
+  // spec/14 § Links and web tabs: the renderer routes a plain click to a web tab, so the shell
+  // only has to guarantee that a link never navigates the SPA away and that the browser's own
+  // "somewhere else" gestures reach the real browser. Both are wired by attachWindowLinkPolicy,
+  // shared between createMainWindow and openChildWindow (spec/14 § New windows).
   const src = readFileSync(join(here, 'main.ts'), 'utf8');
   const body = src.slice(
     src.indexOf('function attachWindowLinkPolicy'),
     src.indexOf('// Windows opened via `openChildWindow`'),
   );
   assert.match(body, /setWindowOpenHandler/);
+  assert.match(body, /routeWindowOpen\(url\)/);
+  assert.match(body, /action\.kind === 'external'.*shell\.openExternal/s);
   assert.match(body, /webContents\.on\(['"]will-navigate['"]/);
-  assert.match(body, /event\.preventDefault\(\)/);
-  const navSection = body.slice(body.indexOf('setWindowOpenHandler'), body.indexOf('context-menu'));
-  // Both paths consult the shared policy, and they route DIFFERENTLY on purpose
-  // (spec/14 § Links and the web panel): the window-open path (a modified
-  // click, target=_blank, window.open) hands the URL to the real browser, while
-  // a plain in-place click opens Patch's own web panel.
-  assert.match(navSection, /routeWindowOpen\(url\)/);
-  assert.match(navSection, /routeLink\(url, SERVER_URL\)/);
-  const windowOpenSection = navSection.slice(0, navSection.indexOf("'will-navigate'"));
-  const willNavigateSection = navSection.slice(navSection.indexOf("'will-navigate'"));
-  assert.match(
-    windowOpenSection,
-    /action\.kind === 'external'.*shell\.openExternal/s,
-    'a modified click / target=_blank must go to the real browser',
-  );
-  assert.match(
-    willNavigateSection,
-    /action\.kind === 'panel'.*openInAppBrowser\(win, action\.url\)/s,
-    'a plain click on an external link must open the Patch web panel',
-  );
-  assert.doesNotMatch(
-    willNavigateSection,
-    /shell\.openExternal\(/,
-    'a plain click must not ALSO bounce to the real browser',
-  );
+  assert.match(body, /routeLink\(url, SERVER_URL\)\.kind !== 'spa'.*event\.preventDefault\(\)/s);
   assert.match(src, /import \{ routeLink, routeWindowOpen \} from ['"]\.\/link-policy['"]/);
-  // createMainWindow and openChildWindow both apply the shared policy rather
-  // than wiring their own copy.
   const mainBody = src.slice(
     src.indexOf('export function createMainWindow'),
     src.indexOf('/** Tray popover'),
@@ -192,129 +162,31 @@ test('main.ts sends user link clicks to the REAL browser via BOTH window-open an
   assert.match(childBody, /attachWindowLinkPolicy\(win\)/);
 });
 
-test('main.ts exposes the web-panel controller + open helper (Patch-initiated pages only)', () => {
+test('main.ts hardens every <webview> and sends a popup from one back as a web tab', () => {
   const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /import \{ InAppBrowser \} from ['"]\.\/in-app-browser['"]/);
-  assert.match(src, /export function getInAppBrowser/);
-  assert.match(src, /export function openInAppBrowser/);
-  // toolbar buttons drive the controller over IPC
-  assert.match(src, /ipcMain\.on\(['"]patch:iab:back['"]/);
-  assert.match(src, /ipcMain\.on\(['"]patch:iab:forward['"]/);
-  assert.match(src, /ipcMain\.on\(['"]patch:iab:reload['"]/);
-  assert.match(src, /ipcMain\.on\(['"]patch:iab:open-external['"]/);
-  assert.match(src, /ipcMain\.on\(['"]patch:iab:close['"]/);
-  // Patch's own surfaces ask for the panel over IPC — the ONLY way it opens.
-  assert.match(src, /ipcMain\.on\(['"]patch:panel:open['"]/);
-});
-
-test('main.ts lets the renderer CLOSE the panel (spec/14 § Artifacts — it follows the chat)', () => {
-  // The panel shows the artifact of the chat you are in, so opening a chat with
-  // no artifact, or leaving the chat route, has to put the panel away. That is
-  // a renderer-driven close and needs its own channel: `patch:iab:close` is the
-  // panel toolbar's own button, on the iab-preload bridge the SPA cannot reach.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /ipcMain\.on\(['"]patch:panel:close['"]/);
-  const handler = src.slice(
-    src.indexOf("ipcMain.on('patch:panel:close'"),
-    src.indexOf("ipcMain.on('patch:notify'"),
+  const body = src.slice(
+    src.indexOf('function attachWindowLinkPolicy'),
+    src.indexOf('// Windows opened via `openChildWindow`'),
   );
-  assert.ok(handler.length > 0, 'patch:panel:close handler not found');
-  assert.match(handler, /inAppBrowser\?\.close\(\)/);
-});
-
-test('patch:panel:open refuses a non-http(s) / unparseable URL (NO FALLBACK)', () => {
-  // spec/14 § Links and the web panel: the panel is opened by Patch itself, and
-  // even then only for a real web page. The handler routes the requested URL
-  // through the shared policy and opens the panel ONLY for `external` — a
-  // `file:`/`javascript:`/garbage URL is dropped, never loaded and never
-  // "helpfully" rewritten.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const handler = src.slice(
-    src.indexOf("ipcMain.on('patch:panel:open'"),
-    src.indexOf("ipcMain.on('patch:notify'"),
-  );
-  assert.ok(handler.length > 0, 'patch:panel:open handler not found');
-  assert.match(handler, /routeWindowOpen\(/);
-  assert.match(handler, /action\.kind === 'external'/);
-  assert.equal(
-    (handler.match(/openInAppBrowser\(/g) || []).length,
-    1,
-    'the panel must open on exactly one guarded path',
-  );
-});
-
-test('preload.ts exposes the web-panel bridge (open + inset) the renderer needs', () => {
-  // The renderer opens the panel through `openPanel` and insets itself by the
-  // width main pushes on `patch:panel-inset` (AppShell), which is what makes it
-  // a SIDE panel rather than an overlay. Drop either half and the panel covers
-  // the chat and composer.
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /openPanel\(url: string\)/);
-  assert.match(src, /ipcRenderer\.send\(['"]patch:panel:open['"]/);
-  assert.match(src, /onPanelInset\(/);
-  assert.match(src, /ipcRenderer\.on\(['"]patch:panel-inset['"]/);
-  assert.match(src, /removeListener\(['"]patch:panel-inset['"]/);
-  // spec/14 § Artifacts — and the close half, so the renderer can put the panel
-  // away when the chat it belongs to is no longer the one on screen. Without it
-  // one chat's artifact sits next to every other chat's transcript.
-  assert.match(src, /closePanel\(\): void/);
-  assert.match(src, /ipcRenderer\.send\(['"]patch:panel:close['"]/);
-});
-
-test('preload.ts exposes the panel-divider drag + reset bridge', () => {
-  // spec/14 § Links and the web panel: "drag-resizable like every other
-  // column." The divider lives in the renderer, but the panel it sizes is a
-  // native view only main can move — so both the live drag and the
-  // double-click reset have to round-trip through IPC.
-  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
-  assert.match(src, /resizePanel\(width: number\)/);
-  assert.match(src, /ipcRenderer\.send\(['"]patch:panel:resize['"]/);
-  assert.match(src, /resetPanelWidth\(\): void/);
-  assert.match(src, /ipcRenderer\.send\(['"]patch:panel:reset-width['"]/);
-});
-
-test('main.ts wires the panel-divider drag + reset to the controller, and persists the result', () => {
-  // Every pointermove during a drag fires `patch:panel:resize` — it must reach
-  // resizeTo (which moves the real WebContentsViews live) rather than just
-  // pushing the inset, and the resulting share must be saved so it survives a
-  // restart (spec/14: "persists across opens and restarts").
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  assert.match(src, /ipcMain\.on\(['"]patch:panel:resize['"]/);
-  const resizeHandler = src.slice(
-    src.indexOf("ipcMain.on('patch:panel:resize'"),
-    src.indexOf("ipcMain.on('patch:panel:reset-width'"),
-  );
-  assert.ok(resizeHandler.length > 0, 'patch:panel:resize handler not found');
-  assert.match(resizeHandler, /inAppBrowser\.resizeTo\(/);
-  assert.match(resizeHandler, /schedulePanelWidthSave\(/);
-
-  assert.match(src, /ipcMain\.on\(['"]patch:panel:reset-width['"]/);
-  const resetHandler = src.slice(
-    src.indexOf("ipcMain.on('patch:panel:reset-width'"),
-    src.indexOf("ipcMain.on('patch:window:open'"),
-  );
-  assert.ok(resetHandler.length > 0, 'patch:panel:reset-width handler not found');
-  assert.match(resetHandler, /inAppBrowser\.resetWidth\(\)/);
-  assert.match(resetHandler, /schedulePanelWidthSave\(/);
-});
-
-test('main.ts persists the dragged panel share to userData and reloads it for new panels', () => {
-  // spec/14: "window resizes keep the same share" and the share survives a
-  // restart — both need main to own the value independent of any one
-  // InAppBrowser instance (a link clicked in another window tears the old
-  // instance down and builds a new one; a Patch-opened page never goes through
-  // the renderer at all).
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
   assert.match(
-    src,
-    /PANEL_LAYOUT_FILE.*=.*join\(app\.getPath\(['"]userData['"]\), ['"]panel-layout\.json['"]\)/,
+    body,
+    /on\('will-attach-webview'.*guardWebview\(webPreferences, params, AGENT_PROFILE_PARTITION\)/s,
   );
-  assert.match(src, /function loadPanelWidthFraction/);
-  assert.match(src, /function schedulePanelWidthSave/);
-  // Loaded once at IPC registration (app startup) …
-  assert.match(src, /panelWidthFraction = loadPanelWidthFraction\(\)/);
-  // … and threaded into every new controller, not just the first.
-  assert.match(src, /new InAppBrowser\(win, panelWidthFraction\)/);
+  assert.match(
+    body,
+    /on\('did-attach-webview'.*guest\.setWindowOpenHandler.*openWebTab\(win, url\).*action: 'deny'/s,
+  );
+  assert.match(src, /win\.webContents\.send\('patch:open-web-tab'/);
+  // Both windows that can host a web tab enable the tag; no other window gets it.
+  assert.equal((src.match(/webviewTag: true/g) || []).length, 2);
+});
+
+test("preload.ts exposes the web-tab bridge: the capability flag and the shell's request", () => {
+  const src = readFileSync(join(here, 'preload.ts'), 'utf8');
+  assert.match(src, /webTabs: true/);
+  assert.match(src, /onOpenWebTab\(/);
+  assert.match(src, /ipcRenderer\.on\(['"]patch:open-web-tab['"]/);
+  assert.match(src, /removeListener\(['"]patch:open-web-tab['"]/);
 });
 
 test('main.ts wires a webContents right-click context menu (copy/paste + link actions)', () => {
@@ -333,11 +205,10 @@ test('main.ts wires a webContents right-click context menu (copy/paste + link ac
   assert.match(body, /buildContextMenuTemplate\(/);
   assert.match(body, /Menu\.buildFromTemplate\(template\)\.popup\(/);
   // Link actions: "Open Link in Browser" → the real browser; "Open Link in
-  // Patch" → the embedded web panel, guarded by the shared policy so a
-  // file:/javascript: link can never be loaded into it; "Copy Link Address" →
-  // clipboard (spec/14 § Links and the web panel).
-  assert.match(body, /openInPatch:/);
-  assert.match(body, /openInAppBrowser\(win,/);
+  // Patch" → a web tab, guarded by the shared policy so a file:/javascript:
+  // link can never be loaded into it; "Copy Link Address" → clipboard
+  // (spec/14 § Links and web tabs).
+  assert.match(body, /openInPatch:.*openWebTab\(win, url\)/);
   assert.match(body, /openExternal:.*shell\.openExternal/);
   assert.match(body, /writeText:.*clipboard\.writeText/);
   // and the module imports buildContextMenuTemplate + clipboard.

@@ -22,7 +22,7 @@ describe('delete/close icons come from the shared module', () => {
 
   it('dismiss buttons use CloseIcon, not ad-hoc tiny <X size={12|13|14}>', () => {
     const files = [
-      'src/components/ReminderBanner.tsx',
+      'src/components/Banner.tsx',
       'src/components/BatchPanel.tsx',
       'src/components/composer/ComposerInput.tsx',
       'src/chat/timeline/MessageEntry.tsx',

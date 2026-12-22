@@ -8,7 +8,6 @@
 
 import type { Logger } from 'pino';
 import {
-  isReservedSpecialThread,
   type ChatErrorCode,
   type PatchSendToEvent,
   type PatchSendToResponseEvent,
@@ -65,11 +64,9 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     return route;
   };
 
-  /** The host that owns a chat: the Manager's host for the reserved thread, otherwise the host that reported it. */
+  /** The host that owns a chat: the one its row names. */
   const ownerOf = async (chatId: string): Promise<string | null> =>
-    isReservedSpecialThread(chatId)
-      ? registry.managerHostId()
-      : ((await chatState.open(chatId))?.hostId ?? null);
+    (await chatState.open(chatId))?.hostId ?? null;
 
   const notFound = (chatId: string): Refusal => ({
     code: 'chat_not_found',

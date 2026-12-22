@@ -17,13 +17,12 @@ export interface Run {
 export function crash(
   mode: string,
   accountDir: string,
-  opts: { killAfterAcks?: number; arg?: string } = {},
+  opts: { killAfterAcks?: number } = {},
 ): Promise<Run> {
-  const child = spawn(
-    process.execPath,
-    ['--import', 'tsx', CHILD, mode, accountDir, ...(opts.arg ? [opts.arg] : [])],
-    { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PATCH_DB_READERS: '1' } },
-  );
+  const child = spawn(process.execPath, ['--import', 'tsx', CHILD, mode, accountDir], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, PATCH_DB_READERS: '1' },
+  });
   const acks: number[] = [];
   createInterface({ input: child.stdout }).on('line', (line) => {
     acks.push(Number(line.split(' ')[1]));

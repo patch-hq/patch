@@ -1,6 +1,5 @@
 // Which accounts and providers still have usage to spend — what the new-chat
-// screen uses to default to an account in credit and to grey out models whose
-// provider has none left.
+// screen uses to grey out models whose provider has none left.
 //
 // Only a KNOWN refusal counts as spent. An account nothing has read yet is not
 // reported as empty: that would grey out models on a guess (NO FALLBACK cuts
@@ -8,7 +7,7 @@
 // An API-key account has no rate limits to read, so a provider that has one
 // connected always has credit.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { isBlocked, usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useMemo } from 'react';
 import {
   ACCOUNT_PROVIDERS,
@@ -19,7 +18,7 @@ import {
   type AccountUsageRow,
   type ProviderId,
 } from '@patch/wire';
-import { formatResetLocal, isBlocked } from './usage.js';
+import { formatResetLocal } from './usage.js';
 
 /** The connected API-key accounts per provider, which `accountRows` leaves out. */
 export type ApiKeyProviders = ReadonlySet<ProviderId>;
@@ -46,36 +45,6 @@ export function routableRows(
 /** Spent: a refusing usage reading, or a Bedrock account at its monthly cap. */
 function rowSpent(r: AccountUsageRow, now: number): boolean {
   return isBlocked(r.usage, now) || (r.bedrock !== undefined && bedrockAtCap(r.bedrock, now));
-}
-
-/** The first account of `providerId` that is not refusing work, or null. */
-export function firstInCreditAccountId(
-  rows: readonly AccountUsageRow[],
-  providerId: ProviderId,
-  now: number = Date.now(),
-): string | null {
-  const row = rows.find(
-    (r) => r.providerId === providerId && r.auto !== false && !rowSpent(r, now),
-  );
-  return row?.accountId ?? null;
-}
-
-/**
- * The account a new chat should start on instead of leaving it to the
- * strategy: the first one in credit, but only when another account of the same
- * provider is known to be spent. With nothing spent there is nothing to steer
- * around, so the strategy (Auto) keeps the choice.
- */
-export function creditDefaultAccountId(
-  rows: readonly AccountUsageRow[],
-  providerId: ProviderId,
-  now: number = Date.now(),
-): string | null {
-  // Only accounts the strategy could pick: one with `auto` off is never a
-  // default, and its being spent is nothing to steer around.
-  const own = rows.filter((r) => r.providerId === providerId && r.auto !== false);
-  if (!own.some((r) => rowSpent(r, now))) return null;
-  return firstInCreditAccountId(own, providerId, now);
 }
 
 /**

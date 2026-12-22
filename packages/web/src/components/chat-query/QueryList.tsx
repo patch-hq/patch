@@ -2,29 +2,11 @@
 // sort in force, windowed so a long list costs what a short one does. A view
 // that has bulk actions draws a check beside each row.
 import { memo, useMemo, type JSX } from 'react';
-import { groupKey, groupLabel, type ChatSortKey, type ViewKind } from '@patch/wire';
-import type { QueryRow } from '../../lib/useChatQuery.js';
-import { isSelected, type Selection } from '../../lib/chatQuerySelection.js';
+import type { ChatSortKey, ViewKind } from '@patch/wire';
+import { isSelected, withHeadings, type QueryRow, type Selection } from '@patch/client';
 import { useProjectLabel } from '../../lib/useProjectLabel.js';
 import { ChatRowView } from '../SidebarChatRow.js';
 import { WindowedRows } from '../WindowedRows.js';
-
-type Item = { head: string; label: string } | { row: QueryRow };
-
-/** `rows` with a heading wherever the group of the sort changes. */
-export function withHeadings(rows: readonly QueryRow[], by: ChatSortKey, now: number): Item[] {
-  const items: Item[] = [];
-  let last: string | null | undefined;
-  for (const r of rows) {
-    const key = groupKey({ ...r.chat, ...r }, by);
-    if (key !== '' && key !== last) {
-      items.push({ head: `${by}:${key ?? ''}`, label: groupLabel(key, by, now) });
-    }
-    last = key;
-    items.push({ row: r });
-  }
-  return items;
-}
 
 const SelectableRow = memo(function SelectableRow({
   row,

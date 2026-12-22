@@ -48,8 +48,8 @@ function withSetup<T>(
         PATCH_SERVER_URL: url,
       };
       // Ensure socket env is absent so we go REST.
-      delete env['PATCH_DAEMON_SOCKET'];
-      delete env['PATCH_DAEMON_LOCAL_KEY'];
+      delete env['PATCH_HOST_SOCKET'];
+      delete env['PATCH_HOST_LOCAL_KEY'];
       Promise.resolve(fn(env, url))
         .then((r) => {
           server.close(() => {
@@ -1231,8 +1231,8 @@ test('activity --json: over the host socket it asks /internal/activity as the ca
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PATCH_HOME: dir,
-      PATCH_DAEMON_SOCKET: sock,
-      PATCH_DAEMON_LOCAL_KEY: 'k',
+      PATCH_HOST_SOCKET: sock,
+      PATCH_HOST_LOCAL_KEY: 'k',
       PATCH_CHAT_ID: 'chat-1',
     };
     const r = await runCli(['activity', '--since', '1', '--until', '2', '--json'], env);
@@ -1285,8 +1285,8 @@ test('chats send-to over the host socket sends the calling chat so the host can 
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PATCH_HOME: dir,
-      PATCH_DAEMON_SOCKET: sock,
-      PATCH_DAEMON_LOCAL_KEY: 'k',
+      PATCH_HOST_SOCKET: sock,
+      PATCH_HOST_LOCAL_KEY: 'k',
       PATCH_CHAT_ID: 'caller-1',
     };
     const r = await runCli(['chats', 'send-to', '01M6M96YR9EG5TZ6J8SPPSC50D', 'hi', '--json'], env);
@@ -1340,7 +1340,7 @@ test('chats move drafts a linked chat on the target host and prints its first me
 
 // spec/12 § Chat status: every list the CLI prints comes from the server's
 // account-wide list, with the server's status, never from the host's own view.
-test('host list, threads list, list and doctor over the host socket read the server list, not the host’s own', async () => {
+test('chats list, threads list, list and doctor over the host socket read the server list, not the host’s own', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'patch-cli-lists-'));
   writeFileSync(join(dir, 'machine.json'), JSON.stringify({ serverUrl: 'http://127.0.0.1:1' }));
   const sock = join(dir, 'host.sock');
@@ -1371,8 +1371,8 @@ test('host list, threads list, list and doctor over the host socket read the ser
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PATCH_HOME: dir,
-      PATCH_DAEMON_SOCKET: sock,
-      PATCH_DAEMON_LOCAL_KEY: 'k',
+      PATCH_HOST_SOCKET: sock,
+      PATCH_HOST_LOCAL_KEY: 'k',
     };
     delete env['PATCH_CHAT_ID'];
 
@@ -1381,10 +1381,10 @@ test('host list, threads list, list and doctor over the host socket read the ser
     assert.match(threads.stdout, /thread_manager {2}running {2}Manager/);
     assert.equal(seen.at(-1), '/internal/chats');
 
-    const host = await runCli(['host', 'list', '--json'], env);
-    assert.equal(host.code, 0, `stderr=${host.stderr}`);
+    const all = await runCli(['chats', 'list', '--archived', 'include', '--json'], env);
+    assert.equal(all.code, 0, `stderr=${all.stderr}`);
     assert.equal(seen.at(-1), '/internal/chats?scope=all');
-    assert.equal(JSON.parse(host.stdout).chats[1].chatStatus.state, 'host_offline');
+    assert.equal(JSON.parse(all.stdout).chats[1].chatStatus.state, 'host_offline');
 
     const active = await runCli(['list', '--active', '--json'], env);
     assert.equal(active.code, 0, `stderr=${active.stderr}`);
@@ -1422,8 +1422,8 @@ test('chats list --json: over the host socket it works from a plain terminal, wi
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PATCH_HOME: dir,
-      PATCH_DAEMON_SOCKET: sock,
-      PATCH_DAEMON_LOCAL_KEY: 'k',
+      PATCH_HOST_SOCKET: sock,
+      PATCH_HOST_LOCAL_KEY: 'k',
     };
     delete env['PATCH_CHAT_ID'];
     const r = await runCli(['chats', 'list', '--json'], env);

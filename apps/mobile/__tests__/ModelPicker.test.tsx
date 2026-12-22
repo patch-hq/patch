@@ -28,14 +28,15 @@ import {
   flush,
 } from './testUtils/render';
 import { ModelPicker } from '../src/components/ModelPicker';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const { modelsSpy } = vi.hoisted(() => ({ modelsSpy: vi.fn() }));
-vi.mock('../src/api/rest', () => ({ api: { models: modelsSpy } }));
 
 const HOST = 'd1';
 
 beforeEach(() => {
   modelsSpy.mockReset();
+  mockClientApi({ models: modelsSpy });
 });
 
 async function renderPicker(

@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import type { ChatSearchFilter, ChatSearchResponse } from '@patch/wire';
-import { SEARCH_FILTERS } from '../../lib/chatSearch.js';
+import { SEARCH_FILTERS } from '@patch/client';
 
 /** One chip per filter group with its match count; pressing one leaves that group out. */
 export function SearchFilterChips({

@@ -32,7 +32,6 @@ const storeWith = (edits: Record<string, string>): PromptStore =>
       Object.fromEntries(
         Object.entries(edits).map(([id, text]) => [id, { text, baseHash: 'test', editedAt: 0 }]),
       ),
-    legacy: () => undefined,
   });
 
 const judgeInput: GoalEvalInput = {
@@ -162,15 +161,6 @@ describe('a tool description', () => {
     const tools = (await client.listTools()).tools;
     expect(tools.find((t) => t.name === 'patch_peek')?.description).toBe('Peek. (edited)');
     expect(client.getInstructions()).toBe('Use Pads. (edited)');
-  });
-
-  it('still reads an edit held in the old toolPromptOverrides setting', () => {
-    const legacy = new PromptStore({
-      overrides: () => ({}),
-      legacy: (field) =>
-        field === 'toolPromptOverrides' ? { patch_peek: 'Old edit.' } : undefined,
-    });
-    expect(legacy.editsWithPrefix('tool.')).toEqual({ 'tool.patch_peek': 'Old edit.' });
   });
 
   it('stops the turn with an error naming the prompt when the edit is empty', async () => {

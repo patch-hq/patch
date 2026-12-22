@@ -1,6 +1,5 @@
 // Settings → Voice calls → Voice-only app (spec/07 § Voice-only app → Setting it up).
 
-import { usePreferencesStore } from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -56,7 +55,6 @@ beforeEach(() => {
   });
   __resetLinkingOpenedUrls();
   setRoute({ kind: 'direct', url: 'https://server.example' });
-  usePreferencesStore.getState()._reset();
 });
 
 describe('the pairing link', () => {

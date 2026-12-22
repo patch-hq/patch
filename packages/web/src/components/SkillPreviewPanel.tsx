@@ -13,7 +13,7 @@
 import type { JSX } from 'react';
 import { resolveSkillLink } from '../routes/jobs/editor/pickers.js';
 import { openFile } from '../lib/openFile.js';
-import { useChatRows } from '@patch/client';
+import { useChatIdIn } from '@patch/client';
 
 /** The highlighted (or touched) row this panel previews. */
 export interface SkillPreviewItem {
@@ -47,13 +47,12 @@ export function SkillPreviewPanel({
   hostId,
   folder,
 }: SkillPreviewPanelProps): JSX.Element | null {
-  const chats = useChatRows();
+  const chatId = useChatIdIn(hostId, folder);
 
   if (!item) return null;
 
   // The description is the SAME one the row above already resolved (from
-  // `descriptions`, kept for a host too old to send `frontmatter` at all) —
-  // not re-read from `frontmatter`, so an older host's panel still shows it.
+  // `descriptions`), not re-read from `frontmatter`.
   // A built-in has no `.claude/skills` file and therefore no frontmatter and
   // no Edit link.
   const description = item.description;
@@ -69,11 +68,7 @@ export function SkillPreviewPanel({
         paths,
         hostId,
         folder,
-        chats: Object.values(chats).map((c) => ({
-          chatId: c.chatId,
-          folder: c.folder,
-          hostId: c.hostId,
-        })),
+        chatId,
       });
 
   return (

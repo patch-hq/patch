@@ -1,4 +1,4 @@
-// `patch auth *` — sign-in by approval, bootstrap and revoke.
+// `patch auth *` — sign-in by approval and bootstrap.
 //
 // `login` asks the server for a sign-in request (no bearer needed, so it works
 // with an expired credential), a signed-in surface approves it and shows a
@@ -8,7 +8,7 @@ import { Command } from 'commander';
 import { createInterface } from 'node:readline/promises';
 import { signInByApproval } from '../signin.js';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, getTransport, run } from './_common.js';
+import { emitJson, emitText, run } from './_common.js';
 import { credentialFilePath, identityFilePath, loadConfig } from '../config.js';
 import { ensureConfigDir, loadOrCreateIdentity, writeCredential, writeIdentity } from '../auth.js';
 import { RestClient } from '../transport/rest.js';
@@ -109,18 +109,14 @@ export function registerAuthCommands(program: Command): void {
       await run(opts, async () => {
         ensureConfigDir();
         // 1. Generate or reuse identity.
-        // Created only when there is none: any read error used to be taken as
-        // "missing", and a damaged key was overwritten with a new one.
+        // Created only when there is none: a damaged key is an error, never overwritten.
         const kp = loadOrCreateIdentity();
 
         // 2. Bootstrap the account on the server.
         //
         // The SERVER owns the account keypair (it calls generateUserKeypair()
-        // itself) and mints the first surface credential. This used to send
-        // `{userPublicKey}` from a locally-generated account key and then mint
-        // its own JWT — an older contract the server no longer speaks, so
-        // bootstrap failed outright with `{"error":"invalid body"}`. All this
-        // command supplies now is THIS device's public key.
+        // itself) and mints the first surface credential. This command
+        // supplies THIS device's public key.
         const config = loadConfig();
         const serverUrl = opts.server ?? config.serverUrl;
         const rest = new RestClient({ serverUrl, bearer: null });
@@ -173,19 +169,6 @@ export function registerAuthCommands(program: Command): void {
           emitText(
             `bootstrapped accountId=${out.accountId} surfaceId=${out.surfaceId} server=${serverUrl}`,
           );
-      });
-    });
-
-  auth
-    .command('revoke <id>')
-    .description('Revoke a paired surface (alias of `surfaces revoke`)')
-    .option('--json', 'JSON output')
-    .action(async (id: string, opts: CommonOpts) => {
-      await run(opts, async () => {
-        const t = getTransport({ ...opts, remote: true });
-        const res = await t.post<{ ok: true }>('/api/auth/revoke', { id });
-        if (opts.json) emitJson(res);
-        else emitText('revoked');
       });
     });
 }

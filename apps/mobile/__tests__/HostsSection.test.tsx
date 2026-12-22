@@ -7,7 +7,15 @@
 // addressed to that one host and refused up front, naming it, when it cannot
 // hear it.
 
-import { usePresenceStore, type HostPresence } from '@patch/client';
+import { lastFailure } from './helpers/errorTitle';
+import {
+  usePresenceStore,
+  useChatStore,
+  type ChatRow,
+  type HostPresence,
+  sinceLabel,
+  platformLabel,
+} from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -21,12 +29,13 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { HostsPage, HostsSection } from '../src/components/settings/HostsSection';
-import { hostSubtitle, platformLabel, sinceLabel } from '../src/lib/hostLabels';
+import { hostSubtitle } from '../src/lib/hostLabels';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts, putSettings, currentSettings } from './testUtils/settingsFixtures';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
+import { HostsList } from '../src/components/settings/HostsSection';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 const wsMock = {
   send: vi.fn(),
@@ -58,7 +67,6 @@ vi.mock('../src/api/rest', () => {
       hostInstallCommand: vi.fn(),
       hostPairStart: vi.fn(),
       removeHost: vi.fn(),
-      managerHome: vi.fn(),
       addAccount: vi.fn(async () => SHARED),
     },
   };
@@ -117,7 +125,7 @@ function setSharedClaude(
 /** The Hosts list with `hostId` already open, as a link to a host opens it. */
 function openHost(hostId: string): React.ReactElement {
   __setLocalSearchParams({ hostId });
-  return <HostsSection />;
+  return <HostsList />;
 }
 
 // ── the list ────────────────────────────────────────────────────────────────
@@ -126,7 +134,7 @@ describe('mobile Settings → Hosts → the list', () => {
   it('lists EVERY registered host, not just the default one, by name', () => {
     reportHost('host-b', { hostName: 'beta-box' });
     reportHost('host-a', { hostName: 'alpha' });
-    const r = render(<HostsSection />);
+    const r = render(<HostsList />);
     expect(textOf(findHost(r.root, byTestId('host-host-a-name')))).toBe('alpha');
     expect(textOf(findHost(r.root, byTestId('host-host-b-name')))).toBe('beta-box');
     // Sorted by name, not by insertion.
@@ -138,28 +146,22 @@ describe('mobile Settings → Hosts → the list', () => {
 
   it('says a host is awaiting its first report rather than naming it falsely', () => {
     usePresenceStore.setState({ hosts: { quiet: unreported('quiet') } });
-    const r = render(<HostsSection />);
+    const r = render(<HostsList />);
     expect(textOf(findHost(r.root, byTestId('host-quiet-name')))).toBe('quiet');
     expect(textOf(findHost(r.root, byTestId('host-quiet-status')))).toBe('awaiting first report');
   });
 
   it('subtitles a row with platform, and online or since when it has been offline', () => {
     reportHost('mac', { hostName: 'mac', platform: 'darwin' });
-    reportHost('box', { hostName: 'box', platform: 'linux', runsManager: true }, false);
+    reportHost('box', { hostName: 'box', platform: 'linux' }, false);
     usePresenceStore.setState((s) => ({
       hosts: { ...s.hosts, box: { ...s.hosts.box!, lastSeenAt: Date.now() - 3 * HOUR } },
     }));
-    const r = render(<HostsSection />);
+    const r = render(<HostsList />);
     expect(textOf(findHost(r.root, byTestId('host-mac-status')))).toBe('macOS · online');
     expect(textOf(findHost(r.root, byTestId('host-box-status')))).toBe(
       `Linux · offline since ${sinceLabel(Date.now() - 3 * HOUR)}`,
     );
-  });
-
-  it('leaves battery out of the subtitle, even when an older host reports it', () => {
-    reportHost('mac', { platform: 'darwin', power: { onBattery: true, percent: 12 } });
-    const r = render(<HostsSection />);
-    expect(textOf(findHost(r.root, byTestId('host-mac-status')))).toBe('macOS · online');
   });
 
   it('hostSubtitle / platformLabel read the reported platform plainly', () => {
@@ -174,7 +176,7 @@ describe('mobile Settings → Hosts → the list', () => {
   });
 
   it('states plainly when no host is registered', () => {
-    const r = render(<HostsSection />);
+    const r = render(<HostsList />);
     expect(textOf(findHost(r.root, byTestId('hosts-empty')))).toBe('No hosts yet');
   });
 });
@@ -197,7 +199,7 @@ describe('mobile Settings → Hosts → Add a host', () => {
   });
 
   async function openAddHost(): Promise<ReactTestRenderer> {
-    const r = render(<HostsPage />);
+    const r = render(<SettingsPageView pageId="hosts" />);
     await actAsync(async () => {
       findHost(r.root, byTestId('add-host')).props.onPress();
       await flush();
@@ -208,13 +210,13 @@ describe('mobile Settings → Hosts → Add a host', () => {
 
   it('is a page titled Hosts, with the host list under it', () => {
     reportHost('h1', { hostName: 'laptop' });
-    const r = render(<HostsPage />);
+    const r = render(<SettingsPageView pageId="hosts" />);
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Hosts');
     expect(findHost(r.root, byTestId('host-h1'))).toBeTruthy();
   });
 
   it('opens on demand with the server’s command, published platforms and a pairing code', async () => {
-    const r0 = render(<HostsPage />);
+    const r0 = render(<SettingsPageView pageId="hosts" />);
     expect(api.hostManifest).not.toHaveBeenCalled();
     expect(queryHost(r0.root, byTestId('add-host-panel'))).toBeNull();
     r0.unmount();
@@ -317,7 +319,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
   it('opens and closes a row on tap, any number at once', () => {
     reportHost('a', { hostName: 'alpha' });
     reportHost('b', { hostName: 'beta' });
-    const r = render(<HostsSection />);
+    const r = render(<HostsList />);
     expect(queryHost(r.root, byTestId('host-a-version'))).toBeNull();
     act(() => findHost(r.root, byTestId('host-a')).props.onPress());
     act(() => findHost(r.root, byTestId('host-b')).props.onPress());
@@ -360,7 +362,12 @@ describe('mobile Settings → Hosts → a host’s page', () => {
         hostName: 'laptop',
         hostVersion: '1.0.1',
         updateAvailable: true,
-        updateStuck: { reason: 'call', latestVersion: '1.0.9', since: 1 },
+        update: {
+          wanted: '1.0.9',
+          since: 1,
+          stuck: true,
+          outcome: { result: 'held', code: 'call', message: '', at: 1 },
+        },
       });
       const r = render(openHost('h1'));
       expect(textOf(findHost(r.root, byTestId('host-h1-issue-update')))).toContain(
@@ -376,7 +383,12 @@ describe('mobile Settings → Hosts → a host’s page', () => {
         {
           hostName: 'laptop',
           updateAvailable: true,
-          updateStuck: { reason: 'call', latestVersion: '1.0.9', since: 1 },
+          update: {
+            wanted: '1.0.9',
+            since: 1,
+            stuck: true,
+            outcome: { result: 'held', code: 'call', message: '', at: 1 },
+          },
         },
         false,
       );
@@ -442,7 +454,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       await actAsync(() => input().props.onChangeText('  '));
       expect(findHost(r.root, byTestId('host-h1-rename-save')).props.disabled).toBe(true);
       await actAsync(() => input().props.onSubmitEditing());
-      expect(__getLastAlert()).toMatchObject({
+      expect(lastFailure()).toMatchObject({
         title: 'Rename failed',
         message: 'A host name cannot be empty.',
       });
@@ -531,7 +543,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
         findHost(r.root, byTestId('host-h1-component-kokoro-install')).props.onPress(),
       );
       expect(wsMock.send).not.toHaveBeenCalled();
-      expect(__getLastAlert()?.title).toBe('Install failed');
+      expect(lastFailure()?.title).toBe('Install failed');
     });
 
     it('Remove asks first; Cancel sends nothing, Remove sends host.component_remove', async () => {
@@ -609,12 +621,17 @@ describe('mobile Settings → Hosts → a host’s page', () => {
     });
   });
 
+  function managerOn(hostId: string): void {
+    useChatStore.setState({
+      chats: { thread_manager: { chatId: 'thread_manager', hostId, folder: '/m' } as ChatRow },
+    });
+  }
+
   describe('Remove this host', () => {
     beforeEach(() => {
       reportHost('h1', { hostName: 'laptop' });
       reportHost('h2', { hostName: 'other' });
-      // h2 is the Manager's home, so removing h1 is plain.
-      vi.mocked(api.managerHome).mockResolvedValue({ hostId: 'h2' });
+      managerOn('h2');
     });
 
     async function askToRemove(r: ReactTestRenderer): Promise<void> {
@@ -643,7 +660,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       expect(usePresenceStore.getState().hosts.h1).toBeUndefined();
       // Only that host.
       expect(usePresenceStore.getState().hosts.h2).toBeDefined();
-      expect(__getLastAlert()?.title).not.toBe('Remove failed');
+      expect(lastFailure()?.title).not.toBe('Remove failed');
     });
 
     it('shows Removing… and cannot be pressed twice while the request is out', async () => {
@@ -673,7 +690,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       await askToRemove(r);
       await pressAlertButton('Remove');
       await flush();
-      expect(__getLastAlert()).toMatchObject({
+      expect(lastFailure()).toMatchObject({
         title: 'Remove failed',
         message: 'laptop is not on this account any more.',
       });
@@ -690,18 +707,17 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       await askToRemove(r);
       await pressAlertButton('Remove');
       await flush();
-      expect(__getLastAlert()).toMatchObject({ title: 'Remove failed', message: 'HTTP 500: boom' });
+      expect(lastFailure()).toMatchObject({ title: 'Remove failed', message: 'HTTP 500: boom' });
       expect(usePresenceStore.getState().hosts.h1).toBeDefined();
       vi.mocked(api.removeHost).mockRejectedValue(new Error('Network request failed'));
       await askToRemove(r);
       await pressAlertButton('Remove');
       await flush();
-      expect(__getLastAlert()?.message).toBe('Network request failed');
+      expect(lastFailure()?.message).toBe('Network request failed');
     });
 
-    // spec/06 § Changing home: the Manager never moves by itself.
     it('the Manager home is not removed: it asks for a new home first', async () => {
-      vi.mocked(api.managerHome).mockResolvedValue({ hostId: 'h1' });
+      managerOn('h1');
       const r = render(openHost('h1'));
       await askToRemove(r);
       await flush();
@@ -723,7 +739,6 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       const r = render(openHost('h1'));
       await askToRemove(r);
       expect(__getLastAlert()?.title).toBe('Remove laptop?');
-      expect(api.managerHome).not.toHaveBeenCalled();
     });
   });
 });

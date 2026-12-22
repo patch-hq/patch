@@ -53,7 +53,7 @@ import { CALL_RESUME_DELAYS_MS } from '@patch/wire/call-line';
 import { CALL_RESUME_WINDOW_MS } from '@patch/wire/audio';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { startDirectCall } from '../lib/direct/directCall.js';
-import { callCommands, useChatStore, usePreferencesStore } from '@patch/client';
+import { callCommands, useChatStore, usePreferencesStore, requirePreferences } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { api } from '../api/rest.js';
@@ -166,6 +166,7 @@ describe('voiceController', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
       {
         chatId: 'c2',
@@ -179,6 +180,7 @@ describe('voiceController', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 2,
+        lastActivityAt: 2,
       },
     ]);
     __setAudioOpenerForTests(stubOpener);
@@ -979,14 +981,12 @@ describe('startCall follows the account call mode', () => {
     __setAudioOpenerForTests(null);
     endVoiceCall({ silent: true });
     vi.restoreAllMocks();
-    usePreferencesStore.setState({ loaded: false });
   });
 
   it('proxy starts a voice agent call and never a direct one', async () => {
-    usePreferencesStore.setState((s) => ({
-      loaded: true,
-      preferences: { ...s.preferences, callMode: 'proxy' },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), callMode: 'proxy' },
+    });
     await startCall('c1');
     expect(useVoiceStore.getState().call?.chatId).toBe('c1');
     expect(useVoiceStore.getState().call?.direct).toBeNull();
@@ -994,20 +994,18 @@ describe('startCall follows the account call mode', () => {
   });
 
   it('direct starts a direct call and no voice agent call', async () => {
-    usePreferencesStore.setState((s) => ({
-      loaded: true,
-      preferences: { ...s.preferences, callMode: 'direct' },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), callMode: 'direct' },
+    });
     await startCall('c1');
     expect(startDirectCall).toHaveBeenCalledWith('c1');
     expect(useVoiceStore.getState().call).toBeNull();
   });
 
   it('refuses loudly before the settings have loaded', async () => {
-    usePreferencesStore.setState({ loaded: false });
-    await startCall('c1');
+    usePreferencesStore.getState().forget();
+    await expect(startCall('c1')).rejects.toThrow('before they loaded');
     expect(startDirectCall).not.toHaveBeenCalled();
     expect(useVoiceStore.getState().call).toBeNull();
-    expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
   });
 });

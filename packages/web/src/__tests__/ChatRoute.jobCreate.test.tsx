@@ -11,7 +11,7 @@ import { useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
-import { describeTrigger } from '../lib/jobDescribe.js';
+import { describeTrigger } from '@patch/wire';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -41,6 +41,7 @@ function seed(): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet: null,
       reminder: null,
       pendingWake: null,

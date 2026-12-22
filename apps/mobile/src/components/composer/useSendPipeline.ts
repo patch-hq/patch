@@ -1,5 +1,4 @@
 import React from 'react';
-import { Alert } from 'react-native';
 import type { OutboxFile } from '@patch/outbox';
 import { errorCopy, modelHasCapability, sendLabel, stopOffered, stopWarning } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
@@ -10,17 +9,17 @@ import { checkHeld } from '../../lib/hookGate';
 import { enablePushNotifications } from '../../lib/push';
 import { addToTodo } from '../../lib/addToTodo';
 import { runSlashCommand } from '../../lib/slashCommands';
-import { useNow } from '../CallParts';
-import { accountsOutage } from '../../lib/usage';
 import type { PendingAttachment } from '../../stores/composerAttachmentStore';
 import {
   type ChatRow,
+  hostOutage,
   isRunning,
   markDictatedSend,
   outbox,
   useChatStore,
   usePendingConfirm,
   usePresenceStore,
+  useNow,
 } from '@patch/client';
 import { sendMessage } from '../../lib/outbox';
 import { useUiStore } from '../../stores/uiStore';
@@ -30,6 +29,7 @@ import type { HostLink } from './useHostLink';
 import type { MicState } from './useDictation';
 import { toOutboxFile, type Attachments } from './useAttachments';
 import type { ComposerDraft, ComposerEdit } from './useComposerDraft';
+import { confirmDestructive } from '../../lib/dialogs';
 
 /** How a send differs from a plain one. */
 export interface SendFlags {
@@ -87,7 +87,7 @@ export function useSendPipeline({
   requestDictationSend(): void;
   chooseModel(modelId: string): void;
 }) {
-  const { linkDown, linkReason, daemon } = link;
+  const { linkDown, daemon } = link;
   const running = isRunning(row);
 
   // One press at a time: a new chat's first send waits on the chat being created.
@@ -216,11 +216,12 @@ export function useSendPipeline({
       reminderEvery: row?.reminderEvery ?? null,
       clearGoal: () => void writeGoal(chatId, null),
       // The editor confirms the goals, then the text goes as the turn.
-      editGoal: (goal) =>
+      editGoal: (goal, message) =>
         showGoalEditor({
           chatId,
           text: goal,
-          onConfirmed: () => void sendTurn(chatId, goal, pending, draftAtSend, flags, true),
+          onConfirmed: () =>
+            message !== '' && void sendTurn(chatId, message, pending, draftAtSend, flags, true),
         }),
       setReminder: (r, every) => useChatStore.getState().setReminder(chatId, r, every),
       clearTimeline: () => useChatStore.getState().clearTimeline(chatId),
@@ -256,9 +257,8 @@ export function useSendPipeline({
   const hostAccounts = usePresenceStore((s) =>
     hostId ? (s.hosts[hostId]?.accounts[accountBackend]?.accounts ?? null) : null,
   );
-  const outage = accountsOutage(
+  const outage = hostOutage(
     (hostAccounts ?? []).filter((a) => !('kind' in a && a.kind === 'apiKey')),
-    Date.now(),
   );
   // Ticks only while out of credit, so Send comes back by itself once the pool refills.
   useNow(outage !== null);
@@ -272,7 +272,6 @@ export function useSendPipeline({
     submit,
     busy,
     linkDown,
-    linkReason,
     /** Greyed out, as opposed to held busy while something is under way. */
     looksInactive: sendDisabled && !busy,
     sendDisabled,
@@ -369,10 +368,12 @@ export function useSendPipeline({
         go();
         return;
       }
-      Alert.alert(warning.title, warning.message, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Stop', style: 'destructive', onPress: go },
-      ]);
+      confirmDestructive({
+        title: warning.title,
+        message: warning.message,
+        action: 'Stop',
+        onConfirm: go,
+      });
     },
     sendLabel: (): string =>
       sendLabel(row?.chatStatus, d.draft.trim().length > 0) ??

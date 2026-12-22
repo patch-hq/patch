@@ -29,33 +29,48 @@ import { putSettings } from './testUtils/settingsFixtures';
 /** The one registered host these screens address (spec/03 § Host events). */
 const HOST = 'd1';
 
+import { clearDeviceCopies } from '@patch/client';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
 vi.mock('../src/api/rest', () => ({
   api: {
-    getJob: vi.fn(),
-    createJob: vi.fn(),
-    patchJob: vi.fn(),
     deleteJob: vi.fn(),
     skills: vi.fn(),
     models: vi.fn(),
-    listJobs: vi.fn(),
     listAddresses: vi.fn(),
   },
 }));
 
+const storedJob = vi.fn();
+const createJobSpy = vi.fn();
+const patchJobSpy = vi.fn();
+const listJobsSpy = vi.fn();
+
 beforeEach(() => {
+  clearDeviceCopies();
+  resetOutbox();
+  storedJob.mockReset();
+  createJobSpy.mockReset().mockResolvedValue({});
+  patchJobSpy.mockReset().mockResolvedValue({});
+  mockClientApi({
+    createJob: createJobSpy,
+    patchJob: patchJobSpy,
+    listJobs: async () => {
+      const others = (await listJobsSpy()) as { jobs: unknown[] };
+      const stored = await storedJob();
+      return { jobs: [...(stored ? [stored] : []), ...others.jobs] };
+    },
+  });
   putSettings({ preferences: { timezone: 'Europe/London' } });
-  vi.mocked(api.getJob).mockReset();
-  vi.mocked(api.createJob).mockReset();
-  vi.mocked(api.patchJob).mockReset();
   vi.mocked(api.deleteJob).mockReset();
   vi.mocked(api.skills).mockReset().mockResolvedValue({ skills: [] });
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
-  vi.mocked(api.listJobs).mockReset().mockResolvedValue({ jobs: [] });
+  listJobsSpy.mockReset().mockResolvedValue({ jobs: [] });
   vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   __resetRouterMock();
   __setLocalSearchParams({});
   useChatStore.getState()._reset();
-  useFolderStore.getState()._reset();
+  useFolderStore.setState(useFolderStore.getInitialState(), true);
   // Every folder list and every browse is scoped to ONE host (spec/04
   // § Folders / § Browsing), so the roster carries the single registered host
   // these screens address. Without it `defaultHostId` is null and the screen
@@ -215,7 +230,7 @@ describe('JobEditor — trigger type: webhook', () => {
 
   it('a new address is named here and sent with the job', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.createJob).mockResolvedValue({});
+    createJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     selectPill(r, 'job-trigger-type', 'webhook');
@@ -226,7 +241,7 @@ describe('JobEditor — trigger type: webhook', () => {
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('go');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.createJob).mock.calls[0]![0] as { trigger: unknown };
+    const body = createJobSpy.mock.calls[0]![0] as { trigger: unknown };
     expect(body.trigger).toMatchObject({
       type: 'webhook',
       addressName: 'Billing',
@@ -251,7 +266,7 @@ describe('JobEditor — trigger type: webhook', () => {
       ],
     });
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.createJob).mockResolvedValue({});
+    createJobSpy.mockResolvedValue({});
     const r = renderRN(<JobEditor />);
     await flush();
     selectPill(r, 'job-trigger-type', 'webhook');
@@ -266,7 +281,7 @@ describe('JobEditor — trigger type: webhook', () => {
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('go');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.createJob).mock.calls[0]![0] as { trigger: unknown };
+    const body = createJobSpy.mock.calls[0]![0] as { trigger: unknown };
     expect(body.trigger).toEqual({ type: 'webhook', address: 'a1' });
   });
 

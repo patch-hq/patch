@@ -188,9 +188,7 @@ that has the fire recorded as unanswered first; the result it reports when it
 returns, interrupted included, is then recorded against the same fire and shown in
 place of the unanswered row (`08-triggers-and-jobs.md` § Logs).
 
-A host owes a chat at most one parked turn, kept in its meta (`pendingTurn`, written
-to disk as a one-entry `pendingTurns` list so a build rolled back by
-self-update still reads it): the turn a credit or connection park holds. Everything
+A host owes a chat at most one parked turn, kept in its meta (`pendingTurn`): the turn a credit or connection park holds. Everything
 else the chat owes the agent is in the branch ledger (§ Chat sessions), which names
 each message by its id; the runner's `turn.json` names the process, and a restart
 reattaches by the ledger, never by matching ids across the two. The host's duplicate
@@ -198,8 +196,7 @@ guard reads the ids in the chat's log and the ledger, so any repeat of an id it 
 however it arrives (a surface's retry, the server's re-send after a restart), is
 acknowledged and never run again.
 
-A process that cannot be reattached (its runner is gone, or it is a per-turn runner of
-a host from before sessions, which is ended) does not fail its turn. What the ledger
+A process that cannot be reattached (its runner is gone, or it is a per-turn runner, which is ended) does not fail its turn. What the ledger
 shows it had not started goes to a new process; what it had started is already in the
 provider's session, so that session is reopened and the agent is asked to carry on with
 one visible `Continue`, ahead of whatever waits, and the original message is never sent
@@ -251,6 +248,10 @@ On connect the host announces the chats it has loaded in full and names every
 other chat's id (`03-wire-protocol.md`). The server's record, not this list,
 decides that a chat exists: a chat the host no longer lists stays on the server,
 and goes only when it is deleted or removed.
+
+### Migrations
+
+A change to what a host has stored that must happen once is an entry in an ordered list in the host (`hostMigrations.ts`). `host.json` keeps `migrations`, how many have run; the host runs the rest, in order, the first time it applies the shared settings after starting (some need what the settings hold), and records each only after it has finished, so one interrupted by a crash runs again whole. The first clears chat pins (`10-auth.md` § Choosing an account): every chat's `preferredAccountId` is removed except a pin to an account with `auto` off. A chat that is not loaded is cleared in its stored meta and stays unloaded (§ Chat loading), so a surface's row for it shows the old pin until something loads the chat and its state goes out; a loaded chat is cleared and announced like any pin change.
 
 ### Desktop app and the local host
 
@@ -433,7 +434,7 @@ was last sent in memory and asks the agent again when they change.
   switch it off. ACP chats get no generated title (it would be a turn of the
   agent's own, kept in its history).
 - Self-update holds for calls. Installing an update restarts the host, which cuts any voice session it holds (a session whose line dropped counts until its resume window runs out), so an update (automatic, staged for a server restart, or asked for) waits while a session is open and installs the moment the last one ends. The hold has no limit and no install-anyway: a call is never cut by an update. While it waits the host reports `updateWaitingForCalls` and every surface says "Update waits for the call to end" on the host's row, and the host logs an error every 30 minutes that it is still held, so a stuck update is never quiet in the log either. It is not quiet to the user: see § A stuck update is said out loud. A session counts only while it is alive: an app session whose surface has sent nothing at all (no microphone audio, no heartbeat echo, no control frame) for 5 minutes is ended with reason `silent` and logged as an error, since a live app sends both every second and only a connection that died without closing goes that quiet. A voice device's session is not swept: its firmware does not echo the heartbeat. A restart that is not an update (a crash, a manual restart) cannot be held; the call then comes back as a new session (`07-voice-app.md` § A dropped call comes back).
-- A stuck update is said out loud. An update that has been held by a call, or whose install has failed, for 30 minutes is reported on `host.host` as `updateStuck: {reason: 'call' | 'install', latestVersion?, error?, since}` (`reason: 'install'` carries what the installer said, flattened to one line). The host owns the clock: it starts when the update is first held, or when an install that had a newer build to install fails, and it runs on from there; repeating the failure does not restart it. A refusal with nothing newer to install, or a build whose artifact is not published yet, is not a failing install. A host does not retry a build it already tried and failed, so an `install` stuck stays until the user presses Update, or a newer build is published and takes. The field is absent while the update is merely waiting, and again once the call ends or the host is on the new build (a host restarting into that build reports a fresh `host.host` without it): nothing is dismissed by hand. With both causes open, the longest-standing one is reported. Every surface shows it as a problem row on the host in Settings → Hosts with a Try again button (`14-design-web.md` § Hosts & devices, `15-design-mobile.md` § Settings tab); it is not a notification. Nothing here forces an update: a call is still never cut.
+- A stuck update is said out loud. An update that has been held by a call, or whose install has failed, for 30 minutes is reported on `host.host` as `update.stuck`, beside the failure's `outcome` (the installer's message, flattened to one line). The host owns the clock: it starts when the update is first held, or when an install that had a newer build to install fails, and it runs on from there; repeating the failure does not restart it. A refusal with nothing newer to install, or a build whose artifact is not published yet, is not a failing install. A host does not retry a build it already tried and failed, so an `install` stuck stays until the user presses Update, or a newer build is published and takes. `stuck` is absent while the update is merely waiting, and again once the call ends or the host is on the new build: nothing is dismissed by hand. With both causes open, the longest-standing one is reported. Every surface shows it as a problem row on the host in Settings → Hosts with a Try again button (`14-design-web.md` § Hosts & devices, `15-design-mobile.md` § Settings tab); it is not a notification. Nothing here forces an update: a call is still never cut.
 - Chats outlive the host. An ACP agent runs under a detached runner for the life of the chat's process (JSON-RPC lines on stdio). ACP has no way for a new
   process to rejoin a running prompt, so the runner is what is reattached: the
   next host reads from the runner's files which session and prompt request the
@@ -478,11 +479,6 @@ endpoint run on the chat's own model, so nothing calls a paid API the user did
 not choose. A chat on an endpoint that is no longer set up is refused, naming
 it. Patch runs no agent loop of its own.
 
-Chats made on Patch's former local-model loop (`local/<model>`) keep their
-history and stay searchable, but cannot continue: the chat says so and offers a
-new chat in the same folder on the same model through Codex. The old
-`localModelBaseUrl` setting becomes the endpoint those new chats use.
-
 The host provisions a provider the host lacks rather than reporting it as
 missing. For Claude Code it resolves the `claude` executable and passes it to the
 SDK as `pathToClaudeCodeExecutable`, so turns run against the same binary,
@@ -518,7 +514,7 @@ This is separate from account choice (`10-auth.md` § Choosing an account): the 
 
 ## Automatic AI jobs
 
-Some AI calls the host makes on its own, without the user chatting or pressing anything: the chat title (once, after a chat's first reply), the one-line label of each run of tool calls, the one-line summary a side branch carries when it sends its conclusion back, the goal judge (when a chat with an open goal has stopped), and speech from a paid engine for an automatic spoken alert. There is no AI status line: a chat's row shows its state and last message, and a declared question or report (`patch_ask_human`, `patch_surface`).
+Some AI calls the host makes on its own, without the user chatting or pressing anything: the chat title (once, after a chat's first reply), the one-line label of each run of tool calls, the one-line summary a side branch carries when it sends its conclusion back, the goal judge (when a chat with an open goal has stopped), and speech from a paid engine for an automatic spoken alert. There is no AI status line: a chat's row shows its state and last message, and a declared question or report (`patch_ask_human`, `patch_report`).
 
 The first three have a switch each, the shared setting `autoJobs` (`title`, `toolRunLabels`, `sendBackSummary`), in Settings → Chats and `patch settings set auto-job-title|auto-job-tool-run-labels|auto-job-send-back-summary on|off`. Titles and tool-run labels start on; send-back summaries start off, and with it off the quiet row carries the branch's own last words. The goal judge has no switch: setting a goal is the user's own request for it, and clearing the goal stops it. Paid spoken alerts follow `reach` (`notify` by default, so nothing is spoken).
 
@@ -648,8 +644,8 @@ real deny — the tool does not run and the agent is told so — which is what
 `{[questionText]: string}` deny the call and raise a `chat.error`, rather than
 approving an empty answer.
 
-What the agent is told when a question expires is the shared `questionExpiredPrompt`
-setting (`{seconds}` is the window), edited under Settings → Agent. Its default
+What the agent is told when a question expires is the prompt `agent.question-expired`
+(`{seconds}` is the window), edited under Settings → Agent. Its default
 tells the agent to carry on with what does not depend on the answer rather than stop.
 
 A question asked while a person's message is already queued on the chat is not
@@ -989,7 +985,7 @@ hands one tab to the user, in the chat, and waits.
   resizing the tab until they all close. The agent's screenshots are always in
   CSS pixels, so a view never moves its coordinates.
 - Using the tab. The user can work any tab of their chat at any time
-  (`patch.browser_view.input`, host `inputVersion` 2): presses and releases
+  (`patch.browser_view.input`): presses and releases
   with their button, click count and modifiers (so a drag selects text or
   drags), the wheel, keys held or pressed (Cmd on a Mac is Ctrl to a browser on
   any other system), text, back, forward, reload and an address, and Copy,
@@ -1236,10 +1232,6 @@ installation), and two parts of it belong to the account, not to one host:
   last write to reach the server wins; a new file whose name collides is kept
   as `name-2.md`. Nothing polls: sync runs on connect, after a turn, and when
   the server announces a change.
-- A host that predates sharing hands over its own MCP list and `settings.json`
-  once (`host.handoff`). The server adds what the account lacks; where the
-  account already has a server of that name, the account wins and the host's
-  differing recipe is kept as `name-<host>`, disabled.
 
 A provider setting the user has chosen in Settings → Providers (`10-auth.md` § Settings) is written into `settings.json` by the host, keeping every other key. Settings never changes a key the user has not chosen.
 
@@ -1336,9 +1328,8 @@ it remembers the highest applied position and the inbox's epoch in
 position and answers `host.inbox_ack`. A message that starts a turn counts as
 applied once the host has accepted it (`chat.input_ack`), not when the turn
 ends. A position it has already applied is only acknowledged again; a message
-it cannot apply is reported in the chat. Numbering of a chat's entries comes
-from the host's own log; a host taking over a chat (Manager home)
-continues from the server's high-water mark, read once at the handover.
+it cannot apply is reported in the chat. Every `chat.state` the host sends carries `inboxApplied {epoch, through}`, the highest position applied when the frame was made; once a position that changes a chat's archive, pin, snooze or hide is applied or refused, the host sends that chat's `chat.state` again so the server hears the outcome. Numbering of a chat's entries comes
+from the host's own log; a host taking over a chat continues from `nextSeq` in `chat.moved`.
 
 A turn runs with the link down: its events wait in the outbox, which survives a
 host restart. Live streaming (text deltas, tool progress) is not durable and does
@@ -1363,7 +1354,7 @@ last-used model.
 
 - Node (pinned runtime, shipped with the host artifact), TypeScript, single process.
 - Drives each provider through its adapter (§ Provider adapters), each chat's session in its own runner process (§ Host restarts).
-- Local storage, all of it resolved from the host user's `HOME` so it is the same on every start — with two deliberate test-only overrides, `PATCH_HOME` and `PATCH_DAEMON_SOCKET`, which exist so several hosts can run on one box for the multi-host test rig (`18-tech-stack.md` § Testing). An ordinary install sets neither, and nothing in the product writes them: `~/.patch/` (config, credentials, socket) + `~/.patch/chats/<chat-id>/` (per-chat state: `meta.json`, `wake.json` and the `seq` counter) + `~/.patch/outbox/` (§ Host outbox) + `~/.patch/turns/` and `~/.patch/job-runs/` (§ Host restarts) + `~/.patch/threads/{manager,speakers}/` on the Manager host (each special thread's working folder — `06-threads-manager-speakers.md` § Where special threads run). Each provider's own session files stay where the provider keeps them (§ Provider adapters); they are not the record.
+- Local storage, all of it resolved from the host user's `HOME` so it is the same on every start — with two deliberate test-only overrides, `PATCH_HOME` and `PATCH_HOST_SOCKET`, which exist so several hosts can run on one box for the multi-host test rig (`18-tech-stack.md` § Testing). An ordinary install sets neither, and nothing in the product writes them: `~/.patch/` (config, credentials, socket) + `~/.patch/chats/<chat-id>/` (per-chat state: `meta.json` and `wake.json`) + `~/.patch/outbox/` (§ Host outbox) + `~/.patch/turns/` and `~/.patch/job-runs/` (§ Host restarts) + `~/.patch/threads/{manager,speakers}/` on the Manager host (each special thread's working folder — `06-threads-manager-speakers.md` § Where special threads run). Each provider's own session files stay where the provider keeps them (§ Provider adapters); they are not the record.
 - Connects to server via WebSocket. Reconnects with exponential backoff; durable events wait in the outbox during a disconnect (§ Host outbox). See `12-error-and-offline.md`.
 
 ## CLI
@@ -1383,8 +1374,6 @@ Modelled on `happy host`.
 ## Session ID capture
 
 The SDK emits a `result` message containing `session_id` on every query. Host captures it from the message stream and persists to `meta.json`.
-
-`meta.json` keeps a chat's session under the field names older builds read (`claudeSessionId`, `claudeSessionAccountId`, and a queued fork turn's `fork.resumeAtUuid`), while the host's code calls them `sessionId`, `sessionAccountId` and `fork.throughNativeId`. A host rolled back to its previous build by self-update parses meta strictly, so a renamed field on disk would make the chat unreadable to it. Reading accepts either name, the new one first. Disk switches to the new names once the minimum supported host version is past the build that introduced them.
 
 If a chat does `/clear` or `/compact` mid-session, the SDK rotates `session_id` in the next `result` message; host updates `meta.json` accordingly.
 
@@ -1429,9 +1418,11 @@ That one field does three things:
 - Durability. Because a subagent is an ordinary chat, a host restart reattaches its in-flight turn exactly as it would any other chat's, and the delivery above fires whenever that turn settles — there is no separate subagent-restart path to get wrong.
 - Invisibility. Every surface that lists, searches, or notifies about chats excludes a chat carrying `meta.subagent` — not in the sidebar, Hidden, Archived, or search, no badges, no notifications, no needs-attention, never marked unread. The ONLY way in is the parent's own transcript: the `patch_agent` call renders as a tool-call row carrying the subagent's live state (running / waiting for the user / done / failed / stopped) and a link to open its transcript read-only (`14-design-web.md` § Main chat panel — Delegate tool row). That transcript is read from the server: the host sends each of the subagent's entries through its outbox wrapped with the parent's id (`host.delegate_entry`, `03-wire-protocol.md` § Host outbox), and the server keeps them in the subagent's own record against its parent, never broadcasting them or giving the subagent an index entry, a status or a place in search. A subagent that existed before the server kept these is sent once through the record import, naming its parent (`01-server.md` § Record import). The host never answers a request for a subagent's transcript.
 
-Permissions follow the parent, not a separate mode: a subagent is stamped with the parent's permission mode at creation, like any spawn. A subagent never raises an approval to the user: if its turn reaches a tool approval — including its own `AskUserQuestion`, which arrives through the identical `canUseTool` gate — the request is denied at once with a message telling it to carry on without the call and say in its final reply what it needed, so the parent (which reads that reply) decides. Nothing is mirrored onto the parent's transcript and no card is shown. A subagent itself has no way to reach the user directly: `patch_notify`, `patch_surface`, `patch_call`, `patch_speak`, `patch_ask_human` and `patch_artifact` are disabled for its turns on top of whatever the user has toggled off — talking to the user is the parent's job.
+Permissions follow the parent, not a separate mode: a subagent is stamped with the parent's permission mode at creation, like any spawn. A subagent never raises an approval to the user: if its turn reaches a tool approval — including its own `AskUserQuestion`, which arrives through the identical `canUseTool` gate — the request is denied at once with a message telling it to carry on without the call and say in its final reply what it needed, so the parent (which reads that reply) decides. Nothing is mirrored onto the parent's transcript and no card is shown. A subagent itself has no way to reach the user directly: `patch_notify`, `patch_report`, `patch_call`, `patch_speak`, `patch_ask_human` and `patch_artifact` are disabled for its turns on top of whatever the user has toggled off — talking to the user is the parent's job.
 
 Work that genuinely outlives a turn belongs to the host. `patch_watch` starts a command the host owns: it runs in its own process group, its output is retained, and it survives the turn that started it and the chat going idle. `patch_watch_list` reports what is in flight, `patch_watch_output` reads what a run has produced so far, and `patch_watch_stop` ends one and everything it started. When a run finishes the host delivers the outcome into its chat as a turn, the same way a self-wake is delivered.
+
+It is the only way. The agent's own background running is switched off, and a Bash command that detaches something from itself (`nohup`, `setsid` or `disown` where a command begins, or a backgrounded subshell `( … &)`) is refused before it runs, in every permission mode, with a message pointing at `patch_watch`. This holds for Claude chats only: Codex in bypass mode and ACP agents run a command without asking the host first, so there is nothing to refuse it at, and what they detach is seen as a stray (§ Stray processes). Nothing reports a detached process back to the chat, so an agent that started one would wait on a result that never comes. A plain `&` that lives only as long as its command is allowed.
 
 A run is persisted per chat, so a host restart re-adopts it; one whose process did not survive the restart is reported as failed rather than left pending for ever. One that finished while no host was attached is delivered by the next host with its real exit code and output, exactly as if the host had been there, and a `wakeOnMatch` line printed meanwhile is delivered once, from the persisted scan offset. Runs ride on chat state, so a surface shows what a chat has in flight without asking the agent.
 
@@ -1461,7 +1452,7 @@ One request stops any item, `chat.running_stop {chatId, itemId}`, and the host r
 
 ## Stray processes
 
-A chat can start work that no tracked tool knows about: `nohup long-thing &` inside a plain Bash call is neither a `patch_watch` task nor a refused background request. The shell exits, the process is adopted by init and keeps running. The host finds these so the user can see that something is running and stop it; they are items in the chat's running list (§ Running work).
+A chat can still start work that no tracked tool knows about: a script that detaches something itself is not refused (§ Background work). The shell exits, the process is adopted by init and keeps running. The host finds these so the user can see that something is running and stop it; they are items in the chat's running list (§ Running work).
 
 A chat's shell commands carry `PATCH_CHAT_ID` in their environment. An environment survives reparenting and `setsid`, where a process group or session does not, so it is the handle. A stray is a process carrying the chat's id whose parent is no longer one of the chat's own processes AND which has been adopted by init or a subreaper. The second condition is what keeps the agent process itself (parent: the host or the durable runner), its MCP servers and any command still running inside the tree out of the list.
 
@@ -1542,15 +1533,15 @@ mcpServers: {
     args: [patchToolsServerPath],
     env: {
       PATCH_CHAT_ID: chatId,
-      PATCH_DAEMON_SOCKET: '~/.patch/daemon.sock'
+      PATCH_HOST_SOCKET: '~/.patch/host.sock'
     }
   }
 }
 ```
 
-The SDK launches that script as a child process for the duration of the query. The MCP child reads `PATCH_CHAT_ID` from env on startup and tags every tool call with it. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_DAEMON_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
+The SDK launches that script as a child process for the duration of the query. The MCP child reads `PATCH_CHAT_ID` from env on startup and tags every tool call with it. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_HOST_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
 
-Auth is the same for every caller of the socket (§ Control IPC): the MCP child is given `PATCH_DAEMON_LOCAL_KEY` alongside `PATCH_CHAT_ID` and presents it as a `Bearer` on each call. Host, MCP child and the agent's query all run as the same user on the same host, so the key is defence in depth over the `0600` socket rather than a trust boundary in itself. The host still identifies the child by the env it set, not by the key.
+Auth is the same for every caller of the socket (§ Control IPC): the MCP child is given `PATCH_HOST_LOCAL_KEY` alongside `PATCH_CHAT_ID` and presents it as a `Bearer` on each call. Host, MCP child and the agent's query all run as the same user on the same host, so the key is defence in depth over the `0600` socket rather than a trust boundary in itself. The host still identifies the child by the env it set, not by the key.
 
 Identity is plumbing, not call-time. Each query gets a fresh MCP child with `PATCH_CHAT_ID` baked into env. The chat agent doesn't pass its own ID, the model doesn't echo it, no header parsing — the MCP child knows which chat it is from the moment it boots.
 
@@ -1569,13 +1560,13 @@ Two more sources feed the same `mcpServers` option, both merged in by the host r
 - The host's own list (Settings → MCP, `harnessMcpServers` in `host.json`) — servers the USER told Patch to add, editable through Patch's own settings tools, never by hand-editing a file. Only the `enabled` entries reach a chat.
 - Claude Code's own config — servers the user already told the `claude` CLI to add, outside Patch entirely: `~/.claude/settings.json` → `mcpServers`, `~/.claude.json`'s global and per-project `mcpServers`, and a project's `.mcp.json`, the last gated on that project already appearing in `~/.claude.json`'s `enabledMcpjsonServers` (i.e. a human has trust-approved it on this host at some point — an unapproved `.mcp.json` entry is not one Claude's own process would run unattended either, so Patch doesn't run it unattended). Read-only, same as the "no mutation" rule above.
 
-A server in the host's list is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`; a host from before tokens were the account's hands its own over once, by address, with its servers (`host.handoff`), then deletes its `secrets.json`; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` (the voice has its tools) and `voiceOff` (the tool names turned off for it); `enabled` is the agent's switch. Servers Claude Code's own config names are the agent's only.
+A server in the host's list is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` (the voice has its tools) and `voiceOff` (the tool names turned off for it); `enabled` is the agent's switch. Servers Claude Code's own config names are the agent's only.
 
 Merge order into a chat's `mcpServers`: `patch`, then Claude Code's own discovered servers, then the host's enabled list — a name in both wins from the host's list, since that is the one the user can see and edit inside Patch.
 
 ## Control IPC (local CLI ↔ host)
 
-`patch <subcommand>` invoked on the host itself (e.g. while SSH'd in) talks to the running host over a Unix domain socket at `~/.patch/daemon.sock` (HTTP framing over the socket), not via the public WebSocket. The socket path is fixed under `~/.patch`, so the local CLI finds it without a port-discovery file. The socket is created mode `0600` (owner-only).
+`patch <subcommand>` invoked on the host itself (e.g. while SSH'd in) talks to the running host over a Unix domain socket at `~/.patch/host.sock` (HTTP framing over the socket), not via the public WebSocket. The socket path is fixed under `~/.patch`, so the local CLI finds it without a port-discovery file. The socket is created mode `0600` (owner-only).
 
 | Endpoint                         | Verb | Purpose                                                                        |
 | -------------------------------- | ---- | ------------------------------------------------------------------------------ |
@@ -1610,7 +1601,7 @@ revoking one.
 
 Requests carry a `Bearer` local key — a defence-in-depth measure over the OS-level same-host/same-user trust the `0600` socket already provides (cheap to add, closes the case where another local process can reach the socket). When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
 
-The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. It passes the current value as `PATCH_DAEMON_LOCAL_KEY` in the environment of the children it starts, and every other caller on that host — the CLI a person runs there — reads the file, which the fixed path under `~/.patch` makes findable without discovery.
+The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. It passes the current value as `PATCH_HOST_LOCAL_KEY` in the environment of the children it starts, and every other caller on that host — the CLI a person runs there — reads the file, which the fixed path under `~/.patch` makes findable without discovery.
 
 ## Terminal sessions
 

@@ -58,7 +58,7 @@ const S = defineStatements('record.read', {
 interface Question {
   request: PermissionRequest;
   response?: PermissionResponse;
-  branchId?: string;
+  branchId: string;
 }
 
 type Entry = Record<string, unknown>;
@@ -251,7 +251,7 @@ export const RECORD_READ = defineOps('record.read', {
   openQuestions: (tx, p: { chatId: string }) =>
     tx.all(S.sideKeys, { chatId: p.chatId, kind: 'openq' }).map((r) => {
       const q = sideGet<Question>(tx, p.chatId, 'q', r.key as string)!;
-      return { ...q.request, ...(q.branchId !== undefined ? { branchId: q.branchId } : {}) };
+      return { ...q.request, branchId: q.branchId };
     }),
 
   /** The first turn, in the order they began, that has not ended or ended at or after `seq`. */

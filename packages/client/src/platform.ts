@@ -45,7 +45,7 @@ export interface CredentialPlatform {
   load(): string | null;
   renew(): Promise<RenewOutcome>;
   /** A credential not bound to this device's key binds it now, so it renews when it runs out. */
-  ensureDeviceKey(protocol: number | undefined): Promise<unknown>;
+  ensureDeviceKey(): Promise<unknown>;
   /** The server refused this surface for good, or it holds no credential (`neverLinked`). The surface goes to sign-in. */
   refused(reason: string, opts: { neverLinked: boolean }): void;
 }
@@ -127,6 +127,8 @@ export interface DraftsPlatform {
 
 export interface PlatformAdapter {
   storage: KeyValueStorage;
+  /** Where device copies of served files live, when `storage` is too small for them (web's localStorage). */
+  copyStorage?: KeyValueStorage;
   toast: ToastPort;
   /** A server path (`/api/...`) as the address this surface reaches it at; read per call. */
   serverUrl(path: string): string;

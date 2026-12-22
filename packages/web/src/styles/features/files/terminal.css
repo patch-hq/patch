@@ -14,7 +14,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 8px 6px 12px;
+  padding: 6px var(--space-sm) 6px var(--space-md);
   border-bottom: 1px solid var(--term-line);
 }
 .terminal-cwd {
@@ -28,7 +28,7 @@
 }
 .terminal-scroll {
   flex: 1;
-  padding: 10px 12px;
+  padding: 10px var(--space-md);
   overflow-y: auto;
   font-size: var(--text-min);
   line-height: 1.45;
@@ -45,8 +45,8 @@
 .terminal-prompt {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
   border-top: 1px solid var(--term-line);
 }
 .terminal-caret {
@@ -95,8 +95,8 @@
   }
 }
 .terminal-restart {
-  margin: 10px 12px;
-  padding: 7px 12px;
+  margin: 10px var(--space-md);
+  padding: 7px var(--space-md);
   border: 1px solid var(--term-line);
   border-radius: var(--radius-md);
   background: var(--term-btn-bg);

@@ -10,9 +10,10 @@ export const jobsApi = {
     request<{ jobs: import('@patch/wire/jobs').ChatJobTick[] }>(
       `/api/chats/${encodeURIComponent(chatId)}/jobs`,
     ),
-  createJob: (body: unknown) => request<unknown>('/api/jobs', { method: 'POST', body }),
-  patchJob: (id: string, body: unknown) =>
-    request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  createJob: (body: unknown, signal?: AbortSignal) =>
+    request<unknown>('/api/jobs', { method: 'POST', body, signal }),
+  patchJob: (id: string, body: unknown, signal?: AbortSignal) =>
+    request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body, signal }),
   /** The addresses webhook jobs listen on, each with how many jobs use it. */
   listAddresses: () =>
     request<{ addresses: import('@patch/wire/jobs').WebhookAddressView[] }>('/api/addresses'),
@@ -21,8 +22,8 @@ export const jobsApi = {
       `/api/addresses/${encodeURIComponent(id)}`,
       { method: 'PATCH', body },
     ),
-  deleteJob: (id: string) =>
-    request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  deleteJob: (id: string, signal?: AbortSignal) =>
+    request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE', signal }),
   // Webhooks as their own list (spec/08 § Addresses … § Chat access).
   createAddress: (body: import('@patch/wire/jobs').WebhookAddressCreate) =>
     request<{ address: import('@patch/wire/jobs').WebhookAddressView; secret?: string }>(

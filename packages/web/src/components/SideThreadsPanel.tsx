@@ -31,19 +31,15 @@ import {
   DRAFT_TAB_ID,
   type PendingPermission,
   type SideThreadDraft,
+  sendToBranch,
+  stopBranch,
+  sendBackToChat,
+  ownThreadEvents,
 } from '@patch/client';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSideThreadsStore, orderTabs } from '../stores/sideThreadsStore.js';
-import {
-  startSideThread,
-  sendToBranch,
-  stopBranch,
-  sendBackToChat,
-  openSideThreadDraft,
-  ownThreadEvents,
-} from '../lib/sideThreadActions.js';
-import { getActiveWs } from '../api/ws.js';
+import { startSideThread, openSideThreadDraft } from '../lib/sideThreadActions.js';
 import { api } from '../api/rest.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
@@ -227,7 +223,7 @@ export function SideThreadsPanel({
                   <button
                     type="button"
                     tabIndex={-1}
-                    className="pane-tab-close"
+                    className="icon-btn pane-tab-close"
                     aria-label="Close New thread tab"
                     title="Close tab"
                     data-testid="stp-tab-close-draft"
@@ -277,7 +273,7 @@ export function SideThreadsPanel({
                 <button
                   type="button"
                   tabIndex={-1}
-                  className="pane-tab-close"
+                  className="icon-btn pane-tab-close"
                   aria-label={`Close ${b.name ?? b.label} tab`}
                   title="Close tab"
                   data-testid={`stp-tab-close-${id}`}
@@ -294,7 +290,7 @@ export function SideThreadsPanel({
           <div className="pane-tab-bar-fill" />
           <button
             type="button"
-            className="stp-panel-close"
+            className="icon-btn stp-panel-close"
             aria-label={floating ? 'Dock Threads panel into chat' : 'Pop out Threads panel'}
             title={floating ? 'Dock into chat' : 'Pop out'}
             data-testid="stp-pop-toggle"
@@ -304,7 +300,7 @@ export function SideThreadsPanel({
           </button>
           <button
             type="button"
-            className="stp-panel-close"
+            className="icon-btn stp-panel-close"
             aria-label="Close Threads panel"
             title="Close"
             data-testid="stp-panel-close"
@@ -329,7 +325,7 @@ function DraftTab({ chatId, draft }: { chatId: string; draft: SideThreadDraft })
   const send = (): void => {
     const trimmed = text.trim();
     if (trimmed === '') return;
-    startSideThread(getActiveWs(), chatId, draft.seq, trimmed, draft.fromBranchId);
+    startSideThread(chatId, draft.seq, trimmed, draft.fromBranchId);
   };
   return (
     <div className="stp-body" data-testid="stp-draft">
@@ -402,7 +398,7 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
   const send = (): void => {
     const trimmed = text.trim();
     if (trimmed === '') return;
-    sendToBranch(getActiveWs(), chatId, branchId, trimmed);
+    sendToBranch(chatId, branchId, trimmed);
     setText('');
   };
 
@@ -477,7 +473,7 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
             type="button"
             className="stp-stop"
             data-testid="stp-stop"
-            onClick={() => stopBranch(getActiveWs(), chatId, branchId)}
+            onClick={() => stopBranch(chatId, branchId)}
           >
             Stop
           </button>
@@ -487,7 +483,7 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
           className="stp-send-back"
           data-testid="stp-send-back"
           disabled={branch.sentBack === true}
-          onClick={() => sendBackToChat(getActiveWs(), chatId, branchId)}
+          onClick={() => sendBackToChat(chatId, branchId)}
         >
           {branch.sentBack ? 'Sent back' : 'Send back to chat'}
         </button>

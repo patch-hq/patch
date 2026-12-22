@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const send = vi.fn();
@@ -53,7 +53,7 @@ describe('meetingControl on the new-chat placeholder', () => {
 
 describe('meeting speeds', () => {
   it('Normal takes its analysis interval from the account setting; Fast and Slow stay put', () => {
-    const prefs = usePreferencesStore.getState().preferences;
+    const prefs = requirePreferences();
     usePreferencesStore.setState({ preferences: { ...prefs, meetingAnalyseSeconds: 45 } });
     expect(meetingSpeeds()['normal']!.analyseSeconds).toBe(45);
     expect(meetingSpeeds()['fast']!.analyseSeconds).toBe(8);

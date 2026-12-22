@@ -7,9 +7,9 @@ import { TAB_KINDS } from '../layout/tabKinds.js';
 import { openRef } from '../lib/open.js';
 import { chatIdOf, activeTab } from '../model/select.js';
 import type { Ref, Tab, Workspace } from '../model/types.js';
-import { useChatRows, useChatStore, useExperimental } from '@patch/client';
+import { useChatRow, useChatStore, useExperimental } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { usePadsStore } from '../stores/padsStore.js';
+import { usePads } from '../lib/pads.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { renameChat } from './chatActions.js';
 import type { ContextMenuItem } from './ContextMenu.js';
@@ -30,9 +30,9 @@ const iconOf = (ref: Ref): JSX.Element => {
  */
 export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenuItem[] {
   const chatId = chatIdOf(activeTab(workspace).ref);
-  const chats = useChatRows();
+  const chatName = useChatRow(chatId ?? '')?.name;
   const timeline = useChatStore((s) => (chatId ? s.timelines[chatId] : undefined));
-  const pads = usePadsStore((s) => s.pads);
+  const pads = usePads();
   const terminalOn = useExperimental('experimentalTerminal');
   const filesOn = useExperimental('experimentalFiles');
   const inboxOn = useExperimental('experimentalInbox');
@@ -49,7 +49,7 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
     });
     const out: ContextMenuItem[] = [];
     if (chatId !== null) {
-      const here = chatTitle(chatId, chats[chatId]?.name);
+      const here = chatTitle(chatId, chatName);
       out.push(
         entry('new-chat', 'Chat', { kind: 'chat', chatId }, here),
         ...(terminalOn
@@ -87,7 +87,7 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
       entry('new-settings', 'Settings', { kind: 'settings' }, 'Pages'),
     );
     return out;
-  }, [open, chatId, chats, timeline, pads, terminalOn, filesOn, triageOn, waitingOn, inboxOn]);
+  }, [open, chatId, chatName, timeline, pads, terminalOn, filesOn, triageOn, waitingOn, inboxOn]);
 }
 
 /** A tab's right-click menu: Rename (a chat), Open in new window, Close tab (group, for the subject), Close other tabs. */

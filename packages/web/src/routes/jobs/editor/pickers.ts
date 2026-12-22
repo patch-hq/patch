@@ -1,17 +1,5 @@
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { isJunkFolder, isReservedSpecialThread } from '@patch/wire';
-
-/** Sentinel group value for the Group picker's "New group…" option. */
-export const NEW_GROUP = '__new_group__';
-
-/**
- * The Group picker's options (spec/14 § Jobs view): every distinct group
- * already in use across the user's jobs, alphabetical.
- */
-export function buildGroupOptions(jobs: readonly { group?: string }[]): string[] {
-  const distinct = new Set(jobs.map((j) => j.group).filter((g): g is string => !!g));
-  return [...distinct].sort((a, b) => a.localeCompare(b));
-}
 
 /** One host's folders in the picker. */
 export interface FolderGroup {
@@ -131,29 +119,24 @@ export function resolveSkillLink(input: {
   /** The action's host + folder. */
   hostId: string;
   folder: string;
-  /** Every chat the client knows about. */
-  chats: Array<{ chatId: string; folder: string; hostId: string }>;
+  /** A chat open in that folder on that host, if there is one: the file is opened through it. */
+  chatId: string | undefined;
 }): SkillLinkTarget {
   // No skill chosen — there is nothing to link to and nothing to explain.
   if (input.skill === '') return null;
-  // An older host answers without paths at all (the field is optional
-  // precisely so it can) — say so rather than construct a path from the name.
-  // That is a DIFFERENT case from `paths` being present but missing just this
-  // skill's key, which is the normal result for a host-level skill (e.g.
-  // chrome-cdp lives only in `~/.claude/skills` on the host with Chrome) asked
-  // about from a folder/host that genuinely doesn't have it — conflating the
-  // two made a real "not on this host" read as "this host can't tell me".
-  if (input.paths === undefined) return { reason: 'host does not report skill files' };
+  // The skills have not loaded: there is nothing to link to yet.
+  if (input.paths === undefined) return null;
+  // A host-level skill (e.g. chrome-cdp lives only in `~/.claude/skills` on the host with Chrome)
+  // is absent from the paths of a host that does not have it.
   const file = input.paths[input.skill];
   if (file === undefined) return { reason: 'skill not found on this host' };
-  const chat = input.chats.find((c) => c.hostId === input.hostId && c.folder === input.folder);
-  if (!chat) return { reason: 'no chat in this folder to open it through' };
+  if (input.chatId === undefined) return { reason: 'no chat in this folder to open it through' };
   // The separator is part of the test: `/project-other/x` starts with
   // `/project` as a string but is a different directory.
-  const root = `${chat.folder}/`;
+  const root = `${input.folder}/`;
   if (!file.startsWith(root)) return { reason: 'skill lives outside this folder' };
   const path = file.slice(root.length);
-  return { chatId: chat.chatId, path, name: path.slice(path.lastIndexOf('/') + 1) };
+  return { chatId: input.chatId, path, name: path.slice(path.lastIndexOf('/') + 1) };
 }
 
 /**
@@ -169,7 +152,7 @@ export function timeZoneOptions(): string[] {
   // reported under an alias) still has to be selectable, or opening an
   // existing job would silently rewrite its zone on save.
   // The account's zone is always selectable, so opening a job cannot rewrite it.
-  const here = usePreferencesStore.getState().preferences.timezone;
+  const here = requirePreferences().timezone;
   if (here !== '' && here !== 'UTC' && !rest.includes(here)) rest.push(here);
   return ['UTC', ...rest.sort()];
 }

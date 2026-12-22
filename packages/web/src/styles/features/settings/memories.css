@@ -1,19 +1,3 @@
-.set-chip {
-  display: inline-block;
-  padding: 0 8px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--line-soft);
-  background: var(--bg-soft);
-  color: var(--ink-3);
-  font-size: var(--text-min);
-  font-weight: 500;
-}
-.set-chip.g {
-  background: var(--accent-tint);
-  border-color: var(--accent-soft);
-  color: var(--accent-strong);
-}
-
 /* Memories: search + type pills, then list | detail. */
 .set-mem-filter {
   display: flex;
@@ -47,7 +31,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px 4px;
+  padding: 10px 14px var(--space-xs);
 }
 .set-mem-proj .set-label {
   margin: 0;
@@ -57,7 +41,7 @@
   box-sizing: border-box;
   display: block;
   width: 100%;
-  padding: 8px 14px;
+  padding: var(--space-sm) 14px;
   cursor: pointer;
 }
 .set-mem-item:hover {
@@ -88,11 +72,11 @@
   font-size: var(--text-min);
 }
 .set-mem-detail {
-  padding: 20px 24px;
+  padding: 20px var(--space-xl);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .set-mem-detail h3 {
   font-size: var(--text-lg);

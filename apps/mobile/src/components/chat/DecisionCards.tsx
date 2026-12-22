@@ -16,7 +16,7 @@ import { create } from 'zustand';
 import { useRouter, type Href } from 'expo-router';
 import { docRoute, isOpenableDoc } from '../../lib/docEditor';
 import { padRoute } from '../../lib/pads';
-import { Check, ChevronLeft, ChevronRight, Pencil } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react-native';
 import {
   decisionAnswerProblem,
   decisionLabels,
@@ -63,7 +63,14 @@ export const useDecisionPending = create<PendingStore>((set) => ({
 
 const NO_DECISIONS: DecisionView[] = [];
 
-export function DecisionCards({ chatId }: { chatId: string }): React.ReactElement | null {
+/** `chatName` names the chat on the card, for a list of cards from many chats (the Inbox). */
+export function DecisionCards({
+  chatId,
+  chatName,
+}: {
+  chatId: string;
+  chatName?: string;
+}): React.ReactElement | null {
   const cards = useChatStore((s) => s.chats[chatId]?.decisions) ?? NO_DECISIONS;
   const [index, setIndex] = React.useState(0);
   if (cards.length === 0) return null;
@@ -72,6 +79,7 @@ export function DecisionCards({ chatId }: { chatId: string }): React.ReactElemen
     <DecisionCard
       key={`${chatId}:${cards[at]!.id}`}
       chatId={chatId}
+      {...(chatName !== undefined ? { chatName } : {})}
       card={cards[at]!}
       position={at + 1}
       total={cards.length}
@@ -186,12 +194,14 @@ function DecisionRef({
 
 function DecisionCard({
   chatId,
+  chatName,
   card,
   position,
   total,
   onStep,
 }: {
   chatId: string;
+  chatName?: string;
   card: DecisionView;
   position: number;
   total: number;
@@ -311,16 +321,6 @@ function DecisionCard({
         {`${position} of ${total}`}
       </Text>
       <Pressable
-        testID="decision-dismiss"
-        accessibilityRole="button"
-        accessibilityHint="Agent receives no response"
-        disabled={busy}
-        onPress={() => void submit({ action: 'dismiss' })}
-        style={{ minHeight: 44, paddingHorizontal: space.md, justifyContent: 'center' }}
-      >
-        <Text style={{ color: colors.red, fontSize: textMin }}>Dismiss</Text>
-      </Pressable>
-      <Pressable
         testID="decision-prev"
         accessibilityRole="button"
         accessibilityLabel="Previous card"
@@ -352,6 +352,17 @@ function DecisionCard({
       >
         <ChevronRight size={20} color={colors.ink2} />
       </Pressable>
+      <Pressable
+        testID="decision-dismiss"
+        accessibilityRole="button"
+        accessibilityLabel="Dismiss"
+        accessibilityHint="Agent receives no response"
+        disabled={busy}
+        onPress={() => void submit({ action: 'dismiss' })}
+        style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <X size={20} color={colors.ink2} />
+      </Pressable>
     </View>
   );
 
@@ -375,6 +386,14 @@ function DecisionCard({
         contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.xs, gap: space.md }}
         keyboardShouldPersistTaps="handled"
       >
+        {chatName !== undefined ? (
+          <Text
+            testID="decision-chat"
+            style={{ color: colors.ink3, fontSize: textMin, marginBottom: -space.sm }}
+          >
+            {chatName}
+          </Text>
+        ) : null}
         <Text
           testID="decision-title"
           style={{ ...typography.rowTitle, fontSize: 17, lineHeight: 23, color: colors.ink }}
@@ -423,7 +442,7 @@ function DecisionCard({
             style={{
               borderWidth: 1,
               borderColor: colors.divider,
-              borderRadius: radii.md + 2,
+              borderRadius: radii.radius + 2,
               backgroundColor: colors.paper,
             }}
           >

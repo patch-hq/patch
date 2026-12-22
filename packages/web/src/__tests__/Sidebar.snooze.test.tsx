@@ -1,9 +1,11 @@
+import { api as sharedApi } from '@patch/client';
 // The sidebar side of snooze (spec/14 § Chat lifecycle → Snooze + Snoozed
 // section): a chat snoozed into the future leaves the active list and lives in
 // the collapsed Snoozed section with its wake time and an Unsnooze control; the
 // moment its wake time passes it is simply back in the list — no event needed,
 // because "snoozed" is derived from `snoozedUntil > now`.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -11,7 +13,6 @@ import { Sidebar } from '../components/Sidebar.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { api } from '../api/rest.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -29,6 +30,7 @@ function seed(snoozedUntil: number | null, snoozeShown = false): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: NOW,
+      lastActivityAt: NOW,
       ...(snoozedUntil !== null ? { snoozedUntil } : {}),
       ...(snoozeShown ? { snoozeShown } : {}),
     },
@@ -44,6 +46,7 @@ function seed(snoozedUntil: number | null, snoozeShown = false): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: NOW,
+      lastActivityAt: NOW,
     },
   ]);
 }
@@ -61,10 +64,10 @@ describe('Sidebar — snoozed chats', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.setState({ errors: [] });
     useUiStore.getState().setSearchQuery('');
-    vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
+    vi.spyOn(sharedApi, 'snoozeChat').mockResolvedValue(undefined as never);
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
   });
   afterEach(() => {
@@ -120,6 +123,7 @@ describe('chatStore — snoozedUntil', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     store.applyEvent({
@@ -128,6 +132,7 @@ describe('chatStore — snoozedUntil', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
       status: 'active',
       folder: '~/p',
       snoozedUntil: NOW + 1000,
@@ -140,6 +145,7 @@ describe('chatStore — snoozedUntil', () => {
       chatId: 'c1',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 3,
+      lastActivityAt: 3,
       status: 'active',
       folder: '~/p',
     });
@@ -151,6 +157,7 @@ describe('chatStore — snoozedUntil', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 4,
+      lastActivityAt: 4,
       status: 'active',
       folder: '~/p',
       snoozedUntil: null,

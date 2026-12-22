@@ -21,6 +21,7 @@ import { OpenableButton } from '../../components/OpenableLink.js';
 import { formatClock } from '../../lib/formatDateTime.js';
 import { type ChatEventEntry } from '@patch/client';
 import { ICONS } from './SystemLine.js';
+import { Tag } from '../../components/Tag.js';
 
 function Item({ item }: { item: InboundItem }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -113,9 +114,7 @@ export function InboundRow({
         onClick={() => setOpen((o) => !o)}
       >
         <Icon className="inbound-icon" aria-hidden />
-        <span className="inbound-chip" data-testid="inbound-chip">
-          {inboundChip(inbound)}
-        </span>
+        <Tag data-testid="inbound-chip">{inboundChip(inbound)}</Tag>
         <span className="inbound-name" data-testid="inbound-name">
           {inbound.kind === 'from' ? (
             <FromName chatId={inbound.chatId} title={inbound.title} />

@@ -11,21 +11,10 @@ import {
   tickProgress,
   tickSchedule,
   useChatJobTicks,
+  useNow,
 } from '@patch/client';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, type JSX } from 'react';
 import { CalendarClock } from 'lucide-react';
-
-/** A wall-clock `now` that ticks every second while `active`. */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [active]);
-  return now;
-}
 
 /** Ask for fresh times a moment after the soonest fire, so the next tick replaces a spent one. */
 function useRefreshAfterFire(chatId: string, fireAt: number | null, now: number): void {

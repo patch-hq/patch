@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
-import type { findChipTokens } from '../../lib/skillToken.js';
+import type { findChipTokens } from '@patch/client';
 import { computeTooltipPosition, type TooltipPosition } from '../../lib/tooltipPosition.js';
 import { SkillPreviewPanel } from '../SkillPreviewPanel.js';
 import { BUILTIN_COMMANDS, type useSkillMenu } from './useSkillMenu.js';

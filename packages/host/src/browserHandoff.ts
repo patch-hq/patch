@@ -22,9 +22,6 @@ import type {
 import { addressToUrl, type BrowserManager, type Screencast } from './browser.js';
 import type { Blocker } from './turnControl.js';
 
-/** The live-view input this host takes: `patch.browser_view.input` and `.drive` at any time. */
-export const BROWSER_VIEW_INPUT_VERSION = 2;
-
 /** Input that means the user is working the page, not just looking: it takes the tab over. */
 function takesOver(input: BrowserViewInput): boolean {
   switch (input.kind) {
@@ -312,14 +309,14 @@ export class BrowserHandoff {
     chatId: string,
     tabId: string | undefined,
     on: boolean,
-    view: { viewerId?: string; viewport?: { width: number; height: number; scale: number } } = {},
+    view: { viewerId: string; viewport?: { width: number; height: number; scale: number } },
   ): void {
     const id = tabId ?? this.opts.browser.latestTabOwnedBy(chatId);
     if (id === undefined) {
       if (on) this.opts.logger.info({ chatId }, 'browser view: chat has no open tab to watch');
       return;
     }
-    const viewerId = view.viewerId ?? '';
+    const { viewerId } = view;
     if (on) {
       const stream = this.touchStream(chatId, id);
       stream.viewers.set(viewerId, {
@@ -332,8 +329,7 @@ export class BrowserHandoff {
     const stream = this.streams.get(id);
     if (!stream) return;
     stream.viewers.delete(viewerId);
-    // An older surface's watch:false always meant "stop"; a view of its own only leaves.
-    if (viewerId === '' || stream.viewers.size === 0) this.stopStream(id);
+    if (stream.viewers.size === 0) this.stopStream(id);
     else void this.applyViewers(id, stream);
   }
 
@@ -549,7 +545,6 @@ export class BrowserHandoff {
             chatId: stream.chatId,
             tabId,
             ...f,
-            inputVersion: BROWSER_VIEW_INPUT_VERSION,
           });
         },
         // The page closed. A crashed tab comes back under the same id; a closed one does not.

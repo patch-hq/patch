@@ -6,6 +6,7 @@
 // row and the chat header already have, and that it opens, closes and is
 // operable from the keyboard.
 
+import { useListViewStore } from '@patch/client';
 import { goalSetOf } from '@patch/client/testing';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
@@ -15,11 +16,11 @@ import { ConfirmModal } from '../components/ConfirmModal.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
 import { PromptModal } from '../components/PromptModal.js';
 import {
+  api as clientApi,
   type ChatRow,
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
 } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -30,7 +31,7 @@ import { groupsOf } from '../model/tree.js';
 import { chat, groupRefs } from './layoutFixtures.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { api } from '../api/rest.js';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function rowFixture(overrides: Partial<ChatRow> = {}): ChatRow {
@@ -87,16 +88,16 @@ const shown = (): string[] =>
 describe('sidebar row context menu', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.setState({
       snoozeSheet: null,
     });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.getState().setSearchQuery('');
     useUiStore.setState({ errors: [], toolsPanelChatId: null });
     useUiStore.getState().resolveConfirm(false);
@@ -148,9 +149,9 @@ describe('sidebar row context menu', () => {
     expect(shown()).toEqual([]);
   });
 
-  it('Rename prompts seeded with the stored name and renames optimistically', async () => {
+  it('Rename prompts seeded with the stored name and renames', async () => {
     useChatStore.getState().hydrate([rowFixture({ name: 'old name' })]);
-    const spy = vi.spyOn(api, 'renameChat').mockResolvedValue(undefined as never);
+    const spy = vi.spyOn(clientApi, 'renameChat').mockResolvedValue(undefined as never);
     renderSidebar();
     rightClick(screen.getByTestId('chat-row-c1'));
     fireEvent.click(screen.getByText('Rename'));
@@ -158,24 +159,23 @@ describe('sidebar row context menu', () => {
     expect(input.value).toBe('old name');
     fireEvent.change(input, { target: { value: '  new name ' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(spy).toHaveBeenCalledWith('c1', 'new name'));
-    expect(useChatStore.getState().chats['c1']?.name ?? null).toBe('new name');
+    await waitFor(() => expect(spy).toHaveBeenCalledWith('c1', 'new name', expect.anything()));
   });
 
-  it('Duplicate chat creates a new chat on the same host, folder, model and account', async () => {
+  it('Duplicate chat creates a new chat on the same host, folder and model, and leaves the account Automatic', async () => {
     useChatStore.getState().hydrate([rowFixture({ model: 'm1', preferredAccountId: 'acct' })]);
-    const create = vi.spyOn(api, 'createChat').mockResolvedValue({ chatId: 'c2' } as never);
-    const rename = vi.spyOn(api, 'renameChat').mockResolvedValue(undefined as never);
+    const create = vi.spyOn(clientApi, 'createChat').mockResolvedValue({ chatId: 'c2' } as never);
     renderSidebar();
     rightClick(screen.getByTestId('chat-row-c1'));
     fireEvent.click(screen.getByText('Duplicate chat'));
-    await waitFor(() => expect(rename).toHaveBeenCalledWith('c2', 'a chat (copy)'));
-    expect(create).toHaveBeenCalledWith({
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0]![0]).toMatchObject({
       hostId: 'd1',
       folder: '~/proj',
+      name: 'a chat (copy)',
       model: 'm1',
-      preferredAccountId: 'acct',
     });
+    expect(create.mock.calls[0]![0]).not.toHaveProperty('preferredAccountId');
   });
 
   it('Edit goal opens the goal editor on the chat', () => {
@@ -188,7 +188,7 @@ describe('sidebar row context menu', () => {
 
   it('archives through the SAME path as the hover tool, and closes', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
-    const archive = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    const archive = vi.spyOn(clientApi, 'archiveChat').mockResolvedValue({ ok: true });
     renderSidebar();
 
     rightClick(screen.getByTestId('chat-row-c1'));
@@ -196,14 +196,13 @@ describe('sidebar row context menu', () => {
       fireEvent.click(screen.getByTestId(`${MENU}-archive`));
     });
 
-    expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
-    expect(archive).toHaveBeenCalledWith('c1', true);
+    expect(archive).toHaveBeenCalledWith('c1', true, expect.anything());
     expect(screen.queryByTestId(MENU)).toBeNull();
   });
 
   it('Snooze… opens the Snooze sheet, with no menu inside the menu, applying nothing until chosen', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
-    const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
+    const snooze = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
     renderSidebar();
 
     rightClick(screen.getByTestId('chat-row-c1'));
@@ -216,7 +215,7 @@ describe('sidebar row context menu', () => {
 
   it('Snooze until done opens the snooze sheet and snoozes nothing', async () => {
     useChatStore.getState().hydrate([rowFixture({ goalSet: goalSetOf('ship it') })]);
-    const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
+    const snooze = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
     renderSidebar();
 
     rightClick(screen.getByTestId('chat-row-c1'));
@@ -251,7 +250,7 @@ describe('sidebar row context menu', () => {
 
   it('pins through the row’s own pin action', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
-    const pin = vi.spyOn(api, 'pinChat').mockResolvedValue(undefined as never);
+    const pin = vi.spyOn(clientApi, 'pinChat').mockResolvedValue(undefined as never);
     renderSidebar();
 
     rightClick(screen.getByTestId('chat-row-c1'));
@@ -259,11 +258,10 @@ describe('sidebar row context menu', () => {
       fireEvent.click(screen.getByTestId(`${MENU}-pin`));
     });
 
-    expect(useChatStore.getState().chats['c1']?.pinned).toBe(true);
-    expect(pin).toHaveBeenCalledWith('c1', true);
+    expect(pin).toHaveBeenCalledWith('c1', true, expect.anything());
   });
 
-  it('Hide hides the chat through the row’s hide API, and reverts on failure', async () => {
+  it('Hide hides the chat through the row’s hide API', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
     const hide = vi.spyOn(api, 'hideChat').mockResolvedValue(undefined as never);
     renderSidebar();
@@ -272,11 +270,10 @@ describe('sidebar row context menu', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId(`${MENU}-hide`));
     });
-    expect(useChatStore.getState().chats['c1']?.hidden).toBe(true);
     expect(hide).toHaveBeenCalledWith('c1', true);
   });
 
-  it('Hide reverts when the request fails', async () => {
+  it('Hide toasts when the request fails', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
     vi.spyOn(api, 'hideChat').mockRejectedValue(new Error('boom'));
     renderSidebar();
@@ -285,7 +282,7 @@ describe('sidebar row context menu', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId(`${MENU}-hide`));
     });
-    await waitFor(() => expect(useChatStore.getState().chats['c1']?.hidden).toBe(false));
+    await waitFor(() => expect(useUiStore.getState().errors.length).toBeGreaterThan(0));
   });
 
   it('"Open in new group" shows the chat in a group of its own (spec/14 § Panes and tabs)', async () => {
@@ -367,7 +364,7 @@ describe('sidebar row context menu', () => {
 
   it('Delete asks for confirmation first, exactly as the header does', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
-    const del = vi.spyOn(api, 'deleteChat').mockResolvedValue(undefined as never);
+    const del = vi.spyOn(clientApi, 'deleteChat').mockResolvedValue(undefined as never);
     renderSidebar();
 
     rightClick(screen.getByTestId('chat-row-c1'));
@@ -381,7 +378,7 @@ describe('sidebar row context menu', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('confirm-ok'));
     });
-    await waitFor(() => expect(del).toHaveBeenCalledWith('c1'));
+    await waitFor(() => expect(del).toHaveBeenCalledWith('c1', expect.anything()));
   });
 
   it('a special thread has no menu, so the browser keeps its own', () => {
@@ -459,16 +456,16 @@ describe('sidebar row context menu', () => {
 describe('sidebar row context menu over a multi-selection', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.setState({
       snoozeSheet: null,
     });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.getState().setSearchQuery('');
     useUiStore.setState({ errors: [], toolsPanelChatId: null });
     useUiStore.getState().resolveConfirm(false);
@@ -497,7 +494,7 @@ describe('sidebar row context menu over a multi-selection', () => {
   it('offers only the bulk actions when the clicked row is selected, and pins every selected chat', async () => {
     selectTwo();
     const [a, b] = useSelectionStore.getState().selected as [string, string];
-    const pin = vi.spyOn(api, 'pinChat').mockResolvedValue(undefined as never);
+    const pin = vi.spyOn(clientApi, 'pinChat').mockResolvedValue(undefined as never);
     rightClick(screen.getByTestId(`chat-row-${a}`));
     const menu = screen.getByTestId(`chat-context-menu-${a}`);
     expect([...menu.querySelectorAll('[role="menuitem"]')].map((n) => n.textContent)).toEqual([
@@ -512,15 +509,15 @@ describe('sidebar row context menu over a multi-selection', () => {
       fireEvent.click(screen.getByTestId(`chat-context-menu-${a}-pin`));
     });
     expect(pin).toHaveBeenCalledTimes(2);
-    expect(pin).toHaveBeenCalledWith(a, true);
-    expect(pin).toHaveBeenCalledWith(b, true);
+    expect(pin).toHaveBeenCalledWith(a, true, expect.anything());
+    expect(pin).toHaveBeenCalledWith(b, true, expect.anything());
     expect(useChatStore.getState().chats['c3']?.pinned).toBe(false);
   });
 
   it('Snooze over a selection opens the sheet for every selected chat, then clears the selection', async () => {
     selectTwo();
     const [a, b] = useSelectionStore.getState().selected as [string, string];
-    const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
+    const snooze = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
     rightClick(screen.getByTestId(`chat-row-${a}`));
     await act(async () => {
       fireEvent.click(screen.getByTestId(`chat-context-menu-${a}-snooze`));
@@ -537,7 +534,7 @@ describe('sidebar row context menu over a multi-selection', () => {
 
   it('archives every selected chat after one confirm', async () => {
     selectTwo();
-    const archive = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    const archive = vi.spyOn(clientApi, 'archiveChat').mockResolvedValue({ ok: true });
     rightClick(screen.getByTestId('chat-row-c1'));
     await act(async () => {
       fireEvent.click(screen.getByTestId('chat-context-menu-c1-archive'));

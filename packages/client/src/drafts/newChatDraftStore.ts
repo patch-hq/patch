@@ -4,12 +4,7 @@
 // a dictation still speaking into it.
 
 import { create } from 'zustand';
-import {
-  canonicalizeHostNames,
-  errorCopy,
-  type NewChatDraftBody,
-  type WireEvent,
-} from '@patch/wire';
+import { errorCopy, type NewChatDraftBody, type WireEvent } from '@patch/wire';
 import { draftsPlatform, platform, whenConfigured } from '../platform.js';
 import { createDraftSync } from './sync.js';
 import { hasDraftText } from './text.js';
@@ -43,12 +38,18 @@ type Entry = NewChatDraftBody & { updatedAt: number };
 const sync = createDraftSync<NewChatDraft>({
   pendingKey: NEW_CHAT_PENDING_KEY,
   event(id): WireEvent {
-    const draft = useNewChatDraftStore.getState().drafts[id];
-    return draft && hasDraftText(draft.text)
+    const draft = keptText(id);
+    return draft
       ? { type: 'new_chat_draft.set', draft: toBody(draft) }
       : { type: 'new_chat_draft.remove', id };
   },
+  removing: (id) => keptText(id) === undefined,
 });
+
+function keptText(id: string): NewChatDraft | undefined {
+  const draft = useNewChatDraftStore.getState().drafts[id];
+  return draft && hasDraftText(draft.text) ? draft : undefined;
+}
 
 function toBody(d: NewChatDraft): NewChatDraftBody {
   return {
@@ -80,7 +81,7 @@ function load(): { drafts: Record<string, NewChatDraft>; order: string[] } {
   const raw = platform().storage.getString(NEW_CHAT_DRAFTS_KEY);
   if (raw === undefined) return { drafts: {}, order: [] };
   try {
-    const p = canonicalizeHostNames(JSON.parse(raw)) as { drafts?: unknown; order?: unknown };
+    const p = JSON.parse(raw) as { drafts?: unknown; order?: unknown };
     const drafts: Record<string, NewChatDraft> = {};
     for (const [id, d] of Object.entries(p.drafts as Record<string, Partial<NewChatDraft>>)) {
       if (typeof d.folder !== 'string' || typeof d.text !== 'string') continue;
@@ -115,7 +116,8 @@ function ordered(
   return next;
 }
 
-const makeId = (): string => `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+export const newDraftId = (): string =>
+  `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** Whether the draft is worth keeping: it has text, attachments, or a dictation still speaking into it. */
 export function isKeptDraft(d: { id: string; text: string }): boolean {
@@ -184,7 +186,7 @@ export const useNewChatDraftStore = create<NewChatDraftStore>((set, get) => {
     order: [],
 
     create(folder) {
-      const id = makeId();
+      const id = newDraftId();
       replace(id, { id, folder: folder ?? '', text: '', updatedAt: Date.now() }, true);
       return id;
     },

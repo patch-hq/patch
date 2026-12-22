@@ -8,18 +8,6 @@ import type { CallStatusIcon } from '@patch/wire/call-bar';
 import { useMicLevelStore } from '../stores/micLevelStore';
 import { useTheme } from '../lib/theme';
 
-/** Re-renders every `intervalMs` while `active`, returning the current time. */
-export function useNow(active: boolean, intervalMs = 1000): number {
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(t);
-  }, [active, intervalMs]);
-  return now;
-}
-
 /** A dot that pulses while the mic is live, and holds still otherwise. */
 export function StatusDot({
   color,
@@ -147,7 +135,7 @@ export function StatusIcon({ icon }: { icon: CallStatusIcon }): React.ReactEleme
     working: colors.ink2,
     speaking: colors.leafSoft,
     paused: colors.inkFaint,
-    reconnecting: colors.amber,
+    reconnecting: colors.waiting,
     lost: colors.red,
   }[icon];
   const Icon = {

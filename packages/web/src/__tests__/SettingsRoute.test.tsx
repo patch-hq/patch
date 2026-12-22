@@ -6,12 +6,12 @@
 //
 // Backed by /api/auth/me, /api/settings and the live per-host reports.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { DEFAULT_MANAGER_PROMPT } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
-import { SETTINGS_PAGES } from '../routes/settings/pages.js';
+import { SETTINGS_PAGES } from '@patch/wire/settings';
 import { reportHost } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';
 import {
@@ -25,35 +25,7 @@ import { loadShared } from './sharedHelpers.js';
 import { toastText } from './helpers/errorTitle.js';
 
 /** Each page's own testid, so a test can say which page is showing. */
-const PAGE_TESTID: Record<string, string> = {
-  chats: 'settings-chats',
-  agent: 'settings-agent',
-  mcp: 'settings-mcp',
-  memories: 'settings-memories',
-  prompts: 'settings-prompts-page',
-  manager: 'settings-manager-page',
-  experimental: 'settings-experimental-page',
-  goals: 'settings-goals-page',
-  jobs: 'settings-jobs-page',
-  dictation: 'settings-dictation',
-  meetings: 'settings-meetings',
-  voice: 'settings-voice',
-  hooks: 'settings-hooks-page',
-  computer: 'settings-computer-use',
-  server: 'settings-server',
-  'provider-settings': 'settings-provider-settings',
-  hosts: 'settings-hosts',
-  identity: 'settings-identity',
-  providers: 'settings-providers',
-  services: 'settings-services',
-  notifications: 'settings-notifications',
-  devices: 'settings-devices',
-  shortcuts: 'settings-shortcuts',
-  updates: 'settings-version',
-  account: 'settings-account',
-  bugs: 'settings-bugs',
-  report: 'settings-report',
-};
+const pageTestid = (id: string): string => `settings-${id}`;
 
 const errors = (): string[] => useUiStore.getState().errors.map(toastText);
 
@@ -129,17 +101,11 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     vi.stubGlobal('fetch', makeFetch());
     for (const p of SETTINGS_PAGES) {
       const view = renderSettings(`/settings/${p.id}`);
-      await waitFor(() => expect(screen.getByTestId(PAGE_TESTID[p.id]!)).toBeInTheDocument());
-      // Voice calls, Dictation, Server, Prompts and Report a problem say nothing about themselves: titles and labels only.
-      if (
-        p.id === 'voice' ||
-        p.id === 'dictation' ||
-        p.id === 'server' ||
-        p.id === 'prompts' ||
-        p.id === 'report'
-      ) {
-        expect(screen.queryByTestId('settings-intro')).toBeNull();
+      await waitFor(() => expect(screen.getByTestId(pageTestid(p.id))).toBeInTheDocument());
+      if (p.intro === '') {
+        expect(screen.queryByTestId('settings-intro'), p.id).toBeNull();
       } else {
+        expect(screen.queryByTestId('settings-intro'), p.id).not.toBeNull();
         expect(screen.getByTestId('settings-intro').textContent?.length).toBeGreaterThan(10);
       }
       view.unmount();
@@ -152,7 +118,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     renderSettings('/settings');
     fireEvent.click(await screen.findByTestId('settings-nav-advanced'));
     fireEvent.click(await screen.findByTestId(`settings-nav-${id}`));
-    await waitFor(() => expect(screen.getByTestId(PAGE_TESTID[id]!)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId(pageTestid(id))).toBeInTheDocument());
     expect(screen.getByTestId('settings-route')).toHaveAttribute('data-page', id);
     // The nav marks where you are, and only there.
     expect(screen.getByTestId(`settings-nav-${id}`)).toHaveAttribute('aria-current', 'page');
@@ -214,7 +180,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     expect(screen.getByTestId('settings-providers')).toBeInTheDocument();
   });
 
-  it('shows a route-level error with a working Retry when /api/settings fails', async () => {
+  it('keeps what it held when /api/settings cannot be read, shows no toast, and reads again on the next load', async () => {
     let fail = true;
     vi.stubGlobal(
       'fetch',
@@ -225,23 +191,23 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       ),
     );
     renderSettings('/settings/devices');
-    await waitFor(() => expect(screen.getByTestId('settings-error')).toBeInTheDocument());
-    expect(screen.getByTestId('settings-error')).toHaveTextContent('Failed to load settings');
+    await waitFor(() => expect(usePreferencesStore.getState().error).toContain('boom'));
+    expect(errors()).toHaveLength(0);
     fail = false;
-    fireEvent.click(screen.getByText('Retry'));
-    await waitFor(() => expect(screen.getByTestId('settings-route')).toBeInTheDocument());
+    await usePreferencesStore.getState().load();
+    await waitFor(() => expect(usePreferencesStore.getState().details).not.toBeNull());
   });
 
   it('keeps the preferences store in step with what /api/settings serves', async () => {
     vi.stubGlobal(
       'fetch',
       makeFetch({
-        preferences: { ...usePreferencesStore.getState().preferences, addressWord: 'jeeves' },
+        preferences: { ...requirePreferences(), addressWord: 'jeeves' },
       }),
     );
     renderSettings('/settings/manager');
     await waitFor(() => expect(screen.getByTestId('manager-address-word')).toHaveValue('jeeves'));
-    expect(usePreferencesStore.getState().preferences.addressWord).toBe('jeeves');
+    expect(requirePreferences().addressWord).toBe('jeeves');
   });
 
   // spec/14 § Copy — no helper text. The settings pages carry titles and values
@@ -251,7 +217,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     vi.stubGlobal('fetch', makeFetch());
     reportHost('d1');
     const { container } = renderSettings(`/settings/${id}`);
-    await waitFor(() => expect(screen.getByTestId(PAGE_TESTID[id]!)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId(pageTestid(id))).toBeInTheDocument());
     expect(container.querySelectorAll('.settings-route .hint')).toHaveLength(0);
   });
 });
@@ -281,8 +247,8 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     'draws none on %s, however many hosts have reported',
     async (page) => {
       vi.stubGlobal('fetch', makeFetch());
-      reportHost('d1', { hostName: 'mac', runsManager: false });
-      reportHost('d2', { hostName: 'hetzner', runsManager: true });
+      reportHost('d1', { hostName: 'mac' });
+      reportHost('d2', { hostName: 'hetzner' });
       renderSettings(`/settings/${page}`);
       await screen.findByTestId(`settings-${page}`);
       expect(screen.queryByTestId('settings-host-switch')).toBeNull();
@@ -297,11 +263,10 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     it('offers no CLAUDE.md, Skills, Browser tools or Project folders control', async () => {
       vi.stubGlobal('fetch', makeFetch());
       reportHost('d1', {
-        harnessClaudeMdEnabled: true,
         harnessSkills: 'all',
       });
       const { container } = renderSettings('/settings/provider-settings');
-      await waitFor(() => expect(screen.getByTestId('harness-config')).toBeInTheDocument());
+      await screen.findByTestId('settings-provider-settings');
       for (const id of [
         'harness-claude-md-enabled',
         'harness-skills',
@@ -349,7 +314,7 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     });
 
     it('turning it off writes questionExpiry:false', async () => {
-      const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+      const server = preferencesServer(() => requirePreferences() as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       loadShared({ settings: { questionExpiry: true } });
       renderSettings('/settings/agent');
@@ -358,14 +323,16 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     });
 
     it('writes a window in bounds, and refuses one outside them without writing', async () => {
-      const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+      const server = preferencesServer(() => requirePreferences() as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       loadShared({ settings: { questionExpirySeconds: 600 } });
       renderSettings('/settings/agent');
       const input = (await screen.findByTestId(SECONDS)) as HTMLInputElement;
       fireEvent.change(input, { target: { value: '4' } });
       fireEvent.blur(input);
-      await waitFor(() => expect(errors().some((e) => /5–3600/.test(e))).toBe(true));
+      await waitFor(() =>
+        expect(screen.getByTestId(`${SECONDS}-invalid`).textContent).toMatch(/from 5 to 3600/),
+      );
       expect(server.writes).toEqual([]);
       fireEvent.change(screen.getByTestId(SECONDS), { target: { value: '120' } });
       fireEvent.keyDown(screen.getByTestId(SECONDS), { key: 'Enter' });
@@ -377,7 +344,7 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     const TOGGLE = 'agents-control-chats-toggle';
 
     it('is off by default and turning it on writes agentsControlChats:true', async () => {
-      const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+      const server = preferencesServer(() => requirePreferences() as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       loadShared({ settings: { agentsControlChats: false } });
       renderSettings('/settings/agent');
@@ -392,15 +359,14 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     it('shows the loaded provider-context level and writes the next one', async () => {
       usePreferencesStore.setState({
         preferences: {
-          ...usePreferencesStore.getState().preferences,
+          ...requirePreferences(),
           providerContextVerbosity: 'summary',
         },
-        loaded: true,
       });
-      const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+      const server = preferencesServer(() => ({ ...requirePreferences() }));
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       renderSettings('/settings/agent');
-      await waitFor(() => expect(screen.getByTestId('settings-transcript')).toBeInTheDocument());
+      await screen.findByTestId('provider-context-verbosity');
       expect(screen.getByTestId('provider-context-verbosity-summary')).toHaveAttribute(
         'aria-pressed',
         'true',
@@ -420,10 +386,9 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     it('starts at Off when the account preference is off', async () => {
       usePreferencesStore.setState({
         preferences: {
-          ...usePreferencesStore.getState().preferences,
+          ...requirePreferences(),
           providerContextVerbosity: 'off',
         },
-        loaded: true,
       });
       vi.stubGlobal('fetch', makeFetch());
       renderSettings('/settings/agent');
@@ -437,16 +402,6 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
         'aria-pressed',
         'false',
       );
-    });
-
-    it('is disabled until the account preferences have loaded', async () => {
-      usePreferencesStore.setState({ loaded: false });
-      vi.stubGlobal('fetch', makeFetch());
-      renderSettings('/settings/agent');
-      await waitFor(() =>
-        expect(screen.getByTestId('provider-context-verbosity-full')).toBeDisabled(),
-      );
-      expect(screen.queryByTestId('provider-switch-warning')).toBeNull();
     });
   });
 });
@@ -464,17 +419,17 @@ describe('Settings → Goals (account-wide)', () => {
   });
 
   it('shows the stringency as 2 by default and writes the one picked', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/goals');
-    const select = (await screen.findByTestId('goal-stringency')) as HTMLSelectElement;
-    expect(select.value).toBe('2');
-    fireEvent.change(select, { target: { value: '3' } });
+    await screen.findByTestId('goal-stringency');
+    expect(screen.getByTestId('goal-stringency-2')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('goal-stringency-3'));
     await waitFor(() => expect(server.writes).toEqual([{ goalStringency: 3 }]));
   });
 
   it('shows Sonnet 5.5 as the judge model, kept as an option', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/goals');
     const select = (await screen.findByTestId('goal-model')) as HTMLSelectElement;
@@ -485,7 +440,7 @@ describe('Settings → Goals (account-wide)', () => {
 
 describe('Settings → Manager (account-wide)', () => {
   it('writes each control to the account', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/manager');
     fireEvent.click(await screen.findByTestId('manager-wake-mode-batched'));
@@ -493,6 +448,7 @@ describe('Settings → Manager (account-wide)', () => {
     fireEvent.click(screen.getByTestId('rotation-enabled'));
     await waitFor(() => expect(server.writes).toHaveLength(2));
     fireEvent.change(screen.getByTestId('rotation-time'), { target: { value: '03:00' } });
+    fireEvent.blur(screen.getByTestId('rotation-time'));
     await waitFor(() => expect(server.writes).toHaveLength(3));
     expect(server.writes).toEqual([
       { managerWake: 'batched' },
@@ -502,7 +458,7 @@ describe('Settings → Manager (account-wide)', () => {
   });
 
   it('writes a trimmed address word on blur, and restores an empty one', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/manager');
     const input = (await screen.findByTestId('manager-address-word')) as HTMLInputElement;
@@ -516,7 +472,7 @@ describe('Settings → Manager (account-wide)', () => {
   });
 
   it('Hands-free follow-up is 30 seconds by default and writes the chosen seconds', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/manager');
     await screen.findByTestId('hands-free-follow-up');
@@ -536,32 +492,28 @@ describe('Settings → Manager (account-wide)', () => {
     );
   });
 
-  it('finished chats: Every is only usable when Batched, and writes the interval', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
-      vi.stubGlobal('fetch', makeFetch({}, server.handler));
-      renderSettings('/settings/manager');
-      const slider = (await screen.findByTestId('manager-wake-interval')) as HTMLInputElement;
-      expect(screen.getByTestId('manager-wake-mode-off').getAttribute('aria-pressed')).toBe('true');
-      expect(slider.disabled).toBe(true);
-      fireEvent.click(screen.getByTestId('manager-wake-mode-batched'));
-      await waitFor(() => expect(slider.disabled).toBe(false));
-      fireEvent.change(slider, { target: { value: '3' } });
-      await vi.advanceTimersByTimeAsync(400);
-      await waitFor(() =>
-        expect(server.writes).toEqual([
-          { managerWake: 'batched' },
-          { managerWakeIntervalMinutes: 60 },
-        ]),
-      );
-    } finally {
-      vi.useRealTimers();
-    }
+  it('finished chats: Every is only usable when Batched, and writes the interval on release', async () => {
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
+    vi.stubGlobal('fetch', makeFetch({}, server.handler));
+    renderSettings('/settings/manager');
+    const slider = (await screen.findByTestId('manager-wake-interval')) as HTMLInputElement;
+    expect(screen.getByTestId('manager-wake-mode-off').getAttribute('aria-pressed')).toBe('true');
+    expect(slider.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('manager-wake-mode-batched'));
+    await waitFor(() => expect(slider.disabled).toBe(false));
+    fireEvent.change(slider, { target: { value: '3' } });
+    expect(server.writes).toEqual([{ managerWake: 'batched' }]);
+    fireEvent.keyUp(slider);
+    await waitFor(() =>
+      expect(server.writes).toEqual([
+        { managerWake: 'batched' },
+        { managerWakeIntervalMinutes: 60 },
+      ]),
+    );
   });
 
   it('Context: the window says how many are kept, and This session says what the host reported', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal(
       'fetch',
       makeFetch({}, (u, init) =>
@@ -571,9 +523,8 @@ describe('Settings → Manager (account-wide)', () => {
       ),
     );
     renderSettings('/settings/manager');
-    expect((await screen.findByTestId('manager-context-window-unit')).textContent).toBe(
-      'messages, keeping the last 40',
-    );
+    expect((await screen.findByTestId('manager-context-window-unit')).textContent).toBe('messages');
+    expect(screen.getByTestId('manager-context-window-row')).toHaveTextContent('Keeps the last 40');
     await waitFor(() =>
       expect(screen.getByTestId('manager-session').textContent).toMatch(
         /34 messages · started today \d\d:\d\d/,
@@ -582,7 +533,7 @@ describe('Settings → Manager (account-wide)', () => {
   });
 
   it('keeps the saved special-thread model as an option and writes a new pick', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal(
       'fetch',
       makeFetch({}, (u, init) =>

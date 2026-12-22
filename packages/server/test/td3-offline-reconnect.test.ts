@@ -17,7 +17,7 @@
 //   - serverLink.severForTest()      — sever host→server link, host alive
 //   - serverLink.bufferSizeForTest() — inspect the offline buffer
 //   - re-instantiating Host from the same metaStore dir — host "restart"
-//   - corrupting meta.json on disk between host instances — bad claudeSessionId
+//   - corrupting meta.json on disk between host instances — bad sessionId
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
@@ -532,12 +532,12 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
   });
 
   // ── D3-6 ──────────────────────────────────────────────────────────────────
-  it('D3-6: host process death → restart resumes the chat via resume:claudeSessionId', async () => {
+  it('D3-6: host process death → restart resumes the chat via resume:sessionId', async () => {
     const surface = await connectSurface();
     const chatId = await spawnChat(surface, folder);
     surface.send({ type: 'chat.focus_change', chatId });
 
-    // First turn establishes a claudeSessionId on disk.
+    // First turn establishes a sessionId on disk.
     stack.sdk.enqueue([
       { type: 'assistant', content: 'first' },
       { type: 'result', sessionId: 'claude-sess-d6' },
@@ -546,8 +546,8 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
     await waitFor(() => {
       const m = JSON.parse(
         readFileSync(join(stack.patchHome, 'chats', chatId, 'meta.json'), 'utf8'),
-      ) as { claudeSessionId?: string };
-      return m.claudeSessionId === 'claude-sess-d6';
+      ) as { sessionId?: string };
+      return m.sessionId === 'claude-sess-d6';
     });
 
     // Kill the host (close its link + shutdown) and observe daemon.offline.
@@ -566,7 +566,7 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
     const restoredState = restarted.daemon.chatState.get(chatId)!;
     expect(restoredState.activity).toBe('idle');
 
-    // Next message triggers a fresh query() with resume:<claudeSessionId>.
+    // Next message triggers a fresh query() with resume:<sessionId>.
     restarted.sdk.enqueue([
       { type: 'assistant', content: 'resumed' },
       { type: 'result', sessionId: 'claude-sess-d6' },
@@ -595,7 +595,7 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
   // rebuild the lost context into it. The turn runs with no resume id and
   // nothing reseeded; the record stays readable. The host's own twin asserts
   // the same (packages/host/test/restart-resume.test.ts).
-  it('D3-7: a chat whose claudeSessionId has gone starts a fresh session and runs the turn', async () => {
+  it('D3-7: a chat whose sessionId has gone starts a fresh session and runs the turn', async () => {
     const surface = await connectSurface();
     const chatId = await spawnChat(surface, folder);
     surface.send({ type: 'chat.focus_change', chatId });
@@ -610,16 +610,16 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
     const metaPath = join(stack.patchHome, 'chats', chatId, 'meta.json');
     await waitFor(() => {
       const m = JSON.parse(readFileSync(metaPath, 'utf8')) as {
-        claudeSessionId?: string;
+        sessionId?: string;
         nextSeq: number;
       };
-      return m.claudeSessionId === 'sess-to-corrupt' && m.nextSeq > 0;
+      return m.sessionId === 'sess-to-corrupt' && m.nextSeq > 0;
     });
 
-    // Sever, corrupt the claudeSessionId on disk, then restart the host.
+    // Sever, corrupt the sessionId on disk, then restart the host.
     stack.link.severForTest();
     const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as Record<string, unknown>;
-    delete meta['claudeSessionId']; // missing session id
+    delete meta['sessionId']; // missing session id
     writeFileSync(metaPath, JSON.stringify(meta, null, 2));
     const online = surface.waitFor('host.online');
     const restarted = stack.newHost();
@@ -647,8 +647,8 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
     const st = restarted.daemon.chatState.get(chatId)!;
     expect(st.activity).toBe('idle');
     // And the chat is back on a real session, so the NEXT turn resumes properly.
-    const after = JSON.parse(readFileSync(metaPath, 'utf8')) as { claudeSessionId?: string };
-    expect(after.claudeSessionId).toBe('sess-fresh');
+    const after = JSON.parse(readFileSync(metaPath, 'utf8')) as { sessionId?: string };
+    expect(after.sessionId).toBe('sess-fresh');
   });
 
   // ── D3-8 ──────────────────────────────────────────────────────────────────

@@ -57,6 +57,7 @@ function seedChat(chatId: string, folder: string, hostId = 'd1'): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
 }
@@ -84,7 +85,7 @@ beforeEach(() => {
   useChatStore.getState()._reset();
   usePresenceStore.setState({ hosts: {} });
   useHostSearchStore.getState().reset();
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   useUiStore.setState({
     hostBrowse: EMPTY_HOST_BROWSE_STATE,
     browseByChat: {},

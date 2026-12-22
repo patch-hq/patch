@@ -6,7 +6,6 @@ import {
   beginsGoal,
   goalOpen,
   goalPhase,
-  migrateGoalMeta,
   renderGoal,
   settleSet,
   type StoredGoalSet,
@@ -156,62 +155,6 @@ describe('open and phase agree', () => {
     expect(goalOpen(finished)).toBe(false);
     expect(goalPhase(finished, { paused: true, declared: true, awaiting: true })).toBe(
       'impossible',
-    );
-  });
-});
-
-describe('meta written before goals were one set', () => {
-  const old = { chatId: 'c', updatedAt: 100, goalCheckInEvery: { unit: 'minutes', n: 120 } };
-
-  it('turns goal and goalQueue into prose goals in order, with the check-in off', () => {
-    const migrated = migrateGoalMeta({
-      ...old,
-      goal: 'one',
-      goalQueue: ['two', 'three'],
-      goalReminderEvery: { unit: 'turns', n: 3 },
-    });
-    const set = migrated['goalSet'] as StoredGoalSet;
-    expect(set.goals.map((g) => g.text)).toEqual(['one', 'two', 'three']);
-    expect(set).toMatchObject({
-      current: 0,
-      outcome: null,
-      checkInEvery: null,
-      remindEvery: { unit: 'turns', n: 3 },
-    });
-    expect(Object.keys(migrated)).not.toContain('goal');
-    expect(Object.keys(migrated)).not.toContain('goalCheckInEvery');
-  });
-
-  it('turns lastGoal into a finished set', () => {
-    const migrated = migrateGoalMeta({
-      ...old,
-      lastGoal: {
-        condition: 'done thing',
-        startedAt: 10,
-        endedAt: 50,
-        turns: 2,
-        tokens: 0,
-        outcome: 'met',
-        reason: 'ok',
-      },
-    });
-    expect(migrated['goalSet']).toMatchObject({
-      outcome: 'met',
-      current: 1,
-      endedAt: 50,
-      startedAt: 10,
-    });
-  });
-
-  it('leaves a meta that has no goal alone, and one already migrated', () => {
-    expect(migrateGoalMeta({ chatId: 'c' })).toEqual({ chatId: 'c' });
-    const set = applyGoalInput(null, input(prose('a', 'A')), 1, 0);
-    expect(migrateGoalMeta({ chatId: 'c', goalSet: set })).toEqual({ chatId: 'c', goalSet: set });
-  });
-
-  it('migrates the same way every time it is read', () => {
-    expect(migrateGoalMeta({ ...old, goal: 'one' })).toEqual(
-      migrateGoalMeta({ ...old, goal: 'one' }),
     );
   });
 });

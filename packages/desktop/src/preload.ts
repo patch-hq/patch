@@ -307,17 +307,14 @@ contextBridge.exposeInMainWorld('patch', {
     ipcRenderer.on('patch:menubar-visibility', handler);
     return () => ipcRenderer.removeListener('patch:menubar-visibility', handler);
   },
-  // spec/14 § Links and the web panel: Patch asking to SHOW a page in the
-  // right-docked web panel (an artifact, a preview). Links the user clicks do
-  // NOT come through here — main sends those to the real browser.
-  openPanel(url: string): void {
-    ipcRenderer.send('patch:panel:open', { url });
-  },
-  // spec/14 § Artifacts: put the panel away. The panel shows the artifact of
-  // the chat you are in, so the renderer needs a close of its own — distinct
-  // from `patch:iab:close`, which is the panel toolbar's own × button.
-  closePanel(): void {
-    ipcRenderer.send('patch:panel:close');
+  // spec/14 § Links and web tabs: this shell can embed a page as a tab (an Electron
+  // <webview>), so the renderer opens external links as tabs itself.
+  webTabs: true,
+  // Main asking for a web tab: the right-click "Open Link in Patch", and a popup from inside one.
+  onOpenWebTab(cb: (url: string) => void): () => void {
+    const handler = (_: unknown, url: string): void => cb(url);
+    ipcRenderer.on('patch:open-web-tab', handler);
+    return () => ipcRenderer.removeListener('patch:open-web-tab', handler);
   },
   // The chat this window has open, for the front-chat file (front-chat.ts).
   reportOpenChat(chat: {
@@ -326,23 +323,6 @@ contextBridge.exposeInMainWorld('patch', {
     folder: string | null;
   }): void {
     ipcRenderer.send('patch:open-chat', chat);
-  },
-  // Width (px) the panel is occupying, so the app can inset itself by exactly
-  // that much and stay usable beside it. 0 means the panel is closed.
-  onPanelInset(cb: (e: { width: number }) => void): () => void {
-    const handler = (_: unknown, payload: { width: number }): void => cb(payload);
-    ipcRenderer.on('patch:panel-inset', handler);
-    return () => ipcRenderer.removeListener('patch:panel-inset', handler);
-  },
-  // spec/14 § Links and the web panel: the divider is being dragged to `width`
-  // px. Fired on every pointermove — main re-lays out the real views and
-  // echoes `patch:panel-inset` so the page and the Patch UI follow live.
-  resizePanel(width: number): void {
-    ipcRenderer.send('patch:panel:resize', { width });
-  },
-  // Double-click on the divider: back to the default share.
-  resetPanelWidth(): void {
-    ipcRenderer.send('patch:panel:reset-width');
   },
   async copyImagePng(png: Uint8Array): Promise<void> {
     await ipcRenderer.invoke('patch:copy-image', png);
@@ -513,7 +493,7 @@ contextBridge.exposeInMainWorld('patch', {
   async checkForUpdates(): Promise<unknown> {
     return await ipcRenderer.invoke('patch:updater:check');
   },
-  // Pages up to 1.1.2901 say "a deploy landed" with this; newer ones use pageStale.
+  // A deploy landed: check the feed now.
   checkForUpdateNow(): void {
     ipcRenderer.send('patch:updater:check-now');
   },

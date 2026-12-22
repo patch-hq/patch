@@ -6,15 +6,7 @@
 
 import { hostLinkState, usePresenceStore } from '@patch/client';
 import { describe, it, expect } from 'vitest';
-import {
-  connectionDotColor,
-  hostsDown,
-  hostsDownSummary,
-  offlineBannerText,
-  hostControlsDisabled,
-  hostControlDisabledReason,
-} from '../src/lib/connection';
-import { lightColors as colors } from '../src/lib/theme';
+import { hostControlsDisabled, hostControlDisabledReason } from '../src/lib/connection';
 
 describe('presenceStore defaults', () => {
   it("initialises connection to 'connecting', not 'offline'", () => {
@@ -23,80 +15,6 @@ describe('presenceStore defaults', () => {
 
   it("host presence defaults to 'unknown', not offline", () => {
     expect(hostLinkState(usePresenceStore.getState())).toBe('unknown');
-  });
-});
-
-describe('offlineBannerText — no offline flash on load', () => {
-  it('renders nothing before a connection has ever been made', () => {
-    expect(offlineBannerText('connecting', true)).toBeNull();
-  });
-  it('renders nothing while connected', () => {
-    expect(offlineBannerText('connected', true)).toBeNull();
-  });
-  it('banners only once we know we dropped / are offline', () => {
-    expect(offlineBannerText('reconnecting', true)).toBe('Reconnecting…');
-    expect(offlineBannerText('offline', true)).toBe('Offline');
-  });
-  it('says the server is unreachable once the outage has lasted a minute', () => {
-    expect(offlineBannerText('reconnecting', true, true)).toBe('Server unreachable. Retrying');
-    expect(offlineBannerText('offline', true, true)).toBe('Server unreachable. Retrying');
-    expect(offlineBannerText('connected', true, true)).toBeNull();
-  });
-  it('shows Restarting the moment a going-away notice arrives, grace period or not', () => {
-    expect(offlineBannerText('reconnecting', false, false, { version: '1.2.4' })).toBe(
-      'Restarting into 1.2.4',
-    );
-    expect(offlineBannerText('reconnecting', false, false, { version: null })).toBe('Restarting');
-    expect(offlineBannerText('connected', false, false, { version: '1.2.4' })).toBeNull();
-  });
-  it('drops the version when Update automatically is off', () => {
-    expect(offlineBannerText('reconnecting', false, false, { version: '1.2.4' }, false)).toBe(
-      'Restarting',
-    );
-  });
-  it('renders nothing while the outage is still inside its grace period', () => {
-    expect(offlineBannerText('reconnecting', false)).toBeNull();
-    expect(offlineBannerText('offline', false)).toBeNull();
-  });
-});
-
-describe('connectionDotColor — WS link only', () => {
-  it('no dot while connecting (no offline treatment before first connect)', () => {
-    expect(connectionDotColor('connecting', colors)).toBeNull();
-  });
-  it('green when connected', () => {
-    expect(connectionDotColor('connected', colors)).toBe(colors.leaf);
-  });
-  it('amber while reconnecting after a drop', () => {
-    expect(connectionDotColor('reconnecting', colors)).toBe(colors.amber);
-  });
-  it('red once a connect attempt has failed, or the credential was refused', () => {
-    expect(connectionDotColor('offline', colors)).toBe(colors.red);
-    expect(connectionDotColor('unauthenticated', colors)).toBe(colors.red);
-  });
-});
-
-describe('connectionDotColor — a known host offline', () => {
-  const h = (hostId: string, online: boolean, lastSeenAt: number | null) => ({
-    hostId,
-    online,
-    lastSeenAt,
-    host: null,
-    accounts: {},
-  });
-  it('amber when connected and a host is down', () => {
-    expect(connectionDotColor('connected', colors, true)).toBe(colors.amber);
-    expect(connectionDotColor('connected', colors, false)).toBe(colors.leaf);
-  });
-  it('does not count a never-connected host as down', () => {
-    expect(hostsDown({ a: h('a', false, null), b: h('b', true, 1) })).toEqual([]);
-    expect(hostsDownSummary({ a: h('a', false, null) })).toBeNull();
-  });
-  it('lists each down host with last seen', () => {
-    const t = new Date(2026, 10, 7, 14, 7).getTime();
-    expect(hostsDownSummary({ a: h('mac', false, t), b: h('box', true, 1) })).toBe(
-      'mac: offline, last seen 14:07',
-    );
   });
 });
 
@@ -115,8 +33,8 @@ describe('daemon-dependent controls disable with an attributed reason', () => {
   });
 
   it('names the connection as the reason when the WS itself is down', () => {
-    expect(hostControlDisabledReason('reconnecting', 'online')).toMatch(/reconnect/i);
-    expect(hostControlDisabledReason('offline', 'online')).toMatch(/offline|connection/i);
+    expect(hostControlDisabledReason('reconnecting', 'online')).toBe('Needs a connection');
+    expect(hostControlDisabledReason('offline', 'online')).toBe('Needs a connection');
   });
 
   it('returns null (enabled, no reason) when connected + host online', () => {

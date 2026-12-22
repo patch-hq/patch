@@ -10,14 +10,14 @@ import type { JSX } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Monitor, Plus, Smartphone } from 'lucide-react';
 import { api } from '../api/rest.js';
-import { useChatRows, type PadLibraryScreen } from '@patch/client';
+import { useChatList, type PadLibraryScreen } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { chatIdOf, focusedWorkspace } from '../model/select.js';
 import { PATCH_SCREENS, PHONE_SIZE, DESKTOP_SIZE, captureRoute } from '../lib/padCapture.js';
 import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
-import { usePadsStore } from '../stores/padsStore.js';
+import { refreshPads } from '../lib/pads.js';
 import { serverUrl } from '../lib/serverOrigin.js';
 
 const BLANK = '';
@@ -42,7 +42,7 @@ export function NewPadPage({
   tabId: string;
 }): JSX.Element {
   const qc = useQueryClient();
-  const chats = useChatRows();
+  const chats = useChatList();
   const pushError = useUiStore((s) => s.pushError);
   const { data: library } = useQuery({
     queryKey: ['pad-library'],
@@ -51,7 +51,7 @@ export function NewPadPage({
 
   const chatOptions = useMemo(
     () =>
-      Object.values(chats)
+      chats
         .filter(
           (c) =>
             c.status !== 'archived' &&
@@ -111,7 +111,7 @@ export function NewPadPage({
         ...(screens.length ? { screens } : {}),
         ...(from.length ? { from } : {}),
       });
-      void usePadsStore.getState().refresh();
+      void refreshPads();
       void qc.invalidateQueries({ queryKey: ['pad-library'] });
       useLayoutStore.getState().promote(tabId, { kind: 'pad', padId: pad.id });
     } catch (e) {

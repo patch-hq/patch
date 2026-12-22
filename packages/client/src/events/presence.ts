@@ -1,7 +1,9 @@
 // Owns the hosts, their accounts, and the connection state the presence store reports.
 
+import { hostsCopy } from '../copy/copies.js';
 import type { HostAccountEvent } from '@patch/wire';
 import type { Connection } from '../connection/connection.js';
+import { linkSuspect } from '../rest/hold.js';
 import { createSignal } from '../connection/signal.js';
 import { usePresenceStore, type HostAccount } from '../stores/presenceStore.js';
 
@@ -19,6 +21,7 @@ export const hostUnauthenticated = createSignal<{ hostId: string; reason: string
 const presence = () => usePresenceStore.getState();
 
 export function registerPresenceEvents(conn: Connection): void {
+  linkSuspect.subscribe(() => void conn.forceReconnect('a request got no answer'));
   conn.onLink({
     state: (state) => presence().setConnection(state),
     opened: (url) => presence().noteWsOpen(url),
@@ -29,6 +32,7 @@ export function registerPresenceEvents(conn: Connection): void {
     authenticated: (ok) => {
       presence().setIdentity(ok.accountId, ok.surfaceId);
       presence().setHosts(ok.hosts);
+      hostsCopy().set(ok.hosts);
     },
   });
 

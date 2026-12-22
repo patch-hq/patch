@@ -7,7 +7,6 @@ import {
   type CredentialPlatform,
   type LinkHooks,
 } from '../../src/index.js';
-import { forgetFramesSaid } from '../../src/connection/frames.js';
 import { FakeSocket } from '../../src/testing/fakeSocket.js';
 import { memory, platformBase } from '../memory.js';
 
@@ -39,7 +38,6 @@ export function harness(
   opts: { readsHistory?: boolean; credential?: string | null; active?: boolean } = {},
 ): Harness {
   FakeSocket.install();
-  forgetFramesSaid();
   memory.clear();
   const active = { value: opts.active ?? true, listeners: new Set<(a: boolean) => void>() };
   const credential = { value: opts.credential === undefined ? 'jwt' : opts.credential };

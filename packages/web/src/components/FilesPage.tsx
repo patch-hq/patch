@@ -8,6 +8,7 @@
 // combined this tree with a single inline editor pane. The tree half moves
 // here almost unchanged; the editor half is `FileEditorTab.tsx`.
 
+import { useCloseOnEscape } from '../lib/dismissOnClickOff.js';
 import { type JSX, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -32,7 +33,7 @@ import {
 } from './EditorRail.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { Breadcrumb, PlacesMenu } from './HostFilesPage.js';
-import { isHostAway, errorCopy } from '@patch/wire';
+import { errorCopy } from '@patch/wire';
 import { useChatStore } from '@patch/client';
 import { useUiStore, EMPTY_BROWSE_STATE } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -76,13 +77,6 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     queryFn: async () => api.listFilesRecursive(chatId),
   });
 
-  // A host that is away already says so once; its timeouts add no second message.
-  const hostAway = useChatStore((s) => isHostAway(s.chats[chatId]?.chatStatus));
-  useEffect(() => {
-    if (recursiveError && !hostAway)
-      pushError(errorCopy.title('loadFilesFailed'), { detail: recursiveError as Error });
-  }, [recursiveError, hostAway, pushError]);
-
   // spec/14 § File browser — live updates: a `patch.file_changed` push for
   // this chat invalidates the recursive listing, same as the old rail.
   const lastFileChanged = useUiStore((s) => s.lastFileChanged[chatId] ?? null);
@@ -94,13 +88,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
   // Esc closes the file picker — the pane/tab shell has no other Esc
   // handling to compete with (the old rail's "Esc closes the browser" is
   // gone: closing a tab/pane is ⌘W now, matching every other tab kind).
-  useEffect(() => {
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape' && filePickerOpen) setFilePickerOpen(false);
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [filePickerOpen, setFilePickerOpen]);
+  useCloseOnEscape(filePickerOpen, () => setFilePickerOpen(false));
 
   // Each file is a tab of its own beside the Files tab, in the same group.
   function openFile(path: string): void {

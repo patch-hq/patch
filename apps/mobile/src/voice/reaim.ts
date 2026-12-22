@@ -4,7 +4,7 @@
 // with; once the account's settings have loaded, the route moves to the account's
 // address, whenever it is set, and everything that follows uses it.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { getWs, resetWs } from '../api/ws';
 import { getRoute, setRoute } from '../config';
 import { pointUpdatesAtServer } from '../lib/updateSource';
@@ -15,7 +15,7 @@ import { pointUpdatesAtServer } from '../lib/updateSource';
  * Returns whether the route moved. Throws when the address is not one a route can take.
  */
 export function reaimAtVoiceAddress(): boolean {
-  const address = (usePreferencesStore.getState().preferences.voiceAppAddress ?? '').trim();
+  const address = (requirePreferences().voiceAppAddress ?? '').trim();
   if (address === '') return false;
   const route = getRoute();
   if (route?.kind === 'direct' && route.url === address.replace(/\/$/, '')) return false;

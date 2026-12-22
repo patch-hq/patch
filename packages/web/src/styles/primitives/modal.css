@@ -34,9 +34,6 @@
 .modal-overlay {
   position: fixed;
   inset: 0;
-  /* The web panel is a native view above the page: stop at its edge so the
-     modal is centred in what is visible, not half hidden under the panel. */
-  right: var(--panel-inset, 0px);
   z-index: var(--z-modal);
   display: flex;
   align-items: center;
@@ -52,13 +49,13 @@
   background: var(--bg-panel);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  padding: 24px;
+  padding: var(--space-xl);
   width: 90%;
   max-width: 420px;
   box-shadow: var(--shadow-lg);
 }
 .modal-title {
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-sm);
   font-size: var(--text-lg);
   color: var(--ink);
 }
@@ -73,51 +70,22 @@
   gap: 10px;
 }
 
-.cheat-sheet-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-dialog);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.cheat-sheet-backdrop {
-  position: absolute;
-  inset: 0;
-  background: var(--scrim);
-}
 .cheat-sheet-card {
-  position: relative;
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: 24px;
   max-width: 720px;
-  width: 90%;
   max-height: 80vh;
   overflow: auto;
-  box-shadow: var(--shadow-lg);
 }
 .cheat-sheet-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-lg);
 }
 .cheat-sheet-head h2 {
   margin: 0;
   font-size: var(--text-lg);
 }
-.cheat-sheet-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  color: var(--ink-3);
-  line-height: 1;
-}
+
 .cheat-sheet-table {
   width: 100%;
   border-collapse: collapse;
@@ -139,7 +107,7 @@
   font-size: var(--text-min);
 }
 .cheat-sheet-trouble h3 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-sm);
   font-size: var(--text-md);
 }
 .cheat-sheet-trouble h4 {
@@ -169,54 +137,38 @@
 .move-chat-hosts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 12px;
-}
-.move-chat-host {
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.move-chat-host.is-selected {
-  border-color: var(--accent);
-  background: transparent;
-}
-.move-chat-host:disabled {
-  cursor: default;
-  color: var(--ink-3);
+  gap: var(--space-sm);
+  margin: 0 0 20px;
 }
 .move-chat-error {
-  margin: 0 0 12px;
+  margin: 0 0 20px;
   color: var(--danger);
   font-size: var(--text-min);
 }
 
-.prompt-modal-input {
+.field {
+  display: block;
   width: 100%;
-  margin: 4px 0 12px;
-  padding: 8px 10px;
+  margin: 0 0 20px;
+  padding: var(--space-sm) 10px;
   font: inherit;
-  color: var(--ink-2);
-  background: transparent;
+  font-size: var(--text-md);
+  color: var(--ink);
+  background: var(--bg-elevated);
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
+}
+.field:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 /* Choice modal (spec/14 § Choice modal): one list to pick from. */
 .choice-modal {
-  max-width: 400px;
-  padding: 20px 20px 16px;
   outline: none;
 }
-.choice-modal .modal-title {
-  margin-bottom: 2px;
-}
 .choice-sub {
-  margin: 0 0 12px;
+  margin: -4px 0 var(--space-md);
   color: var(--ink-3);
   font-size: var(--text-min);
 }
@@ -228,35 +180,29 @@
 .choice-search svg {
   position: absolute;
   left: 10px;
-  top: 14px;
+  top: 11px;
 }
-.choice-search .prompt-modal-input {
-  padding-left: 32px;
-  margin-bottom: 8px;
-}
-.choice-search .prompt-modal-input:focus {
-  border-color: var(--accent);
-  outline: none;
+.choice-search .field {
+  padding-left: var(--space-xxl);
+  margin-bottom: var(--space-sm);
 }
 .choice-list {
   max-height: min(420px, 55vh);
   overflow: auto;
-  margin: 0 -8px;
+  margin: 0 -8px 20px;
 }
 .choice-sec {
-  padding: 10px 10px 4px;
+  padding: var(--space-sm) 10px var(--space-xs);
   font-size: var(--text-min);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 .choice-opt {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   width: 100%;
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -279,15 +225,6 @@
   color: var(--accent-strong);
 }
 .choice-none {
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   color: var(--ink-3);
-}
-.choice-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-.choice-spacer {
-  flex: 1;
 }

@@ -4,7 +4,7 @@ import type { BackupStatus, NotifyEvent } from '@patch/wire';
 import { BackupService } from '../backup/service.js';
 import { backupStatus } from '../backup/state.js';
 import { BLOBS_DIR, DATABASE_FILE } from '../store.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
 
 const STATE_FILE = 'backup-state.json';

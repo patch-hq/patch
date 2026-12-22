@@ -11,7 +11,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import { isReservedSpecialThread, TURN_BOUNDARY_TYPES, type WireEvent } from '@patch/wire';
+import { TURN_BOUNDARY_TYPES, type WireEvent } from '@patch/wire';
 import type { ChatState } from './chat-state.js';
 import { entryBranch } from './surface-entry.js';
 import type { RecordStore } from './record-store.js';
@@ -41,8 +41,6 @@ export interface HostIngestOptions {
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** Where the outbox ledger lives. Absent keeps it in memory only (tests). */
   dataDir?: string;
-  /** The host running the Manager: the only one whose special threads count. */
-  managerHostId?: () => string | null;
 }
 
 interface LedgerEntry {
@@ -61,6 +59,8 @@ export class HostIngest {
     resolve: (result: IngestResult) => void;
     reject: (err: unknown) => void;
   }> = [];
+  /** The commit loop running now; it settles once everything recorded so far is on disk. */
+  private commitRun: Promise<void> = Promise.resolve();
   private committing = false;
 
   constructor(private readonly opts: HostIngestOptions) {
@@ -156,14 +156,6 @@ export class HostIngest {
     );
   }
 
-  /** Is this the Manager's thread, said by a host that does not run them? */
-  isForeignSpecialThread(event: WireEvent, fromHostId: string): boolean {
-    const chatId = (event as { chatId?: unknown }).chatId;
-    if (typeof chatId !== 'string' || !isReservedSpecialThread(chatId)) return false;
-    const manager = this.opts.managerHostId?.() ?? null;
-    return manager !== null && manager !== fromHostId;
-  }
-
   /** Holds the frame's chat row, so what reads it while the frame is dealt with can answer without waiting. */
   async prepare(event: WireEvent): Promise<void> {
     const chatId = (event as { chatId?: unknown }).chatId;
@@ -183,8 +175,13 @@ export class HostIngest {
     }
     return new Promise((resolve, reject) => {
       this.waiting.push({ event, resolve, reject });
-      if (!this.committing) void this.commit();
+      if (!this.committing) this.commitRun = this.commit();
     });
+  }
+
+  /** Resolves once every event recorded so far is on disk. */
+  drained(): Promise<void> {
+    return this.commitRun;
   }
 
   private async commit(): Promise<void> {
@@ -192,10 +189,7 @@ export class HostIngest {
     while (this.waiting.length > 0) {
       const batch = this.waiting.splice(0);
       try {
-        const { outcomes } = await this.opts.records.append(
-          batch.map((b) => b.event),
-          (e) => ({ activeBranchId: this.held(e)?.activeBranchId ?? undefined }),
-        );
+        const { outcomes } = await this.opts.records.append(batch.map((b) => b.event));
         await this.countMessages(batch, outcomes);
         batch.forEach((b, i) => b.resolve(this.result(b.event, outcomes[i]!)));
       } catch (err) {
@@ -278,12 +272,11 @@ function offTheLiveTrack(
   event: WireEvent,
   row: {
     branches: readonly { branchId: string; sideThread?: true }[];
-    activeBranchId: string | null;
+    activeBranchId: string;
   },
 ): boolean {
   const branchId = entryBranch(event);
   if (branchId === undefined || branchId === row.activeBranchId) return false;
   const branch = row.branches.find((b) => b.branchId === branchId);
-  if (branch !== undefined) return branch.sideThread === true;
-  return row.activeBranchId !== null;
+  return branch === undefined || branch.sideThread === true;
 }

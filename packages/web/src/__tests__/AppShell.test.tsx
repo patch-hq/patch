@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { AppShell } from '../AppShell.js';
 import {
   type ChatRow,
@@ -20,7 +20,6 @@ import {
   usePresenceStore,
   useBatchStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
 } from '@patch/client';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
@@ -176,6 +175,7 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     pinnedAt: null,
     disabled: false,
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
     lastUserActivity: Date.now(),
     readSeq: -1,
     preview: null,
@@ -190,6 +190,7 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     jobId: null,
     model: null,
     effort: null,
+    ...(overrides.lastUpdated !== undefined ? { lastActivityAt: overrides.lastUpdated } : {}),
     ...overrides,
   };
 }
@@ -218,6 +219,9 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
           pinnedAt: c.pinnedAt,
           disabled: false,
           lastUpdated: c.lastUpdated,
+          lastActivityAt: c.lastActivityAt,
+          lastUserActivity: c.lastUserActivity,
+          snoozedUntil: c.snoozedUntil,
           lastMessageSeq: c.lastMessageSeq,
           readSeq: c.readSeq,
         })),
@@ -252,7 +256,7 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
     // the address word a quiet call carries), so /api/settings has to answer.
     if (u === '/api/settings') {
       return json({
-        preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+        preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
         devices: [],
       });
     }
@@ -282,7 +286,7 @@ async function renderShell(
 describe('AppShell', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     document.head.innerHTML = '<link rel="icon" href="/app/favicon.svg" />';
     useChatStore.getState()._reset();
@@ -303,7 +307,7 @@ describe('AppShell', () => {
       cheatSheetOpen: false,
       errors: [],
     });
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useVoiceStore.setState({
       incomingCall: null,
       note: null,
@@ -322,32 +326,6 @@ describe('AppShell', () => {
     delete (window as unknown as { patch?: unknown }).patch;
     permissionResponses.reset();
     usePresenceStore.setState({ connection: 'offline', hostOnline: false });
-  });
-
-  // Patch Updates: "a bar when something not connected on main screen" — the
-  // daemon-offline banner used to render only inside ChatRoute, so Jobs,
-  // Settings and New chat showed nothing even though the WS→server link was
-  // fine and every host was unreachable (spec/12 § Host-offline UX: "There
-  // is no window where the UI says connected while the agent is actually
-  // unreachable."). It now lives in AppShell, once, so it reaches every route.
-  it('shows the daemon-offline banner on a non-chat route (Jobs) when connected but every host is offline', async () => {
-    usePresenceStore.setState({ connection: 'connected', hostOnline: false, hostsSeeded: true });
-    await renderShell('/jobs');
-    expect(await screen.findByTestId('jobs-route')).toBeInTheDocument();
-    expect(screen.getByTestId('daemon-offline-banner')).toBeInTheDocument();
-  });
-
-  it('does not show the daemon-offline banner on a non-chat route once a host is online', async () => {
-    usePresenceStore.setState({ connection: 'connected', hostOnline: true });
-    await renderShell('/jobs');
-    expect(await screen.findByTestId('jobs-route')).toBeInTheDocument();
-    expect(screen.queryByTestId('daemon-offline-banner')).not.toBeInTheDocument();
-  });
-
-  it('leaves the host-offline message to the chat itself inside a chat, and says it once on new chat', async () => {
-    usePresenceStore.setState({ connection: 'connected', hostOnline: false, hostsSeeded: true });
-    await renderShell('/chats/some-chat');
-    expect(screen.queryByTestId('daemon-offline-banner')).not.toBeInTheDocument();
   });
 
   it('renders the bare /menubar route with no sidebar/editor rail', async () => {
@@ -378,14 +356,11 @@ describe('AppShell', () => {
     await waitFor(() => expect(useChatStore.getState().chats['c1']).toBeDefined());
   });
 
-  it('a cold-start hydrate failure surfaces "failed to load chats: …"', async () => {
+  it('a cold-start hydrate failure raises no toast', async () => {
     const fetchMock = vi.fn(async () => new Response('boom', { status: 500 }));
     await renderShell('/', [], fetchMock);
-    await waitFor(() => {
-      expect(
-        useUiStore.getState().errors.some((e) => /couldn’t load chats/i.test(toastText(e))),
-      ).toBe(true);
-    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('opens and closes the WS socket across mount/unmount', async () => {
@@ -462,7 +437,7 @@ describe('AppShell', () => {
 
     cleanup();
     // `/` restores the last chat from the layout, so drop it to get "no chat open".
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/');
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBeNull());
     expect(wsSend).toHaveBeenCalledWith({ type: 'chat.focus_change', chatId: null });
@@ -563,35 +538,6 @@ describe('AppShell', () => {
     useMeetingStore.getState().reset();
   });
 
-  it('desktop bridge: the web panel insets the app so it is a SIDE panel, not an overlay', async () => {
-    // spec/14 § Links and the web panel: the embedded panel docks to the right
-    // edge and the Patch UI is inset by exactly its width, so the chat and
-    // composer stay visible beside it rather than being covered.
-    let insetCb: ((e: { width: number }) => void) | undefined;
-    const unsub = vi.fn();
-    (window as unknown as { patch?: unknown }).patch = {
-      onPanelInset: (cb: (e: { width: number }) => void) => {
-        insetCb = cb;
-        return unsub;
-      },
-    };
-    const { unmount } = await renderShell('/');
-    insetCb!({ width: 504 });
-    await waitFor(() => expect(document.body.style.paddingRight).toBe('504px'));
-    expect(document.documentElement.style.getPropertyValue('--panel-inset')).toBe('504px');
-    // Closing the panel (inset 0) restores the full-width app.
-    insetCb!({ width: 0 });
-    await waitFor(() => expect(document.body.style.paddingRight).toBe(''));
-    expect(document.documentElement.style.getPropertyValue('--panel-inset')).toBe('');
-    unmount();
-    expect(unsub).toHaveBeenCalled();
-  });
-
-  // spec/09 § `### desktop` — the whole point of a desktop toast is that it
-  // takes you to the chat that raised it. Main can only show/focus the window;
-  // it hands the destination back over `patch:navigate` and the SPA routes. The
-  // subscription was missing entirely, so every clicked notification left you
-  // on whatever chat you were already reading.
   it('desktop bridge: a notification click routes the SPA to the chat it came from', async () => {
     let navCb: ((e: { path: string }) => void) | undefined;
     const unsub = vi.fn();
@@ -666,59 +612,6 @@ describe('AppShell', () => {
       ),
     );
     expect(shownPath()).toBe('/chats/chat-a');
-  });
-
-  it('desktop bridge: the panel divider drags live and resets on double-click (spec/14 § Links and the web panel)', async () => {
-    let insetCb: ((e: { width: number }) => void) | undefined;
-    const resizePanel = vi.fn();
-    const resetPanelWidth = vi.fn();
-    (window as unknown as { patch?: unknown }).patch = {
-      onPanelInset: (cb: (e: { width: number }) => void) => {
-        insetCb = cb;
-        return () => {};
-      },
-      resizePanel,
-      resetPanelWidth,
-    };
-    await renderShell('/');
-    // No divider while the panel is closed — there is nothing to resize.
-    expect(screen.queryByTestId('panel-divider')).not.toBeInTheDocument();
-
-    act(() => insetCb!({ width: 504 }));
-    const divider = await screen.findByTestId('panel-divider');
-    expect(divider.style.right).toBe('504px');
-
-    // jsdom has no pointer capture; stub it the same way ColumnDivider.test.tsx does.
-    (divider as unknown as { setPointerCapture: (id: number) => void }).setPointerCapture = vi.fn();
-    (divider as unknown as { releasePointerCapture: (id: number) => void }).releasePointerCapture =
-      vi.fn();
-    fireEvent.pointerDown(divider, { clientX: 500, pointerId: 1 });
-    fireEvent(window, new PointerEvent('pointermove', { clientX: 460 }));
-    // side="right": dragging LEFT (toward the app) widens the panel.
-    expect(resizePanel).toHaveBeenCalledWith(544);
-    fireEvent(window, new PointerEvent('pointerup', { pointerId: 1 }));
-
-    fireEvent.doubleClick(divider);
-    expect(resetPanelWidth).toHaveBeenCalledTimes(1);
-
-    // Closing the panel removes the divider again.
-    act(() => insetCb!({ width: 0 }));
-    await waitFor(() => expect(screen.queryByTestId('panel-divider')).not.toBeInTheDocument());
-  });
-
-  it('desktop bridge: an unmount while the panel is open clears the inset', async () => {
-    let insetCb: ((e: { width: number }) => void) | undefined;
-    (window as unknown as { patch?: unknown }).patch = {
-      onPanelInset: (cb: (e: { width: number }) => void) => {
-        insetCb = cb;
-        return () => {};
-      },
-    };
-    const { unmount } = await renderShell('/');
-    insetCb!({ width: 400 });
-    await waitFor(() => expect(document.body.style.paddingRight).toBe('400px'));
-    unmount();
-    expect(document.body.style.paddingRight).toBe('');
   });
 
   it('desktop bridge: no bridge present (browser) is a no-op, no crash', async () => {
@@ -833,8 +726,8 @@ describe('AppShell', () => {
   // ---- Global keyboard shortcuts ----
 
   it('⌃` toggles a terminal tab for the open chat only (spec/14 § Terminal, § Panes and tabs)', async () => {
-    useTerminalStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/chats/c-term');
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
     expect(
@@ -847,13 +740,13 @@ describe('AppShell', () => {
   });
 
   it('⌃` is a no-op off a live chat — there is no folder to root a shell in', async () => {
-    useTerminalStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/chats/new');
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
     expect(findTab(useLayoutStore.getState(), { kind: 'terminal', chatId: 'new' })).toBeUndefined();
     await renderShell('/settings');
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     const before = tabsOf(useLayoutStore.getState()).length;
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
     expect(tabsOf(useLayoutStore.getState())).toHaveLength(before);
@@ -957,7 +850,7 @@ describe('AppShell', () => {
   });
 
   it('⌥E opens the active chat’s Files tab (spec/14 § Panes and tabs)', async () => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/chats/c-files', [makeRow('c-files')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: 'e', altKey: true });
@@ -965,7 +858,7 @@ describe('AppShell', () => {
   });
 
   it('⌘P opens the file picker, having opened the Files tab', async () => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/chats/c-files', [makeRow('c-files')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
@@ -974,7 +867,7 @@ describe('AppShell', () => {
   });
 
   it("⌘⇧' opens the file browser", async () => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/chats/c-files', [makeRow('c-files')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true, shiftKey: true });
@@ -1108,14 +1001,6 @@ describe('AppShell', () => {
     const b = makeRow('nc-b', { lastUpdated: 200, lastUserActivity: 200 });
     await renderShell('/', [a, b]);
     await waitFor(() => expect(useChatStore.getState().chats['nc-b']).toBeDefined());
-    // The cold-start payload strips lastUserActivity, which the sidebar sorts by.
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        ['nc-a']: { ...s.chats['nc-a']!, lastUserActivity: 100 },
-        ['nc-b']: { ...s.chats['nc-b']!, lastUserActivity: 200 },
-      },
-    }));
     await waitFor(() =>
       expect(useSelectionStore.getState().order.slice(0, 2)).toEqual(['nc-b', 'nc-a']),
     );
@@ -1128,14 +1013,6 @@ describe('AppShell', () => {
     const b = makeRow('kc-b', { lastUpdated: 200, lastUserActivity: 200 });
     await renderShell('/chats/does-not-exist', [a, b]);
     await waitFor(() => expect(useChatStore.getState().chats['kc-b']).toBeDefined());
-    // The cold-start payload strips lastUserActivity, which the sidebar sorts by.
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        ['kc-a']: { ...s.chats['kc-a']!, lastUserActivity: 100 },
-        ['kc-b']: { ...s.chats['kc-b']!, lastUserActivity: 200 },
-      },
-    }));
     await waitFor(() =>
       expect(useSelectionStore.getState().order.slice(0, 2)).toEqual(['kc-b', 'kc-a']),
     );
@@ -1178,19 +1055,18 @@ describe('AppShell', () => {
     expect(focusedChatId(useLayoutStore.getState())).toBe(SPECIAL_THREAD_IDS.manager);
   });
 
-  it('⌘⌥A archives the focused chat optimistically; a server failure reverts + errors', async () => {
+  it('⌘⌥A asks the server to archive the focused chat and leaves the row to the server', async () => {
     const row = makeRow('c-archive');
-    await renderShell('/chats/c-archive', [row]);
+    const fetchMock = makeFetch([row]);
+    await renderShell('/chats/c-archive', [row], fetchMock);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-archive'));
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
     await waitFor(() =>
-      expect(useChatStore.getState().chats['c-archive']?.status).toBe('archived'),
+      expect(
+        fetchMock.mock.calls.some(([u]) => String(u).includes('/chats/c-archive/archive')),
+      ).toBe(true),
     );
-    await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => /archive failed/i.test(e.message))).toBe(
-        false,
-      ); // the default mock succeeds — no error expected here
-    });
+    expect(useChatStore.getState().chats['c-archive']?.status).not.toBe('archived');
   });
 
   // Archiving the chat you are reading moves its tab on to the next chat (leaveChats), whichever control did it.
@@ -1201,7 +1077,6 @@ describe('AppShell', () => {
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-open'));
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-next'));
-    expect(useChatStore.getState().chats['c-open']?.status).toBe('archived');
   });
 
   it('⌘⌥A on the last active chat opens the new-chat screen', async () => {
@@ -1263,69 +1138,6 @@ describe('AppShell', () => {
     });
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
     expect(useUiStore.getState().errors.length).toBe(0);
-  });
-
-  it('⌘⌥A reverts and surfaces "archive failed: …" on a server error', async () => {
-    const row = makeRow('c-archive-fail');
-    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
-      const u = String(url);
-      if (u === '/api/chats' && (!init || (init.method ?? 'GET') === 'GET')) {
-        return new Response(JSON.stringify({ chats: [row] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      if (u.endsWith('/artifacts')) {
-        return new Response(JSON.stringify({ artifacts: [] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      if (u === '/api/chats/folders') {
-        return new Response(JSON.stringify({ folders: [] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      if (u === '/api/chats/counts') {
-        return new Response(
-          JSON.stringify({ hidden: 0, archived: 0, snoozed: 0, deleted: 0, automations: 0 }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (u === '/api/notifications') {
-        return new Response(JSON.stringify({ items: [], unread: 0 }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      if (u === '/api/settings') {
-        return new Response(
-          JSON.stringify({ preferences: { ...DEFAULT_PREFERENCES }, devices: [] }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (u.includes('/archive')) {
-        return new Response(JSON.stringify({ error: 'nope' }), { status: 500 });
-      }
-      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-    });
-    await renderShell('/chats/c-archive-fail', [row], fetchMock);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-archive-fail'));
-    fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
-    await waitFor(() => {
-      expect(
-        useUiStore
-          .getState()
-          .errors.some((e) => /archive failed nope/i.test(`${e.message} ${e.detail}`)),
-      ).toBe(true);
-    });
-    expect(useChatStore.getState().chats['c-archive-fail']?.status).toBe('active');
-    expect(
-      useUiStore
-        .getState()
-        .errors.some((e) => /archive failed nope/i.test(`${e.message} ${e.detail}`)),
-    ).toBe(true);
   });
 
   it('⌘\' with no chat focused surfaces "no chat focused"', async () => {
@@ -1710,7 +1522,7 @@ describe('AppShell', () => {
   });
 
   // patch/todo.md — "shift click is refreshing the window" (spec/14 § Links and
-  // the web panel). The router hands a MODIFIED click on an in-app link to the
+  // web tabs). The router hands a MODIFIED click on an in-app link to the
   // browser, which in Patch's single window is a full same-origin page load:
   // the app appears to refresh and everything in flight is lost.
   it('shift-clicking a sidebar chat row neither navigates nor lets the browser reload the window', async () => {
@@ -1785,7 +1597,7 @@ describe('AppShell — device copy of the chat list', () => {
     useChatStore.getState().show('new');
     useChatStore.getState().show('c-files');
     useUiStore.setState({ sidebarCollapsed: false, errors: [] });
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     vi.clearAllMocks();
   });
 

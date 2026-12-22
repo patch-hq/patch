@@ -2,8 +2,7 @@
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { SNOOZE_UNTIL_COMPLETE, needsGoal, snoozeChoices, type SnoozeChoice } from '@patch/wire';
-import { type ChatRow, usePreferencesStore } from '@patch/client';
+import { chooseSnooze, useSnoozeChoices, type ChatRow } from '@patch/client';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
 export function SnoozeList({
@@ -19,21 +18,7 @@ export function SnoozeList({
   onCustom: () => void;
 }): React.ReactElement {
   const colors = useTheme();
-  const prefs = usePreferencesStore((s) => s.preferences);
-  React.useEffect(() => {
-    if (!usePreferencesStore.getState().loaded) void usePreferencesStore.getState().load();
-  }, []);
-  const hours = {
-    morningHour: prefs.snoozeMorningHour,
-    eveningHour: prefs.snoozeEveningHour,
-  };
-
-  const choose = (id: SnoozeChoice['id']): void => {
-    const fresh = snoozeChoices(hours).find((c) => c.id === id);
-    if (!fresh) return;
-    if (fresh.until === SNOOZE_UNTIL_COMPLETE && row && needsGoal(row)) onGoal();
-    else onPick(fresh.until);
-  };
+  const choices = useSnoozeChoices();
 
   const Row = ({
     testID,
@@ -67,13 +52,13 @@ export function SnoozeList({
 
   return (
     <View>
-      {snoozeChoices(hours).map((c, i) => (
+      {choices.map((c, i) => (
         <React.Fragment key={c.id}>
           <Row
             testID={`snooze-sheet-preset-${c.id}`}
             label={c.label}
             at={c.detail}
-            onPress={() => choose(c.id)}
+            onPress={() => chooseSnooze(c.id, row, { onPick, onGoal })}
           />
           {i === 0 ? (
             <View

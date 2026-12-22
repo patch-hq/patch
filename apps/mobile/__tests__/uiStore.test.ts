@@ -2,7 +2,7 @@
 // several lib modules push failures here so the user sees something rather
 // than a silent skip).
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { useUiStore } from '../src/stores/uiStore';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { testTitle } from './helpers/errorTitle';
@@ -12,11 +12,6 @@ beforeEach(() => {
   useUiStore.setState({
     errors: [],
     conditions: [],
-    diagnosticsOpen: false,
-    diagnosticsBlockingClosed: false,
-    attentionOnly: false,
-    stateFilter: 'all',
-    grouping: 'project',
   });
 });
 
@@ -63,13 +58,6 @@ describe('uiStore', () => {
     s().endCondition('serverTooOld');
     s().pushError(testTitle('Couldn’t load settings'), { detail: unauthenticated() });
     expect(s().errors.map((e) => e.message)).toContain('Couldn’t load settings');
-  });
-
-  it('setGrouping persists the standing choice and updates state', async () => {
-    useUiStore.getState().setGrouping('status');
-    expect(useUiStore.getState().grouping).toBe('status');
-    const { store } = await import('../src/lib/credential');
-    expect(store().getString('patch.sidebar.grouping')).toBe('status');
   });
 
   it('pushError appends a new error with an id + timestamp', () => {
@@ -128,48 +116,5 @@ describe('uiStore', () => {
     useUiStore.getState().pushError(testTitle('first'));
     useUiStore.getState().dismissError(999999);
     expect(useUiStore.getState().errors).toHaveLength(1);
-  });
-
-  it('setDiagnosticsOpen toggles the on-demand overlay', () => {
-    useUiStore.getState().setDiagnosticsOpen(true);
-    expect(useUiStore.getState().diagnosticsOpen).toBe(true);
-    useUiStore.getState().setDiagnosticsOpen(false);
-    expect(useUiStore.getState().diagnosticsOpen).toBe(false);
-  });
-
-  it('closeDiagnosticsBlocking latches for the session — it never flips back on its own', () => {
-    expect(useUiStore.getState().diagnosticsBlockingClosed).toBe(false);
-    useUiStore.getState().closeDiagnosticsBlocking();
-    expect(useUiStore.getState().diagnosticsBlockingClosed).toBe(true);
-    useUiStore.getState().setDiagnosticsOpen(true);
-    useUiStore.getState().setDiagnosticsOpen(false);
-    expect(useUiStore.getState().diagnosticsBlockingClosed).toBe(true);
-  });
-
-  // The Chats tab view dropdown (spec/15 § Chats tab) persists its choice —
-  // picking Unread/Working/Waiting on you/Failed is a standing choice, the
-  // same as batch mode already is.
-  describe('setAttentionOnly / setStateFilter persistence', () => {
-    it('persists attentionOnly across a fresh module load', async () => {
-      useUiStore.getState().setAttentionOnly(true);
-      vi.resetModules();
-      const fresh = await import('../src/stores/uiStore');
-      expect(fresh.useUiStore.getState().attentionOnly).toBe(true);
-    });
-
-    it('persists stateFilter across a fresh module load', async () => {
-      useUiStore.getState().setStateFilter('failed');
-      vi.resetModules();
-      const fresh = await import('../src/stores/uiStore');
-      expect(fresh.useUiStore.getState().stateFilter).toBe('failed');
-    });
-
-    it('a missing or garbled stateFilter reads back as "all"', async () => {
-      const { store } = await import('../src/lib/credential');
-      store().set('patch.sidebar.stateFilter', 'nonsense');
-      vi.resetModules();
-      const fresh = await import('../src/stores/uiStore');
-      expect(fresh.useUiStore.getState().stateFilter).toBe('all');
-    });
   });
 });

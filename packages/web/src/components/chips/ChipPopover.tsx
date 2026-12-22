@@ -1,10 +1,7 @@
-import { useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
-import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
+import { useMemo, type JSX, type ReactNode } from 'react';
+import { Popover } from '../Popover.js';
 
-/**
- * A panel hung under the chat bar at its chip. The chips row scrolls, so the panel is the bar's
- * child rather than the chip's, and leans left only as far as keeps it inside the bar.
- */
+/** A panel hung under a chip in the chat bar, closing on a press outside it and the chip. */
 export function ChipPopover({
   anchor,
   label,
@@ -18,30 +15,18 @@ export function ChipPopover({
   onClose: () => void;
   children: ReactNode;
 }): JSX.Element {
-  const ref = useRef<HTMLDivElement>(null);
-  const [left, setLeft] = useState(0);
-  useDismissOnClickOff(true, [ref, { current: anchor }], onClose);
-  useLayoutEffect(() => {
-    const bar = ref.current?.offsetParent;
-    if (!ref.current || !bar) return;
-    const room = bar.clientWidth - ref.current.offsetWidth;
-    setLeft(
-      Math.max(
-        0,
-        Math.min(anchor.getBoundingClientRect().left - bar.getBoundingClientRect().left, room),
-      ),
-    );
-  }, [anchor]);
+  const anchorRef = useMemo(() => ({ current: anchor }), [anchor]);
   return (
-    <div
-      ref={ref}
-      className="chip-popover"
+    <Popover
+      anchorRef={anchorRef}
+      onClose={onClose}
       role="dialog"
-      aria-label={label}
-      data-testid={testId}
-      style={{ left }}
+      label={label}
+      testId={testId}
+      className="chip-popover"
+      maxHeight={Math.round(window.innerHeight * 0.6)}
     >
       {children}
-    </div>
+    </Popover>
   );
 }

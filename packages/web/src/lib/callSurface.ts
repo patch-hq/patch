@@ -3,7 +3,7 @@
 import { QuietPause } from '@patch/wire/call-controller';
 import { getDesktopBridge } from './desktopBridge.js';
 import { callClock } from './callClock.js';
-import { createCallSurface, usePreferencesStore } from '@patch/client';
+import { createCallSurface, requirePreferences } from '@patch/client';
 import { decodeSurfaceClaims } from './credential.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 
@@ -23,7 +23,7 @@ export const callSurface = createCallSurface({
 
 export const quiet = new QuietPause({
   clock: callClock,
-  minutes: () => usePreferencesStore.getState().preferences.pauseWhenQuietMinutes,
+  minutes: () => requirePreferences().pauseWhenQuietMinutes,
   counts: () => {
     const call = useVoiceStore.getState().call;
     return call !== null && call.paused === null && call.mode === 'call';

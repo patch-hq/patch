@@ -1,33 +1,9 @@
-// The on-disk half of retiring a chat that has gone to another host (spec/04
-// § Moving to another host).
-//
-// Moving no longer copies a chat: it starts a new chat on the target host,
-// linked to the old one, and no provider session is carried. What remains is
-// paying the debt a move before linked chats could leave behind — a host that
-// was offline while its chat was taken over from the server's copy is asked,
-// when it returns, to set its old copy aside — and where a folder's composer
-// attachments live.
+// The on-disk half of a chat leaving this host (spec/04 § Moving to another host), and where a folder's
+// composer attachments live.
 
 import { mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodeFolder } from './history.js';
-
-export class ChatMoveError extends Error {
-  constructor(
-    readonly code:
-      | 'not_found'
-      | 'busy'
-      | 'unsupported'
-      | 'folder_not_found'
-      | 'already_exists'
-      | 'too_large'
-      | 'internal',
-    message: string,
-  ) {
-    super(message);
-    this.name = 'ChatMoveError';
-  }
-}
 
 export interface ChatMovePaths {
   /** `~/.patch/chats`. */

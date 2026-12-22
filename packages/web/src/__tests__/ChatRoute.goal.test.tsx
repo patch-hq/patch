@@ -41,6 +41,7 @@ function seed(goalSet: GoalSetView | null, over: Record<string, unknown> = {}): 
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet,
       ...over,
     },

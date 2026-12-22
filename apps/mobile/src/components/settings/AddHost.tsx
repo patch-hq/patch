@@ -5,7 +5,6 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { api } from '../../api/rest';
 import { fonts, space, typography, useTheme } from '../../lib/theme';
-import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { ErrorLine, Muted, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
@@ -94,7 +93,7 @@ export function AddHost({ onClose }: { onClose: () => void }): React.ReactElemen
     platforms.state === 'error' || (platforms.state === 'ok' && platforms.value.length === 0);
 
   return (
-    <SettingsSection title="Add a host" testID="add-host-panel">
+    <>
       {platforms.state === 'loading' ? <NoticeRow text="…" /> : null}
       {nothingPublished ? (
         <NoticeRow testID="add-host-error" text="No host build has been published yet" />
@@ -166,6 +165,6 @@ export function AddHost({ onClose }: { onClose: () => void }): React.ReactElemen
       >
         <SettingsButton testID="add-host-close" label="Close" variant="quiet" onPress={onClose} />
       </View>
-    </SettingsSection>
+    </>
   );
 }

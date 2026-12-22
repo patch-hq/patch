@@ -3,7 +3,8 @@
 // (shared settings `guideStepsDismissed`, `introDismissed`), so they follow the
 // person across devices. The card goes when every step is done or dropped.
 
-import { usePreferencesStore } from '@patch/client';
+import { useCloseOnEscape } from '../lib/dismissOnClickOff.js';
+import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,9 +19,8 @@ import { openPath } from '../lib/open.js';
 
 export function GettingStartedCard(): JSX.Element | null {
   // The live readings behind the steps are only taken while the card can show.
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const hidden = usePreferencesStore((s) => s.preferences.introDismissed);
-  return loaded && !hidden ? <GettingStartedBody /> : null;
+  const hidden = usePreference((p) => p.introDismissed);
+  return hidden ? null : <GettingStartedBody />;
 }
 
 function GettingStartedBody(): JSX.Element | null {
@@ -37,14 +37,7 @@ function GettingStartedBody(): JSX.Element | null {
     setAnchor({ left: r.right + 8, top: r.top });
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') setOpen(false);
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, setOpen]);
+  useCloseOnEscape(open, () => setOpen(false));
 
   // The panel is gone with the card: nothing left to list.
   useEffect(() => {
@@ -91,7 +84,7 @@ function GettingStartedBody(): JSX.Element | null {
         </div>
         <button
           type="button"
-          className="gs-x"
+          className="icon-btn gs-x"
           data-testid="getting-started-hide"
           aria-label="Hide Getting started"
           onClick={(e) => {
@@ -194,7 +187,7 @@ function GuideStepRow({
           </button>
           <button
             type="button"
-            className="gs-x"
+            className="icon-btn gs-x"
             data-testid={`guide-drop-${id}`}
             aria-label={`Drop ${title}`}
             onClick={onDrop}

@@ -139,7 +139,7 @@ export function SignInApprovalSheet(): React.ReactElement | null {
         borderColor: fixed.onShade2,
         paddingHorizontal: space.lg,
         paddingVertical: space.sm,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         marginLeft: space.sm,
       }}
     >

@@ -32,7 +32,12 @@ export default defineConfig({
   test: {
     include: ['__tests__/**/*.test.ts', '__tests__/**/*.test.tsx'],
     environment: 'node',
-    setupFiles: ['__tests__/testUtils/reactActEnvironment.ts', 'src/clientPlatform.ts'],
+    setupFiles: [
+      '__tests__/testUtils/reactActEnvironment.ts',
+      '__tests__/testUtils/modelCatalogReset.ts',
+      'src/clientPlatform.ts',
+      '__tests__/testUtils/seedPreferences.ts',
+    ],
     pool: 'forks',
     coverage: {
       provider: 'v8',
@@ -67,6 +72,10 @@ export default defineConfig({
         __dirname,
         '__tests__/stubs/markdown-display.ts',
       ),
+      '@expensify/react-native-live-markdown/src/MarkdownTextInput': path.resolve(
+        __dirname,
+        '__tests__/stubs/live-markdown.ts',
+      ),
       'react-native-svg': path.resolve(__dirname, '__tests__/stubs/svg.ts'),
       'react-native-webview': path.resolve(__dirname, '__tests__/stubs/webview.ts'),
       'expo-audio': path.resolve(__dirname, '__tests__/stubs/expo-audio.ts'),
@@ -83,6 +92,7 @@ export default defineConfig({
       'expo-crypto': path.resolve(__dirname, '__tests__/stubs/expo-crypto.ts'),
       'expo-application': path.resolve(__dirname, '__tests__/stubs/expo-application.ts'),
       'expo-device': path.resolve(__dirname, '__tests__/stubs/expo-device.ts'),
+      'expo-network': path.resolve(__dirname, '__tests__/stubs/expo-network.ts'),
       'expo-clipboard': path.resolve(__dirname, '__tests__/stubs/expo-clipboard.ts'),
       'expo-video': path.resolve(__dirname, '__tests__/stubs/expo-video.ts'),
       'expo-screen-orientation': path.resolve(

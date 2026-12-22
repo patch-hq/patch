@@ -9,28 +9,24 @@ import {
   usePresenceStore,
   useRemotePositionStore,
   type Connection,
-  usePreferencesStore,
+  usePreference,
+  requirePreferences,
+  samePosition,
+  VIEW_POSITION_DEBOUNCE_MS,
+  type ViewPositionTarget,
 } from '@patch/client';
 import { useEffect, useRef, useState } from 'react';
 import { openRef } from '../lib/open.js';
 import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
-import type { ViewPositionTarget } from '../lib/viewPosition.js';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
-
-/** Quiet period after the last move before a position is reported. */
-export const VIEW_POSITION_DEBOUNCE_MS = 800;
 
 const INPUT_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 
 /** Whether the user is looking at this window right now. */
 function inUse(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
-}
-
-function samePosition(a: ViewPositionTarget | null, b: ViewPositionTarget | null): boolean {
-  return a !== null && b !== null && a.page === b.page && a.id === b.id && a.seq === b.seq;
 }
 
 export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
@@ -43,9 +39,8 @@ export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
   // What the focused tab shows: the page the user is on.
   const shown = useLayoutStore((s) => focusedRef(s));
   const scroll = useViewPositionStore((s) => s.scroll);
-  // Account-wide "Open where I left off on other devices". Until the preferences have
-  // loaded the answer is unknown, so nothing is reported or adopted.
-  const enabled = usePreferencesStore((s) => s.loaded && s.preferences.syncPosition) && !isolated;
+  // Account-wide "Open where I left off on other devices".
+  const enabled = usePreference((p) => p.syncPosition) && !isolated;
   // The user has touched this surface since it launched / came to the front.
   const activeRef = useRef(false);
   // Still waiting for the launch snapshot.
@@ -65,8 +60,7 @@ export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
 
   const report = (): void => {
     if (!ws || !activeRef.current) return;
-    const prefs = usePreferencesStore.getState();
-    if (isolated || !prefs.loaded || !prefs.preferences.syncPosition) return;
+    if (isolated || !requirePreferences().syncPosition) return;
     const pos = current();
     if (!pos || samePosition(pos, sentRef.current)) return;
     sentRef.current = pos;
@@ -82,8 +76,7 @@ export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
     const st = useViewPositionStore.getState();
     const own = usePresenceStore.getState().surfaceId;
     const r = useRemotePositionStore.getState().remote;
-    const prefs = usePreferencesStore.getState();
-    if (!prefs.loaded || !prefs.preferences.syncPosition) return;
+    if (!requirePreferences().syncPosition) return;
     if (!r || r.updatedAt <= st.handledAt) return;
     // Own positions are echoes, except a fresh launch restoring where it closed.
     if (r.surfaceId === own && !launch) return;
@@ -105,8 +98,7 @@ export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
   const onRemote = (): void => {
     const st = useViewPositionStore.getState();
     const r = useRemotePositionStore.getState().remote;
-    const prefs = usePreferencesStore.getState();
-    if (isolated || !r || !prefs.loaded || !prefs.preferences.syncPosition) return;
+    if (isolated || !r || !requirePreferences().syncPosition) return;
     if (launchRef.current) {
       launchRef.current = false;
       // The launch snapshot: open where the user was, unless they already chose a
@@ -126,7 +118,7 @@ export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
       }),
     [],
   );
-  // A snapshot that landed before the preferences loaded is decided once they have.
+  // A snapshot that arrived while sync was off is decided when it is turned on.
   useEffect(() => {
     if (enabled) onRemoteRef.current();
   }, [enabled]);

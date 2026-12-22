@@ -1,4 +1,5 @@
 import React from 'react';
+import { useRouter } from 'expo-router';
 import {
   errorCopy,
   providerBuiltinCommands,
@@ -7,19 +8,26 @@ import {
   removeBangToken,
 } from '@patch/wire';
 import { api } from '../../api/rest';
-import { getLastUsedSkill, orderSkillsByLastUsed, setLastUsedSkill } from '@patch/client';
 import {
   activeSlashToken,
   chipEndingAt,
-  filterSkills,
   findChipTokens,
+  getLastUsedSkill,
+  orderSkillsByLastUsed,
+  rankByQuery,
+  setLastUsedSkill,
   spliceCompletion,
-} from '../../lib/skillAutocomplete';
+  jobsCopy,
+} from '@patch/client';
+import { editRoute } from '../../lib/hostFiles';
+import { resolveSkillEditTarget } from '../../lib/skillEditTarget';
 import { SLASH_COMMANDS } from '../../lib/slashCommands';
+import { useSkillFiles } from '../../lib/useSkillFiles';
 import { useUiStore } from '../../stores/uiStore';
 import type { ComposerDraft } from './useComposerDraft';
 
 const BUILTIN_COMMAND_NAMES: string[] = SLASH_COMMANDS.map((c) => c.name);
+const NO_NAMES: ReadonlySet<string> = new Set();
 
 type Job = { id: string; name: string };
 
@@ -29,7 +37,8 @@ function pushLoadError(title: Parameters<typeof errorCopy.title>[0], e: unknown)
 
 /**
  * The `/` skill list, the `#` job list and the chips a completed `/<skill>`
- * becomes. Skills are re-read on every open: the list lives on the host's
+ * becomes. The skills come from the shared `useSkillFiles` entry for the
+ * folder, read again each time `/` opens: the list lives on the host's
  * filesystem. A failed read is shown, never an empty list.
  */
 export function useSlashMenu({
@@ -47,56 +56,25 @@ export function useSlashMenu({
 }) {
   const { body, cursorPos } = d;
   const trimmedFolder = (folder ?? '').trim();
+  const router = useRouter();
+  const pressed = React.useRef(false);
 
-  const [skills, setSkills] = React.useState<string[]>([]);
-  const [descriptions, setDescriptions] = React.useState<Record<string, string>>({});
-  const [frontmatter, setFrontmatter] = React.useState<Record<string, Record<string, string>>>({});
-  const [paths, setPaths] = React.useState<Record<string, string>>({});
-
-  const activeToken = activeSlashToken(body, cursorPos);
+  const activeToken = d.selecting ? null : activeSlashToken(body, cursorPos);
   const slashQuery = activeToken?.query ?? null;
   const slashActive = activeToken !== null;
 
-  function loadSkills(live: () => boolean, onLoaded?: () => void): Promise<void> {
-    return api.skills(trimmedFolder, hostId!).then((r) => {
-      if (!live()) return;
-      onLoaded?.();
-      setSkills(r.skills ?? []);
-      setDescriptions(r.descriptions ?? {});
-      setFrontmatter(r.frontmatter ?? {});
-      setPaths(r.paths ?? {});
-    });
-  }
-
+  // A draft with no `/` has no chip to draw and no menu to offer, so the host is not asked.
+  const needsSkills = d.draft.includes('/');
+  const { files, error: skillsError } = useSkillFiles(
+    needsSkills ? (hostId ?? '') : '',
+    trimmedFolder,
+    slashActive,
+  );
+  const skillNames = files?.names ?? NO_NAMES;
+  const skills = React.useMemo(() => [...skillNames], [skillNames]);
   React.useEffect(() => {
-    if (!slashActive || trimmedFolder === '' || !hostId) return;
-    let live = true;
-    loadSkills(() => live).catch((e) => live && pushLoadError('loadSkillsFailed', e));
-    return () => {
-      live = false;
-    };
-  }, [slashActive, trimmedFolder, hostId]);
-
-  // A completed `/<skill>` must render as a chip even before `/` has been
-  // opened this session (a reopened chat whose draft holds one): primed once
-  // per folder, and marked primed only on success so a superseded attempt
-  // cannot block a real one.
-  const primedFolder = React.useRef<string | null>(null);
-  const hasSlash = d.draft.includes('/');
-  React.useEffect(() => {
-    if (trimmedFolder === '' || slashActive || !hostId || !hasSlash) return;
-    if (primedFolder.current === trimmedFolder) return;
-    let live = true;
-    loadSkills(
-      () => live,
-      () => {
-        primedFolder.current = trimmedFolder;
-      },
-    ).catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [trimmedFolder, hasSlash, slashActive, hostId]);
+    if (slashActive && skillsError !== null) pushLoadError('loadSkillsFailed', skillsError);
+  }, [slashActive, skillsError]);
 
   // The provider's own commands win over a same-named skill: such a skill
   // shows red and cannot be completed.
@@ -109,64 +87,93 @@ export function useSlashMenu({
   );
   // Patch's own commands run instead of sending, so they are listed but never chipped.
   const knownChipNames = React.useMemo(
-    () => new Set([...skills, ...providerCommands]),
-    [skills, providerCommands],
-  );
-  const chipTokens = React.useMemo(
-    () => findChipTokens(body, knownChipNames),
-    [body, knownChipNames],
+    () => new Set([...skillNames, ...providerCommands]),
+    [skillNames, providerCommands],
   );
 
   const filteredSkills =
     slashQuery !== null
       ? [
           ...orderSkillsByLastUsed(
-            filterSkills(skills, slashQuery),
+            rankByQuery(skills, slashQuery, (n) => n),
             getLastUsedSkill(trimmedFolder),
           ),
-          ...filterSkills(
-            BUILTIN_COMMAND_NAMES.filter((n) => !skills.includes(n)),
+          ...rankByQuery(
+            BUILTIN_COMMAND_NAMES.filter((n) => !skillNames.has(n)),
             slashQuery,
+            (n) => n,
           ),
         ]
       : [];
 
   const bangToken = activeBangToken(body, cursorPos);
   const bangActive = bangToken !== null;
-  const [jobList, setJobList] = React.useState<Job[] | null>(null);
+  const jobsHeld = jobsCopy().use((c) => c.value);
   React.useEffect(() => {
-    if (!bangActive) return;
-    let live = true;
-    api
-      .listJobs()
-      .then((r) => {
-        if (live) setJobList((r.jobs as Job[]).map((j) => ({ id: j.id, name: j.name })));
-      })
-      .catch((e) => live && pushLoadError('loadJobsFailed', e));
-    return () => {
-      live = false;
-    };
+    if (bangActive) void jobsCopy().refresh();
   }, [bangActive]);
+  const jobList = jobsHeld === undefined ? null : (jobsHeld.jobs as Job[]);
   const jobs = bangToken !== null && jobList !== null ? filterJobs(jobList, bangToken.query) : [];
 
-  const [previewSkill, setPreviewSkill] = React.useState<{
-    name: string;
-    description: string | undefined;
-  } | null>(null);
+  /** Backspace right after a chip removes the whole `/<skill> `. */
+  function backspace(): void {
+    const { start, end } = d.selectionRef.current;
+    if (start !== end) return;
+    const chip = chipEndingAt(body, start, knownChipNames);
+    if (!chip) return;
+    d.setBody(body.slice(0, chip.start) + body.slice(start));
+    d.placeCaret(chip.start);
+  }
 
   return {
     skills: filteredSkills,
     showSkills: slashActive && filteredSkills.length > 0,
-    isBlocked: (name: string): boolean => skills.includes(name) && providerCommands.has(name),
+    isBlocked: (name: string): boolean => skillNames.has(name) && providerCommands.has(name),
     providerCommands,
-    chipTokens,
+    chipNames: knownChipNames,
     jobs,
     showJobs: bangActive && jobs.length > 0,
-    previewSkill: previewSkill && { ...previewSkill, frontmatter, paths },
-    previewChip: (name: string): void => setPreviewSkill({ name, description: descriptions[name] }),
-    closePreview: (): void => setPreviewSkill(null),
+    /**
+     * A tap on a chip is the input's press followed by the selection that press places (the
+     * input sends them in that order). A touch start or a key drops a press whose selection
+     * never came, because the caret did not move.
+     */
+    pressIn: (): void => {
+      pressed.current = false;
+    },
+    press: (): void => {
+      pressed.current = true;
+    },
+    keyPressed(key: string): void {
+      pressed.current = false;
+      if (key === 'Backspace') backspace();
+    },
+    /** The caret the input just reported: a press that put it strictly inside a chip opens the skill. */
+    caretMoved(start: number, end: number): void {
+      if (!pressed.current) return;
+      pressed.current = false;
+      if (start !== end) return;
+      const chip = findChipTokens(body, knownChipNames).find(
+        (c) => c.start < start && start < c.end,
+      );
+      if (!chip) return;
+      // Past the chip's closing space, so the caret is not left in a token that reopens the `/` menu,
+      // and the next tap on the chip moves it again.
+      d.moveCaret(chip.end + 1);
+      const target = resolveSkillEditTarget({
+        skill: chip.name,
+        paths: files?.paths,
+        hostId: hostId ?? '',
+      });
+      if (target === null) return;
+      if ('reason' in target)
+        useUiStore
+          .getState()
+          .pushError(errorCopy.title('openSkillFailed'), { detail: target.reason });
+      else router.push(editRoute(target.hostId, target.path));
+    },
     complete(name: string): void {
-      if (skills.includes(name) && providerCommands.has(name)) return;
+      if (skillNames.has(name) && providerCommands.has(name)) return;
       if (activeToken === null) return;
       const { text, cursor } = spliceCompletion(body, activeToken.start, cursorPos, name);
       d.setBody(text);
@@ -188,15 +195,6 @@ export function useSlashMenu({
       d.setBody(text);
       d.placeCaret(cursor);
       api.runJob(job.id).catch((e) => pushLoadError('jobNotRun', e));
-    },
-    /** Backspace right after a chip removes the whole `/<skill> `. Returns whether it did. */
-    backspace(): boolean {
-      if (d.selectionEndRef.current !== cursorPos) return false;
-      const chip = chipEndingAt(body, cursorPos, knownChipNames);
-      if (!chip) return false;
-      d.setBody(body.slice(0, chip.start) + body.slice(cursorPos));
-      d.placeCaret(chip.start);
-      return true;
     },
   };
 }

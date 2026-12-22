@@ -4,7 +4,7 @@
 // says so here too, with Retry or Resume where they apply.
 
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View, type ViewInstance } from 'react-native';
+import { Pressable, Text, View, type ViewInstance } from 'react-native';
 import { ChevronDown, Pause, Phone, PhoneOff, Play, RotateCw } from 'lucide-react-native';
 import { callActivity, callBarView } from '@patch/wire/call-bar';
 import { callElapsedMs } from '@patch/wire/audio';
@@ -19,14 +19,16 @@ import { formatElapsed } from '../lib/callStatus';
 import { fonts, useTheme } from '../lib/theme';
 import { useVoiceStore } from '../stores/voiceStore';
 import { placeCall } from './placeCall';
-import { Waveform, useNow } from '../components/CallParts';
-import type { MenuAnchor } from '../components/AnchoredMenu';
+import { Waveform } from '../components/CallParts';
+import type { Anchor } from '../lib/popoverPlace';
 import {
   CallOutputMenu,
   OUTPUT_ICON,
   outputLabel,
   useCurrentCallOutput,
 } from '../components/CallOutputMenu';
+import { useNow } from '@patch/client';
+import { Spinner } from '../components/ui/Spinner';
 
 function Seg({
   testID,
@@ -190,7 +192,7 @@ function OutputButton(): React.ReactElement | null {
   const current = useCurrentCallOutput();
   const pending = useVoiceStore((s) => s.callOutputPending) !== null;
   const button = React.useRef<ViewInstance>(null);
-  const [menu, setMenu] = React.useState<MenuAnchor | null>(null);
+  const [menu, setMenu] = React.useState<Anchor | null>(null);
   if (current === null) return null;
   const Icon = OUTPUT_ICON[current.kind];
   return (
@@ -208,11 +210,7 @@ function OutputButton(): React.ReactElement | null {
         accessibilityState={{ expanded: menu !== null, busy: pending }}
         style={{ ...buttonStyle(colors.paper), maxWidth: '55%' }}
       >
-        {pending ? (
-          <ActivityIndicator size="small" color={colors.ink2} />
-        ) : (
-          <Icon size={18} color={colors.ink2} />
-        )}
+        {pending ? <Spinner color={colors.ink2} /> : <Icon size={18} color={colors.ink2} />}
         <Text numberOfLines={1} style={{ ...labelStyle(colors.ink2), flexShrink: 1 }}>
           {outputLabel(current)}
         </Text>
@@ -317,7 +315,7 @@ export function CallPanel({ chatId }: { chatId: string }): React.ReactElement | 
             style={{
               fontFamily: fonts.body,
               fontSize: 14,
-              color: colors.amber,
+              color: colors.waiting,
             }}
           >
             {view.word}

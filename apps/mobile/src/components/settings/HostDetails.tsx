@@ -2,19 +2,24 @@
 // fix when there is one, its name, whether it keeps its Mac awake, its version,
 // the optional components, Files and Terminal when enabled, and removing it.
 
-import { usePresenceStore, type HostPresence, useExperimental } from '@patch/client';
+import {
+  usePresenceStore,
+  useChatStore,
+  type HostPresence,
+  useExperimental,
+  archLabel,
+} from '@patch/client';
 import React from 'react';
-import { Alert } from 'react-native';
 import { useRouter } from 'expo-router';
-import { hostIssues, type HostIssue } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, hostIssues, type HostIssue } from '@patch/wire';
 import { api, ApiError } from '../../api/rest';
-import { archLabel } from '../../lib/hostLabels';
 import { filesRoute, formatSize, terminalRoute } from '../../lib/hostFiles';
 import { useTheme } from '../../lib/theme';
 import { hostName } from './hostText';
 import { sendHostSettings, sendToHost } from './hostSend';
 import { Row } from '../ui/Row';
 import { Chevron, Field, SettingsButton, ToggleRow } from './ui';
+import { confirm, confirmDestructive, reportFailure } from '../../lib/dialogs';
 
 export function HostDetails({ host }: { host: HostPresence }): React.ReactElement | null {
   const report = host.host;
@@ -52,7 +57,7 @@ function IssueRow({ host, issue }: { host: HostPresence; issue: HostIssue }): Re
   const { fix } = issue;
   const run = (): void => {
     if (fix?.kind === 'update') {
-      sendToHost(host.hostId, { type: 'host.update', hostId: host.hostId }, 'Update');
+      sendToHost(host.hostId, { type: 'host.update', hostId: host.hostId }, 'update');
     } else if (fix?.kind === 'install-backend') {
       sendToHost(
         host.hostId,
@@ -62,7 +67,7 @@ function IssueRow({ host, issue }: { host: HostPresence; issue: HostIssue }): Re
           backendId: fix.backendId,
           reinstall: true,
         },
-        'Install',
+        'install',
       );
     }
   };
@@ -92,12 +97,12 @@ function NameRow({ host, name }: { host: HostPresence; name: string }): React.Re
   const commit = (): void => {
     const next = draft.trim();
     if (next.length === 0) {
-      Alert.alert('Rename failed', 'A host name cannot be empty.');
+      reportFailure('rename', 'A host name cannot be empty.');
       setDraft(name);
       return;
     }
     if (next === name) return;
-    if (!sendToHost(hostId, { type: 'host.rename', hostId, hostName: next }, 'Rename')) {
+    if (!sendToHost(hostId, { type: 'host.rename', hostId, hostName: next }, 'rename')) {
       setDraft(name);
     }
   };
@@ -158,19 +163,17 @@ function HostComponents({ host }: { host: HostPresence }): React.ReactElement | 
                   label="Remove"
                   variant="danger"
                   onPress={() =>
-                    Alert.alert(`Remove ${c.label}?`, `Delete it from ${report.hostName}.`, [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Remove',
-                        style: 'destructive',
-                        onPress: () =>
-                          void sendToHost(
-                            hostId,
-                            { type: 'host.component_remove', hostId, componentId: c.id },
-                            'Remove',
-                          ),
-                      },
-                    ])
+                    confirmDestructive({
+                      title: `Remove ${c.label}?`,
+                      message: `Delete it from ${report.hostName}.`,
+                      action: 'Remove',
+                      onConfirm: () =>
+                        void sendToHost(
+                          hostId,
+                          { type: 'host.component_remove', hostId, componentId: c.id },
+                          'remove',
+                        ),
+                    })
                   }
                 />
               ) : c.state === 'downloading' ? null : (
@@ -182,7 +185,7 @@ function HostComponents({ host }: { host: HostPresence }): React.ReactElement | 
                     void sendToHost(
                       hostId,
                       { type: 'host.component_install', hostId, componentId: c.id },
-                      'Install',
+                      'install',
                     )
                   }
                 />
@@ -230,8 +233,7 @@ function HostTools({ host }: { host: HostPresence }): React.ReactElement | null 
 /**
  * Remove this host from the account (`DELETE /api/hosts/:hostId`). Its
  * credential is revoked, so it cannot reconnect without being paired again —
- * asked first. The Manager never moves by itself (spec/06 § Changing home): its
- * home is removed only after the user has chosen another one.
+ * asked first. The Manager's host is removed only after the Manager has moved.
  */
 function RemoveHost({ host }: { host: HostPresence }): React.ReactElement {
   const router = useRouter();
@@ -247,7 +249,7 @@ function RemoveHost({ host }: { host: HostPresence }): React.ReactElement {
         e instanceof ApiError && e.status === 404
           ? `${name} is not on this account any more.`
           : (e as Error).message;
-      Alert.alert('Remove failed', message);
+      reportFailure('remove', message);
       setBusy(false);
     }
   };
@@ -255,38 +257,27 @@ function RemoveHost({ host }: { host: HostPresence }): React.ReactElement {
     const others = Object.keys(usePresenceStore.getState().hosts).filter(
       (id) => id !== host.hostId,
     );
-    if (others.length > 0) {
-      let home: string | null;
-      try {
-        home = (await api.managerHome()).hostId;
-      } catch (e) {
-        Alert.alert('Remove failed', (e as Error).message);
-        return;
-      }
-      if (home === host.hostId) {
-        Alert.alert(
+    if (
+      others.length > 0 &&
+      useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.hostId === host.hostId
+    ) {
+      if (
+        await confirm(
           `${name} is the Manager's home`,
+          'Choose new home',
           `Choose a new home for the Manager before removing ${name}.`,
-          [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Choose new home',
-              onPress: () =>
-                router.push({ pathname: '/settings/[page]', params: { page: 'manager' } }),
-            },
-          ],
-        );
-        return;
+        )
+      ) {
+        router.push({ pathname: '/settings/[page]', params: { page: 'manager' } });
       }
+      return;
     }
-    Alert.alert(
-      `Remove ${name}?`,
-      `${name} is signed out and has to be paired again to come back.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => void remove() },
-      ],
-    );
+    confirmDestructive({
+      title: `Remove ${name}?`,
+      message: `${name} is signed out and has to be paired again to come back.`,
+      action: 'Remove',
+      onConfirm: () => void remove(),
+    });
   };
   return (
     <Row

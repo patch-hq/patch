@@ -15,7 +15,6 @@ import {
   type ChatSummaryRow,
 } from '@patch/wire';
 import { request } from '../request.js';
-import { retryOnNetworkFailure } from '../retry.js';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
 export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
@@ -24,34 +23,41 @@ export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
 };
 
 export const chatsApi = {
-  createChat: (body: {
-    /** The host to run on: the same folder string on two hosts is two different directories (spec/04 § Spawn). */
-    hostId: string;
-    folder: string;
-    prompt?: string;
-    name?: string;
-    /** A repeat spawn naming it is answered with the chat it made. */
-    localId?: string;
-    /** From the named host's catalogue; omitted, the chat takes that host's last-used model. */
-    model?: string;
-    permissionMode?: PermissionMode;
-    /** The shared account the chat's turns start on (spec/10 — preferred account). */
-    preferredAccountId?: string;
-    /** The chat this one continues, when the draft was a linked chat's (spec/04 § Provider switches). */
-    continuedFrom?: string;
-  }) =>
-    retryOnNetworkFailure(() =>
-      request<{ chatId: string; folder: string; status: 'pending' }>('/api/chats', {
-        method: 'POST',
-        body,
-      }),
-    ),
+  createChat: (
+    body: {
+      /** The host to run on: the same folder string on two hosts is two different directories (spec/04 § Spawn). */
+      hostId: string;
+      folder: string;
+      prompt?: string;
+      name?: string;
+      /** A repeat spawn naming it is answered with the chat it made. */
+      localId?: string;
+      /** From the named host's catalogue; omitted, the chat takes that host's last-used model. */
+      model?: string;
+      permissionMode?: PermissionMode;
+      /** The shared account the chat's turns start on (spec/10 — preferred account). */
+      preferredAccountId?: string;
+      /** The chat this one continues, when the draft was a linked chat's (spec/04 § Provider switches). */
+      continuedFrom?: string;
+      /** The id the device chose for the chat, so a spawn sent again does not make a second chat. */
+      chatId?: string;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<{ chatId: string; folder: string; status: 'pending' }>('/api/chats', {
+      method: 'POST',
+      body,
+      signal,
+    }),
   // Recoverable soft-delete (spec/04 § Lifecycle): the chat moves to the
   // sidebar's Deleted section and can be restored. NOT a hard removal.
-  deleteChat: (chatId: string) =>
-    request<{ ok: true }>(`/api/chats/${encodeURIComponent(chatId)}`, { method: 'DELETE' }),
-  restoreChat: (chatId: string) =>
-    request<{ ok: true }>(`/api/chats/${encodeURIComponent(chatId)}/restore`, { method: 'POST' }),
+  deleteChat: (chatId: string, signal?: AbortSignal) =>
+    request<{ ok: true }>(`/api/chats/${encodeURIComponent(chatId)}`, { method: 'DELETE', signal }),
+  restoreChat: (chatId: string, signal?: AbortSignal) =>
+    request<{ ok: true }>(`/api/chats/${encodeURIComponent(chatId)}/restore`, {
+      method: 'POST',
+      signal,
+    }),
   /** The active roster; `snoozed: 'include'` also carries snoozed chats, for a surface that draws them in their own section. */
   listChats: (opts: { snoozed?: 'include' } = {}) =>
     request<{ chats: ChatSummaryRow[] }>(`/api/chats${opts.snoozed ? '?snoozed=include' : ''}`),
@@ -122,16 +128,21 @@ export const chatsApi = {
   bulkChats: (req: BulkRequest) =>
     request<BulkResponse>('/api/chats/bulk', { method: 'POST', body: req }),
   // spec/05 § Chat status — the server reads to its own newest agent message; the caller sends no seq.
-  readChats: (ids: string[]) =>
-    request<BulkResponse>('/api/chats/read', { method: 'POST', body: { target: { ids } } }),
+  readChats: (ids: string[], signal?: AbortSignal) =>
+    request<BulkResponse>('/api/chats/read', {
+      method: 'POST',
+      body: { target: { ids } },
+      signal,
+    }),
   unreadChats: (ids: string[]) =>
     request<BulkResponse>('/api/chats/unread', { method: 'POST', body: { target: { ids } } }),
-  archiveChat: (chatId: string, archived: boolean) =>
+  archiveChat: (chatId: string, archived: boolean, signal?: AbortSignal) =>
     request<{ ok: true; cancelled?: ArchiveCancelled }>(
       `/api/chats/${encodeURIComponent(chatId)}/archive`,
       {
         method: 'POST',
         body: { archived },
+        signal,
       },
     ),
   // spec/06 § Disabled — the special-thread "off" switch archive is refused for.
@@ -149,9 +160,16 @@ export const chatsApi = {
   // resolved here so a slow request can't drift the wake time); null unsnoozes.
   // `setId` names the user action — a project snooze sends one id for every
   // chat — so the host can clear the Back state of the whole set at once.
-  snoozeChat: (chatId: string, snoozedUntil: number | null, setId?: string, waitForSet = false) =>
+  snoozeChat: (
+    chatId: string,
+    snoozedUntil: number | null,
+    setId?: string,
+    waitForSet = false,
+    signal?: AbortSignal,
+  ) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/snooze`, {
       method: 'POST',
+      signal,
       body:
         setId === undefined
           ? { snoozedUntil }
@@ -169,20 +187,23 @@ export const chatsApi = {
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/ask-reject`, { method: 'POST' }),
   // spec/04 § Hidden — `hidden: false` is Show: the chat moves into the active
   // list without anything being sent to it.
-  hideChat: (chatId: string, hidden: boolean) =>
+  hideChat: (chatId: string, hidden: boolean, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/hide`, {
       method: 'POST',
+      signal,
       body: { hidden },
     }),
-  pinChat: (chatId: string, pinned: boolean) =>
+  pinChat: (chatId: string, pinned: boolean, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/pin`, {
       method: 'POST',
+      signal,
       body: { pinned },
     }),
   // spec/04 § Name — rename: a null clears the name back to the derived label.
-  renameChat: (chatId: string, name: string | null) =>
+  renameChat: (chatId: string, name: string | null, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/rename`, {
       method: 'POST',
+      signal,
       body: { name },
     }),
   // spec/04 § Goals: set (or clear, with null) the chat's goals.

@@ -33,7 +33,6 @@ describe('hostCompat', () => {
   });
 
   it('says a host below the minimum must update', () => {
-    expect(hostCompat('1.1.3200', '1.1.3350')).toEqual({ state: 'compatible' });
     expect(hostCompat('0.0.1', SERVER)).toEqual({
       state: 'too_old',
       current: '0.0.1',

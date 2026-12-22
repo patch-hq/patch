@@ -1,50 +1,26 @@
-// HiddenBanner — shown in the chat panel when the open chat is hidden (spec/04
-// § Hidden, spec/14 § Sidebar item 6).
-//
-// Hiding only changes where a chat is listed: it still opens, still runs and
-// still notifies. So the panel names the state and carries the same Unhide
-// the Hidden section offers, which moves the chat into the active list
-// without sending anything. Optimistic flip, reverting + toasting on failure
-// (NO FALLBACK).
+// Shown when the open chat is hidden from the sidebar, with the way to show it again.
 
 import type { JSX } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
-import { type ChatRow, isHidden, useChatStore } from '@patch/client';
-import { useUiStore } from '../stores/uiStore.js';
+import { type ChatRow, isHidden } from '@patch/client';
 import { api } from '../api/rest.js';
-import { errorCopy } from '@patch/wire';
+import { useRowAction } from '../lib/useRowAction.js';
+import { Banner } from './Banner.js';
 
 export function HiddenBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const patchRow = useChatStore((s) => s.patchRow);
-  const pushError = useUiStore((s) => s.pushError);
-
+  const show = useRowAction('show', () => api.hideChat(row.chatId, false));
   if (!isHidden(row)) return null;
-
-  async function show(): Promise<void> {
-    patchRow(row.chatId, { hidden: false });
-    try {
-      await api.hideChat(row.chatId, false);
-    } catch (err) {
-      patchRow(row.chatId, { hidden: true });
-      pushError(errorCopy.failed('show'), { detail: err as Error });
-    }
-  }
-
   return (
-    <div className="archived-banner" data-testid="hidden-banner" role="status">
-      <span className="archived-banner-label">
-        <EyeOff size={14} aria-hidden />
-        Hidden
-      </span>
-      <button
-        type="button"
-        className="chip archived-unarchive-btn"
-        data-testid="show-banner-btn"
-        onClick={() => void show()}
-      >
-        <Eye size={14} aria-hidden />
-        Unhide
-      </button>
-    </div>
+    <Banner
+      tone="muted"
+      className="banner-chat"
+      testId="hidden-banner"
+      actions={
+        <button type="button" className="btn btn-sm" data-testid="show-banner-btn" onClick={show}>
+          Unhide
+        </button>
+      }
+    >
+      Hidden
+    </Banner>
   );
 }

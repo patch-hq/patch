@@ -3,12 +3,12 @@
 // snapshot. A surface only ever sees its label, last four and state.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
-import { SharedSettingsService } from '../src/shared-settings.js';
+import { SharedSettingsService } from '../src/shared-settings/index.js';
 import { memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -175,18 +175,6 @@ describe('ACP accounts in the shared settings', () => {
       claude: 'priority',
     });
     expect(() => svc.setAcpStrategy('nope', 'priority')).toThrow(/No ACP agent/);
-  });
-
-  it('carries the one strategy an older settings file held over to each agent that takes a key', () => {
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({
-        accountStrategy: { claude: 'priority', codex: 'priority', acp: 'least-used' },
-      }),
-    );
-    const strategy = make().current().accountStrategy.acp;
-    expect(strategy?.['gemini']).toBe('least-used');
-    expect(Object.values(strategy ?? {}).every((v) => v === 'least-used')).toBe(true);
   });
 
   it('puts an ACP account in the order or out of it within its own agent, and renames it', async () => {

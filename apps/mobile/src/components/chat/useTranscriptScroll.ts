@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { JUMP_HIGHLIGHT_MS, JUMP_WAIT_MS, rowIndexForSeq } from '../../lib/chatJump';
 import { type TimelineRow, rowFirstSeq } from '../../lib/transcriptRows';
+import { measureAnswerReveal } from '../../lib/answerReveal';
 import { answerInputFocusedRef } from './shared';
 import { createRowGeometry } from './rowGeometry';
 import { useViewPositionStore } from '../../stores/viewPositionStore';
@@ -259,10 +260,24 @@ export function useTranscriptScroll({
     scrollToSeq(jump.seq);
   };
 
+  // A focused answer box in a tall question card can sit above the viewport: the list stands down from
+  // re-pinning while it is focused, and an inverted list keeps the card's bottom in view as it grows.
+  const revealAnswerInput = React.useCallback((): void => {
+    if (!answerInputFocusedRef.current) return;
+    const list = listRef.current?.getNativeScrollRef();
+    if (!list) return;
+    measureAnswerReveal(list, (delta) => {
+      const offset = Math.max(0, offsetRef.current + delta);
+      offsetRef.current = offset;
+      listRef.current?.scrollToOffset({ offset, animated: false });
+    });
+  }, []);
+
   // Fires as content grows. The first fire for an open does the restore-or-pin (a no-op unless restoring a
   // scrolled-away offset, as offset 0 is already the newest); later fires re-assert offset 0 while following.
   const onContentSizeChange = React.useCallback((): void => {
     armSettleTimer();
+    revealAnswerInput();
     if (!restoredRef.current) {
       restoredRef.current = true;
       // Opened at a search hit: that outranks both the remembered position and
@@ -300,7 +315,7 @@ export function useTranscriptScroll({
     if (followRef.current && !draggingRef.current && !answerInputFocusedRef.current) {
       scrollToNewest(false);
     }
-  }, [chatId, scrollToNewest, armSettleTimer, tryJump]);
+  }, [chatId, scrollToNewest, armSettleTimer, tryJump, revealAnswerInput]);
 
   const onScroll = React.useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>): void => {
@@ -385,18 +400,26 @@ export function useTranscriptScroll({
   // A reader who is NOT following keeps what they were looking at when the list changes height (keyboard,
   // growing composer). An inverted list's offset is measured from the NEWEST end, so the view would slide up:
   // move the offset by the height lost or gained (spec/14 § Main chat panel).
-  const onLayout = React.useCallback((e: LayoutChangeEvent): void => {
-    const height = e.nativeEvent.layout.height;
-    const previous = listHeightRef.current;
-    listHeightRef.current = height;
-    if (previous === null || previous === height) return;
-    // Skipped while following (offset 0 holds), mid-gesture (the finger owns the offset) and while settling
-    // (the open's own restore owns it, and offsetRef may be stale).
-    if (followRef.current || draggingRef.current || !settledRef.current) return;
-    const offset = Math.max(0, offsetRef.current + (previous - height));
-    offsetRef.current = offset;
-    listRef.current?.scrollToOffset({ offset, animated: false });
-  }, []);
+  const onLayout = React.useCallback(
+    (e: LayoutChangeEvent): void => {
+      const height = e.nativeEvent.layout.height;
+      const previous = listHeightRef.current;
+      listHeightRef.current = height;
+      if (previous === null || previous === height) return;
+      // Following holds offset 0, which can leave a focused answer box above the shrunken viewport.
+      if (followRef.current) {
+        revealAnswerInput();
+        return;
+      }
+      // Skipped mid-gesture (the finger owns the offset) and while settling (the open's own restore owns it,
+      // and offsetRef may be stale).
+      if (draggingRef.current || !settledRef.current) return;
+      const offset = Math.max(0, offsetRef.current + (previous - height));
+      offsetRef.current = offset;
+      listRef.current?.scrollToOffset({ offset, animated: false });
+    },
+    [revealAnswerInput],
+  );
   /** Land on a message by seq: the same path a search hit uses, tinted unless `highlight` is false. */
   const jumpToSeq = React.useCallback((seq: number, highlight = true): void => {
     jumpRef.current = { seq, deadline: Date.now() + JUMP_WAIT_MS, highlight };

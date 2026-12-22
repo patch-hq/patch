@@ -5,9 +5,10 @@
 // leaves by itself after a few seconds, and waits while it is hovered or has
 // focus. A success has no ×. Up to three show at once; older ones wait behind.
 
-import { useEffect, useRef, useState, type JSX } from 'react';
+import type { JSX } from 'react';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
-import { TOAST_STACK_MAX, TOAST_TTL_MS, useUiStore, type ErrorToast } from '../stores/uiStore.js';
+import { TOAST_STACK_MAX, toastAction, useToastClock } from '@patch/client';
+import { useUiStore, type ErrorToast } from '../stores/uiStore.js';
 import { CloseIcon } from './icons.js';
 
 const ICON = { error: CircleAlert, info: Info, ok: CircleCheck } as const;
@@ -26,24 +27,10 @@ export function ErrorToasts(): JSX.Element | null {
 
 function Toast({ toast: e }: { toast: ErrorToast }): JSX.Element {
   const dismiss = useUiStore((s) => s.dismissError);
-  const [paused, setPaused] = useState(false);
-  const left = useRef(TOAST_TTL_MS);
-  const startedAt = useRef(0);
-  // An error persists. The others run a clock that stops while hovered or
-  // focused and resumes with what is left of it.
-  const transient = e.level !== 'error';
-  useEffect(() => {
-    if (!transient || paused) return;
-    startedAt.current = Date.now();
-    const t = setTimeout(() => dismiss(e.id), left.current);
-    return () => {
-      clearTimeout(t);
-      left.current = Math.max(0, left.current - (Date.now() - startedAt.current));
-    };
-  }, [transient, paused, dismiss, e.id]);
+  const { hold } = useToastClock(e, dismiss);
 
   const Icon = ICON[e.level];
-  const act = e.action ?? (e.retry ? { label: 'Retry', run: e.retry } : null);
+  const act = toastAction(e);
   const action = act ? (
     <button
       type="button"
@@ -63,10 +50,10 @@ function Toast({ toast: e }: { toast: ErrorToast }): JSX.Element {
       data-testid="toast"
       data-level={e.level}
       role={e.level === 'error' ? 'alert' : 'status'}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      onMouseEnter={() => hold(true)}
+      onMouseLeave={() => hold(false)}
+      onFocus={() => hold(true)}
+      onBlur={() => hold(false)}
     >
       <span className="t-icon">
         <Icon size={18} aria-hidden="true" />
@@ -85,7 +72,7 @@ function Toast({ toast: e }: { toast: ErrorToast }): JSX.Element {
       {e.level === 'ok' ? null : (
         <button
           type="button"
-          className="t-x"
+          className="icon-btn t-x"
           aria-label="Dismiss"
           title="Dismiss"
           onClick={() => dismiss(e.id)}

@@ -4,12 +4,12 @@
 // only once the host has measured the chat.
 
 import React from 'react';
-import { Modal, Pressable, Text } from 'react-native';
+import { Pressable, Text } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import Svg, { Circle } from 'react-native-svg';
-import { useChatStore } from '@patch/client';
-import { summariseContext } from '../lib/contextUsage';
-import { radii, space, typography, useTheme } from '../lib/theme';
+import { summariseContext, useChatStore } from '@patch/client';
+import { space, typography, useTheme } from '../lib/theme';
+import { Dialog } from './ui/Dialog';
 import { ButtonRow, SettingsButton } from './settings/ui';
 
 const SIZE = 20;
@@ -31,7 +31,7 @@ export function ContextRing({
   const ctx = summariseContext(context);
   if (!ctx) return null;
   const stroke =
-    ctx.level === 'blocked' ? colors.red : ctx.level === 'warn' ? colors.amber : colors.leaf;
+    ctx.level === 'blocked' ? colors.red : ctx.level === 'warn' ? colors.waiting : colors.leaf;
   return (
     <>
       <Pressable
@@ -64,53 +64,29 @@ export function ContextRing({
           />
         </Svg>
       </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable
-          testID="context-sheet-backdrop"
-          onPress={() => setOpen(false)}
-          style={{
-            flex: 1,
-            backgroundColor: colors.shade,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Pressable
-            testID="context-sheet"
-            onPress={() => {}}
-            style={{
-              backgroundColor: colors.paperRaised,
-              borderRadius: radii.lg,
-              padding: space.lg,
-              width: '85%',
-              maxWidth: 380,
-              gap: space.sm,
+      <Dialog testID="context-sheet" visible={open} onClose={() => setOpen(false)}>
+        <Text style={{ ...typography.secondary, color: colors.ink2 }}>Context window</Text>
+        <Text testID="context-sheet-figures" style={{ ...typography.title, color: colors.ink }}>
+          {ctx.percent} · {ctx.tokens}
+        </Text>
+        <ButtonRow>
+          <SettingsButton
+            testID="context-sheet-usage"
+            label="Usage"
+            variant="quiet"
+            onPress={() => {
+              setOpen(false);
+              router.push('/settings/providers' as Href);
             }}
-          >
-            <Text style={{ ...typography.secondary, color: colors.ink2 }}>Context window</Text>
-            <Text testID="context-sheet-figures" style={{ ...typography.title, color: colors.ink }}>
-              {ctx.percent} · {ctx.tokens}
-            </Text>
-            <ButtonRow>
-              <SettingsButton
-                testID="context-sheet-usage"
-                label="Usage"
-                variant="quiet"
-                onPress={() => {
-                  setOpen(false);
-                  router.push('/settings/providers' as Href);
-                }}
-              />
-              <SettingsButton
-                testID="context-sheet-close"
-                label="Close"
-                variant="ghost"
-                onPress={() => setOpen(false)}
-              />
-            </ButtonRow>
-          </Pressable>
-        </Pressable>
-      </Modal>
+          />
+          <SettingsButton
+            testID="context-sheet-close"
+            label="Close"
+            variant="ghost"
+            onPress={() => setOpen(false)}
+          />
+        </ButtonRow>
+      </Dialog>
     </>
   );
 }

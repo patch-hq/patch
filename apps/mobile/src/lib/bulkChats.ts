@@ -3,7 +3,6 @@
 // confirmed with the count the user is about to act on; if chats moved since
 // the count was taken the server refuses with the new one and the user is asked
 // again before anything happens.
-import { Alert } from 'react-native';
 import {
   BULK_ACTION_LABELS,
   count,
@@ -16,23 +15,10 @@ import {
   goalSetOpen,
 } from '@patch/wire';
 import { api, ApiError } from '../api/rest';
-import { useChatStore } from '@patch/client';
+import { submitChange, useChatStore } from '@patch/client';
 import type { Project } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
-
-function confirm(title: string, confirmLabel: string, message?: string): Promise<boolean> {
-  return new Promise((resolve) =>
-    Alert.alert(
-      title,
-      message,
-      [
-        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-        { text: confirmLabel, onPress: () => resolve(true) },
-      ],
-      { cancelable: true, onDismiss: () => resolve(false) },
-    ),
-  );
-}
+import { confirm } from './dialogs';
 
 /** How many chats the target would act on that have an open goal. */
 async function openGoalChats(target: BulkTarget): Promise<number> {
@@ -60,6 +46,24 @@ async function openGoalChats(target: BulkTarget): Promise<number> {
 /** Archiving stops a chat's open goal and its watches; one confirm names how many. */
 function goalWarning(n: number): string {
   return `${count(n, 'chat')} with an open goal. Archiving stops the goal and its watches.`;
+}
+
+/** A selection of chats the phone holds is a change per chat, so it is made offline too. */
+async function changeEach(action: BulkAction, ids: readonly string[]): Promise<void> {
+  const each = (chatId: string): Promise<string> => {
+    switch (action) {
+      case 'archive':
+      case 'unarchive':
+        return submitChange('chat.archive', { chatId, archived: action === 'archive' });
+      case 'delete':
+      case 'restore':
+        return submitChange('chat.delete', { chatId, deleted: action === 'delete' });
+      case 'hide':
+      case 'show':
+        return submitChange('chat.hide', { chatId, hidden: action === 'hide' });
+    }
+  };
+  await Promise.all(ids.map(each));
 }
 
 /** Run `action` on `target`; true when it was done. `where` finishes the question ("in forage"). */
@@ -91,6 +95,16 @@ export async function bulkChats(
     } else if (warning !== undefined) {
       if (!(await confirm(`${label} ${count(t.ids.length, 'chat')}?`, label, warning)))
         return false;
+    }
+    if ('ids' in t) {
+      try {
+        await changeEach(action, t.ids);
+        ui.pushOk(`${label}: ${count(t.ids.length, 'chat')}`);
+        return true;
+      } catch (e) {
+        ui.pushError(errorCopy.failed(action), { detail: e as Error });
+        return false;
+      }
     }
     try {
       const res = await api.bulkChats({ action, target: t });

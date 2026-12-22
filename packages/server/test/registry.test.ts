@@ -158,51 +158,6 @@ describe('Registry', () => {
     expect(() => Registry.load(dir)).toThrow();
   });
 
-  // The host rename renamed two persisted keys. `RegistryFile` is `.strict()`,
-  // so a file written before it is rejected twice over — the stale key is
-  // unrecognised AND the canonical one is missing — and the server crash-loops
-  // on boot with no route serving. That is what happened in production on
-  // 2026-10-14: `parsePersisted` canonicalised `daemonId` but not
-  // `homeDaemonId`. Load a genuinely pre-rename file, whole.
-  it('loads a registry.json written before the host rename', () => {
-    writeFileSync(
-      join(dir, 'registry.json'),
-      JSON.stringify({
-        version: 1,
-        account: {
-          accountId: KP_A.publicKey,
-          userPublicKey: KP_A.publicKey,
-          userPrivateKey: KP_A.privateKey,
-          createdAt: 1,
-        },
-        surfaces: [],
-        daemonKeys: [{ daemonId: 'd1', publicKey: 'pk', issuedAt: 2, hostName: 'Hetzner' }],
-        homeDaemonId: null,
-        pushTokens: [],
-      }),
-      'utf8',
-    );
-    const r = Registry.load(dir);
-    expect(r.listDaemonKeys().map((k) => k.hostId)).toEqual(['d1']);
-    expect(r.managerHostId()).toBe('d1');
-  });
-
-  it('rejects a legacy account (public key only, no private key) with a migration instruction', () => {
-    const path = join(dir, 'registry.json');
-    writeFileSync(
-      path,
-      JSON.stringify({
-        version: 1,
-        account: { accountId: KP_A.publicKey, userPublicKey: KP_A.publicKey, createdAt: 1 },
-        surfaces: [],
-        daemonKey: null,
-      }),
-      'utf8',
-    );
-    expect(() => Registry.load(dir)).toThrowError(/migrate:account-key/);
-    expect(() => Registry.load(dir)).toThrowError(new RegExp(KP_A.publicKey));
-  });
-
   it('upsertSurface updates an existing surface in place (does not duplicate)', () => {
     const r = Registry.load(dir);
     r.bootstrapAccount({ keypair: KP_A });
@@ -265,7 +220,6 @@ describe('Registry', () => {
     r.removeHost('daemon-2');
     expect(r.isRevoked('daemon-2')).toBe(true);
     expect(r.registeredHostIds()).toEqual(['daemon-1']);
-    expect(r.managerHostId()).toBe('daemon-1');
     // Durable: a reload agrees.
     const reloaded = Registry.load(dir);
     expect(reloaded.registeredHostIds()).toEqual(['daemon-1']);
@@ -277,24 +231,23 @@ describe('Registry', () => {
     expect(r.registeredHostIds()).toEqual(['daemon-1', 'daemon-2']);
   });
 
-  it('never moves the Manager by itself: the home is refused while another host remains', () => {
+  it('loads a registry file that still carries the Manager home keys, and drops them', () => {
     const r = Registry.load(dir);
     r.bootstrapAccount({ keypair: KP_A });
     r.setDaemonKey({ hostId: 'daemon-1', publicKey: KP_A.publicKey, issuedAt: 1 });
-    r.setDaemonKey({ hostId: 'daemon-2', publicKey: KP_A.publicKey, issuedAt: 1 });
-    r.setHostName('daemon-2', 'Mac');
-    r.setManagerHostId('daemon-2');
-    expect(() => r.removeHost('daemon-2')).toThrow(/Mac is the Manager's home/);
-    expect(() => r.revoke('daemon-2')).toThrow(/Manager's home/);
-    // Refused durably: a reload still has it registered and home.
-    const fresh = Registry.load(dir);
-    expect(fresh.managerHostId()).toBe('daemon-2');
-    expect(fresh.isRevoked('daemon-2')).toBe(false);
-    // Once the other host is gone, the home is the last one and may go.
-    r.removeHost('daemon-1');
-    r.removeHost('daemon-2');
-    expect(r.managerHostId()).toBeNull();
-    expect(Registry.load(dir).snapshot().managerHostId).toBeNull();
+    const file = join(dir, 'registry.json');
+    const old = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...old,
+        managerHostId: 'daemon-1',
+        managerHandover: { hostId: 'daemon-1', epoch: 1 },
+      }),
+    );
+    const reloaded = Registry.load(dir);
+    expect(reloaded.registeredHostIds()).toEqual(['daemon-1']);
+    expect(reloaded.snapshot()).not.toHaveProperty('managerHostId');
   });
 
   it('isRevoked returns false for a totally unknown id (not authoritative)', () => {
@@ -418,38 +371,6 @@ describe('Registry', () => {
     });
     r.revoke('srf-1');
     expect(Registry.load(dir).snapshot().pushTokens ?? []).toEqual([]);
-  });
-
-  it('listPushTokens attributes a legacy record (no accountId) to the singleton account', () => {
-    const r = Registry.load(dir);
-    const account = r.bootstrapAccount({ keypair: KP_A });
-    // Simulate a pre-fix persisted record with no accountId field.
-    const path = join(dir, 'registry.json');
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as {
-      pushTokens?: Array<{ surfaceId: string; token: string; registeredAt: number }>;
-    };
-    raw.pushTokens = [{ surfaceId: 'srf-legacy', token: 'tok-legacy', registeredAt: 1 }];
-    writeFileSync(path, JSON.stringify(raw), 'utf8');
-    const reloaded = Registry.load(dir);
-    expect(reloaded.listPushTokens(account.accountId)).toEqual(['tok-legacy']);
-    // A different (non-singleton) accountId must NOT see the legacy record.
-    expect(reloaded.listPushTokens('some-other-account')).toEqual([]);
-  });
-
-  it('load() strips a legacy top-level `fcmTokens` key rather than rejecting the file', () => {
-    // Pre-Expo-push registries persisted native FCM device tokens under
-    // `fcmTokens`. There's no way to turn one of those into an Expo push
-    // token, and the surface re-registers on its next launch anyway, so the
-    // field is dead weight that must not crash `RegistryFile.parse`'s
-    // `.strict()` schema on load.
-    const r = Registry.load(dir);
-    const account = r.bootstrapAccount({ keypair: KP_A });
-    const path = join(dir, 'registry.json');
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
-    raw['fcmTokens'] = [{ surfaceId: 'srf-old', token: 'old-fcm-token', registeredAt: 1 }];
-    writeFileSync(path, JSON.stringify(raw), 'utf8');
-    const reloaded = Registry.load(dir);
-    expect(reloaded.listPushTokens(account.accountId)).toEqual([]);
   });
 
   it('setProjectFolders updates an existing record in place (replaces, not appends)', () => {

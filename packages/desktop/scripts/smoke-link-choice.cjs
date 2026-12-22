@@ -1,7 +1,8 @@
-// Real-Electron E2E for the LINK CHOICE — spec/14 § Links and the web panel.
+// Real-Electron E2E for the shell's link safety net — spec/14 § Links and web tabs.
 //
-// The feature is "a link opens in Patch OR in the real browser, and the gesture
-// is the choice", and the only honest way to test it is a REAL trusted click:
+// The renderer owns the click; the shell guarantees that a page it did not route can never
+// navigate Patch away, that the browser's own "somewhere else" gestures reach the real
+// browser, and that a <webview> is hardened. The honest test is a REAL trusted click:
 // Chromium — not Patch — decides whether a modified click arrives as a
 // navigation (`will-navigate`) or as a new-window request
 // (`setWindowOpenHandler`), and a synthetic JS `click()` routes differently from
@@ -90,45 +91,28 @@ server.listen(0, '127.0.0.1', async () => {
     await delay(600);
   }
 
-  const panel = () => m.getInAppBrowser();
   // Chromium's "open in a new tab" modifier is platform-specific; Patch's
   // policy follows whatever Chromium calls a new-window request.
   const NEW_TAB = process.platform === 'darwin' ? ['meta'] : ['control'];
 
-  // --- 1. a PLAIN click keeps the page in Patch ---------------------------
-  check('panel-closed-before-any-click', () =>
-    assert.ok(!panel() || !panel().isOpen(), 'panel open before any link was clicked'),
-  );
+  // --- 1. a plain click the renderer did not route cannot navigate the SPA away ----
   await clickLink('ext');
-  check('plain-click-opens-the-patch-panel', () => {
-    assert.ok(panel(), 'no panel controller after a plain click');
-    assert.ok(panel().isOpen(), 'plain click did not open the panel');
-    assert.match(panel().currentUrl(), /example\.com\/plain-click/);
-  });
-  check('plain-click-does-not-reach-the-real-browser', () =>
-    assert.deepEqual(externalOpens, [], `leaked to the real browser: ${externalOpens}`),
-  );
   check('plain-click-leaves-the-spa-where-it-was', () =>
     assert.ok(
       win.webContents.getURL().startsWith(origin),
       `SPA navigated away to ${win.webContents.getURL()}`,
     ),
   );
+  check('plain-click-does-not-reach-the-real-browser', () =>
+    assert.deepEqual(externalOpens, [], `leaked to the real browser: ${externalOpens}`),
+  );
 
-  // --- 2. a ⌘/Ctrl-click goes to the REAL browser instead ----------------
-  const panelUrlBefore = panel().currentUrl();
+  // --- 2. a ⌘/Ctrl-click goes to the REAL browser -----------------------
   await clickLink('ext2', NEW_TAB);
   check('modified-click-opens-the-real-browser', () =>
     assert.ok(
       externalOpens.some((u) => /example\.org\/modified-click/.test(u)),
       `modified click did not reach the real browser: ${JSON.stringify(externalOpens)}`,
-    ),
-  );
-  check('modified-click-does-not-touch-the-panel', () =>
-    assert.equal(
-      panel().currentUrl(),
-      panelUrlBefore,
-      'a modified click hijacked the panel instead of leaving for the browser',
     ),
   );
 
@@ -143,12 +127,10 @@ server.listen(0, '127.0.0.1', async () => {
 
   // --- 4. a non-http(s) scheme is refused on BOTH routes ----------------
   const externalCount = externalOpens.length;
-  const panelUrlBeforeBad = panel().currentUrl();
   await clickLink('bad');
   await clickLink('bad', NEW_TAB);
   check('a-file-url-is-refused-not-loaded', () => {
     assert.equal(externalOpens.length, externalCount, `file: URL sent to the browser`);
-    assert.equal(panel().currentUrl(), panelUrlBeforeBad, 'file: URL loaded into the panel');
     assert.ok(win.webContents.getURL().startsWith(origin), 'SPA followed a file: URL');
   });
 
@@ -161,8 +143,26 @@ server.listen(0, '127.0.0.1', async () => {
       win.webContents.getURL().startsWith(`${origin}/elsewhere`),
       `same-origin click did not route in-app (at ${win.webContents.getURL()})`,
     );
-    assert.equal(panel().currentUrl(), panelUrlBeforeBad, 'same-origin click opened the panel');
   });
+
+  // --- 6. a <webview> is hardened: only http(s), shared session, no preload ----------------
+  const attached = [];
+  win.webContents.on('did-attach-webview', (_e, guest) => attached.push(guest));
+  await win.webContents.executeJavaScript(
+    `document.body.insertAdjacentHTML('beforeend',
+      '<webview id="wv-ok" src="${origin}/elsewhere" preload="file:///evil.js"></webview>' +
+      '<webview id="wv-file" src="file:///etc/passwd"></webview>'); true;`,
+  );
+  await delay(1500);
+  check('webview-attaches-for-http-only', () =>
+    assert.equal(attached.length, 1, `${attached.length} webviews attached`),
+  );
+  check('webview-uses-the-agent-browser-session', () =>
+    assert.equal(
+      attached[0].session,
+      require('electron').session.fromPartition('persist:patch-agent-browser'),
+    ),
+  );
 
   for (const w of BrowserWindow.getAllWindows()) w.destroy();
   server.close();

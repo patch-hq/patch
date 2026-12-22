@@ -1,4 +1,5 @@
-import { DEFAULT_PREFERENCES, usePreferencesStore } from '@patch/client';
+import { usePreferencesStore } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 
@@ -40,8 +41,7 @@ function setAgent(provider: 'gemini' | 'openai' | 'elevenlabs' | 'local', openai
   agent.provider = provider;
   if (openaiModel) agent.setups.openai.model = openaiModel;
   usePreferencesStore.setState({
-    preferences: { ...DEFAULT_PREFERENCES, voiceAgent: agent },
-    loaded: true,
+    preferences: { ...DEFAULT_SHARED_SETTINGS, voiceAgent: agent },
   });
 }
 

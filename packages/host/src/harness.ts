@@ -24,7 +24,6 @@ export interface HarnessDeps {
 export function createHarness(deps: HarnessDeps) {
   const { logger, settings } = deps;
   let mcpTools: Record<string, McpServerTools> = {};
-  let claudeMdOffLogged = false;
 
   setMcpRejectionStore(deps.rejectionsPath);
   setMcpRejectionListener((_spec, message) => deps.onMcpRejected(message));
@@ -61,15 +60,6 @@ export function createHarness(deps: HarnessDeps) {
         patchMcpEnabled: settings.patchMcpEnabled,
         agentToolGroupsOff: settings.agentToolGroupsOff,
       });
-    },
-    /** The shipped Manager CLAUDE.md always loads; a `false` for it is ignored, said once. */
-    ignoreClaudeMdOff(source: 'host.json' | 'host.settings'): void {
-      if (claudeMdOffLogged) return;
-      claudeMdOffLogged = true;
-      logger.warn(
-        { source },
-        'harnessClaudeMdEnabled: false ignored — the shipped special-thread CLAUDE.md always loads now',
-      );
     },
     close(): Promise<void> {
       setMcpRejectionListener(undefined);

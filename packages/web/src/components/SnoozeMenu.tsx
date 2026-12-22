@@ -3,15 +3,14 @@
 //
 // A clock that opens the Snooze sheet (`SnoozeSheet`), where the wake time is
 // chosen. On a chat that is already
-// snoozed it is a direct Unsnooze, with no sheet. The unsnooze is optimistic
-// and reverts on failure with a toast (NO FALLBACK).
+// snoozed it is a direct Unsnooze, with no sheet.
 
 import type { JSX } from 'react';
 import { Clock, CircleCheck } from 'lucide-react';
-import { type ChatRow, isSnoozed, useChatStore } from '@patch/client';
+import { type ChatRow, isSnoozed } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { api } from '../api/rest.js';
-import { errorCopy, formatWakeAt } from '@patch/wire';
+import { unsnoozeChat } from '../lib/chatChanges.js';
+import { formatWakeAt } from '@patch/wire';
 
 // With `label`, the trigger is a whole-row menu item (icon + text, the same
 // `.head-menu-item` its siblings in the ⋯ / hamburger menus use) so the word
@@ -25,20 +24,8 @@ export function SnoozeMenu({
   iconSize: number;
   label?: string;
 }): JSX.Element {
-  const patchRow = useChatStore((s) => s.patchRow);
-  const pushError = useUiStore((s) => s.pushError);
   const openSnoozeSheet = useUiStore((s) => s.openSnoozeSheet);
   const snoozed = isSnoozed(row);
-  async function unsnooze(): Promise<void> {
-    const previous = row.snoozedUntil;
-    patchRow(row.chatId, { snoozedUntil: null });
-    try {
-      await api.snoozeChat(row.chatId, null);
-    } catch (err) {
-      patchRow(row.chatId, { snoozedUntil: previous });
-      pushError(errorCopy.failed('unsnooze'), { detail: err as Error });
-    }
-  }
 
   return (
     <span className={label ? 'snooze-wrap snooze-wrap-row' : 'snooze-wrap'}>
@@ -50,7 +37,7 @@ export function SnoozeMenu({
         aria-label={snoozed ? 'Unsnooze' : 'Snooze chat'}
         title={snoozed ? `Snoozed until ${formatWakeAt(row.snoozedUntil!)}` : 'Snooze'}
         onClick={() =>
-          snoozed ? void unsnooze() : openSnoozeSheet({ kind: 'chat', chatId: row.chatId })
+          snoozed ? unsnoozeChat(row.chatId) : openSnoozeSheet({ kind: 'chat', chatId: row.chatId })
         }
       >
         <Clock size={iconSize} aria-hidden />

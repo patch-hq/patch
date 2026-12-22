@@ -10,6 +10,8 @@ import type {
   WebhookGroupView,
   WebhookSubscriptionRow,
 } from '@patch/wire/jobs';
+import { NotLoaded } from '../NotLoaded';
+import { useJobs } from '../../lib/useJobs';
 import { api } from '../../api/rest';
 import { fonts, radii, space, textMin, useTheme } from '../../lib/theme';
 
@@ -30,7 +32,7 @@ export function listeners(
 ): Job[] {
   return jobs.filter((j) => {
     const t = j.trigger;
-    // An older server lists a subscription as a job too; the records are read from their own list.
+    // A subscription made by `patch watch webhook` is also listed as a job; the records are read from their own list.
     if (t.type !== 'webhook' || j.archived === true || j.subscription === true) return false;
     return (
       t.address === address.id ||
@@ -47,16 +49,16 @@ export function ListeningTab({
   groups: readonly WebhookGroupView[];
 }): React.ReactElement {
   const colors = useTheme();
-  const [jobs, setJobs] = React.useState<Job[] | null>(null);
+  const { jobs: held, error: jobsError } = useJobs();
+  const jobs = held as Job[] | undefined;
   const [subs, setSubs] = React.useState<WebhookSubscriptionRow[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => {
     let live = true;
-    void Promise.all([api.listJobs(), api.listWebhookSubscriptions()])
-      .then(([j, s]) => {
-        if (!live) return;
-        setJobs(j.jobs as Job[]);
-        setSubs(s.subscriptions);
+    void api
+      .listWebhookSubscriptions()
+      .then((s) => {
+        if (live) setSubs(s.subscriptions);
       })
       .catch((e: Error) => {
         if (live) setError(e.message);
@@ -66,7 +68,7 @@ export function ListeningTab({
     };
   }, []);
   if (error !== null) return <Text style={{ color: colors.red }}>{error}</Text>;
-  if (jobs === null || subs === null) return <Text style={{ color: colors.ink3 }}>Loading…</Text>;
+  if (jobs === undefined || subs === null) return <NotLoaded error={jobsError} />;
   const rows = listeners(jobs, address);
   const subscribers = subscribersOf(subs, address);
   if (rows.length === 0 && subscribers.length === 0) {

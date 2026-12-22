@@ -3,8 +3,20 @@
 // order without drawing it (spec/04 § Lifecycle: where archiving the open chat
 // takes you next).
 
-import { type ChatRow, isHidden, statusOf } from '@patch/client';
-import { inSnoozedSection, deriveBadge, folderGroupKey } from '@patch/wire';
+import {
+  type ChatRow,
+  type SidebarGrouping,
+  isHidden,
+  needsAttention,
+  statusOf,
+} from '@patch/client';
+import {
+  DEFAULT_LIST_VIEW,
+  folderGroupKey,
+  inSnoozedSection,
+  type ListChatSort,
+  type ListGroupSort,
+} from '@patch/wire';
 
 /**
  * One project in the sidebar. Paths are scoped to their host (spec/04 § Spawn:
@@ -58,42 +70,16 @@ export function isSpecialThread(chatId: string): boolean {
 }
 
 /**
- * Every chat in `folder` that an "archive all in project" would move
- * (spec/14 § Sidebar → Folders). Deliberately NOT `grouped.folders[].rows`:
- * `groupChats` buckets pinned and snoozed chats out before the folder list is
- * built, so the drawn rows are only the part of the project that happens to be
- * listed under its header. Archiving just those leaves the pinned and snoozed
- * ones behind — the project looks half-archived, which reads as the archive
- * having silently failed.
- *
- * Excluded: special threads (can't be archived — spec/06), already-archived
- * chats (nothing to do) and soft-deleted chats (cold storage; archiving them
- * would drag them back out of Deleted).
- */
-export function chatsInProject(all: ChatRow[], folder: string, hostId: string): ChatRow[] {
-  return all
-    .filter(
-      (c) =>
-        c.folder === folder &&
-        c.hostId === hostId &&
-        !isSpecialThread(c.chatId) &&
-        c.status !== 'archived' &&
-        c.status !== 'deleted',
-    )
-    .sort((a, b) => b.lastUpdated - a.lastUpdated || cmpId(a, b));
-}
-
-/**
  * How the active list is ordered (spec/14 § Sidebar ordering). `recent` is the
  * time of the last message the user sent (or the chat's creation if they never
  * have) — the only key an agent reply cannot move. `created` is when the chat
  * was made, newest first, and never changes. `name` is case-insensitive A-Z and
  * never changes either.
  */
-export type ChatSort = 'recent' | 'created' | 'name' | 'manual';
+export type ChatSort = ListChatSort;
 
 /** Projects normally follow the chat sort; choosing a concrete value decouples them. */
-export type GroupSort = ChatSort | 'same-as-chats';
+export type GroupSort = ListGroupSort;
 
 export const CHAT_SORTS: ReadonlyArray<{ value: ChatSort; label: string }> = [
   { value: 'recent', label: 'Recent' },
@@ -101,8 +87,6 @@ export const CHAT_SORTS: ReadonlyArray<{ value: ChatSort; label: string }> = [
   { value: 'name', label: 'Name' },
   { value: 'manual', label: 'Manual' },
 ];
-
-export const DEFAULT_CHAT_SORT: ChatSort = 'recent';
 
 /** Independent choices: how chats order within a project, and how projects order. */
 export interface ChatOrdering {
@@ -115,8 +99,8 @@ export interface ChatOrdering {
 }
 
 export const DEFAULT_CHAT_ORDERING: ChatOrdering = {
-  chatSort: DEFAULT_CHAT_SORT,
-  groupSort: 'same-as-chats',
+  chatSort: DEFAULT_LIST_VIEW.chatSort,
+  groupSort: DEFAULT_LIST_VIEW.groupSort,
 };
 
 function chatLabel(c: ChatRow): string {
@@ -339,181 +323,12 @@ export function groupChats(
 }
 
 /**
- * "Needs attention" (todo: "Add a mode showing just what needs attention and no
- * other chats — i.e. chats that have finished."). A chat needs attention when
- * its badge is `done` (the agent finished and produced new output you haven't
- * seen) or `permission` (the agent paused on a yes/no). A `working` chat is
- * still going — not yet finished — and a `read` chat has already been seen, so
- * neither needs attention.
- */
-export function needsAttention(row: ChatRow): boolean {
-  const badge = deriveBadge(row);
-  // A thread the agent left on a QUESTION is paused on the user and needs an
-  // answer to move — it needs attention even once seen (patch/todo.md § Features
-  // to add — "Current status": distinguish a question from a merely-stopped
-  // thread). A `complete` thread is just stopped and can be picked up any time,
-  // so it only surfaces via the normal done/permission badges.
-  // `errored` is here for a reason that would otherwise bite silently: adding
-  // the errored badge took failed chats OUT of `done`, and without this line
-  // they would have dropped out of the attention queue altogether — the exact
-  // opposite of the point. A chat whose work did not happen is the strongest
-  // possible claim on attention.
-  // `background` and `monitoring` are deliberately NOT here, for the same
-  // reason `working` is not: a chat with a background command still running,
-  // or a self-wake armed, has not finished, so it is not yet a result to look
-  // at. It rejoins the queue as `done` the moment it has something new to show.
-  // A `report` is the agent electing to say this chat is worth the user's
-  // attention (spec/04 § Current status) — the only sidebar state it chooses
-  // for itself. Leaving it out would mean the one thing an overnight job did
-  // deliberately to be noticed was the one thing the attention filter hid.
-  return (
-    badge === 'done' ||
-    badge === 'permission' ||
-    badge === 'errored' ||
-    badge === 'signin' ||
-    row.statusKind === 'report'
-  );
-}
-
-/** How the sidebar's active chats are grouped: by project, by status, or under the user's tasks. */
-export type SidebarGrouping = 'project' | 'status' | 'tasks';
-
-export const SIDEBAR_GROUPINGS: ReadonlyArray<{ value: SidebarGrouping; label: string }> = [
-  { value: 'project', label: 'Project' },
-  { value: 'status', label: 'Status' },
-  { value: 'tasks', label: 'Tasks' },
-];
-
-/**
  * The grouping actually drawn. `tasks` needs the experimental switch: with it
  * off a stored `tasks` choice is kept (so turning the switch back on restores
  * it) but the project grouping is what is drawn (spec/14 § Tasks view).
  */
 export function effectiveGrouping(stored: SidebarGrouping, tasksOn: boolean): SidebarGrouping {
   return stored === 'tasks' && !tasksOn ? 'project' : stored;
-}
-
-export const DEFAULT_SIDEBAR_GROUPING: SidebarGrouping = 'project';
-
-/** One status heading in the by-status grouping. */
-export interface StatusGroup {
-  key: string;
-  label: string;
-  /** The badge the heading's icon is drawn from. */
-  icon: 'errored' | 'permission' | 'done' | 'working' | 'read';
-  rows: ChatRow[];
-}
-
-const STATUS_GROUP_DEFS: ReadonlyArray<Pick<StatusGroup, 'key' | 'label' | 'icon'>> = [
-  { key: 'status:failed', label: 'Failed', icon: 'errored' },
-  { key: 'status:waiting', label: 'Waiting on you', icon: 'permission' },
-  { key: 'status:ready', label: 'Ready to review', icon: 'done' },
-  { key: 'status:working', label: 'Working', icon: 'working' },
-  { key: 'status:done', label: 'Done', icon: 'read' },
-];
-
-/**
- * Re-bucket the project groups' rows by status — Failed, Waiting on you, Ready
- * to review (finished, unread), Working, Done (finished, read). Each row lands
- * in exactly one bucket, driven off the same `deriveBadge` as the row's own
- * icon; empty buckets are dropped. Order within a bucket is the order the rows
- * had across the project groups.
- */
-export function groupByStatus(folders: readonly FolderGroup[]): StatusGroup[] {
-  const buckets = new Map<string, ChatRow[]>(STATUS_GROUP_DEFS.map((d) => [d.key, []]));
-  for (const row of folders.flatMap((f) => f.rows)) {
-    const badge = deriveBadge(row);
-    const key = matchesStateFilter(row, 'failed')
-      ? 'status:failed'
-      : matchesStateFilter(row, 'waiting')
-        ? 'status:waiting'
-        : matchesStateFilter(row, 'working')
-          ? 'status:working'
-          : badge === 'done' || commandsOnlyBackground(row)
-            ? 'status:ready'
-            : 'status:done';
-    buckets.get(key)?.push(row);
-  }
-  return STATUS_GROUP_DEFS.map((d) => ({ ...d, rows: buckets.get(d.key) ?? [] })).filter(
-    (g) => g.rows.length > 0,
-  );
-}
-
-/**
- * An idle chat whose only background work is commands — no sub-agent among
- * them. It has said its piece, so it is Ready to review; a chat with an agent
- * still going is not. Needs a POSITIVE `runningAgents === 0`: unknown
- * (`null`/absent, an older host) stays Working rather than guessing.
- */
-function commandsOnlyBackground(row: ChatRow): boolean {
-  return deriveBadge(row) === 'background' && row.runningAgents === 0;
-}
-
-/** The states the sidebar can be filtered down to (spec/14 § Sidebar). */
-export type ChatStateFilter = 'all' | 'failed' | 'working' | 'waiting' | 'done';
-
-/** Every `ChatStateFilter` value — used to validate a persisted one on load. */
-export const CHAT_STATE_FILTERS: readonly ChatStateFilter[] = [
-  'all',
-  'failed',
-  'working',
-  'waiting',
-  'done',
-];
-
-/**
- * Does this row belong in the list under the chosen state filter?
- *
- * Filtering by state exists because a failure used to be invisible: dozens of
- * chats read as finished while their last word was "You've hit your monthly
- * spend limit". Being able to ask the list "show me what failed" is how that
- * stops needing to be noticed by accident.
- *
- * Driven off the same `deriveBadge` the row's own icon uses, so what you filter
- * for and what you see on the row can never disagree.
- */
-export function matchesStateFilter(row: ChatRow, filter: ChatStateFilter): boolean {
-  if (filter === 'all') return true;
-  const badge = deriveBadge(row);
-  // A chat the server has not given a status yet is in no state filter: the
-  // surface does not assume one (spec/05 § Chat status).
-  const pending = row.chatStatus === undefined;
-  switch (filter) {
-    case 'failed':
-      return badge === 'errored';
-    case 'working':
-      // `background` and `monitoring` both belong here, not under `done`. The
-      // chat is idle in the sense that no turn is in flight, but either a
-      // sub-agent it launched is still running (a chat with only background
-      // COMMANDS running is Ready instead), or it has a self-wake
-      // armed and will check back on its own — asking the list for what is
-      // working and being shown only mid-turn chats would hide exactly the
-      // work that is easiest to forget about, since nothing about it is on
-      // screen.
-      return (
-        badge === 'working' ||
-        // Held rather than finished (spec/14 § Status badges).
-        badge === 'paused' ||
-        badge === 'away' ||
-        badge === 'agents' ||
-        (badge === 'background' && !commandsOnlyBackground(row)) ||
-        badge === 'monitoring'
-      );
-    case 'waiting':
-      // Anything paused ON THE USER, as the server says: a permission prompt or
-      // an agent that stopped on a question (both `waiting_for_user`).
-      return badge === 'permission' || badge === 'signin';
-    case 'done':
-      // Waiting-on-you chats are ready too: they have responded and the next
-      // move is the user's, so Ready is the whole queue of things to look at.
-      return (
-        !pending &&
-        (badge === 'done' ||
-          badge === 'read' ||
-          commandsOnlyBackground(row) ||
-          badge === 'permission')
-      );
-  }
 }
 
 /**

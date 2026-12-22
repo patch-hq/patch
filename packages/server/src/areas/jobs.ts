@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import { Cron } from 'croner';
-import { strictnessFromSetting } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { turnPhase } from '../chat-status.js';
 import { HookRunner } from '../hooks/runner.js';
@@ -31,8 +30,7 @@ import { WebhookService } from '../jobs/webhook/service.js';
 import { registerJobsDiagRoutes } from '../dev-diag.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
 import { promptTextFrom } from '../prompt-text.js';
-import type { SharedSettingsService } from '../shared-settings.js';
-import type { WsHub } from '../ws-hub.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
 import type { NotificationsArea } from './notifications.js';
 
@@ -45,7 +43,6 @@ export function openJobStore(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-  settings: SharedSettingsService,
 ): JobsInterface & AddressBook {
   if (opts.jobsStore) return opts.jobsStore;
   const store = new JobStore({
@@ -53,8 +50,6 @@ export function openJobStore(
     logger: core.log.child({ component: 'job-store' }),
     // Tests pass a registry rather than a data dir and must not accumulate fs watchers.
     watch: opts.jobsWatch ?? opts.dataDir !== undefined,
-    // A job saved with the old single goal is read in under the account's goal strictness.
-    goalStrictness: () => strictnessFromSetting(settings.current().goalStringency),
   });
   app.addHook('onClose', async () => store.close());
   return store;
@@ -77,7 +72,6 @@ export function buildJobsArea(
     jobs: JobsInterface & AddressBook;
     settings: SharedSettingsService;
     notifications: NotificationsArea;
-    hub: WsHub;
   },
 ): JobsArea {
   const {
@@ -91,7 +85,7 @@ export function buildJobsArea(
     chatState,
     hostLink,
   } = core;
-  const { jobs, settings, notifications, hub } = deps;
+  const { jobs, settings, notifications } = deps;
   // The catalogue text the jobs write, read at each send so a Settings edit reaches the next fire.
   const promptText = promptTextFrom(() => settings.current().promptOverrides);
 
@@ -134,7 +128,6 @@ export function buildJobsArea(
     chatModel: (chatId) => chatState.held(chatId)?.model ?? null,
     // After a restart the mirror is empty until each host re-announces its chats: a miss before that is "unknown", not "missing".
     hostReported: (hostId) => chatState.hasSynced(hostId),
-    hostTakesPayload: (hostId) => hub.takesScriptPayload(hostId),
     // The concurrency gate holds a slot until its chat stops working.
     chatPhase: (chatId) => turnPhase(chatState.held(chatId)?.chatStatus) ?? null,
     // Recorded when a `spawn` allocates its chatId, so the sidebar can tag the chat before the host confirms.

@@ -4,7 +4,7 @@
 // on an O_APPEND descriptor, so a crash can tear at most the last line — and
 // opening the log repairs exactly that. The log is also the chat's seq
 // authority: `allocate` hands out every seq the chat ever emits, and a restart
-// resumes from the highest seq the log (or the legacy `seq` file / meta mirror)
+// resumes from the highest seq the log (or the meta mirror)
 // has seen, so a seq is never reused.
 //
 // Durability: a record is written the moment it happens, and fsynced at once
@@ -31,6 +31,7 @@ import {
   type LoggedEvent,
   type NativeRef,
   isReservedSpecialThread,
+  rootBranchId,
 } from '@patch/wire';
 
 /**
@@ -156,7 +157,6 @@ interface ChatLogState {
   turnOrigin?: 'user' | 'machine';
   /** Whether the file has its `log.start` record. */
   started: boolean;
-  legacyUpTo: number | undefined;
   dirty: boolean;
   size: number;
   records: number;
@@ -210,8 +210,7 @@ export class ChatLog {
   /**
    * Load a chat's position from its log without holding it open: repair a torn
    * tail and find the highest seq.
-   * `floor` is the highest next-seq any other store remembers (meta.json, the
-   * legacy `seq` file); the result never goes below it.
+   * `floor` is the highest next-seq any other store remembers (meta.json); the result never goes below it.
    */
   hydrate(chatId: string, floor: number): HydrateResult {
     const existing = this.chats.get(chatId);
@@ -239,7 +238,6 @@ export class ChatLog {
         const first = this.readFirstRecord(chatId, state);
         if (first) {
           state.started = first.rec.k === 'log.start';
-          state.legacyUpTo = first.rec.k === 'log.start' ? first.rec.legacyUpTo : undefined;
           if (!state.started) {
             state.broken = 'the first record is not log.start';
             this.opts.logger.error(
@@ -290,7 +288,6 @@ export class ChatLog {
       lastMessage: null,
       lastMessageSeq: -1,
       started: false,
-      legacyUpTo: undefined,
       dirty: false,
       size: 0,
       records: 0,
@@ -302,7 +299,7 @@ export class ChatLog {
       inherited: new Set(),
       localIds: undefined,
       broken: undefined,
-      lastBranchId: `${chatId}-b0`,
+      lastBranchId: rootBranchId(chatId),
     };
   }
 
@@ -549,7 +546,7 @@ export class ChatLog {
   /**
    * Hand out the chat's next seq. `floor` is what the caller believes the next
    * seq to be; the log never goes below it. The first allocation of a chat
-   * that has no log yet starts the log, marking every earlier seq as legacy.
+   * that has no log yet starts the log.
    */
   allocate(chatId: string, floor: number, branchId: string): number {
     const state = this.stateOf(chatId, floor);
@@ -567,20 +564,14 @@ export class ChatLog {
     if (state.started) return;
     if (state.broken) throw new HistoryWriteError(chatId, state.broken);
     state.started = true;
-    state.legacyUpTo = state.nextSeq;
     this.writeRecord(chatId, state, {
       v: CHAT_LOG_VERSION,
       seq: state.nextSeq - 1,
       at: this.opts.now(),
       branchId,
-      rec: { k: 'log.start', legacyUpTo: state.nextSeq },
+      rec: { k: 'log.start' },
     });
     this.fsyncState(chatId, state);
-  }
-
-  /** Seqs below this were emitted before the log existed. Undefined: no log yet. */
-  legacyUpTo(chatId: string): number | undefined {
-    return this.stateOf(chatId).legacyUpTo;
   }
 
   // -------------------------------------------------------------------------
@@ -939,8 +930,6 @@ export class ChatLog {
    * is. Returns the sha. Already-stored content is left alone: the sha IS the
    * bytes, so a second write would be byte-identical.
    *
-   * A blob written before the sidecar existed has none, and is JSON — see
-   * `blobMime`. That is a format version, not a guess.
    */
   private putBlob(chatId: string, raw: Buffer, mediaType = 'application/json'): string {
     const sha = createHash('sha256').update(raw).digest('hex');
@@ -1030,18 +1019,13 @@ export class ChatLog {
     return { bytes: this.fs.readFileSync(path) as Buffer, mime: this.blobMime(path) };
   }
 
-  /**
-   * The media type recorded beside a blob. Blobs written before the sidecar
-   * existed have no `.meta` and are always the JSON of a tool result, which is
-   * what the old `writeBlob` wrote and the only thing it wrote.
-   */
+  /** The media type recorded beside a blob; a blob with no sidecar is an error. */
   private blobMime(path: string): string {
-    const metaPath = `${path}.meta`;
-    if (!this.fs.existsSync(metaPath)) return 'application/json';
-    const parsed = JSON.parse(this.fs.readFileSync(metaPath, 'utf8') as string) as {
+    const parsed = JSON.parse(this.fs.readFileSync(`${path}.meta`, 'utf8') as string) as {
       mime?: unknown;
     };
-    return typeof parsed.mime === 'string' ? parsed.mime : 'application/json';
+    if (typeof parsed.mime !== 'string') throw new Error(`blob sidecar ${path}.meta names no mime`);
+    return parsed.mime;
   }
 
   // -------------------------------------------------------------------------

@@ -24,6 +24,10 @@ export function useLeaveWhenArchivedElsewhere(
 ): void {
   const archived = useChatStore((s) => s.chats[chatId]?.status === 'archived');
   const wasArchived = React.useRef(archived);
+  // A mark left by an archive the server never confirmed must not swallow a later one.
+  React.useEffect(() => {
+    leftByThisScreen.delete(chatId);
+  }, [chatId]);
   React.useEffect(() => {
     const was = wasArchived.current;
     wasArchived.current = archived;

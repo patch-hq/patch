@@ -7,9 +7,8 @@
 // toast on failure — NO FALLBACK), mirroring the GoalBanner's per-chat pattern.
 
 import type { JSX } from 'react';
-import { Bell } from 'lucide-react';
 import { describeReminderEvery, errorCopy } from '@patch/wire';
-import { CloseIcon } from './icons.js';
+import { Banner, BannerDismiss } from './Banner.js';
 import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
@@ -34,28 +33,27 @@ export function ReminderBanner({ row }: { row: ChatRow }): JSX.Element | null {
   }
 
   return (
-    <div className="reminder-banner" data-testid="reminder-banner" role="status">
-      <span className="reminder-banner-label">
-        <Bell size={14} aria-hidden />
-        <span className="reminder-banner-text" data-testid="reminder-banner-text">
-          {reminder}
-        </span>
-      </span>
+    <Banner
+      tone="muted"
+      className="banner-chat"
+      testId="reminder-banner"
+      actions={
+        <BannerDismiss
+          label="Clear reminder"
+          testId="reminder-clear-btn"
+          onClick={() => void clearReminder()}
+        />
+      }
+    >
+      <span data-testid="reminder-banner-text">{reminder}</span>
       {row.reminderEvery != null && (
-        <span className="reminder-banner-every" data-testid="reminder-banner-every">
-          {describeReminderEvery(row.reminderEvery)}
-        </span>
+        <>
+          {' · '}
+          <span data-testid="reminder-banner-every">
+            {describeReminderEvery(row.reminderEvery)}
+          </span>
+        </>
       )}
-      <button
-        type="button"
-        className="reminder-clear-btn"
-        data-testid="reminder-clear-btn"
-        aria-label="Clear reminder"
-        title="Clear reminder"
-        onClick={() => void clearReminder()}
-      >
-        <CloseIcon />
-      </button>
-    </div>
+    </Banner>
   );
 }

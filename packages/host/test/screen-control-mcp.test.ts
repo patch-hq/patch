@@ -88,7 +88,7 @@ async function setup(opts: { mode: ScreenMode; reach?: 'full' | 'controls' }) {
   });
   const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
   await tick();
-  const socketPath = join(home, 'daemon.sock');
+  const socketPath = join(home, 'host.sock');
   const app = await buildControl(
     testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: new MemoryJobsStore() }),
   );

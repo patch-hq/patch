@@ -24,6 +24,7 @@ function row(chatId: string, name: string, over: Row = {}): Row {
     pinnedAt: null,
     disabled: false,
     lastUpdated: 10,
+    lastActivityAt: 10,
     lastUserActivity: 10,
     ...over,
   };
@@ -176,7 +177,7 @@ test.describe('snooze sheet', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('snooze-sheet')).toHaveCount(0);
     await openSheet(page);
-    await page.getByTestId('snooze-sheet-scrim').click({ position: { x: 5, y: 5 } });
+    await page.getByTestId('snooze-sheet-backdrop').click({ position: { x: 5, y: 5 } });
     await expect(page.getByTestId('snooze-sheet')).toHaveCount(0);
     expect(calls).toEqual([]);
   });

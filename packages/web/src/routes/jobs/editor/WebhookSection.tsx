@@ -4,20 +4,20 @@ import { ConditionRows } from './ConditionRows.js';
 import { Field, type SectionProps } from './Field.js';
 import { LastRequest } from './LastRequest.js';
 import { VerificationFields } from './VerificationFields.js';
+import { useAddresses } from './useAddresses.js';
+import { useWebhookLast } from './useWebhookLast.js';
+import { serverOrigin } from '../../../lib/serverOrigin.js';
 import {
   blankAddress,
   checkedWords,
   editableAddress,
   randomSecret,
   senderOf,
+  type AddressDraft,
   userChoosesSecret,
   withSecret,
   withSender,
-  type AddressDraft,
-} from './webhookCheck.js';
-import { useAddresses } from './useAddresses.js';
-import { useWebhookLast } from './useWebhookLast.js';
-import { serverOrigin } from '../../../lib/serverOrigin.js';
+} from '@patch/client';
 
 /** The value of the Address drop-down's first option, which makes an address for this job. */
 const NEW_ADDRESS = '';

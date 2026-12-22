@@ -11,7 +11,7 @@
 // stylesheet's source here (jsdom has no cascade — see scrollbarStyles.test.ts).
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { readAppCss } from '../styles/readAppCss.js';
+import { readAppCssResolved } from '../styles/readAppCss.js';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
@@ -19,7 +19,7 @@ import { useChatStore, usePresenceStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 
-const css = readAppCss();
+const css = readAppCssResolved();
 
 describe('the sidebar brand row', () => {
   beforeEach(() => {
@@ -102,11 +102,9 @@ describe('the top row stylesheet', () => {
     // Banners are no longer a drag region: they sit at the bottom of the shell
     // (`order`) so the top row stays level with the traffic lights. Their
     // buttons still opt out of drag so they take clicks.
+    expect(css).toMatch(/\.overlay-titlebar \.banner-shell\s*\{[^}]*order:\s*2;/);
     expect(css).toMatch(
-      /\.overlay-titlebar\s+:is\(\s*\.offline-banner,[^)]*\)\s*\{[^}]*order:\s*2;/,
-    );
-    expect(css).toMatch(
-      /\.overlay-titlebar \.banner-diagnose\s*\{[^}]*-webkit-app-region:\s*no-drag;/,
+      /\.overlay-titlebar \.banner-shell \.btn\s*\{[^}]*-webkit-app-region:\s*no-drag;/,
     );
   });
 

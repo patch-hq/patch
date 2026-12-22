@@ -1,0 +1,451 @@
+// The outbox (spec/12 § Guaranteed input delivery, § Offline). Everything a person does that has to reach
+// the server is stored before anything else happens to it, sent in order per lane, and removed when it is
+// taken. A chat turn goes over the socket and is taken when the host acknowledges its localId. Any other
+// change is one request that carries an absolute value, so sending it twice does no harm. What is stored is
+// all there is: `resume()` after a restart rebuilds every lane from storage.
+
+import type { AttachmentRef, ChatInputEvent } from '@patch/wire';
+import {
+  NOT_SENT_IN_AN_HOUR,
+  chatInputEvent,
+  expiresAt,
+  isExpired,
+  laneOf,
+  statsOf,
+  type ChangeEntry,
+  type OutboxChange,
+  type OutboxEntry,
+  type OutboxFile,
+  type OutboxTurn,
+  type QueueEntry,
+  type QueueStats,
+} from './entry.js';
+
+export const SEND_ATTEMPTS = 3;
+export const UPLOAD_TIMEOUT_MS = 120_000;
+/** Changes in flight at once, so a link coming back after a long outage does not open a request per lane. */
+export const CHANGES_IN_FLIGHT = 6;
+
+export interface OutboxStorage {
+  set(key: string, value: string): void | Promise<void>;
+  delete(key: string): void | Promise<void>;
+  /** Every stored [key, value] whose key starts with `prefix`. */
+  entries(prefix: string): [string, string][] | Promise<[string, string][]>;
+}
+
+export interface OutboxPorts {
+  storage: OutboxStorage;
+  /** A stored value could not be read on `resume()`. It stays in storage, untouched; tell the user. */
+  corrupt(key: string, error: Error): void;
+  /** Move the files of `entry.draftId` onto the chat; the refs of those already uploaded, by key. */
+  promote(entry: OutboxEntry): Promise<Record<string, AttachmentRef>>;
+  upload(entry: OutboxEntry, file: OutboxFile): Promise<AttachmentRef>;
+  /** Throws while there is no link; the entry is sent again by `reconnected`. */
+  send(event: ChatInputEvent, entry: OutboxEntry): void;
+  /**
+   * Sends one change and resolves once the server has taken it; rejects with the reason the server
+   * refused it. A request with no answer is not a rejection: it holds, and `signal` ends the hold.
+   */
+  sendChange(entry: ChangeEntry, signal: AbortSignal): Promise<void>;
+  /** The entry has left the outbox: drop what the surface kept for it (blobs). */
+  release?(entry: OutboxEntry): void | Promise<void>;
+  uploadTimeoutMs?: number;
+  sendAttempts?: number;
+  now?: () => number;
+}
+
+export interface ChangeInput {
+  name: string;
+  lane: string;
+  body: unknown;
+  /** The change's id when the device already chose one (a new chat's id): the server dedupes on it. */
+  localId?: string;
+  /** Replaces the waiting change of this name in the lane: the value is absolute, so only the last matters. */
+  replaces?: boolean;
+}
+
+const PREFIX = 'outbox/';
+const storageKey = (lane: string, localId: string): string => `${PREFIX}${lane}/${localId}`;
+const mapKey = (lane: string, localId: string): string => `${lane}\0${localId}`;
+
+let counter = 0;
+const nextAt = (now: number): number => now * 1000 + (++counter % 1000);
+const nextId = (prefix: string, now: number): string =>
+  `${prefix}-${now.toString(36)}-${counter}-${Math.random().toString(36).slice(2, 6)}`;
+
+export class Outbox {
+  /** Each lane's entries by localId, so a lane is read without scanning the rest. */
+  private readonly lanes = new Map<string, Map<string, QueueEntry>>();
+  /** The one entry per lane that has been handed over and awaits its ack or answer. */
+  private readonly inFlight = new Map<string, string>();
+  private readonly preparing = new Set<string>();
+  private readonly listeners = new Set<(change: OutboxChange) => void>();
+  private readonly changesWaiting: ChangeEntry[] = [];
+  private changesActive = 0;
+  private writes: Promise<void> = Promise.resolve();
+  private version = 0;
+
+  constructor(private readonly ports: OutboxPorts) {}
+
+  private now(): number {
+    return this.ports.now?.() ?? Date.now();
+  }
+
+  subscribe(listener: (change: OutboxChange) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Changes on every emitted change: the snapshot a store compares. */
+  snapshotVersion(): number {
+    return this.version;
+  }
+
+  get(lane: string, localId: string): QueueEntry | undefined {
+    return this.lanes.get(lane)?.get(localId);
+  }
+
+  /** The chat turn `localId` of chat `chatId`, if it is still here. */
+  turn(chatId: string, localId: string): OutboxEntry | undefined {
+    const entry = this.get(chatId, localId);
+    return entry?.kind === 'turn' ? entry : undefined;
+  }
+
+  turns(): OutboxEntry[] {
+    return this.list().filter((e): e is OutboxEntry => e.kind === 'turn');
+  }
+
+  list(): QueueEntry[] {
+    return [...this.lanes.values()].flatMap((lane) => [...lane.values()]);
+  }
+
+  /** What is waiting, what is not sent, and when the next hour ends. */
+  stats(): QueueStats {
+    return statsOf(
+      [...this.lanes.values()].flatMap((lane) => [...lane.values()]),
+      this.now(),
+    );
+  }
+
+  private add(entry: QueueEntry): void {
+    const lane = laneOf(entry);
+    let entries = this.lanes.get(lane);
+    if (!entries) this.lanes.set(lane, (entries = new Map()));
+    entries.set(entry.localId, entry);
+  }
+
+  private drop(entry: QueueEntry): void {
+    const lane = laneOf(entry);
+    const entries = this.lanes.get(lane);
+    entries?.delete(entry.localId);
+    if (entries?.size === 0) this.lanes.delete(lane);
+  }
+
+  private async store(entry: QueueEntry): Promise<void> {
+    this.add(entry);
+    this.emit({ type: 'upsert', entry });
+    try {
+      await this.persist(entry);
+    } catch (err) {
+      this.drop(entry);
+      this.emit({ type: 'remove', lane: laneOf(entry), localId: entry.localId, delivered: false });
+      throw err;
+    }
+  }
+
+  /** The turn is stored before this resolves; a storage failure rejects and leaves nothing behind. */
+  async enqueue(turn: OutboxTurn): Promise<string> {
+    const now = this.now();
+    const entry: OutboxEntry = {
+      ...turn,
+      kind: 'turn',
+      localId: nextId('m', now),
+      at: nextAt(now),
+      promoted: turn.draftId === undefined || turn.files.length === 0,
+      attempts: 0,
+    };
+    await this.store(entry);
+    this.start(entry);
+    return entry.localId;
+  }
+
+  /** The change is stored before this resolves; a storage failure rejects and leaves nothing behind. */
+  async submit(input: ChangeInput): Promise<string> {
+    const now = this.now();
+    if (input.replaces) this.dropWaiting(input.lane, input.name);
+    const entry: ChangeEntry = {
+      kind: 'change',
+      name: input.name,
+      lane: input.lane,
+      body: input.body,
+      localId: input.localId ?? nextId('c', now),
+      at: nextAt(now),
+      attempts: 0,
+    };
+    await this.store(entry);
+    this.pump(entry.lane);
+    return entry.localId;
+  }
+
+  /** A change of this name that has not been handed over is what the new one supersedes. */
+  private dropWaiting(lane: string, name: string): void {
+    for (const e of [...(this.lanes.get(lane)?.values() ?? [])]) {
+      if (e.kind === 'change' && e.name === name && this.inFlight.get(lane) !== e.localId) {
+        this.settle(e, false);
+      }
+    }
+  }
+
+  /** Reload every stored entry and restart its lane. The only restart path. A failed turn gets another go; a blocked one waits for the user. An unreadable value is reported and left in storage; the rest resume. */
+  async resume(): Promise<void> {
+    const stored: QueueEntry[] = [];
+    for (const [key, value] of await this.ports.storage.entries(PREFIX)) {
+      try {
+        stored.push({ kind: 'turn', ...(JSON.parse(value) as object) } as QueueEntry);
+      } catch (err) {
+        console.error(`outbox: stored entry ${key} is unreadable and was not resumed`, err);
+        this.ports.corrupt(key, err as Error);
+      }
+    }
+    stored.sort((a, b) => a.at - b.at);
+    for (const entry of stored) {
+      entry.attempts = 0;
+      if (entry.failure?.stage !== 'blocked') delete entry.failure;
+      this.add(entry);
+      this.emit({ type: 'upsert', entry });
+    }
+    for (const entry of stored) if (!entry.failure) this.start(entry);
+  }
+
+  /** The host took it (`chat.input_ack`, `chat.queued`). A repeat is a no-op. */
+  ack(lane: string, localId: string): void {
+    const entry = this.get(lane, localId);
+    if (entry) this.settle(entry, true);
+  }
+
+  /** The chat refused the turn in flight (`chat.error`, which names no localId). */
+  refused(lane: string): void {
+    const head = this.inFlight.get(lane);
+    const entry = head === undefined ? undefined : this.get(lane, head);
+    if (entry) this.settle(entry, true);
+  }
+
+  /** The link is back: send each lane's head turn again, or only the lanes `only` accepts. The host dedups on localId. */
+  reconnected(only?: (lane: string) => boolean): void {
+    for (const [lane, localId] of [...this.inFlight]) {
+      if (only && !only(lane)) continue;
+      const entry = this.get(lane, localId);
+      if (entry?.kind !== 'turn') continue;
+      if (isExpired(entry, this.now())) {
+        this.fail(entry, 'send', NOT_SENT_IN_AN_HOUR);
+      } else if (entry.attempts >= (this.ports.sendAttempts ?? SEND_ATTEMPTS)) {
+        this.fail(entry, 'send', 'not acknowledged');
+      } else {
+        this.transmit(entry);
+      }
+    }
+  }
+
+  release(lane: string, localId: string): void {
+    const entry = this.get(lane, localId);
+    if (entry?.kind !== 'turn' || !entry.held) return;
+    entry.held = false;
+    this.changed(entry);
+    this.pump(lane);
+  }
+
+  /** A pre-send check refused the turn. It stays with its files until the user retries it anyway or discards it. */
+  block(lane: string, localId: string, message: string): void {
+    const entry = this.get(lane, localId);
+    if (entry) this.fail(entry, 'blocked', message);
+  }
+
+  /** Send a not-sent entry again, in its place in the lane and with a new hour. Retrying a blocked turn sends it anyway. */
+  retry(lane: string, localId: string): void {
+    const entry = this.get(lane, localId);
+    if (!entry) return;
+    if (!entry.failure && !isExpired(entry, this.now())) return;
+    if (entry.kind === 'turn' && entry.failure?.stage === 'blocked') delete entry.held;
+    delete entry.failure;
+    entry.attempts = 0;
+    entry.sentAgainAt = this.now();
+    this.changed(entry);
+    this.start(entry);
+  }
+
+  /** Drop an entry that was never delivered (discard, or a refused hook check). A new chat that is discarded takes the rest of its lane with it: those belong to a chat that will not exist. */
+  discard(lane: string, localId: string): void {
+    const entry = this.get(lane, localId);
+    if (!entry) return;
+    if (entry.kind === 'change' && entry.name === 'chat.spawn') {
+      for (const other of [...(this.lanes.get(lane)?.values() ?? [])]) {
+        if (other !== entry) this.settle(other, false);
+      }
+    }
+    this.settle(entry, false);
+  }
+
+  private start(entry: QueueEntry): void {
+    if (entry.kind === 'turn') void this.prepare(entry);
+    else this.pump(entry.lane);
+  }
+
+  /** Move draft files onto the chat and upload the rest, in parallel. */
+  private async prepare(entry: OutboxEntry): Promise<void> {
+    const key = mapKey(entry.chatId, entry.localId);
+    if (this.preparing.has(key)) return;
+    this.preparing.add(key);
+    try {
+      if (!entry.promoted) {
+        const refs = await this.ports.promote(entry);
+        for (const f of entry.files) f.ref ??= refs[f.key];
+        entry.promoted = true;
+        await this.persist(entry);
+        this.emit({ type: 'upsert', entry });
+      }
+      const timeoutMs = this.ports.uploadTimeoutMs ?? UPLOAD_TIMEOUT_MS;
+      const results = await Promise.allSettled(
+        entry.files
+          .filter((f) => !f.ref)
+          .map(async (f) => {
+            f.ref = await withTimeout(this.ports.upload(entry, f), timeoutMs, f.name);
+            await this.persist(entry);
+            this.emit({ type: 'upsert', entry });
+          }),
+      );
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (failed) throw failed.reason;
+    } catch (err) {
+      this.preparing.delete(key);
+      this.fail(entry, 'upload', (err as Error).message);
+      return;
+    }
+    this.preparing.delete(key);
+    this.pump(entry.chatId);
+  }
+
+  /** Hand over the first entry of the lane, once nothing is awaiting an answer. An entry past its hour is not sent, and an entry that is not sent holds everything behind it until it is sent again or discarded. */
+  private pump(lane: string): void {
+    if (this.inFlight.has(lane)) return;
+    const head = this.headOf(lane);
+    if (!head || head.failure || !isReady(head)) return;
+    if (isExpired(head, this.now())) {
+      this.markFailed(head, 'send', NOT_SENT_IN_AN_HOUR);
+      return;
+    }
+    this.inFlight.set(lane, head.localId);
+    if (head.kind === 'turn') this.transmit(head);
+    else this.sendChange(head);
+  }
+
+  private headOf(lane: string): QueueEntry | undefined {
+    let head: QueueEntry | undefined;
+    for (const e of this.lanes.get(lane)?.values() ?? []) if (!head || e.at < head.at) head = e;
+    return head;
+  }
+
+  private transmit(entry: OutboxEntry): void {
+    try {
+      this.ports.send(chatInputEvent(entry), entry);
+    } catch {
+      return;
+    }
+    entry.attempts += 1;
+  }
+
+  private sendChange(entry: ChangeEntry): void {
+    if (this.changesActive >= CHANGES_IN_FLIGHT) {
+      this.changesWaiting.push(entry);
+      return;
+    }
+    this.changesActive += 1;
+    entry.attempts += 1;
+    const hold = new AbortController();
+    const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
+    this.ports.sendChange(entry, hold.signal).then(
+      () => this.finishChange(entry, timer, null),
+      (err: Error) =>
+        this.finishChange(entry, timer, hold.signal.aborted ? NOT_SENT_IN_AN_HOUR : err.message),
+    );
+  }
+
+  private finishChange(
+    entry: ChangeEntry,
+    timer: ReturnType<typeof setTimeout>,
+    failure: string | null,
+  ): void {
+    clearTimeout(timer);
+    this.changesActive -= 1;
+    if (this.get(entry.lane, entry.localId) === entry) {
+      if (failure === null) this.settle(entry, true);
+      else this.fail(entry, 'send', failure);
+    }
+    const next = this.changesWaiting.shift();
+    if (next) this.sendChange(next);
+  }
+
+  private markFailed(
+    entry: QueueEntry,
+    stage: NonNullable<QueueEntry['failure']>['stage'],
+    message: string,
+  ): void {
+    entry.failure = { stage, message };
+    if (this.inFlight.get(laneOf(entry)) === entry.localId) this.inFlight.delete(laneOf(entry));
+    this.emit({ type: 'failed', entry });
+    void this.persist(entry);
+  }
+
+  private fail(
+    entry: QueueEntry,
+    stage: NonNullable<QueueEntry['failure']>['stage'],
+    message: string,
+  ): void {
+    this.markFailed(entry, stage, message);
+    this.pump(laneOf(entry));
+  }
+
+  private settle(entry: QueueEntry, delivered: boolean): void {
+    const lane = laneOf(entry);
+    this.drop(entry);
+    if (this.inFlight.get(lane) === entry.localId) this.inFlight.delete(lane);
+    this.emit({ type: 'remove', lane, localId: entry.localId, delivered });
+    this.writes = this.writes
+      .then(() => this.ports.storage.delete(storageKey(lane, entry.localId)))
+      .then(() => (entry.kind === 'turn' ? this.ports.release?.(entry) : undefined));
+    this.pump(lane);
+  }
+
+  private changed(entry: QueueEntry): void {
+    this.emit({ type: 'upsert', entry });
+    void this.persist(entry);
+  }
+
+  private persist(entry: QueueEntry): Promise<void> {
+    const lane = laneOf(entry);
+    const write = this.writes.then(() =>
+      this.get(lane, entry.localId) === entry
+        ? this.ports.storage.set(storageKey(lane, entry.localId), JSON.stringify(entry))
+        : undefined,
+    );
+    this.writes = write.catch(() => undefined);
+    return write;
+  }
+
+  private emit(change: OutboxChange): void {
+    this.version += 1;
+    for (const l of this.listeners) l(change);
+  }
+}
+
+function isReady(entry: QueueEntry): boolean {
+  if (entry.kind === 'change') return true;
+  return entry.promoted && entry.files.every((f) => f.ref) && !entry.held;
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`upload of ${what} timed out`)), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}

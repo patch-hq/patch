@@ -31,7 +31,6 @@ export function assessHostHealth(
     | 'load1'
     | 'cpuCount'
     | 'eventLoopLagMs'
-    | 'power'
   >,
 ): HostAssessment {
   const reasons: HostReason[] = [];

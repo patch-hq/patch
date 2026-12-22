@@ -1,0 +1,201 @@
+// Settings → Provider settings: what the account tells each AI provider's own
+// tooling, the same on every host — the provider's own knobs, the prompts Patch
+// adds to Claude Code, and Claude Code's settings.json.
+
+import { requirePreferences, saveSettings, usePreference, numberAt } from '@patch/client';
+import type { JSX } from 'react';
+import { useState } from 'react';
+import {
+  PROVIDERS,
+  ownSettingsGroups,
+  type OwnSettingsGroup,
+  type ProviderDescriptor,
+  type ProviderSettingDescriptor,
+} from '@patch/wire';
+import { Toggle } from '../../components/Toggle.js';
+import { isSubmitChord } from '../../lib/submitChord.js';
+import { shortcutLabel } from '../../lib/shortcuts.js';
+import { Group, Note, Row } from './ui.js';
+
+/**
+ * Each provider's own settings (spec/10 § Provider settings), from the
+ * provider registry: a provider with none shows no group, unless it carries a
+ * note saying it has none (Codex keeps its sessions until they are deleted). The value shown is
+ * the user's choice if there is one, else what the account's Claude Code settings
+ * hold, else the provider's default; Patch writes nothing until
+ * the user chooses.
+ */
+export function ProviderOwnSettings(): JSX.Element {
+  const acpAgents = usePreference((p) => p.acpAgents);
+  return (
+    <>
+      {ownSettingsGroups(acpAgents).map((g) => (
+        <Group key={g.id} label={`${g.label} settings`} testid={`provider-settings-${g.id}`}>
+          {g.settings.map((setting) => (
+            <ProviderSettingRow key={setting.key} group={g} setting={setting} />
+          ))}
+          {g.note !== undefined ? (
+            <Note testid={`provider-settings-note-${g.id}`}>{g.note}</Note>
+          ) : null}
+        </Group>
+      ))}
+    </>
+  );
+}
+
+function ProviderSettingRow({
+  group,
+  setting,
+}: {
+  group: OwnSettingsGroup;
+  setting: ProviderSettingDescriptor;
+}): JSX.Element {
+  const chosen = usePreference((p) => p.providerSettings[group.id]?.[setting.key]);
+  const claudeText = usePreference((p) => p.claudeSettingsJson);
+  const reportedByHost = (PROVIDERS as readonly ProviderDescriptor[]).some(
+    (p) => p.id === group.id && p.ownSettingsReportedByHost,
+  );
+  let value: number | null = setting.providerDefault;
+  let source = '';
+  if (chosen !== undefined) {
+    value = chosen;
+    source = '';
+  } else if (reportedByHost && claudeText.trim() !== '') {
+    const own = numberAt(JSON.parse(claudeText), setting.key);
+    if (own !== undefined) {
+      value = own;
+      source = 'Set in the Claude Code settings below. ';
+    }
+  }
+  function commit(n: number): void {
+    if (!Number.isInteger(n) || n === value) return;
+    void saveSettings(setting.label.toLowerCase(), {
+      providerSettings: {
+        ...requirePreferences().providerSettings,
+        [group.id]: {
+          ...requirePreferences().providerSettings[group.id],
+          [setting.key]: n,
+        },
+      },
+    });
+  }
+  const id = `provider-setting-${group.id}-${setting.key}`;
+  const label = `${group.label}: ${setting.label}`;
+  return (
+    <Row title={setting.label} sub={`${source}${setting.description}`} testid={id}>
+      {setting.kind === 'toggle' ? (
+        <Toggle
+          ariaLabel={label}
+          testid={`${id}-input`}
+          checked={value === 1}
+          onChange={(next) => commit(next ? 1 : 0)}
+        />
+      ) : (
+        <>
+          <input
+            type="number"
+            min={setting.min}
+            max={setting.max}
+            className="set-num"
+            aria-label={label}
+            data-testid={`${id}-input`}
+            key={value ?? 'none'}
+            defaultValue={value ?? ''}
+            placeholder={value === null ? 'No limit' : undefined}
+            onBlur={(e) => {
+              if (e.target.value !== '') commit(Number(e.target.value));
+            }}
+            onKeyDown={(e) => {
+              const raw = (e.target as HTMLInputElement).value;
+              if (e.key === 'Enter' && raw !== '') commit(Number(raw));
+            }}
+          />
+          <span className="set-unit">{setting.kind === 'days' ? 'days' : 'MB'}</span>
+        </>
+      )}
+    </Row>
+  );
+}
+
+/**
+ * The account's Claude Code `settings.json` (spec/02 § Provider settings): one
+ * text for every host, whose top-level keys each host lays over its own file.
+ * Save sends the text to the server, which refuses what is not a JSON object;
+ * the editor closes when it is accepted and stays open with the text when not.
+ */
+export function ClaudeSettingsEditor(): JSX.Element {
+  const value = usePreference((p) => p.claudeSettingsJson);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const id = 'claude-settings';
+
+  async function save(): Promise<void> {
+    if (draft === null || draft === value || saving) return;
+    setSaving(true);
+    const ok = await saveSettings('Claude Code settings', { claudeSettingsJson: draft });
+    setSaving(false);
+    if (ok) setDraft(null);
+  }
+
+  return (
+    <Group testid={id}>
+      <div className={`set-row${draft === null ? '' : ' stack'}`} data-testid={`${id}-row`}>
+        <div className="set-row-head">
+          <div className="set-row-text">
+            <span className="set-row-title">Claude Code advanced settings</span>
+            <span className="set-sub">{value.trim() === '' ? 'Using defaults' : 'Customised'}</span>
+          </div>
+          {draft === null ? (
+            <button
+              type="button"
+              className="btn"
+              data-testid={`${id}-edit`}
+              onClick={() => setDraft(value)}
+            >
+              Edit
+            </button>
+          ) : null}
+        </div>
+        {draft !== null ? (
+          <>
+            <textarea
+              className="claude-settings-json"
+              aria-label="Claude Code settings.json"
+              data-testid={`${id}-json`}
+              rows={14}
+              placeholder="{}"
+              value={draft}
+              autoFocus
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (!isSubmitChord(e)) return;
+                e.preventDefault();
+                void save();
+              }}
+            />
+            <div className="set-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                data-testid={`${id}-cancel`}
+                onClick={() => setDraft(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-testid={`${id}-save`}
+                disabled={draft === value || saving}
+                title={shortcutLabel('⌘↵')}
+                onClick={() => void save()}
+              >
+                Save
+              </button>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </Group>
+  );
+}

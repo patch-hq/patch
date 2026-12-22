@@ -43,7 +43,6 @@ export function UsageCrumb({
       {open ? (
         <UsagePopover
           anchorRef={ref}
-          direction="down"
           align="start"
           context={context}
           onClose={() => setOpen(false)}

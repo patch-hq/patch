@@ -9,13 +9,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import { ConfirmModal } from '../../../components/ConfirmModal.js';
 import { findTab, focusedRef } from '../../../model/select.js';
-import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  requirePreferences,
+} from '@patch/client';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { JobTab } from '../../../__tests__/helpers/jobTab.js';
 import { PromptTab } from '../prompt/PromptTab.js';
-import { makeJob, follows } from './fixtures.js';
+import { follows, makeJob } from '@patch/client/testing';
 
 vi.mock('../../../lib/monaco-loader.js', () => ({ ensureMonacoLoaded: async () => undefined }));
 // jsdom cannot host Monaco: a textarea with the editor's model path as its id.
@@ -122,9 +127,9 @@ beforeEach(() => {
   usePresenceStore
     .getState()
     .setHosts([{ hostId: 'h1', online: true, lastSeenAt: null, host: null, accounts: [] }]);
-  usePreferencesStore.setState((s) => ({
-    preferences: { ...s.preferences, timezone: 'Europe/London' },
-  }));
+  usePreferencesStore.setState({
+    preferences: { ...requirePreferences(), timezone: 'Europe/London' },
+  });
   useChatStore.setState({
     chats: {
       c1: {
@@ -136,7 +141,7 @@ beforeEach(() => {
       } as never,
     },
   });
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   useUiStore.getState().clearToasts();
 });
 afterEach(() => {
@@ -175,8 +180,9 @@ describe('a new job', () => {
       trigger: { type: 'cron', expression: '0 7 * * 1', timezone: 'Europe/London' },
       action: { type: 'spawn', hostId: 'h1', folder: '/work', prompt: 'do it' },
     });
+    const id = (sent(calls, 'POST')?.body as { id: string }).id;
     await waitFor(() =>
-      expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'job', jobId: 'j_new' }),
+      expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'job', jobId: id }),
     );
     expect(useJobDraftStore.getState().drafts.new).toBeUndefined();
   });

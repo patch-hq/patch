@@ -64,8 +64,6 @@ export function freePort(): Promise<number> {
 
 interface Health {
   gitSha?: string;
-  /** Present while the server is still moving its records onto the database: it answers 503 to everything else. */
-  migrating?: { tick?: number };
 }
 
 async function healthz(origin: string): Promise<Health | null> {
@@ -213,8 +211,7 @@ export async function startLocalServer(opts: LocalServerOptions): Promise<LocalS
     });
   };
 
-  let deadline = Date.now() + (opts.startTimeoutMs ?? 30_000);
-  let lastTick: number | undefined;
+  const deadline = Date.now() + (opts.startTimeoutMs ?? 30_000);
   while (Date.now() < deadline) {
     if (exited !== undefined) {
       throw new Error(
@@ -222,12 +219,7 @@ export async function startLocalServer(opts: LocalServerOptions): Promise<LocalS
       );
     }
     const h = await healthz(origin);
-    // Listening is not ready: until the records are migrated everything but healthz answers 503.
-    if (h !== null && !h.migrating) return { origin, stop };
-    if (h?.migrating && h.migrating.tick !== lastTick) {
-      lastTick = h.migrating.tick;
-      deadline = Date.now() + (opts.startTimeoutMs ?? 30_000);
-    }
+    if (h !== null) return { origin, stop };
     await new Promise((r) => setTimeout(r, 100));
   }
   await stop();
@@ -285,16 +277,10 @@ export async function startLocalService(opts: LocalServiceOptions): Promise<Loca
 
   const logFile = join(opts.home, 'logs', 'server.log');
   const timeout = opts.startTimeoutMs ?? 30_000;
-  let deadline = Date.now() + timeout;
-  let lastTick: number | undefined;
+  const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const h = await healthz(origin);
-    if (h?.migrating && h.migrating.tick !== lastTick) {
-      lastTick = h.migrating.tick;
-      deadline = Date.now() + timeout;
-    }
-    if (h !== null && h.gitSha === info.gitSha && !h.migrating)
-      return { origin, stop: async () => undefined };
+    if (h !== null && h.gitSha === info.gitSha) return { origin, stop: async () => undefined };
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(

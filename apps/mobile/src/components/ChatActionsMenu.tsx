@@ -23,20 +23,21 @@ import { Pressable } from 'react-native';
 import { type Href, useRouter } from 'expo-router';
 import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react-native';
 import { AnchoredMenu, type AnchoredMenuEntry } from './AnchoredMenu';
-import { showChatSnoozeSheet, unsnoozeChat, toggleArchive } from './ChatLongPressSheet';
+import { showChatSnoozeSheet } from './ChatLongPressSheet';
+import { unsnoozeChat, toggleArchive } from '../lib/chatRowActions';
 import { CHAT_MENU_ICONS } from './chatMenuIcons';
 import { chatKebabItems, KEBAB_HEADINGS, openNewChatHere } from '../lib/chatActions';
 import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
 import { toggleReach } from '../lib/reach';
 import { useReadAloud } from '../lib/readAloud';
-import { api } from '../api/rest';
 import {
   type ChatRow,
   isHidden,
   isSnoozed,
+  submitChange,
   useChatStore,
-  usePreferencesStore,
+  usePreference,
 } from '@patch/client';
 import { roster, useRoster } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
@@ -69,7 +70,7 @@ export function ChatActionsMenu({
   const [open, setOpen] = useState(false);
   const readAll = useReadAloud((s) => s.readAll);
   const [wakeOpen, setWakeOpen] = useState(false);
-  const autoNotify = usePreferencesStore((s) => s.preferences.reach === 'auto-notify');
+  const autoNotify = usePreference((p) => p.reach === 'auto-notify');
   // Null at an end, or when this chat is outside the live list.
   const prev = useRoster(() => roster.neighbours(chatId).prev);
   const next = useRoster(() => roster.neighbours(chatId).next);
@@ -175,8 +176,7 @@ export function ChatActionsMenu({
         void clearContext(chatId);
         return;
       case 'delete':
-        void api.deleteChat(chatId);
-        useChatStore.getState().removeChat(chatId);
+        void submitChange('chat.delete', { chatId, deleted: true });
         router.back();
         return;
       case 'archive':

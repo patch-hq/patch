@@ -8,7 +8,7 @@ import {
   TurnFailedError,
 } from '../src/providers/claude/limits.js';
 import { codexLimitOf } from '../src/codexTranslate.js';
-import { isAccountExhausted } from '../src/accountFailover.js';
+import { isAccountExhausted } from '../src/accounts/refusal.js';
 
 const rejectedEvent = {
   type: 'rate_limit_event',

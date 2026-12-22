@@ -34,7 +34,11 @@ import {
   type ChatGPTDeviceCode,
 } from '@patch/auth';
 import type { Registry } from './registry.js';
-import { SettingsError, type BackendId, type SharedSettingsService } from './shared-settings.js';
+import {
+  SettingsError,
+  type BackendId,
+  type SharedSettingsService,
+} from './shared-settings/index.js';
 import { authed } from './http/authed.js';
 
 export interface SettingsRoutesDeps {
@@ -51,6 +55,7 @@ export interface SettingsRoutesDeps {
     exchange: typeof exchangeChatGPTDeviceCode;
   };
   now?: () => number;
+  /** Whether a Manager folder is a folder on the Manager's home host (spec/06 § Manager prompt and folder). */
   /** The MCP OAuth network calls; tests stand in for the server's authorization server. */
   mcpOAuth?: McpOAuthOps;
 }
@@ -63,8 +68,32 @@ export interface SettingsRoutesDeps {
 export const CLAUDE_SIGNIN_TTL_MS = 2 * 60 * 60_000;
 /** How long a ChatGPT device code is good for (OpenAI's own limit). */
 export const CHATGPT_SIGNIN_TTL_MS = 15 * 60_000;
-/** Started sign-ins kept at once; the oldest goes first. */
-const CLAUDE_SIGNIN_MAX = 20;
+/** How long a started MCP server sign-in waits for the browser to come back. */
+const MCP_SIGNIN_TTL_MS = 15 * 60_000;
+/** Started sign-ins kept at once, per kind; the oldest goes first. */
+const SIGNIN_MAX = 20;
+
+/**
+ * Started sign-ins by id. `sweep` runs as a new one starts: it drops the expired
+ * and the oldest past the cap, handing each dropped one to `onDrop` first.
+ */
+function signInMap<V extends { at: number }>(
+  ttlMs: number,
+  now: () => number,
+  onDrop?: (v: V) => void,
+) {
+  const pending = new Map<string, V>();
+  const drop = (id: string): void => {
+    const v = pending.get(id);
+    if (v) onDrop?.(v);
+    pending.delete(id);
+  };
+  const sweep = (): void => {
+    for (const [id, v] of pending) if (now() - v.at > ttlMs) drop(id);
+    while (pending.size >= SIGNIN_MAX) drop(pending.keys().next().value as string);
+  };
+  return { pending, drop, sweep };
+}
 
 const Backend = z.enum(BACKEND_IDS);
 /** A Claude on Amazon Bedrock account (spec/10 § Signing in): no secret, a host's AWS profile. */
@@ -178,8 +207,8 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
 
   app.patch(
     '/api/settings/shared',
-    handle(SharedSettingsPatch, (_req, body) => {
-      shared.update(body);
+    handle(SharedSettingsPatch, async (_req, body) => {
+      await shared.update(body);
     }),
   );
 
@@ -230,25 +259,18 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     | { status: 'waiting' }
     | { status: 'done' }
     | { status: 'failed'; message: string };
-  const signIns = new Map<
-    string,
-    {
-      verifier: string;
-      state: string;
-      at: number;
-      /** Set when claude.ai redirects back to this machine; the code is never pasted. */
-      loopback?: { redirectUri: string; close: () => void; outcome: SignInStatus };
-    }
-  >();
   const now = deps.now ?? Date.now;
-  const drop = (id: string): void => {
-    signIns.get(id)?.loopback?.close();
-    signIns.delete(id);
-  };
-  const sweep = (): void => {
-    for (const [id, s] of signIns) if (now() - s.at > CLAUDE_SIGNIN_TTL_MS) drop(id);
-    while (signIns.size >= CLAUDE_SIGNIN_MAX) drop(signIns.keys().next().value as string);
-  };
+  const {
+    pending: signIns,
+    drop,
+    sweep,
+  } = signInMap<{
+    verifier: string;
+    state: string;
+    at: number;
+    /** Set when claude.ai redirects back to this machine; the code is never pasted. */
+    loopback?: { redirectUri: string; close: () => void; outcome: SignInStatus };
+  }>(CLAUDE_SIGNIN_TTL_MS, now, (s) => s.loopback?.close());
 
   /** Spend the code on a token and store it exactly as a pasted token is stored. */
   const redeem = async (
@@ -392,7 +414,10 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     label?: string;
     settled?: { status: 'complete' } | { status: 'failed'; error: string; code: string };
   };
-  const chatgpt = new Map<string, ChatGPTSignIn>();
+  const { pending: chatgpt, sweep: sweepChatgpt } = signInMap<ChatGPTSignIn>(
+    CHATGPT_SIGNIN_TTL_MS,
+    now,
+  );
   const device = deps.chatgptDevice ?? {
     request: requestChatGPTDeviceCode,
     poll: pollChatGPTDeviceCode,
@@ -411,9 +436,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       if (!body.success) {
         return reply.code(400).send({ error: 'invalid_input', message: body.error.message });
       }
-      for (const [id, s] of chatgpt) if (now() - s.at > CHATGPT_SIGNIN_TTL_MS) chatgpt.delete(id);
-      while (chatgpt.size >= CLAUDE_SIGNIN_MAX)
-        chatgpt.delete(chatgpt.keys().next().value as string);
+      sweepChatgpt();
       try {
         const code = await device.request();
         const signInId = randomUUID();
@@ -659,14 +682,8 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     at: number;
     outcome: { status: 'waiting' } | { status: 'done' } | { status: 'failed'; message: string };
   };
-  const mcpSignIns = new Map<string, McpSignIn>();
+  const { pending: mcpSignIns, sweep: sweepMcp } = signInMap<McpSignIn>(MCP_SIGNIN_TTL_MS, now);
   const mcpOps = deps.mcpOAuth ?? realMcpOAuthOps;
-  const MCP_SIGNIN_TTL_MS = 15 * 60_000;
-  const MCP_SIGNIN_MAX = 20;
-  const sweepMcp = (): void => {
-    for (const [id, v] of mcpSignIns) if (now() - v.at > MCP_SIGNIN_TTL_MS) mcpSignIns.delete(id);
-    while (mcpSignIns.size >= MCP_SIGNIN_MAX) mcpSignIns.delete(mcpSignIns.keys().next().value!);
-  };
   const publicBase = (req: FastifyRequest): string =>
     (process.env['PATCH_PUBLIC_URL'] ?? `${req.protocol}://${req.hostname}`).replace(/\/+$/, '');
 

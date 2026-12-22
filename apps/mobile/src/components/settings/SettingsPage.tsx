@@ -1,6 +1,5 @@
 // The frame every Settings page is drawn in (design/settings-redesign, phone
-// layout): a back arrow and the page title, the page's one main action on the
-// right when it has one, then the page's groups.
+// layout): a back arrow, the page title and its intro, then the page's groups.
 //
 // A page is pushed on the root stack ABOVE the tabs, so no tab bar sits under
 // it. Both insets are already claimed app-wide by the root frame (RootFrame.tsx:
@@ -12,21 +11,24 @@ import { ArrowLeft } from 'lucide-react-native';
 import { isVoiceApp } from '../../lib/appVariant';
 import { useGoBack } from '../../lib/goBack';
 import { fonts, space, textMin, useTheme } from '../../lib/theme';
-import { SettingsPageContext } from './pageContext';
 
 export function SettingsPage({
   title,
+  intro,
+  experimental = false,
   testID,
   right,
   children,
 }: {
   title: string;
+  intro?: string;
+  experimental?: boolean;
   testID: string;
+  /** The screen's one main action, on the title row (an editor's Save). */
   right?: React.ReactNode;
   children: React.ReactNode;
 }): React.ReactElement {
   const colors = useTheme();
-  const meta = React.useContext(SettingsPageContext);
   const goBack = useGoBack(isVoiceApp() ? '/voice' : '/(tabs)/settings');
   return (
     <View testID={testID} style={{ flex: 1, backgroundColor: colors.paper }}>
@@ -63,15 +65,15 @@ export function SettingsPage({
             color: colors.ink,
           }}
         >
-          {meta?.title ?? title}
+          {title}
         </Text>
-        {meta?.experimental ? (
+        {experimental ? (
           <Text
             testID="settings-experimental-tag"
             style={{
               fontFamily: fonts.bodyMedium,
               fontSize: textMin,
-              color: colors.amber,
+              color: colors.waiting,
               backgroundColor: colors.waitingTint,
               borderRadius: 12,
               overflow: 'hidden',
@@ -84,7 +86,7 @@ export function SettingsPage({
         ) : null}
         {right}
       </View>
-      {meta?.intro ? (
+      {intro ? (
         <Text
           testID="settings-intro"
           style={{
@@ -96,7 +98,7 @@ export function SettingsPage({
             paddingBottom: space.sm,
           }}
         >
-          {meta.intro}
+          {intro}
         </Text>
       ) : null}
       <ScrollView

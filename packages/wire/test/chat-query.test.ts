@@ -5,9 +5,6 @@ import {
   ChatQuery,
   ChatQueryRequest,
   ChatStateEvent,
-  ChatsChangedEvent,
-  decode,
-  encode,
   type ChatQuery as ChatQueryType,
 } from '../src/index.js';
 
@@ -108,12 +105,6 @@ describe('BulkRequest', () => {
 });
 
 describe('events', () => {
-  it('chats.changed is a wire event', () => {
-    const event = { type: 'chats.changed', action: 'archive', count: 1700 } as const;
-    expect(ChatsChangedEvent.parse(event)).toEqual(event);
-    expect(decode(encode(event))).toEqual(event);
-  });
-
   it('chat.state carries the server-stamped fields', () => {
     const parsed = ChatStateEvent.parse({
       type: 'chat.state',

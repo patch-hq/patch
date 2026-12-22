@@ -48,7 +48,7 @@ beforeEach(() => {
   sent.mockReset().mockResolvedValue('m1');
   checked.mockReset().mockResolvedValue(undefined);
   useComposerDraftStore.getState()._reset();
-  useDictationSessionStore.getState()._reset();
+  useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
   usePresenceStore.setState({
     connection: 'connected',
     hostOnline: true,

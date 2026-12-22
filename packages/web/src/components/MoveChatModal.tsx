@@ -18,7 +18,7 @@ import {
   adoptLinkedDraft,
   linkedChatError,
 } from '@patch/client';
-import { ModalOverlay } from './ModalOverlay.js';
+import { Modal } from './Modal.js';
 import { openPath } from '../lib/open.js';
 
 function hostName(h: { hostId: string; host: { hostName: string } | null }): string {
@@ -74,14 +74,6 @@ export function MoveChatModal({
     if (!typed.current) setFolder(defaultMoveFolder(row.folder, foldersRef.current) ?? '');
   }, [foldersKey, row.folder]);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape' && !moving) onClose();
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [moving, onClose]);
-
   async function move(): Promise<void> {
     if (!hostId || folder.trim().length === 0) return;
     setMoving(true);
@@ -98,94 +90,90 @@ export function MoveChatModal({
   }
 
   return (
-    <ModalOverlay testId="move-chat-modal-overlay">
-      <div className="modal-backdrop" onClick={() => (moving ? undefined : onClose())} />
-      <div
-        className="modal-card move-chat-modal"
-        data-testid="move-chat-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Move chat"
-      >
-        <h2 className="modal-title">Move chat</h2>
-        <p className="modal-message move-chat-from" data-testid="move-chat-from">
-          {current ? hostName(current) : row.hostId} · {row.folder}
-        </p>
-        <div className="move-chat-hosts" role="radiogroup" aria-label="Host">
-          {targets.map((h) => (
-            <button
-              key={h.hostId}
-              type="button"
-              role="radio"
-              aria-checked={hostId === h.hostId}
-              className={`move-chat-host${hostId === h.hostId ? ' is-selected' : ''}`}
-              data-testid={`move-chat-host-${h.hostId}`}
-              disabled={!h.online || moving}
-              onClick={() => setHostId(h.hostId)}
-            >
-              {hostName(h)}
-              {h.hostId === row.hostId ? (
-                <span className="move-chat-offline"> · this machine</span>
-              ) : null}
-              {h.online ? null : <span className="move-chat-offline"> · offline</span>}
-            </button>
-          ))}
-        </div>
-        {targets.length === 0 ? (
-          <p className="modal-message" data-testid="move-chat-no-hosts">
-            No other host
-          </p>
-        ) : null}
-        <input
-          className="prompt-modal-input"
-          data-testid="move-chat-folder"
-          type="text"
-          list="move-chat-folders"
-          value={folder}
-          placeholder="Folder on that host"
-          aria-label="Folder"
-          disabled={!hostId || moving}
-          onChange={(e) => {
-            typed.current = true;
-            setFolder(e.target.value);
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            void move();
-          }}
-        />
-        <datalist id="move-chat-folders">
-          {folders.map((f) => (
-            <option key={f} value={f} />
-          ))}
-        </datalist>
-        {error ? (
-          <p className="move-chat-error" data-testid="move-chat-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <div className="modal-actions">
+    <Modal
+      testId="move-chat-modal"
+      label="Move chat"
+      className="modal-card move-chat-modal"
+      onClose={moving ? null : onClose}
+    >
+      <h2 className="modal-title">Move chat</h2>
+      <p className="modal-message move-chat-from" data-testid="move-chat-from">
+        {current ? hostName(current) : row.hostId} · {row.folder}
+      </p>
+      <div className="move-chat-hosts" role="radiogroup" aria-label="Host">
+        {targets.map((h) => (
           <button
+            key={h.hostId}
             type="button"
-            className="btn btn-lg"
-            data-testid="move-chat-cancel"
-            disabled={moving}
-            onClick={onClose}
+            role="radio"
+            aria-checked={hostId === h.hostId}
+            className={`chip${hostId === h.hostId ? ' selected' : ''}`}
+            data-testid={`move-chat-host-${h.hostId}`}
+            disabled={!h.online || moving}
+            onClick={() => setHostId(h.hostId)}
           >
-            Cancel
+            {hostName(h)}
+            {h.hostId === row.hostId ? (
+              <span className="move-chat-offline"> · this machine</span>
+            ) : null}
+            {h.online ? null : <span className="move-chat-offline"> · offline</span>}
           </button>
-          <button
-            type="button"
-            className="btn btn-lg btn-primary"
-            data-testid="move-chat-confirm"
-            disabled={!hostId || folder.trim().length === 0 || moving}
-            onClick={() => void move()}
-          >
-            {moving ? 'Moving…' : 'Move'}
-          </button>
-        </div>
+        ))}
       </div>
-    </ModalOverlay>
+      {targets.length === 0 ? (
+        <p className="modal-message" data-testid="move-chat-no-hosts">
+          No other host
+        </p>
+      ) : null}
+      <input
+        className="field"
+        data-testid="move-chat-folder"
+        type="text"
+        list="move-chat-folders"
+        value={folder}
+        placeholder="Folder on that host"
+        aria-label="Folder"
+        disabled={!hostId || moving}
+        onChange={(e) => {
+          typed.current = true;
+          setFolder(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          void move();
+        }}
+      />
+      <datalist id="move-chat-folders">
+        {folders.map((f) => (
+          <option key={f} value={f} />
+        ))}
+      </datalist>
+      {error ? (
+        <p className="move-chat-error" data-testid="move-chat-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="modal-actions">
+        <button
+          type="button"
+          className="btn btn-lg"
+          data-testid="move-chat-cancel"
+          disabled={moving}
+          onClick={onClose}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-lg btn-primary"
+          data-testid="move-chat-confirm"
+          disabled={!hostId || folder.trim().length === 0 || moving}
+          onClick={() => void move()}
+        >
+          {moving ? 'Moving…' : 'Move'}
+        </button>
+      </div>
+    </Modal>
   );
 }

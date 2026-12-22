@@ -118,7 +118,7 @@ function drawn(secrets: Record<string, unknown>): SharedState {
 describe('Settings → Providers', () => {
   it('says it is loading until the shared settings arrive', () => {
     renderSettings('/settings/providers');
-    expect(screen.getByTestId('accounts-loading')).toBeInTheDocument();
+    expect(screen.getAllByTestId('accounts-loading').length).toBeGreaterThan(0);
   });
 
   it('draws a card for Claude, ChatGPT and each ACP agent that takes a key, in that order', () => {
@@ -228,7 +228,7 @@ describe('Settings → Providers', () => {
   it('shows the freshest usage reading any host has taken, and names no host', () => {
     loadShared({ secrets: { claude: [account(0)] } as never });
     reportHost('d1', { hostName: 'hetzner' });
-    reportHost('d2', { hostName: 'mac', runsManager: false });
+    reportHost('d2', { hostName: 'mac' });
     const at = (t: number, u: number) => ({
       at: t,
       session: { status: 'allowed' as const, utilization: u },

@@ -147,10 +147,13 @@ if (typeof Element.prototype.scrollIntoView !== 'function') {
 // Imported lazily: a static import here would load the store (and api/rest)
 // before each test file's vi.mock is registered, defeating those mocks.
 beforeEach(async () => {
-  const { usePreferencesStore, DEFAULT_PREFERENCES } = await import('@patch/client');
+  const { usePreferencesStore, usePresenceStore } = await import('@patch/client');
+  // A test of the app starts with the link up, as the harness does; a test of being offline says so.
+  usePresenceStore.setState({ connection: 'connected' });
+  const { DEFAULT_SHARED_SETTINGS } = await import('@patch/wire');
   usePreferencesStore.setState({
     preferences: {
-      ...DEFAULT_PREFERENCES,
+      ...DEFAULT_SHARED_SETTINGS,
       ...EXPERIMENTAL_ON,
       experimentalInbox: true,
       experimentalTriage: true,
@@ -174,11 +177,20 @@ afterEach(async () => {
   // Reset it centrally: it is per-user state no test should inherit, and a test
   // that wants it asserts it by setting it.
   useUiStore.setState({ browseByChat: {} });
+  // What this device kept from the server is per test too.
+  await import('../clientPlatform.js');
+  const client = await import('@patch/client');
+  client.clearDeviceCopies();
+  for (const e of client.outbox.list())
+    client.outbox.discard(e.kind === 'turn' ? e.chatId : e.lane, e.localId);
   localStorage.removeItem('patch.browse.byChat.v1');
   // Unsaved job-form drafts persist per job; none may carry into the next test.
   useJobDraftStore.getState()._reset();
   // What is open is per test too.
-  (await import('../stores/layoutStore.js')).useLayoutStore.getState()._reset();
+  {
+    const { useLayoutStore } = await import('../stores/layoutStore.js');
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
+  }
 });
 
 // A call keeps time in a dedicated worker (lib/callClock.ts), which jsdom does

@@ -12,7 +12,7 @@ import {
   type ViewKind,
 } from '@patch/wire';
 import { space } from '../../lib/theme';
-import { BottomSheet } from '../BottomSheet';
+import { Sheet } from '../ui/Sheet';
 import { Chip, PickRow, SheetTitle } from './SheetParts';
 
 export function SortSheet({
@@ -30,7 +30,7 @@ export function SortSheet({
   const choose = (by: Exclude<ChatSortKey, 'relevance'>, dir: 'asc' | 'desc'): void =>
     onChange({ ...query, sort: { by, dir } });
   return (
-    <BottomSheet testID="sort-sheet" onClose={onClose}>
+    <Sheet testID="sort-sheet" onClose={onClose}>
       <SheetTitle title="Sort by" onDone={onClose} />
       {SECTION_VIEWS[kind].sorts.map((by) => {
         const field = SORT_FIELDS[by];
@@ -59,6 +59,6 @@ export function SortSheet({
           </View>
         );
       })}
-    </BottomSheet>
+    </Sheet>
   );
 }

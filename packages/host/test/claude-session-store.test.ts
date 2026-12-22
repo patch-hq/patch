@@ -1,20 +1,11 @@
 // A chat's own Claude conversation file (spec/04 § History): one file under the
-// chat's own config dir, migrated once and resumed in place. Patch never edits
+// chat's own config dir and resumed in place. Patch never edits
 // it: no reseed, no stripping, nothing written into it.
 
 import { describe, it, expect, afterEach } from 'vitest';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import pino from 'pino';
 import {
   chatClaudeDir,
   chatTranscriptPath,
@@ -25,7 +16,6 @@ import {
 } from '../src/claudeSessionStore.js';
 import { encodeFolder } from '../src/history.js';
 
-const silent = pino({ level: 'silent' });
 const dirs: string[] = [];
 function tmp(): string {
   const d = mkdtempSync(join(tmpdir(), 'patch-claude-store-'));
@@ -45,25 +35,11 @@ const REAL_REPLY = {
 };
 
 const jl = (...es: object[]): string => es.map((e) => JSON.stringify(e)).join('\n') + '\n';
-const lines = (p: string): Array<Record<string, unknown>> =>
-  readFileSync(p, 'utf8')
-    .split('\n')
-    .filter(Boolean)
-    .map((l) => JSON.parse(l) as Record<string, unknown>);
-
 function mk() {
   const chatDir = join(tmp(), 'chats', 'c1');
-  const claudeProjectsRoot = tmp();
-  const store = createClaudeSessionStore({
-    chatId: 'c1',
-    folder: '/w',
-    chatDir,
-    claudeProjectsRoot,
-    logger: silent,
-  });
+  const store = createClaudeSessionStore({ folder: '/w', chatDir });
   return {
     chatDir,
-    claudeProjectsRoot,
     store,
     own: (s: string) => chatTranscriptPath(chatDir, '/w', s),
   };
@@ -83,58 +59,18 @@ describe('the chat’s own conversation file', () => {
   });
 });
 
-describe('migration of an existing chat, once', () => {
-  const entries = [
-    { type: 'user', uuid: 'u1', message: { role: 'user', content: 'hi' } },
-    { type: 'assistant', uuid: 'a1', parentUuid: 'u1', message: REAL_REPLY },
-  ];
-
-  it('never reads the retired native/claude copy; the shared store is the only source', async () => {
-    const { chatDir, claudeProjectsRoot, store, own } = mk();
+describe('a session held anywhere but the chat’s own dir', () => {
+  it('is not read: the chat’s own dir is the only source', async () => {
+    const { chatDir, store, own } = mk();
     mkdirSync(join(chatDir, 'native', 'claude'), { recursive: true });
-    writeFileSync(join(chatDir, 'native', 'claude', 's1.jsonl'), jl(...entries));
-    expect(
-      findTranscript({ chatDir, folder: '/w', sessionId: 's1', claudeProjectsRoot }),
-    ).toBeNull();
-    await store.prepare('s1');
+    writeFileSync(
+      join(chatDir, 'native', 'claude', 's1.jsonl'),
+      jl({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'hi' } }),
+    );
+    expect(findTranscript({ chatDir, folder: '/w', sessionId: 's1' })).toBeNull();
+    await store.prepare();
     expect(existsSync(own('s1'))).toBe(false);
     expect(await store.load(key('s1'))).toBeNull();
-  });
-
-  it('copies a session that only lives in the shared store, with its sub-agent files', async () => {
-    const { claudeProjectsRoot, store, own } = mk();
-    const proj = join(claudeProjectsRoot, encodeFolder('/w'));
-    mkdirSync(join(proj, 's1', 'subagents'), { recursive: true });
-    writeFileSync(join(proj, 's1.jsonl'), jl(...entries));
-    writeFileSync(
-      join(proj, 's1', 'subagents', 'agent-1.jsonl'),
-      jl({ type: 'user', uuid: 'sub' }),
-    );
-    await store.prepare('s1');
-    expect(lines(own('s1'))).toHaveLength(2);
-    expect(existsSync(join(own('s1'), '..', 's1', 'subagents', 'agent-1.jsonl'))).toBe(true);
-  });
-
-  it('is findable before it is migrated (a resume check must not lose it)', () => {
-    const { chatDir, claudeProjectsRoot } = mk();
-    mkdirSync(join(claudeProjectsRoot, encodeFolder('/w')), { recursive: true });
-    writeFileSync(join(claudeProjectsRoot, encodeFolder('/w'), 's1.jsonl'), jl(...entries));
-    expect(
-      findTranscript({ chatDir, folder: '/w', sessionId: 's1', claudeProjectsRoot })?.source,
-    ).toBe('shared');
-    expect(
-      findTranscript({ chatDir, folder: '/w', sessionId: 'zz', claudeProjectsRoot }),
-    ).toBeNull();
-  });
-
-  it('migrating makes the session’s file appear under the chat dir only — no temp resume dir', async () => {
-    const { claudeProjectsRoot, store } = mk();
-    mkdirSync(join(claudeProjectsRoot, encodeFolder('/w')), { recursive: true });
-    writeFileSync(join(claudeProjectsRoot, encodeFolder('/w'), 's1.jsonl'), jl(...entries));
-    const before = readdirSync(tmpdir()).filter((n) => n.startsWith('claude-resume-'));
-    await store.prepare('s1');
-    await store.prepare('s1');
-    expect(readdirSync(tmpdir()).filter((n) => n.startsWith('claude-resume-'))).toEqual(before);
   });
 });
 
@@ -157,7 +93,7 @@ describe('Patch never edits the file', () => {
       },
     );
     writeFileSync(own('s1'), written);
-    await store.prepare('s1');
+    await store.prepare();
     expect(readFileSync(own('s1'), 'utf8')).toBe(written);
     expect(existsSync(`${own('s1')}.stripped`)).toBe(false);
     const loaded = await store.load(key('s1'));

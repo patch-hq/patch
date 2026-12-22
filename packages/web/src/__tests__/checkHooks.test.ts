@@ -1,3 +1,4 @@
+import { usePresenceStore } from '@patch/client';
 // Web's own endpoints: sign-in by approval, and the hook check the composer runs before a send.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -74,13 +75,19 @@ describe('checkHooks skips all work when no user_message hook is enabled', () =>
 });
 
 describe('checkHooks never throws — a failed check sends with a note', () => {
-  it.each([502, 503, 504])('reports an HTTP %i as the server being unreachable', async (status) => {
-    fetchMock.mockResolvedValueOnce(enabledList());
-    fetchMock.mockResolvedValueOnce(new Response('Bad Gateway', { status }));
-    await expect(api.checkHooks('c1', 'hi')).resolves.toEqual(
-      failedNote(new RegExp(`Patch server unreachable \\(HTTP ${status}\\)`)),
-    );
-  });
+  it.each([502, 503, 504])(
+    'holds an HTTP %i proxy page like no answer, then checks',
+    async (status) => {
+      usePresenceStore.getState().setConnection('reconnecting');
+      fetchMock.mockResolvedValueOnce(enabledList());
+      fetchMock.mockResolvedValueOnce(new Response('Bad Gateway', { status }));
+      fetchMock.mockResolvedValueOnce(jsonResponse({ decision: 'pass', results: [] }, 200));
+      const done = api.checkHooks('c1', 'hi');
+      await new Promise((r) => setTimeout(r, 30));
+      usePresenceStore.getState().setConnection('connected');
+      await expect(done).resolves.toMatchObject({ decision: 'pass' });
+    },
+  );
 
   it('keeps the server-supplied error for a JSON failure', async () => {
     fetchMock.mockResolvedValueOnce(enabledList());
@@ -88,10 +95,17 @@ describe('checkHooks never throws — a failed check sends with a note', () => {
     await expect(api.checkHooks('c1', 'hi')).resolves.toEqual(failedNote(/invalid body/));
   });
 
-  it('a network error still resolves', async () => {
+  it('a request that gets no answer holds until the link is back, then checks', async () => {
+    usePresenceStore.getState().setConnection('reconnecting');
     fetchMock.mockResolvedValueOnce(enabledList());
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    await expect(api.checkHooks('c1', 'hi')).resolves.toEqual(failedNote(/Failed to fetch/));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ decision: 'pass', results: [] }, 200));
+    let settled = false;
+    const done = api.checkHooks('c1', 'hi').then((r) => ((settled = true), r));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toBe(false);
+    usePresenceStore.getState().setConnection('connected');
+    await expect(done).resolves.toMatchObject({ decision: 'pass' });
   });
 
   it('an oversize attachment is skipped, the check still runs and notes it', async () => {

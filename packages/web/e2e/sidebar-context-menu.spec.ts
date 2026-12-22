@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { serverAppliesPersonChanges } from './support/personChanges.js';
 
 // The sidebar row's right-click menu in a REAL browser (todo: "patch add a
 // right click context menu on a sidebar chat, for things like archive";
@@ -12,14 +13,7 @@ const HARNESS = '/app/dev-harness.html';
 
 test.describe('sidebar row context menu', () => {
   test.beforeEach(async ({ page }) => {
-    // Both actions the menu fires are optimistic and revert on a failed POST,
-    // so without a 200 the row would flip back and read as a dead menu item.
-    await page.route('**/api/chats/*/archive', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
-    );
-    await page.route('**/api/chats/*/pin', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
-    );
+    await serverAppliesPersonChanges(page);
     await page.goto(HARNESS);
   });
 

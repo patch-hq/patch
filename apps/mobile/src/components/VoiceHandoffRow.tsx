@@ -8,11 +8,9 @@ import * as React from 'react';
 import { Text, View } from 'react-native';
 import { ArrowRight } from 'lucide-react-native';
 import { ChatMarkdown } from './ChatMarkdown';
-import { useNow } from './CallParts';
 import { space, textMin, useTheme } from '../lib/theme';
 import { ToolBox, boxTime } from './ToolBox';
-import { handoffStateLabel } from '../lib/voiceHandoff';
-import { type VoiceHandoffView } from '@patch/client';
+import { type VoiceHandoffView, handoffStateLabel, useNow } from '@patch/client';
 
 function Direction({ from, to }: { from: string; to: string }): React.ReactElement {
   const colors = useTheme();

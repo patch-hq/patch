@@ -2,11 +2,13 @@ import React from 'react';
 import { type ChatRow, hostNameOf, usePresenceStore } from '@patch/client';
 import { ChatActionsMenu } from '../ChatActionsMenu';
 import { ChatCallButton } from './ChatCallButton';
-import { ChevronLeft, Search } from 'lucide-react-native';
+import { ChevronLeft, Search, Settings } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { Modal, Pressable, Text, View } from 'react-native';
-import { folderName, isReservedSpecialThread } from '@patch/wire';
-import { fixed, radii, space, typography, useTheme } from '../../lib/theme';
+import { Pressable, Text, View } from 'react-native';
+import { SPECIAL_THREAD_IDS, folderName, isReservedSpecialThread } from '@patch/wire';
+import { space, typography, useTheme } from '../../lib/theme';
+import { Dialog } from '../ui/Dialog';
+import { SheetHeader } from '../ui/SheetHeader';
 import { goHome } from '../../lib/goBack';
 
 /** The chat screen's top bar: back, folder · host crumb over the title, find and the actions menu; plus the full-title modal. */
@@ -68,6 +70,17 @@ export function ChatHeader({
             {title}
           </Text>
         </Pressable>
+        {chatId === SPECIAL_THREAD_IDS.manager ? (
+          <Pressable
+            testID="manager-settings"
+            onPress={() => router.push('/settings/manager')}
+            style={{ padding: space.sm }}
+            accessibilityRole="button"
+            accessibilityLabel="Manager settings"
+          >
+            <Settings size={20} color={colors.ink} />
+          </Pressable>
+        ) : null}
         <ChatCallButton chatId={chatId} />
         <Pressable
           testID="chat-find-toggle"
@@ -80,45 +93,16 @@ export function ChatHeader({
         </Pressable>
         <ChatActionsMenu chatId={chatId} row={row} />
       </View>
-      <Modal
+      <Dialog
         testID="chat-title-modal"
         visible={titleModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setTitleModalOpen(false)}
+        onClose={() => setTitleModalOpen(false)}
       >
-        <Pressable
-          testID="chat-title-modal-backdrop"
-          onPress={() => setTitleModalOpen(false)}
-          style={{
-            flex: 1,
-            backgroundColor: fixed.backdrop,
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: space.xl,
-          }}
-        >
-          <Pressable
-            onPress={(e) => e.stopPropagation()}
-            style={{
-              backgroundColor: colors.paperRaised,
-              borderRadius: radii.lg,
-              padding: space.lg,
-              width: '100%',
-            }}
-          >
-            <Text
-              testID="chat-title-modal-folder"
-              style={{ ...typography.meta, color: colors.ink3 }}
-            >
-              {row?.folder ?? '—'}
-            </Text>
-            <Text style={{ ...typography.title, color: colors.ink, marginTop: space.sm }}>
-              {title}
-            </Text>
-          </Pressable>
-        </Pressable>
-      </Modal>
+        <Text testID="chat-title-modal-folder" style={{ ...typography.meta, color: colors.ink3 }}>
+          {row?.folder ?? '—'}
+        </Text>
+        <SheetHeader title={title} />
+      </Dialog>
     </>
   );
 }

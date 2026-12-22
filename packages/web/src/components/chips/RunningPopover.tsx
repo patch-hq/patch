@@ -1,4 +1,4 @@
-import { tickSchedule, useExperimental } from '@patch/client';
+import { tickSchedule, useExperimental, useNow } from '@patch/client';
 import { useState, type JSX } from 'react';
 import { CalendarClock, Globe } from 'lucide-react';
 import { isLive, watchTailCommand, type LiveKind, type RunningItem } from '@patch/wire';
@@ -6,7 +6,6 @@ import { getActiveWs } from '../../api/ws.js';
 import { useOffListLive } from '../../chat/useChatStatus.js';
 import { openRef } from '../../lib/open.js';
 import { useRunningItems } from '../../lib/running.js';
-import { useNow } from '../../lib/useNow.js';
 import { useTerminalStore } from '../../stores/terminalStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { DelegateTranscript } from '../DelegateTranscript.js';

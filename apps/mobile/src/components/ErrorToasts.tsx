@@ -1,4 +1,4 @@
-// ErrorToasts — the toast stack (spec/15 § Toasts; mobile mirror of web's). NO FALLBACK: every failed
+// ErrorToasts — the toast stack (spec/15 § Toasts). NO FALLBACK: every failed
 // REST/WS/upload path pushes to `uiStore`, so without this the failure is invisible and the control that triggered
 // it reads as a dead no-op.
 //
@@ -11,13 +11,12 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react-native';
-import { TOAST_STACK_MAX, TOAST_TTL_MS, type UiError, useUiStore } from '../stores/uiStore';
+import { TOAST_STACK_MAX, toastAction, useToastClock } from '@patch/client';
+import { type UiError, useUiStore } from '../stores/uiStore';
 import { fonts, space, useTheme } from '../lib/theme';
 
 /** Detail lines shown before a tap opens the rest: every table sentence fits, a long host message does not. */
 const DETAIL_LINES = 6;
-
-export { TOAST_TTL_MS };
 
 /** A toast's elevation: below a ringing call's sheet, which must never be covered. */
 export const TOAST_ELEVATION = 6;
@@ -50,21 +49,9 @@ export function ErrorToasts(): React.ReactElement | null {
 function Toast({ toast: e }: { toast: UiError }): React.ReactElement {
   const colors = useTheme();
   const dismiss = useUiStore((s) => s.dismissError);
-  const [paused, setPaused] = React.useState(false);
   const [open, setOpen] = React.useState(false);
-  const left = React.useRef(TOAST_TTL_MS);
-  const startedAt = React.useRef(0);
-  const transient = e.level !== 'error';
-  // A repeat of a transient toast is a new toast (new id); the clock stops while a finger is on it.
-  React.useEffect(() => {
-    if (!transient || paused) return;
-    startedAt.current = Date.now();
-    const t = setTimeout(() => dismiss(e.id), left.current);
-    return () => {
-      clearTimeout(t);
-      left.current = Math.max(0, left.current - (Date.now() - startedAt.current));
-    };
-  }, [transient, paused, dismiss, e.id]);
+  const { hold } = useToastClock(e, dismiss);
+  const act = toastAction(e);
 
   const Icon = e.level === 'error' ? CircleAlert : e.level === 'ok' ? CircleCheck : Info;
   const tone = e.level === 'error' ? colors.red : e.level === 'ok' ? colors.leaf : colors.ink3;
@@ -73,9 +60,9 @@ function Toast({ toast: e }: { toast: UiError }): React.ReactElement {
       testID={`toast-${e.id}`}
       accessibilityRole="alert"
       accessibilityLiveRegion={e.level === 'error' ? 'assertive' : 'polite'}
-      onTouchStart={() => setPaused(true)}
-      onTouchEnd={() => setPaused(false)}
-      onTouchCancel={() => setPaused(false)}
+      onTouchStart={() => hold(true)}
+      onTouchEnd={() => hold(false)}
+      onTouchCancel={() => hold(false)}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -124,18 +111,18 @@ function Toast({ toast: e }: { toast: UiError }): React.ReactElement {
           </Text>
         ) : null}
       </Pressable>
-      {e.action ? (
+      {act ? (
         <Pressable
           testID="toast-action"
           accessibilityRole="button"
           onPress={() => {
-            e.action?.run();
+            act.run();
             dismiss(e.id);
           }}
           style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: 'center' }}
         >
           <Text style={{ color: colors.leaf, fontFamily: fonts.bodyMedium, fontWeight: '600' }}>
-            {e.action.label}
+            {act.label}
           </Text>
         </Pressable>
       ) : null}

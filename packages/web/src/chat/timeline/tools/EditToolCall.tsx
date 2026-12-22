@@ -36,7 +36,7 @@ export function EditToolCall({
             <span className="diff-path">{filePath}</span>
             <button
               type="button"
-              className="diff-open-btn"
+              className="btn"
               data-testid="tool-call-open-diff"
               onClick={() => {
                 void openDiffForFile(chatId, filePath).catch((err) => {

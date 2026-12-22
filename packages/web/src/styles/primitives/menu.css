@@ -11,17 +11,21 @@
 .menu {
   display: flex;
   flex-direction: column;
-  padding: 4px;
+  padding: var(--space-xs);
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   color: var(--ink);
 }
+.popover {
+  z-index: var(--z-popover);
+  overflow-y: auto;
+}
 .menu-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   width: 100%;
   box-sizing: border-box;
   padding: 6px 10px;
@@ -52,7 +56,7 @@
 }
 .menu-sep {
   height: 1px;
-  margin: 4px 0;
+  margin: var(--space-xs) 0;
   background: var(--line-soft);
 }
 
@@ -89,7 +93,7 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 260px;
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-xs);
   padding: 9px 10px;
   border: 0;
   border-bottom: 1px solid var(--line-soft);
@@ -99,7 +103,7 @@
   outline: none;
 }
 .context-menu-section {
-  padding: 8px 10px 3px;
+  padding: var(--space-sm) 10px 3px;
   font-size: var(--text-min);
   font-weight: 600;
   letter-spacing: 0.06em;

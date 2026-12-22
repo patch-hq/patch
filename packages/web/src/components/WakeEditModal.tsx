@@ -7,7 +7,7 @@ import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { type ChatRow, formatEvery } from '@patch/client';
 import { DateTimeField } from './DateTimeField.js';
-import { ModalOverlay } from './ModalOverlay.js';
+import { Modal } from './Modal.js';
 import { errorCopy } from '@patch/wire';
 
 type Wake = NonNullable<ChatRow['pendingWake']>;
@@ -69,89 +69,82 @@ export function WakeEditModal({
   }
 
   return (
-    <ModalOverlay testId="wake-edit-overlay">
-      <div className="modal-backdrop" onClick={onClose} />
-      <div
-        className="modal-card wake-edit-modal"
-        data-testid="wake-edit-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={creating ? 'Set loop or wake' : 'Edit wake'}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') onClose();
-        }}
-      >
-        <h2 className="modal-title">{creating ? 'Set loop or wake' : 'Edit wake'}</h2>
-        {creating ? (
-          <div className="wake-edit-field" role="radiogroup" aria-label="Kind">
-            <label>
-              <input
-                type="radio"
-                name="wake-kind"
-                data-testid="wake-edit-kind-loop"
-                checked={loopMode}
-                onChange={() => setLoopMode(true)}
-              />{' '}
-              Loop (repeats)
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="wake-kind"
-                data-testid="wake-edit-kind-at"
-                checked={!loopMode}
-                onChange={() => setLoopMode(false)}
-              />{' '}
-              Wake once
-            </label>
-          </div>
-        ) : null}
+    <Modal
+      testId="wake-edit-modal"
+      label={creating ? 'Set loop or wake' : 'Edit wake'}
+      className="modal-card wake-edit-modal"
+      onClose={onClose}
+    >
+      <h2 className="modal-title">{creating ? 'Set loop or wake' : 'Edit wake'}</h2>
+      {creating ? (
+        <div className="wake-edit-field" role="radiogroup" aria-label="Kind">
+          <label>
+            <input
+              type="radio"
+              name="wake-kind"
+              data-testid="wake-edit-kind-loop"
+              checked={loopMode}
+              onChange={() => setLoopMode(true)}
+            />{' '}
+            Loop (repeats)
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="wake-kind"
+              data-testid="wake-edit-kind-at"
+              checked={!loopMode}
+              onChange={() => setLoopMode(false)}
+            />{' '}
+            Wake once
+          </label>
+        </div>
+      ) : null}
+      <label className="wake-edit-field">
+        <span>Message</span>
+        <textarea
+          data-testid="wake-edit-message"
+          className="wake-edit-textarea"
+          value={message}
+          autoFocus
+          rows={10}
+          onChange={(e) => setMessage(e.target.value)}
+        />
+      </label>
+      {isLoop ? (
         <label className="wake-edit-field">
-          <span>Message</span>
-          <textarea
-            data-testid="wake-edit-message"
-            className="wake-edit-textarea"
-            value={message}
-            autoFocus
-            rows={10}
-            onChange={(e) => setMessage(e.target.value)}
+          <span>Every</span>
+          <input
+            data-testid="wake-edit-every"
+            className="field"
+            type="text"
+            value={every}
+            placeholder="10m, 1h30m"
+            onChange={(e) => setEvery(e.target.value)}
           />
         </label>
-        {isLoop ? (
-          <label className="wake-edit-field">
-            <span>Every</span>
-            <input
-              data-testid="wake-edit-every"
-              className="prompt-modal-input"
-              type="text"
-              value={every}
-              placeholder="10m, 1h30m"
-              onChange={(e) => setEvery(e.target.value)}
-            />
-          </label>
-        ) : (
-          <DateTimeField label="Wakes at" value={at} onChange={setAt} testId="wake-edit-at" />
-        )}
-        <div className="modal-actions">
-          <button
-            type="button"
-            className="btn btn-lg"
-            data-testid="wake-edit-cancel"
-            onClick={onClose}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-lg btn-primary"
-            data-testid="wake-edit-save"
-            disabled={!valid || saving}
-            onClick={() => void save()}
-          >
-            Save
-          </button>
-        </div>
+      ) : (
+        <DateTimeField label="Wakes at" value={at} onChange={setAt} testId="wake-edit-at" />
+      )}
+      <div className="modal-actions">
+        <button
+          type="button"
+          className="btn btn-lg"
+          data-testid="wake-edit-cancel"
+          onClick={onClose}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-lg btn-primary"
+          data-testid="wake-edit-save"
+          disabled={!valid || saving}
+          onClick={() => void save()}
+        >
+          Save
+        </button>
       </div>
-    </ModalOverlay>
+    </Modal>
   );
 }

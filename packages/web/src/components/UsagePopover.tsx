@@ -3,99 +3,44 @@
 // on every host, drawn with the same bars the Usage settings page uses.
 //
 // Opened from two triggers — the context ring beside Send and the usage crumb
-// in the chat header — so it is portalled to the body and positioned from the
-// trigger's measured rect: the header's crumb zone is `overflow: hidden`, and
-// an in-flow pop-up there is clipped (see ModelPicker for the same fix).
+// in the chat header — so it is a `Popover`: the header's crumb zone is
+// `overflow: hidden`, and an in-flow pop-up there is clipped.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { summariseContext, usePresenceStore, usePreferencesStore } from '@patch/client';
+import type { JSX, RefObject } from 'react';
 import { OpenableLink } from './OpenableLink.js';
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type JSX,
-  type RefObject,
-} from 'react';
-import { createPortal } from 'react-dom';
+import { Popover } from './Popover.js';
 import { accountRows, type ChatContextUsage } from '@patch/wire';
 import { UsageBars } from '../routes/settings/UsageBars.js';
 import { bedrockSpendText } from '../routes/settings/bedrockAccounts.js';
-import { formatReadAt, summariseContext } from '../lib/usage.js';
+import { formatReadAt } from '../lib/usage.js';
 
 export function UsagePopover({
   anchorRef,
-  direction,
   align,
   context,
   onClose,
 }: {
   anchorRef: RefObject<HTMLElement | null>;
-  direction: 'up' | 'down';
   align: 'start' | 'end';
   /** The open chat's reading; omitted where there is no chat. */
   context?: ChatContextUsage | null;
   onClose: () => void;
-}): JSX.Element | null {
+}): JSX.Element {
   const hosts = usePresenceStore((s) => s.hosts);
   const shared = usePreferencesStore((s) => s.shared);
   const rows = accountRows(hosts, shared);
   const ctx = summariseContext(context);
-  const popRef = useRef<HTMLDivElement>(null);
-  const [rect, setRect] = useState<DOMRect | null>(null);
 
-  useLayoutEffect(() => {
-    function measure(): void {
-      const el = anchorRef.current;
-      if (el) setRect(el.getBoundingClientRect());
-    }
-    measure();
-    window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
-    return () => {
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('scroll', measure, true);
-    };
-  }, [anchorRef]);
-
-  useEffect(() => {
-    function onDown(e: PointerEvent): void {
-      const t = e.target as Node;
-      if (popRef.current?.contains(t) || anchorRef.current?.contains(t)) return;
-      onClose();
-    }
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [anchorRef, onClose]);
-
-  if (rect === null) return null;
-  const margin = 8;
-  const style: CSSProperties = {
-    position: 'fixed',
-    ...(direction === 'down'
-      ? { top: rect.bottom + 6, maxHeight: window.innerHeight - rect.bottom - 6 - margin }
-      : { bottom: window.innerHeight - rect.top + 6, maxHeight: rect.top - 6 - margin }),
-    ...(align === 'start'
-      ? { left: Math.max(margin, rect.left) }
-      : { right: Math.max(margin, window.innerWidth - rect.right) }),
-  };
-
-  return createPortal(
-    <div
-      ref={popRef}
-      className="usage-pop"
+  return (
+    <Popover
+      anchorRef={anchorRef}
+      onClose={onClose}
+      align={align}
       role="dialog"
-      aria-label="Usage"
-      data-testid="usage-popover"
-      style={style}
+      label="Usage"
+      testId="usage-popover"
+      className="usage-pop"
     >
       {ctx ? (
         <section className="usage-pop-section" data-testid="usage-pop-context">
@@ -149,7 +94,6 @@ export function UsagePopover({
       >
         Settings
       </OpenableLink>
-    </div>,
-    document.body,
+    </Popover>
   );
 }

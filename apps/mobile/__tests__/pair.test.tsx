@@ -11,6 +11,7 @@
 // their own unit tests) — only the network (api.pairComplete) and credential
 // persistence are mocked, so this file pins pair.tsx's OWN wiring.
 
+import { lastFailure } from './helpers/errorTitle';
 import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -123,7 +124,7 @@ describe('Pair — welcome screen', () => {
     await actAsync(async () => {
       findHost(r.root, byTestId('pair-share')).props.onPress();
     });
-    expect(__getLastAlert()?.title).toBe('Could not share');
+    expect(lastFailure()?.title).toBe('Share failed');
     __resetShare();
   });
 });

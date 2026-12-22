@@ -1,31 +1,31 @@
 // TriagePage — experimental (spec/14 § Triage). Every chat waiting on you, as a
-// list of cards: the agent's last message, drawn as the chat draws it, and the
-// chat's own composer under it. Sending (or Mark read) takes the card away and
+// list of cards: the chat's open report, or else the agent's last message, drawn
+// as the chat draws it, and a reply box under it. Sending (or Mark read) takes the card away and
 // puts the cursor in the next one; a chat that finishes while you work joins
 // the end.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import { ArrowUpRight, ChevronDown } from 'lucide-react';
+import { ArrowUpRight, CheckCheck, ChevronDown } from 'lucide-react';
 import {
   type ChatRow,
   type Connection,
+  openChat,
+  openReportFor,
   useChatRows,
   useChatStore,
   useExperimental,
+  useReportsStore,
+  lastAssistantMessage,
+  triageQueue,
+  relativeTime,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
+import { api } from '../api/rest.js';
 import { errorCopy } from '@patch/wire';
 import { openRef } from '../lib/open.js';
-import {
-  lastAssistantMessage,
-  loadHandled,
-  saveHandled,
-  triageQueue,
-  triageReason,
-} from '../lib/triageQueue.js';
+import { loadHandled, saveHandled } from '../lib/triageHandled.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { relativeTime } from '../lib/relativeTime.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { useSend } from '../chat/useSend.js';
 import { setChatsRead } from '../lib/chatReadMarks.js';
@@ -46,6 +46,7 @@ function TriageCard({
 }): JSX.Element {
   const chatId = row.chatId;
   const timeline = useChatStore((s) => s.timelines[chatId]);
+  const report = useReportsStore((s) => openReportFor(s, chatId));
   const message = lastAssistantMessage(timeline);
   const {
     handleSend,
@@ -63,9 +64,11 @@ function TriageCard({
     endTurnEdit: () => {},
   });
 
-  // The transcript of a chat nobody has opened is not loaded yet; ask for it.
+  // Open the chat as the chat view does: hold its transcript in memory (a chat not on screen
+  // would otherwise only be cached, and its card would never get its message), paint what the
+  // device holds, then ask the server for what is newer.
   useEffect(() => {
-    if (ws) ws.requestHistory(chatId);
+    if (ws) void openChat(ws, chatId);
   }, [chatId, ws]);
 
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -80,33 +83,32 @@ function TriageCard({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [message, expanded]);
+  }, [message, report, expanded]);
 
   return (
     <section className="triage-card" data-testid="triage-card" data-chat-id={chatId}>
       <header className="triage-card-head">
-        <span className="triage-chip" data-testid="triage-reason">
-          {triageReason(row)}
-        </span>
         <h2 className="triage-title" data-testid="triage-title">
           {deriveChatTitle(row.name ?? null)}
         </h2>
         <span className="triage-when">{relativeTime(row.lastUpdated)}</span>
         <button
           type="button"
-          className="triage-mark-read"
+          className="icon-btn triage-icon-btn"
           data-testid="triage-mark-read"
+          aria-label="Mark read"
+          title="Mark read"
           onClick={() => {
             void setChatsRead([chatId], true).then((done) => {
               if (done) onHandled(chatId);
             });
           }}
         >
-          Mark read
+          <CheckCheck size={16} aria-hidden="true" />
         </button>
         <button
           type="button"
-          className="triage-open"
+          className="icon-btn triage-icon-btn"
           data-testid="triage-open"
           aria-label="Open chat"
           title="Open chat"
@@ -116,7 +118,33 @@ function TriageCard({
         </button>
       </header>
       <div className="msg msg-assistant triage-message" data-testid="triage-message">
-        {message === null ? (
+        {report !== null ? (
+          <>
+            <div className="msg-content-row">
+              <div
+                ref={bodyRef}
+                className={`content md${expanded ? '' : ' triage-clamped'}${long && !expanded ? ' triage-faded' : ''}`}
+                data-testid="triage-report"
+              >
+                <h3 className="report-title">{report.title}</h3>
+                <Markdown content={report.body} />
+              </div>
+            </div>
+            {long ? (
+              <button
+                type="button"
+                className="msg-collapse-toggle triage-expand"
+                data-testid="triage-expand"
+                aria-expanded={expanded}
+                aria-label={expanded ? 'Show less' : 'Show more'}
+                title={expanded ? 'Show less' : 'Show more'}
+                onClick={() => setExpanded((v) => !v)}
+              >
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+            ) : null}
+          </>
+        ) : message === null ? (
           <p className="triage-loading">
             {timeline ? 'No message from the agent yet.' : 'Loading…'}
           </p>
@@ -160,6 +188,7 @@ function TriageCard({
       <Composer
         chatId={chatId}
         autoFocus={first}
+        minimal
         placeholder="Reply"
         checking={hookChecking}
         onSend={async (text, opts) => {
@@ -221,6 +250,14 @@ function TriageList({ ws }: { ws: Connection | null }): JSX.Element {
   const focusFirst = window.innerWidth >= SIDEBAR_AUTO_COLLAPSE_WIDTH;
 
   function handle(chatId: string): void {
+    // Handling the card is being done with the chat's reports (spec/09 § `patch_report`, Done).
+    if (openReportFor(useReportsStore.getState(), chatId) !== null) {
+      api.markChatReportsDone(chatId).catch((err: unknown) => {
+        useUiStore.getState().pushError(errorCopy.failed('mark done'), {
+          detail: err instanceof Error ? err : String(err),
+        });
+      });
+    }
     focusAfter.current = queueRef.current.findIndex((r) => r.chatId === chatId);
     shownThisSession.delete(chatId);
     const seq = useChatStore.getState().chats[chatId]?.lastSeq ?? 0;
@@ -243,13 +280,6 @@ function TriageList({ ws }: { ws: Connection | null }): JSX.Element {
 
   return (
     <main className="triage-route" data-testid="triage-route">
-      <header className="route-head">
-        {queue.length > 0 ? (
-          <span className="triage-count" data-testid="triage-count">
-            {queue.length} waiting
-          </span>
-        ) : null}
-      </header>
       {queue.length > 0 ? (
         <div className="triage-list" ref={listRef} data-testid="triage-list">
           {queue.map((row, i) => (

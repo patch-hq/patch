@@ -32,7 +32,6 @@ const frame = {
   height: 500,
   url: 'https://accounts.example.com/signin',
   title: 'Sign in',
-  inputVersion: 2,
   canGoBack: true,
   canGoForward: false,
 };
@@ -416,27 +415,6 @@ describe('the large view', () => {
     });
     render(<BrowserView chatId="c1" />);
     expect(screen.getByTestId('browser-agent-cursor')).toBeTruthy();
-  });
-
-  it('falls back to a hand-off’s own input on a host that takes nothing else', () => {
-    const sent = fakeWs();
-    const old = { ...frame, inputVersion: undefined };
-    act(() => {
-      useBrowserHandoffStore.getState().applyFrame('c1', old);
-      useBrowserHandoffStore.getState().applyState(waiting);
-    });
-    render(<BrowserView chatId="c1" />);
-    const surface = placeSurface();
-    fireEvent.pointerDown(surface, { pointerId: 1, button: 0, clientX: 260, clientY: 145 });
-    fireEvent.pointerUp(surface, { pointerId: 1, button: 0, clientX: 260, clientY: 145 });
-    expect(sent.filter((e) => e.type === 'patch.browser_view.input')).toHaveLength(0);
-    expect(sent).toContainEqual({
-      type: 'patch.browser_handoff.input',
-      chatId: 'c1',
-      handoffId: 'h1',
-      input: { kind: 'pointer', action: 'click', x: 500, y: 250 },
-    });
-    expect(screen.queryByTestId('browser-take-over')).toBeNull();
   });
 
   it('offers the page’s sign-in form as its own fields', () => {

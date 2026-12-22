@@ -5,8 +5,7 @@
 // the chat (empty track), so usage details always have one stable home.
 
 import { useRef, useState, type JSX } from 'react';
-import { useChatStore } from '@patch/client';
-import { summariseContext } from '../lib/usage.js';
+import { summariseContext, useChatStore } from '@patch/client';
 import { UsagePopover } from './UsagePopover.js';
 
 const R = 8;
@@ -51,7 +50,6 @@ export function ContextRing({ chatId }: { chatId: string }): JSX.Element {
       {open ? (
         <UsagePopover
           anchorRef={ref}
-          direction="up"
           align="end"
           context={context}
           onClose={() => setOpen(false)}

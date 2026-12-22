@@ -381,7 +381,7 @@ describe('CallStrip', () => {
       const r = renderRN(<CallStrip />);
       const button = () => findHost(r.root, byTestId('call-output'));
       expect(button().props['accessibilityLabel']).toBe('Audio output: changing');
-      expect(queryHost(button(), (i) => i.type === 'ActivityIndicator')).not.toBeNull();
+      expect(queryHost(button(), byTestId('spinner'))).not.toBeNull();
       actSync(() => useVoiceStore.getState().setCallOutputs({ ...outputs, current: 's' }));
       expect(button().props['accessibilityLabel']).toBe('Audio output: Speaker');
     });

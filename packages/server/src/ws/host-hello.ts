@@ -29,11 +29,7 @@ export interface HostHelloDeps {
    * Bind the host's authenticated socket to the host link. Absent: host hellos
    * are rejected (the in-process test link cannot accept a real socket).
    */
-  attachHost?: (
-    socket: WebSocket,
-    hostId: string,
-    opts: { outboxEpoch: string; protocol: number },
-  ) => void;
+  attachHost?: (socket: WebSocket, hostId: string, opts: { outboxEpoch: string }) => void;
   /** This server's own version, to tell a host on an older build to update. */
   serverVersion?: string;
   /** The host build the update channel currently publishes. */
@@ -116,10 +112,10 @@ export class HostHello {
       return null;
     }
 
-    // There is no second way of talking to a host below the minimum protocol (spec/03 § Host protocol).
-    if ((hello.protocol ?? 0) < MIN_HOST_PROTOCOL || hello.outboxEpoch === undefined) {
+    // A host's hello names its outbox; one that does not is not a host (spec/03 § Host protocol).
+    if (hello.protocol < MIN_HOST_PROTOCOL || hello.outboxEpoch === undefined) {
       log.info(
-        { clientVersion: hello.clientVersion, protocol: hello.protocol ?? null },
+        { clientVersion: hello.clientVersion, protocol: hello.protocol },
         'host hello rejected: its protocol is older than this server supports; it updates itself and surfaces show the verdict',
       );
       serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
@@ -148,10 +144,7 @@ export class HostHello {
     // socket taking over a live one is a restart, not a blip.
     const replaced = this.connected.get(claims.daemon_id)?.socket;
     const attach = (): void =>
-      deps.attachHost!(socket, claims.daemon_id, {
-        outboxEpoch: hello.outboxEpoch!,
-        protocol: hello.protocol!,
-      });
+      deps.attachHost!(socket, claims.daemon_id, { outboxEpoch: hello.outboxEpoch! });
     if (replaced && replaced !== socket && replaced.readyState === replaced.OPEN) {
       deps.hostPresence.whileReplacing(claims.daemon_id, attach);
     } else {

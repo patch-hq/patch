@@ -1,15 +1,16 @@
 import { webhookPreset } from '@patch/wire/jobs';
 import type { JSX } from 'react';
-import { useChatRows, useChatStore } from '@patch/client';
-import { ScriptCommandEditor } from './ScriptCommandEditor.js';
 import {
+  type ChatMode,
   chatModeOf,
-  withActionKind,
+  useChatList,
+  useChatStore,
   withAction,
+  withActionKind,
   withChatMode,
   withModel,
-  type ChatMode,
-} from './actionEdit.js';
+} from '@patch/client';
+import { ScriptCommandEditor } from './ScriptCommandEditor.js';
 import { Field, Segmented, type SectionProps } from './Field.js';
 import { HostFolderPicker } from './HostFolderPicker.js';
 import { ModelField } from './ModelFields.js';
@@ -33,7 +34,7 @@ export function WhatSection({
 }: SectionProps & { reloadKey: string }): JSX.Element {
   const { action, trigger } = draft;
   const recipient = useRecipient(action.type === 'message' ? action.chatId : '');
-  const chats = Object.values(useChatRows());
+  const chats = useChatList();
   const last = useWebhookLast(trigger.type === 'webhook' ? draft.base?.id : undefined);
   const hasPayload = trigger.type === 'webhook';
   const mode = chatModeOf(action);

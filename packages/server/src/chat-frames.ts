@@ -2,7 +2,7 @@
 
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
-import { rowOnState, spawnedRow } from './chat-row.js';
+import { personFieldsOf, rowOnState, spawnedRow } from './chat-row.js';
 import { withStatus, type StatusLookups, type TurnDetails } from './chat-facts.js';
 import type { ChatStatusFacts } from './chat-status.js';
 import type { ChatSummary } from '@patch/wire';
@@ -25,6 +25,8 @@ export interface FrameTarget {
 
 export class ChatFrames {
   private readonly applied = new WeakMap<object, Promise<void>>();
+  /** The row each `chat.state` frame made, with a person's outstanding changes kept over the host's values. */
+  private readonly made = new WeakMap<object, ChatSummary>();
 
   constructor(private readonly t: FrameTarget) {}
 
@@ -73,13 +75,20 @@ export class ChatFrames {
     const written = this.observe(event);
     let out = event;
     const row = event.type === 'chat.state' ? this.t.held(event.chatId) : undefined;
-    if (event.type === 'chat.state' && row) {
-      // Whatever a host put in these is not the server's word, so it goes.
-      const { chatStatus: _status, feedPos: _pos, ...facts } = event;
-      void _status;
-      void _pos;
+    const made = this.made.get(event);
+    if (event.type === 'chat.state' && row && made) {
+      // None of these is the server's word as the host put it, so the server's own replace them.
+      const {
+        chatStatus: _status,
+        feedPos: _pos,
+        archivedAt: _archived,
+        deletedAt: _deleted,
+        ...facts
+      } = event;
+      void [_status, _pos, _archived, _deleted];
       out = {
         ...facts,
+        ...personFieldsOf(made),
         ...(row.chatStatus ? { chatStatus: row.chatStatus } : {}),
         ...(row.feedPos !== undefined ? { feedPos: row.feedPos } : {}),
       };
@@ -111,7 +120,9 @@ export class ChatFrames {
       );
       return;
     }
-    const row = rowOnState(was, event, this.t.now());
+    const held = this.t.look().heldFields(was.hostId, event.chatId, event.inboxApplied);
+    const row = rowOnState(was, event, this.t.now(), held);
+    this.made.set(event, row);
     const next = withStatus(row, this.t.factsOf(event.chatId), this.t.look(), this.t.now(), {
       own: false,
       logger: this.t.logger,

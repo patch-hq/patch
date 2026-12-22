@@ -1,4 +1,3 @@
-import { DEFAULT_SHARED_SETTINGS, relayFrom } from '@patch/wire';
 // spec/07 § The fast voice and the chat's agent — a hand-off is written into the
 // chat when it is made, in order with what was said around it, not when the
 // agent gets to it behind work already running.
@@ -21,6 +20,7 @@ import { createChatVoice, type ChatVoice } from '../src/audio/chatVoice.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { defaultRelay } from './helpers/defaultRelay.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -70,7 +70,7 @@ function setup(backend: SdkBackend, durableTurns?: DurableTurnConfig) {
   const withGlue = (): ChatVoice => {
     glue = createChatVoice({
       replies: createVoiceReplyBridge(),
-      relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
+      relayInstructions: () => defaultRelay(),
       daemon,
       sessionsOnChat: () => [],
       isDirectCall: () => false,

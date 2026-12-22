@@ -14,17 +14,13 @@ const sent: Array<{ hostId: string; event: WireEvent }> = [];
 const published: Array<ServerMoveRecord | null> = [];
 const calls: string[] = [];
 
-const host = (
-  hostId: string,
-  over: { online?: boolean; serverMove?: boolean; machineId?: string } = {},
-): AuthOkHost =>
+const host = (hostId: string, over: { online?: boolean; machineId?: string } = {}): AuthOkHost =>
   ({
     hostId,
     online: over.online ?? true,
     lastSeenAt: 1,
     host: {
       hostName: `Host ${hostId}`,
-      ...(over.serverMove === false ? {} : { serverMove: true }),
       ...(over.machineId ? { machineId: over.machineId } : {}),
     },
     accounts: [],
@@ -84,12 +80,7 @@ beforeEach(() => {
   writeFileSync(join(data, 'registry.json'), '{}');
   mkdirSync(join(data, 'accounts'));
   writeFileSync(join(data, 'accounts', 'chat.log'), 'hello');
-  roster = [
-    host('src'),
-    host('target'),
-    host('old', { serverMove: false }),
-    host('asleep', { online: false }),
-  ];
+  roster = [host('src'), host('target'), host('asleep', { online: false })];
   sent.length = 0;
   published.length = 0;
   calls.length = 0;
@@ -114,7 +105,6 @@ describe('preflight', () => {
     expect(p).toMatchObject({ eligible: true, dataFiles: 2, dataBytes: 7 });
     const by = Object.fromEntries(p.targets.map((t) => [t.hostId, t]));
     expect(by['target']).toMatchObject({ eligible: true, online: true });
-    expect(by['old']?.reason).toMatch(/needs updating/);
     expect(by['asleep']?.reason).toMatch(/offline/);
   });
 
@@ -169,7 +159,6 @@ describe('starting a move', () => {
     );
     expect((await refusal(make().start({ targetHostId: 'nope' }))).code).toBe('unknown_host');
     expect((await refusal(make().start({ targetHostId: 'asleep' }))).code).toBe('host_offline');
-    expect((await refusal(make().start({ targetHostId: 'old' }))).code).toBe('host_too_old');
     expect(sent).toEqual([]);
   });
 
@@ -218,7 +207,7 @@ describe('starting a move', () => {
 });
 
 describe('freezing', () => {
-  it('writes the marker before anything stops, tells capable hosts where to dial, and restarts', async () => {
+  it('writes the marker before anything stops, tells hosts where to dial, and restarts', async () => {
     const svc = make();
     await svc.start({ targetHostId: 'target' });
     sent.length = 0;
@@ -227,7 +216,7 @@ describe('freezing', () => {
       role: 'source',
       state: 'frozen',
       moveId: 'move-1',
-      hosts: ['src', 'target', 'old'],
+      hosts: ['src', 'target'],
     });
     const endpoints = sent.filter((s) => s.event.type === 'server.endpoint').map((s) => s.hostId);
     expect(endpoints).toEqual(['src', 'target']);
@@ -251,7 +240,7 @@ async function frozen(): Promise<{ svc: MoveService; root: string }> {
   const svc = make();
   await svc.begin();
   const answer = svc.freeze('move-1', 'target');
-  expect(answer).toMatchObject({ moveId: 'move-1', files: 2, hosts: ['src', 'target', 'old'] });
+  expect(answer).toMatchObject({ moveId: 'move-1', files: 2, hosts: ['src', 'target'] });
   return { svc, root: answer!.rootHash };
 }
 

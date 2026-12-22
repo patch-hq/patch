@@ -2,12 +2,11 @@
 // editor that shows the slots the code fills in, a word diff against the default, Reset, and the
 // server's refusal inline. An edit is one stored override per prompt id in the shared settings.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PROMPT_CATALOGUE, hashText, notSentTo, promptRows, rowEdited } from '@patch/wire';
-import { PromptsPage } from '../src/components/settings/PromptsPage';
 import {
   renderRN,
   findHost,
@@ -22,6 +21,7 @@ import { __resetRouterMock } from './stubs/expo-router';
 import { __setLocalSearchParams } from './stubs/expo-router';
 import { resetHosts, seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 mockClientApi({ settings: vi.fn(), setPreferences: vi.fn() });
@@ -33,7 +33,7 @@ const entry = PROMPT_CATALOGUE.get(ID);
 type R = ReturnType<typeof renderRN>;
 const mounted: R[] = [];
 function mount(): R {
-  const r = renderRN(<PromptsPage />);
+  const r = renderRN(<SettingsPageView pageId="prompts" />);
   mounted.push(r);
   return r;
 }
@@ -45,7 +45,7 @@ const typeSearch = (r: R, text: string): Promise<void> =>
 /** The server's answer to a save: the overrides merged by id, null deleting. */
 function serverMerges(): void {
   vi.mocked(api.setPreferences).mockImplementation(async (patch) => {
-    const merged = { ...usePreferencesStore.getState().preferences.promptOverrides };
+    const merged = { ...requirePreferences().promptOverrides };
     for (const [id, o] of Object.entries(patch.promptOverrides ?? {})) {
       if (o === null) delete merged[id];
       else merged[id] = o;
@@ -61,7 +61,6 @@ const override = (id: string, text: string) => ({
 beforeEach(() => {
   __resetRouterMock();
   __setLocalSearchParams({});
-  usePreferencesStore.getState()._reset();
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.setPreferences).mockReset();
   serverMerges();

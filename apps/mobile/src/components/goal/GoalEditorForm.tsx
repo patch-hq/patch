@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import React, { useReducer } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
@@ -15,6 +15,7 @@ import {
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { GoalCard } from './GoalCard';
 import { GoalOptions } from './GoalOptions';
+import { SheetHeader } from '../ui/SheetHeader';
 
 interface FormProps {
   source: GoalSetInput | GoalSetView | null;
@@ -27,12 +28,7 @@ interface FormProps {
 
 /** The editor with its own state and a Cancel / confirm footer; the sheet and the snooze step both wrap it. */
 export function GoalEditorForm(props: FormProps): React.ReactElement {
-  const colors = useTheme();
-  const stringency = usePreferencesStore((s) =>
-    s.loaded ? s.preferences.goalStringency : undefined,
-  );
-  if (stringency === undefined)
-    return <Text style={{ color: colors.ink3, fontSize: textMin }}>Settings have not loaded</Text>;
+  const stringency = usePreference((p) => p.goalStringency);
   return <LoadedForm {...props} strictness={strictnessFromSetting(stringency)} />;
 }
 
@@ -57,11 +53,7 @@ function LoadedForm({
   const advanced = goalEditorIsAdvanced(state);
   return (
     <View style={{ gap: space.md }}>
-      {heading ? (
-        <Text style={{ ...typography.title, color: colors.ink }}>
-          {advanced ? 'Goals' : 'Goal'}
-        </Text>
-      ) : null}
+      {heading ? <SheetHeader title={advanced ? 'Goals' : 'Goal'} /> : null}
       {state.goals.map((goal, i) => (
         <GoalCard
           key={goal.id}
@@ -94,7 +86,7 @@ function LoadedForm({
           style={{
             paddingHorizontal: space.lg,
             paddingVertical: space.md,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             backgroundColor: colors.ink,
             opacity: problems.length > 0 ? 0.4 : 1,
           }}

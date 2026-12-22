@@ -23,7 +23,6 @@ import {
   findAllHost,
   byLabel,
   byTestId,
-  byType,
   textOf,
   actSync,
   actAsync,
@@ -43,6 +42,7 @@ import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { compactModelLabel } from '../src/lib/modelLabel';
 import { lightColors } from '../src/lib/theme';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const { modelsSpy } = vi.hoisted(() => ({ modelsSpy: vi.fn() }));
 // Message hooks have their own tests (Composer.hooks.test.tsx); here the check passes.
@@ -55,7 +55,6 @@ vi.mock('../src/api/rest', () => ({
   api: {
     skills: vi.fn().mockResolvedValue({ skills: [] }),
     uploadAttachment: vi.fn(),
-    models: modelsSpy,
   },
 }));
 
@@ -75,11 +74,12 @@ import { toastText } from './helpers/errorTitle';
 let submitSpy: ReturnType<typeof captureSends>;
 
 beforeEach(() => {
+  mockClientApi({ models: modelsSpy });
   // The upload path these tests drive is the phone's Whisper engine.
   seedDictation('whisper');
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
-  useDictationSessionStore.getState()._reset();
+  useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
   vi.clearAllMocks();
   usePresenceStore.setState({
     connection: 'connected',
@@ -394,7 +394,7 @@ describe('Composer account menu', () => {
     expect(tick('account-option-c0')).toBe(false);
   });
 
-  it('switching an account mid-chat sends chat.account_request; By strategy sends null', async () => {
+  it('switching an account mid-chat sends chat.account_request; Automatic sends null', async () => {
     seed();
     connect();
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
@@ -412,7 +412,7 @@ describe('Composer account menu', () => {
       findHost(r.root, byTestId('chat-account')).props['onPress']();
       await flush();
     });
-    actSync(() => findHost(r.root, byTestId('account-option-strategy')).props['onPress']());
+    actSync(() => findHost(r.root, byTestId('account-option-automatic')).props['onPress']());
     expect(wsMock.send).toHaveBeenCalledWith({
       type: 'chat.account_request',
       chatId: 'c1',
@@ -657,7 +657,7 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
     usePresenceStore.setState({ connection: 'offline' });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     const stop = findHost(r.root, byTestId('composer-stop'));
-    expect(stop.props['accessibilityLabel']).toMatch(/^Stop unavailable — /);
+    expect(stop.props['accessibilityLabel']).toBe('Stop needs a connection');
   });
 });
 
@@ -691,7 +691,7 @@ describe('Composer — Send stays active across the send→running gap', () => {
     // flight (Todoist 6hhjmc4fghR3qVw6), and it sends chat.stop_request.
     const stop = findHost(r.root, byTestId('composer-stop'));
     expect(queryHost(r.root, byLabel('Send message'))).toBeNull();
-    expect(findAllHost(r.root, byType('ActivityIndicator'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('spinner'))).toHaveLength(0);
     actSync(() => stop.props['onPress']());
     expect(wsMock.send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c1' });
     // Stopping ends the pending gap: Send is back, dead grey (empty draft).
@@ -775,7 +775,7 @@ describe('Composer — Send stays active across the send→running gap', () => {
     // Already running at send time, so no busy gap to bridge — Stop is back
     // immediately, not a lingering busy Send.
     expect(queryHost(r.root, byTestId('composer-stop'))).not.toBeNull();
-    expect(findAllHost(r.root, byType('ActivityIndicator'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('spinner'))).toHaveLength(0);
   });
 
   // Send/Stop paint a filled circle, so at the shared 36px touch target they

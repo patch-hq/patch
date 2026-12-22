@@ -39,9 +39,30 @@ describe('deriveBadge', () => {
   });
 
   it('shows done for an unread idle chat, above the quiet states', () => {
-    const quiet = { runningAgents: 2, backgroundTasks: 1, pendingWake: {} };
+    const quiet = { runningAgents: 0, backgroundTasks: 1, pendingWake: {} };
     expect(deriveBadge({ ...unread, ...quiet, chatStatus: status('idle') })).toBe('done');
     expect(deriveBadge({ ...unread, chatStatus: status('paused') })).toBe('done');
+  });
+
+  it('holds back done while an open goal is still being pursued, until it needs you', () => {
+    const idle = { ...unread, chatStatus: status('idle') };
+    for (const phase of ['working', 'waiting', 'paused'] as const) {
+      expect(deriveBadge({ ...idle, goalSet: { phase } })).not.toBe('done');
+    }
+    expect(deriveBadge({ ...idle, goalSet: { phase: 'working' }, pendingWake: {} })).toBe(
+      'monitoring',
+    );
+    for (const phase of ['needs_you', 'met', 'impossible'] as const) {
+      expect(deriveBadge({ ...idle, goalSet: { phase } })).toBe('done');
+    }
+    expect(deriveBadge({ ...idle, goalSet: null })).toBe('done');
+    expect(
+      deriveBadge({ ...unread, chatStatus: status('failed'), goalSet: { phase: 'working' } }),
+    ).toBe('errored');
+  });
+
+  it('keeps an unread chat with sub-agents running on agents, not done', () => {
+    expect(deriveBadge({ ...unread, runningAgents: 1, chatStatus: status('idle') })).toBe('agents');
   });
 
   it('shows the quiet states once read, agents above background above monitoring', () => {

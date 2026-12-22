@@ -1,4 +1,4 @@
-import { useExperimental } from '@patch/client';
+import { useExperimental, useLinkDown } from '@patch/client';
 import type { JSX } from 'react';
 import { AudioLines, Ear, Phone, Settings, Video } from 'lucide-react';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
@@ -53,6 +53,7 @@ export function CallButton({
   onOpenVoiceSettings,
 }: CallButtonProps): JSX.Element | null {
   const callsOn = useExperimental('experimentalCalls');
+  const linkDown = useLinkDown();
   const onCall = useVoiceStore((s) => s.call !== null && s.call.chatId === chatId);
   // A live call on another chat, held by this device or by another one: this button brings it here.
   const elsewhere = useVoiceStore(
@@ -131,11 +132,13 @@ export function CallButton({
         title={
           onCall
             ? 'End call'
-            : voiceDisabled
-              ? 'Voice unavailable while the host is offline'
-              : elsewhere
-                ? 'Switch the call here'
-                : 'Call'
+            : linkDown
+              ? 'Calls need a connection'
+              : voiceDisabled
+                ? 'Voice unavailable while the host is offline'
+                : elsewhere
+                  ? 'Switch the call here'
+                  : 'Call'
         }
         onClick={() => void handleCall()}
         onContextMenu={(e) => {

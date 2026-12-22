@@ -72,12 +72,7 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       sandbox: p.sandbox(),
       permissionModeDefault: p.daemon.permissionMode.default(),
       ...(settings.defaultModel !== undefined ? { defaultModel: settings.defaultModel } : {}),
-      runsManager: settings.runsManager,
-      scriptPayload: true,
-      serverMove: true,
       machineId,
-      managerFinished: true,
-      managerClear: true,
       backends: [
         {
           id: CODEX_BACKEND_ID,
@@ -128,17 +123,9 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
         ...(plan !== undefined ? { elevenLabsPlan: { used: plan.used, limit: plan.limit } } : {}),
       },
       voiceLimits: p.providerLimits.list(),
-      chatNameInterval: settings.chatNameInterval,
       autoJobs: settings.autoJobs,
-      autoResumeRateLimit: settings.autoResumeRateLimit || undefined,
       questionExpiry: settings.questionExpiry,
       questionExpirySeconds: settings.questionExpirySeconds,
-      ...(settings.harnessSystemPrompt !== undefined
-        ? { harnessSystemPrompt: settings.harnessSystemPrompt }
-        : {}),
-      ...(settings.harnessToolsPrompt !== undefined
-        ? { harnessToolsPrompt: settings.harnessToolsPrompt }
-        : {}),
       harnessToolsPromptDefault: getPatchToolsPrompt(),
       toolPromptDefaults: patchToolDescriptions(),
       ...(settings.harnessSkills !== undefined ? { harnessSkills: settings.harnessSkills } : {}),
@@ -146,7 +133,6 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
       keepAwakeOnAc: settings.keepAwakeOnAc,
       mcpTools: p.harness.mcpTools(),
-      harnessClaudeMdEnabled: true,
     });
   };
   return { describe, publish: (): void => parts().link.send(describe()) };

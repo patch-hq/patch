@@ -1,14 +1,11 @@
 import { test, expect } from '@playwright/test';
 
 // The Manager chat (spec/06 § Auto manager): the chat always works; one toggle,
-// Auto manager, turns its sweeps off; its options sit in a collapsed panel at
-// the top, the same rows as Settings → Manager.
+// Auto manager, turns its sweeps off; it sits with the Manager's other options
+// on Settings → Manager, behind the cog in the chat bar.
 
 test.describe('Manager chat — Auto manager', () => {
   test.beforeEach(async ({ page }) => {
-    await page.route('**/api/manager/home', (r) =>
-      r.fulfill({ contentType: 'application/json', body: JSON.stringify({ hostId: 'd1' }) }),
-    );
     await page.route('**/api/manager/finished', (r) =>
       r.fulfill({
         contentType: 'application/json',
@@ -17,35 +14,22 @@ test.describe('Manager chat — Auto manager', () => {
     );
   });
 
-  test('Auto manager off keeps the composer; the options panel is collapsed until opened', async ({
-    page,
-  }) => {
+  test('the cog opens the settings with Auto manager; off disables it', async ({ page }) => {
     const sent: unknown[] = [];
     await page.route('**/api/chats/thread_manager/disable', (r) => {
       sent.push(r.request().postDataJSON());
       return r.fulfill({ contentType: 'application/json', body: '{}' });
     });
     await page.goto('/app/dev-harness.html?chat=thread_manager');
+    await expect(page.getByTestId('manager-bar')).toHaveCount(0);
 
+    await page.getByTestId('action-manager-settings').click();
     const auto = page.getByTestId('manager-auto');
     await expect(auto).toBeChecked();
-    await expect(page.getByTestId('manager-options-panel')).toHaveCount(0);
-
+    await page.screenshot({ path: 'test-results/manager-settings.png' });
     await auto.uncheck({ force: true });
     await expect.poll(() => sent).toEqual([{ disabled: true }]);
     await expect(auto).not.toBeChecked();
-    await expect(page.getByTestId('composer')).toBeVisible();
-    await expect(page.getByTestId('composer-readonly')).toHaveCount(0);
-
-    await page.getByTestId('manager-options-toggle').click();
-    const panel = page.getByTestId('manager-options-panel');
-    await expect(panel).toBeVisible();
-    await expect(panel.getByTestId('settings-manager-prompts')).toBeVisible();
-    await expect(panel.getByTestId('special-thread-model')).toBeVisible();
-    await page.screenshot({ path: 'test-results/manager-options-open.png' });
-
-    await page.getByTestId('manager-options-toggle').click();
-    await expect(panel).toHaveCount(0);
   });
 
   test('the header menu no longer carries Disable for the Manager', async ({ page }) => {

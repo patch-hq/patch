@@ -7,11 +7,11 @@
 //
 // A side branch's content is pull-based (spec/04 § Parallel branches — not
 // broadcast live), so the active tab polls `GET /api/chats/:id/history`
-// while its branch is `running`, same as the web panel.
+// while its branch is `running`.
 
 import React from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { ChevronLeft } from 'lucide-react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ChevronLeft, GitFork } from 'lucide-react-native';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import {
   permissionResponses,
@@ -19,21 +19,19 @@ import {
   DRAFT_TAB_ID,
   type PendingPermission,
   type SideThreadDraft,
-} from '@patch/client';
-import { useSideThreadsStore } from '../stores/sideThreadsStore';
-import {
-  startSideThread,
   sendToBranch,
   stopBranch,
   sendBackToChat,
-  openSideThreadDraft,
-  offQuoteLabel,
   ownThreadEvents,
-} from '../lib/sideThreadActions';
+} from '@patch/client';
+import { useSideThreadsStore } from '../stores/sideThreadsStore';
+import { startSideThread, openSideThreadDraft, offQuoteLabel } from '../lib/sideThreadActions';
 import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
 import { ChatMarkdown } from './ChatMarkdown';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
+import { Spinner } from './ui/Spinner';
+import { EmptyState } from './EmptyState';
 
 interface BranchHistoryEvent {
   seq: number;
@@ -87,7 +85,7 @@ export function SideThreadsScreen({ chatId }: { chatId: string }): React.ReactEl
 
   // spec/15 § TRIGGER — the host mints the new branch's id, so the trigger
   // can only ARM an expectation; this reconciler opens the tab once
-  // `chat.branches` reports the real branch. Mirrors web's SideThreadsPanel.
+  // `chat.branches` reports the real branch.
   const seenRef = React.useRef<Set<string> | null>(null);
   React.useEffect(() => {
     const ids = sideBranches.map((b) => b.branchId);
@@ -162,7 +160,7 @@ export function SideThreadsScreen({ chatId }: { chatId: string }): React.ReactEl
             style={{
               paddingHorizontal: space.md,
               paddingVertical: space.sm,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               backgroundColor: resolvedActive === DRAFT_TAB_ID ? colors.accentTint : 'transparent',
             }}
           >
@@ -177,9 +175,7 @@ export function SideThreadsScreen({ chatId }: { chatId: string }): React.ReactEl
       ) : activeBranch ? (
         <ThreadPane chatId={chatId} branch={activeBranch} />
       ) : (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: colors.ink3 }}>No side threads yet</Text>
-        </View>
+        <EmptyState icon={GitFork} title="No side threads yet" />
       )}
     </View>
   );
@@ -211,7 +207,7 @@ function ThreadTab({
         gap: space.xs,
         paddingHorizontal: space.md,
         paddingVertical: space.sm,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         backgroundColor: active ? colors.accentTint : 'transparent',
       }}
     >
@@ -265,7 +261,7 @@ function DraftPane({
             flex: 1,
             borderWidth: 1,
             borderColor: colors.divider,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             paddingHorizontal: space.md,
             paddingVertical: space.sm,
             color: colors.ink,
@@ -277,7 +273,7 @@ function DraftPane({
           onPress={send}
           style={{
             backgroundColor: colors.leaf,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             paddingHorizontal: space.lg,
             justifyContent: 'center',
           }}
@@ -330,7 +326,7 @@ function ThreadPane({
         </Text>
       ) : null}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md }}>
-        {events.length === 0 ? <ActivityIndicator color={colors.ink3} /> : null}
+        {events.length === 0 ? <Spinner color={colors.ink3} size={24} /> : null}
         {events.map((e) => (
           <Pressable
             key={e.seq}
@@ -356,7 +352,7 @@ function ThreadPane({
             testID="side-threads-permission-card"
             style={{
               backgroundColor: colors.waitingTint,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               padding: space.md,
               marginBottom: space.sm,
             }}
@@ -423,7 +419,7 @@ function ThreadPane({
               style={{
                 borderWidth: 1,
                 borderColor: colors.divider,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 paddingHorizontal: space.md,
                 justifyContent: 'center',
               }}
@@ -438,7 +434,7 @@ function ThreadPane({
             style={{
               borderWidth: 1,
               borderColor: colors.divider,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               paddingHorizontal: space.md,
               justifyContent: 'center',
               opacity: branch.sentBack ? 0.5 : 1,
@@ -460,7 +456,7 @@ function ThreadPane({
               flex: 1,
               borderWidth: 1,
               borderColor: colors.divider,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               paddingHorizontal: space.md,
               paddingVertical: space.sm,
               color: colors.ink,
@@ -472,7 +468,7 @@ function ThreadPane({
             onPress={send}
             style={{
               backgroundColor: colors.leaf,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               paddingHorizontal: space.lg,
               justifyContent: 'center',
             }}

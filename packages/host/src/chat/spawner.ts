@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { expandHome } from '../expandHome.js';
 import { chatStateFromMeta } from '../chatState.js';
-import type { ChatMeta } from '../meta.js';
+import type { NewChatMeta } from '../meta.js';
 import { chatInputToSendOptions, type SpawnChatOptions } from '../sendOptions.js';
 import type { ChatPart } from './context.js';
 import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
@@ -40,7 +40,12 @@ export class ChatSpawner {
     beforeFirstTurn?: (chatId: string) => Promise<void>,
   ): Promise<string> {
     const created = await this.create(req);
-    if (!created.fresh) return created.chatId;
+    if (!created.fresh) {
+      // A repeat is confirmed again: the first answer may never have reached the server.
+      this.emitSpawned(created.chatId);
+      this.host.emitState(created.chatId);
+      return created.chatId;
+    }
     const { chatId } = created;
     await beforeFirstTurn?.(chatId);
     if (req.prompt !== undefined && req.prompt.length > 0) {
@@ -151,7 +156,7 @@ export class ChatSpawner {
     const permissionMode = req.permissionMode ?? host.permissionMode.defaultFor(model);
     // spec/10 § Folder accounts — the folder's account outranks one a spawn names.
     const preferredAccountId = host.opts.folderAccount?.(folder, model) ?? req.preferredAccountId;
-    const meta: ChatMeta = {
+    const meta: NewChatMeta = {
       chatId,
       folder,
       name: req.name ?? null,

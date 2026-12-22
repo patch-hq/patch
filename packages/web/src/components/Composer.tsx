@@ -18,13 +18,14 @@ import { startDictationMode } from '../lib/dictationMode.js';
 import { startDictationPreview } from '../lib/dictationPreview.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
-import { hostOutage } from '../lib/usage.js';
 import type { VoiceRecording, VoiceRecorderDeps } from '../lib/voiceRecorder.js';
 import {
+  hostOutage,
   useChatStore,
   usePresenceStore,
   providerConnectedForModel,
   usePreferencesStore,
+  useOfflineLabel,
 } from '@patch/client';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { ChatModelControl } from './ChatModelControl.js';
@@ -75,6 +76,8 @@ export interface ComposerProps {
   placeholder?: string;
   /** The main composer re-sending an earlier turn: `text` fills the box (bump `n` to refill); sending forks from it. */
   editingTurn?: { text: string; n: number; onCancel(): void };
+  /** Only the input (Add, the text, dictation) and Send, in one row: Triage's reply box (spec/14 § Triage). */
+  minimal?: boolean;
 }
 
 export function Composer({
@@ -100,8 +103,10 @@ export function Composer({
   checkingHookNames,
   placeholder = 'Type a message',
   editingTurn,
+  minimal = false,
 }: ComposerProps): JSX.Element {
   const offline = usePresenceStore((s) => s.connection) !== 'connected';
+  const offlineLabel = useOfflineLabel();
   const hostOnline = usePresenceStore((s) => s.hostOnline);
   const storedModel = useChatStore((s) => s.chats[chatId]?.model);
   const storedStatus = useChatStore((s) => s.chats[chatId]?.chatStatus);
@@ -131,7 +136,7 @@ export function Composer({
     );
     return () => window.clearTimeout(id);
   }, [outageResetsAt]);
-  const sendBlocked = (offline && isNewChat) || claudeDisconnected;
+  const sendBlocked = claudeDisconnected;
 
   const submitRef = useRef<SubmitFn | null>(null);
   const input = useComposerInput({
@@ -255,7 +260,7 @@ export function Composer({
   return (
     <form
       ref={formRef}
-      className={`composer${att.dragActive ? ' composer-drag-active' : ''}${editingTurn ? ' composer-editing-turn' : ''}`}
+      className={`composer${att.dragActive ? ' composer-drag-active' : ''}${editingTurn ? ' composer-editing-turn' : ''}${minimal ? ' is-minimal' : ''}`}
       data-testid="composer"
       data-chat-id={chatId}
       onSubmit={(e) => {
@@ -296,7 +301,7 @@ export function Composer({
         <ComposerInput
           input={input}
           inputTestId="composer-input"
-          placeholder={offline ? 'Reconnecting…' : placeholder}
+          placeholder={offlineLabel ?? placeholder}
           disabled={claudeDisconnected && !isNewChat}
           requireChord={false}
           onSubmit={handleSubmit}
@@ -325,23 +330,27 @@ export function Composer({
           ref={actionsRef}
           className={compactActions ? 'composer-actions is-compact' : 'composer-actions'}
         >
-          <CallControls
-            chatId={chatId}
-            iconSize={ICON_SIZE}
-            voiceDisabled={voiceDisabled}
-            resolveChatId={resolveChatId}
-            onStartCall={onStartCall}
-            showCall={showCall !== false}
-            onStartMeeting={onStartMeeting}
-            onOpenVoiceSettings={() => openPath('/settings/voice')}
-          />
-          <div className="composer-settings">
-            {isNewChat ? null : <PermissionControl chatId={chatId} iconSize={ICON_SIZE} />}
-            {micState === 'idle' ? <ChatModelControl chatId={chatId} /> : null}
-            <EffortControl chatId={chatId} />
-          </div>
+          {minimal ? null : (
+            <>
+              <CallControls
+                chatId={chatId}
+                iconSize={ICON_SIZE}
+                voiceDisabled={voiceDisabled}
+                resolveChatId={resolveChatId}
+                onStartCall={onStartCall}
+                showCall={showCall !== false}
+                onStartMeeting={onStartMeeting}
+                onOpenVoiceSettings={() => openPath('/settings/voice')}
+              />
+              <div className="composer-settings">
+                {isNewChat ? null : <PermissionControl chatId={chatId} iconSize={ICON_SIZE} />}
+                {micState === 'idle' ? <ChatModelControl chatId={chatId} /> : null}
+                <EffortControl chatId={chatId} />
+              </div>
+            </>
+          )}
           <div className="composer-actions-end">
-            <ContextRing chatId={chatId} />
+            {minimal ? null : <ContextRing chatId={chatId} />}
             {showStop ? (
               <button
                 type="button"

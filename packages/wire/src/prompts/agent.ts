@@ -273,13 +273,7 @@ Classifier response: {reason}`,
   }),
   denial({
     id: 'denial.detach',
-    title: 'Refused: nohup, setsid or disown',
-    default: `nohup/setsid/disown will not make this outlive the turn: the turn runs in a systemd scope that is torn down when the turn ends (a cgroup kill), taking every process in it. Use patch_watch(command, description, timeoutSec) instead — the host owns the process, it survives the turn, and patch_watch_output shows what it has printed so far (e.g. an \`aws sso login --use-device-code\` URL and code). A plain \`&\` that only needs to live within this turn is fine.`,
-  }),
-  denial({
-    id: 'denial.background-tool',
-    title: 'Refused: native background running',
-    default: `{tool}'s run_in_background is disabled. The SDK spawns that process INSIDE its own process tree, so the host never gets a real pid for it — only an inherited output file it can find indirectly (via lsof) — which means it can't be killed reliably and can't survive a host restart (backgroundTaskStats.ts). Use patch_watch(command, description) instead: the host spawns it directly, holds a real pid, can kill it outright, re-attaches to it across a restart, and delivers a message into this chat when it finishes.`,
-    slots: [{ name: 'tool', meaning: 'the tool that was refused', required: true }],
+    title: 'Refused: a command that detaches',
+    default: `Refused: this command starts something meant to outlive it (nohup, setsid, disown or a backgrounded subshell). Nothing would tell you when it finished or hand you its output. Use patch_watch(command, description, timeoutSec) instead: the host runs it, keeps it across restarts, shows what it has printed with patch_watch_output, and wakes this chat with the result when it ends. A plain \`&\` that only needs to live as long as this command is fine.`,
   }),
 ];

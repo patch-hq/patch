@@ -4,7 +4,6 @@ import { errorCopy } from '@patch/wire';
 import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
 import { api } from '../../api/rest.js';
 import { appendWords, appendToDraft } from '../../lib/composerDraftText.js';
-import { insertDictation } from '../../lib/dictationInsert.js';
 import { deriveChatTitle } from '../../lib/chatTitle.js';
 import {
   landLateWords,
@@ -29,7 +28,7 @@ import {
   type VoiceRecording,
   type VoiceRecorderDeps,
 } from '../../lib/voiceRecorder.js';
-import { useChatStore, usePreferencesStore } from '@patch/client';
+import { useChatStore, requirePreferences, insertDictation } from '@patch/client';
 import { useDictationSessionStore } from '../../stores/dictationSessionStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
@@ -156,7 +155,7 @@ export function useDictation({
 
   function startLivePreview(rec: VoiceRecording, gen: number, previewChatId: string): void {
     try {
-      const engine = ownDictationEngine(usePreferencesStore.getState().preferences);
+      const engine = ownDictationEngine(requirePreferences());
       const openPreview =
         previewFactory ?? (engine === 'local' ? startLocalDictationPreview : startDictationPreview);
       previewRef.current = openPreview(previewChatId, {
@@ -179,7 +178,7 @@ export function useDictation({
       rec.onPcm((pcm) => previewRef.current?.push(pcm));
     } catch (e) {
       previewRef.current = null;
-      const engine = ownDictationEngine(usePreferencesStore.getState().preferences);
+      const engine = ownDictationEngine(requirePreferences());
       if (streamingEngine(engine)) pushError(errorCopy.failed('dictation'), { detail: e as Error });
       else console.error(`[patch-voice] no live words: ${(e as Error).message}`);
     }
@@ -235,7 +234,7 @@ export function useDictation({
     const rec = recordingRef.current;
     recordingRef.current = null;
     recGenRef.current++; // invalidate any still-in-flight prepare
-    const computerEngine = ownDictationEngine(usePreferencesStore.getState().preferences);
+    const computerEngine = ownDictationEngine(requirePreferences());
     const streaming = streamingEngine(computerEngine);
     const livePreview = streaming ? previewRef.current : null;
     if (livePreview) previewRef.current = null;
@@ -355,7 +354,7 @@ export function useDictation({
       return;
     }
     const factory = dictationModeFactory ?? startDictationMode;
-    const prefs = usePreferencesStore.getState().preferences;
+    const prefs = requirePreferences();
     const mode = factory(
       {
         transcribe: (c: Blob) => api.voiceTranscribe({ name: 'voice.wav', source: c }),

@@ -1,10 +1,9 @@
 import { useRef, useState, type JSX } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useProjects } from '../../../lib/projects.js';
 import { folderName, shortHomePath } from '@patch/wire';
-import { api } from '../../../api/rest.js';
 import { FolderPicker } from '../../../components/FolderPicker.js';
 import { useDismissOnClickOff } from '../../../lib/dismissOnClickOff.js';
-import { hostNameOf, useChatRows, usePresenceStore } from '@patch/client';
+import { hostNameOf, useChatList, usePresenceStore } from '@patch/client';
 import { buildFolderGroups } from './pickers.js';
 
 interface Props {
@@ -29,9 +28,9 @@ export function HostFolderPicker({
   testid,
   error,
 }: Props): JSX.Element {
-  const chats = Object.values(useChatRows());
+  const chats = useChatList();
   const hosts = usePresenceStore((s) => s.hosts);
-  const { data } = useQuery({ queryKey: ['folders'], queryFn: () => api.folders() });
+  const data = useProjects();
   const groups = buildFolderGroups({
     registry: data?.hosts ?? [],
     chats: chats.map((c) => ({ chatId: c.chatId, folder: c.folder, hostId: c.hostId })),

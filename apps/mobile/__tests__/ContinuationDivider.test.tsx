@@ -5,7 +5,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, hasText, actSync } from './testUtils/render';
-import { ContinuationDivider, continuationChange } from '../src/components/ContinuationDivider';
+import { ContinuationDivider } from '../src/components/ContinuationDivider';
 import { useChatStore } from '@patch/client';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 
@@ -62,13 +62,5 @@ describe('ContinuationDivider', () => {
   it('draws nothing on a chat with no link', () => {
     const r = renderRN(<ContinuationDivider chatId="solo" edge="start" />);
     expect(queryHost(r.root, byTestId('continuation-start'))).toBeNull();
-  });
-
-  it('names the hosts for a move', () => {
-    expect(
-      continuationChange({ hostId: 'a', model: 'm' }, { hostId: 'b', model: 'm' }, (h) =>
-        h.toUpperCase(),
-      ),
-    ).toBe('A → B');
   });
 });

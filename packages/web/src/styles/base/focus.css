@@ -1,0 +1,8 @@
+/* One keyboard focus ring for everything that can be tabbed to. Text fields mark
+   focus with their own border, and a programmatically focused container
+   (`tabindex="-1"`) is not a place the keyboard user is. A control whose ring is
+   clipped by its parent insets it with its own `outline-offset`. */
+:focus-visible:not(input, textarea, select, [contenteditable], [tabindex='-1']) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

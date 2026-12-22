@@ -21,12 +21,17 @@
 // broken, and it comes back on its own at a time this says.
 
 import {
+  hostOutage,
   usePresenceStore,
   usePreferencesStore,
   draftLinkedChat,
   linkedChatError,
+  getModelCatalog,
+  loadModels,
+  formatDuration,
 } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
+import { Banner } from './Banner.js';
 import { OpenableLink } from './OpenableLink.js';
 import {
   backendIdForModel,
@@ -37,16 +42,9 @@ import {
   providerLabelForModel,
   errorCopy,
 } from '@patch/wire';
-import { getModelCatalog, loadModels } from '../lib/models.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { LimitMenu } from './LimitMenu.js';
-import {
-  formatDurationWords,
-  formatReset,
-  formatResetDetail,
-  hostOutage,
-  listLabels,
-} from '../lib/usage.js';
+import { formatReset, formatResetDetail, listLabels } from '../lib/usage.js';
 import { openPath } from '../lib/open.js';
 
 export function OutOfUsageBanner({
@@ -73,7 +71,6 @@ export function OutOfUsageBanner({
   const hosts = usePresenceStore((s) => s.hosts);
   const providerControl = limitControls({
     now,
-    currentAccountId: undefined,
     currentProviderId: model === undefined ? '' : harnessForModel(model),
     rows: accountRows(hosts, shared),
     overageBlocked: false,
@@ -111,36 +108,35 @@ export function OutOfUsageBanner({
   const soonest = outage.soonest;
 
   return (
-    <div className="out-of-usage-banner" data-testid="out-of-usage-banner" role="alert">
-      <span className="dot" aria-hidden />
-      <span>
-        Out of usage on <strong data-testid="out-of-usage-accounts">{labels}</strong>
-        {outage.accounts.length > 1 ? ' accounts' : ''}.{' '}
-        {soonest?.resetsAt !== undefined ? (
-          <span data-testid="out-of-usage-reset" title={formatResetDetail(soonest.resetsAt)}>
-            {soonest.label} resets at {formatReset(soonest.resetsAt, now)}
-            {soonest.resetsAt > now ? ` (${formatDurationWords(soonest.resetsAt - now)})` : ''}.
-          </span>
-        ) : (
-          // NO FALLBACK on the time: an invented reset is worse than none,
-          // because the whole value of this banner is knowing when to come back.
-          <span data-testid="out-of-usage-reset">
-            {providerLabelForModel(model)} gave no reset time.
-          </span>
-        )}{' '}
-        <OpenableLink opens={{ kind: 'settings', page: 'providers' }}>Usage</OpenableLink>
-      </span>
-      {chatId !== undefined && (
-        <span className="out-of-usage-switch">
+    <Banner
+      tone="warn"
+      className="banner-chat"
+      testId="out-of-usage-banner"
+      actions={
+        chatId !== undefined && (
           <LimitMenu
             kind="provider"
             label="Change provider"
             control={providerControl}
-            className="out-of-usage-switch-btn"
+            className="btn btn-sm"
             choose={(id) => sendSwitch(id)}
           />
+        )
+      }
+    >
+      Out of usage on <strong data-testid="out-of-usage-accounts">{labels}</strong>
+      {outage.accounts.length > 1 ? ' accounts' : ''}.{' '}
+      {soonest?.resetsAt !== undefined ? (
+        <span data-testid="out-of-usage-reset" title={formatResetDetail(soonest.resetsAt)}>
+          {soonest.label} resets at {formatReset(soonest.resetsAt, now)}
+          {soonest.resetsAt > now ? ` (${formatDuration(soonest.resetsAt - now, 'words')})` : ''}.
         </span>
-      )}
-    </div>
+      ) : (
+        <span data-testid="out-of-usage-reset">
+          {providerLabelForModel(model)} gave no reset time.
+        </span>
+      )}{' '}
+      <OpenableLink opens={{ kind: 'settings', page: 'providers' }}>Usage</OpenableLink>
+    </Banner>
   );
 }

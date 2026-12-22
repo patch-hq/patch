@@ -3,7 +3,7 @@
 
 import type { SharedState } from '@patch/client';
 import React from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import {
   providerKeyInfo,
   providerKeyLine,
@@ -14,10 +14,11 @@ import {
 } from '@patch/wire';
 import { api } from '../../api/rest';
 import { space } from '../../lib/theme';
-import { writeShared } from './sharedWrite';
+import { writeShared } from '@patch/client';
 import { ButtonRow, Field, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 import { WorkspaceForm } from './WorkspaceForm';
+import { confirmDestructive } from '../../lib/dialogs';
 
 type Entry = Omit<SharedSecretsSummary['providerKeys'][number], 'id'> & { id: ProviderKeyId };
 
@@ -84,14 +85,12 @@ export function ProviderKeyRow(props: {
                 accessibilityLabel={`Revoke ${label} key`}
                 disabled={!reachable || busy}
                 onPress={() =>
-                  Alert.alert(`Revoke ${label} key?`, 'It is deleted from every host.', [
-                    { text: 'Cancel', style: 'cancel' },
-                    {
-                      text: 'Revoke',
-                      style: 'destructive',
-                      onPress: () => void run(`${label} key`, () => api.revokeProviderKey(k.id)),
-                    },
-                  ])
+                  confirmDestructive({
+                    title: `Revoke ${label} key?`,
+                    message: 'It is deleted from every host.',
+                    action: 'Revoke',
+                    onConfirm: () => void run(`${label} key`, () => api.revokeProviderKey(k.id)),
+                  })
                 }
               />
             ) : null}

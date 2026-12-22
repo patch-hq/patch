@@ -1,5 +1,4 @@
-// InlineEditText — tap-to-edit single-line text, the phone's port of web's
-// InlineEditText (packages/web/src/components/InlineEditText.tsx). The goal bar
+// InlineEditText — tap-to-edit single-line text. The goal bar
 // and every task row share its rules: tap the text to edit it, the keyboard's
 // submit (or tapping away) commits. Empty or unchanged text commits nothing —
 // clearing is the row's explicit × control, never a side effect of deleting

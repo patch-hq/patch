@@ -4,9 +4,8 @@
 import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { AlarmClock } from 'lucide-react-native';
-import { errorCopy, formatWakeAt } from '@patch/wire';
-import { useUiStore } from '../stores/uiStore';
-import { parseCustomSnooze } from '../lib/snooze';
+import { formatWakeAt } from '@patch/wire';
+import { parseCustomSnooze, submitCustomSnooze } from '@patch/client';
 import { radii, space, textMin, typography, useTheme } from '../lib/theme';
 
 export function SnoozeCustomStep({
@@ -26,11 +25,7 @@ export function SnoozeCustomStep({
   }
 
   const submit = (): void => {
-    try {
-      onPick(parseCustomSnooze(value));
-    } catch (e) {
-      useUiStore.getState().pushError(errorCopy.title('chooseTime'), { detail: e as Error });
-    }
+    submitCustomSnooze(value, onPick);
   };
 
   return (
@@ -68,7 +63,7 @@ export function SnoozeCustomStep({
             gap: space.sm,
             paddingHorizontal: space.lg,
             paddingVertical: space.md,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             backgroundColor: colors.ink,
             opacity: value.trim() === '' ? 0.4 : 1,
           }}

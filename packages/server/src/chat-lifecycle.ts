@@ -9,7 +9,13 @@ import { discardComposerDraftAttachments } from './attachments.js';
 
 export type LifecycleDeps = Pick<
   ChatRoutesDeps,
-  'hostLink' | 'roster' | 'chatState' | 'composerDrafts' | 'composerAttachments' | 'attachmentsDir'
+  | 'hostLink'
+  | 'roster'
+  | 'chatState'
+  | 'composerDrafts'
+  | 'composerAttachments'
+  | 'attachmentsDir'
+  | 'dropHeld'
 >;
 
 /** Why an action was not done; `message` is what the single-chat route answers with. */
@@ -62,7 +68,7 @@ export async function deleteChat(
   if (!(await deps.chatState.open(chatId))) return { reason: 'unknown_chat' };
   deps.hostLink.send(surfaceId, { type: 'chat.stop_request', chatId });
   deps.hostLink.send(surfaceId, { type: 'chat.delete_request', chatId, deleted: true });
-  await deps.chatState.setDeleted(chatId, true);
+  deps.dropHeld(chatId);
   // One draft per chat, and deleting the chat drops it with its still-draft attachments (spec/14 § Composer).
   discardComposerDraftAttachments(deps, chatId, surfaceId);
   deps.composerDrafts.clear(chatId);
@@ -76,7 +82,6 @@ export async function restoreChat(
 ): Promise<Refusal | null> {
   if (!(await deps.chatState.open(chatId))) return { reason: 'unknown_chat' };
   deps.hostLink.send(surfaceId, { type: 'chat.delete_request', chatId, deleted: false });
-  await deps.chatState.setDeleted(chatId, false);
   return null;
 }
 

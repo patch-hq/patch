@@ -1,15 +1,15 @@
 .timers-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  padding: 6px 16px;
+  gap: var(--space-sm) var(--space-lg);
+  padding: 6px var(--space-lg);
   font-size: var(--text-min);
   border-bottom: 1px solid var(--line);
 }
 .timer-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .timer-row.ringing .timer-name,
 .timer-row.ringing .timer-left {
@@ -25,21 +25,21 @@
   border: none;
   color: inherit;
   cursor: pointer;
-  padding: 2px 4px;
+  padding: 2px var(--space-xs);
 }
 
 .cards-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  padding: 6px 16px;
+  gap: var(--space-xs) var(--space-lg);
+  padding: 6px var(--space-lg);
   font-size: var(--text-min);
   border-bottom: 1px solid var(--line);
 }
 .card-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .card-detail {
   color: var(--ink-3);
@@ -67,14 +67,14 @@
 .task-bar-summary {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   width: 100%;
   border: none;
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
-  padding: 12px 16px 8px 16px;
+  padding: var(--space-md) var(--space-lg) var(--space-sm) var(--space-lg);
 }
 .task-bar-head {
   flex: 1;
@@ -91,7 +91,7 @@
 .task-bar-list {
   list-style: none;
   margin: 0;
-  padding: 0 16px 12px 16px;
+  padding: 0 var(--space-lg) var(--space-md) var(--space-lg);
 }
 .task-pending-icon {
   stroke-dasharray: 2.5 3;
@@ -134,16 +134,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.task-done-btn {
-  flex: none;
-  border: 1px solid var(--line-soft);
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  padding: 1px 10px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
 .task-add-icon {
   cursor: default;
 }
@@ -159,58 +149,13 @@
   color: var(--ink-3);
 }
 
-.reminder-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: var(--bg-elevated);
-  color: var(--ink-2);
-  padding: 8px 16px;
-  font-size: var(--text-min);
-  border-bottom: 1px solid var(--line-soft);
-}
-.reminder-banner-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.reminder-banner-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.reminder-banner-every {
-  flex: none;
-  margin-left: auto;
-  color: var(--ink-3);
-  white-space: nowrap;
-}
-.reminder-clear-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  border: none;
-  background: transparent;
-  color: var(--ink-3);
-  padding: 2px;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-.reminder-clear-btn:hover {
-  color: var(--ink-2);
-  background: var(--bg-elevated);
-}
-
 .wake-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   background: var(--bg-elevated);
   color: var(--ink-2);
-  padding: 8px 16px;
+  padding: var(--space-sm) var(--space-lg);
   font-size: var(--text-min);
   border-bottom: 1px solid var(--line-soft);
 }
@@ -220,7 +165,7 @@
 .wake-bar-label {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   flex: none;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
@@ -254,16 +199,19 @@
 .wake-edit-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 12px;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-md);
   color: var(--ink-3);
   font-size: var(--text-min);
+}
+.wake-edit-field .field {
+  margin: 0;
 }
 .wake-edit-textarea {
   max-height: 40vh;
   width: 100%;
   resize: vertical;
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   font: inherit;
   color: var(--ink-2);
   background: transparent;
@@ -336,7 +284,7 @@
   display: flex;
   justify-content: center;
   padding: 0 20px;
-  margin: 8px 0 8px;
+  margin: var(--space-sm) 0 var(--space-sm);
   /* `.chat-stream` runs 14px under whatever follows it; paint above it, as the
      composer does, so messages never show through the bar. */
   position: relative;
@@ -349,6 +297,6 @@
 }
 @media (max-width: 640px) {
   .needs-you-wrap {
-    padding: 0 12px;
+    padding: 0 var(--space-md);
   }
 }

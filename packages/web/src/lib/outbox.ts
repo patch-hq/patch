@@ -170,7 +170,7 @@ async function recheck(entry: OutboxEntry, files: OutgoingFile[]): Promise<void>
 /** Start the outbox: every stored turn picks up where the last page left it, its files drawn from their stored bytes. */
 export async function resumeOutbox(): Promise<void> {
   await outbox.resume();
-  for (const entry of outbox.list()) {
+  for (const entry of outbox.turns()) {
     const files: OutgoingFile[] = [];
     for (const f of entry.files) {
       const bytes = f.source ? await getBlob(f.source) : undefined;
@@ -195,5 +195,5 @@ export async function resumeOutbox(): Promise<void> {
 
 /** Forget every turn the outbox holds. */
 export function resetOutbox(): void {
-  for (const e of outbox.list()) outbox.discard(e.chatId, e.localId);
+  for (const e of outbox.turns()) outbox.discard(e.chatId, e.localId);
 }

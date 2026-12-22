@@ -6,17 +6,23 @@ import { ComposerDraftStore } from '../composer-drafts.js';
 import { DraftAttachmentStore } from '../draft-attachments.js';
 import { NewChatDraftStore } from '../new-chat-drafts.js';
 import { TaskStore } from '../tasks.js';
+import { ReportStore } from '../reports.js';
+import { registerReportRoutes } from '../reports-routes.js';
 import { sendExpoData } from '../notifications/expo.js';
 import { ViewPositionStore } from '../view-position.js';
+import { ListViewStore } from '../list-view.js';
 import { startHandoverPush } from '../view-position-push.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
 
 export interface DraftsArea {
   composerDrafts: ComposerDraftStore;
   viewPosition: ViewPositionStore;
+  listView: ListViewStore;
   newChatDrafts: NewChatDraftStore;
   tasks: TaskStore;
+  /** What agents handed the user with `patch_report` (spec/01 § Reports). */
+  agentReports: ReportStore;
   composerAttachments: DraftAttachmentStore;
   newChatAttachments: DraftAttachmentStore;
   /** Serving copies of attached files. */
@@ -26,7 +32,7 @@ export interface DraftsArea {
 /**
  * What the user has not finished or sent, kept on the server so any surface can
  * pick it up: composer and new-chat drafts, the files attached to them, and
- * where they were last looking.
+ * where they were last looking and how their chat list is shown.
  */
 export function buildDraftsArea(
   app: FastifyInstance,
@@ -43,11 +49,29 @@ export function buildDraftsArea(
   const viewPosition =
     opts.viewPosition ??
     new ViewPositionStore({ ...store, logger: log.child({ component: 'view-position' }) });
+  const listView =
+    opts.listView ??
+    new ListViewStore({ dataDir: accountDir, logger: log.child({ component: 'list-view' }) });
   const newChatDrafts =
     opts.newChatDrafts ??
     new NewChatDraftStore({ ...store, logger: log.child({ component: 'new-chat-drafts' }) });
   const tasks =
     opts.tasks ?? new TaskStore({ ...store, logger: log.child({ component: 'tasks' }) });
+  const agentReports =
+    opts.agentReports ??
+    new ReportStore({
+      dir: process.env['PATCH_REPORTS_DIR'] ?? join(accountDir, 'reports'),
+      nowMs: now,
+      idGenerator,
+      logger: log.child({ component: 'reports' }),
+    });
+  registerReportRoutes(app, {
+    logger: log.child({ component: 'reports' }),
+    registry,
+    roster: core.store.roster,
+    hostLink,
+    store: agentReports,
+  });
   const composerAttachments =
     opts.composerAttachments ??
     new DraftAttachmentStore({
@@ -95,8 +119,10 @@ export function buildDraftsArea(
   return {
     composerDrafts,
     viewPosition,
+    listView,
     newChatDrafts,
     tasks,
+    agentReports,
     composerAttachments,
     newChatAttachments,
     attachmentsDir,

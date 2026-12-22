@@ -110,7 +110,7 @@ export function StatusBadge({ badge, size = 12, statusKind }: Props): React.Reac
     return <WorkingPulse size={size} ringSize={ringSize} color={color} />;
   }
   // A FAILED chat (spec/14 § Status badges) — a drawn glyph, not a tinted
-  // dot, same as web: the states below already differ only by colour, which
+  // dot: the states below already differ only by colour, which
   // is no use to a colour-blind reader for the one state that means the
   // work didn't happen.
   // The server's held and cut-off states (spec/14 § Status badges, spec/15).

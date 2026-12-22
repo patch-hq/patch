@@ -1,18 +1,16 @@
 // ArtifactViewer — full-screen in-app view of a published artifact (spec/15 §
-// Artifacts; mirrors web's panel/new-tab choice in
-// `packages/web/src/lib/openArtifact.ts`, except mobile has no desktop web
-// panel to dock into, so the in-app view IS where every artifact opens). A
+// Artifacts). Mobile has no desktop web panel to dock into, so the in-app view
+// IS where every artifact opens. A
 // sandboxed WebView loads the artifact's served URL; Open in browser hands
 // the same URL to the OS browser for anyone who wants it there instead.
 //
 // Wiring: call `openArtifactViewer(url, title)` from the transcript card or
 // the artifact bar's chip, and mount `<ArtifactViewerHost />` once on the
-// chat-detail screen (mirrors MessageActions.tsx's store + Host split, so
+// chat-detail screen (the same store + Host split as MessageActions.tsx, so
 // both triggers share one modal instance).
 
 import React from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -29,6 +27,7 @@ import { ExternalLink, X } from 'lucide-react-native';
 import { space, typography, useTheme } from '../lib/theme';
 import { isRelayed, useLocalUri } from '../lib/servedFile';
 import { useArtifactViewerStore } from '../stores/artifactViewerStore';
+import { Spinner } from './ui/Spinner';
 
 /** Open the full-screen artifact viewer for the artifact served at `url`. */
 export function openArtifactViewer(url: string, title: string): void {
@@ -127,7 +126,7 @@ function Loading(): React.ReactElement {
       testID="artifact-viewer-loading"
       style={{ ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }}
     >
-      <ActivityIndicator size="large" color={colors.ink2} />
+      <Spinner color={colors.ink2} size={32} />
     </View>
   );
 }

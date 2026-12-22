@@ -160,7 +160,6 @@ describe('voice exchanges in the chat timeline', () => {
       label: 'Voice conversation',
       text: expect.stringContaining('nebula'),
     });
-    expect(userMsg).not.toHaveProperty('systemContext');
   });
 
   it('does not replay voice exchanges the agent already saw', async () => {

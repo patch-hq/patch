@@ -61,8 +61,8 @@ function withCapture<T>(
         PATCH_HOME: dir,
         PATCH_SERVER_URL: `http://127.0.0.1:${addr.port}`,
       };
-      delete env['PATCH_DAEMON_SOCKET'];
-      delete env['PATCH_DAEMON_LOCAL_KEY'];
+      delete env['PATCH_HOST_SOCKET'];
+      delete env['PATCH_HOST_LOCAL_KEY'];
       const done = (cb: () => void): void => {
         server.close(() => {
           rmSync(dir, { recursive: true, force: true });
@@ -98,7 +98,7 @@ function runCli(
   });
 }
 
-test('--script with --daemon-id: builds a script action with cwd as folder', async () => {
+test('--script with --host-id: builds a script action with cwd as folder', async () => {
   await withCapture(async (env, posted) => {
     const r = await runCli(
       [
@@ -111,7 +111,7 @@ test('--script with --daemon-id: builds a script action with cwd as folder', asy
         '--utc',
         '--script',
         './sync.sh',
-        '--daemon-id',
+        '--host-id',
         'H1',
         '--json',
       ],
@@ -128,18 +128,18 @@ test('--script with --daemon-id: builds a script action with cwd as folder', asy
   });
 });
 
-test('--script without a local host or --daemon-id fails loudly', async () => {
+test('--script without a local host or --host-id fails loudly', async () => {
   await withCapture(async (env, posted) => {
     const r = await runCli(['jobs', 'create', '--cron', '0 3 * * *', '--script', 'x'], env);
     assert.notEqual(r.code, 0);
-    assert.match(r.stderr, /--daemon-id/);
+    assert.match(r.stderr, /--host-id/);
     assert.equal(posted.length, 0);
   });
 });
 
 test('--script needs a trigger and rejects --command', async () => {
   await withCapture(async (env) => {
-    const a = await runCli(['jobs', 'create', '--script', 'x', '--daemon-id', 'H1'], env);
+    const a = await runCli(['jobs', 'create', '--script', 'x', '--host-id', 'H1'], env);
     assert.notEqual(a.code, 0);
     assert.match(a.stderr, /trigger/);
     const b = await runCli(
@@ -152,7 +152,7 @@ test('--script needs a trigger and rejects --command', async () => {
         'x',
         '--command',
         'y',
-        '--daemon-id',
+        '--host-id',
         'H1',
       ],
       env,

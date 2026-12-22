@@ -13,10 +13,10 @@ import { useBrowserViewStore } from '../stores/browserViewStore.js';
 import {
   STORE_BATCH_MS,
   usePresenceStore,
-  forgetFramesSaid,
   useChatStore,
   type Connection,
   usePreferencesStore,
+  requirePreferences,
 } from '@patch/client';
 import { setActiveWs, getActiveWs } from '../api/ws.js';
 import { serverWsUrl } from '../lib/serverOrigin.js';
@@ -24,7 +24,6 @@ import { __resetClientUpdateForTests } from '../connection/clientUpdate.js';
 
 const __resetWireMismatchReloadForTests = (): void => {
   __resetClientUpdateForTests();
-  forgetFramesSaid();
 };
 import { CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
@@ -196,6 +195,7 @@ const historyRow = (chatId: string, hostId = 'd1') => ({
   pinnedAt: null,
   disabled: false,
   lastUpdated: 1,
+  lastActivityAt: 1,
 });
 
 function sentOf(fake: FakeWS, type: string): Array<Record<string, unknown>> {
@@ -455,7 +455,7 @@ describe('Connection message dispatch — malformed frames', () => {
   });
 
   it('with Update automatically off, a bad frame stages the banner and does not reload', async () => {
-    const prefs = usePreferencesStore.getState().preferences;
+    const prefs = requirePreferences();
     usePreferencesStore.setState({ preferences: { ...prefs, autoUpdateHosts: false } });
     try {
       const { fake } = await connectAndOpen();
@@ -469,7 +469,7 @@ describe('Connection message dispatch — malformed frames', () => {
   });
 
   it('with Update automatically off, repeated bad frames log once and stage the banner once', async () => {
-    const prefs = usePreferencesStore.getState().preferences;
+    const prefs = requirePreferences();
     usePreferencesStore.setState({ preferences: { ...prefs, autoUpdateHosts: false } });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const setAvailable = vi.spyOn(useWebUpdateStore.getState(), 'setAvailable');
@@ -539,6 +539,7 @@ describe('Connection message dispatch — frames from a NEWER host (spec/03 § F
       chatStatus: { state: 'running', since: 0 },
       permissionMode: 'bypassPermissions',
       lastUpdated: 1700000000,
+      lastActivityAt: 1700000000,
       // Whatever the next host adds. This is the frame that drives the
       // sidebar and the chat view, so dropping it does not degrade the surface,
       // it stops it.
@@ -577,6 +578,7 @@ describe('Connection message dispatch — frames from a NEWER host (spec/03 § F
         chatId: 'c1',
         permissionMode: 'vibing', // not a real mode — this IS a bug
         lastUpdated: 1700000000,
+        lastActivityAt: 1700000000,
       });
 
       expect(reload).toHaveBeenCalledTimes(1);
@@ -721,7 +723,6 @@ describe('Connection dispatch — host refusals addressed to no chat (pending-sp
       type: 'chat.error',
       chatId: 'pending-spawn',
       error: { code: 'invalid_frame', message: 'host.update: host d1 did not update — reason' },
-      seq: -1,
     });
     expect(
       useUiStore.getState().errors.some((e) => (e.detail ?? '').includes('did not update')),
@@ -1332,6 +1333,7 @@ describe('Connection dispatch — chat.state clearing the voice permission banne
       chatId: 'c2',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 1,
+      lastActivityAt: 1,
     });
     expect(useVoiceStore.getState().permission).not.toBeNull();
     // Still awaiting-permission for c1 → banner stays.
@@ -1341,6 +1343,7 @@ describe('Connection dispatch — chat.state clearing the voice permission banne
       chatId: 'c1',
       chatStatus: { state: 'waiting_for_user', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
     });
     expect(useVoiceStore.getState().permission).not.toBeNull();
     // c1 leaves awaiting-permission → banner clears.
@@ -1350,6 +1353,7 @@ describe('Connection dispatch — chat.state clearing the voice permission banne
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 3,
+      lastActivityAt: 3,
     });
     expect(useVoiceStore.getState().permission).toBeNull();
   });
@@ -1363,6 +1367,7 @@ describe('Connection dispatch — chat.state clearing the voice permission banne
         chatId: 'c1',
         chatStatus: { state: 'idle', since: 0 },
         lastUpdated: 1,
+        lastActivityAt: 1,
       }),
     ).not.toThrow();
   });
@@ -1400,7 +1405,7 @@ describe('module-level active-ws registry + defaultWsUrl', () => {
 
 describe('Connection dispatch — terminal frames (spec/14 § Terminal)', () => {
   it('routes a terminal stream into the terminal store, not the chat stores', async () => {
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     useTerminalStore.getState().startSession('c1', '/p', 'sess-1');
     const { fake } = await connectAndOpen();
     fake.receive({ type: 'patch.terminal.ready', sessionId: 'sess-1', cwd: '/p' });
@@ -1418,7 +1423,7 @@ describe('Connection dispatch — terminal frames (spec/14 § Terminal)', () => 
   });
 
   it('an exit and an error both land in the session', async () => {
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     useTerminalStore.getState().startSession('c1', '/p', 'sess-1');
     useTerminalStore.getState().startSession('c2', '/p', 'sess-2');
     const { fake } = await connectAndOpen();
@@ -1431,22 +1436,6 @@ describe('Connection dispatch — terminal frames (spec/14 § Terminal)', () => 
     });
     expect(useTerminalStore.getState().sessions['c1']?.status).toBe('ended');
     expect(useTerminalStore.getState().sessions['c2']?.status).toBe('error');
-  });
-
-  it('still renders `too_many_sessions` from a host that has not been updated', async () => {
-    // The concurrency cap is gone, but hosts OTA separately from the server,
-    // so an out-of-date one can still emit this. It must stay legible rather
-    // than being dropped by the strict schema into a silently hanging prompt.
-    useTerminalStore.getState()._reset();
-    useTerminalStore.getState().startSession('c1', '/p', 'sess-1');
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'patch.terminal.error',
-      sessionId: 'sess-1',
-      code: 'too_many_sessions',
-      message: 'too many terminal sessions open (max 4)',
-    });
-    expect(useTerminalStore.getState().sessions['c1']?.status).toBe('error');
   });
 });
 

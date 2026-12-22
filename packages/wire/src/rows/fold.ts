@@ -1,10 +1,9 @@
-import { artifactRefOf } from '../artifact-ref.js';
 import { isHostAway } from '../chat-status-label.js';
 import { isTransientChatError, type WireEvent } from '../events.js';
-import { isRecoveryNotice } from '../recovery-line.js';
 import { isTurnFailureCode } from '../turn-failure.js';
 import { isLogged, isTurnStart, type Entry, type HeldEntry } from './entry.js';
 import { lineOf } from './lineOf.js';
+import { userTurnLine } from './turnLine.js';
 import {
   get,
   insert,
@@ -58,7 +57,6 @@ function messageFields(e: Of<'chat.message'>, spoken: boolean): Partial<Entry> {
   const out = stated({
     attachments: e.attachments?.length ? e.attachments : undefined,
     messageAt: e.createdAt,
-    systemContext: e.systemContext?.length ? e.systemContext : undefined,
     line: lineOf(e) ?? undefined,
     branchSendBack: e.branchSendBack,
     voiceHandoff: e.role === 'user' && isVoiceHandoff(e.content),
@@ -114,13 +112,11 @@ function foldRetryAttempt(w: Work, e: Of<'chat.message'>): boolean {
       : a,
   );
   const { turnFailure: _f, deliveryPending: _p, deliveryFailed: _d, ...rest } = anchor;
-  const context = e.systemContext;
   const attempts = [...settled, { seq: e.seq }];
   replace(w, anchor, {
     ...rest,
     attempts,
     pageable: settled.some((a) => a.failure !== undefined) || at < w.live.length - 1,
-    ...(context?.length ? { systemContext: [...(anchor.systemContext ?? []), ...context] } : {}),
   });
   // What the turn had already drawn belongs to the attempts before this one.
   for (let i = at + 1; i < w.live.length && !isTurnStart(w.live[i]!); i++) {
@@ -173,15 +169,13 @@ function onMessage(w: Work, e: Of<'chat.message'>): void {
     appendOnce(w, { key: `e${e.seq}`, seq: e.seq, rank: e.seq, kind: 'error', content: e.content });
     return;
   }
-  // Records of the retired recovery lines draw nothing.
-  if (e.role === 'system' && isRecoveryNotice(e)) return;
   if (e.role === 'system' && !e.branchSendBack) {
     appendOnce(w, {
       key: `s${e.seq}`,
       seq: e.seq,
       rank: e.seq,
       kind: 'line',
-      line: lineOf(e)!,
+      line: lineOf(e) ?? { type: 'notice', text: e.content },
       ...stated({ messageAt: e.createdAt }),
     });
     return;
@@ -411,14 +405,7 @@ function onQueued(w: Work, e: Of<'chat.queued'>): void {
       localId: e.localId,
       queued: true,
       ...stated({
-        line:
-          lineOf({
-            type: 'chat.message',
-            chatId: e.chatId,
-            role: 'user',
-            content: e.message,
-            seq: 0,
-          }) ?? undefined,
+        line: userTurnLine({ content: e.message }) ?? undefined,
       }),
       ...flags,
     });
@@ -469,7 +456,6 @@ function onToolResult(w: Work, e: Of<'chat.tool_result'>): void {
 function onArtifact(w: Work, e: Of<'chat.artifact'>): void {
   const key = `a${e.artifactId}`;
   const held = get(w, key);
-  const ref = artifactRefOf(e);
   const entry: Entry = {
     key,
     seq: e.seq,
@@ -478,7 +464,7 @@ function onArtifact(w: Work, e: Of<'chat.artifact'>): void {
     artifactId: e.artifactId,
     artifactTitle: e.title,
     artifactUrl: e.url,
-    ...(ref ? { artifactRef: ref } : {}),
+    artifactRef: e.ref,
     artifactPath: e.path,
     messageAt: e.updatedAt,
   };

@@ -35,8 +35,6 @@ const ALLOWED_PREFIXES = [
   '/api/views',
   // spec/06 § Finished chats — `patch threads finished` / `send-finished`.
   '/api/manager/finished',
-  // `patch manager home` — read or move the Manager's home host.
-  '/api/manager/home',
   // `patch surfaces list` — who is connected.
   '/api/presence',
   // `patch logs pull` — a paired device's developer log.
@@ -56,8 +54,13 @@ export function isRelayablePath(path: string): boolean {
   // relays (stop/send have their own host-to-host path). The account-wide chat
   // list is how the CLI turns a name or id prefix into a chat id for those.
   if (bare === '/api/chats') return true;
+  // spec/09 § `patch_report` — the agent's report, the chat named by the host.
+  if (bare === '/api/reports/agent') return true;
   if (/^\/api\/chats\/[^/]+\/(archive|hide|move|rename|pin)$/.test(bare)) return true;
   // An agent lists and archives its own chat's artifacts (`patch_artifact_list` / `patch_artifact_archive`).
+  // `patch_manager`: read the Manager's row (is it disabled) and switch it on or off. The Manager only, no other chat.
+  if (bare === '/api/chats/thread_manager' || bare === '/api/chats/thread_manager/disable')
+    return true;
   if (/^\/api\/chats\/[^/]+\/artifacts(\/archive)?$/.test(bare)) return true;
   return ALLOWED_PREFIXES.some((p) => bare === p || bare.startsWith(p + '/'));
 }

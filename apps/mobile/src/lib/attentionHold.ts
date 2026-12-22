@@ -1,14 +1,12 @@
 // The Unread view's predicate, with the row being read held in it (spec/15 §
 // View row → Unread). Opening a row marks it read, which would drop it out of the
 // view under the user's thumb; it is held, greyed like any read row, until they
-// open a DIFFERENT chat. Mirrors the web sidebar's held row, keyed off the same
-// `activeChatId`.
+// open a DIFFERENT chat.
 
 import React from 'react';
 import { useActiveChatStore } from '../stores/activeChatStore';
-import { type ChatRow, isRunning, useChatStore } from '@patch/client';
+import { type ChatRow, isRunning, needsAttention, useChatStore } from '@patch/client';
 import { roster, useRosterVersion } from '../stores/rosterIndex';
-import { needsAttention } from './attentionQueue';
 
 export function useHeldAttention(enabled: boolean): ((row: ChatRow) => boolean) | null {
   const status = useRosterVersion('status', enabled);

@@ -12,15 +12,7 @@
 
 import { usePresenceStore, hostNameOf } from '@patch/client';
 import React from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  BackHandler,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { BackHandler, Pressable, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { folderName } from '@patch/wire';
 import { api } from '../../../src/api/rest';
@@ -28,6 +20,8 @@ import { HostToolHeader } from '../../../src/components/HostToolHeader';
 import { isHostOffline, isSaveConflict } from '../../../src/lib/hostFiles';
 import { useGoBack } from '../../../src/lib/goBack';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';
+import { confirmDestructive, reportFailure } from '../../../src/lib/dialogs';
+import { Spinner } from '../../../src/components/ui/Spinner';
 
 interface Loaded {
   /** What is on disk as of the last read or save. */
@@ -81,16 +75,15 @@ export default function HostFileEditor(): React.ReactElement {
       if (isHostOffline(e)) {
         setOffline(true);
       } else if (isSaveConflict(e)) {
-        Alert.alert(
-          'Changed on disk',
-          'This file changed since you opened it, so your save was not written.',
-          [
-            { text: 'Keep editing', style: 'cancel' },
-            { text: 'Reload', style: 'destructive', onPress: () => void load() },
-          ],
-        );
+        confirmDestructive({
+          title: 'Changed on disk',
+          message: 'This file changed since you opened it, so your save was not written.',
+          cancel: 'Keep editing',
+          action: 'Reload',
+          onConfirm: () => void load(),
+        });
       } else {
-        Alert.alert('Save failed', (e as Error).message);
+        reportFailure('save', e);
       }
     } finally {
       setSaving(false);
@@ -103,10 +96,13 @@ export default function HostFileEditor(): React.ReactElement {
       goBack();
       return true;
     }
-    Alert.alert('Discard changes?', 'Your edits to this file have not been saved.', [
-      { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: goBack },
-    ]);
+    confirmDestructive({
+      title: 'Discard changes?',
+      message: 'Your edits to this file have not been saved.',
+      cancel: 'Keep editing',
+      action: 'Discard',
+      onConfirm: goBack,
+    });
     return true;
   }, [dirty, goBack]);
 
@@ -135,7 +131,7 @@ export default function HostFileEditor(): React.ReactElement {
               paddingHorizontal: space.md,
               paddingVertical: space.xs,
               marginRight: space.xs,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               backgroundColor: dirty ? colors.leaf : colors.paperRaised,
               opacity: saving ? 0.6 : 1,
             }}
@@ -163,10 +159,11 @@ export default function HostFileEditor(): React.ReactElement {
           {loadError}
         </Text>
       ) : loaded === null ? (
-        <ActivityIndicator
+        <Spinner
           testID="editor-loading"
           color={colors.leaf}
           style={{ margin: space.xl }}
+          size={24}
         />
       ) : (
         <TextInput

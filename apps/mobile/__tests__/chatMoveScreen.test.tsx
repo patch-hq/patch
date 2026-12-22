@@ -34,7 +34,6 @@ function report(hostId: string, hostName: string): void {
     hostVersion: '0.1.400',
     updateAvailable: false,
     permissionModeDefault: 'default',
-    runsManager: false,
     backends: [],
     components: [],
   });
@@ -51,7 +50,7 @@ describe('Chat Move screen', () => {
     __resetRouterMock();
     moveSpy.mockReset();
     usePresenceStore.setState({ hosts: {} });
-    useFolderStore.getState()._reset();
+    useFolderStore.setState(useFolderStore.getInitialState(), true);
     useChatStore.getState()._reset();
     report('mac', 'Mac');
     report('box', 'Hetzner');

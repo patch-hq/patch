@@ -56,6 +56,7 @@ describe('compaction line', () => {
       role: 'system',
       content: 'Context compacted',
       compaction: { trigger: 'auto', preTokens: 120_000, postTokens: 9_000 },
+      line: { type: 'compaction', trigger: 'auto', preTokens: 120_000, postTokens: 9_000 },
       seq: 2,
       createdAt: 2,
     } as never);

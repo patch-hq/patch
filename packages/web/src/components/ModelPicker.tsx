@@ -15,17 +15,16 @@
 // that must be mutually exclusive, and only the caller knows about its
 // siblings; owning `open` here would let two lists overlap.
 
-import { anyProviderConnected, usePreferencesStore } from '@patch/client';
-import { useLayoutEffect, useState, type ReactNode, type RefObject, type JSX } from 'react';
-import { createPortal } from 'react-dom';
 import {
-  compactModelLabel,
-  providerDescriptor,
-  providerForModel,
-  type ProviderId,
-  errorCopy,
-} from '@patch/wire';
-import { modelCatalogHostId, useModelCatalog, type ModelOption } from '../lib/models.js';
+  anyProviderConnected,
+  usePreferencesStore,
+  modelCatalogHostId,
+  useModelCatalog,
+  groupModelsByProvider,
+} from '@patch/client';
+import type { ReactNode, RefObject, JSX } from 'react';
+import { Popover } from './Popover.js';
+import { compactModelLabel, errorCopy } from '@patch/wire';
 import { modelSpentReason, useCredit } from '../lib/credit.js';
 import { ErrorDetail } from './ErrorDetail.js';
 
@@ -46,16 +45,6 @@ export interface ModelPickerProps {
    * the caller can see (see `useDismissOnClickOff`).
    */
   anchorRef: RefObject<HTMLDivElement | null>;
-  /** Placement of the pop-up, measured by the caller's `usePopupPlacement`. */
-  placement: { direction: 'up' | 'down'; maxHeight: number };
-  /**
-   * The pop-up element's ref. Only the `crumb` variant needs it: that pop-up is
-   * PORTALLED to the body, so it is not inside `anchorRef` and the caller's
-   * click-off dismissal would treat a press on the list as a press outside —
-   * closing it on pointer-down, before the click could ever reach an option.
-   * The caller must register this alongside `anchorRef`.
-   */
-  popupRef?: RefObject<HTMLDivElement | null>;
   /** `data-testid` for the pill; the pop-up's ids are shared between callers. */
   testId: string;
   /**
@@ -104,8 +93,6 @@ export function ModelPicker({
   open,
   onToggle,
   anchorRef,
-  placement,
-  popupRef,
   testId,
   variant = 'pill',
   disabled = false,
@@ -142,68 +129,15 @@ export function ModelPicker({
   const label = selected === null ? placeholder : compactModelLabel(selected, catalogueLabel);
   const rawId = selected !== null && label === selected;
 
-  // The crumb variant's pop-up is rendered into the document body, not next to
-  // its anchor. The chat header's crumb zone is `overflow: hidden` (it
-  // ellipsises a long folder path) and sits below the monitor bar in the
-  // stacking order, so an in-flow absolutely-positioned pop-up there is both
-  // clipped by its own container and painted over — the list opened and could
-  // not be clicked. A portal escapes both, and the anchor's measured rect keeps
-  // it pinned to the crumb.
-  const portalled = variant === 'crumb';
-  const [anchorRect, setAnchorRect] = useState<{
-    left: number;
-    top: number;
-    bottom: number;
-  } | null>(null);
-  useLayoutEffect(() => {
-    if (!portalled || !open) return;
-    function measure(): void {
-      const el = anchorRef.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      setAnchorRect({ left: r.left, top: r.top, bottom: r.bottom });
-    }
-    measure();
-    window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
-    return () => {
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('scroll', measure, true);
-    };
-  }, [portalled, open, anchorRef]);
-
-  const groups = groupByProvider(catalog.models);
+  const groups = groupModelsByProvider(catalog.models);
 
   const popup = !open ? null : (
-    <div
-      ref={popupRef}
-      className={`menu model-popup place-${placement.direction} ${portalled ? 'is-portalled' : ''}`}
-      style={
-        portalled && anchorRect !== null
-          ? placement.direction === 'down'
-            ? {
-                maxHeight: placement.maxHeight,
-                position: 'fixed',
-                left: anchorRect.left,
-                top: anchorRect.bottom + 4,
-              }
-            : {
-                // Anchored by `bottom`, not `top`: a list shorter than the
-                // measured `maxHeight` would otherwise render full-height from
-                // the top of that space down, leaving a gap between the popup
-                // and its anchor (see UsagePopover). Bottom-anchoring lets the
-                // box shrink-wrap its content and grow upward FROM the anchor;
-                // `maxHeight` (never floored — see popupPlacement.ts) keeps its
-                // top clear of the chat header.
-                maxHeight: placement.maxHeight,
-                position: 'fixed',
-                left: anchorRect.left,
-                bottom: window.innerHeight - anchorRect.top + 4,
-              }
-          : { maxHeight: placement.maxHeight }
-      }
-      data-testid="model-popup"
+    <Popover
+      anchorRef={anchorRef}
+      onClose={onToggle}
       role="listbox"
+      testId="model-popup"
+      className="model-popup"
     >
       {note !== null && catalog.status !== 'error' ? (
         <div className="model-popup-note" data-testid="model-popup-note">
@@ -302,7 +236,7 @@ export function ModelPicker({
           </div>
         );
       })}
-    </div>
+    </Popover>
   );
 
   const trigger = (
@@ -325,56 +259,8 @@ export function ModelPicker({
           ▾
         </span>
       </button>
-      {portalled ? null : popup}
+      {popup}
     </div>
   );
-
-  return portalled ? (
-    <>
-      {trigger}
-      {popup !== null ? createPortal(popup, document.body) : null}
-    </>
-  ) : (
-    trigger
-  );
-}
-
-/** The catalogue grouped by provider, the selected-first order kept inside each group. */
-function groupByProvider(models: readonly ModelOption[]): {
-  providerId: ProviderId;
-  label: string;
-  models: ModelOption[];
-}[] {
-  const order: ProviderId[] = [];
-  const byId = new Map<ProviderId, ModelOption[]>();
-  for (const m of models) {
-    const id = providerForModel(m.id);
-    if (!byId.has(id)) {
-      byId.set(id, []);
-      order.push(id);
-    }
-    byId.get(id)!.push(m);
-  }
-  return order.map((id) => ({
-    providerId: id,
-    label: id === 'codex' ? 'ChatGPT' : providerDescriptor(id).label,
-    models: [...byId.get(id)!].sort(newestFirst),
-  }));
-}
-
-/** "Opus 5.5" gives [5, 5]; a label with no number sorts after every numbered one. */
-function versionOf(label: string): number[] {
-  const m = /\d+(?:\.\d+)*/.exec(label);
-  return m ? m[0].split('.').map(Number) : [];
-}
-
-function newestFirst(a: { label: string }, b: { label: string }): number {
-  const x = versionOf(a.label);
-  const y = versionOf(b.label);
-  if (x.length === 0 || y.length === 0) return x.length === y.length ? 0 : x.length === 0 ? 1 : -1;
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    const d = (y[i] ?? 0) - (x[i] ?? 0);
-    if (d !== 0) return d;
-  }
-  return 0;
+  return trigger;
 }

@@ -1,18 +1,18 @@
 // Settings → Experimental features: one switch per feature, all off by default,
 // each hiding its own feature until switched on and writing the account-wide setting.
 
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { DEFAULT_SHARED_SETTINGS, EXPERIMENTAL_FEATURES } from '@patch/wire';
-import { visibleSettingsPages } from '../routes/settings/pages.js';
+import { settingsPagesFor } from '@patch/wire/settings';
 import { actionVisible, visibleShortcuts } from '../lib/shortcuts.js';
 import { resetSettingsState, makeFetch, renderSettings, json } from './settingsHarness.js';
 
 describe('Experimental features — settings', () => {
   beforeEach(() => {
     resetSettingsState();
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -23,8 +23,8 @@ describe('Experimental features — settings', () => {
     for (const f of EXPERIMENTAL_FEATURES) expect(DEFAULT_SHARED_SETTINGS[f.key]).toBe(false);
   });
 
-  const none = DEFAULT_PREFERENCES;
-  const ids = (prefs: typeof none): string[] => visibleSettingsPages(prefs).map((p) => p.id);
+  const none = DEFAULT_SHARED_SETTINGS;
+  const ids = (prefs: typeof none): string[] => settingsPagesFor('web', prefs).map((p) => p.id);
 
   it('shows each feature page only when that feature is on', () => {
     expect(ids(none)).toContain('experimental');
@@ -70,7 +70,7 @@ describe('Experimental features — settings', () => {
         if (u.includes('/api/settings') && init?.method === 'PATCH') {
           const body = JSON.parse(String(init.body)) as Record<string, unknown>;
           patches.push(body);
-          return json({ preferences: { ...DEFAULT_PREFERENCES, ...body } });
+          return json({ preferences: { ...DEFAULT_SHARED_SETTINGS, ...body } });
         }
         return null;
       }),
@@ -81,8 +81,8 @@ describe('Experimental features — settings', () => {
     }
     fireEvent.click(screen.getByTestId('experimental-terminal'));
     await waitFor(() => expect(patches).toEqual([{ experimentalTerminal: true }]));
-    expect(usePreferencesStore.getState().preferences.experimentalTerminal).toBe(true);
-    expect(usePreferencesStore.getState().preferences.experimentalFiles).toBe(false);
+    expect(requirePreferences().experimentalTerminal).toBe(true);
+    expect(requirePreferences().experimentalFiles).toBe(false);
   });
 
   it('Inbox is off by default and has its own toggle that writes experimentalInbox', async () => {
@@ -94,7 +94,7 @@ describe('Experimental features — settings', () => {
         if (u.includes('/api/settings') && init?.method === 'PATCH') {
           const body = JSON.parse(String(init.body)) as Record<string, unknown>;
           patches.push(body);
-          return json({ preferences: { ...DEFAULT_PREFERENCES, ...body } });
+          return json({ preferences: { ...DEFAULT_SHARED_SETTINGS, ...body } });
         }
         return null;
       }),
@@ -102,7 +102,7 @@ describe('Experimental features — settings', () => {
     renderSettings('/settings/experimental');
     fireEvent.click(await screen.findByTestId('experimental-inbox'));
     await waitFor(() => expect(patches).toEqual([{ experimentalInbox: true }]));
-    expect(usePreferencesStore.getState().preferences.experimentalTerminal).toBe(false);
+    expect(requirePreferences().experimentalTerminal).toBe(false);
   });
   it('Triage is off by default and has its own toggle that writes experimentalTriage', async () => {
     expect(DEFAULT_SHARED_SETTINGS.experimentalTriage).toBe(false);
@@ -113,7 +113,7 @@ describe('Experimental features — settings', () => {
         if (u.includes('/api/settings') && init?.method === 'PATCH') {
           const body = JSON.parse(String(init.body)) as Record<string, unknown>;
           patches.push(body);
-          return json({ preferences: { ...DEFAULT_PREFERENCES, ...body } });
+          return json({ preferences: { ...DEFAULT_SHARED_SETTINGS, ...body } });
         }
         return null;
       }),
@@ -121,6 +121,6 @@ describe('Experimental features — settings', () => {
     renderSettings('/settings/experimental');
     fireEvent.click(await screen.findByTestId('experimental-triage'));
     await waitFor(() => expect(patches).toEqual([{ experimentalTriage: true }]));
-    expect(usePreferencesStore.getState().preferences.experimentalTerminal).toBe(false);
+    expect(requirePreferences().experimentalTerminal).toBe(false);
   });
 });

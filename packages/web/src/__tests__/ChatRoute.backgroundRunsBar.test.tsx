@@ -52,6 +52,7 @@ function seedChats(
       pinnedAt: null,
       disabled: false,
       lastUpdated: 1,
+      lastActivityAt: 1,
     },
     ...others.map((o) => ({
       chatId: o.chatId,
@@ -65,6 +66,7 @@ function seedChats(
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     })),
   ]);
 }
@@ -123,6 +125,7 @@ describe('ChatRoute — no background runs bar', () => {
         chatStatus: { state: 'running', since: 0 },
         permissionMode: 'auto',
         lastUpdated: 2,
+        lastActivityAt: 2,
         pendingWake: null,
         todos: [],
       });

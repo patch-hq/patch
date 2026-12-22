@@ -1,5 +1,6 @@
 // Workspaces: the tabs a group is a window onto, and every operation that changes one.
 // A subject (any ref) has at most one workspace, shown by at most one group.
+import { newDraftId } from '@patch/client';
 import { withHistory } from './history.js';
 import { groupShowing, workspaceOf, workspaceOfTab } from './select.js';
 import { findGroup, newGroup, updateGroup } from './tree.js';
@@ -15,7 +16,7 @@ import {
   type Workspace,
 } from './types.js';
 
-export const newDraft = (): RefOf<'newChat'> => ({ kind: 'newChat', draft: crypto.randomUUID() });
+export const newDraft = (): RefOf<'newChat'> => ({ kind: 'newChat', draft: newDraftId() });
 
 export function emptyLayout(): Layout {
   const workspace = newWorkspace(newDraft());

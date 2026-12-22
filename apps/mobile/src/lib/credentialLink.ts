@@ -4,10 +4,6 @@
 // `patch-pair://` code (app/pair.tsx). No server address is built into the app,
 // so a link that is to yield a usable phone names the server too.
 //
-// Older links put anything, or nothing, where `pair` is (`patch://x?…`,
-// `patch://?…`). The link is recognised by its `credential` parameter alone, so
-// those still pair.
-//
 // A link is checked with the server BEFORE anything on the phone changes. Its
 // credential can already be dead — a link is single-use in effect, because
 // pairing again from the same phone revokes the surface it named — and adopting
@@ -34,9 +30,11 @@ export interface CredentialLink {
   server: string | null;
 }
 
-/** The credential (and server) `url` carries, or null when it is not a credential link. */
+/** The credential (and server) `url` carries, or null when it is not a `patch://pair` link. */
 export function parseCredentialLink(url: string): CredentialLink | null {
-  const params = Linking.parse(url).queryParams ?? {};
+  const { hostname, queryParams } = Linking.parse(url);
+  if (hostname !== 'pair') return null;
+  const params = queryParams ?? {};
   const credential = params['credential'];
   if (typeof credential !== 'string' || credential.length === 0) return null;
   const server = params['server'];
@@ -164,7 +162,7 @@ export async function openCredentialLink(url: string, adopted: () => void): Prom
       useUiStore
         .getState()
         .pushError(errorCopy.title('pairingLinkUnchecked'), { detail: 'Try the link again.' });
-    } else if (verdict.kind === 'expired' || verdict.kind === 'server too old') {
+    } else if (verdict.kind === 'expired') {
       // A link carries no device key, so its credential cannot be renewed.
       useUiStore.getState().pushError(errorCopy.title('pairingLinkExpired'), {
         detail: 'Make a new one on your computer.',

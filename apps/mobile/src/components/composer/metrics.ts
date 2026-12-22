@@ -13,10 +13,10 @@ export const FIELD_BUTTON_INSET = (COMPOSER_MIN_HEIGHT - FIELD_BUTTON_SIZE) / 2;
 /** Text keeps clear of the corner buttons by this much each side. */
 export const FIELD_PAD_SIDE = FIELD_BUTTON_SIZE + FIELD_BUTTON_INSET + space.xs;
 /**
- * The draft's type, shared by the input and the mirrors drawn over it (chips,
- * live dictation). They must lay out identically: a mirror in a different face
- * or line height wraps and stacks the lines differently from the input that
- * sizes and scrolls the box, so its last line ends up under the bottom edge.
+ * The draft's type, shared by the input and the live-dictation mirror drawn over
+ * it. They must lay out identically: a mirror in a different face or line height
+ * wraps and stacks the lines differently from the input that sizes and scrolls
+ * the box, so its last line ends up under the bottom edge.
  */
 export const FIELD_TEXT = { fontFamily: fonts.body, fontSize: 16, lineHeight: 22 } as const;
 /** Send and Stop are the one filled circle in the row, the size the Pad draws. */

@@ -48,6 +48,25 @@ export default [
     },
   },
   {
+    // Hermes (the phone) lacks some Intl functions Node and browsers have; a call that works in vitest throws on the phone.
+    files: [
+      'packages/wire/src/**/*.ts',
+      'packages/client/src/**/*.{ts,tsx}',
+      'apps/mobile/src/**/*.{ts,tsx}',
+    ],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'Intl',
+          property: 'supportedValuesOf',
+          message:
+            'Hermes has no Intl.supportedValuesOf: use a fixed list (see wire/src/time-zones.ts).',
+        },
+      ],
+    },
+  },
+  {
     files: ['packages/web/src/**/*.{ts,tsx}', 'apps/mobile/src/**/*.{ts,tsx}'],
     ignores: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
     rules: {

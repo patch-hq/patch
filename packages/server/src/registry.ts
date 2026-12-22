@@ -7,7 +7,6 @@
 // Implements `RevocationStoreInterface` from @patch/auth so the server's
 // auth gate can plug straight in.
 
-import { parsePersisted } from './persisted-json.js';
 import {
   existsSync,
   readFileSync,
@@ -26,8 +25,6 @@ import {
   type UserKeypair,
 } from '@patch/auth';
 import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
-import { ManagerHomeError } from './manager-home-error.js';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
 
 const SurfaceRecord = z
   .object({
@@ -117,17 +114,14 @@ export interface AccountRecord {
 const PushTokenRecord = z
   .object({
     surfaceId: z.string().min(1),
-    /**
-     * Account that owns this surface (group 12 DX-4). Optional only for
-     * back-compat with pre-fix registry files; new writes always set it.
-     * `listPushTokens(accountId)` filters on this so multi-account
-     * deployments (when they arrive) don't leak tokens across boundaries.
-     */
-    accountId: z.string().min(1).optional(),
+    /** Account that owns this surface; `listPushTokens(accountId)` filters on it so tokens never cross accounts. */
+    accountId: z.string().min(1),
     token: z.string().min(1),
     registeredAt: z.number().int(),
     /** The phone rings an agent's call natively from a data-only push (spec/09 § `patch_call`). */
     ringsNatively: z.boolean().optional(),
+    /** The phone rings a timer natively, until it is stopped, from a data-only push (spec/16 § Timers and alarms). */
+    ringsTimers: z.boolean().optional(),
   })
   .strict();
 export type PushTokenRecord = z.infer<typeof PushTokenRecord>;
@@ -143,22 +137,6 @@ const ProjectFoldersRecord = z
   .strict();
 export type ProjectFoldersRecord = z.infer<typeof ProjectFoldersRecord>;
 
-/** One change of the Manager's home host (spec/06 § Changing home). */
-const ManagerHandoverRecord = z
-  .object({
-    hostId: z.string().min(1),
-    epoch: z.number().int().positive(),
-    /** The next seq of each special thread, by chat id. */
-    nextSeqs: z.record(z.string().min(1), z.number().int().nonnegative()),
-    fromHostName: z.string().min(1),
-    toHostName: z.string().min(1),
-    message: z.string(),
-    /** The Manager folder the move put back to the default; it was on the old home. */
-    folderReset: z.string().min(1).optional(),
-  })
-  .strict();
-export type ManagerHandoverRecord = z.infer<typeof ManagerHandoverRecord>;
-
 const RegistryFile = z
   .object({
     version: z.literal(1),
@@ -169,17 +147,6 @@ const RegistryFile = z
      * number of hosts"). One record per host, in registration order.
      */
     daemonKeys: z.array(DaemonKeyRecord),
-    /**
-     * The host running the Manager (spec/06 § Where special
-     * threads run). The user chooses it; `null` until chosen, in which case
-     * the first registered host holds it. It never moves by itself.
-     */
-    managerHostId: z.string().min(1).nullable(),
-    /**
-     * The last change of home, kept so a new home that was offline when it was
-     * made is told when it attaches. It acts on each `epoch` once.
-     */
-    managerHandover: ManagerHandoverRecord.optional(),
     /** Group 11: Expo push tokens per surface. */
     pushTokens: z.array(PushTokenRecord).optional(),
     /** Configurable project-launch folders per account (Settings → Project folders). */
@@ -212,7 +179,6 @@ const EMPTY: RegistryFile = {
   account: null,
   surfaces: [],
   daemonKeys: [],
-  managerHostId: null,
 };
 
 export class Registry implements RevocationStoreInterface {
@@ -236,48 +202,9 @@ export class Registry implements RevocationStoreInterface {
       return r;
     }
     const raw = readFileSync(path, 'utf8');
-    const rawObj: unknown = parsePersisted(raw);
-    // Back-compat guard: accounts bootstrapped before the server became the
-    // credential authority (spec/10-auth) persisted only the account PUBLIC
-    // key. The current schema requires `userPrivateKey`, which the server
-    // cannot derive from the public key — so a plain `RegistryFile.parse()`
-    // just throws a raw ZodError and crash-loops. Detect that exact case and
-    // fail with an actionable migration instruction instead.
-    const acct = (rawObj as { account?: Record<string, unknown> } | null)?.account;
-    if (
-      acct &&
-      typeof acct === 'object' &&
-      typeof acct.userPublicKey === 'string' &&
-      typeof acct.userPrivateKey !== 'string'
-    ) {
-      throw new Error(
-        `registry.json at ${path} has a legacy account with no userPrivateKey ` +
-          `(bootstrapped before the server became the credential authority). ` +
-          `The server signs surface credentials with the account private key and ` +
-          `cannot derive it from the public key. Migrate with:\n` +
-          `  pnpm --filter @patch/server migrate:account-key --data-dir <dataDir> --key-file <account-private-key-file>\n` +
-          `The supplied key must derive to userPublicKey ${acct.userPublicKey}.`,
-      );
-    }
-    // Migration: the field was named `fcmTokens` when it held native FCM
-    // device tokens (pre-Expo-push). There's no way to derive an Expo push
-    // token from an old FCM one, and the surface re-registers on its next
-    // launch anyway (`push.ts` calls the register endpoint on every boot), so
-    // the old values are dead weight — strip the stale key rather than let
-    // `RegistryFile.parse`'s `.strict()` schema reject the whole file over a
-    // field it no longer knows.
-    if (rawObj && typeof rawObj === 'object' && 'fcmTokens' in rawObj) {
-      delete (rawObj as Record<string, unknown>)['fcmTokens'];
-    }
-    // Migration: a handover recorded before `nextSeqs` held
-    // the Manager's next seq alone, as `nextSeq`.
-    const handover = (rawObj as { managerHandover?: Record<string, unknown> } | null)
-      ?.managerHandover;
-    if (handover && typeof handover === 'object' && 'nextSeq' in handover) {
-      handover['nextSeqs'] = { [SPECIAL_THREAD_IDS.manager]: handover['nextSeq'] };
-      delete handover['nextSeq'];
-    }
-    const parsed = RegistryFile.parse(rawObj);
+    // The Manager's home used to be recorded here; it is the chat row's host now.
+    const { managerHostId: _home, managerHandover: _handover, ...kept } = JSON.parse(raw);
+    const parsed = RegistryFile.parse(kept);
     const registry = new Registry(path, dataDir, parsed);
     registry.mergeDuplicateSurfaces();
     return registry;
@@ -553,49 +480,6 @@ export class Registry implements RevocationStoreInterface {
   }
 
   /**
-   * The host running the Manager (spec/06). Defaults to the first registered
-   * host so exactly one host holds it as soon as one exists.
-   */
-  managerHostId(): string | null {
-    const explicit = this.state.managerHostId;
-    if (explicit !== null && this.isRegisteredHost(explicit)) return explicit;
-    return this.registeredHostIds()[0] ?? null;
-  }
-
-  /** Make one host the one running the Manager. Throws if unregistered. */
-  setManagerHostId(hostId: string): void {
-    if (!this.isRegisteredHost(hostId)) {
-      throw new Error(`Registry.setManagerHostId: no host registered as ${hostId}`);
-    }
-    this.state.managerHostId = hostId;
-    this.flush();
-  }
-
-  /** The last change of home, if there has been one. */
-  managerHandover(): ManagerHandoverRecord | null {
-    return this.state.managerHandover ?? null;
-  }
-
-  /**
-   * The user moves the Manager's home: record the host and the handover the new
-   * home is to act on, numbered after the previous change.
-   */
-  changeManagerHome(
-    hostId: string,
-    handover: Omit<ManagerHandoverRecord, 'hostId' | 'epoch'>,
-  ): ManagerHandoverRecord {
-    this.setManagerHostId(hostId);
-    const record: ManagerHandoverRecord = {
-      hostId,
-      epoch: (this.state.managerHandover?.epoch ?? 0) + 1,
-      ...handover,
-    };
-    this.state.managerHandover = record;
-    this.flush();
-    return record;
-  }
-
-  /**
    * Every host registered against this account, in registration order
    * (spec/03 § Host events — a host-addressed frame names one of these).
    */
@@ -644,7 +528,6 @@ export class Registry implements RevocationStoreInterface {
     for (const rec of expired) {
       const idx = this.state.daemonKeys.indexOf(rec);
       this.state.daemonKeys[idx] = { ...rec, revoked: true };
-      if (this.state.managerHostId === rec.hostId) this.state.managerHostId = null;
     }
     this.flush();
     return expired.map((d) => d.hostId);
@@ -674,35 +557,16 @@ export class Registry implements RevocationStoreInterface {
    * so out of every roster and the host-addressing gate) at once. Pairing the
    * host again replaces the tombstone (`setDaemonKey`).
    *
-   * The Manager never moves by itself (spec/06 § Changing home): the home host
-   * is refused while another host remains, so the user picks the new home and
-   * sees the handover first. The last host can go; the account then has no
-   * home until a host is paired again.
-   *
    * Throws naming the id when it is not a registered host.
    */
   removeHost(hostId: string): void {
     if (!this.isRegisteredHost(hostId)) {
       throw new Error(`Registry.removeHost: no host registered as ${hostId}`);
     }
-    this.refuseRemovingHome(hostId);
     const idx = this.state.daemonKeys.findIndex((d) => d.hostId === hostId);
     const rec = this.state.daemonKeys[idx] as DaemonKeyRecord;
     this.state.daemonKeys[idx] = { ...rec, revoked: true };
-    if (this.state.managerHostId === hostId) this.state.managerHostId = null;
     this.flush();
-  }
-
-  /** Throws `ManagerHomeError('is_home')` when removing `hostId` would move the Manager. */
-  private refuseRemovingHome(hostId: string): void {
-    if (this.managerHostId() !== hostId) return;
-    if (this.registeredHostIds().length <= 1) return;
-    const name = this.hostLabel(hostId);
-    throw new ManagerHomeError(
-      'is_home',
-      `${name} is the Manager's home. Choose a new home in Settings → Manager ` +
-        `(or \`patch manager home --set <host>\`) before removing it.`,
-    );
   }
 
   // --- revocation (RevocationStoreInterface) ---
@@ -727,7 +591,6 @@ export class Registry implements RevocationStoreInterface {
     }
     const dIdx = this.state.daemonKeys.findIndex((d) => d.hostId === id);
     if (dIdx >= 0) {
-      if (this.isRegisteredHost(id)) this.refuseRemovingHome(id);
       const rec = this.state.daemonKeys[dIdx] as DaemonKeyRecord;
       this.state.daemonKeys[dIdx] = { ...rec, revoked: true };
       this.flush();
@@ -759,6 +622,8 @@ export class Registry implements RevocationStoreInterface {
     fresh?: boolean;
     /** The phone rings an agent's call natively from a data-only push. */
     ringsNatively?: boolean;
+    /** The phone rings a timer natively from a data-only push. */
+    ringsTimers?: boolean;
   }): PushTokenRecord {
     const surfaceIdx = this.state.surfaces.findIndex((s) => s.surfaceId === input.surfaceId);
     const surface = this.state.surfaces[surfaceIdx];
@@ -777,6 +642,7 @@ export class Registry implements RevocationStoreInterface {
       token: input.token,
       registeredAt: input.registeredAt,
       ...(input.ringsNatively === true ? { ringsNatively: true } : {}),
+      ...(input.ringsTimers === true ? { ringsTimers: true } : {}),
     };
     if (existing >= 0) {
       tokens[existing] = record;
@@ -826,11 +692,6 @@ export class Registry implements RevocationStoreInterface {
 
   /**
    * List Expo push tokens for an account. Excludes revoked surfaces.
-   *
-   * Group 12 (DX-4): properly scopes by `accountId`. Pre-fix records without
-   * an `accountId` field are included only for the bootstrapped account
-   * (the singleton-account assumption holds for upgrade paths). Multi-account
-   * deployments will always write `accountId` going forward.
    */
   listPushTokens(accountId: string): string[] {
     // A phone re-paired as a new surface holds the same token under two ids; it
@@ -841,21 +702,16 @@ export class Registry implements RevocationStoreInterface {
   /** The same live tokens as `listPushTokens`, with the surface each belongs to. */
   listPushTokenRecords(
     accountId: string,
-  ): { surfaceId: string; token: string; ringsNatively?: boolean }[] {
+  ): { surfaceId: string; token: string; ringsNatively?: boolean; ringsTimers?: boolean }[] {
     const tokens = this.state.pushTokens ?? [];
     const revoked = new Set(this.state.surfaces.filter((s) => s.revoked).map((s) => s.surfaceId));
-    const singletonAccountId = this.state.account?.accountId;
     return tokens
-      .filter((t) => !revoked.has(t.surfaceId))
-      .filter((t) => {
-        if (t.accountId) return t.accountId === accountId;
-        // Legacy record (no accountId): attribute to the singleton account.
-        return singletonAccountId === accountId;
-      })
+      .filter((t) => !revoked.has(t.surfaceId) && t.accountId === accountId)
       .map((t) => ({
         surfaceId: t.surfaceId,
         token: t.token,
         ...(t.ringsNatively === true ? { ringsNatively: true } : {}),
+        ...(t.ringsTimers === true ? { ringsTimers: true } : {}),
       }));
   }
 

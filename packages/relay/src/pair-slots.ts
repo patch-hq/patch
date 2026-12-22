@@ -46,9 +46,8 @@ export interface PairSlotDirect {
 }
 
 /**
- * What a lookup answers. `servers` is the original shape and stays what older
- * clients read; `direct` is new, so an older client simply never sees a
- * public-address server (it cannot use one) instead of misreading it.
+ * What a lookup answers: servers reached through the relay by channel, and servers with a
+ * public address reached directly.
  */
 export interface PairSlotAnswer {
   servers: PairSlotServer[];
@@ -238,8 +237,7 @@ export async function lookupPairSlot(
   if (res.status !== 200)
     throw new Error(`The relay could not look the code up (HTTP ${res.status})`);
   const body = (await res.json()) as { servers?: PairSlotServer[]; direct?: PairSlotDirect[] };
-  if (!Array.isArray(body.servers))
+  if (!Array.isArray(body.servers) || !Array.isArray(body.direct))
     throw new Error('The relay answered a code lookup with nonsense');
-  // A relay from before public-address slots has no `direct`: that is no servers, not an error.
-  return { servers: body.servers, direct: Array.isArray(body.direct) ? body.direct : [] };
+  return { servers: body.servers, direct: body.direct };
 }

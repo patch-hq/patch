@@ -4,6 +4,8 @@ import { api, ApiError } from '../../api/rest.js';
 import type { SendOptions } from '../../components/composer/useSendPipeline.js';
 import {
   saveLastNewChat,
+  submitChange,
+  usePresenceStore,
   useChatStore,
   useComposerDraftStore,
   useNewChatDraftStore,
@@ -79,7 +81,7 @@ export function useNewChatSend({
     void createThenRun((id) => void startMeeting(id));
   }, [newChatMeetingRequested, folder]);
 
-  async function createChatInFolder(localId: string): Promise<string | null> {
+  async function createChatInFolder(): Promise<string | null> {
     lastCreateFailure.current = null;
     const trimmed = folder.trim();
     if (!trimmed) {
@@ -92,12 +94,20 @@ export function useNewChatSend({
       return null;
     }
     if (submitting) return null;
+    if (pickerHostId === null) {
+      pushError(errorCopy.title('chooseHost'));
+      return null;
+    }
     setSubmitting(true);
     try {
       // A typed path the host does not have must not go out: the send would
       // only fail. Ask the host, and if it is missing, open the picker where
-      // "Create" is offered.
-      if (pickerHostId !== null && !folderOptions.includes(trimmed)) {
+      // "Create" is offered. Only a live link can ask; offline, the host's own
+      // refusal comes back on the held spawn.
+      if (
+        usePresenceStore.getState().connection === 'connected' &&
+        !folderOptions.includes(trimmed)
+      ) {
         try {
           await api.browseFolders(pickerHostId, trimmed);
         } catch (err) {
@@ -112,61 +122,33 @@ export function useNewChatSend({
           throw err;
         }
       }
-      if (pickerHostId === null) {
-        pushError(errorCopy.title('chooseHost'));
-        setSubmitting(false);
-        return null;
-      }
       // `model` rides ONLY when the user named one. Omitted, the host resolves
       // it from its own last-used value and records this chat's model as the
       // new one (spec/04 § Spawn). Sending the surface's idea of a default
       // instead is what overwrote a host's last-used model on every spawn.
-      const res = (await api.createChat({
+      const chatId = crypto.randomUUID();
+      await submitChange('chat.spawn', {
+        chatId,
         hostId: pickerHostId,
         folder: trimmed,
-        localId,
         ...(model === null ? {} : { model }),
         ...(preferredAccountId !== null ? { preferredAccountId } : {}),
         ...(continuedFrom !== undefined ? { continuedFrom } : {}),
-      })) as { chatId: string };
+      });
       // Created before anything is sent into it: if the user leaves it
       // empty, it goes (spec/14 § New chat drafts).
-      markUnsentNewChat(res.chatId);
+      markUnsentNewChat(chatId);
       // The first message and any refusal of the spawn land in this chat before the route shows it.
-      useChatStore.getState().show(res.chatId);
+      useChatStore.getState().show(chatId);
       // Started from a task (spec/14 § Tasks view): file the new chat in it.
       if (chosenTask !== undefined) {
-        sendTaskOp({ kind: 'chat.assign', chatId: res.chatId, taskId: chosenTask.id });
+        sendTaskOp({ kind: 'chat.assign', chatId, taskId: chosenTask.id });
         useDraftTaskStore.getState().setDraftTask(draftId, null);
       }
       saveLastNewChat({ hostId: pickerHostId, folder: trimmed, model });
-      return res.chatId;
+      return chatId;
     } catch (err) {
-      let code: string;
-      let msg: string;
-      if (err instanceof ApiError) {
-        const body = err.body as {
-          message?: string;
-          error?: string;
-          retractChatId?: string;
-        } | null;
-        code = body?.error ?? err.message;
-        msg = body?.message ?? '';
-        // The refusal names the chatId the host's `chat.error` was fanned out
-        // under (server: POST /api/chats). That frame reached this surface over
-        // the WS a moment ago and seeded a row for a chat that does not exist —
-        // the ghost "New chat" rows a run of failed spawns used to leave in the
-        // sidebar. Retract it, which also tombstones the id so the same frame
-        // arriving late (the two race — different connections) can't re-seed it.
-        if (body?.retractChatId) useChatStore.getState().retractChat(body.retractChatId);
-      } else {
-        code = '';
-        msg = (err as Error).message;
-      }
-      // Surfaced as one error toast (spec/12 — the 400 folder_not_found must
-      // not fail silently, and must not be said twice either), humanised down
-      // to one sentence with the code kept in the toast's Details.
-      const human = errorCopy.fromCode({ code, message: msg }, 'spawn');
+      const human = errorCopy.fromCode({ code: '', message: (err as Error).message }, 'spawn');
       pushError(human.title, humanToast(human));
       lastCreateFailure.current = {
         sentence: human.title.text,
@@ -183,8 +165,8 @@ export function useNewChatSend({
   function resolveNewChatId(): Promise<string | null> {
     return ensureDraftChat(draftId, {
       committed: useNewChatDraftStore.getState().drafts[draftId]?.chatId,
-      create: async (localId) => {
-        const id = await createChatInFolder(localId);
+      create: async () => {
+        const id = await createChatInFolder();
         if (id === null) throw new Error('chat not created');
         return id;
       },

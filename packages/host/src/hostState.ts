@@ -39,13 +39,6 @@ const HostStateFile = z
     hostName: z.string().min(1).optional(),
     /** This host's DEFAULT permission mode (`host.settings`). */
     permissionModeDefault: PermissionMode.optional(),
-    /** Does the server have this host running the Manager (`host.set_manager`)? */
-    runsManager: z.boolean().optional(),
-    /**
-     * The last change of the Manager's home this host acted on
-     * (`host.manager_handover`), so the same one told twice is acted on once.
-     */
-    managerEpoch: z.number().int().nonnegative().optional(),
     /**
      * The model this host's next model-less spawn runs on — the ACCOUNT's
      * `defaultModel`, mirrored down by the server (`host.settings`).
@@ -87,42 +80,21 @@ const HostStateFile = z
     elevenLabsModel: z.string().min(1).optional(),
     elevenLabsSpeechModel: z.string().min(1).optional(),
     /**
-     * How many user messages between auto-regen of the chat name
-     * (`host.settings` → `chatNameInterval`). `0` disables periodic regen.
-     * Absent means 0 (initial message only, the old behaviour).
-     */
-    chatNameInterval: z.number().int().nonnegative().optional(),
-    /**
      * The Manager's bounded context window (`host.settings` →
      * `managerContextWindow`, spec/06 § Bounded context). Absent means
      * the host's own generous built-in default stands.
      */
     managerContextWindow: z.number().int().positive().optional(),
     /**
-     * The last `managerPrompt` and `managerFolder` the server sent (spec/06 §
-     * Manager prompt and folder), so a Manager turn before the next snapshot
-     * still has them. Absent until the first one.
+     * The goal judge's settings (`shared` → `goalModel`, `goalStringency`,
+     * spec/04 § Goals), kept so a host that restarts before the server's first
+     * push still judges goals the way Settings says. Absent means the built-in
+     * defaults stand.
      */
-    managerPrompt: z.string().min(1).optional(),
-    managerFolder: z.string().optional(),
-    /**
-     * The goal judge's settings (`shared` → `goalGuidance`, `goalModel`,
-     * `goalStringency`, spec/04 § Goals), kept so a host that restarts before the
-     * server's first push still judges goals the way Settings says. Absent means
-     * the built-in defaults stand.
-     */
-    goalGuidance: z.string().optional(),
-    watchCheckInPrompt: z.string().min(1).optional(),
     watchCheckInMinutes: z.number().int().positive().optional(),
     goalModel: z.string().min(1).optional(),
     goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
-    /**
-     * Whether this host automatically retries a turn blocked by a Claude API
-     * usage/rate limit. When true the host parks the pending user message and
-     * re-queues it once the limit resets (or after a 60-second backoff).
-     */
     autoJobs: AutoJobSettings.optional(),
-    autoResumeRateLimit: z.boolean().optional(),
     /** The shared `limitBehaviour` as last applied (spec/10 § When an account hits a limit). */
     limitBehaviour: LimitBehaviour.optional(),
     /** Whether this host installs a published build on its own (shared `autoUpdateHosts`). */
@@ -135,22 +107,6 @@ const HostStateFile = z
      */
     questionExpiry: z.boolean().optional(),
     questionExpirySeconds: z.number().int().positive().optional(),
-    /** The text an expired question tells the agent; absent means the default. */
-    questionExpiredPrompt: z.string().min(1).optional(),
-    /**
-     * Per-host system prompt override passed to the SDK query's `systemPrompt`
-     * option. Empty string means cleared (use SDK default). Absent means no
-     * override (Task 3).
-     */
-    harnessSystemPrompt: z.string().optional(),
-    /**
-     * Per-host override of the built-in patch-tools guidance appended to the
-     * system prompt. Absent means the built-in default; empty string means the
-     * user turned it off.
-     */
-    harnessToolsPrompt: z.string().optional(),
-    /** Edits of Patch tools' descriptions (`shared` → `toolPromptOverrides`). */
-    toolPromptOverrides: z.record(z.string(), z.string()).optional(),
     /** The user's edits of Patch's prompts, by catalogue id (`shared` → `promptOverrides`). */
     promptOverrides: PromptOverrides.optional(),
     /** The small-job model list (shared `smallJobModels`); absent until the first snapshot. */
@@ -175,22 +131,8 @@ const HostStateFile = z
      * host defaults it to `false`.
      */
     harnessMemoryEnabled: z.boolean().optional(),
-    /** LEGACY — the retired Browser tools toggle; read by nothing. Kept so an old file does not warn. */
-    harnessBrowserToolsEnabled: z.boolean().optional(),
-    /**
-     * The account's MCP servers (`mcpServers.ts`), as of the last snapshot. On a
-     * host from before they were shared this is the host's own list, handed to
-     * the account once (`handedOff`).
-     */
+    /** The account's MCP servers (`mcpServers.ts`), as of the last snapshot. */
     harnessMcpServers: McpServerList.optional(),
-    /** Whether what this host kept to itself has been handed to the account (`host.handoff`). */
-    handedOff: z.boolean().optional(),
-    /**
-     * Remote MCP servers, by URL, that named an entry of this host's retired
-     * `secrets.json` for their token. The token goes to the account once, then
-     * this is emptied (`handoff.ts`).
-     */
-    mcpTokenSecrets: z.record(z.string().url(), z.string().min(1)).optional(),
     /** The top-level keys of `~/.claude/settings.json` the account's text last wrote, so it knows what it may remove. */
     claudeSettingsManagedKeys: z.array(z.string()).optional(),
     /** Whether Patch's own tools server is wired into chats. Absent means on. */
@@ -202,19 +144,14 @@ const HostStateFile = z
     /** Patch's own tool groups switched off for every chat's agent (Settings → Tools). */
     agentToolGroupsOff: z.array(ToolGroup).optional(),
     /**
-     * LEGACY — the retired CLAUDE.md toggle. The shipped Manager/
-     * Speakers CLAUDE.md now always loads; a persisted `false` is ignored
-     * (and logged once) rather than honoured, and nothing writes this any
-     * more. Kept in the schema so an old file does not warn.
-     */
-    harnessClaudeMdEnabled: z.boolean().optional(),
-    /**
      * Computer use — the coordinate `patch_browser_mouse` / `patch_browser_key`
      * tools — is off until the user says otherwise: each chat's first use asks
      * Deny / Allow / Always allow. Always allow lands here. Absent means never
      * granted.
      */
     computerUseAlwaysAllowed: z.boolean().optional(),
+    /** How many of the host's one-time migrations have run (`hostMigrations.ts`). Absent means none. */
+    migrations: z.number().int().nonnegative().optional(),
     /** Screen control's mode on this host (spec/02 § Screen control). Absent means Always ask. */
     screenControl: ScreenMode.optional(),
   })
@@ -239,54 +176,6 @@ export type HostStateFile = z.infer<typeof HostStateFile>;
 /** Keys this host knows, so a stripped one can be named in the warning. */
 const KNOWN_HOST_STATE_KEYS = new Set(Object.keys(HostStateFile.shape));
 
-/**
- * A remote MCP server saved with a `tokenSecret` (an entry of this host's retired
- * secrets.json) loses the name from the server and keeps it, by URL, in
- * `mcpTokenSecrets` for the handoff to read.
- */
-function migrateMcpTokenSecrets(raw: unknown): unknown {
-  if (typeof raw !== 'object' || raw === null) return raw;
-  const state = raw as { harnessMcpServers?: unknown; mcpTokenSecrets?: Record<string, string> };
-  if (!Array.isArray(state.harnessMcpServers)) return raw;
-  for (const s of state.harnessMcpServers as Record<string, unknown>[]) {
-    if (typeof s !== 'object' || s === null || !('tokenSecret' in s)) continue;
-    if (typeof s['tokenSecret'] === 'string' && typeof s['url'] === 'string') {
-      state.mcpTokenSecrets = { ...state.mcpTokenSecrets, [s['url']]: s['tokenSecret'] };
-    }
-    delete s['tokenSecret'];
-  }
-  return raw;
-}
-
-/**
- * An MCP server saved before its Voice switch was stored has no `voice`. It was
- * on for the voice then (the switch defaulted on), so it is written as on, and
- * said so — otherwise the host refuses to start after the update.
- */
-function migrateMcpVoice(
-  raw: unknown,
-  path: string,
-  logger: Pick<Logger, 'warn'> | undefined,
-): unknown {
-  if (typeof raw !== 'object' || raw === null) return raw;
-  const servers = (raw as { harnessMcpServers?: unknown }).harnessMcpServers;
-  if (!Array.isArray(servers)) return raw;
-  const filled: string[] = [];
-  for (const s of servers) {
-    if (typeof s === 'object' && s !== null && !('voice' in s)) {
-      (s as Record<string, unknown>)['voice'] = true;
-      filled.push(String((s as { name?: unknown }).name));
-    }
-  }
-  if (filled.length > 0) {
-    logger?.warn(
-      { path, servers: filled },
-      'host state: MCP servers saved before the Voice switch was stored, set to voice on (what they were)',
-    );
-  }
-  return raw;
-}
-
 export class HostStateStore {
   private readonly path: string;
   private state: HostStateFile;
@@ -294,11 +183,7 @@ export class HostStateStore {
   constructor(patchHome: string, logger?: Pick<Logger, 'warn'>) {
     this.path = join(patchHome, 'host.json');
     if (existsSync(this.path)) {
-      const raw = HostStateFile.parse(
-        migrateMcpTokenSecrets(
-          migrateMcpVoice(JSON.parse(readFileSync(this.path, 'utf8')), this.path, logger),
-        ),
-      );
+      const raw = HostStateFile.parse(JSON.parse(readFileSync(this.path, 'utf8')));
       // Drop what this version does not know, and SAY which — a key silently
       // carried forward would be written back on the next update, and a key
       // silently dropped is a setting that stopped applying with no trace.

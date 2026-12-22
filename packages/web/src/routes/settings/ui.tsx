@@ -5,10 +5,9 @@
 // thing.
 
 import { createContext, useContext, useState, type JSX, type ReactNode } from 'react';
-import type { SettingsPageId } from './pages.js';
 
 /** Changing the Settings page is a navigation of the Settings tab; `SettingsRoute` provides it. `null` is the nav list. */
-type ShowSettings = (page: SettingsPageId | null, host?: string) => void;
+type ShowSettings = (page: string | null, host?: string) => void;
 
 const SettingsNavContext = createContext<ShowSettings | null>(null);
 export const SettingsNavProvider = SettingsNavContext.Provider;
@@ -236,23 +235,6 @@ export function Disclosure({
       </div>
       {open ? <div className="vs-kids">{children}</div> : null}
     </>
-  );
-}
-
-/** A state in a word: Online, Offline, Waiting for device. */
-export function Chip({
-  state,
-  children,
-  testid,
-}: {
-  state?: 'on' | 'wait';
-  children: ReactNode;
-  testid?: string;
-}): JSX.Element {
-  return (
-    <span className={`vs-chip${state ? ` ${state}` : ''}`} data-testid={testid}>
-      {children}
-    </span>
   );
 }
 

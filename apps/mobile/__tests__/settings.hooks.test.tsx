@@ -6,8 +6,7 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Hook } from '@patch/wire/hooks';
-import { HooksPage } from '../src/components/settings/HooksSection';
-import { SETTINGS_PAGES, settingsPage } from '../src/components/settings/pages';
+import { SETTINGS_PAGES, settingsPage } from '@patch/wire/settings';
 import {
   renderRN,
   findHost,
@@ -22,9 +21,11 @@ import { api } from '../src/api/rest';
 import { useUiStore } from '../src/stores/uiStore';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock } from './stubs/expo-router';
-import { reportHost, resetHosts } from './testUtils/settingsFixtures';
-import { blankDraft, canSave, draftFromHook, draftToBody, toggleIn } from '../src/lib/hooksEditor';
+import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import { clearDeviceCopies } from '@patch/client';
+import { mockClientApi } from './testUtils/mockClientApi';
 import { toastText } from './helpers/errorTitle';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/api/rest', () => ({
@@ -35,8 +36,6 @@ vi.mock('../src/api/rest', () => ({
     deleteHook: vi.fn(),
     enableHook: vi.fn(),
     disableHook: vi.fn(),
-    folders: vi.fn(),
-    models: vi.fn(),
     settings: vi.fn(),
   },
 }));
@@ -66,9 +65,9 @@ type R = ReturnType<typeof renderRN>;
 const mounted: R[] = [];
 const get = (r: R, id: string) => findHost(r.root, byTestId(id));
 async function mount(): Promise<R> {
-  const r = renderRN(<HooksPage />);
+  const r = renderRN(<SettingsPageView pageId="hooks" />);
   mounted.push(r);
-  await flush();
+  await actAsync(flush);
   return r;
 }
 const press = async (r: R, id: string) => {
@@ -88,7 +87,8 @@ beforeEach(() => {
   __clearLastAlert();
   useUiStore.setState({ errors: [] });
   resetHosts();
-  reportHost('home', { hostName: 'laptop', runsManager: true });
+  seedSettings();
+  reportHost('home', { hostName: 'laptop' });
   vi.mocked(api.listHooks)
     .mockReset()
     .mockResolvedValue({ hooks: [scriptHook, promptHook] });
@@ -97,12 +97,13 @@ beforeEach(() => {
   vi.mocked(api.deleteHook).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.enableHook).mockReset().mockResolvedValue(scriptHook);
   vi.mocked(api.disableHook).mockReset().mockResolvedValue(scriptHook);
-  vi.mocked(api.folders)
-    .mockReset()
-    .mockResolvedValue({ hosts: [{ hostId: 'home', roots: ['/work'], recent: ['/other'] }] });
-  vi.mocked(api.models)
-    .mockReset()
-    .mockResolvedValue({ models: [{ id: 'm1', label: 'Model 1' }] });
+  clearDeviceCopies();
+  mockClientApi({
+    folders: vi
+      .fn()
+      .mockResolvedValue({ hosts: [{ hostId: 'home', roots: ['/work'], recent: ['/other'] }] }),
+    models: vi.fn().mockResolvedValue({ models: [{ id: 'm1', label: 'Model 1' }] }),
+  });
 });
 afterEach(() => {
   for (const r of mounted.splice(0)) {
@@ -115,9 +116,9 @@ afterEach(() => {
 });
 
 describe('Settings → Hooks page', () => {
-  it('is a page of its own in Advanced, after Tools (MCP)', () => {
+  it('is a page of its own in Advanced, after Provider settings', () => {
     const ids = SETTINGS_PAGES.map((p) => p.id);
-    expect(ids.indexOf('hooks')).toBe(ids.indexOf('mcp') + 1);
+    expect(ids.indexOf('hooks')).toBe(ids.indexOf('provider-settings') + 1);
     expect(settingsPage('hooks')?.group).toBe('Advanced');
     expect(settingsPage('hooks')?.title).toBe('Hooks');
   });
@@ -257,31 +258,5 @@ describe('Settings → Hooks page', () => {
     await flush();
     expect(api.deleteHook).toHaveBeenCalledWith('h1');
     expect(queryHost(r.root, byTestId('hook-editor'))).toBeNull();
-  });
-
-  it('a failed folder read is said in the editor', async () => {
-    vi.mocked(api.folders).mockRejectedValueOnce(new Error('no folders'));
-    const r = await mount();
-    await press(r, 'hook-add');
-    expect(textOf(get(r, 'hook-editor-folders-error'))).toContain('no folders');
-  });
-});
-
-describe('hooksEditor', () => {
-  it('round-trips a hook through a draft', () => {
-    const body = draftToBody(draftFromHook(promptHook));
-    expect(body).toMatchObject({
-      kind: 'prompt',
-      prompt: { instructions: 'be nice', model: 'm1' },
-    });
-    expect(draftFromHook(scriptHook).hosts).toEqual(['home']);
-  });
-  it('blank drafts cannot be saved; a blank timeout is omitted', () => {
-    expect(canSave(blankDraft())).toBe(false);
-    expect('timeoutMs' in draftToBody({ ...blankDraft(), name: 'x', command: 'c' })).toBe(false);
-  });
-  it('toggleIn adds and removes', () => {
-    expect(toggleIn(['a'], 'b')).toEqual(['a', 'b']);
-    expect(toggleIn(['a', 'b'], 'a')).toEqual(['b']);
   });
 });

@@ -82,7 +82,7 @@ describe('Retry of a failed turn', () => {
     await t.retry();
     expect(t.prompts).toEqual(['light the porch', CONTINUE_TEXT]);
     expect(t.bubbles()).toHaveLength(1);
-    expect(t.metaStore.read(t.chatId)?.branches ?? []).toEqual([]);
+    expect(t.metaStore.read(t.chatId)?.branches).toHaveLength(1);
     expect(t.daemon.chatState.get(t.chatId)?.activity).not.toBe('errored');
     t.daemon.shutdown();
   });
@@ -93,7 +93,7 @@ describe('Retry of a failed turn', () => {
     await t.retry();
     expect(t.prompts).toEqual(['light the porch', 'light the porch']);
     expect(t.bubbles().every((b) => b.seq === t.userSeq || b.retryOfSeq === t.userSeq)).toBe(true);
-    expect(t.metaStore.read(t.chatId)?.branches ?? []).toEqual([]);
+    expect(t.metaStore.read(t.chatId)?.branches).toHaveLength(1);
     expect(t.daemon.chatState.get(t.chatId)?.activity).not.toBe('errored');
     t.daemon.shutdown();
   });

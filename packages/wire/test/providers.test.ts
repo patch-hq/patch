@@ -25,10 +25,8 @@ import {
   ChatErrorCode,
   ACCOUNT_PROVIDERS,
   ModelEndpoints,
-  RecordedHarnessId,
   endpointModelId,
   parseEndpointModel,
-  retiredModelNotice,
 } from '../src/index.js';
 
 describe('provider built-in commands', () => {
@@ -141,16 +139,10 @@ describe('model endpoints', () => {
     expect(parseEndpointModel('openai/endpoint/Bad_Id/x')).toBeUndefined();
   });
 
-  it('there is no local provider; its old records still parse and its chats name a successor', () => {
+  it('there is no local provider', () => {
     expect(PROVIDERS.map((p) => p.id)).not.toContain('local');
     expect(() => providerByName('ollama')).toThrow('unknown provider');
     expect(HarnessId.safeParse('local').success).toBe(false);
-    expect(RecordedHarnessId.parse('local')).toBe('local');
-    expect(retiredModelNotice('openai/gpt-5')).toBeUndefined();
-    expect(retiredModelNotice('local/qwen3:8b')).toMatchObject({
-      replacementModel: 'openai/endpoint/local/qwen3:8b',
-      message: expect.stringContaining('cannot continue'),
-    });
   });
 
   it('refuses two endpoints with one id', () => {

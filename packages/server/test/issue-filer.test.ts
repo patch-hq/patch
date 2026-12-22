@@ -209,6 +209,20 @@ describe('hostTurnFailureReport', () => {
       ),
     ).toBeNull();
   });
+  it('does not file an owed turn recovery refuses to continue', () => {
+    expect(
+      hostTurnFailureReport(
+        err('sdk_error', "This turn can't be continued: the provider no longer has its session."),
+        'host-1',
+      ),
+    ).toBeNull();
+    expect(
+      hostTurnFailureReport(
+        err('sdk_error', "This turn can't be continued: its message was empty."),
+        'host-1',
+      ),
+    ).toBeNull();
+  });
   it('ignores server-generated, non-sdk and limit errors', () => {
     expect(hostTurnFailureReport(err('sdk_error', 'boom'), null)).toBeNull();
     expect(hostTurnFailureReport(err('daemon_unavailable', 'lost'), 'host-1')).toBeNull();

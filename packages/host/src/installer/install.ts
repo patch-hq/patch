@@ -7,7 +7,6 @@
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { machineName } from '@patch/wire/machine-name';
-import { removeLegacyRuntimes } from '../migrations/legacy.js';
 import { readDaemonKey } from '../registration.js';
 import { currentVersion, versionDir } from '../update/current.js';
 import { commit, prepare } from './activate.js';
@@ -119,7 +118,6 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
     },
     io,
   );
-  removeLegacyRuntimes(patchHome, ctx.platform);
   return { code: EXIT.ok };
 }
 

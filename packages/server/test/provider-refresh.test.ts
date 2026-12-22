@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EMPTY_SHARED_SECRETS } from '@patch/wire';
 import { hostSecrets } from '../src/provider-refresh.js';
-import { SharedSettingsService } from '../src/shared-settings.js';
+import { SharedSettingsService } from '../src/shared-settings/index.js';
 import { memoryKeyStore } from './helpers/key-store.js';
 const dirs: string[] = [];
 afterEach(() => {

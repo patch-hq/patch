@@ -180,11 +180,6 @@ export class SurfaceConnections {
     return sent > 0;
   }
 
-  /** Send to every surface whose kind is in `surfaceKinds`. Returns count delivered. */
-  sendToKinds(surfaceKinds: ReadonlySet<SurfaceKind>, event: WireEvent): number {
-    return this.sendWhere((conn) => surfaceKinds.has(conn.surfaceKind), event);
-  }
-
   /** Send to every surface of one kind, optionally only those `allow` passes. Returns count delivered. */
   sendToKind(
     surfaceKind: string,

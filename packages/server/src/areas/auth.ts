@@ -1,21 +1,21 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { DEFAULT_RELAY_URL } from '@patch/wire';
+import { DEFAULT_RELAY_URL, SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
+import type { ChatMove } from '../chat-rehome.js';
+import { removalRefusal } from '../host-addressing.js';
 import { registerAuthRoutes } from '../auth-routes.js';
 import { authed } from '../http/authed.js';
 import { InboundHostLink } from '../host-link.js';
 import { ensureLocalAdminToken } from '../local-admin.js';
-import { managerFolderProblem } from '../manager-folder-check.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { readMirrorState, releaseCheckProblem } from '../release-mirror.js';
 import { DirectSlotClaimer } from '../relay-service.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
-import type { HostsArea } from './hosts.js';
 import type { NotificationsArea } from './notifications.js';
 
 /** Who may connect: pairing and sign-in, the surfaces and presence the account has, and what the relay says about remote access. */
@@ -27,14 +27,13 @@ export function buildAuthArea(
     hub: WsHub;
     settings: SharedSettingsService;
     devices: DevicesArea;
-    hosts: HostsArea;
     notifications: NotificationsArea;
     downloadsDir: string;
-    specialThreadHost: () => string | null;
+    rehome: (move: ChatMove) => Promise<void>;
   },
 ): void {
   const { log, registry, serverDir, now, presence, connections, networks, hostLink } = core;
-  const { hub, settings, devices, hosts, notifications, downloadsDir } = deps;
+  const { hub, settings, devices, notifications, downloadsDir } = deps;
   const online = (id: string): boolean => devices.control.list().some((d) => d.deviceId === id);
 
   registerAuthRoutes(app, {
@@ -43,16 +42,13 @@ export function buildAuthArea(
     registry,
     isDeviceOnline: online,
     deviceFirmware: (id) => devices.control.list().find((d) => d.deviceId === id)?.fwVersion,
-    checkManagerFolder: (path) =>
-      managerFolderProblem(
-        {
-          managerHostId: deps.specialThreadHost,
-          hostName: (id) => registry.hostName(id),
-          isOnline: (id) => hostLink.isOnline(id),
-          hostFiles: hosts.hostFiles,
-        },
-        path,
-      ),
+    removalRefusal: (hostId) => removalRefusal(core, hostId),
+    // The account's first host starts the Manager: the one with no row to leave and nothing to carry.
+    hostRegistered: async (hostId) => {
+      if (registry.registeredHostIds().length > 1) return;
+      if (await core.chatState.open(SPECIAL_THREAD_IDS.manager)) return;
+      await deps.rehome({ chatId: SPECIAL_THREAD_IDS.manager, toHostId: hostId });
+    },
     ...(opts.dataDir ? { localAdminToken: ensureLocalAdminToken(serverDir) } : {}),
     presence,
     speechEngines: devices.speechEngines,

@@ -23,6 +23,7 @@ const row = (chatId: string, name: string | null) => ({
   pinnedAt: null,
   disabled: false,
   lastUpdated: 0,
+  lastActivityAt: 0,
 });
 
 describe('useFrontChatReport', () => {

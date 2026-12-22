@@ -131,3 +131,119 @@ describe('the host inbox', () => {
     expect(inbox.pending('d1')).toHaveLength(1);
   });
 });
+
+describe('the host inbox: what a host has yet to apply of a person’s change', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-inbox-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const open = (compactAfter?: number) =>
+    new HostInbox({ dataDir: dir, logger, ...(compactAfter ? { compactAfter } : {}) });
+  const archive = (chatId: string, archived = true): WireEvent =>
+    ({ type: 'chat.archive_request', chatId, archived }) as WireEvent;
+
+  it('holds a field until a stamp of this inbox reaches the change, then forgets it', () => {
+    const inbox = open();
+    const { position } = inbox.append('d1', 's', archive('c1'));
+    const epoch = inbox.epochOf('d1');
+    expect([...inbox.heldFields('d1', 'c1', undefined)]).toEqual(['status']);
+    expect([...inbox.heldFields('d1', 'c1', { epoch, through: position - 1 })]).toEqual(['status']);
+    expect([...inbox.heldFields('d1', 'c1', { epoch: 'other', through: 99 })]).toEqual(['status']);
+    expect(inbox.heldFields('d1', 'c1', { epoch, through: position }).size).toBe(0);
+    expect(inbox.heldFields('d1', 'c1', undefined).size).toBe(0);
+    expect(inbox.heldFields('d1', 'c2', undefined).size).toBe(0);
+  });
+
+  it('holds per host and per chat, by the latest change', () => {
+    const inbox = open();
+    inbox.append('d1', 's', archive('c1'));
+    const later = inbox.append('d1', 's', archive('c1', false)).position;
+    inbox.append('d2', 's', archive('c1'));
+    const epoch = inbox.epochOf('d1');
+    expect(inbox.heldFields('d1', 'c1', { epoch, through: later - 1 }).size).toBe(1);
+    expect(inbox.heldFields('d1', 'c1', { epoch, through: later }).size).toBe(0);
+    expect(inbox.heldFields('d2', 'c1', undefined).size).toBe(1);
+  });
+
+  it('does not hold what is not a person’s change', () => {
+    const inbox = open();
+    inbox.append('d1', 's', input('L1'));
+    expect(inbox.heldFields('d1', 'c1', undefined).size).toBe(0);
+  });
+
+  it('holds what is still owed after a restart, and forgets what was acknowledged and compacted away', () => {
+    const first = open(2);
+    first.append('d1', 's', archive('c1'));
+    for (let i = 0; i < 6; i++) first.append('d1', 's', input(`L${i}`));
+    const owed = first.append('d1', 's', archive('c2')).position;
+    first.ack('d1', first.epochOf('d1'), owed - 1);
+    const restarted = open(2);
+    // Acknowledged means the host's stamp is already past it, so nothing need be held.
+    expect(restarted.heldFields('d1', 'c1', undefined).size).toBe(0);
+    expect([...restarted.heldFields('d1', 'c2', undefined)]).toEqual(['status']);
+  });
+
+  it('tells listeners of a person’s change once it is kept, and nothing else', () => {
+    const inbox = open();
+    const heard: string[] = [];
+    inbox.onPersonChange((host, e) => heard.push(`${host}:${e.type}`));
+    inbox.append('d1', 's', input('L1'));
+    inbox.append('d1', 's', archive('c1'));
+    expect(heard).toEqual(['d1:chat.archive_request']);
+  });
+
+  it('forgets a removed host', () => {
+    const inbox = open();
+    inbox.append('d1', 's', archive('c1'));
+    inbox.forget('d1');
+    expect(inbox.heldFields('d1', 'c1', undefined).size).toBe(0);
+  });
+
+  describe('moving a chat’s owed entries', () => {
+    const forChat = (chatId: string, localId: string): WireEvent =>
+      ({ type: 'chat.input', chatId, message: localId, localId }) as WireEvent;
+    const moved = { type: 'chat.moved', chatId: 'c1', toHostId: 'd2', nextSeq: 5 } as WireEvent;
+
+    it('carries only that chat’s entries to the new host, in order, and leaves the rest', () => {
+      const inbox = open();
+      inbox.append('d1', 's', forChat('c1', 'L1'));
+      inbox.append('d1', 's', forChat('c2', 'L2'));
+      inbox.append('d1', 's', forChat('c1', 'L3'));
+      const carried = inbox.moveChat('d1', 'd2', 'c1', moved);
+      expect(carried.map((e) => [e.position, idOf(e.event)])).toEqual([
+        [0, 'L1'],
+        [1, 'L3'],
+      ]);
+      expect(inbox.pending('d2').map((e) => idOf(e.event))).toEqual(['L1', 'L3']);
+      expect(inbox.pending('d1').map((e) => e.event.type)).toEqual([
+        'chat.moved',
+        'chat.input',
+        'chat.moved',
+      ]);
+    });
+
+    it('keeps the old host’s numbering contiguous, and what it keeps survives a restart', () => {
+      const inbox = open();
+      inbox.append('d1', 's', forChat('c1', 'L1'));
+      inbox.append('d1', 's', forChat('c1', 'L2'));
+      inbox.moveChat('d1', 'd2', 'c1', moved);
+      const restarted = open();
+      expect(restarted.pending('d1').map((e) => [e.position, e.event.type])).toEqual([
+        [0, 'chat.moved'],
+        [1, 'chat.moved'],
+      ]);
+      expect(restarted.append('d1', 's', forChat('c2', 'L3')).position).toBe(2);
+      expect(restarted.pending('d2').map((e) => idOf(e.event))).toEqual(['L1', 'L2']);
+    });
+
+    it('never carries a chat.moved itself', () => {
+      const inbox = open();
+      inbox.append('d1', 's', moved);
+      expect(inbox.moveChat('d1', 'd2', 'c1', moved)).toEqual([]);
+      expect(inbox.pending('d2')).toEqual([]);
+    });
+  });
+});

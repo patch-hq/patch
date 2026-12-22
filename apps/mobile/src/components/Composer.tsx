@@ -10,7 +10,6 @@
 import React from 'react';
 import { View, type TextInputInstance } from 'react-native';
 import { HookBlockSheet } from './HookBlockSheet';
-import { SkillPreviewSheet } from './SkillPreviewSheet';
 import { ContextRing } from './ContextRing';
 import { AttachmentStrip } from './composer/AttachmentStrip';
 import { ComposerField } from './composer/ComposerField';
@@ -35,7 +34,7 @@ import { space, useTheme } from '../lib/theme';
 import {
   isRunning,
   useChatStore,
-  useLinkWait,
+  useLinkDown,
   isAskOutstanding,
   useExperimental,
 } from '@patch/client';
@@ -147,7 +146,7 @@ export function Composer({
   submitRef.current = send.sendDraft;
 
   const { micState, dictModeOn } = dictation;
-  const waiting = useLinkWait();
+  const waiting = useLinkDown();
   return (
     <View
       ref={dictation.rootRef}
@@ -217,13 +216,7 @@ export function Composer({
         editing={editing}
         autoFocus={autoFocus ?? isNewChatDraft}
         resolving={send.resolving}
-        placeholder={
-          link.linkDown
-            ? (link.linkReason ?? 'Disconnected…')
-            : isAskOutstanding(row)
-              ? 'Answer, or say what to change'
-              : 'Message'
-        }
+        placeholder={isAskOutstanding(row) ? 'Answer, or say what to change' : 'Message'}
         hostDisabled={link.hostDisabled}
         hostDisabledReason={link.hostReason}
         dictationOn={dictationOn}
@@ -242,7 +235,6 @@ export function Composer({
           <Toolbar
             settings={settings}
             setup={setup}
-            hostId={hostId}
             chatHostId={row?.hostId ? row.hostId : null}
             running={isRunning(row)}
             linkDown={link.linkDown}
@@ -254,13 +246,6 @@ export function Composer({
         ) : null}
         <SendButton send={send} edit={edit} />
       </View>
-      <SkillPreviewSheet
-        skill={slash.previewSkill}
-        frontmatter={slash.previewSkill?.frontmatter ?? {}}
-        paths={slash.previewSkill?.paths ?? {}}
-        hostId={row?.hostId ?? ''}
-        onClose={slash.closePreview}
-      />
     </View>
   );
 }

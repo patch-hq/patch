@@ -1,4 +1,5 @@
-// The database's schema, as ordered migrations. A migration adds tables, columns and indexes, and may run a
+// The database's schema: `baseline` builds the current one in a single step on an empty database, and later
+// changes are ordered migrations from it. A migration adds or drops tables, columns and indexes, and may run a
 // bounded, batched backfill. It never rewrites a table: `migrate` refuses one that does.
 
 import { RESERVED_SPECIAL_THREAD_IDS } from '@patch/wire';
@@ -8,6 +9,18 @@ import type { Sqlite } from './sqlite.js';
 export interface Migration {
   version: number;
   up(db: Sqlite): void;
+  /** Tables the migration drops; any other table it moves or removes is refused. */
+  drops?: string[];
+}
+
+export interface Schema {
+  /** The version `baseline` leaves a new database at. */
+  baselineVersion: number;
+  baseline(db: Sqlite): void;
+  /** The oldest existing database `migrations` can bring up to date. */
+  oldestVersion: number;
+  /** In order, each taking the database one version on. */
+  migrations: Migration[];
 }
 
 /** An index for each way a roster section is sorted, so any page of any section is a read of the index in order. */
@@ -40,6 +53,8 @@ const CHATS = `
     name_key TEXT GENERATED ALWAYS AS (lower(json_extract(row_json, '$.name'))) VIRTUAL,
     project_key TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.projectKey')) VIRTUAL,
     chat_state TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.chatStatus.state')) VIRTUAL,
+    feed_pos INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.feedPos')) VIRTUAL,
+    spawn_local_id TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.spawnLocalId')) VIRTUAL,
     state TEXT GENERATED ALWAYS AS (CASE
       WHEN chat_id IN (${[...RESERVED_SPECIAL_THREAD_IDS].map((id) => `'${id}'`).join(', ')}) THEN 'special'
       WHEN json_extract(row_json, '$.status') = 'deleted' THEN 'deleted'
@@ -56,6 +71,10 @@ const CHATS = `
   CREATE INDEX chats_by_folder_state ON chats (folder, state, last_updated DESC);
   ${SORT_INDEXES}
   CREATE INDEX chats_pinned ON chats (state, pinned_at DESC) WHERE pinned = 1;
+  CREATE INDEX chats_by_feed ON chats (feed_pos) WHERE feed_pos IS NOT NULL;
+  CREATE UNIQUE INDEX chats_by_spawn_local_id ON chats (spawn_local_id) WHERE spawn_local_id IS NOT NULL;
+  CREATE INDEX chats_busy_on_host ON chats (host_id, chat_id) WHERE chat_state IS NOT 'idle';
+  CREATE INDEX chats_by_host_updated ON chats (host_id, last_updated DESC, chat_id);
 `;
 
 const CHATS_FTS = `
@@ -145,8 +164,8 @@ const MESSAGE_TABLES = `
   CREATE VIRTUAL TABLE msg_fts USING fts5(text, content = '', contentless_delete = 1, tokenize = 'trigram');
 `;
 
-/** The triggers that keep `msg_key` and `msg_fts` in step with `events`. The import drops and recreates them. */
-export const MESSAGE_TRIGGERS = `
+/** The triggers that keep `msg_key` and `msg_fts` in step with `events`. */
+const MESSAGE_TRIGGERS = `
   CREATE TRIGGER msg_index AFTER INSERT ON events BEGIN${INDEX_MESSAGE}
   END;
   CREATE TRIGGER msg_reindex AFTER UPDATE OF type, body, ts ON events BEGIN${UNINDEX_MESSAGE}${INDEX_MESSAGE}
@@ -155,74 +174,43 @@ export const MESSAGE_TRIGGERS = `
   END;
 `;
 
-export const DROP_MESSAGE_TRIGGERS = `
-  DROP TRIGGER IF EXISTS msg_index;
-  DROP TRIGGER IF EXISTS msg_reindex;
-  DROP TRIGGER IF EXISTS msg_unindex;
-`;
-
 /**
- * The index of the messages already in `events` for the chats after `:after` up to `:upTo`, in one pass: what
- * the triggers would have built row by row. Run in ranges of chats so no one transaction holds the whole index.
+ * Every chat names its main branch: a row that has none gets the root, and a question that names no branch is on
+ * the one the entry before it was, or the root when it has none. Rows and questions that already name theirs are left.
  */
-export const INDEX_MESSAGES_IN_RANGE = [
-  `INSERT INTO msg_key (chat_id, seq, role, ts)
-    SELECT chat_id, seq, json_extract(body, '$.role'), ts FROM events AS new
-    WHERE chat_id > :after AND chat_id <= :upTo AND ${IS_MESSAGE} AND length(${INDEXED_TEXT}) > 0
-    ORDER BY chat_id, seq`,
-  `INSERT INTO msg_fts (rowid, text)
-    SELECT k.rowid, patch_indexed_text(json_extract(new.body, '$.content'))
-    FROM msg_key AS k JOIN events AS new ON new.chat_id = k.chat_id AND new.seq = k.seq
-    WHERE k.chat_id > :after AND k.chat_id <= :upTo
-    ORDER BY k.rowid`,
-];
-
-/** Empties the message index, so a build that stopped part way starts from nothing. */
-export const CLEAR_MESSAGE_INDEX = `
-  DELETE FROM msg_key;
-  INSERT INTO msg_fts (msg_fts) VALUES ('delete-all');
+const ROOT_BRANCHES = `
+  UPDATE chats SET row_json = json_set(
+    row_json,
+    '$.activeBranchId', chat_id || '-b0',
+    '$.branches', json_array(json_object(
+      'branchId', chat_id || '-b0', 'parentBranchId', NULL, 'forkFromSeq', NULL, 'label', 'main',
+      'createdAt', COALESCE(created_at, last_updated, 0)
+    ))
+  ) WHERE json_extract(row_json, '$.activeBranchId') IS NULL
+    OR json_array_length(row_json, '$.branches') = 0;
+  UPDATE side SET json = json_set(json, '$.branchId', COALESCE(NULLIF((
+    SELECT e.branch FROM events AS e
+    WHERE e.chat_id = side.chat_id AND e.seq < json_extract(side.json, '$.request.seq')
+    ORDER BY e.seq DESC LIMIT 1
+  ), ''), chat_id || '-b0'))
+  WHERE kind = 'q' AND json_extract(json, '$.branchId') IS NULL;
 `;
 
-const MESSAGES = MESSAGE_TABLES + MESSAGE_TRIGGERS;
-
-/** Where the one-off import from the old jsonl store has got to, so it can resume and so step 3 knows it finished. */
-const IMPORT = `
-  CREATE TABLE import_files (
-    file TEXT PRIMARY KEY,
-    offset INTEGER NOT NULL,
-    skipped INTEGER NOT NULL,
-    replaced INTEGER NOT NULL,
-    verified_offset INTEGER NOT NULL
-  ) WITHOUT ROWID;
-  CREATE TABLE import_state (name TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
-`;
-
-/**
- * What the account feed and the chats of a host are read by: the position a row last changed at, the spawning
- * surface's own id, and the chats of a host that are doing something or were used lately.
- */
-const CHAT_LOOKUPS = `
-  ALTER TABLE chats ADD COLUMN feed_pos INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.feedPos')) VIRTUAL;
-  ALTER TABLE chats ADD COLUMN spawn_local_id TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.spawnLocalId')) VIRTUAL;
-  CREATE INDEX chats_by_feed ON chats (feed_pos) WHERE feed_pos IS NOT NULL;
-  CREATE UNIQUE INDEX chats_by_spawn_local_id ON chats (spawn_local_id) WHERE spawn_local_id IS NOT NULL;
-  CREATE INDEX chats_busy_on_host ON chats (host_id, chat_id) WHERE chat_state IS NOT 'idle';
-  CREATE INDEX chats_by_host_updated ON chats (host_id, last_updated DESC, chat_id);
-`;
-
-/** What each chat's record held when it moved over, so the rollback export can tell what has changed since. */
-const EXPORT_BASELINE = `
-  CREATE TABLE export_baseline (
-    chat_id TEXT PRIMARY KEY,
-    count INTEGER NOT NULL,
-    top INTEGER NOT NULL,
-    hash TEXT NOT NULL,
-    side_hash TEXT NOT NULL
-  ) WITHOUT ROWID;
-`;
-
-export const MIGRATIONS: Migration[] = [
-  { version: 1, up: (db) => db.exec(CHATS + CHATS_FTS + EVENTS + MESSAGES + IMPORT) },
-  { version: 2, up: (db) => db.exec(CHAT_LOOKUPS) },
-  { version: 3, up: (db) => db.exec(EXPORT_BASELINE) },
-];
+export const SCHEMA: Schema = {
+  baselineVersion: 5,
+  oldestVersion: 3,
+  baseline: (db) => db.exec(CHATS + CHATS_FTS + EVENTS + MESSAGE_TABLES + MESSAGE_TRIGGERS),
+  migrations: [
+    { version: 4, up: (db) => db.exec(ROOT_BRANCHES) },
+    {
+      version: 5,
+      drops: ['import_files', 'import_state', 'export_baseline'],
+      up: (db) =>
+        db.exec(`
+          DROP TABLE import_files;
+          DROP TABLE import_state;
+          DROP TABLE export_baseline;
+        `),
+    },
+  ],
+};

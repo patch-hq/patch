@@ -3,32 +3,21 @@
 // chat's own session file ready for a turn, and recognising the Claude Agent
 // SDK's own words for a lost session and a refused credential.
 
-import type { Logger } from 'pino';
 import { createClaudeSessionStore } from './claudeSessionStore.js';
-import { defaultClaudeProjectsRoot } from './history.js';
 
 /**
  * Claude runs under the chat's own config dir (`<chatDir>/claude`, spec/04 §
  * History). Before a turn resumes a session, its one conversation file is made
- * ready there (a session from before per-chat config dirs is migrated in).
+ * ready there.
  * Patch never edits the file or reads it for display.
  */
 export async function prepareClaudeSession(ctx: {
-  chatId: string;
   folder: string;
   chatDir: string;
   sessionId: string | undefined;
-  sessionStoreRoot: string | undefined;
-  logger: Logger;
 }): Promise<void> {
   if (ctx.sessionId === undefined) return;
-  await createClaudeSessionStore({
-    chatId: ctx.chatId,
-    folder: ctx.folder,
-    chatDir: ctx.chatDir,
-    claudeProjectsRoot: ctx.sessionStoreRoot ?? defaultClaudeProjectsRoot(),
-    logger: ctx.logger,
-  }).prepare(ctx.sessionId);
+  await createClaudeSessionStore({ folder: ctx.folder, chatDir: ctx.chatDir }).prepare();
 }
 
 /**

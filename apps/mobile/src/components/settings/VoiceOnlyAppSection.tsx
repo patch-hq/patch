@@ -8,18 +8,18 @@
 import { usePreferencesStore } from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
 import { encodePairingUri } from '@patch/wire';
 import { api } from '../../api/rest';
 import { apiUrl, getRoute } from '../../config';
 import { buildVoicePairLink } from '../../lib/voiceLink';
-import { SettingsSection } from '../SettingsSection';
 import { Row } from '../ui/Row';
 import { StateChip } from '../ui/StateChip';
 import { agoLabel } from './hostSend';
-import { buildPairingPayload } from './DevicesSections';
-import { patchShared } from './sharedWrite';
+import { buildPairingPayload } from './devices/DevicesList';
+import { saveSettings } from '@patch/client';
 import { ErrorLine, Field, Muted, SettingsButton, WithSettings } from './ui';
+import { reportFailure } from '../../lib/dialogs';
 
 /** The server's own name for the APK of the latest Patch Voice, served without a version. */
 export const VOICE_APK_PATH = '/api/download/patch-voice.apk';
@@ -29,10 +29,7 @@ export const VOICE_APK_PATH = '/api/download/patch-voice.apk';
  * device should reach it (`10-auth.md` § Surface linking) — unless the account has
  * given Patch Voice an address of its own, which is the one it must use.
  */
-export function voiceAppPairingCode(
-  issued: { nonce: string; uri?: string },
-  address: string,
-): string {
+function voiceAppPairingCode(issued: { nonce: string; uri?: string }, address: string): string {
   return address.trim() === ''
     ? buildPairingPayload(issued)
     : encodePairingUri({ nonce: issued.nonce, server: address.trim() });
@@ -65,7 +62,7 @@ function AddressField({ address }: { address: string }): React.ReactElement {
   React.useEffect(() => setDraft(address), [address]);
   const commit = (): void => {
     if (draft.trim() !== address)
-      void patchShared('Voice-only app address', { voiceAppAddress: draft.trim() });
+      void saveSettings('Voice-only app address', { voiceAppAddress: draft.trim() });
   };
   return (
     <Row title="Address" stack>
@@ -137,7 +134,7 @@ export function VoiceOnlyAppSection(): React.ReactElement {
   return (
     <WithSettings testID="voice-only-app">
       {(data) => (
-        <SettingsSection title="Voice-only app" testID="settings-voice-only-app">
+        <>
           <AddressField address={data.preferences.voiceAppAddress} />
           {data.devices
             .filter((d) => d.surfaceKind === 'voice-app')
@@ -163,7 +160,7 @@ export function VoiceOnlyAppSection(): React.ReactElement {
                         void api
                           .revoke(d.surfaceId)
                           .then(() => usePreferencesStore.getState().load())
-                          .catch((e: Error) => Alert.alert('Revoke failed', e.message));
+                          .catch((e: Error) => reportFailure('revoke', e));
                       }}
                     />
                   </>
@@ -174,7 +171,7 @@ export function VoiceOnlyAppSection(): React.ReactElement {
           {data.devices.every((d) => d.surfaceKind !== 'voice-app') ? (
             <Row title="" right={<Muted testID="voice-app-none">No Patch Voice paired</Muted>} />
           ) : null}
-        </SettingsSection>
+        </>
       )}
     </WithSettings>
   );

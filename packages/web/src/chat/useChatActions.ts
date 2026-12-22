@@ -3,9 +3,12 @@ import { CONTINUE_TEXT, errorCopy, queueRefusedCopy } from '@patch/wire';
 import {
   type ChatEventEntry,
   type Connection,
+  editQueuedMessage,
   isLocalIdSettled,
-  outbox,
   permissionResponses,
+  promoteMessage,
+  takeSentEdit,
+  unqueueMessage,
   useChatStore,
   useComposerDraftStore,
 } from '@patch/client';
@@ -18,22 +21,6 @@ import { isSweepablePermission } from './timeline/timelineShared.js';
  * question cards, and manage queued messages. Every handler keeps its identity
  * across renders — the memoised transcript rows depend on it.
  */
-/** Interrupt the running turn so this queued message and those above it go in now. */
-export function usePromote(chatId: string, ws: Connection | null): (localId: string) => void {
-  const pushError = useUiStore((s) => s.pushError);
-  return useCallback(
-    (localId: string): void => {
-      if (!ws) return;
-      try {
-        ws.send({ type: 'chat.promote_request', chatId, localId });
-      } catch (err) {
-        pushError(errorCopy.failed('promote'), { detail: err as Error });
-      }
-    },
-    [ws, chatId, pushError],
-  );
-}
-
 export function useChatActions(
   chatId: string,
   ws: Connection | null,
@@ -133,25 +120,12 @@ export function useChatActions(
     ws?.send({ type: 'chat.question_activity', chatId });
   }, [ws, chatId]);
 
-  // The queued row leaves the list on the server's `chat.dequeued`, or stays
-  // with an error if it refuses (`chat.queue_refused`).
-  const handleUnqueue = useCallback(
-    (localId: string): void => {
-      if (!ws) return;
-      try {
-        ws.send({ type: 'chat.unqueue_request', chatId, localId });
-      } catch (err) {
-        pushError(errorCopy.failed('unqueue'), { detail: err as Error });
-      }
-    },
-    [ws, chatId, pushError],
-  );
+  const handleUnqueue = useCallback((localId: string) => unqueueMessage(chatId, localId), [chatId]);
+  const handlePromote = useCallback((localId: string) => promoteMessage(chatId, localId), [chatId]);
 
   // The queued message whose ↑ is hovered or focused: it and every one above it
   // are what Send now would send.
   const [promoteHover, setPromoteHover] = useState<string | null>(null);
-
-  const handlePromote = usePromote(chatId, ws);
 
   // Held here, not on the row: a queued row is re-keyed when it starts running,
   // which is exactly when a lost edit has to reach the composer.
@@ -176,8 +150,6 @@ export function useChatActions(
     setQueuedEdit(null);
   }, [timeline, queuedEdit, pushError, chatId]);
 
-  // Each edit sent and not yet confirmed, so a refusal can put it back in the composer.
-  const sentEdits = useRef(new Map<string, string>());
   const queueRefusal = useChatStore((s) => s.queueRefusal);
   const seenRefusal = useRef(queueRefusal?.nonce ?? 0);
   useEffect(() => {
@@ -187,38 +159,15 @@ export function useChatActions(
     const refused = queueRefusedCopy(queueRefusal.action, queueRefusal.reason);
     pushError(refused.title, { detail: refused.detail });
     if (queueRefusal.action === 'edit') {
-      const text = sentEdits.current.get(queueRefusal.localId);
+      const text = takeSentEdit(queueRefusal.localId);
       if (text !== undefined) useComposerDraftStore.getState().insertLine(chatId, text);
-    }
-    sentEdits.current.delete(queueRefusal.localId);
+    } else takeSentEdit(queueRefusal.localId);
   }, [queueRefusal, chatId, pushError]);
 
   const handleEditQueued = useCallback(
     (entry: ChatEventEntry, text: string): void => {
-      const localId = entry.localId!;
       setQueuedEdit(null);
-      // An edit to nothing on a message with nothing attached is a remove.
-      if (text.length === 0 && !(entry.attachments && entry.attachments.length > 0)) {
-        handleUnqueue(localId);
-        return;
-      }
-      if (!ws) {
-        pushError(errorCopy.title('notConnected'));
-        return;
-      }
-      try {
-        sentEdits.current.set(localId, text);
-        ws.send({ type: 'chat.edit_queued_request', chatId, localId, message: text });
-      } catch (err) {
-        pushError(errorCopy.failed('edit'), { detail: err as Error });
-      }
-    },
-    [ws, chatId, pushError, handleUnqueue],
-  );
-
-  const handleRetryDelivery = useCallback(
-    (localId: string): void => {
-      outbox.retry(chatId, localId);
+      editQueuedMessage(chatId, entry, text);
     },
     [chatId],
   );
@@ -247,7 +196,6 @@ export function useChatActions(
     queuedEdit,
     handleQueuedDraft,
     handleEditQueued,
-    handleRetryDelivery,
     handleContinueTurn,
   };
 }

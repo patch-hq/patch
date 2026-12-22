@@ -1,4 +1,4 @@
-// The badge for a chat row (mirrors packages/web/src/components/ChatStatusBadge.tsx).
+// The badge for a chat row.
 
 import React from 'react';
 import { deriveBadge } from '@patch/wire';

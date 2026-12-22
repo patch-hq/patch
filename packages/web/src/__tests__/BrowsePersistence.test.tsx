@@ -81,6 +81,7 @@ function seedChat(chatId: string): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
 }
@@ -230,7 +231,7 @@ describe('FilesPage — tree position restored on reopen', () => {
   beforeEach(() => {
     localStorage.clear();
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useUiStore.setState({ browseByChat: {}, filePickerOpen: false, fileDiff: null });
   });
   afterEach(() => {
@@ -378,8 +379,7 @@ describe('FileEditorTab — a remembered file that has gone', () => {
     expect(err).toHaveTextContent('not_found: gone.ts');
     expect(err).toHaveTextContent('gone.ts');
     expect(screen.getByTestId('browse-save')).toBeDisabled();
-    // The failure is a toast as well — the app's one error surface.
-    await waitFor(() => expect(useUiStore.getState().errors.length).toBeGreaterThan(0));
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('a listing that could not be read reads as the error, not as an empty folder', async () => {

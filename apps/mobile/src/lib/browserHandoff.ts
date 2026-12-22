@@ -1,5 +1,5 @@
 // Pure helpers for the agent-browser live view and hand-off bar (spec/15 §
-// Browser hand-off). Mirrors packages/web/src/lib/browserHandoff.ts.
+// Browser hand-off).
 
 /** Map a point on the displayed picture to viewport pixels of the page it shows. */
 export function toViewport(
@@ -29,15 +29,6 @@ export function siteOf(url: string): string {
   } catch {
     return '';
   }
-}
-
-/** How long the browser has been in use: "0:42", "12:05", "1:02:33". */
-export function formatElapsed(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const ss = String(total % 60).padStart(2, '0');
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
 /** The newest one-line summary of the agent's browser work, as its tool run shows it. */

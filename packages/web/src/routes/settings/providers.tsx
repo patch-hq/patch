@@ -9,11 +9,14 @@
 // twentieth provider is a twentieth entry — not a twentieth branch.
 
 import {
-  usePresenceStore,
   type HostPresence,
   type SharedBackendId,
   type SharedState,
+  type UsageScope,
+  usePreference,
   usePreferencesStore,
+  usePresenceStore,
+  writeShared,
 } from '@patch/client';
 import type { JSX } from 'react';
 import { useMemo } from 'react';
@@ -29,8 +32,6 @@ import {
 import { api } from '../../api/rest.js';
 import { ChatGPTSignIn } from '../../components/ChatGPTSignIn.js';
 import { ClaudeSignIn } from '../../components/ClaudeSignIn.js';
-import type { UsageScope } from '../../lib/usage.js';
-import { writeShared } from './sharedWrite.js';
 import { acpChoices, chatgptChoices, claudeChoices, type AddChoice } from './addChoices.js';
 import { editBedrock, BedrockForm, type BedrockFormValues } from './BedrockForm.js';
 import { AddChatGPTAccount, WelcomeClaudeControls } from './addChoices.js';
@@ -259,8 +260,8 @@ function acpEntry(
 /** Claude, ChatGPT, then every ACP agent that takes an API key, as the page draws them. */
 export function useProviderEntries(): ProviderEntry[] | null {
   const shared = usePreferencesStore((s) => s.shared);
-  const strategies = usePreferencesStore((s) => s.preferences.accountStrategy);
-  const configured = usePreferencesStore((s) => s.preferences.acpAgents);
+  const strategies = usePreference((p) => p.accountStrategy);
+  const configured = usePreference((p) => p.acpAgents);
   const hosts = usePresenceStore((s) => s.hosts);
   return useMemo(() => {
     if (shared === null) return null;

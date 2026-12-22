@@ -18,14 +18,14 @@ import {
   PASS_TO_AGENT_TOOL_NAME,
   SEND_TO_CHAT_TOOL_NAME,
 } from '../src/audio/voiceAgent.js';
-import { GeminiLiveSession, type GeminiLiveDeps } from '../src/audio/gemini-live.js';
+import { openGeminiLive, type GeminiLiveDeps } from '../src/audio/gemini-live.js';
 import {
-  OpenAIRealtimeSession,
+  openOpenAIRealtime,
   type OpenAIRealtimeDeps,
   type OpenAIWsCtor,
 } from '../src/audio/openai-realtime.js';
 import {
-  ElevenLabsAgentSession,
+  openElevenLabsAgent,
   type ElevenLabsAgentDeps,
   type ElevenLabsWsCtor,
 } from '../src/audio/elevenlabs-agent.js';
@@ -160,7 +160,7 @@ async function openGemini(
     } as unknown as new (url: string) => WsSocket,
     ...(manager ? { manager } : {}),
   };
-  const session = new GeminiLiveSession(init({ chatId }), deps);
+  const session = openGeminiLive(init({ chatId }), deps);
   session.onSessionStart();
   await vi.waitFor(() => expect(last.ws).toBeDefined());
   const ws = last.ws!;
@@ -395,7 +395,7 @@ async function openOpenAI(manager: ManagerVoiceTools, given?: VoiceAgentLink) {
     } as unknown as OpenAIWsCtor,
     manager,
   };
-  const session = new OpenAIRealtimeSession(init(), deps);
+  const session = openOpenAIRealtime(init(), deps);
   session.onSessionStart();
   await vi.waitFor(() => expect(last.ws).toBeDefined());
   const ws = last.ws!;
@@ -533,7 +533,7 @@ describe('ElevenLabs Agents on a Manager call', () => {
       fetchImpl: fetchImpl as unknown as ElevenLabsAgentDeps['fetchImpl'],
       manager,
     };
-    const session = new ElevenLabsAgentSession(init(), deps);
+    const session = openElevenLabsAgent(init(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(last.ws).toBeDefined());
     const ws = last.ws!;

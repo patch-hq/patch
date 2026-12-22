@@ -97,7 +97,7 @@ export interface ChatFacts {
   lastUpdated: number;
   chatStatus?: ChatStatusInfo | undefined;
   snoozeRecords?: readonly SnoozeRecord[] | undefined;
-  /** The track the main transcript draws; a side branch's own question is not in it. */
+  /** The track the main transcript draws; a request names its branch only when it is off this one (a side branch's own question is not in the transcript). */
   activeBranchId?: string | undefined;
 }
 

@@ -36,7 +36,6 @@ function reportHost(): void {
     hostVersion: '0.1.400',
     updateAvailable: false,
     permissionModeDefault: 'default',
-    runsManager: true,
     backends: [],
     components: [],
   });
@@ -55,7 +54,7 @@ describe('Host Files screen', () => {
     // reset; give their re-run listings something that never settles.
     listSpy.mockReturnValue(new Promise(() => undefined));
     usePresenceStore.setState({ hosts: {} });
-    useFolderStore.getState()._reset();
+    useFolderStore.setState(useFolderStore.getInitialState(), true);
     reportHost();
   });
 

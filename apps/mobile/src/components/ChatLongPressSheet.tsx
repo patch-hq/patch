@@ -6,20 +6,18 @@
 //   - Archive / Unarchive
 //   - Send voice note
 //   - Delete chat (last, away from the everyday three)
-// Pin/Snooze/Archive are the swipe tray's three, in the same order, mirroring
-// the web sidebar row's own tools order (`14-design-web.md` § Row tools —
-// archive · pin · mic). Batch membership is automatic (spec/15 § Batch view)
+// Pin/Snooze/Archive are the swipe tray's three, in the same order as
+// the web sidebar row's tools (`14-design-web.md` § Row tools — archive · pin · mic). Batch membership is automatic (spec/15 § Batch view)
 // — no per-row toggle here.
 //
 // Opened from the row's ⋯ (kebab) affordance and from long-press. The raw wire
 // event log is NOT a chat affordance — it is a developer surface via the CLI,
 // per spec/15 ## Chat detail / spec/12 § Observability.
 //
-// Implemented via React Native <Modal> + a slim Zustand store. The
-// existing call sites trigger via showChatLongPressSheet(row).
+// A slim Zustand store drives it; call sites trigger via showChatLongPressSheet(row).
 
 import React from 'react';
-import { Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import {
   Archive,
   AlarmClock,
@@ -30,35 +28,34 @@ import {
   Mic,
   PackageOpen,
   Pencil,
+  Pin,
+  PinOff,
   Target,
   Trash2,
 } from 'lucide-react-native';
 import { create } from 'zustand';
-import { PinIcon } from './PinIcon';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  isReservedSpecialThread,
-  archiveCancelledNote,
-  errorCopy,
-  snoozeUntilDone as snoozeUntilDoneWith,
-} from '@patch/wire';
-import {
-  type ChatRow as ChatRowT,
-  isHidden,
-  isSnoozed,
-  useChatStore,
-  useExperimental,
-} from '@patch/client';
-import { useUiStore } from '../stores/uiStore';
+import type { LucideIcon } from 'lucide-react-native';
+import { isReservedSpecialThread, snoozeUntilDone as snoozeUntilDoneWith } from '@patch/wire';
+import { type ChatRow as ChatRowT, isHidden, isSnoozed, useExperimental } from '@patch/client';
 import { startVoiceNote } from '../lib/voiceNote';
 import { deriveChatTitle } from '../lib/labels';
 import { snoozeDeps } from '../lib/snoozeApply';
 import { showSnoozeSheet } from './SnoozeSheet';
 import { showTaskSheet } from './TaskSheets';
-import { api } from '../api/rest';
+import {
+  deleteChatRow,
+  renameChatRow,
+  setChatHidden,
+  toggleArchive,
+  togglePin,
+  unsnoozeChat,
+} from '../lib/chatRowActions';
 import { confirmArchive } from '../lib/confirmArchive';
 import { showGoalEditor } from './goal/GoalEditorSheet';
-import { fonts, radii, space, typography, useTheme } from '../lib/theme';
+import { space, typography, useTheme } from '../lib/theme';
+import { PressableRow } from './ui/PressableRow';
+import { Sheet } from './ui/Sheet';
+import { SheetHeader } from './ui/SheetHeader';
 
 interface SheetState {
   row: ChatRowT | null;
@@ -103,22 +100,6 @@ export function snoozeUntilDone(row: ChatRowT): void {
   );
 }
 
-/**
- * Optimistic rename with an honest revert. Seeded from the STORED name, never
- * the displayed label, so a derived folder name is not promoted into a real one.
- * Empty clears the name back to the derived label.
- */
-function renameChatRow(chatId: string, raw: string): void {
-  const previous = useChatStore.getState().chats[chatId]?.name ?? null;
-  const next = raw.trim() === '' ? null : raw.trim();
-  if (next === previous) return;
-  useChatStore.getState().patchRow(chatId, { name: next });
-  void api.renameChat(chatId, next).catch((e: Error) => {
-    useChatStore.getState().patchRow(chatId, { name: previous });
-    useUiStore.getState().pushError(errorCopy.failed('rename'), { detail: e });
-  });
-}
-
 function RenamePage({ row, onDone }: { row: ChatRowT; onDone: () => void }): React.ReactElement {
   const colors = useTheme();
   const [value, setValue] = React.useState(row.name ?? '');
@@ -127,7 +108,7 @@ function RenamePage({ row, onDone }: { row: ChatRowT; onDone: () => void }): Rea
     renameChatRow(row.chatId, value);
   };
   return (
-    <View style={{ paddingHorizontal: space.lg }}>
+    <View>
       <TextInput
         testID="rename-input"
         accessibilityLabel="Chat name"
@@ -139,291 +120,87 @@ function RenamePage({ row, onDone }: { row: ChatRowT; onDone: () => void }): Rea
         returnKeyType="done"
         style={{ ...typography.body, color: colors.ink, paddingVertical: space.sm }}
       />
-      <Item icon={<Pencil size={18} color={colors.ink2} />} label="Save name" onPress={commit} />
+      <PressableRow icon={Pencil} label="Save name" onPress={commit} />
     </View>
   );
 }
 
-/** Archive/unarchive toggle — the one implementation the row sheet's Item and
- * the swipe-to-archive gesture (ChatRow.tsx) both call, so there is exactly
- * one place that decides what "archive" does. */
-export function toggleArchive(row: ChatRowT): void {
-  const archived = row.status !== 'archived';
-  useChatStore.getState().patchRow(row.chatId, { status: archived ? 'archived' : 'active' });
-  void api
-    .archiveChat(row.chatId, archived)
-    .then((res) => {
-      const note = archived ? archiveCancelledNote(res.cancelled) : null;
-      if (note) useUiStore.getState().pushOk('Archived', note);
-    })
-    .catch((e: Error) => {
-      useChatStore.getState().patchRow(row.chatId, { status: !archived ? 'archived' : 'active' });
-      useUiStore
-        .getState()
-        .pushError(archived ? errorCopy.failed('archive') : errorCopy.failed('unarchive'), {
-          detail: e,
-        });
-    });
-}
-
-/** Pin/unpin toggle — same reasoning as `toggleArchive`. */
-export function togglePin(row: ChatRowT): void {
-  const pinned = !row.pinned;
-  useChatStore.getState().setPinned(row.chatId, pinned);
-  void api.pinChat(row.chatId, pinned).catch((e: Error) => {
-    // Back to what it was, pin time included: a refused unpin must not turn
-    // into a fresh pin that jumps to the top of Pinned.
-    useChatStore.getState().setPinned(row.chatId, row.pinned, row.pinnedAt);
-    useUiStore.getState().pushError(pinned ? errorCopy.failed('pin') : errorCopy.failed('unpin'), {
-      detail: e,
-    });
-  });
-}
-
-/**
- * Delete a chat. Optimistic like the rest, so a refusal has to put the chat
- * back — the row AND its transcript — and say so, or it would vanish from the
- * list while it still exists on the host.
- */
-export function deleteChatRow(row: ChatRowT): void {
-  const held = useChatStore.getState().removeChat(row.chatId);
-  void api.deleteChat(row.chatId).catch((e: Error) => {
-    if (held) useChatStore.getState().restoreChat(held);
-    useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: e });
-  });
-}
-
-/**
- * Unsnooze with an honest revert. Snoozing itself has one path only
- * (`applySnoozeSet` in lib/snoozeApply), which also moves you on from the open
- * chat; this one only brings a chat back, so it has nowhere to navigate.
- */
-export function unsnoozeChat(chatId: string): void {
-  const previous = useChatStore.getState().chats[chatId]?.snoozedUntil ?? null;
-  useChatStore.getState().setSnoozed(chatId, null);
-  void api.snoozeChat(chatId, null).catch((e: Error) => {
-    useChatStore.getState().setSnoozed(chatId, previous);
-    useUiStore.getState().pushError(errorCopy.failed('unsnooze'), { detail: e });
-  });
-}
-
-/**
- * Show a hidden chat (spec/04 § Hidden): `hidden: false` moves it into the
- * active list without sending it anything. The one implementation the sheet,
- * the swipe tray, the ⋯ menu and the Hidden bar all call. Optimistic, with an
- * honest revert and a toast when the host refuses it — never a silent no-op.
- */
-export function showHiddenChat(chatId: string): void {
-  useChatStore.getState().setHidden(chatId, false);
-  void api.hideChat(chatId, false).catch((e: Error) => {
-    useChatStore.getState().setHidden(chatId, true);
-    useUiStore.getState().pushError(errorCopy.failed('show'), { detail: e });
-  });
-}
-
-/**
- * Hide a running chat (spec/04 § Hidden): it keeps running but leaves the
- * list, and the host tells the agent it is now in hidden mode. Optimistic,
- * with an honest revert and a toast when the host refuses.
- */
-export function hideChat(chatId: string): void {
-  useChatStore.getState().setHidden(chatId, true);
-  void api.hideChat(chatId, true).catch((e: Error) => {
-    useChatStore.getState().setHidden(chatId, false);
-    useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: e });
-  });
-}
-
-interface ItemProps {
-  icon: React.ReactNode;
-  label: string;
-  onPress: () => void;
-  destructive?: boolean;
-}
-function Item({ icon, label, onPress, destructive }: ItemProps): React.ReactElement {
-  const colors = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: space.lg,
-        paddingVertical: space.md,
-        backgroundColor: pressed ? colors.divider : 'transparent',
-      })}
-    >
-      <View style={{ width: 24 }}>{icon}</View>
-      <Text
-        style={{
-          marginLeft: space.md,
-          fontSize: 15,
-          fontFamily: fonts.body,
-          color: destructive ? colors.red : colors.ink,
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-export function ChatLongPressSheet(): React.ReactElement {
-  const colors = useTheme();
-  const insets = useSafeAreaInsets();
+export function ChatLongPressSheet(): React.ReactElement | null {
   const row = useSheetStore((s) => s.row);
   const page = useSheetStore((s) => s.page);
   const close = useSheetStore((s) => s.close);
   const setPage = useSheetStore((s) => s.setPage);
   const tasksOn = useExperimental('experimentalTasks');
-  const visible = row !== null;
-  if (!row) {
-    return <Modal visible={false} transparent animationType="fade" />;
-  }
+  if (!row) return null;
+  // Special threads cannot be snoozed (spec/04 § Snooze): the daemon rejects it, so it is not offered.
+  const special = isReservedSpecialThread(row.chatId);
+  const archived = row.status === 'archived';
+  const items: (
+    | false
+    | { icon: LucideIcon; label: string; run: () => void; destructive?: true; stay?: true }
+  )[] = [
+    isHidden(row) && { icon: Eye, label: 'Show chat', run: () => setChatHidden(row.chatId, false) },
+    !special && { icon: Pencil, label: 'Rename chat', stay: true, run: () => setPage('rename') },
+    !special && {
+      icon: Target,
+      label: row.goalSet ? 'Edit goal' : 'Set goal',
+      run: () => showGoalEditor({ chatId: row.chatId }),
+    },
+    tasksOn &&
+      !special && {
+        icon: ListTodo,
+        label: 'Move to task',
+        run: () => showTaskSheet({ kind: 'move-chat', chatId: row.chatId }),
+      },
+    {
+      icon: row.pinned ? PinOff : Pin,
+      label: row.pinned ? 'Unpin chat' : 'Pin chat',
+      run: () => togglePin(row),
+    },
+    !special &&
+      (isSnoozed(row)
+        ? { icon: AlarmClockOff, label: 'Unsnooze chat', run: () => unsnoozeChat(row.chatId) }
+        : { icon: AlarmClock, label: 'Snooze chat', run: () => showChatSnoozeSheet(row) }),
+    !special &&
+      row.status === 'active' &&
+      !isHidden(row) && {
+        icon: EyeOff,
+        label: 'Hide chat',
+        run: () => setChatHidden(row.chatId, true),
+      },
+    {
+      icon: archived ? PackageOpen : Archive,
+      label: archived ? 'Unarchive chat' : 'Archive chat',
+      run: () => confirmArchive(row, () => toggleArchive(row)),
+    },
+    { icon: Mic, label: 'Send voice note', run: () => startVoiceNote(row.chatId) },
+    { icon: Trash2, label: 'Delete chat', destructive: true, run: () => deleteChatRow(row) },
+  ];
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
-      <Pressable style={{ flex: 1, backgroundColor: colors.shade }} onPress={close}>
-        <View style={{ flex: 1 }} />
-        <Pressable
-          onPress={() => {}}
-          style={{
-            backgroundColor: colors.paperRaised,
-            borderTopLeftRadius: radii.lg,
-            borderTopRightRadius: radii.lg,
-            paddingTop: space.md,
-            paddingBottom: space.xl + insets.bottom,
-          }}
-        >
-          <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
-            <Text
-              style={{
-                ...typography.title,
-                fontSize: 18,
-                color: colors.ink,
-              }}
-            >
-              {row.name ?? row.chatId}
-            </Text>
-          </View>
-          {page === 'rename' ? (
-            <RenamePage row={row} onDone={close} />
-          ) : (
-            <>
-              {isHidden(row) && (
-                <Item
-                  icon={<Eye size={18} color={colors.ink2} />}
-                  label="Show chat"
-                  onPress={() => {
-                    close();
-                    showHiddenChat(row.chatId);
-                  }}
-                />
-              )}
-              {!isReservedSpecialThread(row.chatId) && (
-                <Item
-                  icon={<Pencil size={18} color={colors.ink2} />}
-                  label="Rename chat"
-                  onPress={() => setPage('rename')}
-                />
-              )}
-              {!isReservedSpecialThread(row.chatId) && (
-                <Item
-                  icon={<Target size={18} color={colors.ink2} />}
-                  label={row.goalSet ? 'Edit goal' : 'Set goal'}
-                  onPress={() => {
-                    close();
-                    showGoalEditor({ chatId: row.chatId });
-                  }}
-                />
-              )}
-              {/* spec/15 § Tasks grouping: files the chat under a task. */}
-              {tasksOn && !isReservedSpecialThread(row.chatId) && (
-                <Item
-                  icon={<ListTodo size={18} color={colors.ink2} />}
-                  label="Move to task"
-                  onPress={() => {
-                    close();
-                    showTaskSheet({ kind: 'move-chat', chatId: row.chatId });
-                  }}
-                />
-              )}
-              <Item
-                icon={<PinIcon pinned={row.pinned} size={18} />}
-                label={row.pinned ? 'Unpin chat' : 'Pin chat'}
-                onPress={() => {
-                  close();
-                  togglePin(row);
-                }}
-              />
-              {/* Special threads cannot be snoozed (spec/04 § Snooze) — the
-                  daemon rejects it, so the phone does not offer it. */}
-              {!isReservedSpecialThread(row.chatId) &&
-                (isSnoozed(row) ? (
-                  <Item
-                    icon={<AlarmClockOff size={18} color={colors.ink2} />}
-                    label="Unsnooze chat"
+    <Sheet testID="chat-long-press-sheet" onClose={close} scroll={false}>
+      <SheetHeader title={row.name ?? row.chatId} />
+      {page === 'rename' ? (
+        <RenamePage row={row} onDone={close} />
+      ) : (
+        <>
+          {items.flatMap((item) =>
+            item === false
+              ? []
+              : [
+                  <PressableRow
+                    key={item.label}
+                    icon={item.icon}
+                    label={item.label}
+                    destructive={item.destructive === true}
                     onPress={() => {
-                      close();
-                      unsnoozeChat(row.chatId);
+                      if (item.stay !== true) close();
+                      item.run();
                     }}
-                  />
-                ) : (
-                  <Item
-                    icon={<AlarmClock size={18} color={colors.ink2} />}
-                    label="Snooze chat"
-                    onPress={() => {
-                      close();
-                      showChatSnoozeSheet(row);
-                    }}
-                  />
-                ))}
-              {!isReservedSpecialThread(row.chatId) &&
-                row.status === 'active' &&
-                !isHidden(row) && (
-                  <Item
-                    icon={<EyeOff size={18} color={colors.ink2} />}
-                    label="Hide chat"
-                    onPress={() => {
-                      close();
-                      hideChat(row.chatId);
-                    }}
-                  />
-                )}
-              <Item
-                icon={
-                  row.status === 'archived' ? (
-                    <PackageOpen size={18} color={colors.ink2} />
-                  ) : (
-                    <Archive size={18} color={colors.ink2} />
-                  )
-                }
-                label={row.status === 'archived' ? 'Unarchive chat' : 'Archive chat'}
-                onPress={() => {
-                  close();
-                  confirmArchive(row, () => toggleArchive(row));
-                }}
-              />
-              <Item
-                icon={<Mic size={18} color={colors.ink2} />}
-                label="Send voice note"
-                onPress={() => {
-                  close();
-                  startVoiceNote(row.chatId);
-                }}
-              />
-              <Item
-                icon={<Trash2 size={18} color={colors.red} />}
-                label="Delete chat"
-                destructive
-                onPress={() => {
-                  close();
-                  deleteChatRow(row);
-                }}
-              />
-            </>
+                  />,
+                ],
           )}
-        </Pressable>
-      </Pressable>
-    </Modal>
+        </>
+      )}
+    </Sheet>
   );
 }

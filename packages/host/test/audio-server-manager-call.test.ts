@@ -7,8 +7,7 @@
 // host's own wire events (the user message carrying the sent localId, running,
 // the agent's answer, idle). No request leaves this process.
 
-import { makeCalls } from './helpers/calls.js';
-import { DEFAULT_SHARED_SETTINGS, relayFrom } from '@patch/wire';
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach, vi } from 'vitest';
@@ -22,7 +21,6 @@ import {
   type AudioServerHandle,
   type AudioServerOptions,
 } from '../src/audio/server.js';
-import { createKokoro } from '../src/audio/kokoro.js';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
 import { createVoiceReplyBridge } from '../src/audio/replyBridge.js';
@@ -43,6 +41,7 @@ import {
   type VoiceConfig,
 } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { defaultRelay } from './helpers/defaultRelay.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -201,7 +200,7 @@ describe('audio server — a hosted call to the Manager', () => {
     // The shared send, as the host wires it: only the send path of the glue is used here.
     const glue = createChatVoice({
       replies: createVoiceReplyBridge(),
-      relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
+      relayInstructions: () => defaultRelay(),
       daemon: {
         voice: { recordCallNote: (_chatId: string, line: string) => managerNotes.push(line) },
         stateEvent: { activity: () => 'idle' },
@@ -224,44 +223,41 @@ describe('audio server — a hosted call to the Manager', () => {
       ...DEFAULT_VOICE_CONFIG,
     };
     const start = async () => {
-      const handle = await startAudioServer({
-        calls: makeCalls().calls,
-        port: 0,
-        logger,
-        accountPublicKey: keys.publicKey,
-        whisper,
-        tts: createKokoro({ backend: 'mock', logger }),
-        makeVad: () => new SilentVad(),
-        makeTimeline: () => ({
-          beginTurn: () => ({ set() {}, finish() {} }),
+      const handle = await startAudioServer(
+        audioServerOptions(keys.publicKey, {
+          logger,
+          whisper,
+          makeVad: () => new SilentVad(),
+          makeTimeline: () => ({
+            beginTurn: () => ({ set() {}, finish() {} }),
+          }),
+          voiceToolbox: emptyToolbox(),
+          voiceAgentLink: {
+            ...fakeVoiceAgentLink({
+              passToAgent: (req) => agentTurns.push({ chatId: req.chatId, message: req.request }),
+            }).link,
+            findChats: (chatId, query) => lookup.findChats(query, chatId),
+            sendToChat: (req) => glue.link.sendToChat(req),
+          },
+          getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
+          getVideoSharpness: () => 'low',
+          getCallCostLimits: () => ({ warnUsd: 1 }),
+          submitUserTurn: async ({ chatId, message }) => {
+            agentTurns.push({ chatId, message });
+            return 'the chat agent answered';
+          },
+          getVoiceConfig: () => cfg,
+          geminiApiKey: 'g-key',
+          geminiWsCtor: function (this: unknown, url: string) {
+            const inst = new FakeGeminiWs(url);
+            queueMicrotask(() => inst.emit('open'));
+            gemini.push(inst);
+            return inst;
+          } as unknown as new (url: string) => WsSocket,
+          managerVoice,
+          ...extra,
         }),
-        voiceToolbox: emptyToolbox(),
-        voiceAgentLink: {
-          ...fakeVoiceAgentLink({
-            passToAgent: (req) => agentTurns.push({ chatId: req.chatId, message: req.request }),
-          }).link,
-          findChats: (chatId, query) => lookup.findChats(query, chatId),
-          sendToChat: (req) => glue.link.sendToChat(req),
-        },
-        getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
-        getVideoSharpness: () => 'low',
-        getCallCostLimits: () => ({ warnUsd: 1 }),
-        submitUserTurn: async ({ chatId, message }) => {
-          agentTurns.push({ chatId, message });
-          return 'the chat agent answered';
-        },
-        chatExists: () => true,
-        getVoiceConfig: () => cfg,
-        geminiApiKey: 'g-key',
-        geminiWsCtor: function (this: unknown, url: string) {
-          const inst = new FakeGeminiWs(url);
-          queueMicrotask(() => inst.emit('open'));
-          gemini.push(inst);
-          return inst;
-        } as unknown as new (url: string) => WsSocket,
-        managerVoice,
-        ...extra,
-      });
+      );
       server = Object.assign(handle, { port: handle.address().port });
       return server;
     };

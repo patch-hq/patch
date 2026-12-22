@@ -1,22 +1,17 @@
 // The Waiting page lists timer wakes and event-triggered one-off jobs per chat.
 
+import { api as sharedApi } from '@patch/client';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
-import {
-  type ChatRow,
-  useChatStore,
-  usePreferencesStore,
-  DEFAULT_PREFERENCES,
-} from '@patch/client';
+import { type ChatRow, useChatStore, usePreferencesStore } from '@patch/client';
 import { deriveWaiting } from '../lib/waiting.js';
 import { WaitingPage } from '../components/WaitingPage.js';
 
 const listJobs = vi.fn();
-vi.mock('../api/rest.js', () => ({
-  api: { listJobs: (): unknown => listJobs(), settleDecision: vi.fn() },
-}));
+vi.mock('../api/rest.js', () => ({ api: { settleDecision: vi.fn() } }));
 vi.mock('../components/NavHistoryControls.js', () => ({ NavHistoryControls: () => null }));
 
 function chat(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
@@ -73,9 +68,10 @@ describe('deriveWaiting', () => {
 describe('WaitingPage', () => {
   beforeEach(() => {
     listJobs.mockReset();
+    vi.spyOn(sharedApi, 'listJobs').mockImplementation(() => listJobs());
     useChatStore.setState({ chats: {} });
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalWaiting: true },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalWaiting: true },
     });
   });
   afterEach(cleanup);
@@ -90,7 +86,7 @@ describe('WaitingPage', () => {
   };
 
   it('says it is off until the experimental switch is on', () => {
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
     mount();
     expect(screen.getByTestId('waiting-off').textContent).toContain('Experimental features');
     expect(listJobs).not.toHaveBeenCalled();
@@ -118,7 +114,7 @@ describe('WaitingPage', () => {
     expect(screen.getByTestId('waiting-row-job:a').getAttribute('data-kind')).toBe('event');
   });
 
-  it('surfaces a failed jobs load instead of showing an empty list', async () => {
+  it('surfaces a failed jobs load when the device holds no jobs, instead of showing an empty list', async () => {
     listJobs.mockRejectedValue(new Error('boom'));
     mount();
     expect((await screen.findByTestId('waiting-error')).textContent).toContain('boom');

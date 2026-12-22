@@ -6,10 +6,6 @@ import {
   CallRecord as CallRecordSchema,
   applyCallRecord,
   EMPTY_CALL_SET,
-  legacyAccept,
-  legacyCall,
-  legacyCalls,
-  legacyRing,
   replaceCallSet,
   type CallAckEvent,
   type CallCommandEvent,
@@ -17,21 +13,12 @@ import {
   type CallRecordEvent,
   type CallSet,
   type CallSetEvent,
-  type ChatCallResponseEvent,
-  type VoiceCallEndedEvent,
-  type VoiceEndCallRequestEvent,
   type WireEvent,
 } from '@patch/wire';
-import type { SurfaceKind } from '@patch/auth';
-
-/** Who an older build's ring goes to: phone and desktop, or the phone alone for a call it answers on its own. */
-const RINGERS: ReadonlySet<SurfaceKind> = new Set<SurfaceKind>(['mobile', 'desktop']);
-const PHONES: ReadonlySet<SurfaceKind> = new Set<SurfaceKind>(['mobile']);
 
 export interface CallRelayDeps {
   logger: Logger;
   sendToAll(event: WireEvent): number;
-  sendToKinds(kinds: ReadonlySet<SurfaceKind>, event: WireEvent): number;
   /** An agent's call rang for 30 seconds and nobody answered. */
   onMissed(record: CallRecord): void;
   /** A ring has ended, answered or not: phones that rang from a push are told to stop. */
@@ -119,17 +106,16 @@ export class CallRelay {
   }
 
   /** Every call on the account, for a surface that has just connected or whose view of it changed. */
-  snapshot(): WireEvent[] {
-    const records = this.records();
-    return [{ type: 'call.set', records }, legacyCalls(records)];
+  snapshot(): CallSetEvent {
+    return { type: 'call.set', records: this.records() };
   }
 
-  /** A host's record or set: kept, and passed to every surface, with the older builds' form of it. */
+  /** A host's record or set: kept, and passed to every surface. */
   fromHost(hostId: string, event: CallRecordEvent | CallSetEvent): void {
     const known = this.sets.get(hostId) ?? EMPTY_CALL_SET;
     if (event.type === 'call.set') {
       this.sets.set(hostId, replaceCallSet(known, event.records));
-      for (const e of this.snapshot()) this.d.sendToAll(e);
+      this.d.sendToAll(this.snapshot());
       this.changed();
       return;
     }
@@ -137,29 +123,12 @@ export class CallRelay {
     this.sets.set(hostId, applyCallRecord(known, event.record));
     this.changed();
     this.d.sendToAll(event);
-    const legacy = legacyCall(event.record);
-    if (legacy !== null) this.d.sendToAll(legacy);
-    const ring = legacyRing(before, event.record);
-    if (ring?.type === 'chat.call_request') {
-      this.d.sendToKinds(ring.autoAnswer === true ? PHONES : RINGERS, ring);
-    } else if (ring !== null) {
-      this.d.sendToAll(ring);
-    }
     if (before?.state === 'ringing' && event.record.state !== 'ringing') {
       this.d.onRingEnded?.(event.record);
     }
     if (before?.state === 'ringing' && event.record.endReason === 'unanswered') {
       this.d.onMissed(event.record);
     }
-  }
-
-  /** A build that predates call commands answers a ring with `chat.call_response`. */
-  legacyAnswer(
-    surface: { surfaceId: string; surfaceKind: string },
-    event: ChatCallResponseEvent,
-  ): void {
-    const accept = legacyAccept(event);
-    if (accept !== null) this.command(surface, accept);
   }
 
   /**
@@ -173,33 +142,23 @@ export class CallRelay {
     const lost = linesLost(known);
     if (lost === known) return;
     this.sets.set(hostId, lost);
-    for (const e of this.snapshot()) this.d.sendToAll(e);
+    this.d.sendToAll(this.snapshot());
     this.changed();
   }
 
   /** The host is gone for good: its calls go with it. */
   forget(hostId: string): void {
     if (!this.sets.delete(hostId)) return;
-    for (const e of this.snapshot()) this.d.sendToAll(e);
+    this.d.sendToAll(this.snapshot());
     this.changed();
   }
 
   private async hostOf(
     callId: string | undefined,
     chatId: string | undefined,
-    sessionId?: string,
   ): Promise<string | undefined> {
     for (const [hostId, set] of this.sets) {
-      const calls = Object.values(set.calls);
-      if (
-        calls.some(
-          (r) =>
-            r.callId === callId ||
-            (sessionId !== undefined && (r.callId === sessionId || r.sessionId === sessionId)),
-        )
-      ) {
-        return hostId;
-      }
+      if (Object.values(set.calls).some((r) => r.callId === callId)) return hostId;
     }
     return chatId === undefined ? undefined : await this.d.hostOfChat(chatId);
   }
@@ -223,16 +182,6 @@ export class CallRelay {
       );
     }
     return { type: 'call.ack', requestId: event.requestId };
-  }
-
-  /** A build that predates commands ends a call by the session it knows. */
-  async legacyEnd(
-    surfaceId: string,
-    event: VoiceEndCallRequestEvent,
-  ): Promise<VoiceCallEndedEvent> {
-    const hostId = await this.hostOf(undefined, event.chatId, event.sessionId);
-    if (hostId !== undefined) this.d.sendToHost(hostId, surfaceId, event);
-    return { type: 'voice.call_ended', requestId: event.requestId, sessionId: event.sessionId };
   }
 
   /** A surface's last connection closed: the hosts holding its calls are told. */

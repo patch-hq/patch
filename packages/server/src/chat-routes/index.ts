@@ -6,6 +6,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { ChatStateEvent, ReportedBackend } from '@patch/wire';
+import type { ChatMove } from '../chat-rehome.js';
 import type { Registry } from '../registry.js';
 import type { HostLink } from '../host-link.js';
 import type { Roster } from '../roster.js';
@@ -37,15 +38,17 @@ export interface ChatRoutesDeps {
   composerDrafts: ComposerDraftStore;
   composerAttachments: DraftAttachmentStore;
   attachmentsDir: string;
+  /** Drop the messages and requests the server holds for a chat that was deleted. */
+  dropHeld: (chatId: string) => void;
   /** Where artifacts (and their archived-state) live. */
   artifactsDir: string;
+  /** Moves a chat that keeps its id to another host: what sending a draft that continues one does. */
+  rehome: (move: ChatMove) => Promise<void>;
   idGenerator: () => string;
   /** The account's `defaultModel`: the model a spawn that names none runs on. */
   defaultModel?: () => string | undefined;
   /** What a host last reported for one backend's accounts; lets a model-less spawn skip a provider with nothing able to run. */
   accountReport?: (hostId: string, backendId: string) => ReportedBackend | undefined;
-  /** Whether a host honours Clear (`host.host.managerClear`); an older host would rotate with carry-over. */
-  hostTakesClear: (hostId: string) => boolean;
   spawnErrorWaitMs?: number;
   /** Sends a `chat.state` the server produced to every surface. */
   broadcastChatState?: (event: ChatStateEvent) => void;

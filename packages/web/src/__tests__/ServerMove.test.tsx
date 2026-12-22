@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ServerMovePreflight, ServerMoveRecord } from '@patch/wire';
-import { ServerPage } from '../routes/settings/ServerPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { SettingsNavProvider } from '../routes/settings/ui.js';
 import { useServerMoveStore } from '../stores/serverMoveStore.js';
 
@@ -90,7 +90,7 @@ function renderPage(): void {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <SettingsNavProvider value={() => {}}>
-        <ServerPage />
+        <SettingsPageView pageId="server" />
       </SettingsNavProvider>
     </QueryClientProvider>,
   );
@@ -141,7 +141,7 @@ describe('Move: choose', () => {
     await waitFor(() => expect(screen.queryByTestId('move-targets')).toBeNull());
     act(() => useServerMoveStore.getState().set(record({}, 0)));
     act(() => useServerMoveStore.getState().set(null));
-    expect(await screen.findByTestId('server-info')).toBeInTheDocument();
+    expect(await screen.findByTestId('server-machine')).toBeInTheDocument();
   });
 
   it('says the data size when it is large, and confirms it on start', async () => {
@@ -267,7 +267,7 @@ describe('Move: progress', () => {
     fireEvent.click(screen.getByTestId('move-done'));
     await waitFor(() => expect(post('/api/server-move/confirm')).toBe(true));
     act(() => useServerMoveStore.getState().set(null));
-    expect(await screen.findByTestId('server-info')).toBeInTheDocument();
+    expect(await screen.findByTestId('server-machine')).toBeInTheDocument();
   });
 
   it('says why a move failed', () => {

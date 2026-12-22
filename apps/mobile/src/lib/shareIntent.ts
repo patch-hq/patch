@@ -20,10 +20,10 @@ export interface SharedPayload {
   files: SharedFile[];
 }
 
-/** What the native module hands over (older APKs send `{ text }` only). */
+/** What the native module hands over (`PatchShareModule`). */
 export interface NativeSharePayload {
   text?: string;
-  files?: Array<{ uri?: string; name?: string; mimeType?: string }>;
+  files: Array<{ uri?: string; name?: string; mimeType?: string }>;
   errors?: string[];
 }
 

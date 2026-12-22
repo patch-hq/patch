@@ -39,7 +39,7 @@ export interface DelegateSummary {
  */
 const DISALLOWED_PATCH_TOOLS = [
   'mcp__patch__patch_notify',
-  'mcp__patch__patch_surface',
+  'mcp__patch__patch_report',
   'mcp__patch__patch_call',
   'mcp__patch__patch_end_call',
   'mcp__patch__patch_switch_call',
@@ -109,10 +109,7 @@ export class Delegates {
 
   private accountOf(chatId: string): string | undefined {
     const ranOn = this.host.accounts.ranOn.get(chatId);
-    return ranOn === undefined
-      ? undefined
-      : (this.host.opts.accountService.label(this.host.chatState.get(chatId)?.model, ranOn) ??
-          ranOn);
+    return ranOn === undefined ? undefined : (this.host.opts.accountService.label(ranOn) ?? ranOn);
   }
 
   isDelegate(chatId: string): boolean {
