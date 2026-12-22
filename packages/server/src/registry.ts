@@ -66,6 +66,12 @@ export const KEY_BINDING_WINDOW_SECONDS = 24 * 60 * 60;
 /** How long after the upgrade sign-ins from before it may still bind their key. */
 export const KEY_BINDING_GRACE_SECONDS = 30 * 24 * 60 * 60;
 
+/**
+ * Where the end of that grace is kept. Its own file, not the registry: an older
+ * server reads the registry strictly, and an installer may roll back to one.
+ */
+export const KEY_BINDING_GRACE_FILE = 'key-binding-grace';
+
 /** How long a registered host may go without ever reporting in before it is removed. */
 export const UNREPORTED_HOST_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -168,8 +174,6 @@ const RegistryFile = z
     projectFolders: z.array(ProjectFoldersRecord).optional(),
     /** Set once the rows made before devices had a fixed identity have been merged. */
     surfacesMerged: z.boolean().optional(),
-    /** Unix seconds the upgrade's key-binding grace ends; set on the first start that keeps it. */
-    keyBindingGraceUntil: z.number().int().optional(),
   })
   .strict();
 export type RegistryFile = z.infer<typeof RegistryFile>;
@@ -196,7 +200,6 @@ const EMPTY: RegistryFile = {
   account: null,
   surfaces: [],
   daemonKeys: [],
-  keyBindingGraceUntil: 0,
 };
 
 export class Registry {
@@ -206,6 +209,7 @@ export class Registry {
    * (e.g. the jobs store) that share the same data directory. */
   readonly dataDir: string;
   private accountPrivateKey: string | null;
+  private keyBindingGraceUntil = 0;
 
   private constructor(
     path: string,
@@ -236,11 +240,20 @@ export class Registry {
     return registry;
   }
 
-  /** A registry from before keys were bound once: its sign-ins get the grace to bind theirs. */
+  /**
+   * The first start with keys bound once: a server that already has sign-ins
+   * gives them the grace to bind theirs, a new one has none to give.
+   */
   private openKeyBindingGrace(nowSec: number): void {
-    if (this.state.keyBindingGraceUntil !== undefined) return;
-    this.state.keyBindingGraceUntil = nowSec + KEY_BINDING_GRACE_SECONDS;
-    this.flush();
+    const file = join(this.dataDir, KEY_BINDING_GRACE_FILE);
+    if (!existsSync(file)) {
+      const until = this.state.surfaces.length > 0 ? nowSec + KEY_BINDING_GRACE_SECONDS : 0;
+      writeFileSync(`${file}.tmp`, String(until), { mode: 0o600 });
+      renameSync(`${file}.tmp`, file);
+    }
+    const until = Number(readFileSync(file, 'utf8'));
+    if (!Number.isInteger(until)) throw new Error(`${file} does not hold a time`);
+    this.keyBindingGraceUntil = until;
   }
 
   /** Atomic write: temp + fsync + rename. */
@@ -509,8 +522,7 @@ export class Registry {
     if (!row) return false;
     if (row.devicePublicKey !== undefined) return row.devicePublicKey === publicKey;
     return (
-      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS ||
-      nowSec < (this.state.keyBindingGraceUntil ?? 0)
+      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS || nowSec < this.keyBindingGraceUntil
     );
   }
 

@@ -16,7 +16,7 @@ import { deviceKeyProofMessage, type SignInContext } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { AudioSessionRouter, registerAudioRelayRoute } from '../src/audio-relay.js';
 import { registerEdge } from '../src/edge/index.js';
-import { KEY_BINDING_WINDOW_SECONDS, Registry } from '../src/registry.js';
+import { KEY_BINDING_GRACE_FILE, KEY_BINDING_WINDOW_SECONDS, Registry } from '../src/registry.js';
 import {
   SIGNIN_MAX_PENDING_PER_CALLER,
   SIGNIN_MAX_STORED,
@@ -115,7 +115,7 @@ describe('the record behind a credential', () => {
   it('2.7: the upgrade gives sign-ins from before a grace to bind their key', () => {
     const file = join(dir, 'registry.json');
     const state = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
-    delete state['keyBindingGraceUntil'];
+    rmSync(join(dir, KEY_BINDING_GRACE_FILE), { force: true });
     state['surfaces'] = [{ surfaceId: 'web-0', surfaceKind: 'web', label: 'w', issuedAt: 1 }];
     writeFileSync(file, JSON.stringify(state));
     const upgraded = Registry.load(dir);
