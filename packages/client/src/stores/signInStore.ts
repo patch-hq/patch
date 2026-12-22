@@ -200,8 +200,12 @@ export function approvalView(
 ): ApprovalView {
   if (s.signedIn !== null) return { kind: 'signed-in', label: s.signedIn };
   if (s.shown !== null && s.shown.expiresAt > now) return { kind: 'code', shown: s.shown };
-  const request = s.requests.find((r) => r.expiresAt > now);
-  return request === undefined ? null : { kind: 'request', request };
+  // The newest request first: every request lives as long, so it is the one that ends last.
+  // An abandoned one (a tab closed mid-sign-in) must not stand in front of the device waiting now.
+  const live = s.requests.filter((r) => r.expiresAt > now);
+  if (live.length === 0) return null;
+  const request = live.reduce((a, b) => (b.expiresAt > a.expiresAt ? b : a));
+  return { kind: 'request', request };
 }
 
 /** Ids of waiting requests whose context has not loaded: a change means fetch the list. */
