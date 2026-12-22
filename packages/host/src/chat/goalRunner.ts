@@ -73,6 +73,7 @@ export class GoalRunner {
     const prev = host.chatState.require(chatId).goalSet;
     if (input === null) {
       if (prev === null) return;
+      if (prev.askId !== undefined) host.decisions.retract(chatId, prev.askId);
       await this.judges.discard(prev.goals.flatMap((g) => g.judgeChatId ?? []));
       host.lifecycle.changeChat(chatId, (s) => {
         s.goalSet = null;
@@ -91,6 +92,9 @@ export class GoalRunner {
     const stored = begins
       ? { ...next, checkedTurnId: host.turnControl.lastEnd(chatId)?.turnId ?? null }
       : next;
+    if (prev?.askId !== undefined && next.askId === undefined) {
+      host.decisions.retract(chatId, prev.askId);
+    }
     const kept = new Set(next.goals.map((g) => g.id));
     await this.judges.discard(
       (prev?.goals ?? []).flatMap((g) => (kept.has(g.id) ? [] : (g.judgeChatId ?? []))),
@@ -125,7 +129,7 @@ export class GoalRunner {
   /**
    * The turn a check is due for, or null. A check is due once the goal's chat has stopped after a
    * turn that completed (not a failure or a stop by the user), is at rest, has no needs-you card
-   * open, and that turn has not been checked.
+   * open but the last check's own, and that turn has not been checked.
    */
   private dueTurn(chatId: string): string | null {
     const { host } = this;
@@ -136,7 +140,7 @@ export class GoalRunner {
     const end = host.turnControl.lastEnd(chatId);
     if (end?.cause !== 'completed' || end.turnId === undefined) return null;
     if (end.turnId === set.checkedTurnId) return null;
-    if (!host.pending.atRest(chatId) || host.decisions.hasOpenCard(chatId)) return null;
+    if (!host.pending.atRest(chatId) || host.decisions.hasOpenCard(chatId, set.askId)) return null;
     return end.turnId;
   }
 
@@ -180,16 +184,19 @@ export class GoalRunner {
     const applied = applyVerdict(set, goal.id, verdict, host.now());
     if ('error' in applied) return refused(applied.error);
     const { turnId } = set.check;
-    const result = verdict.outcome;
-    const message = verdict.message?.trim() || undefined;
+    // Surfaces read a goal that needs the user as waiting: the open card is what says on whom.
+    const result = verdict.outcome === 'needs_you' ? 'waiting' : verdict.outcome;
+    const message = verdict.message?.trim() || verdict.asks?.join('\n') || undefined;
+    const { askId, ...rest } = applied.set;
     const ended: StoredGoalSet = {
-      ...applied.set,
+      ...rest,
       check: null,
       checkedTurnId: turnId,
       lastCheck: { at: host.now(), result, ...(message !== undefined ? { message } : {}) },
     };
     this.saveAs(chatId, ended);
     this.reads.end(judgeChatId);
+    if (askId !== undefined) host.decisions.retract(chatId, askId);
     this.act(chatId, set, ended, applied.goal, verdict, judgeChatId);
     host.emitState(chatId);
     return { ok: true, text: prompts.text('goal.verdict.ack') };
@@ -234,6 +241,16 @@ export class GoalRunner {
       }
       case 'waiting':
         return this.log.checked(chatId, where, 'waiting', judgeChatId, verdict.message!.trim());
+      case 'needs_you': {
+        const asks = [...verdict.asks!];
+        const message = verdict.message?.trim() || asks.join('\n');
+        this.log.checked(chatId, where, 'waiting', judgeChatId, message, true);
+        // The ordinary ask: its open card is what makes the chat need the user on every surface.
+        const [askId] = this.host.decisions.post(chatId, [
+          { card: { kind: 'todo', title: 'Needs you', items: asks }, images: [] },
+        ]);
+        return this.save(chatId, (set) => ({ ...set, askId: askId! }));
+      }
     }
   }
 

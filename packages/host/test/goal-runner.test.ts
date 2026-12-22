@@ -85,6 +85,51 @@ describe('a check', () => {
     expect(state(h, h.chatId).goalSet!.check).toBeNull();
   });
 
+  it('posts what only the user can do as a card, which marks the chat as needing them', async () => {
+    let n = 0;
+    const h = await started(() =>
+      ++n === 1
+        ? { outcome: 'needs_you', asks: ['Turn on wireless debugging', 'Check the close button'] }
+        : verdict('complete'),
+    );
+    await stop(h);
+    const cards = () => state(h, h.chatId).decisions.filter((d) => d.status === 'open');
+    await until(() => cards().length === 1, 'the card');
+    expect(cards()[0]!.items!.map((i) => i.text)).toEqual([
+      'Turn on wireless debugging',
+      'Check the close button',
+    ]);
+    const facts = h.events.flatMap((e) =>
+      e.type === 'host.chat_facts' ? e.chats.filter((c) => c.chatId === h.chatId) : [],
+    );
+    expect(facts.at(-1)!.declaredQuestion).toBe(true);
+    expect(h.events).toContainEqual(
+      expect.objectContaining({ line: expect.objectContaining({ needsUser: true }) }),
+    );
+    expect(state(h, h.chatId).goalSet!.lastCheck!.result).toBe('waiting');
+    await tick(100);
+    expect(h.judged).toHaveLength(1);
+
+    // Answered with a message, not the card: the goal is checked again and the card goes.
+    await stop(h, 'both done', 'L2');
+    await until(() => state(h, h.chatId).goalSet?.endedAt !== undefined, 'the next check');
+    expect(cards()).toEqual([]);
+  });
+
+  it('refuses needs_you with nothing asked, and takes the card back when the goal is cleared', async () => {
+    const replies: string[] = [];
+    const h = await started((_statement, tool) => {
+      replies.push(tool.reply!({ outcome: 'needs_you' }).text);
+      return { outcome: 'needs_you', asks: ['Sign the form'] };
+    });
+    await stop(h);
+    const open = () => state(h, h.chatId).decisions.filter((d) => d.status === 'open').length;
+    await until(() => open() === 1, 'the card');
+    expect(replies[0]).toContain('asks');
+    await h.daemon.goals.setProse(h.chatId, null);
+    expect(open()).toBe(0);
+  });
+
   it('starts the next goal when one completes', async () => {
     const h = await started(() => verdict('complete'), ['first', 'second']);
     await stop(h);

@@ -20,6 +20,8 @@ export const StoredGoalSet = GoalSetView.omit({ phase: true })
       .nullable(),
     /** The last turn a check covered, or that was over before the current goal began: it is never checked again. */
     checkedTurnId: z.string().min(1).nullable(),
+    /** The card the last check posted for the user; the next check's verdict replaces it. */
+    askId: z.string().min(1).optional(),
   })
   .strict();
 export type StoredGoalSet = z.infer<typeof StoredGoalSet>;
@@ -123,7 +125,13 @@ export function applyGoalInput(
     now,
   );
   return prev && !beginsGoal(prev, next)
-    ? { ...next, lastCheck: prev.lastCheck, check: prev.check, checkedTurnId: prev.checkedTurnId }
+    ? {
+        ...next,
+        lastCheck: prev.lastCheck,
+        check: prev.check,
+        checkedTurnId: prev.checkedTurnId,
+        ...(prev.askId !== undefined ? { askId: prev.askId } : {}),
+      }
     : next;
 }
 
@@ -142,8 +150,8 @@ export function goalPhase(set: StoredGoalSet, atRest: boolean): GoalPhase {
 }
 
 export function goalSetView(set: StoredGoalSet, phase: GoalPhase): GoalSetView {
-  const { check: _check, checkedTurnId: _turn, ...view } = set;
-  void [_check, _turn];
+  const { check: _check, checkedTurnId: _turn, askId: _ask, ...view } = set;
+  void [_check, _turn, _ask];
   return { ...view, phase };
 }
 

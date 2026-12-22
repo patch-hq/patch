@@ -3,8 +3,10 @@ import { settleSet, type StoredGoalSet } from './goalSet.js';
 
 /** What the judge's `give_verdict` call says, as the route receives it. */
 export interface Verdict {
-  outcome: 'complete' | 'not_complete' | 'waiting';
+  outcome: 'complete' | 'not_complete' | 'waiting' | 'needs_you';
   message?: string | undefined;
+  /** `needs_you`: what only the user can do, one line each. */
+  asks?: readonly string[] | undefined;
   items?: ReadonlyArray<{ id: string; mark: GoalMark; note: string }> | undefined;
 }
 
@@ -44,6 +46,8 @@ export function applyVerdict(
         error: `items still open: ${open.map((i) => i.id).join(', ')}; mark them done or give another outcome`,
       };
     }
+  } else if (verdict.outcome === 'needs_you') {
+    if (!verdict.asks?.length) return { error: 'needs_you needs at least one line in asks' };
   } else if (!verdict.message?.trim()) {
     return { error: `${verdict.outcome} needs a message` };
   }

@@ -9,13 +9,21 @@
         "enum": [
           "complete",
           "not_complete",
-          "waiting"
+          "waiting",
+          "needs_you"
         ],
-        "description": "complete: The goal is satisfied by what has actually happened, not by what the agent says it would do.\nnot_complete: Keep going. Give a short, actionable reason the agent should act on next. If it asked permission or offered options for work the goal already covers, say to go ahead and which way, without asking again.\nwaiting: Nothing for the agent to do now: the work is waiting on something set up outside this chat (a wake, a watch, an agent, a build). Say what it is waiting for."
+        "description": "complete: The goal is satisfied by what has actually happened, not by what the agent says it would do.\nnot_complete: Keep going. Give a short, actionable reason the agent should act on next. If it asked permission or offered options for work the goal already covers, say to go ahead and which way, without asking again.\nwaiting: Nothing for the agent to do now: the work is waiting on something set up outside this chat (a wake, a watch, an agent, a build). Say what it is waiting for.\nneeds_you: Nothing for the agent to do until the user acts: what is left is something only they can do, decide or approve. List each thing in asks."
       },
       "message": {
         "type": "string",
         "description": "What the agent still lacks (not_complete), or what the check waits for (waiting). Omit for complete."
+      },
+      "asks": {
+        "type": "array",
+        "description": "needs_you only: what the user must do, one short line each, clear to someone who has not read the chat.",
+        "items": {
+          "type": "string"
+        }
       },
       "items": {
         "type": "array",
