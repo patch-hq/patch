@@ -156,48 +156,27 @@ function errorEntries(events: WireEvent[]): { code: string; message: string }[] 
 // handled identically to a missing one (spec/10 § Backend credentials) — not as
 // a generic SDK fault with the raw API JSON as its message.
 describe('C1 credential rejected by the API', () => {
-  it('thrown 401 authentication_error → daemon.unauthenticated, human chat.error, chat left idle', async () => {
+  it('thrown 401 authentication_error → daemon.unauthenticated, and the turn waits for a sign-in', async () => {
     const { daemon, events, folder } = setupBackend(async function* () {
       throw new Error(REJECTED_MESSAGE);
     });
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
-    await new Promise((r) => setTimeout(r, 20));
 
-    // Settings / the disconnected banner learn this host has no usable Claude
-    // credential — without this the app claims to be connected and every turn
-    // dies silently.
-    const unauth = events.find((e) => e.type === 'host.unauthenticated');
-    expect(unauth).toMatchObject({ hostId: 'd1', backendId: CLAUDE_BACKEND_ID });
-
-    const errors = errorEntries(events);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]!.code).toBe('claude_oauth_missing');
-    // The raw API JSON is log-only: not something a person can act on.
-    expect(errors[0]!.message).not.toContain('{"type":"error"');
-    expect(errors[0]!.message).not.toContain('401');
-    expect(errors[0]!.message).toMatch(/sign in/i);
-
-    // The chat is re-runnable the moment the credential is replaced, not errored.
-    expect(daemon.sessionTurns.owes(chatId)).toBe(false);
+    // Settings / the disconnected banner learn this host has no usable Claude credential.
+    await vi.waitFor(() =>
+      expect(events.find((e) => e.type === 'host.unauthenticated')).toMatchObject({
+        hostId: 'd1',
+        backendId: CLAUDE_BACKEND_ID,
+      }),
+    );
+    // Waiting for a sign-in is no error: nothing is said in the chat, and the turn is still owed.
+    await vi.waitFor(() =>
+      expect(daemon.sessionTurns.waitOf(chatId)?.reason.kind).toBe('signedOut'),
+    );
+    expect(errorEntries(events)).toEqual([]);
+    expect(daemon.sessionTurns.owes(chatId)).toBe(true);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     expect(daemon.chatState.get(chatId)?.status).not.toBe('errored');
-  });
-
-  it('401 authentication_error arriving as an error ENVELOPE is classified the same way', async () => {
-    const { daemon, events, folder } = setupBackend(async function* () {
-      yield { type: 'error' as const, errorMessage: REJECTED_MESSAGE };
-    });
-    await daemon.spawner.spawn({ folder, prompt: 'hello' });
-    await new Promise((r) => setTimeout(r, 20));
-
-    expect(events.find((e) => e.type === 'host.unauthenticated')).toMatchObject({
-      hostId: 'd1',
-      backendId: CLAUDE_BACKEND_ID,
-    });
-    const errors = errorEntries(events);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]!.code).toBe('claude_oauth_missing');
-    expect(errors[0]!.message).not.toContain('{"type":"error"');
   });
 
   it('an ordinary SDK failure is still a generic sdk_error and still errors the chat', async () => {

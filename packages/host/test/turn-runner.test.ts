@@ -168,16 +168,34 @@ describe('a turn refused for want of credit', () => {
 });
 
 describe('a turn whose credential was refused', () => {
-  it('ends with the rejection written once, and tells Settings', async () => {
+  it('waits signed out, tells Settings, and carries on once the account is signed in again', async () => {
     const w = world();
+    const { daemon, ledger, events, chatId } = await chatOn(w);
+    w.script.push(new Error('API Error: 401 authentication_error: invalid bearer token'));
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('signedOut'));
+    expect(events.some((e) => e.type === 'host.unauthenticated')).toBe(true);
+    expect(errors(events)).toEqual([]);
+    await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('idle'));
+    expect(daemon.sessionTurns.owes(chatId)).toBe(true);
+    expect(w.runs).toHaveLength(1);
+
+    // A new credential for the account clears what was learned about the old one.
+    ledger.clear('a1');
+    await vi.waitFor(() => expect(w.runs).toHaveLength(2));
+    await vi.waitFor(() => expect(daemon.sessionTurns.owes(chatId)).toBe(false));
+    expect(w.runs[1]!.prompt).toBe('go');
+  });
+
+  it('moves to another account that is signed in, without waiting', async () => {
+    const w = world({ accounts: ['a1', 'a2'] });
     const { daemon, events, chatId } = await chatOn(w);
     w.script.push(new Error('API Error: 401 authentication_error: invalid bearer token'));
     await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
-    await vi.waitFor(() => expect(errors(events)).toHaveLength(1));
+    await vi.waitFor(() => expect(w.runs).toHaveLength(2));
+    await vi.waitFor(() => expect(daemon.sessionTurns.owes(chatId)).toBe(false));
     expect(events.some((e) => e.type === 'host.unauthenticated')).toBe(true);
-    await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('idle'));
-    expect(daemon.sessionTurns.owes(chatId)).toBe(false);
-    expect(w.runs).toHaveLength(1);
+    expect(errors(events)).toEqual([]);
   });
 });
 

@@ -1,4 +1,3 @@
-import { harnessTraitsForModel } from '../harnesses.js';
 import type {
   ChatErrorEvent,
   ChatMessageDeltaEvent,
@@ -348,25 +347,6 @@ export class EnvelopeHandler {
       }
       case 'error': {
         const message = env.errorMessage ?? 'unknown sdk error';
-        // A refused credential arriving as an error envelope (no throw to judge): said to Settings and in the chat.
-        const traits = harnessTraitsForModel(host.chatState.get(chatId)?.model);
-        const rejection = traits.credentialRejection;
-        if (rejection?.matches(message)) {
-          host.events.emit({
-            type: 'host.unauthenticated',
-            hostId: host.opts.hostId,
-            backendId: traits.backendId,
-            reason: rejection.reason(message),
-          });
-          run.events.emit({
-            type: 'chat.error',
-            chatId,
-            error: { code: rejection.code, message: rejection.message(host.opts.hostId) },
-            seq: run.events.nextSeq(),
-            ...(run.userMessageSeq !== undefined ? { causeSeq: run.userMessageSeq } : {}),
-          });
-          return;
-        }
         const seq = run.events.nextSeq();
         const ev: ChatErrorEvent = {
           type: 'chat.error',

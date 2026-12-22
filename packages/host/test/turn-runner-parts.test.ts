@@ -22,6 +22,7 @@ const go = (accountId: string | undefined): RunAnswer => ({ kind: 'go', accountI
 function facts(over: Partial<JudgeFacts> & { after?: RunAnswer; reachable?: boolean } = {}) {
   const calls = {
     refusals: [] as string[],
+    rejected: [] as string[],
     failures: [] as string[],
     forgot: 0,
     signedOut: 0,
@@ -36,6 +37,7 @@ function facts(over: Partial<JudgeFacts> & { after?: RunAnswer; reachable?: bool
         calls.refusals.push(id);
         return true;
       },
+      noteSignedOut: (id: string) => void calls.rejected.push(id),
       reachability: {
         noteFailure: async (origin: string) => {
           calls.failures.push(origin);
@@ -111,10 +113,18 @@ describe('Q3: what came back', () => {
     expect(await judge(limitError('limit'), f)).toEqual({ kind: 'again' });
   });
 
-  it('a rejected credential is told to Settings and ends the turn with the rejection', async () => {
-    const { f, calls } = facts();
+  it('a rejected credential is told to Settings and handed to the account, and the turn asks again', async () => {
+    const { f, calls } = facts({ after: { kind: 'wait', reason: { kind: 'network' } } });
     const v = await judge(new Error('authentication_error: invalid bearer token'), f);
-    expect(v).toMatchObject({ kind: 'ends', message: 'sign in' });
+    expect(v).toEqual({ kind: 'again' });
+    expect(calls.rejected).toEqual(['a1']);
+    expect(calls.signedOut).toBe(1);
+  });
+
+  it('a rejected credential on no account ends the turn with the rejection, leaving the chat idle', async () => {
+    const { f, calls } = facts({ ranOn: undefined });
+    const v = await judge(new Error('authentication_error: invalid bearer token'), f);
+    expect(v).toMatchObject({ kind: 'ends', message: 'sign in', idle: true });
     expect(calls.signedOut).toBe(1);
   });
 

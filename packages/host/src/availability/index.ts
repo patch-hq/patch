@@ -38,6 +38,8 @@ export interface Availability {
     model: string | undefined,
     refusal: { limit?: RefusalFacts | undefined; message: string },
   ): boolean;
+  /** The account's credential was refused: it takes no turn until a sign-in clears the mark. */
+  noteSignedOut(accountId: string, reason: string): void;
   /** A turn completed on this account and model: whatever stopped them there is lifted. */
   worked(accountId: string, model: string | undefined): void;
   /** A person asked to try again: one real attempt is allowed, and a refusal marks it afresh. */
@@ -100,6 +102,8 @@ export function createAvailability(o: {
       if (recorded) provider.refused?.(accountId);
       return recorded;
     },
+    noteSignedOut: (accountId, reason) =>
+      void o.ledger.mark(accountId, { kind: 'out', source: 'refusal', pool: 'signin', reason }),
     worked: (accountId, model) => void o.ledger.worked(accountId, model),
     forgetMarks: (accountIds) => void o.ledger.forgetMarks(accountIds),
     credentialFor: (req, accountId) =>
@@ -128,7 +132,12 @@ export function createAvailability(o: {
         sessionAccount: req.preferredAccountId,
       });
       if ('account' in choice) return { kind: 'go', accountId: choice.account.id };
-      if ('waitingOn' in choice) return limitWait(choice.waitingOn, req.model);
+      if ('waitingOn' in choice) {
+        const held = o.ledger.blocking(choice.waitingOn.accountId, req.model);
+        return held?.pool === 'signin'
+          ? { kind: 'wait', reason: { kind: 'signedOut', backend: scope, text: held.reason } }
+          : limitWait(choice.waitingOn, req.model);
+      }
       const { kind, reason } = choice.refused;
       if (kind === 'absent')
         return { kind: 'never', error: { code: 'account_not_found', message: reason } };
