@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act } from 'react-test-renderer';
+import { act, type ReactTestRenderer } from 'react-test-renderer';
 import type { RunningItem } from '@patch/wire';
 import {
   renderRN,
@@ -34,10 +34,12 @@ const apiMocks = vi.hoisted(() => ({
 mockClientApi(apiMocks);
 
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
+const { useChatStatus } = await import('../src/components/chat/status/useChatStatus');
 
 function Harness({ chatId = 'c1' }: { chatId?: string }): React.ReactElement {
   const row = useChatStore((s) => s.chats[chatId]);
-  return <ChatStatus chatId={chatId} row={row} onReviewPending={() => {}} />;
+  const status = useChatStatus(chatId, row, () => {});
+  return <ChatStatus chatId={chatId} status={status} />;
 }
 
 function seed(chatId = 'c1'): void {
@@ -93,6 +95,9 @@ const proc = (over: Partial<Proc> = {}): Proc => ({
   ...over,
 });
 
+const backgroundCount = (r: ReactTestRenderer): string =>
+  textOf(findHost(r.root, byTestId('status-chip-background')));
+
 const tick = async (): Promise<void> => {
   await act(async () => {
     await Promise.resolve();
@@ -127,7 +132,7 @@ describe('the running list', () => {
     vi.setSystemTime(1_800_000_000_000);
     const r = renderRN(<Harness />);
     setRunning([watch({ startedAt: 1_800_000_000_000 - 3_000 })]);
-    expect(hasText(findHost(r.root, byTestId('status-chip-watch')), '1 watch')).toBe(true);
+    expect(backgroundCount(r)).toBe('1');
     openSheet(r);
     const row = findHost(r.root, byTestId('status-task'));
     expect(hasText(row, 'Build web package to compile CSS')).toBe(true);
@@ -142,9 +147,9 @@ describe('the running list', () => {
   it('a new list replaces the old one', () => {
     const r = renderRN(<Harness />);
     setRunning([watch({ id: 'a' }), watch({ id: 'b' })]);
-    expect(hasText(findHost(r.root, byTestId('status-chip-watch')), '2 watches')).toBe(true);
+    expect(backgroundCount(r)).toBe('2');
     setRunning([watch({ id: 'b' })]);
-    expect(hasText(findHost(r.root, byTestId('status-chip-watch')), '1 watch')).toBe(true);
+    expect(backgroundCount(r)).toBe('1');
     setRunning([]);
     expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
   });
@@ -226,8 +231,7 @@ describe('the running list', () => {
       watch({ id: 't2', status: 'done', canStop: false, endedAt: 9, label: 'done one' }),
       proc({ id: '9:1', status: 'stopped', canStop: false, endedAt: 9 }),
     ]);
-    expect(hasText(findHost(r.root, byTestId('status-chip-watch')), '1 watch')).toBe(true);
-    expect(queryHost(r.root, byTestId('status-chip-process'))).toBeNull();
+    expect(backgroundCount(r)).toBe('1');
     openSheet(r);
     expect(findAllHost(r.root, byTestId('status-task'))).toHaveLength(1);
     expect(findAllHost(r.root, byTestId('status-stray'))).toHaveLength(0);
@@ -256,12 +260,12 @@ describe('the running list', () => {
   it('a thousand items is one list: the sheet shows the live ones and counts them', () => {
     const r = renderRN(<Harness />);
     setRunning(Array.from({ length: 1000 }, (_, i) => proc({ id: `${i}:1`, pid: i + 1 })));
-    expect(hasText(findHost(r.root, byTestId('status-chip-process')), '1000 processes')).toBe(true);
+    expect(backgroundCount(r)).toBe('1000');
   });
 });
 
-describe('the running chips', () => {
-  it('keeps each kind apart: a chip per kind, never merged', async () => {
+describe('the background count', () => {
+  it('counts every kind of live thing together, not one chip per kind', async () => {
     apiMocks.chatJobTicks.mockResolvedValue({
       jobs: [
         {
@@ -277,11 +281,10 @@ describe('the running chips', () => {
     const r = renderRN(<Harness />);
     setRunning([watch()]);
     await tick();
-    expect(hasText(findHost(r.root, byTestId('status-chip-watch')), '1 watch')).toBe(true);
-    expect(hasText(findHost(r.root, byTestId('status-chip-tick')), '1 job tick')).toBe(true);
+    expect(backgroundCount(r)).toBe('2');
     expect(
       findAllHost(r.root, (i) => String(i.props.testID ?? '').startsWith('status-chip-')),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
   });
 });
 
@@ -305,7 +308,7 @@ describe('job ticks', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(hasText(findHost(r.root, byTestId('status-chip-tick')), '1 job tick')).toBe(true);
+    expect(backgroundCount(r)).toBe('1');
     openSheet(r);
     const row = findHost(r.root, byTestId('status-job-tick'));
     expect(hasText(row, 'Resume Cadence Delivery')).toBe(true);
@@ -368,7 +371,7 @@ describe('the agent’s browser', () => {
       useBrowserHandoffStore.getState().applyStatus(status({ since: Date.now() - 61_000 })),
     );
     const r = renderRN(<Harness />);
-    expect(hasText(findHost(r.root, byTestId('status-chip-browser')), '1 browser')).toBe(true);
+    expect(backgroundCount(r)).toBe('1');
     openSheet(r);
     const row = findHost(r.root, byTestId('status-browser'));
     expect(hasText(row, 'Comparing Saturday trains')).toBe(true);
@@ -433,7 +436,7 @@ describe('screen control', () => {
         startedAt: Date.now() - 5_000,
       },
     ]);
-    expect(hasText(findHost(r.root, byTestId('status-chip-screen')), '1 screen')).toBe(true);
+    expect(backgroundCount(r)).toBe('1');
     openSheet(r);
     const row = findHost(r.root, byTestId('status-screen'));
     expect(hasText(row, 'Pressing cmd+s')).toBe(true);

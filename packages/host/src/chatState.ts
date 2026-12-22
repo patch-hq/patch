@@ -506,7 +506,23 @@ export class ChatStateMap {
    */
   private readonly mirrored = new Map<string, { nextSeq: number; lastUpdated: number }>();
 
+  private working: (chatId: string) => boolean = () => false;
+
+  /** Whether the chat's own agent is working. `activity` reads `running` while it is, and from nothing else. */
+  setWorking(working: (chatId: string) => boolean): void {
+    this.working = working;
+  }
+
   set(state: ChatState): void {
+    let resting = state.activity;
+    Object.defineProperty(state, 'activity', {
+      enumerable: true,
+      get: (): ChatActivity =>
+        resting === 'idle' && this.working(state.chatId) ? 'running' : resting,
+      set: (next: ChatActivity) => {
+        resting = next;
+      },
+    });
     this.states.set(state.chatId, state);
     this.reindex(state.chatId);
     this.noteMirrored(state.chatId);

@@ -21,6 +21,7 @@ import * as nodeFs from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Logger } from 'pino';
 import type { Daemon } from './chatRunner.js';
+import type { ChatState } from './chatState.js';
 import { ChatNotFoundError } from './chat/errors.js';
 import type { HostLifecycle } from './hostLifecycle.js';
 import { RECORD_FRAME_BYTES, type WireEvent } from '@patch/wire';
@@ -43,11 +44,8 @@ export interface RecordImportOptions {
    */
   recordOf: (chatId: string) => WireEvent[] | null;
   send: (event: WireEvent) => void;
-  /**
-   * The chat each listed chat belongs to, for an import of `patch_agent`
-   * subagents: sent as `parentChatId` so the server keeps the record against it.
-   */
-  parentOf?: (chatId: string) => string | undefined;
+  /** Tells the server the chat exists, before its record is sent: the server holds no row for it yet. */
+  announce?: (chatId: string) => void;
   fs?: Pick<
     typeof nodeFs,
     'existsSync' | 'readFileSync' | 'writeFileSync' | 'renameSync' | 'mkdirSync'
@@ -186,12 +184,11 @@ export class RecordImport {
     }, this.opts.ackTimeoutMs ?? RECORD_IMPORT_ACK_TIMEOUT_MS);
     timer.unref();
     this.waiting = { chatId, timer };
-    const parentChatId = this.opts.parentOf?.(chatId);
+    this.opts.announce?.(chatId);
     chunks.forEach((chunk, i) =>
       this.opts.send({
         type: 'host.record_import',
         chatId,
-        ...(parentChatId !== undefined ? { parentChatId } : {}),
         events: chunk,
         done: i === chunks.length - 1,
       }),
@@ -253,11 +250,15 @@ export class RecordImport {
   }
 }
 
-/** The two imports a host runs: its chats' records, and its subagents' (loaded or not), each stopped on shutdown. */
+/**
+ * The two imports a host runs, each stopped on shutdown: its chats' records, and, once, the subagents it made
+ * before they were ordinary chats (loaded or not). The server has no row for those yet, so each is announced first.
+ */
 export function createRecordImports(d: {
   patchHome: string;
   logger: Logger;
   daemon: Pick<Daemon, 'chatState' | 'delegates' | 'chatEvents'>;
+  announce: (state: ChatState) => void;
   send: (event: WireEvent) => void;
   lifecycle: HostLifecycle;
 }): RecordImport[] {
@@ -273,7 +274,6 @@ export function createRecordImports(d: {
   const chats = new RecordImport({
     path: join(d.patchHome, 'record-import.json'),
     logger: d.logger,
-    // A subagent's chats are never on the wire, so not in the server's record.
     listChats: () =>
       daemon.chatState
         .list()
@@ -282,18 +282,18 @@ export function createRecordImports(d: {
     recordOf: (chatId) => orNull(() => daemon.chatEvents.recordForImport(chatId)),
     send: d.send,
   });
-  const delegates = new RecordImport({
-    path: join(d.patchHome, 'delegate-record-import.json'),
+  const subagents = new RecordImport({
+    path: join(d.patchHome, 'subagent-record-import.json'),
     logger: d.logger,
     // Every subagent on the host, loaded or not, read from metas so listing them loads none.
     listChats: () => daemon.delegates.ids(),
     recordOf: (chatId) => orNull(() => daemon.chatEvents.delegateRecordForImport(chatId)),
-    parentOf: (chatId) => daemon.delegates.parentOf(chatId),
+    announce: (chatId) => d.announce(daemon.chatState.require(chatId)),
     // Paced, so a few hundred old subagents do not land in one burst at startup.
     pauseMs: 250,
     send: d.send,
   });
   d.lifecycle.own('record import', 'work', () => chats.stop());
-  d.lifecycle.own('delegate record import', 'work', () => delegates.stop());
-  return [chats, delegates];
+  d.lifecycle.own('subagent record import', 'work', () => subagents.stop());
+  return [chats, subagents];
 }

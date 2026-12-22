@@ -20,7 +20,7 @@ import {
   resolveAccountRef,
   type AccountsRequest,
 } from '../src/accountsClient.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const KEY = 'local-secret';
 const AUTH = { authorization: `Bearer ${KEY}` };
@@ -37,7 +37,7 @@ function setup() {
     hostId: 'host-a',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

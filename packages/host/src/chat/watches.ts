@@ -5,7 +5,7 @@ import type { ChatPart } from './context.js';
 import { ChatNotFoundError } from './errors.js';
 import { MAX_ENDED_ITEMS } from './running.js';
 
-export type ChatWatchesHost = ChatPart<'lifecycle' | 'pump' | 'startup' | 'watch'>;
+export type ChatWatchesHost = ChatPart<'lifecycle' | 'intake' | 'startup' | 'watch'>;
 
 /** A chat's durable background tasks (patch_watch): started, listed and stopped for the chat that owns them. */
 export class ChatWatches {
@@ -123,6 +123,6 @@ export class ChatWatches {
       host.logger.warn({ chatId }, 'watch: chat gone, dropping completion');
       return;
     }
-    await host.pump.sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' });
+    await host.intake.sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' });
   }
 }

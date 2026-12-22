@@ -122,3 +122,33 @@ describe('a query with text', () => {
     expect(page.totalCapped).toBe(true);
   });
 });
+
+describe('a subagent', () => {
+  it('is in no section, however many there are, and is still read by its id', async () => {
+    const rows = [
+      ...numbered(3),
+      ...Array.from({ length: 500 }, (_, i) =>
+        chatRow(`sub${i}`, { lastUpdated: 1000 + i, subagentOf: 'c000' }),
+      ),
+    ];
+    const d = await rig(rows);
+    for (const section of ['active', 'all', 'hidden', 'archived'] as const) {
+      const seen = await walk(d, { section }, 50);
+      expect(
+        seen.some((id) => id.startsWith('sub')),
+        section,
+      ).toBe(false);
+    }
+    expect((await run(d, { section: 'all' }, 0)).total).toBe(3);
+    expect((await d.store.roster.get('sub7'))?.subagentOf).toBe('c000');
+  });
+
+  it('is in no feed either, so a device catching up never hears of it', async () => {
+    const d = await rig([]);
+    for (const row of [...numbered(2), chatRow('kid', { subagentOf: 'c000' })]) {
+      await d.store.roster.upsert(row);
+    }
+    const changed = await d.store.roster.changedSince(0, 100);
+    expect(changed.map((c) => c.chatId).sort()).toEqual(['c000', 'c001']);
+  });
+});

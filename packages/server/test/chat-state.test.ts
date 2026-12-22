@@ -74,6 +74,19 @@ describe('ChatState', () => {
     expect(state.held('a')?.feedPos).toBe(second.feedPos);
   });
 
+  it('settles when a host snapshot arrives as the server stops, even though its write is dropped', async () => {
+    const { state } = await build();
+    await spawn(state, 'a');
+    state.stop();
+    // The snapshot opens the chat and writes it: the write is dropped (the database is closing) and never settles.
+    void state.observe(facts('a', [{ turnId: 't1', startedAt: NOW, endedAt: null }]));
+    const outcome = await Promise.race([
+      state.settled().then(() => 'settled'),
+      new Promise((r) => setTimeout(() => r('hung'), 500)),
+    ]);
+    expect(outcome).toBe('settled');
+  });
+
   it('ignores a state frame for a chat with no row, and a frame applied twice', async () => {
     const { state, roster } = await build();
     await state.observe(chatState('ghost'));

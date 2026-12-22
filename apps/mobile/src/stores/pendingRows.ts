@@ -5,7 +5,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { foldChats, outbox, rowsMoved, useChatStore } from '@patch/client';
-import { laneOf, notSentReason, phaseOf, type ChangeEntry } from '@patch/outbox';
+import { laneOf, notSentDetail, notSentReason, phaseOf, type ChangeEntry } from '@patch/outbox';
 import { refreshRoster } from '../lib/rosterRefresh';
 
 /** What a chat's unsent changes say about it, and the first message that waits with them. */
@@ -15,6 +15,8 @@ export interface ChangeNote {
   text: string | null;
   /** Why the server did not take it, when it did not. */
   reason: string | null;
+  /** What the server said, shown only under Details. */
+  detail: string | null;
   /** The entry to send again or discard. */
   localId: string;
 }
@@ -26,10 +28,18 @@ const listeners = new Set<() => void>();
 function noteOf(entries: readonly ChangeEntry[], text: string | null): ChangeNote | null {
   const unsent = entries.find((e) => phaseOf(e) === 'notSent');
   if (unsent) {
-    return { kind: 'notSent', text, reason: notSentReason(unsent), localId: unsent.localId };
+    return {
+      kind: 'notSent',
+      text,
+      reason: notSentReason(unsent),
+      detail: notSentDetail(unsent),
+      localId: unsent.localId,
+    };
   }
   const spawn = entries.find((e) => e.name === 'chat.spawn');
-  return spawn ? { kind: 'starts', text, reason: null, localId: spawn.localId } : null;
+  return spawn
+    ? { kind: 'starts', text, reason: null, detail: null, localId: spawn.localId }
+    : null;
 }
 
 function index(): void {

@@ -1,24 +1,22 @@
 // spec/14 § Main chat panel — Delegate tool row: a `patch_delegate` call
 // carries a live status pill (sourced from `chat.running`) and an
-// "Open transcript" action, rather than collapsing like an ordinary tool
-// call.
+// action that opens the agent's own chat, rather than collapsing like an
+// ordinary tool call.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { api as clientApi, useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { findTab } from '../model/select.js';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
 
-const getDelegateHistory = vi.fn(async () => ({
-  events: [
-    { seq: 0, role: 'user', content: 'go do the thing' },
-    { seq: 1, role: 'assistant', content: 'done, here is the result' },
-  ],
-}));
+const openedChat = (chatId: string): boolean =>
+  findTab(useLayoutStore.getState(), { kind: 'chat', chatId }) !== undefined;
 
 const delegateControl = vi.fn(
   async (
@@ -185,10 +183,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
-    getDelegateHistory.mockClear();
-    vi.spyOn(clientApi, 'getDelegateHistory').mockImplementation(
-      getDelegateHistory as unknown as typeof clientApi.getDelegateHistory,
-    );
+    useLayoutStore.setState(useLayoutStore.getInitialState());
   });
   afterEach(() => {
     cleanup();
@@ -196,7 +191,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
     setActiveWs(null);
   });
 
-  it('shows a fixed Started pill and Open transcript link once the ack lands', () => {
+  it('shows a fixed Started pill once the ack lands', () => {
     seed();
     emitDelegateCall('mcp__patch__patch_delegate', { id: 'sub-1', label: 'draft the email' });
     renderChat();
@@ -242,7 +237,7 @@ describe('ChatRoute — patch_delegate tool row', () => {
     expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Started');
   });
 
-  it('a waiting patch_agent call with no result yet opens its running child from the running list, matched by call id', async () => {
+  it('a waiting patch_agent call with no result yet opens its running child from the running list, matched by call id', () => {
     seed();
     useChatStore.getState().applyEvent({
       type: 'chat.tool_call',
@@ -256,75 +251,18 @@ describe('ChatRoute — patch_delegate tool row', () => {
     renderChat();
     expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Running');
     fireEvent.click(screen.getByTestId('tool-call-summary'));
-    expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1');
-    await waitFor(() => {
-      expect(screen.getAllByTestId('delegate-transcript-msg')).toHaveLength(2);
-    });
+    expect(openedChat('sub-1')).toBe(true);
   });
 
-  it('is a collapsible row: collapsed by default, expands inline to the read-only transcript, collapses again', async () => {
+  it('is a row that opens the agent’s own chat, not a copy of it', () => {
     seed();
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
     renderChat();
-    const toggle = screen.getByTestId('tool-call-summary');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(getDelegateHistory).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('delegate-transcript-stream')).toBeNull();
-
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1');
-    await waitFor(() => {
-      expect(screen.getAllByTestId('delegate-transcript-msg')).toHaveLength(2);
-    });
-    const stream = screen.getByTestId('delegate-transcript-stream');
-    expect(stream.textContent).toContain('go do the thing');
-    expect(stream.textContent).toContain('done, here is the result');
-    // Inline in the transcript: no dialog, no overlay, no composer, no permission cards.
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByTestId('delegate-transcript-overlay')).toBeNull();
-    expect(screen.queryByTestId('stp-permission-card')).toBeNull();
-    expect(screen.getByTestId('tool-call').contains(stream)).toBe(true);
-
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByTestId('delegate-transcript-stream')).toBeNull();
-  });
-
-  it("a failed transcript fetch shows the error straight away, without the app's retry stretching the wait", async () => {
-    seed();
-    emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
-    getDelegateHistory.mockRejectedValueOnce(new Error('daemon_timeout'));
-    // main.tsx runs queries with retry: 1; each attempt can sit out a 5s host timeout.
-    renderChat(1);
-    fireEvent.click(screen.getByTestId('tool-call-summary'));
-    await waitFor(() => {
-      expect(screen.getByText("Couldn't load transcript.")).toBeTruthy();
-    });
-    expect(getDelegateHistory).toHaveBeenCalledTimes(1);
-  });
-
-  it('refetches only when the agent reports new activity, asking for events after the last one held', async () => {
-    seed();
-    emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
-    publish('sub-1', 'draft the email', 'running', { lastActivityAt: 10 });
-    renderChat();
-    fireEvent.click(screen.getByTestId('tool-call-summary'));
-    await waitFor(() => {
-      expect(screen.getAllByTestId('delegate-transcript-msg')).toHaveLength(2);
-    });
-    expect(getDelegateHistory).toHaveBeenCalledTimes(1);
-    getDelegateHistory.mockResolvedValueOnce({
-      events: [{ seq: 2, role: 'assistant', content: 'one more thing' }],
-    });
-    publish('sub-1', 'draft the email', 'running', { lastActivityAt: 20 });
-    await waitFor(() => {
-      expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1', 2);
-    });
-    await waitFor(() => {
-      expect(screen.getAllByTestId('delegate-transcript-msg')).toHaveLength(3);
-    });
-    expect(getDelegateHistory).toHaveBeenCalledTimes(2);
+    const row = screen.getByTestId('tool-call-summary');
+    expect(row.hasAttribute('aria-expanded')).toBe(false);
+    expect(openedChat('sub-1')).toBe(false);
+    fireEvent.click(row);
+    expect(openedChat('sub-1')).toBe(true);
   });
 
   it('reads the ack out of an MCP text block, not just a direct object', () => {
@@ -428,16 +366,13 @@ describe('ChatRoute — patch_delegate tool row', () => {
       );
     });
 
-    it('opens the subagent read-only transcript from the card', async () => {
+    it('opens the subagent’s own chat from the card', () => {
       seed();
       renderChat();
       spawn('draft the email');
       update('sub-1', 'draft the email', 'running');
       fireEvent.click(screen.getByTestId('tool-call-summary'));
-      expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1');
-      await waitFor(() => {
-        expect(screen.getAllByTestId('delegate-transcript-msg')).toHaveLength(2);
-      });
+      expect(openedChat('sub-1')).toBe(true);
     });
   });
 });

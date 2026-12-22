@@ -29,16 +29,14 @@ export type EnvelopeHost = ChatPart<
   | 'branches'
   | 'chatLog'
   | 'contextCapture'
-  | 'failures'
   | 'files'
   | 'hostFacts'
-  | 'parks'
   | 'permissionMode'
   | 'permissions'
   | 'todos'
   | 'chatEvents'
   | 'stopChat',
-  'onRateLimit'
+  'onRateLimit' | 'hostId'
 >;
 
 /** Turns what the harness streams into the chat's events, and runs the side jobs each envelope sets off. */
@@ -53,16 +51,6 @@ export class EnvelopeHandler {
   handle(run: TurnRun, env: SdkEnvelope): void {
     const { host } = this;
     const { chatId } = run;
-    // Model output means the provider accepted the turn: a released chat behind it in the resume line may start.
-    if (
-      run.policy.parks &&
-      (env.type === 'assistant' ||
-        env.type === 'assistant_delta' ||
-        env.type === 'tool_use' ||
-        env.type === 'result')
-    ) {
-      host.parks.admit(chatId);
-    }
     // The harness's id for this message rides on every record the envelope produces, only while it is handled.
     const sessionForRef = env.sessionId ?? host.branches.sessionOf(chatId, run.track);
     if (env.nativeId !== undefined && sessionForRef) {
@@ -227,10 +215,6 @@ export class EnvelopeHandler {
     // Carries no chat-visible content: reported, then falls through to the switch where it no-ops.
     if (env.rateLimit) {
       host.opts.onRateLimit?.(chatId, env.rateLimit.scope, env.rateLimit.window);
-      // Auto-resume takes the soonest window: a 5-hour limit must not park the retry for the 7-day week's reset.
-      if (env.rateLimit.window.resetsAt !== undefined) {
-        host.parks.noteScopeReset(chatId, env.rateLimit.scope, env.rateLimit.window.resetsAt);
-      }
     }
 
     // Claude Code landed this turn on `plan` itself: an ordinary mode change, not a refusal.
@@ -363,11 +347,6 @@ export class EnvelopeHandler {
       }
       case 'error': {
         const message = env.errorMessage ?? 'unknown sdk error';
-        // A refused credential arriving as an error envelope is the same failure as a thrown one.
-        if (host.failures.credentialRejection(chatId, message)) {
-          host.failures.reportCredentialRejection(chatId, message, run.userMessageSeq);
-          return;
-        }
         const seq = run.events.nextSeq();
         const ev: ChatErrorEvent = {
           type: 'chat.error',

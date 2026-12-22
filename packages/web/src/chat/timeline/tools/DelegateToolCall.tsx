@@ -4,7 +4,6 @@ import { openRef } from '../../../lib/open.js';
 import { MessageSquareShare, Pause, Play, Square } from 'lucide-react';
 import { api } from '../../../api/rest.js';
 import { type ChatEventEntry } from '@patch/client';
-import { DelegateTranscript } from '../../../components/DelegateTranscript.js';
 import { ToolDisclosure } from '../../../components/ToolDisclosure.js';
 import { delegateAckPayload } from './jobAcks.js';
 import { ToolFields } from './toolResult.js';
@@ -137,13 +136,7 @@ export function DelegateToolCall({
           <DelegateControls chatId={chatId} delegateId={ack.id} delegate={live} />
         ) : undefined
       }
-      detail={
-        <DelegateTranscript
-          parentId={chatId}
-          delegateId={ack.id}
-          activity={live ? `${live.status}:${live.lastActivityAt ?? ''}` : undefined}
-        />
-      }
+      onOpen={() => openRef({ kind: 'chat', chatId: ack.id })}
     />
   );
 }

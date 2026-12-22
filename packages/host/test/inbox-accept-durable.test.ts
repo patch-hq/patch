@@ -14,7 +14,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -27,7 +27,7 @@ function boot(home: string, projectsRoot: string, turnDelayMs: number) {
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -69,7 +69,7 @@ describe('accepting an inbox message', () => {
     // Crash between accept and apply: the inbox position was never recorded, so the
     // server sends it again to a host that starts from its log alone.
     const second = boot(home, projectsRoot, 0);
-    await second.daemon.pump.sendInput({ chatId, message: 'run me once', localId: 'L1' });
+    await second.daemon.intake.sendInput({ chatId, message: 'run me once', localId: 'L1' });
     const ran = [...first.events, ...second.events].filter(
       (e) => e.type === 'chat.message' && e.role === 'user' && e.content === 'run me once',
     );
@@ -102,7 +102,7 @@ describe('accepting an inbox message', () => {
       }),
     );
     const second = boot(home, projectsRoot, 0);
-    await second.daemon.pump.sendInput({ chatId, message: 'owed message', localId: 'L9' });
+    await second.daemon.intake.sendInput({ chatId, message: 'owed message', localId: 'L9' });
     await vi.waitFor(() =>
       expect(second.events.some((e) => e.type === 'chat.message' && e.role === 'assistant')).toBe(
         true,

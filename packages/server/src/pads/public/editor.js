@@ -81,14 +81,11 @@
     if (parent) parent.appendChild(e);
     return e;
   }
-  // A screen wider than the stage is scaled down to fit (see applyWidth); pointer
-  // distances are screen pixels, the design and the layer work in unscaled ones.
-  var scale = 1;
-  var zoom = 1,
-    ZOOM_MAX = 5;
+  // Pointer distances are screen pixels; the design and the layer work in unscaled ones
+  // (see pad-view.js).
   function local(e) {
     var r = layer.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
+    return { x: (e.clientX - r.left) / view.scale, y: (e.clientY - r.top) / view.scale };
   }
   function hit(pt) {
     var d = doc();
@@ -388,72 +385,23 @@
       /* ignore */
     }
   }
-  // A screen lays out at a set width and is never reflowed narrower: a Phone is
-  // 390 wide (or the real phone's own width), a Desktop screen is the width it
-  // declares (a capture keeps the width it was photographed at) or at least 1024,
-  // taking any extra room. A stage narrower than that shrinks the whole screen to
-  // fit, as a picture viewer would; pinching zooms in.
-  var PHONE_WIDTH = 390,
-    DESKTOP_WIDTH = 1024,
-    device = 'desktop',
-    zoomScreen = null;
-  function layoutWidth(avail) {
-    if (device === 'phone') return narrow.matches ? avail : PHONE_WIDTH;
-    return (screen && screen.width) || Math.max(DESKTOP_WIDTH, avail);
-  }
-  function applyWidth() {
-    var stg = $('stage'),
-      avail = stg.clientWidth;
-    if (screen && screen.id !== zoomScreen) {
-      zoom = 1;
-      zoomScreen = screen.id;
-    }
-    var w = layoutWidth(avail);
-    var fit = avail > 0 ? Math.min(1, avail / w) : 1;
-    scale = fit * zoom;
-    ['height', 'margin', 'marginRight', 'transform', 'transformOrigin'].forEach(function (k) {
-      wrap.style[k] = '';
-    });
-    wrap.style.width = w + 'px';
-    if (scale !== 1) {
-      var h = fit < 1 ? stg.clientHeight / fit : wrap.offsetHeight;
-      wrap.style.height = h + 'px';
-      wrap.style.margin = '0';
-      wrap.style.transformOrigin = '0 0';
-      wrap.style.transform = 'scale(' + scale + ')';
-      wrap.style.marginRight = -(w - w * scale) + 'px';
-    }
-    stg.classList.toggle('zoomed', zoom > 1);
-    wrap.dataset.scale = String(scale);
-  }
-  // Zoom multiplies the fit scale (1 = fit). Pinch, Ctrl/Cmd-wheel and Ctrl/Cmd +, -, 0
-  // all land here; the point under the fingers stays put.
-  // A pinch passes the content point (ax, ay, unscaled) it grabbed, so the same call
-  // zooms and pans: that point follows the fingers' centre exactly.
-  function setZoom(z, cx, cy, ax, ay) {
-    z = Math.min(ZOOM_MAX, Math.max(1, z));
-    var pan = ax !== undefined;
-    if (z === zoom && !pan) return;
-    var stg = $('stage'),
-      r = stg.getBoundingClientRect(),
-      before = scale;
-    if (cx === undefined) {
-      cx = r.left + r.width / 2;
-      cy = r.top + r.height / 2;
-    }
-    var px = pan ? ax : (stg.scrollLeft + cx - r.left) / before,
-      py = pan ? ay : (stg.scrollTop + cy - r.top) / before;
-    var changed = z !== zoom;
-    zoom = z;
-    if (changed) {
-      applyWidth();
+  var view = PadView.create({
+    stage: $('stage'),
+    sizer: $('sizer'),
+    wrap: wrap,
+    frame: frame,
+    screen: function () {
+      return screen;
+    },
+    onLayout: function () {
       fitLayer();
       draw();
-    }
-    stg.scrollLeft = px * scale - (cx - r.left);
-    stg.scrollTop = py * scale - (cy - r.top);
-    if (changed) toast(Math.round(zoom * 100) + '%', 700);
-  }
+    },
+    toast: function (msg) {
+      toast(msg, 700);
+    },
+  });
+  view.bindGestures($('stage'));
   // The layer sits over the iframe, so it would swallow the design's own
   // scrollbar: leave that strip uncovered so it can be grabbed and dragged.
   function fitLayer() {
@@ -461,15 +409,10 @@
       bar = 0;
     if (d && d.documentElement)
       bar = Math.max(0, frame.clientWidth - d.documentElement.clientWidth);
-    layer.style.right = bar * scale + 'px';
+    layer.style.right = bar * view.scale + 'px';
   }
-  window.addEventListener('resize', function () {
-    applyWidth();
-    fitLayer();
-    draw();
-  });
   function renderScreens() {
-    applyWidth();
+    view.layout();
     var seen = seenIds();
     if (seen === null && state.screens.length) {
       markSeen(
@@ -595,41 +538,6 @@
     if (i >= 0 && i < state.screens.length - 1) setScreen(state.screens[i + 1]);
   });
   var observer = null;
-  // A wide table inside a card that clips (overflow:hidden) leaves its right-hand
-  // columns unreachable by touch: let that card scroll sideways instead.
-  function unclipTables() {
-    var d = doc();
-    if (!d || !d.body) return;
-    var w = win();
-    Array.prototype.forEach.call(d.querySelectorAll('table'), function (t) {
-      for (
-        var n = t.parentElement;
-        n && n !== d.body && n !== d.documentElement;
-        n = n.parentElement
-      ) {
-        var ox = w.getComputedStyle(n).overflowX;
-        if ((ox === 'hidden' || ox === 'clip') && n.scrollWidth > n.clientWidth + 1)
-          n.style.overflowX = 'auto';
-      }
-    });
-  }
-  // A design that sets overflow:hidden on its body (a full-screen layout) leaves a taller
-  // screen with no way to scroll: the wheel and a touch drag are both ignored. Hand the
-  // scrolling to the page itself so the whole screen can be read.
-  function unclipPage() {
-    var d = doc(),
-      w = win(),
-      root = d.documentElement;
-    if (!d.body) return;
-    var clipped = function (n) {
-      var cs = w.getComputedStyle(n).overflowY;
-      return cs === 'hidden' || cs === 'clip';
-    };
-    if ((clipped(root) || clipped(d.body)) && root.scrollHeight > root.clientHeight + 1) {
-      root.style.overflowY = 'auto';
-      if (clipped(d.body)) d.body.style.overflowY = 'visible';
-    }
-  }
   // Every link in a screen leaves the Pad. The design's own navigation (a click, a form
   // submit, a script setting location) would replace the screen inside the frame and
   // break the editor until a reload, so it is cancelled and the address opens in a new
@@ -679,25 +587,13 @@
     editorNav = false;
     notesLayer.style.visibility = '';
     keepInFrame();
-    unclipPage();
-    unclipTables();
+    PadView.unclip(d);
+    view.bindGestures(d, function (x, y) {
+      var r = frame.getBoundingClientRect();
+      return { x: r.left + x * view.scale, y: r.top + y * view.scale };
+    });
     fitLayer();
     applyPreviews();
-    if (restoring) {
-      var r = restoring;
-      restoring = null;
-      setTimeout(function () {
-        r.forEach(function (s) {
-          if (!s.sel) {
-            if (d.scrollingElement) d.scrollingElement.scrollTop = s.top;
-            return;
-          }
-          var n = find(s.sel);
-          if (n) n.scrollTop = s.top;
-        });
-        draw();
-      }, 60);
-    }
     d.addEventListener('scroll', draw, true);
     win().addEventListener('resize', draw);
     // Designs that render with JS (tabs, routes) swap DOM under us: replay the
@@ -711,19 +607,26 @@
         queued = false;
         applyPreviews();
         notesDirty = true;
-        unclipTables();
-        fitLayer();
-        draw();
+        PadView.unclip(d);
+        view.layout();
       });
     });
     observer.observe(d.documentElement, { subtree: true, childList: true, characterData: true });
     // A scrollbar appears or goes when the content's height crosses the pane's.
-    if (win().ResizeObserver) new (win().ResizeObserver)(fitLayer).observe(d.body);
+    if (win().ResizeObserver) new (win().ResizeObserver)(view.layout).observe(d.body);
     d.addEventListener('keydown', onKey, true);
     // A design that routes with the hash changes screen without a load.
     win().addEventListener('hashchange', syncScreen);
     notesDirty = true;
     syncScreen();
+    if (restoring) {
+      restoring.forEach(function (s) {
+        var n = s.sel ? find(s.sel) : d.scrollingElement;
+        if (n) n.scrollTop = s.top;
+      });
+      restoring = null;
+      draw();
+    }
   });
 
   // ---------- drawing the layer ----------
@@ -986,9 +889,9 @@
   });
 
   function setDevice(dv) {
-    device = dv;
-    wrap.classList.toggle('phone', dv === 'phone');
-    applyWidth();
+    view.device = dv;
+    $('sizer').classList.toggle('phone', dv === 'phone');
+    view.layout();
     document.querySelectorAll('[data-device]').forEach(function (b) {
       b.classList.toggle('on', b.dataset.device === dv);
     });
@@ -997,7 +900,6 @@
     } catch (e) {
       /* private mode */
     }
-    setTimeout(draw, 50);
   }
   document.querySelectorAll('[data-device]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -1026,60 +928,15 @@
     return one ? { x: +one[1], y: 0 } : { x: 0, y: 0 };
   }
 
-  // Two fingers on the layer pinch-zoom the screen instead of editing it.
-  var touches = {},
-    pinch = null;
-  function pinchState() {
-    var ids = Object.keys(touches),
-      a = touches[ids[0]],
-      b = touches[ids[1]];
-    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
-  }
   layer.addEventListener('pointerdown', function (e) {
-    if (e.pointerType !== 'touch' || tool === 'interact' || (drag && drag.stroke)) return;
-    touches[e.pointerId] = { x: e.clientX, y: e.clientY };
-    if (Object.keys(touches).length === 2) {
+    if (tool === 'interact' || e.button > 0) return;
+    // A second finger is a pinch (see pad-view.js), not an edit.
+    if (e.pointerType === 'touch' && !e.isPrimary) {
       drag = null;
       marquee.style.display = 'none';
       draw();
-      var p = pinchState(),
-        stg = $('stage'),
-        r = stg.getBoundingClientRect();
-      pinch = {
-        d0: p.d,
-        z0: zoom,
-        zooming: false,
-        ax: (stg.scrollLeft + p.cx - r.left) / scale,
-        ay: (stg.scrollTop + p.cy - r.top) / scale,
-      };
+      return;
     }
-    if (pinch) e.stopImmediatePropagation();
-  });
-  layer.addEventListener('pointermove', function (e) {
-    if (!touches[e.pointerId]) return;
-    touches[e.pointerId] = { x: e.clientX, y: e.clientY };
-    if (!pinch) return;
-    e.stopImmediatePropagation();
-    var p = pinchState();
-    // Two fingers sliding together pan the zoomed screen. Their spacing drifts a little
-    // while they slide, so it only counts as a zoom once it clearly changes.
-    var ratio = p.d / pinch.d0;
-    if (Math.abs(ratio - 1) > 0.12) pinch.zooming = true;
-    setZoom(pinch.zooming ? pinch.z0 * ratio : pinch.z0, p.cx, p.cy, pinch.ax, pinch.ay);
-  });
-  function endTouch(e) {
-    if (!touches[e.pointerId]) return;
-    delete touches[e.pointerId];
-    if (pinch) {
-      e.stopImmediatePropagation();
-      if (Object.keys(touches).length < 2) pinch = null;
-    }
-  }
-  layer.addEventListener('pointerup', endTouch);
-  layer.addEventListener('pointercancel', endTouch);
-
-  layer.addEventListener('pointerdown', function (e) {
-    if (tool === 'interact' || e.button > 0) return;
     lastPointer = e.pointerType;
     if (e.target.closest('.note, .handle, .del')) return;
     if (!screen) {
@@ -1132,8 +989,8 @@
       }
       return;
     }
-    var dx = (e.clientX - drag.x0) / scale,
-      dy = (e.clientY - drag.y0) / scale,
+    var dx = (e.clientX - drag.x0) / view.scale,
+      dy = (e.clientY - drag.y0) / view.scale,
       far = Math.abs(dx) + Math.abs(dy);
     if (drag.mode === 'press-sel' && far > 4) drag.mode = 'move';
     if (drag.mode === 'press' && far > 6)
@@ -1154,8 +1011,7 @@
       drag.el.style.translate = drag.base.x + dx + 'px ' + (drag.base.y + dy) + 'px';
       draw();
     } else if (drag.mode === 'pan') {
-      drag.scroller.scrollBy((drag.lx - e.clientX) / scale, (drag.ly - e.clientY) / scale);
-      $('stage').scrollLeft += drag.lx - e.clientX;
+      view.scrollBy(drag.scroller, drag.lx - e.clientX, drag.ly - e.clientY, 1 / view.scale);
       drag.lx = e.clientX;
       drag.ly = e.clientY;
     }
@@ -1180,8 +1036,8 @@
       return;
     }
     if (d.mode === 'move') {
-      var dx = (e.clientX - d.x0) / scale,
-        dy = (e.clientY - d.y0) / scale;
+      var dx = (e.clientX - d.x0) / view.scale,
+        dy = (e.clientY - d.y0) / view.scale;
       post({
         kind: 'move',
         target: target(d.el),
@@ -1263,17 +1119,9 @@
     function (e) {
       if (tool === 'interact') return;
       e.preventDefault();
-      if (e.ctrlKey || e.metaKey) {
-        setZoom(zoom * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
-        return;
-      }
-      // Wheel deltas are screen pixels; a scaled-down screen scrolls in unscaled ones.
+      if (e.ctrlKey || e.metaKey) return; // zoom: handled on the stage
       var unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? layer.clientHeight : 1;
-      scrollerFor(hit(local(e))).scrollBy({
-        left: (e.deltaX * unit) / scale,
-        top: (e.deltaY * unit) / scale,
-        behavior: 'instant',
-      });
+      view.scrollBy(scrollerFor(hit(local(e))), e.deltaX * unit, e.deltaY * unit, 1);
     },
     { passive: false },
   );
@@ -1460,8 +1308,8 @@
       moved = true;
       var sx = pos === 'ne' || pos === 'se' ? 1 : -1,
         sy = pos === 'sw' || pos === 'se' ? 1 : -1;
-      drag.nw = Math.max(4, drag.w + ((ev.clientX - drag.x0) / scale) * sx);
-      drag.nh = Math.max(4, drag.h + ((ev.clientY - drag.y0) / scale) * sy);
+      drag.nw = Math.max(4, drag.w + ((ev.clientX - drag.x0) / view.scale) * sx);
+      drag.nh = Math.max(4, drag.h + ((ev.clientY - drag.y0) / view.scale) * sy);
       setBoxSize(drag.el, Math.round(drag.nw), Math.round(drag.nh));
       // Text scales with its box.
       if (drag.fs) {
@@ -1783,8 +1631,8 @@
     var moved = false;
     var move = function (ev) {
       if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 4) moved = true;
-      n.style.left = l0 + (ev.clientX - x0) / scale + 'px';
-      n.style.top = t0 + (ev.clientY - y0) / scale + 'px';
+      n.style.left = l0 + (ev.clientX - x0) / view.scale + 'px';
+      n.style.top = t0 + (ev.clientY - y0) / view.scale + 'px';
     };
     var up = function (ev) {
       n.removeEventListener('pointermove', move);
@@ -1796,8 +1644,8 @@
       }
       if (moved) {
         var off = {
-          x: c.offset.x + Math.round((ev.clientX - x0) / scale),
-          y: c.offset.y + Math.round((ev.clientY - y0) / scale),
+          x: c.offset.x + Math.round((ev.clientX - x0) / view.scale),
+          y: c.offset.y + Math.round((ev.clientY - y0) / view.scale),
         };
         c.offset = off;
         ownPending = true;
@@ -1928,8 +1776,8 @@
       k = e.key.toLowerCase();
     if (mod && !e.altKey && (k === '=' || k === '+' || k === '-' || k === '0')) {
       e.preventDefault();
-      if (k === '0') setZoom(1);
-      else setZoom(zoom * (k === '-' ? 1 / 1.25 : 1.25));
+      if (k === '0') view.setZoom(1);
+      else view.setZoom(view.zoom * (k === '-' ? 1 / 1.25 : 1.25));
       return;
     }
     if (typing) return;
@@ -2337,7 +2185,6 @@
     } catch (e) {
       /* ignore */
     }
-    setTimeout(draw, 50);
   }
   $('panelBtn').addEventListener('click', function () {
     togglePanel();
@@ -2365,7 +2212,6 @@
     /* ignore */
   }
   setMode(savedMode === 'view' ? 'view' : 'edit');
-  window.addEventListener('resize', draw);
   refresh().then(
     function () {
       if (!savedDevice) setDevice(state.device === 'phone' ? 'phone' : 'desktop');

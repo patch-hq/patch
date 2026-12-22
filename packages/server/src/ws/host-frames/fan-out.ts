@@ -9,7 +9,8 @@ export const SLOW_SURFACE_BYTES = 8 * 1024 * 1024;
 /**
  * Chat events a surface sees only for a chat it is watching (`chat.focus_change`,
  * a history request, a message sent). State-level events (spawned, state,
- * stopped) drive the sidebar and always reach every surface.
+ * stopped) drive the sidebar and reach every surface, except those of a subagent, which no
+ * sidebar lists.
  */
 const DETAIL_LEVEL_EVENT_TYPES: ReadonlySet<WireEvent['type']> = new Set([
   'chat.message',
@@ -52,10 +53,10 @@ function sendOrDrop(conn: ConnectedSurface, wire: string): boolean {
   return true;
 }
 
-/** Deliver one host frame to the surfaces it is for. */
-export function fanOut(deps: FanOutDeps, event: WireEvent): void {
+/** Deliver one host frame to the surfaces it is for; `subagent` says it is about a subagent's chat. */
+export function fanOut(deps: FanOutDeps, event: WireEvent, subagent = false): void {
   const { connections, logger } = deps;
-  if (!('forSurfaceId' in event)) {
+  if (!('forSurfaceId' in event) && !subagent) {
     connections.tap(event);
   }
   if (
@@ -79,7 +80,7 @@ export function fanOut(deps: FanOutDeps, event: WireEvent): void {
 
   if ('chatId' in event && typeof event.chatId === 'string') {
     const chatId: string = event.chatId;
-    const isDetail = DETAIL_LEVEL_EVENT_TYPES.has(event.type);
+    const isDetail = subagent || DETAIL_LEVEL_EVENT_TYPES.has(event.type);
     const wire = encode(event);
     let fanout = 0;
     for (const conn of connections.allConns()) {

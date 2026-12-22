@@ -21,7 +21,7 @@ import {
 import type { HostSettings } from '../src/hostSettings.js';
 import { createMetaStore } from '../src/meta.js';
 import { createSpecialThreadsHost } from '../src/specialThreadsHost.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { fakeClaudeSessions } from './support/sessionBackend.js';
 import { withSessions } from './support/sessions.js';
 
@@ -68,7 +68,7 @@ function host(s: Setup, hostId: string, attached: boolean[] = []) {
     hostId,
     metaStore: createMetaStore(s.home),
     sdkBackend: withSessions(fakeClaudeSessions(attached)),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     durableTurns: s.cfg,
     emit: (e) => void s.events.push(e),
     logger: silent,
@@ -126,6 +126,53 @@ describe('a host the chat moved to', () => {
     expect(daemon.metaStore.read(MANAGER)?.folder).toBe(folder);
   });
 
+  it('continues on the branch the chat was on, with no session', async () => {
+    const s = setup();
+    const { daemon, specialThreads } = host(s, 'd1');
+    const b0 = {
+      branchId: `${MANAGER}-b0`,
+      parentBranchId: null,
+      forkFromSeq: null,
+      label: 'main',
+      createdAt: 1,
+    };
+    const b1 = {
+      branchId: `${MANAGER}-b1`,
+      parentBranchId: b0.branchId,
+      forkFromSeq: 2,
+      label: 'edit 1',
+      createdAt: 2,
+    };
+    await specialThreads.handleMoved(moved('d1', 5));
+    daemon.metaStore.update(MANAGER, (m) => ({ ...m, sessionId: 'old-session' }));
+    await specialThreads.handleMoved({
+      ...moved('d1', 9),
+      track: { branches: [b0, b1], activeBranchId: b1.branchId },
+    });
+    const meta = daemon.metaStore.read(MANAGER);
+    expect(meta?.activeBranchId).toBe(b1.branchId);
+    expect(meta?.branches.map((b) => b.branchId)).toEqual([b0.branchId, b1.branchId]);
+    expect(meta?.sessionId).toBeUndefined();
+    expect(daemon.chatState.require(MANAGER).sessionId).toBeUndefined();
+  });
+
+  it('refuses an active branch that is not in the list', async () => {
+    const { specialThreads } = host(setup(), 'd1');
+    const b0 = {
+      branchId: `${MANAGER}-b0`,
+      parentBranchId: null,
+      forkFromSeq: null,
+      label: 'main',
+      createdAt: 1,
+    };
+    await expect(
+      specialThreads.handleMoved({
+        ...moved('d1', 0),
+        track: { branches: [b0], activeBranchId: 'nope' },
+      }),
+    ).rejects.toThrow(/not one of its branches/);
+  });
+
   it('refuses a chat that cannot move by its id', async () => {
     const { specialThreads } = host(setup(), 'd1');
     await expect(specialThreads.handleMoved(moved('d1', 0, 'some-chat'))).rejects.toThrow(
@@ -138,7 +185,7 @@ describe('a host the chat moved away from', () => {
   async function runningChat(s: Setup, restarts = 0) {
     const first = host(s, 'd1');
     await first.specialThreads.handleMoved(moved('d1', 0));
-    void first.daemon.pump.sendInput({ chatId: MANAGER, message: 'long job', localId: 'l1' });
+    void first.daemon.intake.sendInput({ chatId: MANAGER, message: 'long job', localId: 'l1' });
     await until(() => inspectTurn(s.cfg, MANAGER)?.state === 'live', 'the turn to run');
     await until(() => agentPidFor(s.cfg, MANAGER) !== undefined, 'claude to start');
     const pid = agentPidFor(s.cfg, MANAGER)!;

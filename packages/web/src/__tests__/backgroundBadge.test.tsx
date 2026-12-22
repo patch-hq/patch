@@ -1,3 +1,4 @@
+import { useListViewStore } from '@patch/client';
 import { serverRead } from '@patch/client/testing';
 import { deriveBadge } from '@patch/wire';
 // spec/14 § Status badges — the `background` state.
@@ -363,7 +364,7 @@ describe('Sidebar row', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.getState().setSearchQuery('');
     window.localStorage.clear();
   });

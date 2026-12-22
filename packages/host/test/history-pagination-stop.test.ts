@@ -22,7 +22,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -44,7 +44,7 @@ function setup(opts: { turnDelayMs?: number } = {}) {
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -67,7 +67,7 @@ describe('C2-6 patch_history paginates persisted older events', () => {
     // Drive several turns. The mock writes user+assistant lines to the JSONL
     // transcript for each, accumulating genuine older events.
     for (const n of [1, 2, 3, 4, 5]) {
-      await daemon.pump.sendInput({ chatId, message: `turn-${n}`, localId: `local-${n}` });
+      await daemon.intake.sendInput({ chatId, message: `turn-${n}`, localId: `local-${n}` });
     }
 
     // Page 1: oldest two events.
@@ -100,7 +100,7 @@ describe('C2-8 patch_stop stops a RUNNING query', () => {
     const chatId = await daemon.spawner.spawn({ folder });
 
     // Fire a turn but DON'T await it — the mock holds the working window open.
-    const turn = daemon.pump.sendInput({
+    const turn = daemon.intake.sendInput({
       chatId,
       message: 'long-running',
       localId: 'local-stop-1',

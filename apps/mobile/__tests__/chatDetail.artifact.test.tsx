@@ -17,6 +17,7 @@ import {
   queryHost,
   byTestId,
   hasText,
+  textOf,
 } from './testUtils/render';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
@@ -155,7 +156,7 @@ describe('Artifact card', () => {
     expect(after.props.source.uri).toBe(`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1`);
   });
 
-  it('a Pad card opens the Pad screen, from the card and from its chip, never the viewer', () => {
+  it('a Pad card opens the Pad screen, from the card and from its row in the sheet, never the viewer', () => {
     useChatStore.getState().applyEvent({
       ...artifactEvent('pad-p1', 'Settings pad', 1),
       url: '/pads/p1',
@@ -163,7 +164,8 @@ describe('Artifact card', () => {
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith('/pads/p1');
-    actSync(() => findHost(r.root, byTestId('status-chip-pad-p1')).props.onPress());
+    actSync(() => findHost(r.root, byTestId('status-chip-artifact')).props.onPress());
+    actSync(() => findHost(r.root, byTestId('artifact-list-row')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledTimes(2);
     expect(queryHost(r.root, byTestId('artifact-viewer'))).toBeNull();
   });
@@ -194,24 +196,29 @@ describe('Artifact status', () => {
       (i) => i.props.testID,
     );
 
+  const rowTitles = (r: ReturnType<typeof renderRN>): string[] =>
+    findAllHost(r.root, byTestId('artifact-list-row')).map((i) => i.props.accessibilityLabel);
+
   it('shows nothing for a chat that has published nothing', () => {
     const r = renderRN(<ChatDetailScreen />);
     expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
   });
 
-  it('is a chip per artifact, newest first, with no overflow', () => {
+  it('is one count chip, however many artifacts; its sheet lists them newest first', () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     useChatStore.getState().applyEvent(artifactEvent('a2', 'Garden plan', 2));
     const r = renderRN(<ChatDetailScreen />);
-    expect(chipIds(r)).toEqual(['status-chip-a2', 'status-chip-a1']);
-    expect(hasText(findHost(r.root, byTestId('status-chip-a2')), 'Garden plan')).toBe(true);
-    expect(queryHost(r.root, byTestId('status-overflow'))).toBeNull();
+    expect(chipIds(r)).toEqual(['status-chip-artifact']);
+    expect(textOf(findHost(r.root, byTestId('status-chip-artifact')))).toBe('2');
+    actSync(() => findHost(r.root, byTestId('status-chip-artifact')).props.onPress());
+    expect(rowTitles(r)).toEqual(['Garden plan', 'Bristol bus times']);
   });
 
-  it('one tap on a chip opens the artifact', () => {
+  it('a tap on a row in the sheet opens the artifact', () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     const r = renderRN(<ChatDetailScreen />);
-    actSync(() => findHost(r.root, byTestId('status-chip-a1')).props.onPress());
+    actSync(() => findHost(r.root, byTestId('status-chip-artifact')).props.onPress());
+    actSync(() => findHost(r.root, byTestId('artifact-list-row')).props.onPress());
     expect(queryHost(r.root, byTestId('status-sheet'))).toBeNull();
     expect(findHost(r.root, byTestId('artifact-viewer-webview')).props.source.uri).toBe(
       `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1`,
@@ -222,22 +229,20 @@ describe('Artifact status', () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times v2', 9));
     const r = renderRN(<ChatDetailScreen />);
-    expect(chipIds(r)).toEqual(['status-chip-a1']);
-    expect(hasText(findHost(r.root, byTestId('status-chip-a1')), 'Bristol bus times v2')).toBe(
-      true,
-    );
+    expect(textOf(findHost(r.root, byTestId('status-chip-artifact')))).toBe('1');
+    actSync(() => findHost(r.root, byTestId('status-chip-artifact')).props.onPress());
+    expect(rowTitles(r)).toEqual(['Bristol bus times v2']);
   });
 
-  it('draws five chips and a pinned +N; the sheet lists them all a page at a time and opens the one tapped', () => {
+  it('lists two hundred a page at a time, searchable, and opens the one tapped', () => {
     for (let i = 1; i <= 200; i++) {
       useChatStore
         .getState()
         .applyEvent(artifactEvent(`a${i}`, `Plan ${i}${i === 2 ? ' special' : ''}`, i));
     }
     const r = renderRN(<ChatDetailScreen />);
-    expect(chipIds(r)).toHaveLength(5);
-    expect(hasText(findHost(r.root, byTestId('status-overflow')), '+195')).toBe(true);
-    actSync(() => findHost(r.root, byTestId('status-overflow')).props.onPress());
+    expect(textOf(findHost(r.root, byTestId('status-chip-artifact')))).toBe('200');
+    actSync(() => findHost(r.root, byTestId('status-chip-artifact')).props.onPress());
     const first = findAllHost(r.root, byTestId('artifact-list-row'));
     expect(first).toHaveLength(25);
     expect(hasText(first[0]!, 'Plan 200')).toBe(true);

@@ -657,6 +657,14 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'composer_draft.set': { type: 'composer_draft.set', chatId: 'c1', text: 'not sent yet' },
   'composer_draft.clear': { type: 'composer_draft.clear', chatId: 'c1' },
   'view_position.set': { type: 'view_position.set', page: 'chat', id: 'c1', seq: 12 },
+  'list_view.set': { type: 'list_view.set', filter: 'ready' },
+  'list_view.updated': {
+    type: 'list_view.updated',
+    filter: 'ready',
+    grouping: 'status',
+    chatSort: 'name',
+    groupSort: 'same-as-chats',
+  },
   'view_position.updated': {
     type: 'view_position.updated',
     page: 'chat',
@@ -1387,11 +1395,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
       },
     ],
     done: true,
-  },
-  'host.delegate_entry': {
-    type: 'host.delegate_entry',
-    parentChatId: 'c1',
-    event: { type: 'chat.message', chatId: 'd1', role: 'assistant', content: 'done', seq: 0 },
   },
   'host.record_import_ack': { type: 'host.record_import_ack', chatId: 'c1' },
   'host.outbox': {

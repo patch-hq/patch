@@ -138,7 +138,7 @@ describe('archiving from the Chats tab', () => {
     await actAsync(async () => {});
     touchRows(r.root);
     actSync(() => trayButton(r, 'Plan the trip', 'Archive chat').props.onPress());
-    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('host offline'));
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.detail).toContain('host offline'));
     expect(useUiStore.getState().errors).toEqual([]);
   });
 });

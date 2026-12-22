@@ -9,7 +9,7 @@ import { useUiStore } from '../stores/uiStore.js';
 afterEach(() => vi.restoreAllMocks());
 
 describe('NotSentChanges', () => {
-  it('shows a refused change with the server’s reason, and sends it again or discards it', async () => {
+  it('shows a refused change in plain words, the server’s text only under Details, and sends it again or discards it', async () => {
     const pin = vi
       .spyOn(sharedApi, 'pinChat')
       .mockRejectedValueOnce(new ApiError(400, 'x', { error: 'x', message: 'chat is locked' }))
@@ -18,11 +18,28 @@ describe('NotSentChanges', () => {
     expect(screen.queryByTestId('not-sent-changes')).toBeNull();
     await submitChange('chat.pin', { chatId: 'c1', pinned: true });
     expect(await screen.findByTestId('delivery-failed')).toHaveTextContent(
-      'Pin · Not sent: chat is locked',
+      'Pin · Not sent: Host refused',
     );
+    expect(screen.getByTestId('delivery-details')).toHaveTextContent('x: chat is locked');
     fireEvent.click(screen.getByTestId('delivery-retry'));
     await waitFor(() => expect(pin).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByTestId('not-sent-changes')).toBeNull());
+  });
+
+  it('a change the server could not take yet is held, not shown as not sent, and goes when the host returns', async () => {
+    const pin = vi
+      .spyOn(sharedApi, 'pinChat')
+      .mockRejectedValueOnce(
+        new ApiError(503, 'x', { error: 'daemon_unavailable', message: 'host is not known' }),
+      )
+      .mockResolvedValue(undefined as never);
+    render(<NotSentChanges lane="c3" />);
+    await submitChange('chat.pin', { chatId: 'c3', pinned: true });
+    await waitFor(() => expect(pin).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('delivery-failed')).toBeNull();
+    outbox.reconnected();
+    await waitFor(() => expect(pin).toHaveBeenCalledTimes(2));
+    expect(outbox.list()).toHaveLength(0);
   });
 
   it('discarding takes it off the row and out of the queue', async () => {

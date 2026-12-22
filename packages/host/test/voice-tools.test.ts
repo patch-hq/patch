@@ -91,11 +91,13 @@ describe('VoiceToolbox', () => {
     await expect(toolbox.call('home', 'Gone', {})).rejects.toThrow(/no longer has a tool/);
   });
 
-  it('reports an unreachable server and leaves its tools out', async () => {
+  it('reports an unreachable server and leaves its tools out, telling Settings why', async () => {
+    const onListed = vi.fn();
     const toolbox = new VoiceToolbox({
       logger,
       servers: () => [config()],
       groupsOff: () => [],
+      onListed,
       connect: async () => {
         throw new Error('connection refused');
       },
@@ -103,6 +105,7 @@ describe('VoiceToolbox', () => {
     const set = await toolbox.open();
     expect(set.specs).toEqual([]);
     expect(set.problems[0]).toMatch(/home tools are not available.*connection refused/);
+    expect(onListed).toHaveBeenCalledWith({ home: { error: "Can't connect to it" } });
   });
 
   it('starts a call without a server that has not answered, and announces its tools when it does', async () => {
@@ -334,5 +337,16 @@ describe('mcpFailureText', () => {
         new Error('boom'),
       ),
     ).toBe("Can't connect to it");
+  });
+
+  it('says what to do when a credential was refused', async () => {
+    const { mcpFailureText } = await import('../src/audio/voiceTools.js');
+    const { McpCredentialError } = await import('../src/mcpClient.js');
+    expect(
+      mcpFailureText(
+        config(),
+        new McpCredentialError('refused', 'Refused its token. Open it and paste a new one'),
+      ),
+    ).toBe('Refused its token. Open it and paste a new one');
   });
 });

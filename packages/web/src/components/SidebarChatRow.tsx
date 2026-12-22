@@ -58,6 +58,7 @@ import { setChatsRead } from '../lib/chatReadMarks.js';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useListViewStore } from '@patch/client';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { filesFromDataTransfer } from '../lib/dropFiles.js';
@@ -404,7 +405,7 @@ export const ChatRowView = memo(function ChatRowView({
   // hovered (the row tools take the slot), so the full title is always carried
   // as the row's tooltip. That is a VALUE, not an explanation, and it is the
   // only tooltip a row gets.
-  const manualSort = useUiStore((s) => s.chatSort === 'manual');
+  const manualSort = useListViewStore((s) => s.chatSort === 'manual');
   const reorderable = (manualSort || pinned) && !archived && !deleted && !snoozed && !hidden;
   const [dropOver, setDropOver] = useState(false);
   // A manually sorted or pinned row takes drops from its siblings.
@@ -472,6 +473,7 @@ export const ChatRowView = memo(function ChatRowView({
           menu.openAt(e);
         }}
         title={title}
+        data-tooltip-full
       >
         {badge === 'signin' ? (
           // Waiting for sign-in carries its Sign in action on the row too

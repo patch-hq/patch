@@ -141,6 +141,9 @@ interface PresenceState {
   /** True once an `auth.ok` greeting has seeded `hosts`; before that `hostOnline` is unknown, not false. */
   hostsSeeded: boolean;
   failedAttempts: number;
+  /** A dial has failed since a socket was last open: the server was tried and did not answer. A dropped open socket is not one. */
+  dialFailed: boolean;
+  socketOpen: boolean;
   lastClose: WsCloseInfo | null;
   /** ms-epoch of the next scheduled dial; null when none is waiting. */
   nextRetryAt: number | null;
@@ -248,6 +251,8 @@ export const usePresenceStore = create<PresenceState>((set) => ({
   everConnected: false,
   hostsSeeded: false,
   failedAttempts: 0,
+  dialFailed: false,
+  socketOpen: false,
   lastClose: null,
   nextRetryAt: null,
   restarting: null,
@@ -350,6 +355,8 @@ export const usePresenceStore = create<PresenceState>((set) => ({
       wsUrl: url,
       everConnected: true,
       failedAttempts: 0,
+      dialFailed: false,
+      socketOpen: true,
       restarting: null,
       nextRetryAt: null,
     });
@@ -361,7 +368,12 @@ export const usePresenceStore = create<PresenceState>((set) => ({
     set({ nextRetryAt: at });
   },
   noteWsClose(info) {
-    set((s) => ({ lastClose: info, failedAttempts: s.failedAttempts + 1 }));
+    set((s) => ({
+      lastClose: info,
+      failedAttempts: s.failedAttempts + 1,
+      dialFailed: s.dialFailed || !s.socketOpen,
+      socketOpen: false,
+    }));
   },
   setIdentity(accountId, surfaceId) {
     set({ accountId, surfaceId });

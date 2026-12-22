@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 // on. `?recency=host` seeds a job-spawned chat and the Manager thread, both
 // newer than the one chat a person started, each on a model of its own; none
 // of that moves a chip.
-const NEW = '/app/dev-harness.html?chat=new&recency=host';
+const NEW = '/app/dev-harness.html?chat=new&recency=host&models=route';
 
 test('the model chips are the default, then the catalogue head, whatever the chats ran on', async ({
   page,
@@ -43,4 +43,31 @@ test('the model chips are the default, then the catalogue head, whatever the cha
   await expect(quick.first()).toHaveAttribute('aria-pressed', 'true');
   // The pill is only the way to the rest while a chip carries the choice.
   await expect(page.getByTestId('new-chat-model').locator('.model-pill-label')).toHaveText('More…');
+});
+
+test('the pop-up searches the catalogue and picks on Enter', async ({ page }) => {
+  await page.route('**/api/models*', (r) =>
+    r.fulfill({
+      json: {
+        models: [
+          { id: 'claude-opus-5', label: 'Claude Opus 5' },
+          { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' },
+        ],
+        fetchedAt: '2026-09-27T09:00:00.000Z',
+      },
+    }),
+  );
+  await page.goto(NEW);
+  await page.getByTestId('new-chat-model').click();
+  const search = page.getByTestId('model-search');
+  await expect(search).toBeFocused();
+  await search.fill('haiku');
+  await expect(page.locator('[data-testid^="model-option-"]')).toHaveCount(1);
+  await expect(page.getByTestId('model-group-recent')).toHaveCount(0);
+  await search.press('Enter');
+  await expect(page.getByTestId('model-popup')).toHaveCount(0);
+  await expect(page.getByTestId('model-quick-claude-haiku-4-5')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });

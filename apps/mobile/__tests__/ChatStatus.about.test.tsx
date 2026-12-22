@@ -34,12 +34,14 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
+const { useChatStatus } = await import('../src/components/chat/status/useChatStatus');
 
 const NOW = 1_800_000_000_000;
 
 function Harness(): React.ReactElement {
   const row = useChatStore((s) => s.chats['c1']);
-  return <ChatStatus chatId="c1" row={row} onReviewPending={() => {}} />;
+  const status = useChatStatus('c1', row, () => {});
+  return <ChatStatus chatId="c1" status={status} />;
 }
 
 function seed(extra: Record<string, unknown> = {}): void {
@@ -214,7 +216,7 @@ describe('snoozed', () => {
     openSheet(r);
     actSync(() => findHost(r.root, byTestId('status-snoozed-unsnooze')).props.onPress());
     await vi.waitFor(() => {
-      expect(outbox.list()[0]?.failure?.message).toBe('boom');
+      expect(outbox.list()[0]?.failure?.detail).toContain('boom');
     });
     expect(useUiStore.getState().errors).toEqual([]);
   });

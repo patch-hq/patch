@@ -32,7 +32,7 @@ const QUESTION_ANSWER_TIMEOUT_MS = QUESTION_EXPIRY_SECONDS_DEFAULT * 1000;
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { readBack } from './helpers/readBack.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -49,7 +49,7 @@ function setup(opts: { permissionModeDefault?: 'default' } = {}) {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

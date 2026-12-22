@@ -44,12 +44,14 @@ import { resetOutbox } from './testUtils/outbox';
 import { outbox } from '@patch/client';
 
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
+const { useChatStatus } = await import('../src/components/chat/status/useChatStatus');
 
 const review = vi.fn();
 
 function Harness(): React.ReactElement {
   const row = useChatStore((s) => s.chats['c1']);
-  return <ChatStatus chatId="c1" row={row} onReviewPending={review} />;
+  const status = useChatStatus('c1', row, review);
+  return <ChatStatus chatId="c1" status={status} />;
 }
 
 function seed(extra: Record<string, unknown> = {}): void {
@@ -411,7 +413,7 @@ describe('Hidden', () => {
     openSheet(r);
     actSync(() => findHost(r.root, byTestId('status-hidden-show')).props.onPress());
     await actAsync(async () => {});
-    expect(outbox.list()[0]?.failure?.message).toBe('host offline');
+    expect(outbox.list()[0]?.failure?.detail).toContain('host offline');
     expect(useUiStore.getState().errors).toEqual([]);
   });
 

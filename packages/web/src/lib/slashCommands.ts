@@ -13,7 +13,7 @@ import {
   useChatStore,
   draftLinkedChat,
   linkedChatError,
-  getModelCatalog,
+  getHostModels,
   matchModel,
   parseClearCommand,
   parseGoalCommand,
@@ -204,7 +204,7 @@ const COMMANDS: SlashCommand[] = [
         toast(errorCopy.title('invalidCommand'), 'Usage: /model <name>');
         return;
       }
-      const result = matchModel(p.query, getModelCatalog().models);
+      const result = matchModel(p.query, getHostModels(row?.hostId ?? '').models);
       if (result.status === 'not_found') {
         toast(errorCopy.title('modelNotFound'), p.query);
         return;

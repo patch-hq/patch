@@ -13,7 +13,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps } from './helpers/controlDeps.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
   'runs an OpenAI chat through the real HTTP control endpoint and host runner',
@@ -66,11 +66,13 @@ it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
         metaStore: createMetaStore(join(root, 'chats')),
         sdkBackend: new CodexBackend(accounts, history),
         sessionProbe: history,
-        accountService: fakeAccountService({
-          resolveCredential: async () => {
-            return { ok: true, accessToken: '', accountId: 'expired-account' };
-          },
-        }),
+        ...withAvailability(
+          fakeAccountService({
+            resolveCredential: async () => {
+              return { ok: true, accessToken: '', accountId: 'expired-account' };
+            },
+          }),
+        ),
         emit: (e) => {
           events.push(e);
         },

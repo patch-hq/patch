@@ -465,8 +465,7 @@ describe('AcpRegistry', () => {
   it('asks a running agent for its version, capabilities and models', async () => {
     const { reg, changes } = registry();
     reg.setConfigured([fakeAgent()]);
-    const { models, errors } = await reg.models();
-    expect(errors).toEqual([]);
+    const models = await reg.agentModels(fakeAgent());
     expect(models).toEqual([
       { id: 'acp/fake/fake-pro', label: 'Fake ACP · Fake Pro' },
       { id: 'acp/fake/fake-flash', label: 'Fake ACP · Fake Flash' },
@@ -485,17 +484,15 @@ describe('AcpRegistry', () => {
   it('reports an agent that refuses a session for want of its key as signed out, and its key from the shared keys signs it in', async () => {
     const out = registry({ FAKE_ACP_NEED_KEY: '1' });
     out.reg.setConfigured([fakeAgent()]);
-    const r = await out.reg.models();
-    expect(r.models).toEqual([]);
-    expect(r.errors.map((e) => e.message)).toEqual([
+    await expect(out.reg.agentModels(fakeAgent())).rejects.toThrow(
       'Fake ACP: not signed in. Add an API key for it under Settings → Providers.',
-    ]);
+    );
     expect(out.reg.accountState('fake')).toEqual({ state: 'signed_out' });
     expect(out.reg.backendEntries()[0]?.state).toBe('logged-out');
 
     const signedIn = registry({ FAKE_ACP_NEED_KEY: '1' }, { gemini: 'k'.repeat(20) });
     signedIn.reg.setConfigured([fakeAgent()]);
-    expect((await signedIn.reg.models()).models).toHaveLength(2);
+    expect(await signedIn.reg.agentModels(fakeAgent())).toHaveLength(2);
     expect(signedIn.reg.env(fakeAgent())['FAKE_ACP_KEY']).toBe('k'.repeat(20));
   }, 30_000);
 
@@ -504,9 +501,10 @@ describe('AcpRegistry', () => {
     reg.setConfigured([
       fakeAgent({ args: ['-e', 'process.stderr.write("bad flag"); process.exit(2)'] }),
     ]);
-    const r = await reg.models();
-    expect(r.errors[0]?.message).toMatch(
-      /^Fake ACP: the agent exited \(2\) before answering \(bad flag\)$/,
-    );
+    await expect(
+      reg.agentModels(
+        fakeAgent({ args: ['-e', 'process.stderr.write("bad flag"); process.exit(2)'] }),
+      ),
+    ).rejects.toThrow(/^Fake ACP: the agent exited \(2\) before answering \(bad flag\)$/);
   }, 30_000);
 });

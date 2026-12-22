@@ -144,7 +144,16 @@ test.describe('sidebar chat name width', () => {
     await row.hover();
     await expect(row.locator('.row-tools')).toBeVisible();
     expect((await name.boundingBox())!.width).toBeLessThan(atRest);
-    await expect(row).toHaveAttribute('title', LONG_NAME);
+    // After the hover pause TooltipHost takes the native `title` off the row and
+    // draws the same text as its own bubble, so the value is carried by one or
+    // the other — which of them depends on how long the hover has lasted.
+    await expect
+      .poll(
+        async () =>
+          (await row.getAttribute('title')) ??
+          (await page.getByTestId('app-tooltip').textContent()),
+      )
+      .toBe(LONG_NAME);
   });
 
   // spec/14 § Copy — no helper text: no row carries an explainer tooltip, the

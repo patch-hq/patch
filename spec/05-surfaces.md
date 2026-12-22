@@ -101,6 +101,10 @@ One rule: **a surface only changes screen while the user is not looking at it.**
 
 The phone reads where it is from the navigation container's own `state`/`ready` events (`useCurrentRoute`), never from expo-router's `usePathname`/`useGlobalSearchParams`/`useRootNavigationState` under the navigator: those re-sync the router store during render, and with the tab group's nested navigator that loops forever (the JS thread at 100% on every tab screen until the app runs out of memory).
 
+## List view
+
+How the chat list is shown is one choice for the account, so every surface opens on the same view: the filter (All, Unread, Ready, Working, Waiting on you, Failed), the grouping (Project, Status, Tasks) and the order of chats and of projects. The server keeps it (`<dataDir>/list-view.json`, atomic write; a corrupt file is logged and read as the default). A surface sends `list_view.set` with only what the user changed; the server merges it and answers every surface, the sender included, with the whole view as `list_view.updated`, and sends it to a connecting surface right after `auth.ok`. Each surface keeps the last view on the device, so a cold start offline opens on it, along with any change the server has not yet answered; a held change is sent once the link is back, and a server view that does not carry it yet is not applied over it. Unlike the handover, the view applies at once wherever it lands: changing it is a deliberate choice, not where the user happens to be looking. Batch is not part of it: it is the start picker of the surface it was opened on. The phone does not order by sort; it keeps the desktop's choice untouched.
+
 ## Desktop notifier
 
 Optional small process on Mac/Linux that subscribes to `notify` events with `channel: desktop` and shows OS-native notifications. Pure surface — connects to the server like any other client, doesn't host chats.

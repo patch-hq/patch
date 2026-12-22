@@ -61,10 +61,16 @@ describe('a new chat held on the device', () => {
     createChat.mockRejectedValue(new Error('folder_not_found'));
     await submitChange('chat.spawn', spawn);
     await sendMessage('new1', 'fix the build');
-    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('folder_not_found'));
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('Folder not found'));
     const r = renderRN(<ChatRowItem chatId="new1" />);
     await actAsync(flush);
-    expect(textOf(findHost(r.root, byTestId('row-note-new1')))).toBe('Not sent: folder_not_found');
+    expect(textOf(findHost(r.root, byTestId('row-note-new1')))).toBe('Not sent: Folder not found');
+    // The server's own words are behind Details, closed until asked for.
+    expect(() => findHost(r.root, byTestId('row-details-new1'))).toThrow();
+    await actAsync(async () =>
+      findHost(r.root, byTestId('row-details-toggle-new1')).props.onPress(),
+    );
+    expect(textOf(findHost(r.root, byTestId('row-details-new1')))).toBe('folder_not_found');
     expect(hasText(r.root, 'fix the build')).toBe(true);
     expect(useChatStore.getState().chats['new1']).toBeDefined();
   });

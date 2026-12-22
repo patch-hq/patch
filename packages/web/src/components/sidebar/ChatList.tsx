@@ -1,6 +1,6 @@
 import { useMemo, type JSX } from 'react';
 import { MessageSquare } from 'lucide-react';
-import { useChatStore, useLinkDown } from '@patch/client';
+import { useChatStore, useLinkDown, useListViewStore } from '@patch/client';
 import { useHostNames } from '@patch/client';
 import { loadChatIndex, useChatIndexError } from '../../lib/chatIndex.js';
 import { useProjectLabel } from '../../lib/useProjectLabel.js';
@@ -33,7 +33,7 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
   const linkDown = useLinkDown();
   const loadError = useChatIndexError((s) => s.message);
   const loading = useChatStore((s) => !s.hydrated && Object.keys(s.chats).length === 0);
-  const projectsManual = useUiStore(
+  const projectsManual = useListViewStore(
     (s) => (s.groupSort === 'same-as-chats' ? s.chatSort : s.groupSort) === 'manual',
   );
   const toggleCollapsed = useUiStore((s) => s.toggleFolderCollapsed);

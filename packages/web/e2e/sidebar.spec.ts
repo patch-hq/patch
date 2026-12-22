@@ -111,7 +111,7 @@ test.describe('sidebar', () => {
     page,
   }) => {
     await page.route('**/api/chats/**', (r) => r.fulfill({ status: 200, body: '{"ok":true}' }));
-    await serverAppliesPersonChanges(page);
+    const person = await serverAppliesPersonChanges(page);
     // If a NATIVE dialog ever fires, fail loudly — the whole point of this todo
     // is that confirmations are the app's own modal, never the OS one.
     let nativeDialogFired = false;
@@ -149,6 +149,9 @@ test.describe('sidebar', () => {
     // the modal closes.
     await expect(page.getByTestId('chat-row-chat_bus')).toHaveCount(0);
     await expect(modal).toHaveCount(0);
+    // Archiving a folder sends one request per chat; let the rest be applied
+    // rather than end the test under them.
+    await person.settled();
   });
 
   test('archive-a-whole-project: cancelling the custom modal keeps the folder', async ({

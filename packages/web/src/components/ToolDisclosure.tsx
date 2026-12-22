@@ -62,7 +62,10 @@ export function ToolDisclosure({
   failedReason,
   attrs,
   extra,
+  onOpen,
 }: {
+  /** The row leads somewhere else (an agent's own chat): a press goes there, and the box has no detail to expand. */
+  onOpen?: () => void;
   /** Always visible under the header, whether or not the box is open (a link the point of the row is one click). */
   extra?: JSX.Element;
   /** Why a run's label failed: shown as a mark on the box, not passed off as the label. */
@@ -81,7 +84,7 @@ export function ToolDisclosure({
   state?: ToolBoxState;
   /** Clock time on the right. */
   time?: string | undefined;
-  detail: JSX.Element;
+  detail?: JSX.Element;
   /** Extra class on the container, for a row that reads quieter than a tool call. */
   variant?: string;
   /** Mark shown instead of the state icon, saying where the row came from. */
@@ -111,8 +114,8 @@ export function ToolDisclosure({
         type="button"
         className="tool-summary"
         data-testid={`${testid}-summary`}
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        {...(onOpen ? {} : { 'aria-expanded': open })}
+        onClick={onOpen ?? (() => setOpen((v) => !v))}
       >
         {badge ?? (state ? <ToolIcon state={state} /> : null)}
         <span className="tool-text">
@@ -144,7 +147,7 @@ export function ToolDisclosure({
         ) : null}
       </button>
       {extra}
-      {open ? (
+      {open && detail ? (
         <div className="tool-detail" data-testid={`${testid}-detail`}>
           {detail}
         </div>

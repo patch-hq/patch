@@ -1,4 +1,5 @@
-import { isReservedSpecialThread, type ProviderCapability } from '@patch/wire';
+import { isReservedSpecialThread, modelHasCapability, type ProviderCapability } from '@patch/wire';
+import type { ChatPart } from './context.js';
 
 /** Special threads hold fixed sidebar slots, so the lifecycle moves that need an ordinary chat refuse them. */
 export function assertOrdinaryThread(chatId: string, verb: string, past: string): void {
@@ -119,4 +120,26 @@ export class FolderNotFoundError extends Error {
     super(`folder does not exist or is not a directory: ${folder}`);
     this.name = 'FolderNotFoundError';
   }
+}
+
+/**
+ * Features follow declared capability (spec/02 § Provider adapters). True when the chat's provider does not
+ * declare `capability`: the refusal has been said to every surface as `capability_unsupported` and logged, and the
+ * caller does nothing more.
+ */
+export function refuseUnlessCapable(
+  host: ChatPart<'chatEvents' | 'metaStore'>,
+  chatId: string,
+  capability: ProviderCapability,
+): boolean {
+  const model = host.chatState.get(chatId)?.model ?? host.metaStore.read(chatId)?.model;
+  if (modelHasCapability(model, capability)) return false;
+  const refused = new CapabilityUnsupportedError(chatId, capability);
+  host.chatEvents.emit({
+    type: 'chat.error',
+    chatId,
+    error: { code: refused.code, message: refused.message },
+  });
+  host.logger.warn({ chatId, capability }, `refused: provider lacks ${capability}`);
+  return true;
 }

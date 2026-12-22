@@ -1,5 +1,5 @@
-// The slim bar at the top of a chat tab's content: the chat's chips on the left;
-// its tools, archive and the ⋯ menu on the right. The chat's title and where it runs
+// The slim bar at the top of a chat tab's content: the goal on the left; the background
+// and artifact counts, tools, archive and the ⋯ menu on the right. The chat's title and where it runs
 // are its tab; renaming is in the tab's menu and the ⋯ menu.
 import type { JSX } from 'react';
 import {
@@ -19,6 +19,7 @@ import { findTab } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { type ChatRow, usePresenceStore, useExperimental } from '@patch/client';
+import type { ChatStatusView } from '@patch/wire';
 import { isSpecialThread, toggleArchive, useChatMenu } from './chatActions.js';
 import { CallButton } from './composer/CallControls.js';
 import { ContextMenu, useContextMenu } from './ContextMenu.js';
@@ -55,7 +56,15 @@ function ToolButton({
   );
 }
 
-export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
+export function ChatBar({
+  row,
+  status,
+  onArchiveItem,
+}: {
+  row: ChatRow;
+  status: ChatStatusView;
+  onArchiveItem: (artifactId: string) => void;
+}): JSX.Element {
   const { chatId } = row;
   const special = isSpecialThread(chatId);
   const filesOn = useExperimental('experimentalFiles');
@@ -71,7 +80,7 @@ export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
   const { items, dialogs, editGoal } = useChatMenu(row);
   return (
     <header className="chat-bar" data-testid="chat-head">
-      <ChatChips row={row} onEditGoal={editGoal} />
+      <ChatChips row={row} status={status} onArchiveItem={onArchiveItem} onEditGoal={editGoal} />
       {pill ? (
         <Tag
           tone="permission"

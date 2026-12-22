@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
-import { useOfflineLabel, useQueueStats } from '@patch/client';
+import { CANT_REACH_LABEL, useOfflineLabel, useQueueStats } from '@patch/client';
+import { openPath } from '../lib/open.js';
 import { Banner } from './Banner.js';
 
 /** The one line that says why the link is down, and how much is waiting to go when it is back. */
@@ -14,7 +15,20 @@ export function OfflineLine(): JSX.Element | null {
       testId="offline-line"
       actions={waiting > 0 ? <span>{waiting} waiting to send</span> : false}
     >
-      {label}
+      {label === CANT_REACH_LABEL ? (
+        <a
+          href="/settings/server"
+          data-testid="offline-diagnose"
+          onClick={(e) => {
+            e.preventDefault();
+            openPath('/settings/server');
+          }}
+        >
+          {label}
+        </a>
+      ) : (
+        label
+      )}
     </Banner>
   );
 }

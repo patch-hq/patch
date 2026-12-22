@@ -18,15 +18,7 @@ import {
   DEFAULT_JOB_SORT,
   type JobSort,
 } from '@patch/wire';
-import { CHAT_SORTS, DEFAULT_CHAT_SORT, type ChatSort, type GroupSort } from '../lib/chatGroups.js';
-import {
-  CHAT_STATE_FILTERS,
-  DEFAULT_SIDEBAR_GROUPING,
-  SIDEBAR_GROUPINGS,
-  type SidebarGrouping,
-  type SnoozeTarget,
-  type ChatStateFilter,
-} from '@patch/client';
+import { type SnoozeTarget } from '@patch/client';
 import { NO_JOB_FILTER, type JobFilter } from '../lib/jobFilter.js';
 import {
   loadOverrides,
@@ -90,29 +82,7 @@ function persistCollapsedFolders(folders: string[]): void {
   localStorage.setItem(COLLAPSED_FOLDERS_KEY, JSON.stringify(folders));
 }
 
-// The sidebar's single view dropdown (spec/14 § Sidebar §1b) drives both of
-// these. Persisted — picking Unread/Working/Waiting on you/Failed is a
-// standing choice about what the sidebar shows, the same as Batch's own
-// `patch.batch.mode` (stores/batchStore.ts) already is; a reload reopening on
-// a silently-cleared filter read as the app forgetting what was asked for.
-const ATTENTION_ONLY_KEY = 'patch.sidebar.attentionOnly';
-const STATE_FILTER_KEY = 'patch.sidebar.stateFilter';
-
-function loadStateFilter(): ChatStateFilter {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return 'all';
-  const raw = localStorage.getItem(STATE_FILTER_KEY);
-  // A missing or garbled value is a legitimate first run — not a swallowed
-  // error — and falls back to 'all', same as every other no-fallback loader
-  // in this file.
-  return CHAT_STATE_FILTERS.includes(raw as ChatStateFilter) ? (raw as ChatStateFilter) : 'all';
-}
-
-// Sidebar ordering (spec/14 § Sidebar ordering): how chats order within a
-// project and how projects order. Persisted — a standing choice, and a reload
-// reopening on a different order read as the list flipping around.
-const CHAT_SORT_KEY = 'patch.sidebar.chatSort';
-const GROUP_SORT_KEY = 'patch.sidebar.groupSort';
+// The user's own drag order for the Manual sort (spec/14 § Sidebar ordering).
 const MANUAL_ORDER_KEY = 'patch.sidebar.manualOrder';
 const FOLDER_ORDER_KEY = 'patch.sidebar.folderOrder';
 
@@ -141,46 +111,6 @@ export function reorderManual(
   moved.splice(at, 0, dragId);
   const placed = new Set(moved);
   return [...moved, ...order.filter((id) => !placed.has(id))];
-}
-
-function loadChatSort(key: string): ChatSort {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return DEFAULT_CHAT_SORT;
-  const raw = localStorage.getItem(key);
-  // Missing or garbled is a first run, not a swallowed error.
-  return CHAT_SORTS.some((o) => o.value === raw) ? (raw as ChatSort) : DEFAULT_CHAT_SORT;
-}
-
-const GROUPING_KEY = 'patch.sidebar.grouping';
-
-function loadGrouping(): SidebarGrouping {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return DEFAULT_SIDEBAR_GROUPING;
-  const raw = localStorage.getItem(GROUPING_KEY);
-  // Missing or garbled is a first run, not a swallowed error.
-  return SIDEBAR_GROUPINGS.some((o) => o.value === raw)
-    ? (raw as SidebarGrouping)
-    : DEFAULT_SIDEBAR_GROUPING;
-}
-
-function loadGroupSort(): GroupSort {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return 'same-as-chats';
-  const raw = localStorage.getItem(GROUP_SORT_KEY);
-  if (raw === null || raw === 'same-as-chats') return 'same-as-chats';
-  return CHAT_SORTS.some((o) => o.value === raw) ? (raw as ChatSort) : 'same-as-chats';
-}
-
-function persistSort(key: string, v: ChatSort | GroupSort): void {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return;
-  localStorage.setItem(key, v);
-}
-
-function persistStateFilter(v: ChatStateFilter): void {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return;
-  localStorage.setItem(STATE_FILTER_KEY, v);
 }
 
 // Whether the running list also lists the chat's ended items. A per-user display
@@ -743,33 +673,6 @@ interface UiState {
    * § Jobs view). Session state for the same reason as `jobsSort`.
    */
   jobsFilter: JobFilter;
-  /**
-   * The sidebar view dropdown's Unread option (spec/14 § Sidebar §1b, §
-   * Chat lifecycle → Needs attention toggle). When on, the sidebar filters
-   * the active chat list to only chats needing attention — `done` (finished,
-   * unread) or `permission` (paused, needs yes/no) — hiding `working` (still
-   * going) and `read` (already seen) chats along with the other-chats
-   * sections. Off by default; persisted across reloads.
-   */
-  attentionOnly: boolean;
-  /**
-   * The sidebar view dropdown's Working/Waiting on you/Failed options
-   * (spec/14 § Sidebar §1b). `'all'` — the default — filters nothing.
-   *
-   * Separate from `attentionOnly`, which is a curated queue of several states;
-   * this answers "show me only what failed" (or only what is working), which is
-   * the question there was no way to ask while a failed chat looked finished.
-   * Persisted across reloads, same as `attentionOnly` and batch mode
-   * (`stores/batchStore.ts`'s `mode`) — the dropdown is one choice, so all
-   * three pieces it drives are remembered the same way.
-   */
-  stateFilter: ChatStateFilter;
-  /** Order of chats within a project (spec/14 § Sidebar ordering). */
-  chatSort: ChatSort;
-  /** Order of the projects themselves. */
-  groupSort: GroupSort;
-  /** Whether the sidebar groups chats under projects or under status headings. */
-  grouping: SidebarGrouping;
   sidebarCollapsed: boolean;
   /** Zen mode: one chat, full screen, nothing else. Never persisted — a reload leaves it. */
   zenMode: boolean;
@@ -890,16 +793,10 @@ interface UiState {
   setArchivedJobsOpen(v: boolean): void;
   setJobsSort(v: JobSort): void;
   setJobsFilter(v: JobFilter): void;
-  /** Toggle the "needs attention" filter mode. */
-  setAttentionOnly(v: boolean): void;
-  setStateFilter(v: ChatStateFilter): void;
-  setChatSort(v: ChatSort): void;
   manualOrder: string[];
   folderOrder: string[];
   moveChatManual(siblings: string[], dragId: string, beforeId: string): void;
   moveFolderManual(siblings: string[], dragKey: string, beforeKey: string): void;
-  setGrouping(v: SidebarGrouping): void;
-  setGroupSort(v: GroupSort): void;
   /** Fold a project's rows away in the sidebar, or unfold them again. */
   toggleFolderCollapsed(folder: string): void;
   setSidebarCollapsed(v: boolean): void;
@@ -1008,13 +905,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   archivedJobsOpen: false,
   jobsSort: DEFAULT_JOB_SORT,
   jobsFilter: NO_JOB_FILTER,
-  attentionOnly: loadBool(ATTENTION_ONLY_KEY),
-  stateFilter: loadStateFilter(),
-  chatSort: loadChatSort(CHAT_SORT_KEY),
   manualOrder: loadManualOrder(),
   folderOrder: loadManualOrder(FOLDER_ORDER_KEY),
-  groupSort: loadGroupSort(),
-  grouping: loadGrouping(),
   collapsedFolders: loadCollapsedFolders(),
   sidebarCollapsed: loadSidebarHiddenParam(),
   zenMode: false,
@@ -1073,14 +965,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   setJobsFilter(v) {
     set({ jobsFilter: v });
   },
-  setAttentionOnly(v) {
-    persistBool(ATTENTION_ONLY_KEY, v);
-    set({ attentionOnly: v });
-  },
-  setChatSort(v) {
-    persistSort(CHAT_SORT_KEY, v);
-    set({ chatSort: v });
-  },
   moveChatManual(siblings, dragId, beforeId) {
     const next = reorderManual(get().manualOrder, siblings, dragId, beforeId);
     localStorage.setItem(MANUAL_ORDER_KEY, JSON.stringify(next));
@@ -1090,19 +974,6 @@ export const useUiStore = create<UiState>((set, get) => ({
     const next = reorderManual(get().folderOrder, siblings, dragKey, beforeKey);
     localStorage.setItem(FOLDER_ORDER_KEY, JSON.stringify(next));
     set({ folderOrder: next });
-  },
-  setGrouping(v) {
-    /* v8 ignore next -- jsdom always defines localStorage. */
-    if (typeof localStorage !== 'undefined') localStorage.setItem(GROUPING_KEY, v);
-    set({ grouping: v });
-  },
-  setGroupSort(v) {
-    persistSort(GROUP_SORT_KEY, v);
-    set({ groupSort: v });
-  },
-  setStateFilter(v) {
-    persistStateFilter(v);
-    set({ stateFilter: v });
   },
   toggleFolderCollapsed(folder) {
     const cur = get().collapsedFolders;

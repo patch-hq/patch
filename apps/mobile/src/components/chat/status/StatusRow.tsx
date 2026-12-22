@@ -64,7 +64,6 @@ export function StatusRow({
     } else onToggle();
   };
   const Chevron = expanded ? ChevronDown : ChevronRight;
-  const kind = [item.kind, item.kindNote?.(now)].filter((x) => x).join(' · ');
   return (
     <View testID={item.testID ?? `status-row-${item.id}`}>
       <Row
@@ -90,7 +89,7 @@ export function StatusRow({
         }
         titleLines={1}
         titleColor={item.ended ? colors.ink3 : colors.ink}
-        subtitle={kind || undefined}
+        subtitle={item.kind}
         right={
           <>
             {item.clock ? (

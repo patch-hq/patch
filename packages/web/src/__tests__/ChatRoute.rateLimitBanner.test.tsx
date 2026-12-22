@@ -9,7 +9,7 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
-  setModelCatalog,
+  setHostModels,
   resetModelCatalog,
 } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
@@ -196,7 +196,7 @@ describe('ChatRoute — the limit bubble', () => {
         /^Resets in 16 min · /,
       );
       expect(screen.getByTestId('rate-limit-next')).toHaveTextContent(
-        'This chat stays on Work and carries on by itself when it has credit again.',
+        'Set to Work, so it waits for it.',
       );
     });
 
@@ -216,7 +216,7 @@ describe('ChatRoute — the limit bubble', () => {
       }));
       renderChat();
       expect(screen.getByTestId('rate-limit-next')).toHaveTextContent(
-        'Carries on by itself on the first account with credit.',
+        'Carries on by itself on the first account back.',
       );
       expect(screen.queryByTestId('rate-limit-account-a2')).toBeNull();
     });
@@ -225,7 +225,7 @@ describe('ChatRoute — the limit bubble', () => {
       const sent = setup({ resetsAt: Date.now() + 60_000 });
       renderChat();
       const btn = screen.getByTestId('rate-limit-account-a2');
-      expect(btn).toHaveTextContent('Move this chat to Home');
+      expect(btn).toHaveTextContent('Use Home');
       fireEvent.click(btn);
       expect(sent).toContainEqual({
         type: 'chat.account_request',
@@ -249,7 +249,7 @@ describe('ChatRoute — the limit bubble', () => {
 
     it('Switch provider drafts a linked chat on the other provider, and sends nothing to the host', async () => {
       const sent = setup({ resetsAt: Date.now() + 60_000, other: 'out', codex: true });
-      setModelCatalog({
+      setHostModels('d1', {
         status: 'ready',
         models: [
           { id: 'claude-opus-5', label: 'Opus' },

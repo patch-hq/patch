@@ -22,7 +22,7 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { udsRequest } from '../src/mcp.js';
 import { ensureSpecialThread } from '../src/specialThreads.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC); the MCP child
@@ -71,7 +71,7 @@ async function startHost(): Promise<HostStack> {
         yield { type: 'result', sessionId: 'S1' };
       },
     }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => upstream.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -222,7 +222,7 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
           yield { type: 'result', sessionId: 'sess-tg-1' };
         },
       }),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => upstream.push(e),
       logger: silent,
       now: () => Date.now(),
@@ -254,7 +254,7 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
     try {
       // First user turn arrives on a thread that has never run. It must NOT be
       // refused with claude_session_missing.
-      await daemon.pump.sendInput({
+      await daemon.intake.sendInput({
         chatId: 'thread_manager',
         message: 'hello from the manager',
         localId: 'first-turn-1',

@@ -5,7 +5,7 @@
 
 import { useProjects } from '../../lib/projects.js';
 import type { JSX } from 'react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Hook, HookKind } from '@patch/wire/hooks';
 import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
@@ -17,8 +17,7 @@ import {
   hostNameOf,
   useChatList,
   usePresenceStore,
-  loadModels,
-  useModelCatalog,
+  useHostModels,
   blankHookDraft,
   draftFromHook,
   draftToBody,
@@ -176,14 +175,9 @@ function HookEditor({
   const hosts = usePresenceStore((st) => st.hosts);
   const chats = useChatList();
   const folderData = useProjects();
-  const modelCatalog = useModelCatalog();
-  // The model catalogue is per host: ask the first host the hook is gated
-  // to, else the account default. No host to ask means no list — said, not guessed.
+  // The first host the hook is gated to, else the account default. No host means no list — said, not guessed.
   const modelHostId = draft.hosts[0] ?? defaultHostId(hosts);
-  useEffect(() => {
-    if (draft.kind !== 'prompt' || modelHostId === null) return;
-    void loadModels(modelHostId);
-  }, [draft.kind, modelHostId]);
+  const modelCatalog = useHostModels(draft.kind === 'prompt' ? modelHostId : null);
 
   const hostOptions = Object.values(hosts).map((h) => ({
     value: h.hostId,

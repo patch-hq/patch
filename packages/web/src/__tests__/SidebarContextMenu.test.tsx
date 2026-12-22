@@ -6,6 +6,7 @@
 // row and the chat header already have, and that it opens, closes and is
 // operable from the keyboard.
 
+import { useListViewStore } from '@patch/client';
 import { goalSetOf } from '@patch/client/testing';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
@@ -96,7 +97,7 @@ describe('sidebar row context menu', () => {
     useUiStore.setState({
       snoozeSheet: null,
     });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.getState().setSearchQuery('');
     useUiStore.setState({ errors: [], toolsPanelChatId: null });
     useUiStore.getState().resolveConfirm(false);
@@ -464,7 +465,7 @@ describe('sidebar row context menu over a multi-selection', () => {
     useUiStore.setState({
       snoozeSheet: null,
     });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.getState().setSearchQuery('');
     useUiStore.setState({ errors: [], toolsPanelChatId: null });
     useUiStore.getState().resolveConfirm(false);

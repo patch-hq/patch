@@ -73,10 +73,13 @@ export const wire = {
   sent: [] as WireEvent[],
   released: [] as string[],
   down: false,
+  /** Makes the next uploads fail with this. */
+  uploadError: null as Error | null,
   reset(): void {
     wire.sent = [];
     wire.released = [];
     wire.down = false;
+    wire.uploadError = null;
   },
 };
 
@@ -153,12 +156,15 @@ export const platformBase: PlatformAdapter = {
     },
     outbox: {
       release: (entry) => void wire.released.push(entry.localId),
-      upload: async (_entry, file) => ({
-        id: file.key,
-        name: file.name,
-        mimeType: file.mimeType,
-        kind: file.kind,
-      }),
+      upload: async (_entry, file) => {
+        if (wire.uploadError) throw wire.uploadError;
+        return {
+          id: file.key,
+          name: file.name,
+          mimeType: file.mimeType,
+          kind: file.kind,
+        };
+      },
       promote: async () => ({}),
       localAttachments: (entry) =>
         entry.files.map((f) => ({ name: f.name, kind: f.kind, uri: f.source ?? '' })),

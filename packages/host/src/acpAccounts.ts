@@ -60,15 +60,14 @@ export class AcpAccounts {
 
   /** The agent refused this account as signed out, or its key as invalid: it waits for a new key. */
   markSignedOut(accountId: string, reason: string): void {
-    this.ledger.mark(accountId, { kind: 'out', source: 'refusal', reason });
+    this.ledger.mark(accountId, { kind: 'out', source: 'refusal', pool: 'signin', reason });
   }
 
   /** The agent completed a turn on this account: it has credit and a working key. */
   noteWorked(accountId: string): void {
     if (this.get(accountId) === undefined) return;
-    const at = Date.now();
-    this.worked.set(accountId, at);
-    this.ledger.creditSeen(accountId, at);
+    this.worked.set(accountId, Date.now());
+    this.ledger.worked(accountId, undefined);
     this.onChange();
   }
 

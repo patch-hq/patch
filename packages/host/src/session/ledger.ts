@@ -50,6 +50,8 @@ export interface LedgerEntry extends SessionMessage {
   state: EntryState;
   acceptedAt: number;
   turn: TurnMeta;
+  /** The provider's output showed it took the message, so its saved session holds the turn (`sessionHolds`). */
+  took?: true;
 }
 
 /** How many finished entries are kept for dedupe; older ones are still in the chat's log. */
@@ -93,7 +95,6 @@ const readEntries = (path: string): LedgerEntry[] => readFile(path).entries;
 
 export class Ledger {
   private entries: LedgerEntry[];
-  private readonly inherited = new Set<string>();
 
   constructor(
     private readonly path: string,
@@ -101,8 +102,6 @@ export class Ledger {
     private readonly now: () => number,
   ) {
     this.entries = existsSync(path) ? readEntries(path) : [];
-    for (const e of this.entries)
-      if (e.state === 'handed' || e.state === 'started') this.inherited.add(e.uuid);
   }
 
   has(localId: string): boolean {
@@ -130,6 +129,55 @@ export class Ledger {
     return entry;
   }
 
+  /** The agent began these and has since said something: its saved session holds them. */
+  markTook(): void {
+    let changed = false;
+    for (const e of this.entries) {
+      if (e.state === 'started' && e.took !== true) {
+        e.took = true;
+        changed = true;
+      }
+    }
+    if (changed) this.save();
+  }
+
+  /** The newest turn that ended failed or withdrawn goes back to be carried on, ahead of what waits. */
+  revive(): LedgerEntry | undefined {
+    const entry = [...this.entries].reverse().find((e) => e.state === 'cancelled');
+    if (entry === undefined) return undefined;
+    this.entries = this.entries.filter((e) => e !== entry);
+    const first = this.entries.findIndex((e) => RANK[e.state] < RANK.completed);
+    entry.state = 'accepted';
+    this.entries.splice(first < 0 ? this.entries.length : first, 0, entry);
+    this.save();
+    return entry;
+  }
+
+  /** The provider's session no longer holds these: they go as they were written. */
+  forgetTook(entries: readonly LedgerEntry[]): void {
+    for (const e of entries) delete e.took;
+    if (entries.length > 0) this.save();
+  }
+
+  /** The turn's message was drawn in the record at `seq`: a later delivery of it does not draw it again. */
+  noteDrawn(uuid: string, seq: number): void {
+    const entry = this.entries.find((e) => e.uuid === uuid);
+    if (entry === undefined || entry.turn.drawnSeq !== undefined) return;
+    entry.turn = { ...entry.turn, drawnSeq: seq };
+    this.save();
+  }
+
+  /** A turn that was refused or cut off goes back to wait for its next go, ahead of what was accepted behind it. */
+  retry(entries: readonly LedgerEntry[]): void {
+    const back = entries.filter((e) => RANK[e.state] < RANK.completed);
+    if (back.length === 0) return;
+    this.entries = this.entries.filter((e) => !back.includes(e));
+    const first = this.entries.findIndex((e) => RANK[e.state] < RANK.completed);
+    for (const e of back) e.state = 'accepted';
+    this.entries.splice(first < 0 ? this.entries.length : first, 0, ...back);
+    this.save();
+  }
+
   /** Change what a message not yet begun says, and what it was sent as. */
   rewrite(uuid: string, content: string, asked?: TurnMeta['asked']): void {
     const entry = this.entries.find((e) => e.uuid === uuid);
@@ -143,16 +191,6 @@ export class Ledger {
   requeueHanded(handed: LedgerEntry[] = this.in('handed')): void {
     for (const e of handed) e.state = 'accepted';
     if (handed.length > 0) this.save();
-  }
-
-  /** What a previous host left handed or begun and no process of this one has spoken of; asked once, at the restart. */
-  takeInherited(): { handed: LedgerEntry[]; started: LedgerEntry[] } {
-    const left = this.entries.filter((e) => this.inherited.has(e.uuid));
-    this.inherited.clear();
-    return {
-      handed: left.filter((e) => e.state === 'handed'),
-      started: left.filter((e) => e.state === 'started'),
-    };
   }
 
   /**

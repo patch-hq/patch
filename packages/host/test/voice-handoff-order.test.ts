@@ -18,7 +18,7 @@ import { fakeClaudeSessions } from './support/sessionBackend.js';
 import { createVoiceReplyBridge } from '../src/audio/replyBridge.js';
 import { createChatVoice, type ChatVoice } from '../src/audio/chatVoice.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { defaultRelay } from './helpers/defaultRelay.js';
 
@@ -52,7 +52,7 @@ function setup(backend: SdkBackend, durableTurns?: DurableTurnConfig) {
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(backend),
     ...(durableTurns ? { durableTurns } : {}),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => {
       events.push(e);
       bridge.observe(e);
@@ -89,7 +89,7 @@ describe('a voice hand-off behind a running turn', () => {
     const g = gatedBackend();
     const { daemon, events, folder, bridge } = setup(g.backend);
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'busy work', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'busy work', localId: 'L1' });
     await tick();
 
     const prefix = '[voice hand-off • web] ';
@@ -100,7 +100,7 @@ describe('a voice hand-off behind a running turn', () => {
       owed: false,
     });
     const reply = bridge.awaitReply(chatId, undefined, 'H1');
-    void daemon.pump.sendInput({
+    void daemon.intake.sendInput({
       chatId,
       message: 'check the build',
       localId: 'H1',
@@ -166,7 +166,7 @@ describe('a voice hand-off made while the agent is mid-step', () => {
     writeFileSync(join(folder, 'merge'), '');
     const glue = withGlue();
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'build it', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'build it', localId: 'L1' });
     await tick();
 
     // The voice agent passes a request on while the agent is inside its step.

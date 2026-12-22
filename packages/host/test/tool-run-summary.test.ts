@@ -20,7 +20,7 @@ import {
   makeToolRunSummarizer,
 } from '../src/toolRunGen.js';
 import { readBack } from './helpers/readBack.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -38,7 +38,7 @@ function setup(summarize: (input: SummarizeInput) => Promise<string>, turnDelayM
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

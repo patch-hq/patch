@@ -1,0 +1,9 @@
+{ "screens": [
+  { "id": "c3", "name": "Desktop · agents above the message box", "path": "c3-above.html" },
+  { "id": "agent-tab", "name": "Desktop · agent opened as a chat tab", "path": "agent-tab.html" },
+  { "id": "pages", "name": "Desktop · artifacts and pads", "path": "pages.html" },
+  { "id": "p-c3", "name": "Phone · agents above the message box", "path": "phone-c3-above.html" },
+  { "id": "p-agent", "name": "Phone · agent opened as a chat", "path": "phone-agent.html" },
+  { "id": "p-pages", "name": "Phone · artifacts and pads", "path": "phone-pages.html" },
+  { "id": "before", "name": "Desktop · today", "path": "before.html" }
+] }

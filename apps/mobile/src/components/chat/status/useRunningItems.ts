@@ -1,11 +1,10 @@
-// Everything running in this chat, one item each: the host's list (agents, watches, processes),
+// Everything running in this chat but its agents, one item each: the host's list (watches, processes),
 // the agent's browser, its use of the host's screen and scheduled job ticks, all counted under one spinner.
 
 import React from 'react';
 import { useRouter } from 'expo-router';
-import { Bot, CalendarClock, Globe, Monitor, Terminal } from 'lucide-react-native';
+import { CalendarClock, Globe, Monitor, Terminal } from 'lucide-react-native';
 import {
-  activeNote,
   errorCopy,
   formatRunElapsed,
   runningScreenCall,
@@ -29,7 +28,7 @@ import {
   useChatJobTicks,
 } from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
-import { useRunning, type AgentItem } from '../../../stores/running';
+import { useRunning } from '../../../stores/running';
 import {
   browsingSummary,
   canStopBrowser,
@@ -39,21 +38,14 @@ import {
 } from '../../../lib/browserHandoff';
 import { terminalRoute } from '../../../lib/hostFiles';
 import { BrowserLiveCard } from '../../browser/BrowserLiveCard';
-import { DelegateTranscript } from '../../DelegateTranscript';
 import { BackgroundTaskDetail } from './details/BackgroundTaskDetail';
 import { errorItem } from './useAwareItems';
 import type { StatusItem } from './types';
 import { useBrowserViewStore } from '../../../stores/browserViewStore';
 
-function outOfCreditNote(credit: NonNullable<AgentItem['outOfCredit']>): string {
-  return credit.resetsAt === undefined
-    ? 'out of credit'
-    : `out of credit until ${new Date(credit.resetsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-}
-
 function runningToStatusItem(
   chatId: string,
-  item: RunningItem,
+  item: Exclude<RunningItem, { kind: 'agent' }>,
   row: ChatRow | undefined,
   router: ReturnType<typeof useRouter>,
 ): StatusItem {
@@ -65,7 +57,7 @@ function runningToStatusItem(
       : formatRunElapsed(item.startedAt, now);
   const base = {
     tier: 'running' as const,
-    icon: item.kind === 'agent' ? Bot : Terminal,
+    icon: Terminal,
     summary: item.kind === 'process' ? item.command : item.label,
     ended,
     clock: elapsed,
@@ -75,22 +67,6 @@ function runningToStatusItem(
     ? [{ id: 'stop', label: 'Stop', danger: true, onPress: stop }]
     : [];
   switch (item.kind) {
-    case 'agent': {
-      const { lastActivityAt } = item;
-      return {
-        ...base,
-        id: `agent:${item.id}`,
-        kind: item.followUp ? 'agent · follow-up' : 'agent',
-        kindNote:
-          ended || item.outOfCredit || lastActivityAt === undefined
-            ? undefined
-            : (now) => activeNote(now - lastActivityAt),
-        clock: item.outOfCredit && !ended ? () => outOfCreditNote(item.outOfCredit!) : elapsed,
-        detail: React.createElement(DelegateTranscript, { chatId, delegateId: item.id }),
-        actions: stopAction,
-        testID: 'status-delegate',
-      };
-    }
     case 'watch':
       return {
         ...base,
@@ -252,7 +228,9 @@ export function useRunningItems(chatId: string): {
         `Can't list background processes: ${p.message}`,
       ),
     ),
-    ...items.map((item) => runningToStatusItem(chatId, item, row, router)),
+    ...items.flatMap((item) =>
+      item.kind === 'agent' ? [] : [runningToStatusItem(chatId, item, row, router)],
+    ),
     ...(browser ? [browser] : []),
     ...(screen ? [screen] : []),
     ...ticks,

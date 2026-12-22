@@ -1,5 +1,5 @@
-/* The chat bar: chips on the left, tools on the right. The bar is a size container so a narrow
-   chat pane (an artifact open beside it) can ask how much room the chips have. */
+/* The chat bar's status: the goal chip, the counts, and the agent row above the composer. The bar is a
+   size container so a narrow chat pane (an artifact open beside it) can ask how much room the goal has. */
 .muted {
   color: var(--ink-3);
 }
@@ -22,18 +22,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  /* A chip clipped at the right edge fades out; the padding keeps a row that fits clear of the fade. */
-  padding-right: 20px;
-  mask-image: linear-gradient(to right, var(--ink) calc(100% - 20px), transparent);
 }
 .chat-chip {
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: 28px;
   min-width: 0;
   padding: 0 10px;
   border: 1px solid var(--line);
@@ -54,7 +49,8 @@
   color: var(--ink-3);
 }
 .chip-goal {
-  max-width: 340px;
+  flex: 0 1 auto;
+  max-width: 520px;
 }
 .chip-goal .chip-count {
   flex: none;
@@ -64,42 +60,9 @@
   font-weight: 600;
   color: var(--ink);
 }
-.chip-run {
-  max-width: 220px;
-  border-color: transparent;
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-}
-.chip-run .chip-text {
-  color: inherit;
-}
-.chip-live-icon {
-  flex: none;
-  animation: chip-live 1.8s ease-in-out infinite;
-}
-@keyframes chip-live {
-  50% {
-    opacity: 0.45;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .chip-live-icon {
-    animation: none;
-  }
-}
-.chip-art {
-  max-width: 200px;
-}
-.chip-art .chip-text {
-  color: inherit;
-}
-.chip-art.open {
-  background: var(--accent-tint);
-  border-color: var(--accent);
-  color: var(--ink);
-}
-.chip-more {
-  color: var(--ink-3);
+.chip-count-btn b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 @container chat-bar (max-width: 700px) {
   .chip-goal b,
@@ -215,14 +178,46 @@
   display: flex;
   gap: var(--space-md);
 }
-/* The candidates the row measures before planning: laid out, never seen or reachable. */
-.chips-measure {
-  position: fixed;
-  top: 0;
-  left: 0;
+/* One slim row of agent blocks above the composer, as wide as the composer's column; it scrolls sideways when full. */
+.agent-row {
   display: flex;
   gap: 6px;
-  width: max-content;
-  visibility: hidden;
-  pointer-events: none;
+  width: calc(100% - 40px);
+  max-width: 780px;
+  margin: 0 auto;
+  padding-bottom: var(--space-sm);
+  overflow-x: auto;
+  scrollbar-width: none;
+  font-size: var(--text-min);
+}
+.agent-block {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  max-width: 220px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.agent-block svg {
+  flex: none;
+}
+.agent-block span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-block.waiting {
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+.agent-block.paused {
+  background: var(--bg-soft);
+  color: var(--ink-3);
 }

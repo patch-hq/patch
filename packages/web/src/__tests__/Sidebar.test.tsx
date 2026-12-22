@@ -1,4 +1,5 @@
 import { useChatIndexError } from '../lib/chatIndex.js';
+import { useListViewStore } from '@patch/client';
 import { serverRead } from '@patch/client/testing';
 import { focusChat } from './helpers/focusChat.js';
 import { useSidebarStore } from '../stores/sidebarStore.js';
@@ -160,7 +161,7 @@ describe('Sidebar', () => {
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.setState({ hostOnline: true });
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.setState({ toolsPanelChatId: null });
     useUiStore.getState().setSearchQuery('');
     useUiStore.setState({ errors: [] });
@@ -2119,7 +2120,7 @@ describe('Sidebar', () => {
       fireEvent.click(screen.getByTestId('list-options-trigger'));
       fireEvent.click(screen.getByTestId(`sidebar-grouping-${value}`));
     };
-    afterEach(() => useUiStore.setState({ grouping: 'project' }));
+    afterEach(() => useListViewStore.setState({ grouping: 'project' }));
 
     it('lists status headings with the project on each row, and collapses', () => {
       useChatStore.getState().hydrate([

@@ -33,6 +33,7 @@ import {
 } from './testUtils/render';
 import {
   outbox,
+  getHostModels,
   loadLastNewChat,
   saveLastNewChat,
   useChatStore,
@@ -125,6 +126,7 @@ function chat(partial: Partial<ChatRow> & { chatId: string }): ChatRow {
     pinned: false,
     pinnedAt: null,
     lastUpdated: 1,
+    lastUserActivity: partial.lastUpdated ?? 1,
     model: null,
     jobId: null,
     ...partial,
@@ -236,10 +238,9 @@ const sheetRows = (r: ReturnType<typeof renderRN>): string[] =>
     (i) => String(i.props.testID).replace('folder-sheet-row-', ''),
   );
 
-/** Model pill → "All models…" → the option, as the composer offers it. */
+/** Model pill → the option, as the composer offers it. */
 async function pickModel(r: ReturnType<typeof renderRN>, id: string): Promise<void> {
   await press(r, 'composer-model-pill');
-  await press(r, 'model-menu-all');
   await press(r, `new-chat-model-option-${id}`);
 }
 
@@ -379,27 +380,25 @@ describe('NewChat — setup quick picks', () => {
     expect(pillText(r)).toBe('Choose a folder…');
   });
 
-  it('the model menu lists the models this host has used first, topped up from the catalogue head, then All models…', async () => {
+  it('the model list leads with Recent: the models this host has used', async () => {
     useChatStore.setState({
       chats: { a: chat({ chatId: 'a', folder: '/p/one', model: 'claude-opus-4' }) },
     });
     const r = await renderReady();
     await press(r, 'composer-model-pill');
     const ids = findAllHost(r.root, (i) =>
-      String(i.props['testID'] ?? '').startsWith('model-menu-'),
+      String(i.props['testID'] ?? '').startsWith('model-recent-option-'),
     ).map((i) => i.props.testID);
-    expect(ids).toEqual([
-      'model-menu-option-claude-opus-4',
-      'model-menu-option-claude-opus-5-5',
-      'model-menu-option-claude-sonnet-5',
-      'model-menu-all',
-    ]);
+    expect(ids).toEqual(['model-recent-option-claude-opus-4']);
   });
 
-  it('picking a recent model from the menu selects it without opening the catalogue', async () => {
+  it('picking a recent model selects it and closes the list', async () => {
+    useChatStore.setState({
+      chats: { a: chat({ chatId: 'a', folder: '/p/one', model: 'claude-sonnet-5' }) },
+    });
     const r = await renderReady();
     await press(r, 'composer-model-pill');
-    await press(r, 'model-menu-option-claude-sonnet-5');
+    await press(r, 'model-recent-option-claude-sonnet-5');
     expect(modelPillText(r)).toContain('Sonnet 5');
     expect(findAllHost(r.root, byTestId('model-picker-list'))).toHaveLength(0);
   });
@@ -424,16 +423,15 @@ describe('NewChat — setup quick picks', () => {
   // thing". The list dropped from under the header, where the chat kebab menu
   // opens, rather than over the composer the way the Permissions list right
   // below it does.
-  it('All models… opens the full list at the pill, not at the screen edge', async () => {
+  it('the model list opens at the pill, not at the screen edge', async () => {
     const r = await renderReady();
     await press(r, 'composer-model-pill');
-    await press(r, 'model-menu-all');
     const list = findHost(r.root, byTestId('model-picker-list'));
     expect(list.props.style.left).toBe(16);
     expect(list.props.style.right).toBeUndefined();
   });
 
-  it('model menu leads with the last model the USER chose, not a newer job chat or thread', async () => {
+  it('Recent leads with the last model the USER chose, not a newer job chat or thread', async () => {
     useChatStore.setState({
       chats: {
         a: chat({ chatId: 'a', folder: '/p/one', model: 'claude-opus-4', lastUpdated: 1 }),
@@ -455,13 +453,9 @@ describe('NewChat — setup quick picks', () => {
     const r = await renderReady();
     await press(r, 'composer-model-pill');
     const ids = findAllHost(r.root, (i) =>
-      String(i.props['testID'] ?? '').startsWith('model-menu-option-'),
+      String(i.props['testID'] ?? '').startsWith('model-recent-option-'),
     ).map((i) => i.props.testID);
-    expect(ids).toEqual([
-      'model-menu-option-claude-opus-4',
-      'model-menu-option-claude-opus-5-5',
-      'model-menu-option-claude-sonnet-5',
-    ]);
+    expect(ids).toEqual(['model-recent-option-claude-opus-4']);
   });
 
   // The new-chat screen is the chat layout: header (back, title, project pill,
@@ -882,7 +876,7 @@ describe('NewChat — the first send creates the chat', () => {
     typeText(r, 'a long first message');
     await send(r);
     await vi.waitFor(() =>
-      expect(outbox.list().find((e) => e.kind === 'change')?.failure?.message).toBe(
+      expect(outbox.list().find((e) => e.kind === 'change')?.failure?.detail).toContain(
         'folder_not_found',
       ),
     );
@@ -1055,7 +1049,7 @@ it('refreshes models when ChatGPT connects on the current host', async () => {
     await flush();
   });
   expect(modelsSpy.mock.calls.length).toBeGreaterThan(calls);
-  expect(findHost(r.root, byTestId('model-menu-option-openai/test'))).toBeTruthy();
+  expect(getHostModels(HOST).models.map((m) => m.id)).toEqual(['openai/test']);
 });
 
 describe('NewChat — account menu', () => {
@@ -1271,7 +1265,7 @@ describe('NewChat — header call buttons', () => {
     const r = await renderReady();
     await press(r, 'new-chat-call');
     await vi.waitFor(() =>
-      expect(outbox.list().find((e) => e.kind === 'change')?.failure?.message).toBe('boom'),
+      expect(outbox.list().find((e) => e.kind === 'change')?.failure?.detail).toContain('boom'),
     );
     expect(useUiStore.getState().errors).toEqual([]);
   });

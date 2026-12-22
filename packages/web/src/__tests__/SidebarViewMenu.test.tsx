@@ -2,6 +2,7 @@
 // replacing the old Chats/Batch tabs, state-filter select and Needs attention
 // toggle (three controls for one job).
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
@@ -9,7 +10,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { SidebarViewMenu } from '../components/SidebarViewMenu.js';
 import { BatchPanel } from '../components/BatchPanel.js';
 import { type ChatRow, useChatStore, useBatchStore, usePreferencesStore } from '@patch/client';
-import { useUiStore } from '../stores/uiStore.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow {
@@ -78,8 +78,7 @@ describe('SidebarViewMenu', () => {
     localStorage.clear();
     useBatchStore.getState()._reset();
     useChatStore.setState({ chats: {} });
-    useUiStore.getState().setAttentionOnly(false);
-    useUiStore.getState().setStateFilter('all');
+    useListViewStore.setState({ filter: 'all', owed: {} });
   });
   afterEach(cleanup);
 
@@ -109,12 +108,11 @@ describe('SidebarViewMenu', () => {
     expect(screen.queryByTestId('attention-toggle')).toBeNull();
   });
 
-  it('picking Unread sets attentionOnly and clears batch mode and the state filter', () => {
-    useUiStore.getState().setStateFilter('working');
+  it('picking Unread sets the Unread filter and clears batch mode', () => {
+    useListViewStore.setState({ filter: 'working' });
     renderMenu();
     choose('unread');
-    expect(useUiStore.getState().attentionOnly).toBe(true);
-    expect(useUiStore.getState().stateFilter).toBe('all');
+    expect(useListViewStore.getState().filter).toBe('unread');
     expect(useBatchStore.getState().mode).toBe('regular');
     expect(screen.getByTestId('sidebar-view-trigger').textContent).toContain('Unread');
   });
@@ -124,30 +122,27 @@ describe('SidebarViewMenu', () => {
     ['waiting', 'waiting'],
     ['failed', 'failed'],
   ] as const)('picking %s sets the state filter and clears Unread/batch', (optionValue, filter) => {
-    useUiStore.getState().setAttentionOnly(true);
+    useListViewStore.setState({ filter: 'unread' });
     renderMenu();
     choose(optionValue);
-    expect(useUiStore.getState().stateFilter).toBe(filter);
-    expect(useUiStore.getState().attentionOnly).toBe(false);
+    expect(useListViewStore.getState().filter).toBe(filter);
     expect(useBatchStore.getState().mode).toBe('regular');
   });
 
   it('picking Batch switches batch mode and clears Unread/the state filter', () => {
-    useUiStore.getState().setAttentionOnly(true);
+    useListViewStore.setState({ filter: 'unread' });
     renderMenu();
     choose('batch');
     expect(useBatchStore.getState().mode).toBe('batch');
-    expect(useUiStore.getState().attentionOnly).toBe(false);
-    expect(useUiStore.getState().stateFilter).toBe('all');
+    expect(useListViewStore.getState().filter).toBe('all');
     expect(screen.getByTestId('sidebar-view-trigger').textContent).toContain('Batch');
   });
 
   it('picking All clears every filter', () => {
-    useUiStore.getState().setAttentionOnly(true);
+    useListViewStore.setState({ filter: 'unread' });
     renderMenu();
     choose('all');
-    expect(useUiStore.getState().attentionOnly).toBe(false);
-    expect(useUiStore.getState().stateFilter).toBe('all');
+    expect(useListViewStore.getState().filter).toBe('all');
     expect(useBatchStore.getState().mode).toBe('regular');
   });
 
@@ -176,14 +171,13 @@ describe('SidebarViewMenu', () => {
     renderMenu();
     choose('all');
     expect(screen.queryByTestId('sidebar-view-popup')).toBeNull();
-    expect(useUiStore.getState().attentionOnly).toBe(false);
+    expect(useListViewStore.getState().filter).toBe('all');
   });
 
   it('Ready sets the done state filter and persists it', () => {
     renderMenu();
     choose('ready');
-    expect(useUiStore.getState().stateFilter).toBe('done');
-    expect(useUiStore.getState().attentionOnly).toBe(false);
+    expect(useListViewStore.getState().filter).toBe('ready');
     expect(screen.getByTestId('sidebar-view-trigger').textContent).toContain('Ready');
     cleanup();
     renderMenu();
@@ -193,7 +187,6 @@ describe('SidebarViewMenu', () => {
   it('persists the choice across a reload', () => {
     renderMenu();
     choose('failed');
-    expect(localStorage.getItem('patch.sidebar.stateFilter')).toBe('failed');
 
     cleanup();
     renderMenu();

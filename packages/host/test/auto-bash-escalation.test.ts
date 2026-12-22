@@ -11,7 +11,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { AUTO_BASH_DENIED_MESSAGE, autoBashDeniedMessage } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 type Gate = (
   chatId: string,
@@ -31,7 +31,7 @@ async function setup(mode: 'auto' | 'default') {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

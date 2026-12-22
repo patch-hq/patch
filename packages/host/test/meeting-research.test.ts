@@ -26,7 +26,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps } from './helpers/controlDeps.js';
 import { createMetaStore } from '../src/meta.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const logger = pino({ level: 'silent' });
 const PROMPTS = {
@@ -405,7 +405,7 @@ describe('POST /internal/meeting-notes', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => undefined,
       logger,
       now: () => 1_700_000_000_000,

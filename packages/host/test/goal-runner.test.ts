@@ -43,7 +43,7 @@ describe('when the judge runs', () => {
     const { daemon, folder, judged } = goalHarness(finishing, { backend: () => gate });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }));
-    const sent = daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    const sent = daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await tick(60);
     for (let i = 0; i < 5; i++) daemon.emitState(chatId);
     expect(judged).toHaveLength(0);
@@ -85,9 +85,9 @@ describe('when the judge runs', () => {
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }));
-    await daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await until(() => judged.length === 1, 'the first judgement');
-    await daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
+    await daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2' });
     await until(() => judged.length === 2, 'the second judgement');
     await until(() => markOf(daemon, chatId).checks === 1, 'the second ruling');
     release(ruling([item('open', 'stale')]));
@@ -111,7 +111,7 @@ describe('when the judge runs', () => {
     });
     chatId = await h.daemon.spawner.spawn({ folder: h.folder });
     await h.daemon.goals.set(chatId, set({ text: 'ship it' }));
-    await h.daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    await h.daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await until(() => markOf(h.daemon, chatId).outcome === 'met', 'the ruling');
     await tick(60);
     expect(h.judged).toHaveLength(1);
@@ -122,7 +122,7 @@ describe('when the judge runs', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }));
     await daemon.stopChat(chatId, 'user');
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await tick(60);
     expect(view(daemon === daemon ? [] : [], chatId)).toBeNull();
     expect(judged.length).toBeLessThanOrEqual(1);
@@ -133,7 +133,7 @@ describe('when the judge runs', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }));
     await daemon.lifecycle.setArchived(chatId, true);
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await tick(60);
     expect(judged).toHaveLength(0);
   });
@@ -147,7 +147,7 @@ describe('what it tells the judge', () => {
       chatId,
       set({ text: 'ship it' }, { text: 'then this', items: ['a', 'b'] }),
     );
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await until(() => judged.length > 0, 'the judge');
     const input = judged[0]!;
     expect(input.goals.map((g) => g.text)).toEqual(['ship it', 'then this']);
@@ -173,7 +173,7 @@ describe('what it tells the judge', () => {
     const { daemon, folder, judged } = goalHarness(finishing);
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, goalSetOf([{ text: 'ship it' }], { strictness: 'trust' }));
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await until(() => judged.length > 0, 'the judge');
     expect(judged[0]).toMatchObject({ strictness: 'trust', mayAsk: false });
     expect(judged[0]!.historyFile).toBeUndefined();
@@ -189,7 +189,7 @@ describe('what a ruling does', () => {
     );
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }));
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await until(() => markOf(daemon, chatId).outcome === 'met', 'the goal to be met');
     expect(prompts.some((p) => p.includes('[goal: not met]') && p.includes('Build it first'))).toBe(
       true,
@@ -201,7 +201,7 @@ describe('what a ruling does', () => {
     const { daemon, folder, prompts, events } = goalHarness(finishing);
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'first' }, { text: 'second goal' }));
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await until(() => markOf(daemon, chatId).current === 1, 'the second goal');
     await until(() => prompts.some((p) => p.includes('second goal')), 'the agent to be sent on');
     const started = events.flatMap((e) =>
@@ -222,7 +222,7 @@ describe('what a ruling does', () => {
     }));
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }));
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await until(() => daemon.chatState.require(chatId).declaredStatus !== null, 'the question');
     expect(daemon.chatState.require(chatId).declaredStatus).toMatchObject({
       kind: 'question',
@@ -240,7 +240,7 @@ describe('what a ruling does', () => {
     }));
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }, { text: 'never' }));
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await until(() => daemon.chatState.require(chatId).declaredStatus !== null, 'the report');
     expect(daemon.chatState.require(chatId).declaredStatus?.text).toBe(
       'Goal impossible: no such API The 1 goal after it was not started.',
@@ -255,7 +255,7 @@ describe('what a ruling does', () => {
     );
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }));
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await until(() => daemon.chatState.require(chatId).declaredStatus !== null, 'the report');
     daemon.emitState(chatId);
     await tick(60);
@@ -263,7 +263,7 @@ describe('what a ruling does', () => {
     expect(daemon.chatState.require(chatId).declaredStatus?.text).toMatch(
       /^Goal is not being checked/,
     );
-    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L2' });
+    await daemon.intake.sendInput({ chatId, message: 'again', localId: 'L2' });
     await until(() => judged.length === 2, 'the next stop to be judged');
   });
 
@@ -275,7 +275,7 @@ describe('what a ruling does', () => {
     );
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }));
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await until(() => daemon.chatState.require(chatId).declaredStatus !== null, 'the stall');
     expect(daemon.chatState.require(chatId).declaredStatus?.text).toBe('Goal stalled: build');
     expect(markOf(daemon, chatId).checks).toBe(4);
@@ -293,7 +293,7 @@ describe('asking the agent', () => {
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }));
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await until(() => markOf(daemon, chatId).outcome === 'met', 'the goal to be met');
     expect(prompts.some((p) => p.includes('Did the tests pass?'))).toBe(true);
     expect(judged[1]!.ask).toBe('Did the tests pass?');
@@ -308,7 +308,7 @@ describe('asking the agent', () => {
     );
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }));
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await until(() => markOf(daemon, chatId).outcome === 'met' || judged.length > 6, 'the end');
     expect(judged.filter((j) => j.mayAsk)).toHaveLength(3);
   });
@@ -336,11 +336,11 @@ describe('check-ins', () => {
         checkInEvery: { unit: 'minutes', n: 10 },
       }),
     );
-    await daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await until(() => judged.length === 1, 'the first judgement');
     expect(judged[0]!.checkIn).toBeUndefined();
     clock = 11 * 60_000;
-    await daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
+    await daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2' });
     await until(() => judged.length >= 2, 'the second judgement');
     expect(judged[1]!.checkIn).toBe(true);
   });
@@ -355,7 +355,7 @@ describe('after a failed turn and an off-track check-in', () => {
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(chatId, set({ text: 'ship it' }));
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await until(() => daemon.chatState.require(chatId).activity === 'errored', 'the turn to fail');
     await tick(100);
     expect(judged).toHaveLength(0);
@@ -382,7 +382,7 @@ describe('after a failed turn and an off-track check-in', () => {
         checkInEvery: { unit: 'turns', n: 1 },
       }),
     );
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await until(
       () => prompts.some((p) => p.includes('Check-in: off track. it is rewriting the build')),
       'the nudge',
@@ -402,7 +402,7 @@ describe('what holds the judge back', () => {
       timeoutSec: 60,
       ownedByGoal: false,
     });
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await until(() => judged.length === 1, 'the judge, despite the watch');
     daemon.watches.stop(chatId, watch.taskId);
   });
@@ -417,7 +417,7 @@ describe('what holds the judge back', () => {
       timeoutSec: 60,
       ownedByGoal: true,
     });
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await tick(150);
     expect(judged).toHaveLength(0);
     expect(view([], chatId)).toBeNull();

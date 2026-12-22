@@ -23,7 +23,7 @@ import { type SdkEnvelope, type SdkRunOptions } from '../src/sdkBackend.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { fakeAgent } from './fixtures/acpFake.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { readFileSync } from 'node:fs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -301,7 +301,7 @@ describe('a chat on an ACP model', () => {
       },
       sessionProbe: { hasSession: (o: { sessionId: string }) => known.has(o.sessionId) },
       sessionStoreRoot: join(t.root, 'projects'),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,
@@ -312,7 +312,7 @@ describe('a chat on an ACP model', () => {
       model: 'acp/fake/fake-pro',
       permissionMode: 'bypassPermissions',
     } as any);
-    await daemon.pump.sendInput({ chatId, message: 'hello', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'hello', localId: 'l1' });
     const messages = () =>
       events.flatMap((e) =>
         e.type === 'chat.message' && e.chatId === chatId && e.role === 'assistant'
@@ -326,7 +326,7 @@ describe('a chat on an ACP model', () => {
       true,
     );
 
-    await daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l2' });
+    await daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l2' });
     expect(messages().at(-1)).toBe('heard:hello');
     expect(metaStore.read(chatId)!.sessionId).toBe(session);
     // One agent served both turns.

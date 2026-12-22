@@ -155,6 +155,11 @@ describe('bootstrap()', () => {
     const { bootstrap } = await import('../src/lib/bootstrap');
     const { useUiStore } = await import('../src/stores/uiStore');
     const { useFolderStore } = await import('../src/stores/folderStore');
+    // A refusal is reported only when there is no roster to show, and the store opens from the device's
+    // cached roster. The previous test's debounced cache write can land after beforeEach cleared it, so
+    // start from an empty roster rather than from whatever that write left.
+    const { useChatStore } = await import('@patch/client');
+    useChatStore.getState().hydrate([]);
     await bootstrap();
     await vi.waitFor(
       () =>

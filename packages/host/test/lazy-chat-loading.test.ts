@@ -11,9 +11,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
-import { createMetaStore, type MetaStore } from '../src/meta.js';
+import { chatDirOf, createMetaStore, type MetaStore } from '../src/meta.js';
+import { Ledger, messageUuid } from '../src/session/ledger.js';
+import { rootBranchId } from '@patch/wire';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const idle: SdkBackend = withSessions({
@@ -23,6 +25,20 @@ const idle: SdkBackend = withSessions({
 });
 
 const NOW = 1_700_000_000_000;
+
+/** The chat owes a message: written in its ledger, as a host that died mid-turn leaves it. */
+function owe(store: MetaStore, chatId: string, message = 'carry on'): void {
+  new Ledger(
+    join(chatDirOf(store, chatId), 'session.json'),
+    rootBranchId(chatId),
+    () => NOW,
+  ).accept({
+    localId: 'owed',
+    uuid: messageUuid('owed'),
+    mode: 'normal',
+    content: message,
+  });
+}
 
 function counting(store: MetaStore) {
   const reads: string[] = [];
@@ -51,7 +67,7 @@ function setup() {
       hostId: 'd1',
       metaStore,
       sdkBackend: withSessions(idle),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: pino({ level: 'silent' }),
       now: () => NOW,
@@ -88,7 +104,7 @@ describe('start-up loads only chats with live or owed work', () => {
     const owed = await first.spawner.spawn({ folder });
     metaStore.update(snoozed, (m) => ({ ...m, snoozedUntil: NOW + 3_600_000 }));
     first.wakes.schedule(woken, { in: '2h', message: 'later' });
-    metaStore.update(owed, (m) => ({ ...m, pendingTurn: { message: 'carry on' } }));
+    owe(metaStore, owed);
     first.shutdown();
 
     const second = host(metaStore);
@@ -107,7 +123,7 @@ describe('start-up loads only chats with live or owed work', () => {
     const idleChats: string[] = [];
     for (let i = 0; i < 5; i++) idleChats.push(await first.spawner.spawn({ folder }));
     const owed = await first.spawner.spawn({ folder });
-    store.update(owed, (m) => ({ ...m, pendingTurn: { message: 'carry on' } }));
+    owe(store, owed);
     first.shutdown();
 
     // First start since the list existed: one scan builds it.
@@ -137,13 +153,6 @@ describe('start-up loads only chats with live or owed work', () => {
     const listed = () => JSON.parse(readFileSync(join(home, 'live-chats.json'), 'utf8')).chats;
     expect(listed()).toEqual([]);
 
-    store.update(chat, (m) => ({ ...m, pendingTurn: { message: 'x' } }));
-    expect(listed()).toEqual([chat]);
-
-    store.update(chat, (m) => ({ ...m, pendingTurn: undefined }));
-    daemon.startup.trimLiveChats();
-    expect(listed()).toEqual([]);
-
     daemon.wakes.schedule(chat, { in: '1h', message: 'later' });
     expect(listed()).toEqual([chat]);
     daemon.shutdown();
@@ -155,7 +164,9 @@ describe('start-up loads only chats with live or owed work', () => {
     const first = host(store);
     const chat = await first.spawner.spawn({ folder });
     first.startup.hydrate();
-    store.update(chat, (m) => ({ ...m, pendingTurn: { message: 'owed' } }));
+    // A message accepted after the list was written: the chat is added to the list in the same step.
+    owe(store, chat, 'owed');
+    first.liveChats.add(chat);
     // No shutdown: the host died right here.
     const second = host(store);
     second.startup.hydrate();

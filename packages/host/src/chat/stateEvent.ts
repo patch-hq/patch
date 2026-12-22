@@ -12,21 +12,27 @@ import { makePreviewSnippet } from './prompt.js';
 import { stoppedByField } from './events.js';
 import type { ChatState } from '../chatState.js';
 import type { WakeRecord } from '../wake.js';
+import type { Waiting } from './runner/trackRunner.js';
 
 export type StateEventHost = ChatPart<
   | 'chatLog'
   | 'accounts'
   | 'turnControl'
-  | 'recovery'
+  | 'sessionTurns'
   | 'wake'
   | 'running'
   | 'permissionMode'
   | 'specialThread'
   | 'pending'
   | 'permissions'
-  | 'pump',
+  | 'intake',
   'hostId' | 'accountService' | 'turnSpokenInCall'
 >;
+
+/** Since when the chat's turn has waited for the host to be fully awake. */
+function waitingForWake(wait: Waiting | undefined): number | null {
+  return wait?.reason.kind === 'darkWake' ? wait.reason.since : null;
+}
 
 /** The wire's `PendingWake`: what the bar renders, not the host's bookkeeping. */
 function toPendingWake(rec: WakeRecord | null): PendingWake | null {
@@ -78,7 +84,7 @@ export class StateEventBuilder {
       errored: 1,
       idle: 0,
     };
-    let best = state.activity;
+    let best = this.activity(chatId) ?? 'idle';
     if (this.host.turnControl.sideTurnRunning(chatId) && rank.running > rank[best])
       best = 'running';
     // Whatever the turn is parked on (an approval, a question, a hand-off) is the
@@ -88,10 +94,13 @@ export class StateEventBuilder {
   }
 
   isRunning(chatId: string): boolean {
-    return this.host.chatState.get(chatId)?.activity === 'running';
+    return this.activity(chatId) === 'running';
   }
 
-  /** What a chat is doing now; null for one this host does not have. */
+  /**
+   * What the chat's own turn is doing now; null for a chat this host does not have. `running` is read from its session
+   * (`ChatStateMap.setWorking`), so it cannot show without a live turn.
+   */
   activity(chatId: string): ChatActivity | null {
     return this.host.chatState.get(chatId)?.activity ?? null;
   }
@@ -135,6 +144,7 @@ export class StateEventBuilder {
       preferredAccountId: s.preferredAccountId ?? null,
       // How far this host's own log reaches; the server compares it with what it has committed.
       ...(lastSeq >= 0 ? { lastSeq } : {}),
+      ...(s.subagent !== undefined ? { subagentOf: s.subagent.parentChatId } : {}),
       // What was said last (`preview` is the first prompt), so an unsubscribed surface can show it and mark it unread.
       lastMessagePreview: lastMessage === null ? null : makePreviewSnippet(lastMessage),
       // The unread dot counts agent messages only, not every record the log gains.
@@ -184,7 +194,9 @@ export class StateEventBuilder {
    */
   attention(chatId: string): string | null {
     if (this.aggregateActivity(chatId) === 'errored') return 'its last turn failed';
-    if (this.host.recovery.parkedOnCredit(chatId)) return 'it is waiting for credit';
+    const wait = this.host.sessionTurns.waitOf(chatId)?.reason.kind;
+    if (wait === 'limit') return 'it is waiting for credit';
+    if (wait === 'signedOut') return 'it is waiting for a sign-in';
     return null;
   }
 
@@ -241,7 +253,7 @@ export class StateEventBuilder {
     const { running, agents } = this.host.running.counts(chatId);
     return {
       pendingWake: toPendingWake(this.host.wake.peek(chatId)),
-      waitingForWakeSince: this.host.pump.waitingForWakeSince.get(chatId) ?? null,
+      waitingForWakeSince: waitingForWake(this.host.sessionTurns.waitOf(chatId)),
       backgroundTasks: running,
       runningAgents: agents,
     };

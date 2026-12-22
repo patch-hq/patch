@@ -436,7 +436,7 @@ describe('JobEditor — save', () => {
     });
     expect(__getLastAlert()).toBeNull();
     expect(routerMock.back).toHaveBeenCalled();
-    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('server exploded'));
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.detail).toContain('server exploded'));
   });
 
   it('a refused patch (edit mode) is kept in the outbox, with no Alert', async () => {
@@ -450,7 +450,7 @@ describe('JobEditor — save', () => {
       await flush();
     });
     expect(__getLastAlert()).toBeNull();
-    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('conflict'));
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.detail).toContain('conflict'));
   });
 });
 

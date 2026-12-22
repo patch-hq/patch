@@ -12,7 +12,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { readBack } from './helpers/readBack.js';
 import { refused } from './support/refused.js';
@@ -61,7 +61,7 @@ function setup(gate?: { call: number; open: Promise<void> }) {
     hostId: 'd1',
     metaStore,
     sdkBackend: backend,
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -74,10 +74,10 @@ describe('a failed turn retried as a fork', () => {
   it('runs the follow-ups on the fork and writes nothing to the root track', async () => {
     const { daemon, events, folder, metaStore, runs } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first', localId: 'l1' });
     const rootSession = metaStore.read(chatId)!.sessionId!;
     expect(rootSession).toBeTruthy();
-    await daemon.pump
+    await daemon.intake
       .sendInput({ chatId, message: 'broken', localId: 'l2' })
       .catch(() => undefined);
     await vi.waitFor(() => expect(runs).toHaveLength(2));
@@ -119,14 +119,14 @@ describe('a failed turn retried as a fork', () => {
     }));
     daemon.chatState.get(chatId)!.status = 'errored';
     // A typed follow-up, then a voice hand-off.
-    await daemon.pump.sendInput({ chatId, message: 'second', localId: 'l3' });
+    await daemon.intake.sendInput({ chatId, message: 'second', localId: 'l3' });
     const seq = daemon.voice.recordMessage({
       chatId,
       role: 'user',
       content: `${prefix}third`,
       owed: false,
     });
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'third',
       localId: 'H1',
@@ -165,9 +165,9 @@ describe('a failed turn retried as a fork', () => {
     const open = new Promise<void>((r) => (release = r));
     const { daemon, events, folder, metaStore, runs } = setup({ call: 3, open });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first', localId: 'l1' });
     const rootSession = metaStore.read(chatId)!.sessionId!;
-    await daemon.pump
+    await daemon.intake
       .sendInput({ chatId, message: 'broken', localId: 'l2' })
       .catch(() => undefined);
     await vi.waitFor(() => expect(runs).toHaveLength(2));
@@ -183,8 +183,8 @@ describe('a failed turn retried as a fork', () => {
     // The fork's first turn is running and has not finished when two more messages arrive.
     await vi.waitFor(() => expect(runs).toHaveLength(3));
     const sends = [
-      daemon.pump.sendInput({ chatId, message: 'mid-a', localId: 'm1' }),
-      daemon.pump.sendInput({ chatId, message: 'mid-b', localId: 'm2' }),
+      daemon.intake.sendInput({ chatId, message: 'mid-a', localId: 'm1' }),
+      daemon.intake.sendInput({ chatId, message: 'mid-b', localId: 'm2' }),
     ];
     // Both are taken while the fork's first turn is still held open.
     await vi.waitFor(() =>

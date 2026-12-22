@@ -745,6 +745,13 @@ export class CodexAccounts {
     this.processClients.delete(client);
     await client.close();
   }
+  /** Changes when an account the model list is read from is added, removed, signed in or out. */
+  modelsVersion(): string {
+    return this.accounts
+      .filter((a) => a.connected)
+      .map((a) => `${a.id}:${a.kind}`)
+      .join(',');
+  }
   async models(): Promise<{ id: string; label: string }[]> {
     const models: { id: string; label: string }[] = [];
     for (const kind of ['chatgpt', 'apiKey'] as const) {
@@ -764,18 +771,22 @@ export class CodexAccounts {
 
   /** A usage reading is the account's own word on credit: a rejected window marks it, credit lifts what it is later than. */
   private noteReading(account: Account, usage: Account['usage'], at: number): void {
-    const rejected = [usage?.session, usage?.week].filter((w) => w?.status === 'rejected');
-    if (rejected.length === 0) {
-      if (usage?.session || usage?.week) this.opts.ledger.creditSeen(account.id, at);
-      return;
+    // A reading is the whole of what Codex says: both windows, and a refusal that named neither.
+    for (const pool of ['session', 'week'] as const) {
+      const window = usage?.[pool];
+      if (window === undefined) continue;
+      if (window.status !== 'rejected') {
+        this.opts.ledger.creditSeen(account.id, at, [pool, 'unscoped']);
+        continue;
+      }
+      this.opts.ledger.mark(account.id, {
+        kind: 'limit',
+        source: 'reading',
+        pool,
+        reason: 'ChatGPT usage limit reached',
+        ...(window.resetsAt !== undefined ? { until: window.resetsAt } : {}),
+      });
     }
-    const resets = rejected.map((w) => w?.resetsAt);
-    this.opts.ledger.mark(account.id, {
-      kind: 'limit',
-      source: 'reading',
-      reason: 'ChatGPT usage limit reached',
-      ...(resets.every((r) => r !== undefined) ? { until: Math.max(...(resets as number[])) } : {}),
-    });
   }
   limitInfo(id: string) {
     const account = this.accounts.find((a) => a.id === id);

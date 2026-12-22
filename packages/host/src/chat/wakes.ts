@@ -3,7 +3,7 @@ import { planWake, type WakeRecord, type WakeRequest } from '../wake.js';
 import type { ChatPart } from './context.js';
 import { ChatNotFoundError } from './errors.js';
 
-export type ChatWakesHost = ChatPart<'parks' | 'pump' | 'runs' | 'startup' | 'wake'>;
+export type ChatWakesHost = ChatPart<'sessionTurns' | 'intake' | 'runs' | 'startup' | 'wake'>;
 
 /** A chat's self-wake (spec/02 § Self-wake): armed by the agent, delivered back into the same chat. */
 export class ChatWakes {
@@ -46,7 +46,7 @@ export class ChatWakes {
 
   /** Is this chat parked on credit, so a self-wake delivered now would only stack behind the turn that is owed? */
   isWaitingOnCredit(chatId: string): boolean {
-    return this.host.parks.waitingOnCredit(chatId);
+    return this.host.sessionTurns.waitOf(chatId)?.reason.kind === 'limit';
   }
 
   /**
@@ -64,6 +64,6 @@ export class ChatWakes {
     host.emitState(chatId);
     // spec/09 § Whose turn it was — the chat woke ITSELF: the turn runs normally, it just does not ring
     // the doorbell when it ends.
-    await host.pump.sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' });
+    await host.intake.sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' });
   }
 }

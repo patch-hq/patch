@@ -50,6 +50,7 @@ export function createSpecialThreadsHost(deps: SpecialThreadsHostDeps) {
       folder: state.folder,
       ...(state.spawnedByChatId !== undefined ? { parentChatId: state.spawnedByChatId } : {}),
       ...(parentName ? { parentChatName: parentName } : {}),
+      ...(state.subagent !== undefined ? { subagentOf: state.subagent.parentChatId } : {}),
     });
     // The full frame: the server's registry is rebuilt from this replay, and a field left out
     // is forgotten there until something next changes it.
@@ -84,6 +85,7 @@ export function createSpecialThreadsHost(deps: SpecialThreadsHostDeps) {
         event.folder,
       );
       daemon.specialThread.continueFrom(event.chatId, event.nextSeq);
+      if (event.track) daemon.specialThread.continueOnTrack(event.chatId, event.track);
       // A chat this host already holds moves folder in place.
       if (event.folder !== undefined) daemon.specialThread.setFolder(event.folder);
       applyModel();

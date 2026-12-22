@@ -71,15 +71,14 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
   const { webBotAuth, setDefaultModel, specialThreads, harness, voice } = d;
   let endpointKeys: Record<string, string> | undefined;
   let cleanupRan = false;
+  let mcpCredentialsHeld: string | undefined;
   let voiceGapsLogged = false;
 
   /** Apply one `settings.snapshot`: each part on its own, failures named in the returned error. */
   const warmModelCatalog = (when: string): void => {
-    void modelCatalog.get().catch((err: unknown) => {
-      logger.warn(
-        { err: (err as Error).message },
-        `model catalogue read failed on ${when}; pickers open empty until it succeeds`,
-      );
+    void modelCatalog.read().then(({ errors }) => {
+      for (const e of errors)
+        logger.warn({ backend: e.backend, err: e.message }, `model list failed on ${when}`);
     });
   };
   // Where each provider's shared accounts go, keyed like the shared settings' lists (`accountsKey`).
@@ -202,6 +201,12 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     await part('MCP sign-ins', () => {
       setMcpOAuthCredentials(snapshot.secrets.mcpOAuth ?? {});
       setMcpTokens(snapshot.secrets.mcpTokens ?? {});
+      // Servers are first read once their credentials are known, and again whenever those change.
+      const held = JSON.stringify([snapshot.secrets.mcpOAuth, snapshot.secrets.mcpTokens]);
+      if (held !== mcpCredentialsHeld) {
+        mcpCredentialsHeld = held;
+        void harness.refreshMcpTools();
+      }
     });
     await part('ACP accounts', () => {
       if (acpAccounts.apply(snapshot.secrets.acp ?? [])) d.onAcpChange();
@@ -236,8 +241,6 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     d.send(claudeAccounts.buildReport());
     d.publish();
     if (d.noteSnapshotApplied()) {
-      // The accounts are known: release parks the restart carried over and re-arm resets still ahead.
-      d.daemon().parks.releaseRestored();
       // The first account and key sync is in: only now is a missing credential
       // or an unreadable catalogue a real fault rather than a host still starting.
       const result = await claudeAccounts.resolveOAuth();

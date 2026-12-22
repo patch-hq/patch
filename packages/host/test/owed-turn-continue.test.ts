@@ -20,7 +20,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -67,10 +67,12 @@ function setup(scripts: Script[]) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService({
-      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      nextAfterExhausted: () => undefined,
-    }),
+    ...withAvailability(
+      fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      }),
+      { accounts: ['a1'], now: () => NOW },
+    ),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW + clock++,
@@ -112,8 +114,8 @@ afterEach(() => {
 async function cutTurn(scripts: Script[]) {
   const t = setup(scripts);
   const chatId = await t.daemon.spawner.spawn({ folder: t.folder });
-  await t.daemon.pump.sendInput({ chatId, message: 'hi', localId: 'l1' });
-  await t.daemon.pump.sendInput({ chatId, message: PROMPT, localId: 'l2' });
+  await t.daemon.intake.sendInput({ chatId, message: 'hi', localId: 'l1' });
+  await t.daemon.intake.sendInput({ chatId, message: PROMPT, localId: 'l2' });
   return { ...t, chatId };
 }
 
@@ -125,7 +127,7 @@ describe('an owed turn resumed after a usage limit', () => {
       { out: [], end: 'ok' },
     ]);
     await settle();
-    expect(daemon.parks.resumeNow(chatId)).toBe(true);
+    expect(daemon.sessionTurns.resumeNow(chatId)).toBe(true);
     await settle();
 
     const continued = CONTINUE;
@@ -145,7 +147,7 @@ describe('an owed turn resumed after a usage limit', () => {
       { out: [], end: 'ok' },
     ]);
     await settle();
-    daemon.parks.resumeNow(chatId);
+    daemon.sessionTurns.resumeNow(chatId);
     await settle();
 
     expect(sentToModel(runs)).toEqual(['hi', PROMPT, PROMPT]);
@@ -161,7 +163,7 @@ describe('an owed turn resumed after a usage limit', () => {
       { out: [], end: 'ok' },
     ]);
     await settle();
-    daemon.parks.resumeNow(chatId);
+    daemon.sessionTurns.resumeNow(chatId);
     await settle(500);
 
     // The original prompt is not handed to a fresh session behind the user's back.
@@ -195,13 +197,15 @@ describe('an owed turn after a host restart', () => {
             return gen();
           },
         }),
-        accountService: fakeAccountService({
-          resolveCredential: async () => ({
-            ok: true as const,
-            accessToken: 'tok',
-            accountId: 'a1',
+        ...withAvailability(
+          fakeAccountService({
+            resolveCredential: async () => ({
+              ok: true as const,
+              accessToken: 'tok',
+              accountId: 'a1',
+            }),
           }),
-        }),
+        ),
         emit: (e) => events.push(e),
         logger: silent,
         now: () => NOW + 1_000_000 + clock++,
@@ -217,8 +221,8 @@ describe('an owed turn after a host restart', () => {
     const { runs, events, make } = hostsOn(home, [FIRST, { out: CUT_MID_TURN.out, end: 'hang' }]);
     const first = make();
     const chatId = await first.spawner.spawn({ folder });
-    await first.pump.sendInput({ chatId, message: 'hi', localId: 'l1' });
-    void first.pump.sendInput({ chatId, message: PROMPT, localId: 'l2' });
+    await first.intake.sendInput({ chatId, message: 'hi', localId: 'l1' });
+    void first.intake.sendInput({ chatId, message: PROMPT, localId: 'l2' });
     await settle(100);
     first.shutdown();
 

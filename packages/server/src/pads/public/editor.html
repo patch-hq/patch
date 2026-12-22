@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
     <title>Pad</title>
     <link rel="icon" href="icon.svg" />
     <link rel="stylesheet" href="editor.css" />
@@ -78,9 +81,11 @@
         tabindex="0"
       ></div>
       <div class="stage" id="stage">
-        <div class="wrap" id="wrap">
-          <iframe id="frame" title="Design"></iframe>
-          <div class="layer" id="layer"></div>
+        <div class="sizer" id="sizer">
+          <div class="wrap" id="wrap">
+            <iframe id="frame" title="Design"></iframe>
+            <div class="layer" id="layer"></div>
+          </div>
         </div>
       </div>
       <aside class="panel" id="panel">
@@ -132,6 +137,7 @@
     </div>
     <div class="toast" id="toast"></div>
     <script src="queue.js"></script>
+    <script src="pad-view.js"></script>
     <script src="editor.js"></script>
   </body>
 </html>

@@ -5,8 +5,8 @@ import { test, expect } from '@playwright/test';
 // user clicks anywhere outside it, and a click INSIDE it leaves it open.
 // Real-browser e2e against the dev harness: click-off is a pointer/event-target
 // behaviour, so it is only truthfully verified in a real browser.
-const NEW = '/app/dev-harness.html?chat=new';
-const CHAT = '/app/dev-harness.html?chat=thread_manager';
+const NEW = '/app/dev-harness.html?chat=new&models=route';
+const CHAT = '/app/dev-harness.html?chat=thread_manager&models=route';
 
 test.describe('dropdowns close on click-off', () => {
   test.beforeEach(async ({ page }) => {

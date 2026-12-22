@@ -19,7 +19,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { withoutLabel } from './support/automaticLabel.js';
 
@@ -58,7 +58,7 @@ function setup(home = mkdtempSync(join(tmpdir(), 'patch-archstop-'))) {
     hostId: 'd1',
     metaStore,
     sdkBackend: backend(prompts),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
@@ -81,9 +81,19 @@ describe('archiving stops everything the chat has in motion', () => {
   it('stops the running turn, and what waited behind it never runs', async () => {
     const { daemon, events, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'hang on this', localId: 'L1', fromUser: true });
+    void daemon.intake.sendInput({
+      chatId,
+      message: 'hang on this',
+      localId: 'L1',
+      fromUser: true,
+    });
     await tick();
-    void daemon.pump.sendInput({ chatId, message: 'queued behind', localId: 'L2', fromUser: true });
+    void daemon.intake.sendInput({
+      chatId,
+      message: 'queued behind',
+      localId: 'L2',
+      fromUser: true,
+    });
     await tick();
     expect(daemon.chatState.get(chatId)?.activity).toBe('running');
 
@@ -133,7 +143,12 @@ describe('a message into an archived chat starts it again, where it was', () => 
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
 
-    await daemon.pump.sendInput({ chatId, message: 'back to this', localId: 'L1', fromUser: true });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'back to this',
+      localId: 'L1',
+      fromUser: true,
+    });
 
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.chatState.get(chatId)?.hidden).toBe(false);
@@ -145,7 +160,7 @@ describe('a message into an archived chat starts it again, where it was', () => 
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
 
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'background check-in',
       localId: 'L1',
@@ -161,7 +176,7 @@ describe('a message into an archived chat starts it again, where it was', () => 
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
 
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'ping from sibling',
       localId: 'L1',
@@ -178,7 +193,7 @@ describe('a message into an archived chat starts it again, where it was', () => 
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     await tick();
 
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'ping from sibling',
       localId: 'L1',
@@ -200,7 +215,7 @@ describe('a message into an archived chat starts it again, where it was', () => 
 
     // Not awaited to completion before checking: the chat must be hidden the
     // moment it starts running, not only after.
-    const run = daemon.pump.sendInput({
+    const run = daemon.intake.sendInput({
       chatId,
       message: 'second fire',
       localId: 'L2',
@@ -226,7 +241,7 @@ describe('a message into an archived chat starts it again, where it was', () => 
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
 
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'what happened?',
       localId: 'L1',
@@ -249,7 +264,12 @@ describe('a hidden chat never archives itself, including with a subagent running
     });
     await tick();
 
-    await daemon.pump.sendInput({ chatId, message: 'wake tick', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'wake tick',
+      localId: 'L1',
+      origin: 'machine',
+    });
     await tick();
 
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
@@ -264,7 +284,12 @@ describe('Hidden', () => {
     // A wake keeps it from finishing, so it stays hidden rather than archiving.
     daemon.wakes.schedule(chatId, { in: '1h', message: 'later' });
 
-    await daemon.pump.sendInput({ chatId, message: 'wake tick', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'wake tick',
+      localId: 'L1',
+      origin: 'machine',
+    });
     await tick();
 
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
@@ -275,7 +300,7 @@ describe('Hidden', () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
 
-    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'L1', fromUser: true });
+    await daemon.intake.sendInput({ chatId, message: 'hi', localId: 'L1', fromUser: true });
     await tick();
 
     expect(daemon.chatState.get(chatId)?.hidden).toBe(false);
@@ -292,13 +317,23 @@ describe('Hidden', () => {
       timeoutSec: 600,
     });
 
-    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'carry on',
+      localId: 'L1',
+      origin: 'machine',
+    });
     await tick();
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
 
     daemon.watches.stop(chatId, w.taskId);
-    await daemon.pump.sendInput({ chatId, message: 'done now', localId: 'L2', origin: 'machine' });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'done now',
+      localId: 'L2',
+      origin: 'machine',
+    });
     await tick();
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
