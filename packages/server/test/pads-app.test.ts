@@ -11,6 +11,9 @@
 // were missing only from a seven-hour-old bundle, which reads as "Pads is
 // broken" and failed a deploy of 63 working commits.
 
+// Names the browser gives the function Playwright runs in the page.
+declare const self: unknown, top: unknown;
+
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';

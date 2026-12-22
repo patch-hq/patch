@@ -46,6 +46,9 @@ const PROBE = `<!doctype html><html><head><title>Probe</title></head><body style
     editorApi: await fetch('../api').then((r) => 'answered ' + r.status, () => 'refused'),
     ownFile: await fetch('data.json').then((r) => r.text(), () => 'refused'),
   };
+  // Writes it cannot read the answer to: the server must refuse them, not merely hide the reply.
+  await fetch('../api/screens', { method: 'POST', mode: 'no-cors' }).catch(() => {});
+  await fetch('../api/send', { method: 'POST', mode: 'no-cors' }).catch(() => {});
   document.body.setAttribute('data-probe', JSON.stringify(out));
 })();
 </script></body></html>`;
@@ -171,6 +174,9 @@ describe('a pad design is sandboxed', () => {
       ownFile: '{"mine":true}',
     });
     expect(JSON.stringify(probe)).not.toContain('SECRET');
+    const after = await state(frameUrl);
+    expect(after.screens.map((x) => x.id)).toEqual(before.screens.map((x) => x.id));
+    expect(after.batches).toEqual([]);
     await page.context().close();
   });
 
