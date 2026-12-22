@@ -5,6 +5,7 @@
 // An input for a host that is away is held in the outbox and sent when it is back; one the host
 // does not answer is sent again. Nothing is dropped without being said.
 
+import { randomBytes } from 'node:crypto';
 import { ulid } from 'ulid';
 import type { Logger } from 'pino';
 import type { HostLink } from '../../host-link.js';
@@ -105,7 +106,13 @@ export class SubscriptionDelivery {
         chatId: sub.chatId,
         message: sub.line,
         localId,
-        source: { kind: 'job', jobId: sub.id, name: sub.line, event: cappedEvent(request) },
+        source: {
+          kind: 'job',
+          jobId: sub.id,
+          name: sub.line,
+          event: cappedEvent(request),
+          mark: randomBytes(8).toString('hex'),
+        },
       },
     };
     if (this.o.hostLink.isOnline(hostId) && this.transmit(entry)) return 'sent';

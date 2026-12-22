@@ -3,10 +3,10 @@
 // Three surfaces over one store (`store.ts`):
 //   1. `/api/pads…` — Patch's own UI (surface bearer): list, create, rename,
 //      delete, add captured screens, the app screen library.
-//   2. `/api/padx/:id/:sig/…` — the editor and the Pad's files, served to an
-//      iframe that cannot attach a bearer header, so the URL carries an HMAC
-//      over the Pad id (server secret). The editor's own API (changes, send)
-//      lives under the same prefix.
+//   2. `/api/padx/:id/:link/…` — the editor and the Pad's files, served to an
+//      iframe that cannot attach a bearer header, so the URL carries a link
+//      (`links.ts`). The editor's own API (state, changes) lives under the
+//      same prefix; Send does not, because it needs a credential.
 //   3. A host-link bridge for `patch.pad.request` — the agent's
 //      `patch_pad_*` tools (create / update / reply / list / collect).
 //
@@ -15,11 +15,14 @@
 // cannot be drawn or a chat that is gone fails the Send and the changes stay
 // pending.
 //
-// The editor and the design run same-origin with Patch: the editor reaches
-// into the design's document to edit it, which an opaque origin forbids. Pads
-// are authored by the user's own agents, the same trust the standalone Pad had.
+// A design is agent-written and never runs in Patch's origin. Everything from a
+// Pad's files goes out through `serveContent`, which sandboxes it into an opaque
+// origin, and every design page carries its frame half (`public/pad-frame.js`),
+// the only code that touches the design's DOM. The editor is Patch's own page:
+// it stays in the app's origin (its queue, its worker, its API) and talks to
+// the design by messages alone (`public/frame-link.js`). Its assets are served
+// by name from a fixed list (`sendEditorAsset`), never from a Pad's files.
 
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   copyFileSync,
   cpSync,
@@ -34,7 +37,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { CaptureError, type CaptureStore } from '../captures.js';
@@ -42,7 +45,8 @@ import { PatchPadRequestEvent, type PadView, type WireEvent } from '@patch/wire'
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
-import { loadLinkSecret } from '../artifact-links.js';
+import { createLinks, LINK_REFUSAL_TEXT, type LinkRefusal, type LinkScope } from '../links.js';
+import { wantsHtml } from '../signin-page.js';
 import { batchMessage, type PicturePlan } from './format.js';
 import { renderChangePictures, renderThumbnails } from './pictures.js';
 import { ScreensError, screensFor, type Screen } from './screens.js';
@@ -50,13 +54,15 @@ import {
   PadError,
   PadStore,
   slugify,
-  validId,
+  SHARE_TTL_MS,
   deviceId,
   type Batch,
   type Device,
   type PadRecord,
 } from './store.js';
 import { authed } from '../http/authed.js';
+import { serveContent } from '../http/content.js';
+import { injectIntoHead, storageShim } from '../http/content-shim.js';
 import { count } from '@patch/wire';
 
 const BRIDGE_SURFACE_ID = 'pads-bridge';
@@ -92,8 +98,8 @@ export interface PadRoutesDeps {
   roster: Roster;
   /** `<dataDir>/pads` — one folder per Pad. */
   padsDir: string;
-  /** Where the link-signing secret lives (shared with artifacts). */
-  secretDir: string;
+  /** The link-signing secret (shared with artifacts). */
+  linkSecret: Buffer;
   idGenerator: () => string;
   /**
    * The server's public address, read when an agent collects a Pad: the
@@ -116,6 +122,93 @@ function safeRel(rel: string): string {
   return norm;
 }
 
+/** Patch's own pages and scripts for the editor and the shared view: the only files served from `PUBLIC`. */
+const EDITOR_ASSETS = [
+  'editor.html',
+  'shared.html',
+  'editor.js',
+  'editor.css',
+  'marks.css',
+  'queue.js',
+  'pad-view.js',
+  'frame-link.js',
+  'icon.svg',
+  'sw.js',
+] as const;
+type EditorAsset = (typeof EDITOR_ASSETS)[number];
+
+const EDITOR_TTL_MS = 12 * 3600 * 1000;
+const PICTURE_TTL_MS = 7 * 24 * 3600 * 1000;
+const padResource = (id: string): string => `pad|${id}`;
+/** The pictures a sent batch names in its chat message. */
+const picturesResource = (id: string): string => `pad-pictures|${id}`;
+/** The thumbnails Patch's own lists show. */
+const thumbsResource = (id: string): string => `pad-thumbs|${id}`;
+
+const REFUSED_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Pad</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif}p{max-width:22rem;padding:2rem;text-align:center}</style>
+</head><body><p>{text}</p></body></html>`;
+
+/** Whether a request carries no `Origin` (not a browser page) or its own host's. A sandboxed design's is `null`. */
+function fromOwnPage(req: FastifyRequest): boolean {
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  if (!URL.canParse(origin)) return false;
+  const host = new URL(origin).host;
+  return host === req.headers.host || host === req.headers['x-forwarded-host'];
+}
+
+/**
+ * Trusted, so it runs in the app's origin: no sandbox. `frame-src` keeps the
+ * frame these pages hold a design in on this server's pages: a design that
+ * sends its own frame elsewhere is refused by the browser.
+ */
+function sendEditorAsset(reply: FastifyReply, name: EditorAsset): FastifyReply {
+  if (!EDITOR_ASSETS.includes(name)) throw new PadError(404, `no editor file ${name}`);
+  return (
+    reply
+      .code(200)
+      .header('content-type', TYPES[extname(name)] as string)
+      .header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', "frame-src 'self'")
+      // The design it frames must not learn this page's address, whose link can write.
+      .header('referrer-policy', 'no-referrer')
+      .header('cache-control', 'no-store')
+      .send(readFileSync(join(PUBLIC, name)))
+  );
+}
+
+/**
+ * What every design page starts with: `localStorage` that works in an opaque
+ * origin, then the frame half, called with the stylesheet of the marks it draws.
+ */
+function frameHalf(): string {
+  const script = readFileSync(join(PUBLIC, 'pad-frame.js'), 'utf8');
+  const css = JSON.stringify(readFileSync(join(PUBLIC, 'marks.css'), 'utf8')).replace(
+    /</g,
+    '\\u003c',
+  );
+  return `${storageShim(null)}<script>(function(){${script}\npadFrame(${css});})();</script>`;
+}
+
+/** A file from a Pad's own folder: agent-written, so sandboxed, and a design page gets its frame half. */
+function sendPadFile(reply: FastifyReply, root: string, rel: string): FastifyReply {
+  const f = serveFileUnder(root, rel);
+  return serveContent(reply, {
+    body: f.type.startsWith('text/html')
+      ? injectIntoHead(f.body.toString('utf8'), frameHalf())
+      : f.body,
+    type: f.type,
+    cacheControl: 'no-store',
+    // Reached by its signed or shared address alone, and a design fetches its own files from an opaque origin.
+    capabilityUrl: true,
+  });
+}
+
 function serveFileUnder(root: string, rel: string): { type: string; body: Buffer } {
   const base = resolve(root);
   let p = resolve(base, `.${sep}${rel}`);
@@ -136,20 +229,43 @@ export interface PadService {
 
 export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): PadService {
   const store = new PadStore(deps.padsDir);
-  const secret = loadLinkSecret(deps.secretDir);
-  const sign = (id: string): string =>
-    createHmac('sha256', secret).update(`pad|${id}`).digest('hex');
-  const sigOk = (id: string, sig: string): boolean => {
-    const want = sign(id);
-    // Lengths in BYTES: `timingSafeEqual` throws on unequal buffers, and 64
-    // multi-byte characters are 64 long but not 64 bytes.
-    const got = Buffer.from(sig);
-    const expected = Buffer.from(want);
-    return got.length === expected.length && timingSafeEqual(got, expected);
-  };
-  const base = (id: string): string => `/api/padx/${id}/${sign(id)}`;
+  const links = createLinks(deps.linkSecret);
+  /** A link's address is the same for a whole window of `ttlMs`, so a surface
+   * that asks for a Pad again is given the address it already has open. */
+  const windowEnd = (ttlMs: number): number => (Math.floor(Date.now() / ttlMs) + 2) * ttlMs;
+  const linkBase = (
+    pad: PadRecord,
+    scope: LinkScope,
+    expiresAt: number,
+    resource: (id: string) => string = padResource,
+  ): string =>
+    `/api/padx/${pad.id}/${links.mint({ resource: resource(pad.id), scope, expiresAt, rev: pad.linkRev ?? 0 })}`;
+  /** The editor: what a signed-in surface frames. */
+  const editorBase = (pad: PadRecord): string => linkBase(pad, 'write', windowEnd(EDITOR_TTL_MS));
+  /** The design alone: what the editor frames, and what the server draws from. */
+  const designBase = (pad: PadRecord): string => linkBase(pad, 'read', windowEnd(EDITOR_TTL_MS));
   const sending = new Set<string>();
   const log = deps.logger;
+
+  /**
+   * Where a Pad's files are served on this machine, ending in `/`. Pictures and
+   * thumbnails are drawn from here, so the renderer gets a design exactly as a
+   * browser does: sandboxed, with its frame half.
+   */
+  function filesUrl(id: string): string {
+    const at = app.server.address();
+    if (at === null || typeof at === 'string') {
+      throw new PadError(500, 'the server is not listening on a port, so a Pad cannot be drawn');
+    }
+    const host =
+      at.family === 'IPv6'
+        ? `[${at.address === '::' ? '::1' : at.address}]`
+        : at.address === '0.0.0.0'
+          ? '127.0.0.1'
+          : at.address;
+    const scheme = app.initialConfig.https ? 'https' : 'http';
+    return `${scheme}://${host}:${at.port}${designBase(store.mustGet(id))}/f/`;
+  }
 
   // ---------------------------------------------------------------- core --
 
@@ -162,9 +278,9 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     }
   }
 
-  function thumbUrlFor(id: string, screenId: string): string | null {
-    return existsSync(join(store.dir(id), 'thumbs', `${screenId}.png`))
-      ? `${base(id)}/thumb/${screenId}.png?r=${store.get(id)?.thumbRev ?? 0}`
+  function thumbUrlFor(pad: PadRecord, screenId: string): string | null {
+    return existsSync(join(store.dir(pad.id), 'thumbs', `${screenId}.png`))
+      ? `${linkBase(pad, 'read', windowEnd(EDITOR_TTL_MS), thumbsResource)}/thumb/${screenId}.png?r=${pad.thumbRev ?? 0}`
       : null;
   }
 
@@ -191,17 +307,15 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       screens: screens.map((s) => ({
         ...s,
         pending: pending.filter((c) => c.screen === s.id).length,
-        thumbUrl: thumbUrlFor(pad.id, s.id),
+        thumbUrl: thumbUrlFor(pad, s.id),
       })),
       screensError,
-      frameUrl: `${base(pad.id)}/`,
-      share: pad.share
-        ? {
-            mode: pad.share.mode,
-            url: `/api/shared/${pad.share.mode === 'public' ? pad.id : pad.share.token}/`,
-          }
-        : null,
-      thumbUrl: screens[0] ? thumbUrlFor(pad.id, screens[0].id) : null,
+      frameUrl: `${editorBase(pad)}/`,
+      share:
+        pad.share && pad.share.exp > Date.now()
+          ? { mode: pad.share.mode, url: `${linkBase(pad, 'read', pad.share.exp)}/` }
+          : null,
+      thumbUrl: screens[0] ? thumbUrlFor(pad, screens[0].id) : null,
       thumbError: pad.thumbError ?? null,
     };
   }
@@ -244,13 +358,11 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         const screens = screensOf(id).slice(0, MAX_THUMBS);
         await renderThumbnails({
           device: pad.device,
-          items: screens.map((s) => {
-            const [file, hash] = s.path.split('#') as [string, string | undefined];
-            return {
-              url: `${pathToFileURL(store.filesDir(id)).href}/${file}${hash !== undefined ? `#${hash}` : ''}`,
-              out: join(store.dir(id), 'thumbs', `${s.id}.png`),
-            };
-          }),
+          filesUrl: filesUrl(id),
+          items: screens.map((s) => ({
+            path: s.path,
+            out: join(store.dir(id), 'thumbs', `${s.id}.png`),
+          })),
         });
         const fresh = store.mustGet(id);
         delete fresh.thumbError;
@@ -379,7 +491,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       chatId: pad.chatId,
       message,
       localId: deps.idGenerator(),
-      source: { kind: 'pad', padId: pad.id },
+      source: { kind: 'pad', padId: pad.id, name: pad.name },
     });
     // Not sent, so not marked sent: the changes stay pending for the next Send.
     if (!sent) {
@@ -407,7 +519,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         pictures = await renderChangePictures({
           changes: ordered,
           screens,
-          baseUrl: `${pathToFileURL(store.filesDir(id)).href}/`,
+          filesUrl: filesUrl(id),
           outDir: store.picturesDir(id),
           prefix: batch.id,
         });
@@ -422,7 +534,10 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         .map((p) => ({ name: basename(p.file as string), numbers: [p.n] }));
       const plan: PicturePlan[] = pictures.map((p) =>
         p.file
-          ? { n: p.n, url: `${origin}${base(id)}/pictures/${basename(p.file)}` }
+          ? {
+              n: p.n,
+              url: `${origin}${linkBase(pad, 'read', Date.now() + PICTURE_TTL_MS, picturesResource)}/pictures/${basename(p.file)}`,
+            }
           : { n: p.n, problem: p.problem ?? 'none was drawn' },
       );
       await deliver(pad, batchMessage({ pad, changes: ordered, screens, pictures: plan }));
@@ -571,15 +686,18 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
           pad.device = req.body.device;
         const mode = req.body?.share;
         if (mode !== undefined) {
-          if (mode === 'private') delete pad.share;
-          else if (mode === 'link' || mode === 'public') {
-            // A fresh token on first link share, or when asked to revoke the old link.
-            const token =
-              pad.share?.token && req.body?.rotate !== true
-                ? pad.share.token
-                : randomBytes(16).toString('hex');
-            pad.share = { mode, token };
-          } else throw new PadError(400, 'share must be private, link or public');
+          if (mode !== 'private' && mode !== 'link' && mode !== 'public')
+            throw new PadError(400, 'share must be private, link or public');
+          const live = pad.share !== undefined && pad.share.exp > Date.now();
+          // Only me, or asking for a new link, ends every link to this Pad.
+          if (mode === 'private' || req.body?.rotate === true) {
+            pad.linkRev = (pad.linkRev ?? 0) + 1;
+            delete pad.share;
+          }
+          if (mode !== 'private') {
+            pad.share =
+              pad.share && live ? { ...pad.share, mode } : { mode, exp: Date.now() + SHARE_TTL_MS };
+          }
         }
         store.save(pad);
         return view(pad);
@@ -587,6 +705,22 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         return fail(reply, err);
       }
     }),
+  );
+
+  // Send is the one Pad write that becomes a chat turn, so it takes the
+  // surface's credential: the editor asks the surface that frames it.
+  app.post(
+    '/api/pads/:id/send',
+    authed<{ Params: { id: string }; Body?: { id?: unknown } }>(
+      deps.registry,
+      async (req, reply) => {
+        try {
+          return await sendBatch(req.params.id, originOf(req), deviceId(req.body?.id));
+        } catch (err) {
+          return fail(reply, err);
+        }
+      },
+    ),
   );
 
   app.delete(
@@ -603,117 +737,137 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
 
   // ---------------------------------- 2. editor + files (signed, iframe) --
 
+  /** What a link must be to reach a route: its resource, and the least scope. */
+  type Needs = readonly [resource: (id: string) => string, scope: LinkScope][];
+  const READ: Needs = [[padResource, 'read']];
+  const WRITE: Needs = [[padResource, 'write']];
+
+  const refuse = (req: FastifyRequest, reply: FastifyReply, refused: LinkRefusal): FastifyReply => {
+    if (!wantsHtml(req.headers.accept)) {
+      return reply
+        .code(401)
+        .send({ error: refused === 'invalid' ? 'unauthenticated' : `link_${refused}` });
+    }
+    const text =
+      refused === 'invalid'
+        ? 'This Pad link does not work. Open the Pad in Patch.'
+        : LINK_REFUSAL_TEXT[refused];
+    return reply
+      .code(401)
+      .header('content-type', 'text/html; charset=utf-8')
+      .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'")
+      .header('cache-control', 'no-store')
+      .send(REFUSED_PAGE.replace('{text}', text));
+  };
+
   const withPad =
-    (handler: (req: any, reply: FastifyReply, pad: PadRecord) => unknown) =>
+    (
+      needs: Needs,
+      handler: (req: any, reply: FastifyReply, pad: PadRecord, scope: LinkScope) => unknown,
+    ) =>
     async (req: FastifyRequest, reply: FastifyReply): Promise<unknown> => {
-      const { id, sig } = req.params as { id: string; sig: string };
-      if (!validId(id) || !sigOk(id, sig))
-        return reply.code(401).send({ error: 'unauthenticated' });
+      const { id, link } = req.params as { id: string; link: string };
+      const pad = store.get(id);
+      if (!pad) return refuse(req, reply, 'invalid');
+      let refused: LinkRefusal = 'invalid';
+      let scope: LinkScope | null = null;
+      for (const [resource, least] of needs) {
+        const verdict = links.check(link, resource(id), pad.linkRev ?? 0, Date.now());
+        if ('refused' in verdict) {
+          if (verdict.refused !== 'invalid') refused = verdict.refused;
+        } else if (least === 'write' && verdict.scope !== 'write') {
+          return reply.code(403).send({ error: 'link_read_only' });
+        } else {
+          scope = verdict.scope;
+          break;
+        }
+      }
+      if (scope === null) return refuse(req, reply, refused);
+      // The design can post to an address without reading the answer. A browser
+      // names the page a write comes from: only the editor's own may write.
+      if (req.method !== 'GET' && req.method !== 'HEAD' && !fromOwnPage(req)) {
+        return reply.code(403).send({ error: 'writes come from the editor only' });
+      }
       try {
-        return await handler(req, reply, store.mustGet(id));
+        return await handler(req, reply, pad, scope);
       } catch (err) {
         return fail(reply, err);
       }
     };
 
-  const sendFile = (reply: FastifyReply, root: string, rel: string): FastifyReply => {
-    const f = serveFileUnder(root, rel);
-    return reply
-      .code(200)
-      .header('content-type', f.type)
-      .header('cache-control', 'no-store')
-      .send(f.body);
-  };
-
-  const PFX = '/api/padx/:id/:sig';
+  const PFX = '/api/padx/:id/:link';
 
   // One worker for every Pad: its scope is /api/padx/, and it keeps a cache per Pad.
-  app.get('/api/padx/sw.js', async (_req, reply) => sendFile(reply, PUBLIC, 'sw.js'));
+  app.get('/api/padx/sw.js', async (_req, reply) => sendEditorAsset(reply, 'sw.js'));
   app.get(PFX, async (req, reply) => reply.redirect(`${req.url.split('?')[0]}/`, 301));
+  // A link that may write opens the editor; one that may only read, the view.
   app.get(
     `${PFX}/`,
-    withPad((_req, reply) => sendFile(reply, PUBLIC, 'editor.html')),
+    withPad(READ, (_req, reply, _pad, scope) => {
+      if (scope === 'write') return sendEditorAsset(reply, 'editor.html');
+      // The worker keeps the editor for offline use, and this is not it.
+      return sendEditorAsset(reply.header('pad-view', 'shared'), 'shared.html');
+    }),
   );
-  for (const asset of ['editor.js', 'editor.css', 'queue.js', 'pad-view.js', 'icon.svg']) {
+  for (const asset of [
+    'editor.js',
+    'editor.css',
+    'marks.css',
+    'queue.js',
+    'pad-view.js',
+    'frame-link.js',
+    'icon.svg',
+  ] as const) {
     app.get(
       `${PFX}/${asset}`,
-      withPad((_req, reply) => sendFile(reply, PUBLIC, asset)),
+      withPad(READ, (_req, reply) => sendEditorAsset(reply, asset)),
     );
   }
   app.get(
     `${PFX}/f/*`,
-    withPad((req, reply, pad) =>
+    withPad(READ, (req, reply, pad) =>
       // Fastify has already percent-decoded the wildcard: decoding again turns
       // a real `%` in a file name into a 500.
-      sendFile(reply, store.filesDir(pad.id), req.params['*']),
+      sendPadFile(reply, store.filesDir(pad.id), req.params['*']),
     ),
   );
   app.get(
     `${PFX}/pictures/:name`,
-    withPad((req, reply, pad) => {
+    withPad([...WRITE, [picturesResource, 'read']], (req, reply, pad) => {
       if (!/^[a-z0-9-]+\.png$/i.test(req.params.name)) throw new PadError(404, 'no such picture');
-      return sendFile(reply, store.picturesDir(pad.id), req.params.name);
+      return sendPadFile(reply, store.picturesDir(pad.id), req.params.name);
     }),
   );
   app.get(
     `${PFX}/thumb/:name`,
-    withPad((req, reply, pad) => {
+    withPad([...WRITE, [thumbsResource, 'read']], (req, reply, pad) => {
       if (!/^[a-z0-9-]+\.png$/i.test(req.params.name)) throw new PadError(404, 'no such thumbnail');
-      return sendFile(reply, join(store.dir(pad.id), 'thumbs'), req.params.name);
+      return sendPadFile(reply, join(store.dir(pad.id), 'thumbs'), req.params.name);
     }),
   );
 
-  // ------------------------------------- 2b. shared, read-only (no bearer) --
-  // Open to anyone holding the key: a link share's token, or a public Pad's id.
-  // Nothing here writes, and nothing exposes changes, notes or batches. The
-  // design's own files carry `sandbox` so they run in an opaque origin, apart
-  // from Patch's (which holds credentials in the browser).
-
-  const withShared =
-    (handler: (req: any, reply: FastifyReply, pad: PadRecord) => unknown) =>
-    async (req: FastifyRequest, reply: FastifyReply): Promise<unknown> => {
-      const { key } = req.params as { key: string };
-      try {
-        const pad = store.findShared(key);
-        if (!pad) throw new PadError(404, 'not shared');
-        return await handler(req, reply, pad);
-      } catch (err) {
-        return fail(reply, err);
-      }
-    };
-  const SHARED = '/api/shared/:key';
-  app.get(SHARED, async (req, reply) => reply.redirect(`${req.url.split('?')[0]}/`, 301));
-  app.get(
-    `${SHARED}/`,
-    withShared((_req, reply) => sendFile(reply, PUBLIC, 'shared.html')),
-  );
-  app.get(
-    `${SHARED}/pad-view.js`,
-    withShared((_req, reply) => sendFile(reply, PUBLIC, 'pad-view.js')),
-  );
-  app.get(
-    `${SHARED}/api`,
-    withShared((_req, _reply, pad) => ({
-      name: pad.name,
-      device: pad.device,
-      screens: screensOf(pad.id),
-    })),
-  );
-  app.get(
-    `${SHARED}/f/*`,
-    withShared((req, reply, pad) => {
-      reply.header('content-security-policy', 'sandbox allow-scripts');
-      return sendFile(reply, store.filesDir(pad.id), req.params['*']);
-    }),
-  );
+  // `/api/shared/<token>/`: the address of a share that has a token.
+  for (const address of ['/api/shared/:key', '/api/shared/:key/']) {
+    app.get(address, async (req, reply) => {
+      const pad = store.findShared((req.params as { key: string }).key);
+      if (!pad?.share) return refuse(req, reply, 'invalid');
+      return reply.redirect(`${linkBase(pad, 'read', pad.share.exp)}/`, 302);
+    });
+  }
 
   // The editor's own API.
   app.get(
     `${PFX}/api`,
-    withPad((_req, reply, pad) => {
-      // The worker drops its copy of the design's files when this changes.
+    withPad(READ, (_req, reply, pad, scope) => {
+      // A link that only reads sees the design, never changes, notes or batches.
+      if (scope === 'read') {
+        reply.header('pad-view', 'shared');
+        return { name: pad.name, device: pad.device, screens: screensOf(pad.id) };
+      }
+      // The worker replaces its copy of the Pad's state when this changes.
       reply.header('pad-rev', String(pad.filesRev));
       return {
+        files: `${designBase(pad)}/f/`,
         design: {
           id: pad.id,
           name: pad.name,
@@ -729,7 +883,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   );
   app.post(
     `${PFX}/api/changes`,
-    withPad((req, _reply, pad) => {
+    withPad(WRITE, (req, _reply, pad) => {
       const body = (req.body ?? {}) as { screen?: string };
       if (!screensOf(pad.id).some((x) => x.id === body.screen)) {
         throw new PadError(400, `"${String(body.screen)}" is not one of this pad's screens`);
@@ -739,13 +893,13 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   );
   app.patch(
     `${PFX}/api/changes/:change`,
-    withPad((req, _reply, pad) =>
+    withPad(WRITE, (req, _reply, pad) =>
       store.updateChange(pad.id, req.params.change, (req.body ?? {}) as Record<string, unknown>),
     ),
   );
   app.delete(
     `${PFX}/api/changes/:change`,
-    withPad((req, _reply, pad) => {
+    withPad(WRITE, (req, _reply, pad) => {
       store.removeChange(pad.id, req.params.change);
       return { ok: true };
     }),
@@ -753,7 +907,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   // A blank screen added from the editor itself, named after its place in the list.
   app.post(
     `${PFX}/api/screens`,
-    withPad((_req, _reply, pad) => {
+    withPad(WRITE, (_req, _reply, pad) => {
       const before = screensOf(pad.id);
       let n = before.length + 1;
       const used = new Set(before.map((x) => x.name));
@@ -768,13 +922,6 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       return { screen: screens[screens.length - 1], screens };
     }),
   );
-  app.post(
-    `${PFX}/api/send`,
-    withPad((req, _reply, pad) =>
-      sendBatch(pad.id, originOf(req), deviceId(((req.body ?? {}) as { id?: unknown }).id)),
-    ),
-  );
-
   // ------------------------------------------------ 3. agent tools (link) --
 
   const unsub = deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {

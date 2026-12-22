@@ -109,7 +109,7 @@ describe('stageApk (background download)', () => {
     expect(notes[0]!.content.title).toBe('Patch 1.2.3 is ready to install');
     expect(
       resolveNotificationAction(notes[0]!.content.data as Record<string, unknown>, {}).action,
-    ).toEqual({ type: 'install', url: NEEDS_INSTALL.url, version: '1.2.3' });
+    ).toEqual({ type: 'install' });
     // A later poll finds it staged and notified: nothing more happens.
     await stageApk(NEEDS_INSTALL.url, '1.2.3');
     expect(FileSystem.__downloads).toHaveLength(1);

@@ -22,13 +22,13 @@
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
-  mkdirSync,
   readFileSync,
   readdirSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { privateDir } from '@patch/wire/private-dir';
 import { basename, dirname, join } from 'node:path';
 
 /** Where the key lives, beside the socket, under the host user's own HOME. */
@@ -38,8 +38,8 @@ export function localKeyPath(patchHome: string): string {
 
 /**
  * Mint this run's key and persist it at `<patchHome>/local.key` (mode 0600),
- * replacing whatever the previous run left. Returns the value to hand to
- * children and to the control server.
+ * replacing whatever the previous run left. Returns the value for the
+ * control server.
  *
  * The write is atomic-by-replacement via a temp file in the same directory, so
  * a reader never sees a half-written key: a CLI invoked mid-rotation either
@@ -49,7 +49,7 @@ export function localKeyPath(patchHome: string): string {
 export function mintLocalKey(patchHome: string): string {
   const key = randomBytes(32).toString('base64url');
   const path = localKeyPath(patchHome);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  privateDir(patchHome);
   const dir = dirname(path);
   const base = basename(path);
   // Temp files from earlier runs that died between create and rename. Named by
@@ -92,7 +92,7 @@ export function chatTokenSecretPath(patchHome: string): string {
  */
 export function chatTokenSecret(patchHome: string): Buffer {
   const path = chatTokenSecretPath(patchHome);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  privateDir(patchHome);
   try {
     writeFileSync(path, randomBytes(32), { mode: 0o600, flag: 'wx' });
   } catch (err) {

@@ -14,7 +14,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { freePort, startLocalServer } from './local-server.js';
+import { freePort, readLocalSecret, startLocalServer } from './local-server.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const LAUNCHER = join(here, '..', '..', '..', 'server', 'release', 'patch-server');
@@ -241,4 +241,29 @@ test('refuses a port held by a different build it did not start, rather than tal
   } finally {
     await other.stop();
   }
+});
+
+/** A release whose `local-secret` prints the file the real one reads, or fails saying it could not. */
+function withLocalSecret(releaseDir: string): string {
+  mkdirSync(join(releaseDir, 'server/dist/scripts'), { recursive: true });
+  writeFileSync(
+    join(releaseDir, 'server/dist/scripts/local-secret.js'),
+    `try { process.stdout.write(require('node:fs').readFileSync(process.env.PATCH_DATA_DIR + '/local-admin.token', 'utf8')); }
+catch (e) { process.stderr.write('patch-server local-secret: no secret\\n'); process.exit(1); }`,
+  );
+  return releaseDir;
+}
+
+test('reads the local secret of the server in its home, through the release launcher', async () => {
+  const root = scratch();
+  const o = opts(root, { releaseDir: withLocalSecret(fakeRelease(root)) });
+  mkdirSync(join(o.home, 'data'), { recursive: true });
+  writeFileSync(join(o.home, 'data', 'local-admin.token'), 'a1b2c3\n');
+  assert.equal(await readLocalSecret(o), 'a1b2c3');
+});
+
+test('a server that gives no local secret is an error in the launcher’s words', async () => {
+  const root = scratch();
+  const o = opts(root, { releaseDir: withLocalSecret(fakeRelease(root)) });
+  await assert.rejects(readLocalSecret(o), /did not give its local secret: .*no secret/);
 });

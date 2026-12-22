@@ -322,7 +322,7 @@ describe('patch_send_to — goes through the server', () => {
       expect(called).toEqual({
         sourceChatId: 'mgr',
         targetChatId: 'chat-on-host-b',
-        message: '[from chat mgr] hi',
+        message: 'hi',
         // The id it is delivered under there, so its reply can be found by it.
         localId: expect.any(String),
         revealTarget: true,

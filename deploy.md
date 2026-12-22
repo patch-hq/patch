@@ -25,7 +25,10 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    that queue meanwhile collapse into one for the newest tested commit: the
    server and web release, the Linux and macOS hosts, the signed and notarised
    desktop app, the APK and the phone's over-the-air update. When all of it
-   builds, it is published as the prerelease `dev-<version>`.
+   builds, one job signs the lot with the project release key and publishes it
+   as the prerelease `dev-<version>` (spec/11 § Release verification). That job
+   is the only one that can write to the repository or see the release keys,
+   and it installs no dependencies.
 2. **Each server** follows a channel and checks GitHub every two minutes
    (`packages/server/src/release-mirror.ts`), authenticated with
    `PATCH_GITHUB_TOKEN` (a token with read access to public repositories;
@@ -70,7 +73,13 @@ node scripts/promote.mjs 1.1.42    # or no argument for the newest dev build
 A stable release also carries fixed-name copies the website links to through
 `https://github.com/patch-hq/patch/releases/latest/download/<name>`:
 `Patch-mac-arm64.zip`, `Patch-mac-arm64.dmg`, `Patch-linux-x86_64.AppImage`,
-`Patch-android.apk` and `install.sh`. A release missing one is not promoted.
+`Patch-android.apk` and `install.sh`. A release missing one, or missing
+`release.json` or `release.json.sig`, is not promoted. The signature made for
+the dev build covers the stable release too, because the files are the same.
+
+To rehearse a change to the release itself: `gh workflow run release.yml --ref <branch> -f rehearsal=true`.
+It builds, signs with the real keys and verifies as a release does, keeps the signed manifests as the run's `rehearsal-signed` artifact, and publishes and deploys nothing.
+Adding `-f without_mac=true` skips the Mac job in a rehearsal; a release cannot skip it.
 
 Versions are `<major>.<minor>.<commit count>` (`scripts/version.mjs`); bump
 `version` in the root `package.json` for a new headline number.
@@ -94,7 +103,8 @@ anything secret-shaped in the files a push changes.
 
 The release workflow's secrets are listed at the top of `release.yml`. Copies of
 every signing key are in the operator's password manager; losing the Android
-keystore or the artifact signing key means every installed copy refuses
+keystore or the release signing key (`PATCH_RELEASE_SIGNING_KEY`, whose public
+half is `release/patch-release.pub`) means every installed copy refuses
 updates.
 
 ## The server install
@@ -110,6 +120,7 @@ Everything live is in `~/.patch-server`:
 | `downloads/`          | the update channel: host artifacts, APK, desktop feed          |
 | `updates/`            | the release the server last unpacked to install                |
 | `server.env`          | config + secrets (the unit's `EnvironmentFile`)                |
+| `keys/`               | the keys that lock `data/`, on a machine with no key store     |
 | `logs/server.log`     | the server's output                                            |
 
 The port is held by a `patch-server.socket` unit, not by the server: a release
@@ -117,6 +128,16 @@ restarts only `patch-server.service`, and requests that arrive meanwhile wait in
 the socket's queue for the new process (no 502 from Caddy). Only an install that
 changes where the server listens restarts the socket, and the first install
 after upgrading from a server that held its own port has one short gap.
+
+A server's account is made on the server's own machine, never over the network:
+`patch-server pair` makes it the first time it is run and prints the code that
+links the first device. A server run from the container image
+(`packages/server/Dockerfile`) has no launcher, so run the same script inside
+the container:
+
+```sh
+docker exec -it <container> node dist/scripts/pair.js
+```
 
 To roll back by hand, set the channel to `off` (or the next mirror check
 reinstalls the newer release), point `current` at an older release and restart:
@@ -126,3 +147,8 @@ patch-server channel off
 ln -sfn ~/.patch-server/versions/<release> ~/.patch-server/current
 systemctl --user restart patch-server
 ```
+
+A release from before the sealed secrets store (`data/server-secrets.json`)
+cannot be rolled back to once a later release has been kept and restarted: the
+plain secrets it reads are gone by then, and it fails at start on the missing
+account key.

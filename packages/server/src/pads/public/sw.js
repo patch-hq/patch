@@ -1,20 +1,19 @@
-// Keeps every Pad the device has opened readable offline. One worker for all
-// Pads (scope /api/padx/), one cache per Pad. Reads go to the network first and
-// the last good copy answers only when the network does not; any answer the
-// server gives, an error included, is passed on untouched.
+// Keeps the editor of every Pad the device has opened, and the Pad's state, readable offline.
+// One worker for all Pads (scope /api/padx/), one cache per Pad. Reads go to the network first
+// and the last good copy answers only when the network does not; any answer the server gives,
+// an error included, is passed on untouched. A design's own files (f/) are never kept: the
+// design runs in a sandboxed frame, which no worker serves.
 'use strict';
 
-const PAD = /^\/api\/padx\/([^/]+)\/[^/]+\/(.*)$/;
+const PAD = /^\/api\/padx\/([^/]+)\/[^/]+\/(?!f\/)(.*)$/;
 const MAX_PADS = 30;
-const WARM_PARALLEL = 4;
-const REF = /(?:\b(?:src|href)\s*=\s*|url\()\s*["']?([^"')\s>#]+)/gi;
 const OPENED = '/__opened';
 const OFFLINE_PAGE = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pad</title><body style="font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0;color:#666">
 <p>Opens when you're back online</p>`;
 
 const cacheName = (id) => `pad:${id}`;
-// The signature is not part of the key, so a Pad's copy survives a new link.
+// The link is not part of the key, so a Pad's copy survives a new one.
 const keyOf = (id, rest) => `${self.location.origin}/api/padx/${id}/${rest}`;
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -24,12 +23,6 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(answer(e));
   }
 });
-self.addEventListener('message', (e) => {
-  if (e.data && Array.isArray(e.data.warm)) {
-    e.waitUntil(warm(e.data.warm).catch((err) => console.warn('pad: warming stopped', err)));
-  }
-});
-
 async function answer(e) {
   const url = new URL(e.request.url);
   const [, id, rest] = url.pathname.match(PAD);
@@ -43,8 +36,14 @@ async function answer(e) {
       ? new Response(OFFLINE_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } })
       : Response.error();
   }
-  if (res.status === 200) e.waitUntil(keep(id, rest, res.clone()).catch(console.error));
-  else if (rest === '' && (res.status === 404 || res.status === 401)) {
+  if (res.status === 200 && !res.headers.has('pad-view')) {
+    const copy = res.clone();
+    e.waitUntil(
+      (rest === '' ? stampOpened(id) : Promise.resolve())
+        .then(() => keep(id, rest, copy))
+        .catch(console.error),
+    );
+  } else if (rest === '' && (res.status === 404 || res.status === 401)) {
     e.waitUntil(caches.delete(cacheName(id)));
   }
   return res;
@@ -61,51 +60,6 @@ async function keep(id, rest, res) {
     }
   }
   await cache.put(keyOf(id, rest), res);
-}
-
-// Fetch the given pages of a Pad, and whatever those pages and their
-// stylesheets reference within the same Pad, so the whole design opens offline.
-async function warm(pages) {
-  const id = new URL(pages[0]).pathname.match(PAD)[1];
-  await stampOpened(id);
-  const seen = new Set(pages);
-  const todo = [...pages];
-  const worker = async () => {
-    for (let u = todo.pop(); u; u = todo.pop()) {
-      for (const ref of await refsOf(id, u)) {
-        if (!seen.has(ref)) {
-          seen.add(ref);
-          todo.push(ref);
-        }
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: WARM_PARALLEL }, worker));
-}
-
-async function refsOf(id, href) {
-  const rest = new URL(href).pathname.match(PAD)[2];
-  const cache = await caches.open(cacheName(id));
-  let res = await cache.match(keyOf(id, rest));
-  if (!res) {
-    res = await fetch(href);
-    if (res.status !== 200) return [];
-    await cache.put(keyOf(id, rest), res.clone());
-  }
-  if (!/html|css/.test(res.headers.get('content-type') || '')) return [];
-  const text = await res.text();
-  const refs = [];
-  for (const m of text.matchAll(REF)) {
-    let u;
-    try {
-      u = new URL(m[1], href);
-    } catch {
-      continue;
-    }
-    const p = u.origin === self.location.origin && u.pathname.match(PAD);
-    if (p && p[1] === id) refs.push(u.origin + u.pathname);
-  }
-  return refs;
 }
 
 // Opening a Pad stamps its cache; a Pad past MAX_PADS costs the one opened longest ago.

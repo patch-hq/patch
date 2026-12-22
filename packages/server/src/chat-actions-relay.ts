@@ -123,6 +123,21 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       respond({ ok: false, error: { code, message } });
     };
 
+    // Who sent it is stated here, from this server's record of the chat the asking host owns:
+    // nothing the host wrote says so.
+    const sender = await chatState.open(event.sourceChatId);
+    if (sender?.hostId !== fromHostId) {
+      refuse({
+        code: 'forbidden',
+        message: `chat ${event.sourceChatId} is not on the computer that asked to send from it. Nothing was sent.`,
+      });
+      return;
+    }
+    const source = {
+      kind: 'chat' as const,
+      chatId: event.sourceChatId,
+      title: sender.name,
+    };
     const ownerId = await ownerOf(event.targetChatId);
     if (ownerId === null) {
       refuse(notFound(event.targetChatId));
@@ -153,6 +168,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         message: event.message,
         localId: event.localId,
         origin: 'machine',
+        source,
         ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
         ...(event.revealTarget ? { reveal: true } : {}),
         ...(event.goal !== undefined ? { goal: event.goal } : {}),
@@ -160,7 +176,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       respond({ queued: true, targetWasArchived, held: { hostName: registry.hostLabel(ownerId) } });
       return;
     }
-    forward(event, fromHostId, ownerId, targetWasArchived);
+    forward({ ...event, source }, fromHostId, ownerId, targetWasArchived);
   };
 
   const stop = async (event: PatchStopEvent, fromHostId: string): Promise<void> => {

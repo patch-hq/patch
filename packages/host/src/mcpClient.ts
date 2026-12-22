@@ -133,7 +133,7 @@ export function setMcpRejectionStore(path: string | undefined): void {
 
 function saveRejections(): void {
   if (rejectionsPath === undefined) return;
-  writeFileAtomicSync(rejectionsPath, JSON.stringify(Object.fromEntries(rejections)), 0o600);
+  writeFileAtomicSync(rejectionsPath, JSON.stringify(Object.fromEntries(rejections)));
 }
 
 /** Told once each time a server first refuses its credential (not on the refusals that follow, nor after a restart). */

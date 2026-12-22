@@ -7,6 +7,7 @@ import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
 import { mkdirSync, realpathSync } from 'node:fs';
+import { privateDir } from '@patch/wire/private-dir';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
@@ -89,7 +90,7 @@ export async function main(testHooks?: MainTestHooks): Promise<void> {
   });
   // One host per state directory, checked before anything is read or written,
   // and let go again if startup fails.
-  mkdirSync(config.patchHome, { recursive: true });
+  privateDir(config.patchHome);
   const homeLock = acquireHomeLock(config.patchHome);
   process.once('exit', () => homeLock.release());
   try {
@@ -117,8 +118,6 @@ async function startHost(
       }
     },
   });
-  // The per-home lock was acquired by main before any state was read.
-  mkdirSync(config.patchHome, { recursive: true });
   // The folder `chatFolders` offers for a move here must already exist for a surface to browse it.
   for (const id of SPECIAL_THREAD_IDS) {
     mkdirSync(specialThreadFolder(config.patchHome, id), { recursive: true });

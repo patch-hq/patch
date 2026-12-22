@@ -50,8 +50,8 @@ import {
   type WireEvent,
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
-import type { HostManifest } from '../src/update/manifest.js';
 import { main } from '../src/index.js';
+import { sha256, signedRelease } from './update/helpers.js';
 import { handleSkillsRequest, handleFoldersBrowseRequest } from '../src/link/surfaceRequests.js';
 import { handleAttachmentStore, handleAttachmentDelete } from '../src/link/attachments.js';
 import { handleVoiceNoteTranscribe } from '../src/link/voiceRequests.js';
@@ -255,13 +255,11 @@ interface FakeServer {
   /** Forcibly drop the current client connection (simulates a link drop). */
   dropClient(): void;
   /**
-   * Serve `GET /api/host/host-latest.json` as this manifest and
-   * `GET /api/host/<artifacts[].file>` as the matching bytes, for the
-   * host's own `checkForUpdate`/`applyUpdate` HTTP calls (spec/02 §
-   * Installation) — unconfigured, every path 404s, which `checkForUpdate`
-   * reads the same as "no manifest published".
+   * Serve `GET /api/host/<name>` from these files, for the host's own
+   * self-update HTTP calls (spec/02 § Installation). Unconfigured, every
+   * path 404s: a server that publishes no release.
    */
-  serveSelfUpdateManifest(manifest: HostManifest, files: Record<string, Buffer>): void;
+  serveRelease(files: Record<string, Buffer>): void;
   close(): Promise<void>;
 }
 
@@ -277,26 +275,15 @@ async function startFakeServer(): Promise<FakeServer> {
   let current: WSClient | undefined;
   let helloResolvers: (() => void)[] = [];
   let sawHello = false;
-  let selfUpdateManifest: HostManifest | undefined;
-  let selfUpdateFiles: Record<string, Buffer> = {};
+  let releaseFiles: Record<string, Buffer> = {};
 
   // A real http.Server (not the bare `{ port }` ws defaults to) so this fake
   // server can also answer the host's own self-update HTTP calls — those
   // hit this same `PATCH_SERVER_URL`/port, not the WS link.
   const httpServer = createHttpServer((req, res) => {
     httpHits.push(req.url ?? '');
-    if (req.url === '/api/host/host-latest.json') {
-      if (!selfUpdateManifest) {
-        res.writeHead(404);
-        res.end();
-        return;
-      }
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(selfUpdateManifest));
-      return;
-    }
     const file = req.url?.startsWith('/api/host/') ? req.url.slice('/api/host/'.length) : null;
-    const bytes = file ? selfUpdateFiles[file] : undefined;
+    const bytes = file ? releaseFiles[file] : undefined;
     if (bytes) {
       res.writeHead(200, { 'content-type': 'application/octet-stream' });
       res.end(bytes);
@@ -414,9 +401,8 @@ async function startFakeServer(): Promise<FakeServer> {
       sawHello = false;
       current?.close();
     },
-    serveSelfUpdateManifest: (manifest, files) => {
-      selfUpdateManifest = manifest;
-      selfUpdateFiles = files;
+    serveRelease: (files) => {
+      releaseFiles = files;
     },
     close: () => new Promise<void>((resolve) => wss.close(() => httpServer.close(() => resolve()))),
   };
@@ -570,12 +556,12 @@ async function bootMain(
      * on its very first look — the only chance a test gets, short of waiting
      * out the real hourly interval.
      */
-    selfUpdateManifest?: { manifest: HostManifest; files: Record<string, Buffer> };
+    release?: Record<string, Buffer>;
   } = {},
 ): Promise<Boot> {
   const home = mkdtempSync(join(tmpdir(), 'patch-main-home-'));
   // A real install keeps the version it runs, which is what a failed update rolls back to.
-  if (opts.selfUpdateManifest) mkdirSync(join(home, 'versions', VERSION), { recursive: true });
+  if (opts.release) mkdirSync(join(home, 'versions', VERSION), { recursive: true });
   // The mock speech engine is a fixture only host state can name (the speech
   // setting never offers it); every boot gets it unless a test names another.
   writeFileSync(
@@ -592,12 +578,7 @@ async function bootMain(
   }
   const hostCwd = mkdtempSync(join(tmpdir(), 'patch-main-cwd-'));
   const fakeServer = await startFakeServer();
-  if (opts.selfUpdateManifest) {
-    fakeServer.serveSelfUpdateManifest(
-      opts.selfUpdateManifest.manifest,
-      opts.selfUpdateManifest.files,
-    );
-  }
+  if (opts.release) fakeServer.serveRelease(opts.release);
   const healthzPort = await freePort();
   const audioPort = await freePort();
 
@@ -3495,7 +3476,7 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
       )) as { requestId?: string; sourceChatId: string; message: string };
       expect(req.requestId).toBeDefined();
       expect(req.sourceChatId).toBe('mgr');
-      expect(req.message).toBe('[from chat mgr] hi from here');
+      expect(req.message).toBe('hi from here');
       boot.fakeServer.send({
         type: 'patch.send_to.response',
         requestId: req.requestId!,
@@ -3549,41 +3530,25 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
 
 const httpHits: string[] = [];
 
-describe('src/index.ts main() — scheduled self-update actually applies', () => {
-  // The bug this locks down (Todoist 6hfrHfG2PwW7CmQc, "patch send to chat
-  // not working between hosts"): a cross-host feature was correct and
-  // landed, but the host serving the report was still running a build from
-  // BEFORE it — refreshUpdateAvailable() only ever flipped a reported flag,
-  // never actually pulled the published build, so the host drifted further
-  // behind every hour the schedule "checked" and found nothing changed.
-  it('downloads and verifies a published build on boot, not just flags it (spec/02 § Installation)', async () => {
+describe('src/index.ts main() — the scheduled self-update trusts only the project key', () => {
+  // main() wires no key of its own, so the release it checks is held to the key the build
+  // carries. Everything past that check (download, digest, install) is covered where a test
+  // key can be given: test/update/service.test.ts.
+  it('reads the published release on boot and refuses one the project key did not sign', async () => {
     const lines: string[] = [];
-    const artifactBytes = Buffer.from('not a real host tarball');
-    const manifest: HostManifest = {
-      version: '9.9.9',
-      gitSha: 'deadbeef',
-      builtAt: new Date().toISOString(),
-      signingPublicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-      artifacts: [
-        {
-          target: 'linux-x64',
-          file: 'patch-host-linux-x64.tar.gz',
-          bytes: artifactBytes.length,
-          // Deliberately wrong: applyUpdate refuses on the digest mismatch
-          // before touching an installer, so this proves the REAL bytes this
-          // test served were fetched and checked — not that they matched.
-          sha256: '0'.repeat(64),
-          sig: 'invalid-sig',
-        },
-      ],
-    };
+    const tarball = 'patch-host-9.9.9-linux-x64.tar.gz';
+    const bytes = Buffer.from('not a real host tarball');
     const boot = await bootMain(
       {},
       {
         logStream: { write: (chunk: string) => void lines.push(chunk) },
-        selfUpdateManifest: {
-          manifest,
-          files: { 'patch-host-linux-x64.tar.gz': artifactBytes },
+        release: {
+          ...signedRelease({
+            version: '9.9.9',
+            files: { [tarball]: { bytes: bytes.length, sha256: sha256(bytes) } },
+            hosts: [{ target: 'linux-x64', file: tarball }],
+          }),
+          [tarball]: bytes,
         },
       },
     );
@@ -3591,52 +3556,13 @@ describe('src/index.ts main() — scheduled self-update actually applies', () =>
       await boot.fakeServer.waitForHello();
       boot.fakeServer.authNow('9.9.9');
       // Nothing in this test asks for an update — no `host.update` frame, no
-      // `/internal/.../update` call, no unreadable greeting. Only the
-      // boot-time scheduled check is in play.
-      await waitFor(() => lines.some((l) => l.includes('self-update: failed')));
-      const refusal = lines.find((l) => l.includes('self-update: failed'))!;
-      expect(refusal).toContain('sha256');
-      expect(refusal).toContain('does not match the manifest');
-    } finally {
-      await boot.cleanup();
-    }
-  });
-
-  it('does not pull a published build on its own when auto-update is off', async () => {
-    const lines: string[] = [];
-    const artifactBytes = Buffer.from('not a real host tarball');
-    const manifest: HostManifest = {
-      version: '9.9.9',
-      gitSha: 'deadbeef',
-      builtAt: new Date().toISOString(),
-      signingPublicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-      artifacts: [
-        {
-          target: 'linux-x64',
-          file: 'patch-host-linux-x64.tar.gz',
-          bytes: artifactBytes.length,
-          sha256: '0'.repeat(64),
-          sig: 'invalid-sig',
-        },
-      ],
-    };
-    const boot = await bootMain(
-      {},
-      {
-        hostJson: { autoUpdateHosts: false },
-        logStream: { write: (chunk: string) => void lines.push(chunk) },
-        selfUpdateManifest: { manifest, files: { 'patch-host-linux-x64.tar.gz': artifactBytes } },
-      },
-    );
-    try {
-      await boot.fakeServer.waitForHello();
-      boot.fakeServer.authNow();
-      httpHits.length = 0;
-      boot.fakeServer.authNow();
-      await waitFor(() => httpHits.includes('/api/host/host-latest.json'));
-      await new Promise((r) => setTimeout(r, 300));
-      expect(httpHits).not.toContain('/api/host/patch-host-linux-x64.tar.gz');
-      expect(lines.some((l) => l.includes('self-update: failed'))).toBe(false);
+      // `/internal/.../update` call. Only the boot-time scheduled check is in play.
+      await waitFor(() => lines.some((l) => l.includes('self-update: could not check')));
+      const refusal = lines.find((l) => l.includes('self-update: could not check'))!;
+      expect(refusal).toContain('release.json is not signed by the Patch release key');
+      expect(httpHits).toContain('/api/host/release.json.sig');
+      expect(httpHits).not.toContain(`/api/host/${tarball}`);
+      expect(httpHits).not.toContain('/api/host/host-latest.json');
     } finally {
       await boot.cleanup();
     }

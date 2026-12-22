@@ -5,7 +5,6 @@
 // (`patch.reply.request`).
 
 import { randomUUID } from 'node:crypto';
-import { formatChatSend } from '@patch/wire';
 import type { Daemon } from './chatRunner.js';
 import type { RemoteHost, SendToResult } from './link/remoteHost.js';
 import { RemoteRelayError } from './remote-relay.js';
@@ -13,7 +12,7 @@ import { RemoteRelayError } from './remote-relay.js';
 export interface ChatDeliveryRequest {
   callerChatId: string;
   chatId: string;
-  /** What the caller said; the recipient gets it tagged with who sent it. */
+  /** What the caller said. The server states who sent it. */
   message: string;
   localId: string;
   voicePrefix?: string;
@@ -29,24 +28,19 @@ export interface ChatDeliveryRequest {
 export type DeliverToChat = (req: ChatDeliveryRequest) => Promise<SendToResult>;
 
 export function createChatDelivery(deps: {
-  daemon: Pick<Daemon, 'chatState'>;
   sendToViaServer: RemoteHost['sendToViaServer'];
 }): DeliverToChat {
-  return (req) => {
-    // Names where it came from (`@patch/wire` chat-send): the recipient's agent
-    // knows who to answer, and surfaces draw it as a "From <chat>" card.
-    const caller = deps.daemon.chatState.get(req.callerChatId);
-    return deps.sendToViaServer({
+  return (req) =>
+    deps.sendToViaServer({
       sourceChatId: req.callerChatId,
       targetChatId: req.chatId,
-      message: formatChatSend(req.callerChatId, caller?.name ?? null, req.message),
+      message: req.message,
       localId: req.localId,
       revealTarget: req.revealTarget,
       ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
       ...(req.goal !== undefined ? { goal: req.goal } : {}),
       ...(req.confirmArchived ? { confirmArchived: true } : {}),
     });
-  };
 }
 
 export interface SendToRequest {

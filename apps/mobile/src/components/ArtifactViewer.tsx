@@ -156,6 +156,9 @@ function Loading(): React.ReactElement {
   );
 }
 
+/** The scheme and host of a URL: what react-native-webview matches `originWhitelist` against. */
+const ORIGIN = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i;
+
 /** The page area: spinner while fetching or loading, a message if either fails. */
 function ArtifactBody({
   shown,
@@ -182,8 +185,10 @@ function ArtifactBody({
       key={rev}
       testID="artifact-viewer-webview"
       source={{ uri: shown }}
-      originWhitelist={['*']}
-      allowFileAccess
+      // Only the page itself loads in here: a link to anywhere else goes to the OS.
+      originWhitelist={[ORIGIN.exec(shown)![0]]}
+      // On a relayed route the page is a copy in this app's cache (servedFile.ts).
+      allowFileAccess={isRelayed()}
       scalesPageToFit
       injectedJavaScriptBeforeContentLoaded={PINCH_ZOOM_JS}
       injectedJavaScript={PINCH_ZOOM_JS}

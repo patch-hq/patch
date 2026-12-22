@@ -8,6 +8,10 @@ import { IssueFiler, hostTurnFailureReport } from '../src/issue-filer.js';
 import { scrub } from '../src/issue-scrub.js';
 
 describe('scrub', () => {
+  it('removes a 39-character Google API key', () => {
+    expect(scrub(`key AIza${'b'.repeat(35)} refused`)).toBe('key <token> refused');
+  });
+
   it('removes paths, emails, urls, ips and credentials', () => {
     const out = scrub(
       'ENOENT /home/tom/projects/x/a.ts by tom.chambers@gmail.com at https://patch.example.me/api?k=1 ' +

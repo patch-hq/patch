@@ -43,8 +43,8 @@ Env overrides:
 ## First-run
 
 ```sh
-# 1. Bootstrap the account from a fresh keypair (only the FIRST surface ever does this).
-patch auth bootstrap --server https://patch.example.com --json
+# 1. On the server's own machine, make the account (only the FIRST surface ever does this).
+PATCH_LOCAL_SECRET="$(patch-server local-secret)" patch auth bootstrap --server http://127.0.0.1:3970 --json
 
 # 2. Spawn a chat in a folder that exists on the host.
 patch chats spawn /tmp/work --json

@@ -494,7 +494,7 @@ Renders the live event stream with rich affordances:
 - Live narration: no tool call is ever a bare static row. While a run is open — including a run of ONE call, which is not collapsed but is still a run to the host — the host asks the same small model for what the agent is doing right now, in 2 to 6 words, present continuous, ending in an ellipsis (`Looking at the picture…`, never `Reading 01M4N7ZF-image.png`), and stamps it as `chat.tool_run_summary` with `live: true`, keyed by the run's call ids so far. One narration is generated at a time per run; calls that arrive meanwhile cost a single follow-up that covers them all. A live narration names a leading part of a growing run and is shown on it anyway; the run's closed label (past tense, any run size, a lone call included) replaces it, and a narration that lands after its run closed is dropped. A lone call's row reads its narration, then its closed label, and its derived phrase (`Reading poll.ts`) only before the first one lands or when generation failed; a failed generation is stamped with its reason, as for a closed run. Mobile follows the same rules (`15-design-mobile.md` § Chat detail).
 - Image content in expanded tool args/results: an image content block (`{ type: 'image', source: { type: 'base64', media_type, data } }`, e.g. from `Read` loading a screenshot) renders as an actual inline `<img>` (same click-to-zoom lightbox as a message attachment), not as a dumped base64 string — the expanded detail pane is for inspecting the tool's work, and a wall of base64 text serves that worse than the image itself. It renders at the detail pane's full width, capped at 70% of the viewport height: an image is there to be looked at, and a thumbnail small enough to need the lightbox before it can be read defeats the point of showing it inline.
 - System lines (`03-wire-protocol.md` § System lines): every line Patch writes into the record — a compaction, an approval-mode change, an account switch, a goal started, checked or ended, a trigger that started a turn, a background task, an agent's return, a call note, a host-offline span, a plain notice — is drawn by ONE component, `SystemLine`, from `describeLine` in `@patch/wire/rows`. It is a single line of 15px text with a 17px icon, no bubble, no role header, no hairline rule and no coloured edge bar. Tone is carried by the icon and label alone (neutral, ok, warn, bad). A line with a body (a compaction's figures, a trigger's message, an agent's reply) shows a chevron and opens in place. The action, where there is one, is keyed on the line's type and sits at the line's end: Start a linked chat on a gone session, Open chat on a link, Show agent on an agent's return. Consecutive lines are one group — 4px between lines, 16px around the group. A call's reply from another chat and a rate-limit notice stay cards. The wake-hold bubble is drawn through the same component.
-- Messages not from you (`04-chats-and-folders.md` § Messages not from the person): another chat's `patch_send_to` and every turn Patch started itself (a job, a wake, a watch, a todo advance, a hook's block, a goal step, the Manager's finished chats) are one collapsed row, `InboundRow`, never a bubble. The row is left-aligned on a grey fill with a soft border all round (no edge bar), and reads: icon, a chip saying where it came from (`From` or `Automatic`), the name (the sending chat, or what it is: "Scheduled wake", "Job fired", "Chats finished"), a one-line summary and the time. Tapping it opens the whole message, and for another chat an Open chat link. The notes that arrived with the message fold inside its row: a batch of finished chats is one `Automatic · Chats finished` row whose summary names the chats, opening to one line per chat (name and its last reply's first line), each opening to the whole note. What the person started with a control of their own (a Pad's Send, Done, Reject) keeps its line. The person's own messages are the only bubbles.
+- Messages not from you (`04-chats-and-folders.md` § Messages not from the person): another chat's `patch_send_to` and every turn Patch started itself (a job, a wake, a watch, a todo advance, a hook's block, a goal step, the Manager's finished chats) are one collapsed row, `InboundRow`, never a bubble. The row is left-aligned on a grey fill with a soft border all round (no edge bar), and reads: icon, a chip saying where it came from (`From` or `Automatic`), the name (the sending chat; "Pad", "View" or "App" with its name for what a Pad, a view or an MCP app wrote, chip `From`; or what it is: "Scheduled wake", "Job fired", "Chats finished"), a one-line summary and the time. Tapping it opens the whole message, and for another chat an Open chat link. The notes that arrived with the message fold inside its row: a batch of finished chats is one `Automatic · Chats finished` row whose summary names the chats, opening to one line per chat (name and its last reply's first line), each opening to the whole note. A recorded Done or Reject keeps its line. The person's own messages are the only bubbles.
 - Messages Patch sends: anything Patch itself puts into the conversation, such as a rewritten task list or a broadcast digest, is an ordinary message in the chat's record (`principles.md` § No hidden prompt content). Each note is its own `chat.note` entry ahead of the message it went with (`04-chats-and-folders.md` § Notes to the agent), and renders on the job trigger turn's rules above: a quiet line labelled with what it was (e.g. `Broadcast digest`), expanding to the exact text the model received. A record from before notes were entries shows the same line under the user message that carried it.
 - Provider-level context panel (`02-host.md` § Provider-level context): Claude Code's OWN provider-level context — environment, model identity, token counts, and the rest of its `type: "attachment"` entries — is chat-scoped rather than turn-scoped, so it does not sit under any one bubble: `ProviderContextPanel` draws with the chat's other standing banners (Goal, Reminder, ...) above the transcript, one collapsed row per category rather than per message. A category that recurs — a token-count reminder can fire hundreds of times in a session — updates its ONE row in place and names how many times it has recurred (e.g. `Tokens remaining ×203`) instead of drawing a row per occurrence. Rows keep the position they first appeared in as they update, so the panel's order never reshuffles under a live chat. Same quiet, no-colour treatment as context compression; absent entirely on a chat that has received none. Default expand state (collapsed vs. hidden vs. expanded) is the account-wide `providerContextVerbosity` Settings preference below, not fixed — a per-row click always still overrides it locally.
 - Diffs: inline unified diff view for file-edit tools (read-only preview from the stream), collapsed by default behind its own chevron — same "collapsed until asked for" default as any other tool call. Clicking the file-edit summary line still opens the file's own tab, showing the change (§ Files); the chevron is a separate control that only toggles the inline preview.
@@ -745,12 +745,12 @@ signed link. A plain `<webview>`/`<iframe>`/`<img>` cannot attach a bearer
 header, so the URL the server returns at publish (and which the card carries)
 ends `?sig=<HMAC>` — a signature over (chat, artifact) under a server-held
 secret, so knowing or guessing the ids is not enough. A missing, wrong or
-tampered signature is a 401, never a fallback to open access. It is served
-with `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox` — the page runs in an
-opaque origin, so agent-authored script can neither read the SPA's stored
-credential nor make same-origin API calls with it. Popups are allowed and
-escape the sandbox, so a `target=_blank` link opens a working page; without
-them Chromium blocks every such link silently. Every response — a page or a `raw` image/file — carries that CSP, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` (the signature is in the URL, so outbound requests must not carry it); the content-type of a `raw` publish is agent-chosen, so it is never served unsandboxed. An unknown id is a 404;
+tampered signature is a 401, never a fallback to open access. A page or a `raw` image/file is served as content
+(`01-server.md` § Serving content): sandboxed into an opaque origin, so
+agent-authored script can neither read the SPA's stored credential nor make
+same-origin API calls with it, while a `target=_blank` link still opens a
+working page. The content-type of a `raw` publish is agent-chosen and goes
+through the same type table as every other content route. An unknown id is a 404;
 nothing is generated on the fly. A card published before signing existed
 carries an unsigned URL and 401s until the file is republished.
 
@@ -759,11 +759,14 @@ shim at the top of every served HTML artifact that replaces `localStorage` with
 a synchronous key-value map (and `sessionStorage` with an in-memory one). The
 map is seeded from the artifact's stored state, inlined at serve time, and
 written back (debounced, and on `pagehide`) with `PUT
-/api/chats/:chatId/artifact/:artifactId/storage` using the same `?sig=` /
-`?exp=&sig=` query the page was opened with. State is per artifact (shared by
-every link to it), a JSON object of strings capped at 512 KB; a failed save is
-logged to the console and fires a `storage-error` event on `window`, never
-swallowed. `GET` on the same path returns the state.
+/api/chats/:chatId/artifact/:artifactId/storage` using the same query the page
+was opened with. Saving needs a bearer, the in-app link or a link with write
+scope; a page opened by a share link, which only reads, is served a shim that
+keeps its state for the visit and never calls the server, and a `PUT` with such
+a link is a 403 `link_read_only`. State is per artifact (shared by every link
+to it), a JSON object of strings capped at 512 KB; a failed save is logged to
+the console and fires a `storage-error` event on `window`, never swallowed.
+`GET` on the same path returns the state.
 
 Sharing. An artifact needs sign-in by default. The in-app link (`?sig=`) stays on
 the chat card for the signed-in user's own surfaces; everything that leaves the
@@ -772,16 +775,29 @@ app gets the bare address instead: the `patch_artifact` tool hands the agent
 the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
 `POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
-returns: signed over a seven-day expiry, so extending it by hand invalidates it.
-To give anyone else access, the tab's address row has a Share control: one
-switch, Anyone with the link. On, it shows a link (`?share=<token>`, an
-unguessable token stored beside the artifact) with Copy, and the control is
-drawn in the accent; off, the token is deleted and the link stops working. On
-again keeps the link already handed out while it is on; after an off it is a new
-one. `GET`/`PUT`/`DELETE /api/chats/:chatId/artifact/:artifactId/share` read,
-turn on and turn off sharing, each answering `{ url }` (`null` when off), and
-need a surface bearer. An unreadable token refuses the link with a 500, never
-opens it; turning sharing off mends it.
+returns: a `?link=` (`01-server.md` § Links) with write scope that lasts seven
+days. To give anyone else access, the tab's address row has a Share control: one
+switch, Anyone with the link. On, it shows a `?link=` with read scope that lasts
+thirty days, with Copy, and the control is drawn in the accent. On again keeps
+the link already handed out for as long as it has left; once it has expired, on
+makes a new one. Off moves the artifact's revocation counter, which ends the
+share link and every signed-in browser's link made before it (a signed-in
+browser is passed through the sign-in page to a new one). A link that has
+expired or been turned off answers 401 `link_expired` or `link_revoked`, and a
+browser sees the sign-in page saying which. `GET`/`PUT`/`DELETE
+/api/chats/:chatId/artifact/:artifactId/share` read, turn on and turn off
+sharing, each answering `{ url }` (`null` when off or expired), and need a
+surface bearer. The share's expiry and the counter are kept beside the artifact
+(`<id>.share`); if that cannot be read the link is refused with a 500, never
+opened, and turning sharing off mends it. A share address of the earlier form
+(`?share=<token>`) is redirected to its `?link=`, which lasts thirty days from
+when it was shared.
+
+Still to do. The in-app `?sig=` link is permanent, may write, and sits in every
+transcript, because pictures, videos, files and frames use it directly as their
+address on every client. It goes, together with the bare attachment address
+(`15-design-mobile.md` § Composer), when every surface fetches the media it
+shows with a link minted for it.
 
 A published page stays current on its own: when the file it was published from
 changes on disk (the agent's Edit or Write, or a save from the editor), the host
@@ -823,7 +839,7 @@ both in `03-wire-protocol.md`.
 
 ## MCP Apps
 
-A tool result from an MCP server whose tool declares `_meta.ui.resourceUri` (SEP-1865) is drawn as that server's HTML template in a frame under the tool's row, outside any collapsed run. The chat's host is the MCP client: it reads the template and runs the tool calls the app makes. The frame is `sandbox="allow-scripts"` with an opaque origin and a CSP built from the template's declared domains. It speaks JSON-RPC over postMessage: `ui/initialize`, `tools/call` (same server, app-visible tools), `ui/message` (sent into the chat as the user), `ui/open-link`, size changes and theme changes. A tool with no UI draws nothing extra; a template that cannot load shows its error. Web and desktop only; mobile does not draw apps yet.
+A tool result from an MCP server whose tool declares `_meta.ui.resourceUri` (SEP-1865) is drawn as that server's HTML template in a frame under the tool's row, outside any collapsed run. The chat's host is the MCP client: it reads the template and runs the tool calls the app makes. The frame is `sandbox="allow-scripts"` with an opaque origin and a CSP built from the template's declared domains. It speaks JSON-RPC over postMessage: `ui/initialize`, `tools/call` (same server, app-visible tools), `ui/message` (sent into the chat as the app's message, naming its server and tool, never as the person's: `04-chats-and-folders.md` § Messages not from the person), `ui/open-link`, size changes and theme changes. A tool with no UI draws nothing extra; a template that cannot load shows its error. Web and desktop only; mobile does not draw apps yet.
 
 ## Triage
 
@@ -881,13 +897,15 @@ Starting a Pad. Two ways, both ending with the Pad added as a tab of its chat's 
 - An agent creates one with `patch_pad_create` (`06-threads-manager-speakers.md`); a card appears in its chat.
 - New Pad. A name; Based on Blank or an app, then which of that app's real screens to start from; Desktop or Phone; the owning chat; Create. For Patch the screens are Patch's own pages (New chat, Jobs, Settings, Pads), each photographed live at the chosen device's size when Create is pressed. For any app, earlier captures are offered as pictures to pick. Blank starts with one empty screen.
 
-The agent keeps working on a Pad. `patch_pad_update` replaces a Pad's files with the folder's current contents: Tom's pending changes stay, an open editor reloads, and screens the agent adds are announced. `patch_pad_reply` answers the oldest open batch and marks its changes done. `patch_pad_collect` is Send done by the agent: Tom's changes stay pending until a Send, and he should not have to open the Pad to press it when the agent can see changes are waiting, so the agent takes them itself and the same [Pad] message arrives in the chat. With nothing pending it sends nothing and says so. It does not wait for an earlier batch to be answered, any more than Send does: the new batch queues behind it and each gets its own reply. The pictures' addresses come from the server's public URL, since there is no browser request to take one from; a server with none configured refuses the collect rather than send pictures without an address. Only the owning chat may update, reply or collect.
+The agent keeps working on a Pad. `patch_pad_update` replaces a Pad's files with the folder's current contents: Tom's pending changes stay, an open editor reloads, and screens the agent adds are announced. `patch_pad_reply` answers the oldest open batch and marks its changes done. `patch_pad_collect` is Send done by the agent: Tom's changes stay pending until a Send, and he should not have to open the Pad to press it when the agent can see changes are waiting, so the agent takes them itself and the same [Pad] message arrives in the chat. Either way the batch reaches the agent labelled as from the Pad, changes and notes made there, not as something typed in the chat (`04-chats-and-folders.md` § Messages not from the person). With nothing pending it sends nothing and says so. It does not wait for an earlier batch to be answered, any more than Send does: the new batch queues behind it and each gets its own reply. The pictures' addresses come from the server's public URL, since there is no browser request to take one from; a server with none configured refuses the collect rather than send pictures without an address. Only the owning chat may update, reply or collect.
 
 Pad cards. Creating, updating or replying stamps a card into the owning chat (a `chat.artifact` whose id is `pad-<padId>`): a picture of the first screen, its name and screen count, its badge, and Open. Updating the same Pad refreshes the one card.
 
-Access. The editor and the Pad's files are served from a URL signed over the Pad's id, because they load in a frame that cannot attach a bearer header; the Pads page, creation, rename and deletion need a surface bearer. The editor reaches into the design's document, so the design runs same-origin with Patch rather than in an opaque origin; Pads are authored by Tom's own agents.
+Access. The editor and the Pad's files load in a frame that cannot attach a bearer header, so they are reached by a link (`01-server.md` § Links); the Pads page, creation, rename, deletion and Send need a surface bearer. A signed-in surface is handed the editor's address each time it asks for the Pad: a link that may write, lasting between twelve and twenty-four hours. A surface keeps the address it opened the Pad with, so an open editor is not reloaded when the server starts handing out the next one; when the editor's link has run out or been turned off its calls are refused, it tells the surface (`pad:relink`), and the surface loads the address the Pad has now, with whatever was queued kept for that page. With it the editor reads the Pad's state and records, edits and removes changes. The editor frames the design from a second address whose link may only read, so the design never holds, and cannot learn from its own address or its referrer, a link that writes. Send is not a link's to do: it becomes a turn in the chat, so the editor asks the surface that frames it (`pad:send`, answered `pad:sent`), and the surface calls `POST /api/pads/:id/send` with its own credential. The surface acts only on a message from its editor frame's own window; the phone, whose WebView gives every frame the same channel to the app, takes only messages carrying a key that the script it put in the editor's page holds. A surface says it can send (`pad:host`) when the editor first reports its state; until one has, Send is off and says that sending needs the Patch app, up to date. A Send made offline, or before a surface has said it can send, is kept and asked of the surface when it can. The pictures a sent batch names in its chat message have their own read link, lasting seven days. The thumbnails Patch's own lists show have a link that reads thumbnails and nothing else. A link that is not one, has expired or was turned off is a 401 that says which, as a short page to a browser; a link that reads, used to write, is a 403. A design is agent-written and never runs in Patch's origin: every file of a Pad is served sandboxed, so the design runs in an opaque origin with no reach into the app's storage, its credential or its API. The server puts a frame half at the top of every design page; it is the only code that touches the design's document. The editor is Patch's own page: it owns the pointer, the keyboard, the note boxes and Send, forwards input to the frame half, and the frame half picks, edits, draws the marks (selection, handles, pins, strokes) and reports each change. They talk by messages alone. The editor takes a message only from its own frame, only of a listed type and shape, with every text and list capped; a frame message can record, move or remove a pending change and steer what is selected or shown, and nothing it says can Send, share or delete. A link or form in a design opens outside the Pad; a design that sends its own frame elsewhere is refused by the browser (the editor's page allows the frame only this server's pages), the editor says so and puts the screen back. Pictures and thumbnails are drawn by a browser that loads the Pad from the server itself and can reach that Pad's files and nothing else.
 
-Sharing. A Pad is private until shared. A Share control in the pane header sets who can view it: Only me, Anyone with the link, or Public. A link share is an unguessable address (`/api/shared/<token>/`) shown with Copy and New link, which issues a fresh token and so revokes the old address. A public share is addressed by the Pad's id (`/api/shared/<id>/`). Either opens a read-only viewer that needs no Patch credential: the name, a screen switcher and the design, with no changes, notes, batches or Send, and no write route. The design's files are served with a `sandbox` content-security policy so their scripts run in an opaque origin, apart from Patch's. Turning sharing off closes both addresses at once. Setting it needs a surface bearer.
+Offline. The editor opens and keeps the edits it holds; a Pad's design does not render offline, deliberately, because a sandboxed frame is outside the service worker, so the stage says "Opens when you're back online" and the design loads when the connection returns.
+
+Sharing. A Pad is private until shared. A Share control in the pane header sets who can view it: Only me, Anyone with the link, or Public. A share is the Pad's address with a link that may only read, lasting thirty days, shown with Copy and New link. It opens a read-only viewer that needs no Patch credential: the name, a screen switcher and the design, with no changes, notes, batches or Send, and no write route. The design is served as it is to its owner: sandboxed into an opaque origin, with the same frame half, which here only reports links, pinches and whether the page scrolls. Sharing again while a share is live keeps its link; once it has expired the Pad reads as not shared, and sharing makes a new one. New link and Only me move the Pad's revocation counter, shared or not, which ends every link to the Pad made before, the editor's included (the surface loads the new one). Setting it needs a surface bearer. A share that had an `/api/shared/<token>/` or `/api/shared/<id>/` address keeps it as a redirect to its link, for thirty days from the server update that gave shares an expiry.
 
 Screen capture. The photograph of a screen other than the one on show is taken by loading that route in an off-screen frame of the app with a throwaway layout that persists nothing and marks nothing read, which is why the app may be framed by its own origin.
 
@@ -899,7 +917,7 @@ It is two things. A template draws it; a data document holds what it shows. The 
 
 The agent changes a View the way AG-UI shared state does: one full copy, then small changes. `patch_view_set` sends the whole document (creating the View, or replacing one this chat made); `patch_view_patch` sends JSON Patch operations (add, replace, remove) against it, optionally with `baseRev` so a change made from a stale copy is refused. Every change bumps `rev`. A change the template cannot draw, a path that does not exist or a duplicate item id is refused and nothing changes. `patch_view_read` returns the document with the user's marks, or lists the chat's Views. Only the owning chat may change a View.
 
-The server owns the View (`<data>/views/<id>.json`, written atomically). Marks are the user's and are kept across the agent's changes; a mark on an item the agent removes goes with it. A mark is saved the moment it is made and shows as waiting. Send (the button in the View) delivers every mark changed since the last send into the owning chat as one `[View]` message, listing each item by id and title with its verdict and note. The message arrives as a system-written turn (`chat.input` source `view`), the same way a Pad's batch does; sent marks stay on the screen. With nothing changed there is nothing to send, and a chat that no longer exists fails the send with the marks left unsent.
+The server owns the View (`<data>/views/<id>.json`, written atomically). Marks are the user's and are kept across the agent's changes; a mark on an item the agent removes goes with it. A mark is saved the moment it is made and shows as waiting. Send (the button in the View) delivers every mark changed since the last send into the owning chat as one `[View]` message, listing each item by id and title with its verdict and note. The message arrives as a system-written turn (`chat.input` source `view`), the same way a Pad's batch does, labelled for the agent as from the view; sent marks stay on the screen. With nothing changed there is nothing to send, and a chat that no longer exists fails the send with the marks left unsent.
 
 It opens as a tab like a Pad: the agent's first `patch_view_set` stamps a card in the chat (`chat.artifact` with id `view-<id>`) and Open puts the View in the pane to the right of the chat, or as its own tab. An open View updates in place: it asks the server for what changed since the `rev` it holds and redraws only on a newer one, keeping any note being typed. The agent's calls travel the host's existing server API relay (`/api/views`), so Views add no host-to-server wire event.
 
@@ -913,7 +931,7 @@ things are wanted, and conflating them is what made "show me that screenshot"
 cost a context window.
 
 - Images (`.png` `.jpg` `.jpeg` `.gif` `.webp` `.svg`) render as a picture;
-  `.pdf` renders in the browser's own PDF viewer; `.html` renders as a live
+  `.pdf` is a card that opens it in a tab of its own; `.html` renders as a live
   page. Documents and data files (`.doc` `.docx` `.xls` `.xlsx` `.ppt` `.pptx`
   `.odt` `.ods` `.odp` `.rtf` `.epub` `.csv` `.tsv` `.txt` `.md` `.json` `.zip`)
   show as a download card, so an agent hands over a file it made instead of
@@ -940,12 +958,10 @@ it wraps them, is a broken image icon. A PDF is stored and served raw like an
 image, with its own `application/pdf` content-type and no wrapper page (the
 browser's PDF viewer will not start inside a sandboxed frame, so a wrapped PDF
 renders as a grey box). A downloadable file is stored raw with its own
-content-type plus its filename, and served with
-`Content-Disposition: attachment` so following the link saves it under that
-name. An HTML page is instead
+content-type plus its filename, and served as a download under that name
+(`01-server.md` § Serving content decides inline or download by type). An HTML page is instead
 wrapped as a page and stored and served exactly like an artifact (§
-Artifacts) — same store, same signed URL, same
-`Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox` opaque origin. Either way the
+Artifacts) — same store, same signed URL, same sandboxed opaque origin. Either way the
 `viewId` is namespaced apart from the `artifactId` for the same path, so
 viewing a page never overwrites the artifact card published from it.
 
@@ -954,10 +970,17 @@ the picture or the page, with the filename above it. An image renders as an
 actual `<img>`, click-to-open in the same full-screen lightbox as any other
 inline image (§ Attachments); an HTML page renders in a
 `sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"` iframe (no `allow-same-origin` — the credential is
-unreachable from both sides of the boundary), and a PDF in an iframe with no
-`sandbox` attribute (it is raw PDF bytes, not agent-authored markup, and the
-PDF viewer needs the unsandboxed frame), each with an expand control above it
-instead, since neither is a lightbox candidate. A `file` renders as a one-line
+unreachable from both sides of the boundary), with an expand control above it,
+since it is not a lightbox candidate. A PDF is not shown inline: it is its
+filename and an open control that loads it in a tab of its own (the user's
+browser, from the desktop app), because a browser's PDF viewer does not run in
+a sandboxed frame and nothing is framed without one. Every frame the app shows
+agent- or host-authored content in is the one `SandboxedFrame` component (the
+display page's `createContentFrame` outside React), which always sets that
+sandbox; a caller can only narrow it (a document preview runs no script), and
+lint refuses a raw `<iframe>` or `<webview>` anywhere else in the web app but
+the Pad editor's own page, the off-screen copy of the app a Pad photographs,
+and the desktop's web tabs. A `file` renders as a one-line
 card — filename, size, and a download link — with no frame, because no browser
 previews a Word document. It deliberately does NOT stamp
 a `chat.artifact` card,
@@ -1068,7 +1091,7 @@ The sidebar has a Chats / Files switch at its top (`⌘ E` toggles). Files mode 
 
 ### A file tab
 
-A file opens as a pane tab (`{kind:'file'}` keyed by host and absolute path, not chat; § Panes and tabs). An image or PDF opens as a preview from the raw route instead of the editor. A plain click opens or focuses it under the opening rules; `⌘`-click opens a new tab. The tab holds a clickable path bar (host › folders › file; a folder re-roots the sidebar tree and switches it to Files), the CodeMirror editor, and a status line: Saved / Saving… / the error, the agent note, Ln/Col and language. The editor mounts once per tab. Markdown opens in the same editor with heading and emphasis styling; there is no preview and no prose mode. A file that is not UTF-8 text, or over 8 MiB, says so in place of the editor.
+A file opens as a pane tab (`{kind:'file'}` keyed by host and absolute path, not chat; § Panes and tabs). An image opens as a preview from the raw route instead of the editor, and a PDF as a link that saves it (it is never framed, § Viewing files). A plain click opens or focuses it under the opening rules; `⌘`-click opens a new tab. The tab holds a clickable path bar (host › folders › file; a folder re-roots the sidebar tree and switches it to Files), the CodeMirror editor, and a status line: Saved / Saving… / the error, the agent note, Ln/Col and language. The editor mounts once per tab. Markdown opens in the same editor with heading and emphasis styling; there is no preview and no prose mode. A file that is not UTF-8 text, or over 8 MiB, says so in place of the editor.
 
 - No Save button. An edit saves shortly after typing stops and on blur and tab close, carrying the version it was based on. A failed save says why in the status line and the tab keeps its unsaved mark; nothing is silently dropped or overwritten.
 - If the file changed on disk underneath and there are no local edits, the editor reloads in place keeping the cursor. If both changed, the editor's baseline becomes the disk version: each chunk shows the user's text against the disk's, Undo reverts that chunk to the disk, autosave holds and the status line says the file changed on disk and the differences are shown. It settles on the user's next edit or Undo: the text then is the result, based on the disk version, and autosave resumes.

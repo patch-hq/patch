@@ -76,17 +76,26 @@ function textResponse(status: number, body: string): Response {
 /**
  * The answer to one `patch://app/...` request: a file of the running screens,
  * the shell page for any route the page handles itself, or a plain error. A
- * missing screens folder is said, never worked around.
+ * missing screens folder is said, never worked around. Every answer carries
+ * `policy`, the app's Content-Security-Policy (a page and a worker each run
+ * under the one sent with them).
  */
 export function answerAppRequest(
   store: BundleStore,
   url: string,
+  policy: string,
   log: (message: string) => void = (m) => console.error(`[web-bundle] ${m}`),
 ): Response {
+  const response = answer(store, url, log);
+  response.headers.set('content-security-policy', policy);
+  return response;
+}
+
+function answer(store: BundleStore, url: string, log: (message: string) => void): Response {
   const parsed = new URL(url);
   if (parsed.host !== 'app') return textResponse(404, `patch: no such place: ${parsed.host}\n`);
   const path = decodeURIComponent(parsed.pathname);
-  if (path === '/') return Response.redirect(APP_URL, 302);
+  if (path === '/') return new Response(null, { status: 302, headers: { location: APP_URL } });
   // An empty page of this origin, which the sign-in carry (origin-carry-electron.ts) writes into.
   if (path === CARRY_PATH) {
     return new Response('<!doctype html><meta charset="utf-8"><title>patch</title>', {

@@ -17,6 +17,7 @@ import { HARNESS_TRAITS } from '../harnesses.js';
 import { INTERRUPT_UNSUPPORTED } from '../control/errors.js';
 import { chatErrorFrame, createChatCommands, submitWithGoal } from './chatCommands.js';
 import type { Sender } from './router.js';
+import { chatInputToSendOptions } from '../sendOptions.js';
 
 export interface SpawnServices {
   daemon: Daemon;
@@ -200,14 +201,18 @@ export function handleSendTo(
   // A busy chat never refuses a message: it waits behind the running turn.
   const activity = daemon.stateEvent.activity(targetChatId);
   const queued = activity !== null && activity !== 'idle' && activity !== 'errored';
-  submitWithGoal(daemon, event.goal, {
+  // The turn the server would have held as a `chat.input` had this host been away.
+  const input = chatInputToSendOptions({
+    type: 'chat.input',
     chatId: targetChatId,
     message: event.message,
     localId: event.localId,
-    ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
     origin: 'machine',
-    fromAgent: event.revealTarget,
-  })
+    ...(event.source !== undefined ? { source: event.source } : {}),
+    ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
+    ...(event.revealTarget ? { reveal: true } : {}),
+  });
+  submitWithGoal(daemon, event.goal, input)
     .then(() => answer({ ok: true, queued }))
     .catch((err: unknown) =>
       answer({

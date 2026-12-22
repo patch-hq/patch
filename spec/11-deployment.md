@@ -145,8 +145,9 @@ first pairing code, and leaves `patch-server` on the path for the next
 
 Known limit: the desktop app's Another device (`05-surfaces.md` § Desktop first run) asks for the code `install.sh` prints, which it can only produce for a server with a public address or a relay.
 
-Every download is checked against its published checksum before anything
-installs, and a failure at any step stops it with the reason. `--no-https`
+Every download is checked against the signed release manifest (§ Release
+verification) before anything installs, and a failure at any step stops it
+with the reason. `--no-https`
 serves plain HTTP on `:3970` for a LAN or an existing proxy; `--user-mode`
 installs for the current user with no root and no HTTPS, to try it out.
 
@@ -237,7 +238,7 @@ binary, and every artifact carries VAD rather than making it an optional
 download, so the target cannot be built. Requirements on the result:
 
 - It installs and runs on a host carrying only an OS.
-- It is signed with the project's signing identity, which is what the self-update path verifies against.
+- It is named, with its sha256, in the signed release manifest, which is what the self-update path verifies against (§ Release verification). On macOS its binaries are also code-signed with the project's Developer ID.
 - It reports its version, which drives the stale-host indicator in Settings →
   Hosts and the host's self-update against the server's manifest.
 
@@ -464,6 +465,51 @@ Updating one part on its own while the switch is off is a bug.
   Squirrel's installer is running hands over to a helper and quits. Hosts and the server never
   prompt. A restart that fails says so and says what to do.
 
+## Release verification
+
+A release is a flat folder of files with two more beside them. `release.json`
+names every file in the release by size and sha256, with the release's
+version and commit, the host build for each target, and the one URL and
+digest of each third-party download an installer makes
+(`release/third-party.json`). `release.json.sig` is the project release key's
+signature over those exact bytes, in OpenSSH's signature format with the
+namespace `patch-release`.
+
+The public key is `release/patch-release.pub`. It is built into every updater
+(`RELEASE_PUBLIC_KEY`, `packages/auth/src/release.ts`) and written into the
+install scripts; nothing downloaded can supply or replace it.
+
+Everything that installs a release makes the same check (`verifyRelease`; the
+install scripts with `ssh-keygen -Y verify`):
+
+- the signature over `release.json` verifies against the built-in key;
+- the signed version is newer than the one running, which is what stops an
+  older, validly signed release being served again;
+- each file it installs hashes to what the signed manifest says.
+
+A failure at any of these refuses the update and says why where that updater
+reports its status. There is no other check to fall back to.
+
+The signature is made in one place, the `sign` job of `release.yml`. It is the
+only job that can write to the repository and the only one given the keys. It
+installs no dependencies and runs one script, `scripts/sign-release.mjs`,
+which imports only Node's own modules, so nothing a build job installed runs
+beside a key. The script refuses a key that is not the committed public key's
+other half. The job then checks the result with the runner's own `ssh-keygen`
+and `sha256sum` — the signature against the committed public key, every file
+against the manifest — and publishes that folder with nothing added.
+
+A release also carries what updaters from before `release.json` read:
+`signingPublicKey` and a `sig` per tarball in `host-latest-<target>.json`, a
+`.sig` beside each host tarball (made with `PATCH_ARTIFACT_SIGNING_KEY`, in the
+same job) and `patch-server.tar.gz.sha256`. They let those installs take a
+release; no current updater reads them.
+
+A stable release is the dev release's files published again
+(`scripts/promote.mjs`), so its `release.json` and signature are the same
+bytes and still verify. The fixed-name copies it adds for the website are not
+in the manifest, and servers do not mirror them.
+
 ## Desktop web bundle
 
 The desktop app carries its own screens, like the phone app. The window never
@@ -504,16 +550,18 @@ unreachable the app still opens.
   reachable. The chat-list device copy and the feed position are not carried: the
   list starts empty and fills from the server. With nothing to carry the sign-in
   screen shows as usual.
-- Published by the server. `GET /api/web-bundle` (unauthenticated, like the
-  update feed) describes the web build the server serves: version, the wire
-  protocol and the oldest surface protocol it still serves, the account's Update
-  automatically switch, and every file with its size and sha256. The files
+- Published by the release. `web-bundle.json` is a release file naming every
+  web file by size and sha256 with the version they belong to; the server serves
+  it at `/api/desktop/web-bundle.json` beside the signed `release.json`, and the
+  app takes it only after checking it against that (§ Release verification).
+  `GET /api/web-bundle` (unauthenticated, like the update feed) tells the app
+  the account's Update automatically switch and nothing about content. The files
   themselves are `/app/<path>`. A server that runs from the carried release
   (the Mac's own server) publishes nothing the app takes: it is the release the
   app carries.
 - Downloaded whole. The shell checks at launch, hourly and when a page sees the
   server on another bundle. A newer version is fetched into a scratch folder, each
-  file checked against its size and checksum, the bundle's own manifest written
+  file checked against the size and checksum the signed release gives it, the bundle's own manifest written
   last, and the folder renamed into place. A download that fails any check, or
   stops half way, leaves nothing behind and is reported as a failed check, never
   as up to date. A version is applied only when every file it names is present.
@@ -583,12 +631,14 @@ stable code.
   Updates → "Restart to update".
 - A new APK. `android-latest.json` carries the APK's `runtimeVersion`. When it
   differs from the last one announced, the server sends the phone one silent
-  push (`kind: 'app-update'`, never held back by presence), linking the APK on
-  the release; it records what it announced on disk, since it restarts itself
-  to install the release that carries the news. A tap downloads the APK inside
-  the app and opens Android's installer (`expo-intent-launcher`,
-  `REQUEST_INSTALL_PACKAGES`); Android asks the user to confirm, as it does for
-  anything installed outside a store. The chat list shows an
+  push (`kind: 'app-update'`, never held back by presence); it records what it
+  announced on disk, since it restarts itself to install the release that
+  carries the news. A tap opens Settings → Updates and nothing else: the phone
+  never downloads from an address a push carries, and Updates gets the build
+  from the server. Install there downloads the APK inside the app and opens
+  Android's installer (`expo-intent-launcher`, `REQUEST_INSTALL_PACKAGES`);
+  Android asks the user to confirm, as it does for anything installed outside
+  a store. The chat list shows an
   "Install Patch <version>" banner, and Settings → Updates an Install row,
   whenever the published APK is newer and on another runtime.
 - Downloaded ahead of time. As soon as the app reads a published APK that needs

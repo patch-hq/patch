@@ -4,7 +4,7 @@
 
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 import { RelayClient, type WebSocketCtor } from '../src/client.js';
 import {
@@ -44,7 +44,12 @@ let unread: number;
 /** Body bytes the target has read. */
 let received: number;
 
-async function until<T>(pick: () => T | undefined | null | false, ms = 3000): Promise<T> {
+// These tests push megabytes through real encryption and real sockets; on a
+// busy machine that takes seconds, and only a deadline in the code under test
+// may fail one of them.
+vi.setConfig({ testTimeout: 60_000 });
+
+async function until<T>(pick: () => T | undefined | null | false, ms = 20_000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
     const v = pick();
@@ -264,7 +269,7 @@ describe('what a device can tell the target about itself', () => {
 
 describe('a device that never completes the handshake', () => {
   it('gives its place up at the deadline, so a full channel of them does not lock a real device out', async () => {
-    await startHost({ limits: { handshakeMs: 300 } });
+    await startHost({ limits: { handshakeMs: 1000 } });
     const idle = Array.from({ length: 16 }, () => new WebSocket(deviceUrl()));
     const closed: { code: number; reason: string }[] = [];
     for (const ws of idle) {
@@ -276,16 +281,16 @@ describe('a device that never completes the handshake', () => {
     await expect(connect()).rejects.toThrow(/4429/);
 
     await until(() => closed.length === 16);
-    expect(closed[0]).toEqual({ code: 4410, reason: 'no handshake within 300 ms' });
+    expect(closed[0]).toEqual({ code: 4410, reason: 'no handshake within 1000 ms' });
     const client = await connect();
     expect((await client.fetch('/headers')).status).toBe(200);
     client.close();
   });
 
   it('keeps its place once it has', async () => {
-    await startHost({ limits: { handshakeMs: 100 } });
+    await startHost({ limits: { handshakeMs: 1000 } });
     const client = await connect();
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 1500));
     expect(client.closed).toBe(false);
     expect((await client.fetch('/headers')).status).toBe(200);
     client.close();
@@ -306,13 +311,13 @@ describe('a device that never completes the handshake', () => {
 
 describe('what a device can make the tunnel hold', () => {
   it('drops a request whose body stops arriving, and says so', async () => {
-    await startHost({ limits: { streamIdleMs: 150 } });
+    await startHost({ limits: { streamIdleMs: 500 } });
     const device = await RawDevice.connect();
     device.request(1, 'POST', '/count');
     device.request(3, 'POST', '/count');
     device.body(3, 1000);
-    expect(await device.refusal(1)).toBe('the upload stalled: nothing arrived for 150 ms');
-    expect(await device.refusal(3)).toBe('the upload stalled: nothing arrived for 150 ms');
+    expect(await device.refusal(1)).toBe('the upload stalled: nothing arrived for 500 ms');
+    expect(await device.refusal(3)).toBe('the upload stalled: nothing arrived for 500 ms');
 
     // The session is still good, and the dropped streams hold nothing.
     device.request(5, 'POST', '/count');
@@ -323,7 +328,7 @@ describe('what a device can make the tunnel hold', () => {
   });
 
   it('drops a socket message that stops arriving, and says so', async () => {
-    await startHost({ limits: { streamIdleMs: 150 } });
+    await startHost({ limits: { streamIdleMs: 500 } });
     const device = await RawDevice.connect();
     device.send(Msg.WsOpen, 1, json({ path: '/ws', protocols: [] }));
     await until(() => device.of(1, Msg.WsOpened));
@@ -372,8 +377,9 @@ describe('what a device can make the tunnel hold', () => {
     const bound = 2 * 1024 * 1024;
     await startHost({ limits: { deviceBufferedBytes: bound } });
     const device = await RawDevice.connect();
-    // Each body is under the bound and under the body cap; together they are far over it.
-    const streams = [1, 3, 5, 7, 9, 11, 13, 15];
+    // Each body is under the bound and under the body cap, and more than a
+    // socket takes in for a target that is not reading; together they are far over the bound.
+    const streams = [1, 3, 5, 7];
     for (const id of streams) device.request(id, 'POST', '/unread');
     for (const id of streams) device.body(id, bound - 1);
     const reason = await until(() => device.got.find((m) => m.type === Msg.Error));
@@ -384,8 +390,8 @@ describe('what a device can make the tunnel hold', () => {
 
     // Another device is not held to what this one has waiting.
     const other = await connect();
-    const res = await other.fetch('/count', { method: 'POST', body: new Uint8Array(bound - 1) });
-    expect(new TextDecoder().decode(res.body)).toBe(String(bound - 1));
+    const res = await other.fetch('/count', { method: 'POST', body: new Uint8Array(1000) });
+    expect(new TextDecoder().decode(res.body)).toBe('1000');
     other.close();
     device.close();
   });

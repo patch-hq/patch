@@ -37,19 +37,20 @@ export function keychainStore(folder: string, run: Run): AccountKeyStore {
       }
     },
     set(key) {
+      // On stdin, so the key is never in the process list. `security -i` exits 0 whatever its command did.
+      const quoted = (v: string): string => `"${v.replace(/[\\"]/g, '\\$&')}"`;
+      const hex = Buffer.from(keyToText(key), 'utf8').toString('hex');
       try {
-        run('security', [
-          'add-generic-password',
-          '-U',
-          '-s',
-          KEYCHAIN_SERVICE,
-          '-a',
-          folder,
-          '-w',
-          keyToText(key),
-        ]);
+        run(
+          'security',
+          ['-i'],
+          `add-generic-password -U -s ${quoted(KEYCHAIN_SERVICE)} -a ${quoted(folder)} -X ${quoted(hex)}\n`,
+        );
       } catch (err) {
         fail('keep', err);
+      }
+      if (!this.get()?.equals(key)) {
+        throw new KeyStoreError("The Keychain did not keep Patch's key.");
       }
     },
   };

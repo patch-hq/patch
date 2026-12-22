@@ -1,17 +1,17 @@
 // `patch-server credential --label <name> [--out <file>]` — a surface
 // credential for something on this machine (a scheduled check, an agent driving
 // the web app), issued by the RUNNING server without approval from another
-// device (spec/10 § Local credentials). Reading the data folder's
-// local-admin.token is the proof. Same label again renews the same device.
+// device (spec/10 § Local credentials). Reading the server's local-admin secret
+// out of its sealed store is the proof. Same label again renews the same device.
 //
 // Run through the launcher, which loads server.env, so PORT and the data
 // directory are the running server's own.
 
-import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, renameSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { defaultServerHome } from '../config.js';
-import { LOCAL_ADMIN_HEADER, LOCAL_ADMIN_TOKEN_FILE } from '../local-admin.js';
+import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../local-admin.js';
 
 function fail(message: string): never {
   process.stderr.write(`patch-server credential: ${message}\n`);
@@ -33,10 +33,13 @@ function post(
 ): Promise<{ status: number; json: Record<string, unknown> }> {
   const socketPath = process.env['PATCH_SOCKET'];
   const port = Number(process.env['PORT'] ?? '3970');
+  // A server bound to every address answers on loopback; one bound to a single address only there.
+  const bound = process.env['HOST'];
+  const host = !bound || bound === '0.0.0.0' || bound === '::' ? '127.0.0.1' : bound;
   return new Promise((resolve, reject) => {
     const req = request(
       {
-        ...(socketPath ? { socketPath } : { host: '127.0.0.1', port }),
+        ...(socketPath ? { socketPath } : { host, port }),
         path,
         method: 'POST',
         headers: { 'content-type': 'application/json', [LOCAL_ADMIN_HEADER]: token },
@@ -69,11 +72,9 @@ async function main(): Promise<void> {
   const dataDir = process.env['PATCH_DATA_DIR'] ?? join(defaultServerHome(), 'data');
   let token: string;
   try {
-    token = readFileSync(join(dataDir, LOCAL_ADMIN_TOKEN_FILE), 'utf8').trim();
+    token = readLocalAdminToken(dataDir);
   } catch (e) {
-    fail(
-      `cannot read ${join(dataDir, LOCAL_ADMIN_TOKEN_FILE)} (${(e as Error).message}); is the server running a release that writes it?`,
-    );
+    fail((e as Error).message);
   }
   const res = await post('/api/auth/local/credential', { label }, token).catch((e: Error) =>
     fail(`cannot reach the server: ${e.message}`),

@@ -7,10 +7,15 @@
 // notification's buttons go back to the page. The display going away with a
 // call on it (Back → Stop, the app reloading) ends the call through the server;
 // the process being killed does too, at the next start (callRecord.ts).
+//
+// The WebView's message channel is open to every frame in it, and the display
+// shows pages an agent wrote. So the app hands the display page a key, in its
+// own frame only (`keyScript`), and takes a report only when it carries it.
 
 import {
   ScreenCallReport,
   screenCallActionScript,
+  screenCallKeyScript,
   type ScreenCall,
   type ScreenCallAction,
 } from '@patch/wire/screen-call';
@@ -52,7 +57,16 @@ export class ScreenCallHolder {
   private call: ScreenCall | null = null;
   private unsubscribe: (() => void) | null = null;
 
-  constructor(private readonly deps: ScreenCallDeps) {}
+  /** `key` is this display's alone: random, and new each time the display opens. */
+  constructor(
+    private readonly deps: ScreenCallDeps,
+    private readonly key: string,
+  ) {}
+
+  /** Run in the page's own frame, before the page's scripts: it hands the page the key. */
+  get keyScript(): string {
+    return screenCallKeyScript(this.key);
+  }
 
   /** A message from the page: the page sends nothing but its call. */
   onMessage(raw: string): void {
@@ -66,6 +80,12 @@ export class ScreenCallHolder {
     const parsed = ScreenCallReport.safeParse(json);
     if (!parsed.success) {
       this.deps.fail(`The screen's call report was malformed: ${parsed.error.issues[0]?.message}`);
+      return;
+    }
+    if (parsed.data.key !== this.key) {
+      this.deps.fail(
+        "A call report without this display's key was dropped: it came from a page shown on the screen, or from a display page older than this app.",
+      );
       return;
     }
     this.apply(parsed.data.call);

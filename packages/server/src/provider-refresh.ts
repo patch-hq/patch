@@ -31,6 +31,10 @@ export function hostSecrets(
 ): SharedSecrets {
   const copy = structuredClone(secrets);
   for (const a of copy.claude) if (a.credential) delete a.credential.refreshToken;
+  for (const c of Object.values(copy.mcpOAuth ?? {})) {
+    delete c.refreshToken;
+    delete c.clientSecret;
+  }
   copy.codex = copy.codex.filter((a) => {
     if (a.kind !== 'chatgpt' || !a.authJson) return true;
     if (!validAuthJson(a.authJson)) {

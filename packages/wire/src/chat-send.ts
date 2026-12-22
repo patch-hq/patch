@@ -1,33 +1,20 @@
 // Agent-to-agent messages between chats (`patch_send_to`, spec/03 § Cross-chat
-// tools). The sending host tags the delivered turn with where it came from, so
-// the recipient's agent knows who to answer and every surface can draw the
-// turn as a "From <chat>" card rather than an anonymous machine turn. This is
-// the one format for that tag: written by the host, read by every surface —
-// the same arrangement as `agent-return.ts`.
+// tools). Who sent one is a typed fact the server stamps (`chat.message.from`).
 
-export interface ChatSend {
-  /** The sending chat's id — what the card's link opens. */
-  chatId: string;
-  /** The sending chat's name when it was sent; null when it had none. */
-  title: string | null;
+import type { ChatSender } from './events.js';
+
+/** A message another chat sent, as its "From <chat>" card shows it. */
+export interface ChatSend extends ChatSender {
   message: string;
 }
 
 const CHAT_SEND = /^\[from (?:([^\n]*?); )?chat ([^\s\]]+)\] ([\s\S]*)$/;
 
-export function formatChatSend(
-  fromChatId: string,
-  fromTitle: string | null,
-  message: string,
-): string {
-  // One line, no bracket: the tag must stay parseable whatever the chat is called.
-  const title = (fromTitle ?? '').replace(/[\s\]]+/g, ' ').trim();
-  return title === ''
-    ? `[from chat ${fromChatId}] ${message}`
-    : `[from ${title}; chat ${fromChatId}] ${message}`;
-}
-
-/** `null` when the text is not a tagged send — an ordinary message stays one. */
+/**
+ * The sender of a message recorded before `from` existed, when sending hosts wrote
+ * `[from <title>; chat <id>] ` in front of the text. Read only for a machine-origin record with no
+ * line (see `sentFrom`); nothing writes the tag, and in any other message it is text.
+ */
 export function parseChatSend(content: string): ChatSend | null {
   const m = CHAT_SEND.exec(content);
   if (!m) return null;

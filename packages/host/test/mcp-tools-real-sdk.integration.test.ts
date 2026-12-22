@@ -151,6 +151,7 @@ maybe(
     beforeAll(async () => {
       home = makeTempDir('patch-mcp-real-home-');
       socketPath = join(home, 'host.sock');
+      writeFileSync(join(home, 'local.key'), localKey, { mode: 0o600 });
       callerFolder = makeTempDir('patch-mcp-real-caller-');
       targetFolder = makeTempDir('patch-mcp-real-target-');
       spawnTargetFolder = makeTempDir('patch-mcp-real-spawned-');

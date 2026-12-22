@@ -4,8 +4,8 @@
 
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { compareVersions } from '@patch/auth';
 import { isAlive } from '../detachedProcess.js';
-import { compareVersions } from './manifest.js';
 import { currentVersion, flipCurrent } from './current.js';
 import { afterFailure } from './policy.js';
 import { updateRecord, type ReportProblem, type UpdateRecord } from './record.js';
