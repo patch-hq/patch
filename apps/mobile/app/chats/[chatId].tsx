@@ -22,6 +22,7 @@ import { useChatOpen } from '../../src/components/chat/useChatOpen';
 import { useChatLookup, useChatStore } from '@patch/client';
 import { useLeaveWhenArchivedElsewhere } from '../../src/lib/leaveArchived';
 import { useReadEverything } from '../../src/lib/readEverything';
+import { ChatHostContext } from '../../src/lib/fileLink';
 import { useTheme } from '../../src/lib/theme';
 import { useTranscriptRows } from '../../src/components/chat/useTranscriptRows';
 import { useTranscriptScroll } from '../../src/components/chat/useTranscriptScroll';
@@ -97,33 +98,35 @@ function ChatDetailBody(): React.ReactElement {
   const title = row ? deriveChatTitle(row) : 'Chat';
 
   return (
-    <View testID="chat-surface" style={{ flex: 1, backgroundColor: colors.paper }}>
-      <ChatHeader chatId={chatId} row={row} title={title} onToggleFind={find.toggle} />
-      {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar chatId={chatId} row={row} /> : null}
-      {find.open ? <ChatFindBar {...find.barProps} /> : null}
-      <ChatStatus chatId={chatId} row={row} onReviewPending={scroll.goToNewest} />
-      <SubscribedRows chatId={chatId} />
-      {/* The Android window is adjustResize, so only iOS pads (spec/15 § Composer). */}
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <Transcript
-          chatId={chatId}
-          row={row}
-          rows={transcript.invertedRows}
-          working={transcript.working}
-          queuedEntries={transcript.queuedEntries}
-          queuedEdit={transcript.queuedEdit}
-          onQueuedDraft={transcript.onQueuedDraft}
-          onEditQueued={transcript.onEditQueued}
-          onAttemptAt={onAttemptAt}
-          scroll={scroll}
-        />
-        <ComposerArea chatId={chatId} folder={row?.folder} />
-      </KeyboardAvoidingView>
-      <MessageActionsHost />
-      <ArtifactViewerHost chatId={chatId} />
-    </View>
+    <ChatHostContext.Provider value={row?.hostId ?? null}>
+      <View testID="chat-surface" style={{ flex: 1, backgroundColor: colors.paper }}>
+        <ChatHeader chatId={chatId} row={row} title={title} onToggleFind={find.toggle} />
+        {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar chatId={chatId} row={row} /> : null}
+        {find.open ? <ChatFindBar {...find.barProps} /> : null}
+        <ChatStatus chatId={chatId} row={row} onReviewPending={scroll.goToNewest} />
+        <SubscribedRows chatId={chatId} />
+        {/* The Android window is adjustResize, so only iOS pads (spec/15 § Composer). */}
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Transcript
+            chatId={chatId}
+            row={row}
+            rows={transcript.invertedRows}
+            working={transcript.working}
+            queuedEntries={transcript.queuedEntries}
+            queuedEdit={transcript.queuedEdit}
+            onQueuedDraft={transcript.onQueuedDraft}
+            onEditQueued={transcript.onEditQueued}
+            onAttemptAt={onAttemptAt}
+            scroll={scroll}
+          />
+          <ComposerArea chatId={chatId} folder={row?.folder} />
+        </KeyboardAvoidingView>
+        <MessageActionsHost />
+        <ArtifactViewerHost chatId={chatId} />
+      </View>
+    </ChatHostContext.Provider>
   );
 }

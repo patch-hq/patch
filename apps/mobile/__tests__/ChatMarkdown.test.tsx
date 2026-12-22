@@ -16,6 +16,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { Text } from 'react-native';
 import { renderRN, actAsync, hasText, findAllHost } from './testUtils/render';
 import { ChatMarkdown } from '../src/components/ChatMarkdown';
+import { ChatHostContext } from '../src/lib/fileLink';
 import { __lastCopied } from './stubs/expo-clipboard';
 import { routerMock } from './stubs/expo-router';
 import { __parseCallCount, __resetParseCallCount, __lastRenderer } from './stubs/markdown-display';
@@ -143,5 +144,40 @@ describe('ChatMarkdown — links to other chats', () => {
     const label = findAllHost(r.root, (n) => typeof n.props['onPress'] === 'function')[0]!;
     (label.props['onPress'] as () => void)();
     expect(routerMock.push).toHaveBeenCalledWith(route);
+  });
+});
+
+describe('ChatMarkdown — links to files', () => {
+  const linkTo = (href: string, host: string | null) => {
+    renderRN(<ChatMarkdown content="x" color="#111" />);
+    const { rules, style } = __lastRenderer();
+    return renderRN(
+      <ChatHostContext.Provider value={host}>
+        {
+          rules['link']!(
+            { key: 'l', type: 'link', attributes: { href } } as never,
+            [<Text key="t">label</Text>],
+            [],
+            style as never,
+          ) as React.ReactElement
+        }
+      </ChatHostContext.Provider>,
+    );
+  };
+
+  it('opens a path on the chat’s host in Files, at the line it names', () => {
+    routerMock.push.mockClear();
+    const r = linkTo('/home/tom/a.ts:12', 'h1');
+    const label = findAllHost(r.root, (n) => typeof n.props['onPress'] === 'function')[0]!;
+    (label.props['onPress'] as () => void)();
+    expect(routerMock.push).toHaveBeenCalledWith({
+      pathname: '/files/file',
+      params: { hostId: 'h1', path: '/home/tom/a.ts', line: '12' },
+    });
+  });
+
+  it('does nothing without a host to open it on', () => {
+    const r = linkTo('/home/tom/a.ts', null);
+    expect(findAllHost(r.root, (n) => typeof n.props['onPress'] === 'function')).toHaveLength(0);
   });
 });

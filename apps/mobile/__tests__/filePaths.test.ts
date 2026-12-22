@@ -50,7 +50,16 @@ describe('images and routes', () => {
   });
   it('puts the line in the file route only when given', () => {
     expect(fileRoute('h', '/a').params).toEqual({ hostId: 'h', path: '/a' });
-    expect(fileRoute('h', '/a', 12).params).toEqual({ hostId: 'h', path: '/a', line: '12' });
+    expect(fileRoute('h', '/a', { line: 12 }).params).toEqual({
+      hostId: 'h',
+      path: '/a',
+      line: '12',
+    });
+    expect(fileRoute('h', '/a', { find: 'x' }).params).toEqual({
+      hostId: 'h',
+      path: '/a',
+      find: 'x',
+    });
     expect(folderRoute('h', '/').params).toEqual({ hostId: 'h', path: '/' });
   });
 });

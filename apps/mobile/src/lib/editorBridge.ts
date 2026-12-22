@@ -19,7 +19,8 @@ export interface BridgeFile {
 
 export interface BridgeOptions {
   path: string;
-  line?: number;
+  /** Where to put the cursor on opening: a line, or text whose first line is meant. */
+  at?: { line?: number; find?: string };
   send(command: PageCommand): void;
   /** The text changed: `source` reads it. */
   edit(source: () => string): void;
@@ -61,7 +62,7 @@ export class EditorBridge {
         doc: file.content,
         baseline: null,
         readOnly: false,
-        ...(this.o.line !== undefined && { line: this.o.line }),
+        ...this.lineToOpen(file.content),
       });
     } else if (!file.dirty && file.content !== this.mirror) {
       this.mirror = file.content;
@@ -115,6 +116,13 @@ export class EditorBridge {
 
   get hasUnsent(): boolean {
     return this.unsent;
+  }
+
+  private lineToOpen(text: string): { line?: number } {
+    const { line, find } = this.o.at ?? {};
+    if (line !== undefined) return { line };
+    const at = find ? text.indexOf(find) : -1;
+    return at < 0 ? {} : { line: text.slice(0, at).split('\n').length };
   }
 
   private syncBaseline(): void {

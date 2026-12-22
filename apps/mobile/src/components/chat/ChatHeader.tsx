@@ -2,13 +2,14 @@ import React from 'react';
 import { type ChatRow, hostNameOf, usePresenceStore } from '@patch/client';
 import { ChatActionsMenu } from '../ChatActionsMenu';
 import { ChatCallButton } from './ChatCallButton';
-import { ChevronLeft, Search } from 'lucide-react-native';
+import { ChevronLeft, Folder, Search } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { folderName, isReservedSpecialThread } from '@patch/wire';
 import { space, typography, useTheme } from '../../lib/theme';
 import { Dialog } from '../ui/Dialog';
 import { SheetHeader } from '../ui/SheetHeader';
+import { folderRoute } from '../../lib/filesRoutes';
 import { goHome } from '../../lib/goBack';
 
 /** The chat screen's top bar: back, folder · host crumb over the title, find and the actions menu; plus the full-title modal. */
@@ -71,6 +72,17 @@ export function ChatHeader({
           </Text>
         </Pressable>
         <ChatCallButton chatId={chatId} />
+        {row?.folder && row.hostId ? (
+          <Pressable
+            testID="chat-folder-open"
+            onPress={() => router.push(folderRoute(row.hostId, row.folder))}
+            style={{ padding: space.sm }}
+            accessibilityRole="button"
+            accessibilityLabel="Open the chat's folder"
+          >
+            <Folder size={20} color={colors.ink} />
+          </Pressable>
+        ) : null}
         <Pressable
           testID="chat-find-toggle"
           onPress={onToggleFind}

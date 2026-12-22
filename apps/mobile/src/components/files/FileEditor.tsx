@@ -29,10 +29,10 @@ export const FileEditor = React.forwardRef<
   {
     hostId: string;
     path: string;
-    line?: number;
+    at?: { line?: number; find?: string };
     onCursor(position: { line: number; col: number }): void;
   }
->(function FileEditor({ hostId, path, line, onCursor }, ref) {
+>(function FileEditor({ hostId, path, at, onCursor }, ref) {
   const colors = useTheme();
   const web = React.useRef<React.ComponentRef<typeof WebView>>(null);
   const ready = React.useRef(false);
@@ -47,7 +47,7 @@ export const FileEditor = React.forwardRef<
     () =>
       new EditorBridge({
         path,
-        ...(line !== undefined && { line }),
+        ...(at && { at }),
         send,
         edit: (source) => useFilesStore.getState().edit(hostId, path, source),
         onCursor,

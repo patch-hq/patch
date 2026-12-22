@@ -2,12 +2,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { EditorBridge } from '../src/lib/editorBridge';
 import type { PageCommand } from '../src/lib/editorPage';
 
-function setup(line?: number) {
+function setup(at?: { line?: number; find?: string }) {
   const sent: PageCommand[] = [];
   const edits: Array<() => string> = [];
   const bridge = new EditorBridge({
     path: '/a/b.md',
-    ...(line !== undefined && { line }),
+    ...(at && { at }),
     send: (c) => sent.push(c),
     edit: (source) => edits.push(source),
     onCursor: vi.fn(),
@@ -21,7 +21,7 @@ function setup(line?: number) {
 
 describe('opening', () => {
   it('opens once the page is ready and the text is held, at the requested line', () => {
-    const { bridge, sent, file } = setup(12);
+    const { bridge, sent, file } = setup({ line: 12 });
     file('hello');
     expect(sent).toEqual([]);
     bridge.message({ type: 'ready' });
@@ -48,6 +48,20 @@ describe('opening', () => {
     expect(sent.at(-1)).toEqual({ type: 'baseline', text: 'old' });
     bridge.setHead(null);
     expect(sent.at(-1)).toEqual({ type: 'baseline', text: null });
+  });
+});
+
+describe('opening at a change', () => {
+  it('goes to the first line holding the text, and stays at the top when it is not there', () => {
+    const open = (find: string) => {
+      const { bridge, sent, file } = setup({ find });
+      file('one\ntwo\nthree two');
+      bridge.message({ type: 'ready' });
+      return sent[0];
+    };
+    expect(open('three')).toMatchObject({ line: 3 });
+    expect(open('two')).toMatchObject({ line: 2 });
+    expect(open('absent')).not.toHaveProperty('line');
   });
 });
 

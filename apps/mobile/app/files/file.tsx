@@ -21,10 +21,11 @@ import { useEditingChat } from '../../src/lib/useEditingChat';
 export default function FileScreen(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const { hostId, path, line } = useLocalSearchParams<{
+  const { hostId, path, line, find } = useLocalSearchParams<{
     hostId: string;
     path: string;
     line?: string;
+    find?: string;
   }>();
   const back = useGoBack(folderRoute(hostId, parentOf(path)));
   const home = usePlacesStore((s) => s.byHost[hostId]?.home ?? null);
@@ -96,7 +97,12 @@ export default function FileScreen(): React.ReactElement {
             key={fileKey(hostId, path)}
             hostId={hostId}
             path={path}
-            {...(line !== undefined && { line: Number(line) })}
+            {...((line !== undefined || find !== undefined) && {
+              at: {
+                ...(line !== undefined && { line: Number(line) }),
+                ...(find !== undefined && { find }),
+              },
+            })}
             onCursor={setCursor}
           />
           <FileStatusBar

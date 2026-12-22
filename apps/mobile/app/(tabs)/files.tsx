@@ -53,7 +53,7 @@ export default function FilesTab(): React.ReactElement {
   const typed = hostId ? absoluteFrom(query, home) : null;
 
   const open = (path: string, line?: number): void => {
-    if (hostId) router.push(fileRoute(hostId, path, line));
+    if (hostId) router.push(fileRoute(hostId, path, line === undefined ? {} : { line }));
   };
   const openTyped = async (): Promise<void> => {
     if (!hostId || !typed) return;

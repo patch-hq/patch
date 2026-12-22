@@ -4,9 +4,20 @@ export function folderRoute(hostId: string, path: string) {
   return { pathname: '/files/folder' as const, params: { hostId, path } };
 }
 
-export function fileRoute(hostId: string, path: string, line?: number) {
+/** Where to open a file: a 1-based line, or text to find (the first line holding it). */
+export interface FileAt {
+  line?: number;
+  find?: string;
+}
+
+export function fileRoute(hostId: string, path: string, at: FileAt = {}) {
   return {
     pathname: '/files/file' as const,
-    params: line === undefined ? { hostId, path } : { hostId, path, line: String(line) },
+    params: {
+      hostId,
+      path,
+      ...(at.line !== undefined && { line: String(at.line) }),
+      ...(at.find !== undefined && { find: at.find }),
+    },
   };
 }
