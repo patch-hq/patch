@@ -48,6 +48,10 @@ export class HostGroup {
     return this.seen.has(hostId);
   }
 
+  async idle(): Promise<void> {
+    await this.snapshots;
+  }
+
   /**
    * A host's snapshot: each chat named takes its facts whole. With `complete` the host named every chat it
    * holds work for, so any other chat of its that has something going on is at rest.
