@@ -505,8 +505,6 @@ describe('a waiting turn that is tried again and refused again', () => {
     expect(daemon.sessionTurns.owes(chatId)).toBe(true);
     const ends = readBack(daemon, chatId, {}).filter((e) => e.type === 'chat.error');
     expect(ends).toEqual([]);
-    const log = daemon.chatLog.recordForImport?.(chatId) ?? [];
-    void log;
   });
 });
 
