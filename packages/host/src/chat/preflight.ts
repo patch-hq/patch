@@ -297,23 +297,9 @@ export class Preflight {
       if (localId !== undefined) host.opts.onDrawnTurnStarted?.(chatId, localId);
     } else if (userContent !== null && userContent.trim() !== '') {
       // An empty message is never drawn: a turn the agent opened itself has no words of anyone's to show.
-      host.chatEvents.notes(chatId, extractNotes(run.prompt), run.ctx);
-      const raw: ChatMessageEvent = {
-        type: 'chat.message',
-        chatId,
-        role: 'user',
-        content: userContent,
-        seq: run.events.nextSeq(),
-        createdAt: host.now(),
-        ...(localId !== undefined ? { localId } : {}),
-        ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
-        ...triggerRecord(req, userContent),
-      };
-      run.userMessageSeq = raw.seq;
-      const [hydrated] = host.attachments.hydrateReplay(chatId, [raw]);
       if (turnIds) run.ref = turnIds.ref;
       try {
-        run.events.emit(hydrated as ChatMessageEvent);
+        this.drawBubble(run, userContent);
       } catch (err) {
         if (!(err instanceof HistoryWriteError)) throw err;
         host.abandonTurnOnHistoryFailure(run, err);
@@ -321,9 +307,43 @@ export class Preflight {
       } finally {
         run.ref = undefined;
       }
-      if (retryOfSeq === undefined) run.anchorSeq = raw.seq;
     }
     return { turnIds };
+  }
+
+  /** The message is on the record as the person's bubble, with its notes: `run` knows where it is and what it is. */
+  private drawBubble(run: TurnRun, userContent: string): void {
+    const { host } = this;
+    const { req, chatId, localId } = run;
+    const { retryOfSeq } = req;
+    host.chatEvents.notes(chatId, extractNotes(run.prompt), run.ctx);
+    const raw: ChatMessageEvent = {
+      type: 'chat.message',
+      chatId,
+      role: 'user',
+      content: userContent,
+      seq: run.events.nextSeq(),
+      createdAt: host.now(),
+      ...(localId !== undefined ? { localId } : {}),
+      ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
+      ...triggerRecord(req, userContent),
+    };
+    run.userMessageSeq = raw.seq;
+    const [hydrated] = host.attachments.hydrateReplay(chatId, [raw]);
+    run.events.emit(hydrated as ChatMessageEvent);
+    if (retryOfSeq === undefined) run.anchorSeq = raw.seq;
+  }
+
+  /**
+   * A message whose turn waits before it starts is still something the person said: it is drawn now, and
+   * the turn that later starts delivers that bubble rather than drawing another. The seq it took, if drawn.
+   */
+  drawWaiting(run: TurnRun): number | undefined {
+    const content = persistedUserContent(run.prompt);
+    if (content === null || content.trim() === '') return undefined;
+    run.branchId ??= run.track ?? this.host.events.branchIdFor(run.chatId);
+    this.drawBubble(run, content);
+    return run.userMessageSeq;
   }
 
   /** No credential for the provider: said to Settings, and the refusal for the chat — never answered with an API-key fallback. */

@@ -611,6 +611,7 @@ export class SessionTurns {
         }
         // A turn that waited gave its hold on the chat up; going again takes it back.
         if (go !== undefined) this.hold(chatId, turns, turns.side);
+        else if (runner.wait !== undefined) this.drawWaiting(chatId, turns, ledger);
         return go;
       },
       start: async (abort, go) => {
@@ -749,6 +750,25 @@ export class SessionTurns {
     turns.last = run;
     turns.loop = new TurnLoop(host, run);
     if (!side) host.runs.set(chatId, new Promise<void>((resolve) => (turns.turnOver = resolve)));
+  }
+
+  /** What a waiting turn was asked is on the record already: the person said it, whenever a process starts. */
+  private drawWaiting(chatId: string, turns: BranchTurns, ledger: Ledger): void {
+    const { host } = this;
+    for (const entry of ledger.in('accepted')) {
+      if (entry.turn.drawnSeq !== undefined) continue;
+      const run = new TurnRun(
+        {
+          ...requestOf(chatId, entry),
+          policy: turns.side ? SIDE_TRACK_POLICY : SESSION_TURN_POLICY,
+          ...(turns.side ? { track: { branchId: turns.branchId } } : {}),
+        },
+        host.chatEvents,
+      );
+      run.branchId = turns.branchId;
+      const seq = host.preflight.drawWaiting(run);
+      if (seq !== undefined) this.registry.get(chatId, turns.branchId)?.noteDrawn(entry.uuid, seq);
+    }
   }
 
   private beginUnprompted(chatId: string, turns: BranchTurns): void {

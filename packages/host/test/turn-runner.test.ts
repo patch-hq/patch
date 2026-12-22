@@ -280,7 +280,7 @@ describe('a host restart', () => {
 });
 
 describe('a side branch that waits', () => {
-  async function sideBranch(w: World) {
+  async function sideBranch(w: World, o: { spentBefore?: boolean } = {}) {
     const projectsRoot = mkdtempSync(join(tmpdir(), 'patch-runner-p-'));
     const sdk = createMockSdkBackend({ claudeProjectsRoot: projectsRoot });
     const prompts: string[] = [];
@@ -321,6 +321,13 @@ describe('a side branch that waits', () => {
     const answer = readBack(daemon, chatId, {}).find(
       (e) => e.type === 'chat.message' && e.role === 'assistant',
     )!;
+    if (o.spentBefore)
+      state.ledger.mark('a1', {
+        kind: 'limit',
+        source: 'refusal',
+        reason: 'limit',
+        until: Date.now() + 3_600_000,
+      });
     await sideAt(daemon, {
       chatId,
       seq: (answer as { seq: number }).seq,
@@ -332,6 +339,31 @@ describe('a side branch that waits', () => {
       .at(-1)!.branches[1]!.branchId;
     return { daemon, ledger: state.ledger, chatId, branchId, credit, prompts, events };
   }
+
+  it('draws its message while it waits to start, and the turn that goes on does not draw it again', async () => {
+    const w = world();
+    const s = await sideBranch(w, { spentBefore: true });
+    await vi.waitFor(() =>
+      expect(s.daemon.sessionTurns.waitOf(s.chatId, s.branchId)?.reason.kind).toBe('limit'),
+    );
+    // A side branch's frames are not broadcast: its bubble is read back from the record.
+    const drawn = () =>
+      readBack(s.daemon, s.chatId, { branchId: s.branchId }).filter(
+        (e) =>
+          e.type === 'chat.message' && e.role === 'user' && e.content.includes('side question'),
+      );
+    expect(s.prompts.filter((p) => p.includes('side question'))).toHaveLength(0);
+    expect(drawn()).toHaveLength(1);
+    s.credit.out = false;
+    s.ledger.clear('a1');
+    await vi.waitFor(() =>
+      expect(s.prompts.filter((p) => p.includes('side question'))).toHaveLength(1),
+    );
+    await vi.waitFor(() =>
+      expect(s.daemon.sessionTurns.waitOf(s.chatId, s.branchId)).toBeUndefined(),
+    );
+    expect(drawn()).toHaveLength(1);
+  });
 
   it('waits on its own branch, leaves the chat alone, and carries on there when the account is signed back in', async () => {
     const w = world();
@@ -410,5 +442,39 @@ describe('a pin changed while the turn waits on credit', () => {
     expect(owedSince(events, chatId, from).every((o) => o !== null)).toBe(true);
     expect(w.runs).toHaveLength(0);
     expect(waits(daemon, chatId)).toBe('limit');
+  });
+});
+
+describe('a message whose turn waits before it starts', () => {
+  const spent = {
+    kind: 'limit',
+    source: 'refusal',
+    reason: 'limit',
+    until: NOW + 3_600_000,
+  } as const;
+  const bubbles = (events: WireEvent[], chatId: string, content: string) =>
+    events.filter(
+      (e) =>
+        e.type === 'chat.message' &&
+        e.chatId === chatId &&
+        e.role === 'user' &&
+        e.content.includes(content),
+    );
+
+  it('is drawn in the chat at once, and the turn that goes on does not draw it again', async () => {
+    const w = world();
+    const t = w.start();
+    t.ledger.mark('a1', spent);
+    const chatId = await t.daemon.spawner.spawn({ folder: w.folder, model: MODEL_A });
+    await t.daemon.intake.sendInput({ chatId, message: 'say hello', localId: 'L1' });
+    await vi.waitFor(() => expect(waits(t.daemon, chatId)).toBe('limit'));
+    expect(w.runs).toHaveLength(0);
+    expect(bubbles(t.events, chatId, 'say hello')).toHaveLength(1);
+
+    t.ledger.clear('a1');
+    await vi.waitFor(() => expect(w.runs).toHaveLength(1));
+    await vi.waitFor(() => expect(t.daemon.sessionTurns.owes(chatId)).toBe(false));
+    expect(bubbles(t.events, chatId, 'say hello')).toHaveLength(1);
+    expect(t.daemon.chatLog.drawnSeqOf(chatId, 'L1')).toBeDefined();
   });
 });
