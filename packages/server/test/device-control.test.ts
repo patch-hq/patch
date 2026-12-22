@@ -364,7 +364,7 @@ describe('voice device control on the server', () => {
   // failed while checking it says so (`auth error`), and the device dials again.
   it('says auth error, not a refusal, when the server fails checking the token', async () => {
     await start({ managerChat: true });
-    vi.spyOn(registry, 'isRevoked').mockImplementation(() => {
+    vi.spyOn(registry, 'surfaceCredentialRefusal').mockImplementation(() => {
       throw new Error('database is locked');
     });
     const { log } = connect(await deviceJwt('dev-kitchen'));
