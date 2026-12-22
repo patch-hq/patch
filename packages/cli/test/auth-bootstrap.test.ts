@@ -27,6 +27,17 @@ test('bootstrap sends the shape the server actually accepts', () => {
   );
 });
 
+test('bootstrap presents the server’s local secret, and stops without one', () => {
+  assert.match(SRC, /process\.env\['PATCH_LOCAL_SECRET'\]/);
+  assert.match(SRC, /new RestClient\(\{ serverUrl, bearer: null, localSecret \}\)/);
+  assert.match(SRC, /if \(!localSecret\) \{\s+throw new Error/);
+  assert.match(
+    SRC,
+    /if \(!\['127\.0\.0\.1', 'localhost', '\[::1\]'\]\.includes\(hostname\)\) \{\s+throw new Error/,
+    'the secret is sent to this machine only',
+  );
+});
+
 test('bootstrap uses the credential the SERVER issued, not one it minted itself', () => {
   assert.match(SRC, /const jwt = resp\.credential/, 'takes the server-issued credential');
   assert.match(
