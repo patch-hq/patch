@@ -8,7 +8,10 @@ const HARNESS = '/app/dev-harness.html?chat=thread_manager';
 
 test('shift-click range-selects pinned chats, and across into the folders', async ({ page }) => {
   await page.goto(HARNESS);
-  const rows = page.locator('[data-testid^="chat-row-chat_"]');
+  // Project rows: a chat in the Needs you section is not drawn in Pinned.
+  const rows = page.locator(
+    '.sb-folder:not([data-testid="status-section-needs-you"]) [data-testid^="chat-row-chat_"]',
+  );
   await expect(rows.first()).toBeVisible();
   const ids = await rows.evaluateAll((els) =>
     els.slice(0, 4).map((e) => e.getAttribute('data-testid')!.replace('chat-row-', '')),

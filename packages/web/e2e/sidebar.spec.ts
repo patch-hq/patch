@@ -30,7 +30,7 @@ test.describe('sidebar', () => {
     // Never the old two-segment "…/projects/…" tail.
     for (const l of labels) expect(l).not.toContain('…/');
     // Full path stays on the header's title attribute.
-    const busHead = page.locator('.sb-folder', { hasText: 'bus' }).locator('.folder-head');
+    const busHead = page.locator('.folder-head', { hasText: 'bus' });
     await expect(busHead).toHaveAttribute('title', '/home/tom/projects/bus');
   });
 

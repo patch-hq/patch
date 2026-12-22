@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   groupChats,
+  liftNeedsYou,
   nextChatAfterArchive,
   stepVisibleChat,
   sortAttentionQueue,
@@ -646,5 +647,29 @@ describe('linked chats are one thread in the list (spec/04 § Provider switches)
       ),
     ).toEqual(['old']);
     expect(ids(groupChats([row({ chatId: 'old', continuedIn: 'gone' })]))).toEqual(['old']);
+  });
+});
+
+describe('the Needs you section', () => {
+  const waiting = { state: 'waiting_for_user' as const, since: 0 };
+  const rows = [
+    row({ chatId: 'pin', pinned: true, pinnedAt: 1, chatStatus: waiting, lastUserActivity: 1 }),
+    row({ chatId: 'only', folder: '~/solo', chatStatus: waiting, lastUserActivity: 9 }),
+    row({ chatId: 'calm', folder: '~/proj', lastUserActivity: 5 }),
+    row({ chatId: 'gone', status: 'archived', chatStatus: waiting }),
+  ];
+
+  it('takes waiting chats out of Pinned and their projects, never listing one twice', () => {
+    const g = liftNeedsYou(groupChats(rows));
+    expect(g.needsYou.map((c) => c.chatId)).toEqual(['only', 'pin']);
+    expect(g.pinned).toEqual([]);
+    expect(g.folders.map((f) => [f.folder, f.rows.map((c) => c.chatId)])).toEqual([
+      ['~/proj', ['calm']],
+    ]);
+  });
+
+  it('comes first when archiving moves on to the next chat', () => {
+    expect(nextChatAfterArchive(rows, 'only', ['only'], false)).toBe('pin');
+    expect(nextChatAfterArchive(rows, 'pin', ['pin'], false)).toBe('calm');
   });
 });
