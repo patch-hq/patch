@@ -1,12 +1,12 @@
 // The models a new chat can spawn on (spec/14 § Model selector, spec/02 § Model
-// catalogue). The catalogue belongs to a HOST: one entry per host, each with its
-// own status, models, error and in-flight request. The list is live
-// (`GET /api/models`, cached host-side) — there is no baked-in array and no
-// fallback: until a host's list loads it is empty and `status` says why.
+// catalogue): one entry per HOST, each with its own status, models, error and
+// in-flight request. The list is live (`GET /api/models`, cached host-side) —
+// no baked-in array, no fallback: until a host's list loads it is empty and
+// `status` says why.
 //
-// The store owns loading. A host is read on its first subscriber, read again
-// when that host's accounts change (a sign-in or an account running out changes
-// which models can run), and re-read on `reload` after a failure.
+// A host is read on its first subscriber, read again when its accounts change
+// (a sign-in or an account running out changes which models can run), and
+// re-read on `reload` after a failure.
 
 import { useEffect } from 'react';
 import { create } from 'zustand';
@@ -32,8 +32,6 @@ export interface HostCatalog {
   error?: string;
   /** Backends that failed while others answered, so a missing provider is named rather than silently absent. */
   backendErrors?: readonly BackendError[];
-  /** When the host last read the list from its backends (ISO 8601). */
-  fetchedAt?: string;
 }
 
 const IDLE: HostCatalog = { models: [], status: 'idle' };
@@ -70,7 +68,6 @@ function load(hostId: string): void {
         models: res.models,
         status: 'ready',
         ...(res.errors !== undefined ? { backendErrors: res.errors } : {}),
-        ...(res.fetchedAt !== undefined ? { fetchedAt: res.fetchedAt } : {}),
       });
     })
     .catch((err: unknown) => {

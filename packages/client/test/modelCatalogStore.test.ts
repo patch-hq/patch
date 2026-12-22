@@ -68,7 +68,6 @@ describe('model catalogue', () => {
     vi.spyOn(api, 'models').mockResolvedValue({
       models: [model('a')],
       errors: [{ backend: 'claude', code: 'upstream', message: 'HTTP 401' }],
-      fetchedAt: '2026-08-03T09:00:00.000Z',
     });
     const view = mount('h1');
     expect(view.current().status).toBe('loading');
@@ -77,7 +76,6 @@ describe('model catalogue', () => {
       status: 'ready',
       models: [model('a')],
       backendErrors: [{ backend: 'claude', code: 'upstream', message: 'HTTP 401' }],
-      fetchedAt: '2026-08-03T09:00:00.000Z',
     });
     expect(api.models).toHaveBeenCalledWith('h1');
     view.unmount();

@@ -3,8 +3,14 @@
 // catalogue of thousands costs one screenful of rows.
 import React from 'react';
 import { FlatList, Pressable, Text } from 'react-native';
-import { compactModelLabel, errorCopy } from '@patch/wire';
-import { modelSections, useChatStore, type HostCatalog, type ModelOption } from '@patch/client';
+import { compactModelLabel } from '@patch/wire';
+import {
+  modelErrorCopy,
+  modelSections,
+  useChatStore,
+  type HostCatalog,
+  type ModelOption,
+} from '@patch/client';
 import { fonts, space, textMin, useTheme } from '../lib/theme';
 import { PopoverNote } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
@@ -55,11 +61,11 @@ export function ModelList({
   );
 
   if (catalog.status === 'error') {
-    const { title } = errorCopy.fromCode({ code: catalog.error ?? 'unknown error' }, 'models');
+    const { text } = modelErrorCopy(catalog.error);
     return (
       <>
         <PopoverNote testID="new-chat-model-error" tone="error">
-          {title.text}
+          {text}
         </PopoverNote>
         <Pressable
           testID="new-chat-model-retry"
