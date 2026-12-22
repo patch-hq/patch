@@ -7,11 +7,11 @@
 // Run through the launcher, which loads server.env, so PORT and the data
 // directory are the running server's own.
 
-import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, renameSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { defaultServerHome } from '../config.js';
-import { LOCAL_ADMIN_HEADER, LOCAL_ADMIN_TOKEN_FILE } from '../local-admin.js';
+import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../local-admin.js';
 
 function fail(message: string): never {
   process.stderr.write(`patch-server credential: ${message}\n`);
@@ -69,11 +69,9 @@ async function main(): Promise<void> {
   const dataDir = process.env['PATCH_DATA_DIR'] ?? join(defaultServerHome(), 'data');
   let token: string;
   try {
-    token = readFileSync(join(dataDir, LOCAL_ADMIN_TOKEN_FILE), 'utf8').trim();
+    token = readLocalAdminToken(dataDir);
   } catch (e) {
-    fail(
-      `cannot read ${join(dataDir, LOCAL_ADMIN_TOKEN_FILE)} (${(e as Error).message}); is the server running a release that writes it?`,
-    );
+    fail((e as Error).message);
   }
   const res = await post('/api/auth/local/credential', { label }, token).catch((e: Error) =>
     fail(`cannot reach the server: ${e.message}`),

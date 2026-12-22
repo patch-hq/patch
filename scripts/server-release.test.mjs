@@ -116,6 +116,23 @@ test('--system is refused to anyone but root', { skip: process.getuid?.() === 0 
   assert.match(r.stderr, /--system needs root/);
 });
 
+test('`patch-server local-secret` runs against a home with no server.env, as the desktop app\'s server has', () => {
+  const { root, home } = scratch();
+  const rel = fakeRelease(root, '0.1.1');
+  mkdirSync(join(rel, 'server/dist/scripts'), { recursive: true });
+  writeFileSync(
+    join(rel, 'server/dist/scripts/local-secret.js'),
+    'console.log(process.env.PATCH_DATA_DIR);\n',
+  );
+  mkdirSync(home, { recursive: true });
+  const r = spawnSync('sh', [join(rel, 'patch-server'), 'local-secret'], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, PATCH_SERVER_HOME: home, PATCH_NODE: process.execPath },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), join(home, 'data'));
+});
+
 test('`patch-server pair` runs the pair script against the install, with server.env loaded', () => {
   const { root, home } = scratch();
   const rel = fakeRelease(root, '0.1.1');
