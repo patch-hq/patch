@@ -212,7 +212,7 @@ describe('a host the chat moved away from', () => {
     const first = host(s, 'd1');
     await first.specialThreads.handleMoved(moved('d1', 0));
     writeFileSync(join(s.home, 'threads', 'manager', 'deaf'), '');
-    void first.daemon.pump.sendInput({ chatId: MANAGER, message: 'long job', localId: 'l1' });
+    void first.daemon.intake.sendInput({ chatId: MANAGER, message: 'long job', localId: 'l1' });
     await until(() => agentPidFor(s.cfg, MANAGER) !== undefined, 'claude to start');
     const pid = agentPidFor(s.cfg, MANAGER)!;
     const before = s.events.length;
