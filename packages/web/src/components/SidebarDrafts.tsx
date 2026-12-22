@@ -19,7 +19,7 @@ export function DraftRow({ draft, title }: { draft: NewChatDraft; title: string 
     const shown = focusedRef(s);
     return shown?.kind === 'newChat' && shown.draft === draft.id;
   });
-  const removeDraft = useNewChatDraftStore((s) => s.remove);
+  const discardDraft = useNewChatDraftStore((s) => s.discard);
   return (
     <>
       <a
@@ -47,11 +47,7 @@ export function DraftRow({ draft, title }: { draft: NewChatDraft; title: string 
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              // The files attached to it go too (nothing orphaned on disk).
-              useComposerAttachmentStore
-                .getState()
-                .discardAll(draft.id, { kind: 'new-chat-draft', draftId: draft.id });
-              removeDraft(draft.id);
+              discardDraft(draft.id);
             }}
             title="Discard draft"
             aria-label="Discard draft"
