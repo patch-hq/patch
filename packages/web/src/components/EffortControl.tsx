@@ -10,7 +10,7 @@
 // cousin of `ModelPicker` — a pill + pop-up over a constant list, including a
 // `Default` row that clears the override.
 
-import { useRef, useState, type JSX } from 'react';
+import { type JSX } from 'react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { Brain } from 'lucide-react';
 import { type EffortLevel, modelSupportsEffort, errorCopy } from '@patch/wire';
@@ -22,7 +22,7 @@ import {
   usePresenceStore,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { Popover } from './Popover.js';
+import { MenuButton } from './MenuButton.js';
 import { getActiveWs } from '../api/ws.js';
 
 const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -45,19 +45,16 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
   const row = useChatStore((s) => s.chats[chatId])!;
   const pushError = useUiStore((s) => s.pushError);
   const hostLabel = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId).trim());
-  const [open, setOpen] = useState(false);
   // spec/04 § Effort — held as pending until the host confirms it on `chat.state`.
   const pending = usePendingConfirm<EffortLevel | null>({
     settled: (value) => row.effort === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
     onFail: () => pushError(errorCopy.title('effortNotSwitched'), { detail: hostLabel }),
   });
-  const anchorRef = useRef<HTMLDivElement | null>(null);
 
   const current = pending.shown(row.effort);
 
   function choose(effort: EffortLevel | null): void {
-    setOpen(false);
     // Compare against the EFFECTIVE value (including a still-unconfirmed
     // pending one), not `row.effort` alone — a second choice made before the
     // host has acknowledged the first must still send, even though the store
@@ -72,39 +69,36 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
   const label = current === null ? '' : EFFORT_LABELS[current];
 
   return (
-    <div className="model-picker as-crumb" ref={anchorRef}>
-      <button
-        type="button"
-        className={`model-pill as-crumb has-icon ${pending.pending ? 'is-pending' : ''}`}
-        data-testid="chat-effort"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label="thinking effort"
-        title={
+    <MenuButton
+      className="model-picker as-crumb"
+      triggerProps={{
+        className: `model-pill as-crumb has-icon ${pending.pending ? 'is-pending' : ''}`,
+        'data-testid': 'chat-effort',
+        'aria-label': 'thinking effort',
+        title:
           current === null
             ? 'Thinking effort: the model decides'
-            : `Thinking effort: ${EFFORT_LABELS[current]}`
-        }
-        onClick={() => setOpen((v) => !v)}
-      >
-        <Brain size={18} aria-hidden />
-        {label !== '' ? (
-          <span className="model-pill-label setting-word" data-collapsible="">
-            {label}
+            : `Thinking effort: ${EFFORT_LABELS[current]}`,
+      }}
+      popup="listbox"
+      popupClassName="model-popup"
+      popupTestId="effort-popup"
+      trigger={
+        <>
+          <Brain size={18} aria-hidden />
+          {label !== '' ? (
+            <span className="model-pill-label setting-word" data-collapsible="">
+              {label}
+            </span>
+          ) : null}
+          <span className="model-pill-caret" aria-hidden>
+            ▾
           </span>
-        ) : null}
-        <span className="model-pill-caret" aria-hidden>
-          ▾
-        </span>
-      </button>
-      {open ? (
-        <Popover
-          anchorRef={anchorRef}
-          onClose={() => setOpen(false)}
-          role="listbox"
-          testId="effort-popup"
-          className="model-popup"
-        >
+        </>
+      }
+    >
+      {(close) => (
+        <>
           <div className="model-popup-note" data-testid="effort-popup-note">
             {isRunning(row)
               ? 'Applies to your next message — this turn keeps its effort'
@@ -118,7 +112,10 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
                 data-testid="effort-option-default"
                 role="option"
                 aria-selected={current === null}
-                onClick={() => choose(null)}
+                onClick={() => {
+                  close();
+                  choose(null);
+                }}
               >
                 <span className="model-option-name">
                   Let the model decide
@@ -139,7 +136,10 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
                   data-testid={`effort-option-${level}`}
                   role="option"
                   aria-selected={level === current}
-                  onClick={() => choose(level)}
+                  onClick={() => {
+                    close();
+                    choose(level);
+                  }}
                 >
                   <span className="model-option-name">{EFFORT_LABELS[level]}</span>
                   {level === current ? (
@@ -151,8 +151,8 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
               </li>
             ))}
           </ul>
-        </Popover>
-      ) : null}
-    </div>
+        </>
+      )}
+    </MenuButton>
   );
 }

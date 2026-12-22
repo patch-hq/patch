@@ -4,7 +4,7 @@
 // provider without a key is a single line under the dropdown that opens
 // Settings → Connected services.
 
-import { useRef, useState, type JSX } from 'react';
+import { useState, type JSX } from 'react';
 import {
   localModelLabel,
   type LocalModelChoice,
@@ -12,7 +12,7 @@ import {
   type LocalModelProvider,
 } from '@patch/wire/audio';
 import { useSettingsNav } from './ui.js';
-import { Popover } from '../../components/Popover.js';
+import { MenuButton } from '../../components/MenuButton.js';
 
 type Chosen = { provider: string; id: string };
 
@@ -22,28 +22,22 @@ const labelOf = (m: LocalModelChoice): string =>
 /** One option's key: a model id is only unique within its provider. */
 const keyOf = (m: Chosen): string => `${m.provider}/${m.id}`;
 
-export function ThinkingModelPicker({
+/** The searchable list; mounted while the dropdown is open, so its search starts empty each time. */
+function ModelList({
   groups,
   chosen,
   onSelect,
+  close,
 }: {
   groups: LocalModelGroup[];
   chosen: Chosen;
   onSelect: (m: LocalModelChoice) => void;
+  close: () => void;
 }): JSX.Element {
-  const showSettingsPage = useSettingsNav();
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const close = (): void => {
-    setOpen(false);
-    setQuery('');
-  };
   // A provider without its key or sign-in offers nothing to pick; only the stored choice stays listed.
   const usable = (g: LocalModelGroup): LocalModelChoice[] =>
     [...g.recommended, ...g.rest].filter((m) => g.keyed || keyOf(m) === keyOf(chosen));
-  const all = groups.flatMap((g) => [...g.recommended, ...g.rest]);
-  const current = all.find((m) => keyOf(m) === keyOf(chosen));
   const groupOf = (g: LocalModelGroup): string =>
     g.note === null ? g.label : `${g.label} · ${g.note}`;
   const q = query.trim().toLowerCase();
@@ -56,16 +50,8 @@ export function ThinkingModelPicker({
     }))
     .filter((x) => x.models.length > 0);
 
-  const popup = open ? (
-    <Popover
-      anchorRef={wrapRef}
-      onClose={close}
-      align="end"
-      role="listbox"
-      testId="voice-local-model-list"
-      className="model-popup thinking-model-list"
-      maxHeight={480}
-    >
+  return (
+    <>
       <input
         type="text"
         className="thinking-model-search"
@@ -110,30 +96,51 @@ export function ThinkingModelPicker({
           })}
         </div>
       ))}
-    </Popover>
-  ) : null;
+    </>
+  );
+}
 
+export function ThinkingModelPicker({
+  groups,
+  chosen,
+  onSelect,
+}: {
+  groups: LocalModelGroup[];
+  chosen: Chosen;
+  onSelect: (m: LocalModelChoice) => void;
+}): JSX.Element {
+  const showSettingsPage = useSettingsNav();
+  const current = groups
+    .flatMap((g) => [...g.recommended, ...g.rest])
+    .find((m) => keyOf(m) === keyOf(chosen));
   const owner = groups.find((g) => g.provider === chosen.provider);
   return (
     <div className="thinking-model" data-testid="voice-local-model">
-      <div className="thinking-model-wrap" ref={wrapRef}>
-        <button
-          type="button"
-          className="thinking-model-trigger"
-          data-testid="voice-local-model-trigger"
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          onClick={() => (open ? close() : setOpen(true))}
-        >
-          {current
-            ? labelOf(current)
-            : localModelLabel(chosen.provider as LocalModelProvider, chosen.id)}
-          {owner ? <span className="thinking-model-owner"> · {owner.label}</span> : null}
-          <span className="thinking-model-caret" aria-hidden>
-            ▾
-          </span>
-        </button>
-      </div>
+      <MenuButton
+        className="thinking-model-wrap"
+        triggerProps={{
+          className: 'thinking-model-trigger',
+          'data-testid': 'voice-local-model-trigger',
+        }}
+        popup="listbox"
+        popupClassName="model-popup thinking-model-list"
+        popupTestId="voice-local-model-list"
+        align="end"
+        maxHeight={480}
+        trigger={
+          <>
+            {current
+              ? labelOf(current)
+              : localModelLabel(chosen.provider as LocalModelProvider, chosen.id)}
+            {owner ? <span className="thinking-model-owner"> · {owner.label}</span> : null}
+            <span className="thinking-model-caret" aria-hidden>
+              ▾
+            </span>
+          </>
+        }
+      >
+        {(close) => <ModelList groups={groups} chosen={chosen} onSelect={onSelect} close={close} />}
+      </MenuButton>
       {groups
         .filter((g) => !g.keyed)
         .map((g) => (
@@ -147,7 +154,6 @@ export function ThinkingModelPicker({
             {g.setup.text}
           </button>
         ))}
-      {popup}
     </div>
   );
 }

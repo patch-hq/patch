@@ -33,15 +33,7 @@
   color: var(--ink-3);
 }
 .sidebar-view-popup {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: var(--z-dropdown);
   min-width: 190px;
-}
-.list-options-menu .sidebar-view-popup {
-  left: auto;
-  right: 0;
 }
 .sidebar-view-option {
   gap: 6px;

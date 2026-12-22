@@ -62,4 +62,16 @@ describe('ui structure', () => {
       [],
     );
   });
+
+  it('a button that opens a panel is a MenuButton, not a hand-rolled Popover', () => {
+    expect(
+      using(/<Popover\b/, [
+        'components/MenuButton.tsx',
+        'components/ModelPicker.tsx',
+        'components/UsagePopover.tsx',
+        'components/chips/ChipPopover.tsx',
+        'routes/webhooks/GroupsMenu.tsx',
+      ]),
+    ).toEqual([]);
+  });
 });

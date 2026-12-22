@@ -583,12 +583,14 @@ stable code.
   Updates → "Restart to update".
 - A new APK. `android-latest.json` carries the APK's `runtimeVersion`. When it
   differs from the last one announced, the server sends the phone one silent
-  push (`kind: 'app-update'`, never held back by presence), linking the APK on
-  the release; it records what it announced on disk, since it restarts itself
-  to install the release that carries the news. A tap downloads the APK inside
-  the app and opens Android's installer (`expo-intent-launcher`,
-  `REQUEST_INSTALL_PACKAGES`); Android asks the user to confirm, as it does for
-  anything installed outside a store. The chat list shows an
+  push (`kind: 'app-update'`, never held back by presence); it records what it
+  announced on disk, since it restarts itself to install the release that
+  carries the news. A tap opens Settings → Updates and nothing else: the phone
+  never downloads from an address a push carries, and Updates gets the build
+  from the server. Install there downloads the APK inside the app and opens
+  Android's installer (`expo-intent-launcher`, `REQUEST_INSTALL_PACKAGES`);
+  Android asks the user to confirm, as it does for anything installed outside
+  a store. The chat list shows an
   "Install Patch <version>" banner, and Settings → Updates an Install row,
   whenever the published APK is newer and on another runtime.
 - Downloaded ahead of time. As soon as the app reads a published APK that needs

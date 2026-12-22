@@ -15,9 +15,13 @@
 // cannot be drawn or a chat that is gone fails the Send and the changes stay
 // pending.
 //
-// The editor and the design run same-origin with Patch: the editor reaches
-// into the design's document to edit it, which an opaque origin forbids. Pads
-// are authored by the user's own agents, the same trust the standalone Pad had.
+// A design is agent-written and never runs in Patch's origin. Everything from a
+// Pad's files goes out through `serveContent`, which sandboxes it into an opaque
+// origin, and every design page carries its frame half (`public/pad-frame.js`),
+// the only code that touches the design's DOM. The editor is Patch's own page:
+// it stays in the app's origin (its queue, its worker, its API) and talks to
+// the design by messages alone (`public/frame-link.js`). Its assets are served
+// by name from a fixed list (`sendEditorAsset`), never from a Pad's files.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
@@ -34,7 +38,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { CaptureError, type CaptureStore } from '../captures.js';
@@ -56,6 +60,8 @@ import {
   type PadRecord,
 } from './store.js';
 import { authed } from '../http/authed.js';
+import { serveContent } from '../http/content.js';
+import { injectIntoHead, storageShim } from '../http/content-shim.js';
 import { count } from '@patch/wire';
 
 const BRIDGE_SURFACE_ID = 'pads-bridge';
@@ -115,6 +121,73 @@ function safeRel(rel: string): string {
   return norm;
 }
 
+/** Patch's own pages and scripts for the editor and the shared view: the only files served from `PUBLIC`. */
+const EDITOR_ASSETS = [
+  'editor.html',
+  'shared.html',
+  'editor.js',
+  'editor.css',
+  'marks.css',
+  'queue.js',
+  'pad-view.js',
+  'frame-link.js',
+  'icon.svg',
+  'sw.js',
+] as const;
+type EditorAsset = (typeof EDITOR_ASSETS)[number];
+
+/** Whether a request carries no `Origin` (not a browser page) or its own host's. A sandboxed design's is `null`. */
+function fromOwnPage(req: FastifyRequest): boolean {
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  if (!URL.canParse(origin)) return false;
+  const host = new URL(origin).host;
+  return host === req.headers.host || host === req.headers['x-forwarded-host'];
+}
+
+/**
+ * Trusted, so it runs in the app's origin: no sandbox. `frame-src` keeps the
+ * frame these pages hold a design in on this server's pages: a design that
+ * sends its own frame elsewhere is refused by the browser.
+ */
+function sendEditorAsset(reply: FastifyReply, name: EditorAsset): FastifyReply {
+  if (!EDITOR_ASSETS.includes(name)) throw new PadError(404, `no editor file ${name}`);
+  return reply
+    .code(200)
+    .header('content-type', TYPES[extname(name)] as string)
+    .header('x-content-type-options', 'nosniff')
+    .header('content-security-policy', "frame-src 'self'")
+    .header('cache-control', 'no-store')
+    .send(readFileSync(join(PUBLIC, name)));
+}
+
+/**
+ * What every design page starts with: `localStorage` that works in an opaque
+ * origin, then the frame half, called with the stylesheet of the marks it draws.
+ */
+function frameHalf(): string {
+  const script = readFileSync(join(PUBLIC, 'pad-frame.js'), 'utf8');
+  const css = JSON.stringify(readFileSync(join(PUBLIC, 'marks.css'), 'utf8')).replace(
+    /</g,
+    '\\u003c',
+  );
+  return `${storageShim(null)}<script>(function(){${script}\npadFrame(${css});})();</script>`;
+}
+
+/** A file from a Pad's own folder: agent-written, so sandboxed, and a design page gets its frame half. */
+function sendPadFile(reply: FastifyReply, root: string, rel: string): FastifyReply {
+  const f = serveFileUnder(root, rel);
+  return serveContent(reply, {
+    body: f.type.startsWith('text/html')
+      ? injectIntoHead(f.body.toString('utf8'), frameHalf())
+      : f.body,
+    type: f.type,
+    cacheControl: 'no-store',
+    // Reached by its signed or shared address alone, and a design fetches its own files from an opaque origin.
+    capabilityUrl: true,
+  });
+}
+
 function serveFileUnder(root: string, rel: string): { type: string; body: Buffer } {
   const base = resolve(root);
   let p = resolve(base, `.${sep}${rel}`);
@@ -149,6 +222,26 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   const base = (id: string): string => `/api/padx/${id}/${sign(id)}`;
   const sending = new Set<string>();
   const log = deps.logger;
+
+  /**
+   * Where a Pad's files are served on this machine, ending in `/`. Pictures and
+   * thumbnails are drawn from here, so the renderer gets a design exactly as a
+   * browser does: sandboxed, with its frame half.
+   */
+  function filesUrl(id: string): string {
+    const at = app.server.address();
+    if (at === null || typeof at === 'string') {
+      throw new PadError(500, 'the server is not listening on a port, so a Pad cannot be drawn');
+    }
+    const host =
+      at.family === 'IPv6'
+        ? `[${at.address === '::' ? '::1' : at.address}]`
+        : at.address === '0.0.0.0'
+          ? '127.0.0.1'
+          : at.address;
+    const scheme = app.initialConfig.https ? 'https' : 'http';
+    return `${scheme}://${host}:${at.port}${base(id)}/f/`;
+  }
 
   // ---------------------------------------------------------------- core --
 
@@ -243,13 +336,11 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         const screens = screensOf(id).slice(0, MAX_THUMBS);
         await renderThumbnails({
           device: pad.device,
-          items: screens.map((s) => {
-            const [file, hash] = s.path.split('#') as [string, string | undefined];
-            return {
-              url: `${pathToFileURL(store.filesDir(id)).href}/${file}${hash !== undefined ? `#${hash}` : ''}`,
-              out: join(store.dir(id), 'thumbs', `${s.id}.png`),
-            };
-          }),
+          filesUrl: filesUrl(id),
+          items: screens.map((s) => ({
+            path: s.path,
+            out: join(store.dir(id), 'thumbs', `${s.id}.png`),
+          })),
         });
         const fresh = store.mustGet(id);
         delete fresh.thumbError;
@@ -406,7 +497,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         pictures = await renderChangePictures({
           changes: ordered,
           screens,
-          baseUrl: `${pathToFileURL(store.filesDir(id)).href}/`,
+          filesUrl: filesUrl(id),
           outDir: store.picturesDir(id),
           prefix: batch.id,
         });
@@ -608,6 +699,11 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       const { id, sig } = req.params as { id: string; sig: string };
       if (!validId(id) || !sigOk(id, sig))
         return reply.code(401).send({ error: 'unauthenticated' });
+      // The design knows this URL and can post to it without reading the answer.
+      // A browser names the page a write comes from: only the editor's own may write.
+      if (req.method !== 'GET' && req.method !== 'HEAD' && !fromOwnPage(req)) {
+        return reply.code(403).send({ error: 'writes come from the editor only' });
+      }
       try {
         return await handler(req, reply, store.mustGet(id));
       } catch (err) {
@@ -615,28 +711,27 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       }
     };
 
-  const sendFile = (reply: FastifyReply, root: string, rel: string): FastifyReply => {
-    const f = serveFileUnder(root, rel);
-    return reply
-      .code(200)
-      .header('content-type', f.type)
-      .header('cache-control', 'no-store')
-      .send(f.body);
-  };
-
   const PFX = '/api/padx/:id/:sig';
 
   // One worker for every Pad: its scope is /api/padx/, and it keeps a cache per Pad.
-  app.get('/api/padx/sw.js', async (_req, reply) => sendFile(reply, PUBLIC, 'sw.js'));
+  app.get('/api/padx/sw.js', async (_req, reply) => sendEditorAsset(reply, 'sw.js'));
   app.get(PFX, async (req, reply) => reply.redirect(`${req.url.split('?')[0]}/`, 301));
   app.get(
     `${PFX}/`,
-    withPad((_req, reply) => sendFile(reply, PUBLIC, 'editor.html')),
+    withPad((_req, reply) => sendEditorAsset(reply, 'editor.html')),
   );
-  for (const asset of ['editor.js', 'editor.css', 'queue.js', 'pad-view.js', 'icon.svg']) {
+  for (const asset of [
+    'editor.js',
+    'editor.css',
+    'marks.css',
+    'queue.js',
+    'pad-view.js',
+    'frame-link.js',
+    'icon.svg',
+  ] as const) {
     app.get(
       `${PFX}/${asset}`,
-      withPad((_req, reply) => sendFile(reply, PUBLIC, asset)),
+      withPad((_req, reply) => sendEditorAsset(reply, asset)),
     );
   }
   app.get(
@@ -644,29 +739,28 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     withPad((req, reply, pad) =>
       // Fastify has already percent-decoded the wildcard: decoding again turns
       // a real `%` in a file name into a 500.
-      sendFile(reply, store.filesDir(pad.id), req.params['*']),
+      sendPadFile(reply, store.filesDir(pad.id), req.params['*']),
     ),
   );
   app.get(
     `${PFX}/pictures/:name`,
     withPad((req, reply, pad) => {
       if (!/^[a-z0-9-]+\.png$/i.test(req.params.name)) throw new PadError(404, 'no such picture');
-      return sendFile(reply, store.picturesDir(pad.id), req.params.name);
+      return sendPadFile(reply, store.picturesDir(pad.id), req.params.name);
     }),
   );
   app.get(
     `${PFX}/thumb/:name`,
     withPad((req, reply, pad) => {
       if (!/^[a-z0-9-]+\.png$/i.test(req.params.name)) throw new PadError(404, 'no such thumbnail');
-      return sendFile(reply, join(store.dir(pad.id), 'thumbs'), req.params.name);
+      return sendPadFile(reply, join(store.dir(pad.id), 'thumbs'), req.params.name);
     }),
   );
 
   // ------------------------------------- 2b. shared, read-only (no bearer) --
   // Open to anyone holding the key: a link share's token, or a public Pad's id.
   // Nothing here writes, and nothing exposes changes, notes or batches. The
-  // design's own files carry `sandbox` so they run in an opaque origin, apart
-  // from Patch's (which holds credentials in the browser).
+  // design's files go out as the owner's do: sandboxed, with the frame half.
 
   const withShared =
     (handler: (req: any, reply: FastifyReply, pad: PadRecord) => unknown) =>
@@ -684,12 +778,14 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   app.get(SHARED, async (req, reply) => reply.redirect(`${req.url.split('?')[0]}/`, 301));
   app.get(
     `${SHARED}/`,
-    withShared((_req, reply) => sendFile(reply, PUBLIC, 'shared.html')),
+    withShared((_req, reply) => sendEditorAsset(reply, 'shared.html')),
   );
-  app.get(
-    `${SHARED}/pad-view.js`,
-    withShared((_req, reply) => sendFile(reply, PUBLIC, 'pad-view.js')),
-  );
+  for (const asset of ['pad-view.js', 'frame-link.js'] as const) {
+    app.get(
+      `${SHARED}/${asset}`,
+      withShared((_req, reply) => sendEditorAsset(reply, asset)),
+    );
+  }
   app.get(
     `${SHARED}/api`,
     withShared((_req, _reply, pad) => ({
@@ -700,17 +796,14 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   );
   app.get(
     `${SHARED}/f/*`,
-    withShared((req, reply, pad) => {
-      reply.header('content-security-policy', 'sandbox allow-scripts');
-      return sendFile(reply, store.filesDir(pad.id), req.params['*']);
-    }),
+    withShared((req, reply, pad) => sendPadFile(reply, store.filesDir(pad.id), req.params['*'])),
   );
 
   // The editor's own API.
   app.get(
     `${PFX}/api`,
     withPad((_req, reply, pad) => {
-      // The worker drops its copy of the design's files when this changes.
+      // The worker replaces its copy of the Pad's state when this changes.
       reply.header('pad-rev', String(pad.filesRev));
       return {
         design: {

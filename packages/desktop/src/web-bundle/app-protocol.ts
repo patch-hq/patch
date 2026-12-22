@@ -26,6 +26,7 @@ export function registerAppScheme(): void {
   ]);
 }
 
-export function serveApp(store: BundleStore): void {
-  protocol.handle(APP_SCHEME, (request) => answerAppRequest(store, request.url));
+/** `policy` is the Content-Security-Policy the screens run under. */
+export function serveApp(store: BundleStore, policy: string): void {
+  protocol.handle(APP_SCHEME, (request) => answerAppRequest(store, request.url, policy));
 }

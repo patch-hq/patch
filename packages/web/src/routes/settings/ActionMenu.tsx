@@ -30,11 +30,10 @@ export function ActionMenu({
   return (
     <MenuButton
       className="set-acct-more"
-      triggerClassName={className}
-      triggerTestId={testid}
-      ariaLabel={ariaLabel}
+      triggerProps={{ className: className, 'data-testid': testid, 'aria-label': ariaLabel }}
       popup="menu"
-      popupClassName="menu set-acct-menu"
+      align="end"
+      popupClassName="set-acct-menu"
       popupTestId={`${testid}-open`}
       trigger={children}
     >
