@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX, type RefObject } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useJobs } from '../../lib/jobs.js';
 import { errorCopy, activeBangToken, filterJobs, removeBangToken } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
@@ -36,11 +36,7 @@ export function useJobMenu({ body, cursorPos, formRef, applyBody }: Options) {
   const [dismissed, setDismissed] = useState(false);
   const [index, setIndex] = useState(0);
   useEffect(() => setIndex(0), [token?.query]);
-  const { data, error } = useQuery({
-    queryKey: ['jobs'],
-    queryFn: () => api.listJobs() as Promise<{ jobs: Job[] }>,
-    enabled: token !== null && !dismissed,
-  });
+  const { data, error } = useJobs<Job>(undefined, token !== null && !dismissed);
 
   let menu: JobMenuState | null = null;
   if (token !== null && !dismissed && (data !== undefined || error !== null)) {

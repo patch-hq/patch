@@ -157,6 +157,11 @@
   text-align: right;
   white-space: nowrap;
 }
+.new-chat-setup-hint {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  margin-left: var(--space-xs);
+}
 .new-chat-setup-label.top {
   /* The project cell is taller than its chips (the path line sits under them),
      so the label lines up with the chips, not the middle of the cell. Padding
@@ -326,25 +331,6 @@
   gap: 10px;
   flex-wrap: wrap;
   justify-content: center;
-}
-.folder-invite-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: 10px var(--space-lg);
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  background: var(--bg-elevated);
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--ink);
-  cursor: pointer;
-}
-.folder-invite-btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
 }
 
 /* New chat: the task chip, with an × to start it outside the task. */

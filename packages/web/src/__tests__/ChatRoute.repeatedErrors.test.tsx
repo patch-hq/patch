@@ -37,6 +37,7 @@ function renderWith(timeline: ChatEventEntry[]) {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
   useChatStore.setState((s) => ({ timelines: { ...s.timelines, 'c-e': timeline } }));

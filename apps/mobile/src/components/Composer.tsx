@@ -216,13 +216,7 @@ export function Composer({
         editing={editing}
         autoFocus={autoFocus ?? isNewChatDraft}
         resolving={send.resolving}
-        placeholder={
-          link.linkDown
-            ? (link.linkReason ?? 'Disconnected…')
-            : isAskOutstanding(row)
-              ? 'Answer, or say what to change'
-              : 'Message'
-        }
+        placeholder={isAskOutstanding(row) ? 'Answer, or say what to change' : 'Message'}
         hostDisabled={link.hostDisabled}
         hostDisabledReason={link.hostReason}
         dictationOn={dictationOn}
@@ -241,7 +235,6 @@ export function Composer({
           <Toolbar
             settings={settings}
             setup={setup}
-            hostId={hostId}
             chatHostId={row?.hostId ? row.hostId : null}
             running={isRunning(row)}
             linkDown={link.linkDown}

@@ -1,6 +1,7 @@
 // The job editor tab: /jobs/new and /jobs/:id. One form, no wizard; the draft
 // it edits lives in the draft store so the prompt tab can edit the same one.
 
+import { NotSentChanges } from '../../../chat/timeline/DeliveryStatus.js';
 import { useRef, useState, type JSX } from 'react';
 import { formatDateTime } from '../../../lib/formatDateTime.js';
 import { useSaveHotkey } from '../../../lib/useSaveHotkey.js';
@@ -16,6 +17,7 @@ import { WhenSection } from './WhenSection.js';
 import { useJobDraft } from './useJobDraft.js';
 import { useSaveJob } from './useSaveJob.js';
 import { NEW_JOB_ID } from '@patch/client';
+import { Tag } from '../../../components/Tag.js';
 
 export function JobEditorTab({
   jobId,
@@ -95,6 +97,7 @@ function Editor({
 
   return (
     <main className="je" data-testid="job-editor">
+      <NotSentChanges lane={jobId} />
       <form
         ref={formRef}
         onSubmit={(e) => {
@@ -111,22 +114,17 @@ function Editor({
                 </span>
               ) : null}
               {base?.oneOff ? (
-                <span
-                  className="je-chip"
-                  data-testid="job-editor-oneoff"
-                  title="Disables after one successful fire"
-                >
+                <Tag data-testid="job-editor-oneoff" title="Disables after one successful fire">
                   One-off
-                </span>
+                </Tag>
               ) : null}
               {base?.expiredAt !== undefined ? (
-                <span
-                  className="je-chip"
+                <Tag
                   data-testid="job-editor-expired"
                   title={`Expired ${formatDateTime(base.expiredAt)}; enable to fire once more`}
                 >
                   Expired
-                </span>
+                </Tag>
               ) : null}
             </header>
           ) : null}

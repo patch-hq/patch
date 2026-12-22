@@ -15,7 +15,7 @@ import { formatCallReply, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createClaudeSessionProbe } from '../src/history.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -47,7 +47,7 @@ function setup(opts: { costPerTurn?: number; gate?: Promise<void> } = {}) {
         }
       },
     }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -139,12 +139,12 @@ describe('voice exchanges in the chat timeline', () => {
     daemon.voice.recordMessage({ chatId, role: 'assistant', content: 'A cloud of gas and dust.' });
     events.length = 0;
 
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'make me notes on that',
       localId: randomUUID(),
     });
-    await daemon.pump.sendInput({ chatId, message: 'thanks', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'thanks', localId: randomUUID() });
 
     const first = capturedPrompts[0] ?? '';
     expect(first).toContain('[Note: Voice conversation]');
@@ -160,16 +160,15 @@ describe('voice exchanges in the chat timeline', () => {
       label: 'Voice conversation',
       text: expect.stringContaining('nebula'),
     });
-    expect(userMsg).not.toHaveProperty('systemContext');
   });
 
   it('does not replay voice exchanges the agent already saw', async () => {
     const { daemon, folder, capturedPrompts } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • web] one' });
-    await daemon.pump.sendInput({ chatId, message: 'a', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'a', localId: randomUUID() });
     daemon.voice.recordMessage({ chatId, role: 'user', content: '[voice • web] two' });
-    await daemon.pump.sendInput({ chatId, message: 'b', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'b', localId: randomUUID() });
 
     expect(capturedPrompts[1]).toContain('User: two');
     expect(capturedPrompts[1]).not.toContain('User: one');
@@ -239,7 +238,7 @@ describe('call summary (spec/07 § Call cost)', () => {
       ['system', '[call] Call 0:52 · Gemini Flash · $0.017'],
     ]);
     // Never owed to the agent as a voice exchange.
-    await daemon.pump.sendInput({ chatId, message: 'x', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'x', localId: randomUUID() });
     expect(capturedPrompts[0]).toBe('x');
   });
 
@@ -269,13 +268,13 @@ describe("a hand-off turn (spec/07 § The fast voice and the chat's agent)", () 
   it('tells the agent to do only the spoken request, and a typed turn gets no such note', async () => {
     const { daemon, folder, capturedPrompts } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'ls the folder',
       localId: randomUUID(),
       voicePrefix: '[voice hand-off • web] ',
     });
-    await daemon.pump.sendInput({ chatId, message: 'typed', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'typed', localId: randomUUID() });
     expect(capturedPrompts[0]).toContain('relayed to you by the call');
     expect(capturedPrompts[0]).toContain('do not resume, continue or report on any other work');
     expect(capturedPrompts[0]).toContain('[voice hand-off • web] ls the folder');

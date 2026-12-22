@@ -6,6 +6,7 @@ import { RemoteJobsStore } from '../jobs-interface.js';
 import { RemoteWebhooks } from '../webhooksRemote.js';
 import { chatSettingsFrames } from '../link/chatSettingsFrames.js';
 import { daemonFrames } from '../link/daemonFrames.js';
+import type { HostStateStore } from '../hostState.js';
 import { createHostAdmin } from '../link/hostAdmin.js';
 import { createRequestFrames } from '../link/requestFrames.js';
 import { detach, rows } from '../link/router.js';
@@ -62,7 +63,7 @@ export interface LinkDeps {
   components: Opt<Admin, 'components'>;
   hostOps: Opt<Admin, 'hostOps'>;
   selfUpdate: Opt<Admin, 'selfUpdate'>;
-  hostStateStore: Opt<Admin, 'hostState'>;
+  hostStateStore: HostStateStore;
   oauth: Opt<LinkGreeting['attach'], 'oauth'>;
   recordImports: ReturnType<typeof createRecordImports>;
   remote: ReturnType<typeof createRemoteHost>;
@@ -96,9 +97,8 @@ export function assembleLink(d: LinkDeps) {
   const { sleepGuard, claude, components, hostOps, selfUpdate, providerKeys } = d;
   const { aiJobs, mcpApps, memories } = d;
   const { daemon, folderRegistry, describeHost, specialThreads, harness, voice, chatVoice } = d;
-  const { codexAccounts, acp, accountService, modelCatalog, modelEndpoints, routedBackend } =
-    d.accounts;
-  const { accounts: acpAccounts, registry: acpRegistry } = acp;
+  const { codexAccounts, acp, accountService, modelCatalog, routedBackend } = d.accounts;
+  const { accounts: acpAccounts } = acp;
   // Job data lives on the server; the host's job tools relay through this store.
   const jobs = new RemoteJobsStore(port);
   // Webhooks, groups and the request log live there too.
@@ -160,10 +160,7 @@ export function assembleLink(d: LinkDeps) {
     hostId: selfHostId,
     logger,
     settings,
-    hostState: hostStateStore,
     describe: describeHost,
-    daemon: () => daemon,
-    specialThreads,
     harness,
     sleepGuard,
     codexAccounts,
@@ -190,9 +187,6 @@ export function assembleLink(d: LinkDeps) {
     daemon,
     watchDeps,
     modelCatalog,
-    codexAccounts,
-    modelEndpoints,
-    acpRegistry,
     claudeAccounts,
     accountService,
     aiJobs,
@@ -230,19 +224,7 @@ export function assembleLink(d: LinkDeps) {
       },
       'patch.diag.inject_permission': (event) =>
         daemon.permissions.inject(event.chatId, event.tool, event.description),
-      'host.set_manager': (event, sender) => {
-        // The named host runs the Manager, the rest do not.
-        const nowHome = event.hostId === selfHostId;
-        if (nowHome !== settings.runsManager) {
-          settings.set({ runsManager: nowHome });
-          logger.info({ runsManager: settings.runsManager }, 'manager-host flag changed');
-          if (nowHome) {
-            specialThreads.create();
-            specialThreads.announce();
-          }
-        }
-        sender(describeHost());
-      },
+      'chat.moved': (event) => specialThreads.handleMoved(event),
       ...serverAsk.frames,
       ...remote.frames,
       ...rows(['host.online', 'host.offline'], (event) => {

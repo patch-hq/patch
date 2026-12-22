@@ -248,13 +248,6 @@ describe('RecordStore reads', () => {
     ]);
   });
 
-  it("keeps a subagent's parent", async () => {
-    const { store } = await openStore();
-    expect((await store.facts('c')).parent).toBeNull();
-    await store.noteParent('c', 'p');
-    expect((await store.facts('c')).parent).toBe('p');
-  });
-
   it("lists user messages in a range, a page at a time, marking the host's own turns", async () => {
     const { store } = await openStore();
     const user = (chatId: string, seq: number, at: number, extra = {}) =>
@@ -308,7 +301,6 @@ describe("replaying a chat's jsonl lines", () => {
     },
     { answer: { type: 'chat.permission_response', chatId: 'c', requestId: 'r' } },
     { reach: 5 },
-    { parent: 'p' },
     { torn: 'a line that is not a record' },
   ];
 
@@ -316,13 +308,12 @@ describe("replaying a chat's jsonl lines", () => {
     const { db, store } = await openStore();
     const rows = lines.map((l) => toRow(l, 'c')).filter((r): r is Row => r !== null);
     const first = await db.write(RECORD_WRITE.apply, { rows, blobDir: dir.file('blobs') });
-    expect(first.outcomes).toEqual(['new', 'new', 'new', 'new', 'new', 'updated', 'new', 'new']);
+    expect(first.outcomes).toEqual(['new', 'new', 'new', 'new', 'new', 'updated', 'new']);
     const second = await db.write(RECORD_WRITE.apply, { rows, blobDir: dir.file('blobs') });
     // A reach already held is no news, so it is ignored rather than called a duplicate.
     expect(second.outcomes.filter((o) => o !== 'duplicate')).toEqual(['ignored']);
     expect(await store.facts('c')).toMatchObject({
       highWater: 5,
-      parent: 'p',
       turnCount: 1,
       openTurn: null,
     });

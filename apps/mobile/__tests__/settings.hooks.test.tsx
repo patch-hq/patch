@@ -22,6 +22,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock } from './stubs/expo-router';
 import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import { clearDeviceCopies } from '@patch/client';
 import { mockClientApi } from './testUtils/mockClientApi';
 import { toastText } from './helpers/errorTitle';
 import { SettingsPageView } from '../src/components/settings/PageView';
@@ -35,7 +36,6 @@ vi.mock('../src/api/rest', () => ({
     deleteHook: vi.fn(),
     enableHook: vi.fn(),
     disableHook: vi.fn(),
-    folders: vi.fn(),
     settings: vi.fn(),
   },
 }));
@@ -88,7 +88,7 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   resetHosts();
   seedSettings();
-  reportHost('home', { hostName: 'laptop', runsManager: true });
+  reportHost('home', { hostName: 'laptop' });
   vi.mocked(api.listHooks)
     .mockReset()
     .mockResolvedValue({ hooks: [scriptHook, promptHook] });
@@ -97,10 +97,11 @@ beforeEach(() => {
   vi.mocked(api.deleteHook).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.enableHook).mockReset().mockResolvedValue(scriptHook);
   vi.mocked(api.disableHook).mockReset().mockResolvedValue(scriptHook);
-  vi.mocked(api.folders)
-    .mockReset()
-    .mockResolvedValue({ hosts: [{ hostId: 'home', roots: ['/work'], recent: ['/other'] }] });
+  clearDeviceCopies();
   mockClientApi({
+    folders: vi
+      .fn()
+      .mockResolvedValue({ hosts: [{ hostId: 'home', roots: ['/work'], recent: ['/other'] }] }),
     models: vi.fn().mockResolvedValue({ models: [{ id: 'm1', label: 'Model 1' }] }),
   });
 });
@@ -257,12 +258,5 @@ describe('Settings → Hooks page', () => {
     await flush();
     expect(api.deleteHook).toHaveBeenCalledWith('h1');
     expect(queryHost(r.root, byTestId('hook-editor'))).toBeNull();
-  });
-
-  it('a failed folder read is said in the editor', async () => {
-    vi.mocked(api.folders).mockRejectedValueOnce(new Error('no folders'));
-    const r = await mount();
-    await press(r, 'hook-add');
-    expect(textOf(get(r, 'hook-editor-folders-error'))).toContain('no folders');
   });
 });

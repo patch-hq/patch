@@ -4,6 +4,7 @@
 // undefined, disabledTools, retryOfSeq, afterTurn) — so a test reads the turn it was sent.
 
 import { outbox } from '@patch/client';
+import { laneOf } from '@patch/outbox';
 import { vi } from 'vitest';
 import { getWs } from '../../src/api/ws';
 
@@ -47,7 +48,7 @@ export function captureSends(options: { ack?: boolean } = {}) {
   return sent;
 }
 
-/** Forget every turn the outbox holds. */
+/** Forget everything the outbox holds: turns and changes. */
 export function resetOutbox(): void {
-  for (const e of outbox.list()) outbox.discard(e.chatId, e.localId);
+  for (const e of outbox.list()) outbox.discard(laneOf(e), e.localId);
 }

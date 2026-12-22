@@ -39,7 +39,6 @@ export interface SharedSettingsDeps {
     | 'specialThread'
     | 'goals'
     | 'watches'
-    | 'parks'
     | 'permissions'
     | 'setAutoJobs'
   >;
@@ -49,7 +48,6 @@ export interface SharedSettingsDeps {
   acpRegistry: Pick<AcpRegistry, 'setConfigured'>;
   setDefaultModel: (model: string) => void;
   applySpecialThreadModel: () => void;
-  applyManagerSettings: () => void;
   applyHarnessConfig: () => void;
   refreshMcpTools: () => void;
   applySpeechEngine: () => void;
@@ -148,11 +146,6 @@ function table(d: SharedSettingsDeps): Entry[] {
       log: ['voice match threshold changed', 'voiceMatchThreshold'],
     },
     {
-      take: ['managerFolder'],
-      apply: d.applyManagerSettings,
-      log: ['manager prompt or folder changed', 'managerFolder'],
-    },
-    {
       take: ['managerContextWindow'],
       apply: () => daemon.specialThread.setContextWindow(s.managerContextWindow),
       log: ['manager context window changed', 'managerContextWindow'],
@@ -177,7 +170,6 @@ function table(d: SharedSettingsDeps): Entry[] {
         }),
       log: ['watch check-in settings changed', 'watchCheckInMinutes'],
     },
-    { take: ['chatNameInterval'] },
     { take: ['autoJobs'], apply: () => daemon.setAutoJobs(s.autoJobs) },
     { take: ['limitBehaviour'] },
     { take: ['autoUpdateHosts'] },

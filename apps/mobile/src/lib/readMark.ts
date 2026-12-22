@@ -3,15 +3,11 @@
 
 import React from 'react';
 import { AppState } from 'react-native';
-import { errorCopy, isUnread } from '@patch/wire';
-import { api } from '../api/rest';
-import { useChatStore } from '@patch/client';
-import { useUiStore } from '../stores/uiStore';
+import { isUnread } from '@patch/wire';
+import { submitChange, useChatStore } from '@patch/client';
 
 export function markChatRead(chatId: string): void {
-  api.readChats([chatId]).catch((e: Error) => {
-    useUiStore.getState().pushError(errorCopy.failed('update'), { detail: e });
-  });
+  void submitChange('chat.read', { chatId });
 }
 
 /** While the chat is open, the app in front and the chat unread, mark it read once per new agent message. */

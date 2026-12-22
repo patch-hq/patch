@@ -1,5 +1,4 @@
 import { HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
-import { providerReachable } from './providerReach.js';
 import { survivingTurn } from './durableTurn.js';
 import { SharedMcpPool } from './sharedMcp.js';
 import { mcpHttpHeaders } from './mcpClient.js';
@@ -15,7 +14,7 @@ import { mcpHttpHeaders } from './mcpClient.js';
 import { dirname, join } from 'node:path';
 import { ulid } from 'ulid';
 import type { Logger } from 'pino';
-import { DEFAULT_AUTO_JOBS } from '@patch/wire';
+import { DEFAULT_AUTO_JOBS, type ProviderCapability } from '@patch/wire';
 import type {
   WireEvent,
   ChatMessageEvent,
@@ -53,11 +52,9 @@ import { PendingWork } from './chat/pendingWork.js';
 import { WakeScheduler } from './wake.js';
 import { LiveChats, metaHasLiveWork } from './liveChats.js';
 import { BranchGraph } from './chat/branchGraph.js';
-import { SideTurns } from './chat/sideTurns.js';
 import { Delegates } from './chat/delegates.js';
 import { SpecialThread } from './chat/specialThread.js';
-import { RecoveryOwner } from './chat/recovery.js';
-import { ChatNotFoundError } from './chat/errors.js';
+import { ChatNotFoundError, refuseUnlessCapable } from './chat/errors.js';
 import { HostFacts } from './chat/hostFacts.js';
 import { StateEventBuilder } from './chat/stateEvent.js';
 import { VoiceBridge } from './chat/voiceBridge.js';
@@ -68,19 +65,17 @@ import { agentDisabledToolIds } from '@patch/wire';
 import { patchToolsOmittedFor } from '@patch/wire';
 import { ChatPermissionMode } from './permissionMode.js';
 import { AccountRoute } from './chat/accountRoute.js';
-import { ParkRegistry } from './chat/park.js';
 import type { HostOptions, OAuthCheckResult } from './hostOptions.js';
 import { Admission } from './chat/admission.js';
-import { TurnPump } from './chat/turnPump.js';
+import { Intake } from './chat/intake.js';
+import type { Availability } from './availability/index.js';
 import { Preflight } from './chat/preflight.js';
 import { SessionTurns } from './chat/sessionTurns.js';
 import { EnvelopeHandler } from './chat/envelopes.js';
 import { Startup } from './chat/startup.js';
 import { ToolRuns } from './chat/toolRuns.js';
-import { FailureHandler } from './chat/failure.js';
 import { TurnRun } from './chat/turnRun.js';
 import { AmbientEvents } from './chat/ambientEvents.js';
-import { TurnRefusals } from './chat/refusals.js';
 import { TurnOrigins } from './chat/turnRequest.js';
 import { BrowserService } from './browserService.js';
 import { ScreenService } from './screen/service.js';
@@ -136,7 +131,6 @@ export class Daemon implements ChatContext {
     this.emitState(chatId);
     this.branches.emit(chatId);
   });
-  readonly sideTurns: SideTurns;
   readonly turnOrigins: TurnOrigins;
   /** Per-chat run promise — used so stopChat can await teardown deterministically in tests. */
   readonly runs = new Map<string, Promise<unknown>>();
@@ -153,19 +147,8 @@ export class Daemon implements ChatContext {
    * or the user changes it by hand — an acceptable edge case for a state that
    * is inherently transient within one turn's tool-call sequence.
    */
-  /** The one owner of owed turns (`chat/recovery.ts`). */
-  readonly recovery: RecoveryOwner = new RecoveryOwner({
-    logger: {
-      info: (...a: Parameters<Logger['info']>) => this.opts.logger.info(...a),
-      warn: (...a: Parameters<Logger['warn']>) => this.opts.logger.warn(...a),
-      error: (...a: Parameters<Logger['error']>) => this.opts.logger.error(...a),
-    },
-    send: (req) => this.pump.sendInput({ ...req, own: true }),
-    persist: (chatId) => this.pump.persistPendingTurn(chatId),
-    currentSessionId: (chatId) => this.chatState.get(chatId)?.sessionId,
-    model: (chatId) => this.chatState.get(chatId)?.model,
-    cannotContinue: (chatId, message) => this.refusals.fail(chatId, 'sdk_error', message),
-  });
+  /** Q1: whether a model can run now, from the three owners of that fact. */
+  readonly availability: Availability;
   readonly sessionProbe: SessionProbe;
   /** Where the provider keeps sessions shared across chats; absent means its own default. */
   readonly sessionStoreRoot: string | undefined;
@@ -198,11 +181,14 @@ export class Daemon implements ChatContext {
       now: options.now ?? (() => Date.now()),
       generateChatId: options.generateChatId ?? (() => ulid()),
       discoverMcpServers: options.discoverMcpServers ?? (() => []),
-      providerReachable:
-        options.providerReachable ??
-        (options.sdkBackendKind === 'real' ? providerReachable : async () => true),
       sharedMcp:
         options.sharedMcp ?? (options.sdkBackendKind === 'real' ? new SharedMcpPool() : undefined),
+      // A chat on its way to another host is the server's no longer: it refuses what this host still says of it.
+      emit: (event) => {
+        const chatId = (event as { chatId?: unknown }).chatId;
+        if (typeof chatId === 'string' && this.lifecycle.movingOut.has(chatId)) return;
+        options.emit(event);
+      },
     };
     this.metaStore = options.metaStore;
     this.logger = options.logger;
@@ -237,9 +223,7 @@ export class Daemon implements ChatContext {
       (chatId) => this.turnControl.runOf(chatId)?.ctx,
     );
     this.toolRuns = new ToolRuns(this);
-    this.refusals = new TurnRefusals(this);
-    this.parks = new ParkRegistry(this);
-    this.failures = new FailureHandler(this);
+    this.availability = options.availability;
     this.delegates = new Delegates(this);
     this.specialThread = new SpecialThread(this, options.managerContextWindow);
     this.branches = new BranchGraph(this);
@@ -251,7 +235,6 @@ export class Daemon implements ChatContext {
     // turn its process left open.
     this.chatLog.onRecord((chatId, record) => {
       this.sendTurnBoundary(chatId, record);
-      if (record.rec.k === 'turn.start') this.recovery.turnStarted(chatId);
       if (record.rec.k === 'turn.start' || record.rec.k === 'turn.end') this.hostFacts.emit(chatId);
       this.sendSideBranchEntry(chatId, record);
     });
@@ -270,7 +253,7 @@ export class Daemon implements ChatContext {
       // spec/02 § Self-wake — "count the interval from the end of the turn":
       // a loop tick due while the chat's pump is occupied is absorbed rather
       // than queued (see wake.ts `fire`/`onTurnEnd`).
-      isBusy: (chatId) => this.pump.pumping.has(chatId),
+      isBusy: (chatId) => this.intake.pumping.has(chatId),
       isLimited: (chatId) => this.wakes.isWaitingOnCredit(chatId),
       now: () => this.opts.now(),
       logger: this.opts.logger,
@@ -312,7 +295,6 @@ export class Daemon implements ChatContext {
       askPermission: (chatId, tool, description) =>
         this.permissions.request(chatId, tool, {}, description),
     });
-    this.sideTurns = new SideTurns(this);
     this.attachments = new ChatAttachments(this);
     this.agentChanges = new AgentChanges({
       hostId: this.opts.hostId,
@@ -341,6 +323,7 @@ export class Daemon implements ChatContext {
     this.admission = new Admission(this);
     this.preflight = new Preflight(this);
     this.sessionTurns = new SessionTurns(this);
+    this.chatState.setWorking((chatId) => this.sessionTurns.isWorking(chatId));
     this.envelopes = new EnvelopeHandler(this);
     this.contextCapture = new ContextCapture(this);
   }
@@ -365,8 +348,6 @@ export class Daemon implements ChatContext {
     };
   }
 
-  readonly parks: ParkRegistry;
-  readonly failures: FailureHandler;
   readonly accounts = new AccountRoute();
   readonly delegates: Delegates;
   readonly branches: BranchGraph;
@@ -472,10 +453,7 @@ export class Daemon implements ChatContext {
     this.startup.stop();
     this.running.dispose();
     this.strays.dispose();
-    this.parks.dispose();
-    // NOT persisted away on shutdown: a parked turn is still owed, and
-    // meta.json is exactly how the next host finds out about it.
-    this.recovery.forgetParks();
+    this.sessionTurns.runners.dispose();
     // Disarm in-memory wake timers (the persisted wake.json files remain, so a
     // restart re-adds them — spec/02 § Self-wake durability).
     this.wake.dispose();
@@ -528,7 +506,7 @@ export class Daemon implements ChatContext {
       this.opts.logger.info({ chatId }, 'continue: the chat has not failed; ignored');
       return false;
     }
-    return this.recovery.continue(chatId);
+    return this.sessionTurns.carryOn(chatId);
   }
 
   // -------------------------------------------------------------------------
@@ -661,8 +639,7 @@ export class Daemon implements ChatContext {
     });
   }
 
-  readonly refusals: TurnRefusals;
-  readonly pump: TurnPump = new TurnPump(this);
+  readonly intake: Intake = new Intake(this);
   readonly sessionTurns: SessionTurns;
   readonly cleanup = new ChatCleanup(this);
   readonly spawner = new ChatSpawner(this);
@@ -719,8 +696,13 @@ export class Daemon implements ChatContext {
    * The queue keeps its order; this only ends the turn in the way.
    */
   async promoteInput(chatId: string): Promise<void> {
-    if (this.refusals.refuseUnlessCapable(chatId, 'interrupt')) return;
+    if (this.refuseUnlessCapable(chatId, 'interrupt')) return;
     await this.stopChat(chatId, 'message');
+  }
+
+  /** True when the chat's provider lacks `capability`: the refusal has been said to every surface. */
+  refuseUnlessCapable(chatId: string, capability: ProviderCapability): boolean {
+    return refuseUnlessCapable(this, chatId, capability);
   }
 
   /**
@@ -745,8 +727,8 @@ export class Daemon implements ChatContext {
       // idle report — silence here left them queued for ever.
       // Messages withdrawn before the agent began them are what this stop ended.
       if ((await sessionStopped) > 0)
-        this.pump.announceStopped(chatId, { turnId: undefined, ...statedEndOf(by) });
-      if (!this.pump.pumping.has(chatId) && this.chatState.get(chatId)?.activity === 'idle') {
+        this.intake.announceStopped(chatId, { turnId: undefined, ...statedEndOf(by) });
+      if (!this.intake.pumping.has(chatId)) {
         this.emitState(chatId);
       }
       return;
@@ -755,7 +737,7 @@ export class Daemon implements ChatContext {
     if (run) await run.catch(() => undefined);
     await sessionStopped;
     // Backstop: if no queue drain got there first, announce it here.
-    this.pump.announceStopped(chatId);
+    this.intake.announceStopped(chatId);
   }
 
   /**

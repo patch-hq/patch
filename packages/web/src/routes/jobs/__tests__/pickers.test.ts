@@ -28,16 +28,8 @@ describe('resolveSkillLink', () => {
     ).toEqual({ reason: 'no chat in this folder to open it through' });
   });
 
-  // Todoist 6hfrrmrhG6GM3V36 — `paths` undefined (an old host with no
-  // `paths` field at all) and `paths` present but missing one skill's key (a
-  // host-level skill, e.g. chrome-cdp, genuinely absent from THIS host's
-  // fetch) were conflated into the same "host does not report skill files"
-  // message, which read as the host being incapable even when it answered
-  // fine for every other skill.
-  it('distinguishes an old host (no paths at all) from a skill missing on this host', () => {
-    expect(resolveSkillLink({ ...base, skill: 'chrome-cdp', paths: undefined })).toEqual({
-      reason: 'host does not report skill files',
-    });
+  it('tells a skill missing on this host from one that resolves', () => {
+    expect(resolveSkillLink({ ...base, skill: 'chrome-cdp', paths: undefined })).toBeNull();
     // `plant` resolves fine from the SAME `paths` map that has no `chrome-cdp`
     // key — proving the fetch succeeded and this one skill simply isn't on
     // this host, not that the host can't answer at all.

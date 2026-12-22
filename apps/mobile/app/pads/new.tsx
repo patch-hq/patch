@@ -8,7 +8,7 @@
 // `chatId` and `app` params preselect the owner and the app ("Design a change
 // to Chat" from the chat menu).
 
-import type { PadLibrary } from '@patch/client';
+import { useLinkDown, type PadLibrary } from '@patch/client';
 import React from 'react';
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
@@ -41,6 +41,7 @@ export default function NewPadScreen(): React.ReactElement {
   const [device, setDevice] = React.useState<'desktop' | 'phone'>('desktop');
   const [chatId, setChatId] = React.useState(params.chatId ?? '');
   const [busy, setBusy] = React.useState(false);
+  const linkDown = useLinkDown();
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -94,7 +95,7 @@ export default function NewPadScreen(): React.ReactElement {
     backgroundColor: on ? colors.accentTint : colors.paperRaised,
   });
   const label = { ...typography.meta, color: colors.ink3, marginTop: space.md };
-  const create_ok = canCreate({ name, chatId, busy });
+  const create_ok = canCreate({ name, chatId, busy }) && !linkDown;
 
   return (
     <View testID="new-pad-screen" style={{ flex: 1, backgroundColor: colors.paper }}>
@@ -276,7 +277,7 @@ export default function NewPadScreen(): React.ReactElement {
           }}
         >
           <Text style={{ color: colors.onAccent, fontFamily: fonts.bodyMedium }}>
-            {busy ? 'Creating…' : 'Create'}
+            {busy ? 'Creating…' : linkDown ? 'Needs a connection' : 'Create'}
           </Text>
         </Pressable>
       </ScrollView>

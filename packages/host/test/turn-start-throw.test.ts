@@ -13,7 +13,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { setMcpOAuthCredentials } from '../src/mcpClient.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -41,7 +41,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -61,7 +61,7 @@ describe('a turn that throws while starting', () => {
     signIn(Date.now() - 1000);
     const chatId = await daemon.spawner.spawn({ folder });
 
-    await daemon.pump.sendInput({ chatId, message: 'first', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'first', localId: 'L1' });
     await tick();
 
     // The failure is said in the chat, not only in the host's log, and the
@@ -79,7 +79,7 @@ describe('a turn that throws while starting', () => {
       { type: 'assistant', content: 'second reply', sessionId: 's1' },
       { type: 'result', sessionId: 's1' },
     ]);
-    await daemon.pump.sendInput({ chatId, message: 'second', localId: 'L2' });
+    await daemon.intake.sendInput({ chatId, message: 'second', localId: 'L2' });
     await tick();
 
     const replies = events.filter((e) => e.type === 'chat.message' && e.role === 'assistant');

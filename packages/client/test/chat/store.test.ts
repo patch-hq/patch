@@ -70,8 +70,7 @@ describe('chatStore reducer', () => {
   });
 
   // spec/08 § Action, spec/14 § Job trigger turn — the wire field rides onto
-  // the timeline entry untouched, same additive-field pattern as `compaction`
-  // and `systemContext`.
+  // the timeline entry untouched, same additive-field pattern as `compaction`.
   it('chat.message carries jobTrigger onto the timeline entry', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
@@ -82,6 +81,7 @@ describe('chatStore reducer', () => {
       content: '{"route":"36","etaMinutes":4}',
       seq: 0,
       jobTrigger: true,
+      line: { type: 'trigger', source: 'job', body: '{"route":"36"}' },
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl[0]?.line).toMatchObject({ type: 'trigger', source: 'job' });
@@ -227,6 +227,7 @@ describe('chatStore reducer', () => {
       chatId: 'c_voice',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 5,
+      lastActivityAt: 5,
     });
     s.ensureChat('c_voice', '~/somewhere-else');
     const row = useChatStore.getState().chats['c_voice'];
@@ -410,6 +411,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 9,
+      lastActivityAt: 9,
       preview: 'fix the bug',
     });
     expect(useChatStore.getState().chats['c1']?.preview).toBe('fix the bug');
@@ -428,6 +430,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'waiting_for_user', since: 0 },
       lastUpdated: 123,
+      lastActivityAt: 123,
       pinned: true,
       pinnedAt: 100,
       disabled: false,
@@ -455,6 +458,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 10,
+      lastActivityAt: 10,
       statusSummary: 'Waiting on which branch to deploy',
       statusKind: 'question',
     });
@@ -470,6 +474,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 11,
+      lastActivityAt: 11,
     });
     row = useChatStore.getState().chats['c1'];
     expect(row?.statusSummary).toBe('Waiting on which branch to deploy');
@@ -482,6 +487,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 12,
+      lastActivityAt: 12,
       statusSummary: 'Deployed to staging, nothing outstanding',
       statusKind: 'complete',
     });
@@ -501,6 +507,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 10,
+      lastActivityAt: 10,
       todos: [
         { text: 'rebuild the index', status: 'in_progress' as const },
         { text: 'schedule it nightly', status: 'pending' as const },
@@ -518,6 +525,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 11,
+      lastActivityAt: 11,
     });
     expect(useChatStore.getState().chats['c1']?.todos).toHaveLength(2);
 
@@ -528,6 +536,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 12,
+      lastActivityAt: 12,
       todos: [],
     });
     expect(useChatStore.getState().chats['c1']?.todos).toEqual([]);
@@ -684,6 +693,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 9,
+      lastActivityAt: 9,
     });
     // The server's status is shown as sent: a card the surface still holds
     // does not override it (the server keeps a request open until resolved).
@@ -708,6 +718,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 9,
+      lastActivityAt: 9,
     });
     useChatStore.getState().resolvePermission('c1', 'r1', 'approve');
     const row = useChatStore.getState().chats['c1']!;
@@ -793,6 +804,7 @@ describe('chatStore reducer', () => {
       chatStatus: { state: 'idle', since: 0 },
       status: 'archived',
       lastUpdated: 5,
+      lastActivityAt: 5,
     });
     expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
   });
@@ -894,6 +906,7 @@ describe('chatStore reducer', () => {
           folder: '/Users/tomchambers/projects/portfolio',
           chatStatus: { state: 'failed', since: 0 },
           lastUpdated: Date.now(),
+          lastActivityAt: Date.now(),
         },
         {
           type: 'chat.error',
@@ -921,6 +934,7 @@ describe('chatStore reducer', () => {
         folder: '/Users/tomchambers/projects/portfolio',
         chatStatus: { state: 'failed', since: 0 },
         lastUpdated: Date.now(),
+        lastActivityAt: Date.now(),
       });
     }
     expect(Object.keys(useChatStore.getState().chats)).toEqual([]);
@@ -975,6 +989,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 1,
+      lastActivityAt: 1,
     });
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('working');
     useChatStore.getState().applyEvent({
@@ -985,6 +1000,7 @@ describe('chatStore reducer', () => {
       readSeq: -1,
       lastMessageSeq: 0,
       lastUpdated: 2,
+      lastActivityAt: 2,
     });
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('done');
     serverRead('c1');
@@ -1034,6 +1050,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 50,
+      lastActivityAt: 50,
     });
     serverRead('c1');
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
@@ -1073,6 +1090,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 10,
+      lastActivityAt: 10,
     });
     serverRead('c1');
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
@@ -1107,6 +1125,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 20,
+      lastActivityAt: 20,
     });
     serverRead('c1');
     expect(deriveBadge(useChatStore.getState().chats['c1']!)).toBe('read');
@@ -1125,6 +1144,7 @@ describe('chatStore reducer', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 20,
+        lastActivityAt: 20,
       },
     ]);
     // Still read — the watermark and lastSeq survived the refetch.
@@ -1160,6 +1180,7 @@ describe('chatStore reducer', () => {
         chatId: 'c1',
         chatStatus: { state: activity === 'errored' ? 'failed' : 'idle', since: 0 },
         lastUpdated: 2,
+        lastActivityAt: 2,
       });
       expect(useChatStore.getState().chats['c1']!.openCallIds ?? []).toEqual([]);
       expect(deriveBadge(useChatStore.getState().chats['c1']!)).not.toBe('working');
@@ -1178,6 +1199,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 5,
+      lastActivityAt: 5,
     });
     s.applyEvent({
       type: 'chat.tool_call',
@@ -1199,6 +1221,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 1,
+      lastActivityAt: 1,
     });
     s.applyEvent({
       type: 'chat.tool_call',
@@ -1221,6 +1244,7 @@ describe('chatStore reducer', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 10,
+        lastActivityAt: 10,
       },
     ]);
     expect(useChatStore.getState().chats['c1']!.openCallIds ?? []).toEqual([]);
@@ -1259,6 +1283,7 @@ describe('chatStore reducer', () => {
       chatId: 'c1',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 20,
+      lastActivityAt: 20,
     });
     const row = useChatStore.getState().chats['c1']!;
     s.hydrate([{ ...row, chatStatus: { state: 'idle', since: 0 }, lastUpdated: 10 }]);
@@ -1667,6 +1692,7 @@ describe('chatStore reducer', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 9,
+        lastActivityAt: 9,
       },
     ]);
     const state = useChatStore.getState();
@@ -1701,6 +1727,7 @@ describe('chatStore reducer', () => {
         pinnedAt: 42,
         disabled: false,
         lastUpdated: 100,
+        lastActivityAt: 100,
       },
     ]);
     const row = useChatStore.getState().chats['c1']!;
@@ -1754,6 +1781,7 @@ describe('chatStore reducer', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 5,
+        lastActivityAt: 5,
         jobId: 'j1',
       },
     ]);
@@ -1782,6 +1810,7 @@ describe('chatStore reducer', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 100,
+        lastActivityAt: 100,
       },
     ]);
     expect(useChatStore.getState().chats['c1']?.jobId).toBe('j1');
@@ -1867,7 +1896,6 @@ describe('chatStore — chat.note (spec/04 § Notes to the agent)', () => {
       ['message', 2],
     ]);
     expect(list[0]?.line).toEqual({ type: 'note', label: 'Goal set', text: 'Keep going.' });
-    expect(list[1]).not.toHaveProperty('systemContext');
     expect(useChatStore.getState().chats['c1']?.lastSeq).toBe(2);
   });
 });
@@ -2124,6 +2152,7 @@ describe('chatStore message queueing (spec/04)', () => {
       chatStatus: { state: 'idle', since: 0 },
       permissionMode: 'default',
       lastUpdated: Date.now() + 1000,
+      lastActivityAt: Date.now() + 1000,
     } as never);
     expect(useChatStore.getState().timelines['c1']?.[0]?.queued).toBeFalsy();
   });
@@ -2426,6 +2455,7 @@ describe('chatStore — chat.stopped (a stopped or interrupted turn)', () => {
       chatStatus: { state: 'running', since: 0 },
       permissionMode: 'auto',
       lastUpdated: 5,
+      lastActivityAt: 5,
     });
     s.applyEvent({
       type: 'chat.stopped',
@@ -2484,6 +2514,7 @@ describe('chatStore — chat.stopped (a stopped or interrupted turn)', () => {
       chatStatus: { state: 'idle', since: 0, lastEnd: { turnId: 't1', cause: 'completed' } },
       permissionMode: 'auto',
       lastUpdated: 5,
+      lastActivityAt: 5,
     });
     expect(ends('c1')).toEqual([]);
   });
@@ -2687,6 +2718,7 @@ describe('chatStore — live voice-note transcription', () => {
       content: 'Context compressed · from 168k',
       seq: 1,
       compaction: { trigger: 'auto', preTokens: 168165 },
+      line: { type: 'compaction', trigger: 'auto', preTokens: 168165 },
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(1);
@@ -2725,6 +2757,7 @@ describe('chatStore — live voice-note transcription', () => {
       content: 'Permission mode → acceptEdits',
       seq: 4,
       permissionModeChange: 'acceptEdits',
+      line: { type: 'approval_mode', mode: 'acceptEdits' },
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(1);
@@ -2750,6 +2783,7 @@ describe('chatStore — live voice-note transcription', () => {
       seq: 4,
       permissionModeChange: 'plan',
       permissionModeChangeAutomatic: true,
+      line: { type: 'approval_mode', mode: 'plan', automatic: true },
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl[0]).toMatchObject({
@@ -2768,6 +2802,7 @@ describe('chatStore — live voice-note transcription', () => {
       content: 'Permission mode → acceptEdits',
       seq: 4,
       permissionModeChange: 'acceptEdits',
+      line: { type: 'approval_mode', mode: 'acceptEdits' },
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl[0]?.line).toEqual({ type: 'approval_mode', mode: 'acceptEdits' });
@@ -2783,6 +2818,7 @@ describe('chatStore — live voice-note transcription', () => {
       content: 'Permission mode → plan',
       seq: 2,
       permissionModeChange: 'plan',
+      line: { type: 'approval_mode', mode: 'plan' },
     } as const;
     s.applyEvent(ev);
     s.applyEvent(ev);
@@ -2799,6 +2835,7 @@ describe('chatStore — live voice-note transcription', () => {
       content: 'Permission mode → plan',
       seq: 1,
       permissionModeChange: 'plan',
+      line: { type: 'approval_mode', mode: 'plan' },
     });
     expect(useChatStore.getState().chats['c1']?.preview ?? null).toBeNull();
   });
@@ -2988,6 +3025,7 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
         since: 0,
       },
       lastUpdated: 1,
+      lastActivityAt: 1,
     });
   }
 
@@ -3011,6 +3049,7 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
       permissionMode: 'auto',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
     });
     expect(errorRows()).toHaveLength(0);
     expect(useChatStore.getState().chats['c1']?.chatStatus?.state).toBe('running');
@@ -3030,6 +3069,7 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
       permissionMode: 'auto',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
     });
     expect(errorRows()).toHaveLength(0);
   });
@@ -3059,6 +3099,7 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
       permissionMode: 'auto',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
     });
     const rows = errorRows();
     expect(rows).toHaveLength(1);
@@ -3083,6 +3124,7 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
       permissionMode: 'auto',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
     });
     expect(errorRows()).toHaveLength(0);
     expect(
@@ -3109,6 +3151,7 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
         permissionMode: 'auto',
         chatStatus: { state: 'failed', since: 0 },
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
       {
         type: 'chat.state',
@@ -3117,6 +3160,7 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
         permissionMode: 'auto',
         chatStatus: { state: 'running', since: 0 },
         lastUpdated: 2,
+        lastActivityAt: 2,
       },
     ]);
     expect(errorRows()).toHaveLength(0);
@@ -3135,6 +3179,7 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
       permissionMode: 'auto',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
     });
     expect(errorRows()).toHaveLength(0);
     s.applyEvent({
@@ -3169,6 +3214,7 @@ describe('chatStore — a chat model change arriving on chat.state', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
       permissionMode: 'auto',
       model: 'claude-opus-4-1',
     });
@@ -3191,6 +3237,7 @@ describe('chatStore — a chat model change arriving on chat.state', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
       permissionMode: 'auto',
     });
     expect(useChatStore.getState().chats['c1']?.model).toBe('claude-sonnet-4-6');
@@ -3320,6 +3367,12 @@ describe('chatStore — provider-switch handoff rows (spec/04 § Handoff budget)
     seq: 4,
     role: 'system' as const,
     content: 'Handed off to openai/gpt-6-astra — carried 12 of 80 entries',
+    line: {
+      type: 'provider_switch' as const,
+      harness: 'codex' as const,
+      model: 'openai/gpt-6-astra',
+      seededMessages: 12,
+    },
     sessionChange: {
       harness: 'codex' as const,
       model: 'openai/gpt-6-astra',
@@ -3353,6 +3406,7 @@ describe('chatStore — provider-switch handoff rows (spec/04 § Handoff budget)
       role: 'system',
       content: 'Continued in a linked fresh chat',
       handoffLink: { chatId: 'c2' },
+      line: { type: 'linked_chat', chatId: 'c2' },
     });
     expect(useChatStore.getState().timelines['c1']![0]).toMatchObject({
       kind: 'line',

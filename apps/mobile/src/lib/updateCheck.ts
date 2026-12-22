@@ -43,8 +43,8 @@ export interface PublishedApk {
   /** True when the box has published a build more recent than the one this
    *  phone is running — i.e. there is something to install, by whatever path. */
   newer: boolean;
-  /** The native runtime the published APK runs; absent from older releases. */
-  runtimeVersion?: string;
+  /** The native runtime the published APK runs. */
+  runtimeVersion: string;
   /**
    * The published build is newer AND on another runtime, so no update check
    * can bring this phone to it: only installing the APK will. A newer build on
@@ -88,23 +88,20 @@ export async function fetchPublishedApk(): Promise<PublishedApk | null> {
     gitSha: string;
     builtAt: string;
     file: string;
-    runtimeVersion?: string;
+    runtimeVersion: string;
   };
   const running = mobileBuildInfo();
   const newer = running.builtAt
     ? new Date(sidecar.builtAt).getTime() > new Date(running.builtAt).getTime()
     : sidecar.gitSha !== running.gitSha;
-  // A release from before the APK stated its runtime can only be judged by
-  // build time, as it always was.
-  const otherRuntime =
-    sidecar.runtimeVersion === undefined || sidecar.runtimeVersion !== Updates.runtimeVersion;
+  const otherRuntime = sidecar.runtimeVersion !== Updates.runtimeVersion;
   return {
     version: sidecar.version,
     gitSha: sidecar.gitSha,
     builtAt: sidecar.builtAt,
     url: apiUrl(`/api/download/${sidecar.file}`),
     newer,
-    ...(sidecar.runtimeVersion !== undefined ? { runtimeVersion: sidecar.runtimeVersion } : {}),
+    runtimeVersion: sidecar.runtimeVersion,
     needsInstall: newer && otherRuntime,
   };
 }

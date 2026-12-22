@@ -10,7 +10,6 @@ import { focusedWorkspace } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import type { Layout } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { usePadsStore } from '../stores/padsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { chat, group, groupRefs, layout, single, split, ws } from './layoutFixtures.js';
 
@@ -24,7 +23,6 @@ beforeEach(() => {
   );
   TAB_KINDS.chat.Content = Marker as never;
   TAB_KINDS.settings.Content = Marker as never;
-  usePadsStore.setState({ refresh: vi.fn(() => Promise.resolve()) } as never);
   useUiStore.setState({ zenMode: false });
   openWindow.mockReset().mockReturnValue(null);
 });

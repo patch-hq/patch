@@ -86,6 +86,7 @@ describe('Connection — auth.ok resends the currently-open chat focus', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
         goalSet: null,
         reminder: null,
         pendingWake: null,

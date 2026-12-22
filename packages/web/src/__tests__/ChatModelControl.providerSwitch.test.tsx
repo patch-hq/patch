@@ -17,7 +17,7 @@ import {
   type ChatRow,
   useChatStore,
   usePreferencesStore,
-  setModelCatalog,
+  setHostModels,
   resetModelCatalog,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
@@ -55,6 +55,7 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     lastUserActivity: 0,
     readSeq: -1,
     preview: null,
@@ -105,7 +106,7 @@ describe('model control — provider switch starts a linked chat', () => {
     useUiStore.getState().clearToasts();
     usePreferencesStore.setState({ preferences: { ...DEFAULT_SHARED_SETTINGS } });
     resetModelCatalog();
-    setModelCatalog({
+    setHostModels('d1', {
       status: 'ready',
       models: [
         { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
@@ -181,7 +182,7 @@ describe('model control — provider switch starts a linked chat', () => {
   });
 
   it('offers every model in the catalogue, ChatGPT included', () => {
-    setModelCatalog({
+    setHostModels('d1', {
       status: 'ready',
       models: [
         ...Array.from({ length: 7 }, (_, n) => ({ id: `m${n}`, label: `Model ${n}` })),
@@ -190,7 +191,7 @@ describe('model control — provider switch starts a linked chat', () => {
     });
     render(row({ model: 'm0' }));
     fireEvent.click(screen.getByTestId('chat-model'));
-    expect(screen.getAllByRole('option')).toHaveLength(8);
+    expect(document.querySelectorAll('[data-testid^="model-option-"]')).toHaveLength(8);
     expect(screen.getByTestId('model-option-openai/gpt-5-codex')).toBeInTheDocument();
   });
 });

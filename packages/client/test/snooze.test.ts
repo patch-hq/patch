@@ -189,6 +189,18 @@ describe('snoozeDeps', () => {
   });
 });
 
+describe('snoozeDeps without waiting for the set', () => {
+  it('stores the snooze as a change, with or without a set id', async () => {
+    const snoozeChat = vi.spyOn(api, 'snoozeChat').mockResolvedValue({} as never);
+    const deps = snoozeDeps({ toast: vi.fn(), leave: vi.fn() });
+    await deps.request('c1', 5, 's', false);
+    await deps.request('c2', null, undefined, false);
+    await vi.waitFor(() => expect(snoozeChat).toHaveBeenCalledTimes(2));
+    expect(snoozeChat).toHaveBeenCalledWith('c1', 5, 's', false, expect.anything());
+    expect(snoozeChat).toHaveBeenCalledWith('c2', null, undefined, false, expect.anything());
+  });
+});
+
 describe('useSnoozeChoices', () => {
   it('offers the rows at the account hours', () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

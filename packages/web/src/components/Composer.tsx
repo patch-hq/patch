@@ -25,6 +25,7 @@ import {
   usePresenceStore,
   providerConnectedForModel,
   usePreferencesStore,
+  useOfflineLabel,
 } from '@patch/client';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { ChatModelControl } from './ChatModelControl.js';
@@ -105,6 +106,7 @@ export function Composer({
   minimal = false,
 }: ComposerProps): JSX.Element {
   const offline = usePresenceStore((s) => s.connection) !== 'connected';
+  const offlineLabel = useOfflineLabel();
   const hostOnline = usePresenceStore((s) => s.hostOnline);
   const storedModel = useChatStore((s) => s.chats[chatId]?.model);
   const storedStatus = useChatStore((s) => s.chats[chatId]?.chatStatus);
@@ -134,7 +136,7 @@ export function Composer({
     );
     return () => window.clearTimeout(id);
   }, [outageResetsAt]);
-  const sendBlocked = (offline && isNewChat) || claudeDisconnected;
+  const sendBlocked = claudeDisconnected;
 
   const submitRef = useRef<SubmitFn | null>(null);
   const input = useComposerInput({
@@ -299,7 +301,7 @@ export function Composer({
         <ComposerInput
           input={input}
           inputTestId="composer-input"
-          placeholder={offline ? 'Reconnecting…' : placeholder}
+          placeholder={offlineLabel ?? placeholder}
           disabled={claudeDisconnected && !isNewChat}
           requireChord={false}
           onSubmit={handleSubmit}

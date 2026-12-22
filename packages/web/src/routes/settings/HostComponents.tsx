@@ -7,6 +7,7 @@ import { componentTaskId } from '../../lib/componentTasks.js';
 import { useAppTasksStore } from '../../stores/appTasksStore.js';
 import { sendToHost } from './hostWrite.js';
 import { Group, Row } from './ui.js';
+import { sizeLabel } from '../../lib/featureSetup.js';
 
 const COMPONENT_NAME: Record<string, string> = {
   kokoro: 'Read aloud',
@@ -17,13 +18,6 @@ const COMPONENT_NAME: Record<string, string> = {
 function stateLabel(state: string): string {
   const spaced = state.replace(/-/g, ' ');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-}
-
-/** `1_500_000_000` as `1.5 GB`; under a gigabyte, whole megabytes. */
-function sizeLabel(bytes: number): string {
-  return bytes >= 1_000_000_000
-    ? `${(bytes / 1_000_000_000).toFixed(1).replace(/\.0$/, '')} GB`
-    : `${Math.round(bytes / 1_000_000)} MB`;
 }
 
 export function HostComponents({ host }: { host: HostPresence }): JSX.Element | null {

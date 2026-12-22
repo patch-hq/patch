@@ -16,12 +16,14 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { useChatStore, usePresenceStore, type SettingsResponse } from '@patch/client';
+import { outbox, useChatStore, usePresenceStore, type SettingsResponse } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
-import { toastText } from './helpers/errorTitle';
 import { putSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
+import '../src/stores/pendingRows';
 
 const apiMocks = vi.hoisted(() => ({
   setLoop: vi.fn(async (..._a: unknown[]): Promise<unknown> => undefined),
@@ -32,12 +34,14 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
+const { useChatStatus } = await import('../src/components/chat/status/useChatStatus');
 
 const NOW = 1_800_000_000_000;
 
 function Harness(): React.ReactElement {
   const row = useChatStore((s) => s.chats['c1']);
-  return <ChatStatus chatId="c1" row={row} onReviewPending={() => {}} />;
+  const status = useChatStatus('c1', row, () => {});
+  return <ChatStatus chatId="c1" status={status} />;
 }
 
 function seed(extra: Record<string, unknown> = {}): void {
@@ -60,6 +64,8 @@ function seed(extra: Record<string, unknown> = {}): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetOutbox();
+  mockClientApi({ snoozeChat: apiMocks.snoozeChat });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.getState().setConnection('connected');
@@ -185,17 +191,24 @@ describe('snoozed', () => {
     expect(queryHost(past.root, byTestId('status-chip-snoozed'))).toBeNull();
   });
 
-  it('names the wake time; Unsnooze asks the server', () => {
+  it('names the wake time; Unsnooze asks the server', async () => {
     seed({ snoozedUntil: Date.now() + 60 * 60_000 });
     const r = renderRN(<Harness />);
     openSheet(r);
     expect(hasText(findHost(r.root, byTestId('status-snoozed')), 'Snoozed until')).toBe(true);
     actSync(() => findHost(r.root, byTestId('status-snoozed-unsnooze')).props.onPress());
-    expect(apiMocks.snoozeChat).toHaveBeenCalledWith('c1', null);
-    expect(useChatStore.getState().chats['c1']?.snoozedUntil).not.toBeNull();
+    await vi.waitFor(() =>
+      expect(apiMocks.snoozeChat).toHaveBeenCalledWith(
+        'c1',
+        null,
+        undefined,
+        false,
+        expect.anything(),
+      ),
+    );
   });
 
-  it('a failed unsnooze keeps the wake time and surfaces the error', async () => {
+  it('a refused unsnooze stays in the outbox as not sent and raises no toast', async () => {
     apiMocks.snoozeChat.mockRejectedValueOnce(new Error('boom'));
     const wake = Date.now() + 60_000;
     seed({ snoozedUntil: wake });
@@ -203,11 +216,9 @@ describe('snoozed', () => {
     openSheet(r);
     actSync(() => findHost(r.root, byTestId('status-snoozed-unsnooze')).props.onPress());
     await vi.waitFor(() => {
-      expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBe(wake);
+      expect(outbox.list()[0]?.failure?.detail).toContain('boom');
     });
-    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Unsnooze failed'))).toBe(
-      true,
-    );
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 });
 

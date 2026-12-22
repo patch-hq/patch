@@ -22,7 +22,7 @@ import {
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -102,7 +102,7 @@ function host(backend: SdkBackend, cfg: DurableTurnConfig): Daemon {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     durableTurns: cfg,
     emit: (e) => void events.push(e),
     logger: silent,

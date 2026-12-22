@@ -8,7 +8,7 @@ import type { ChatPart } from './context.js';
 import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
 
 export type ChatSpawnerHost = ChatPart<
-  'chatEvents' | 'goals' | 'permissionMode' | 'pump',
+  'chatEvents' | 'goals' | 'permissionMode' | 'intake',
   'defaultModel' | 'generateChatId' | 'hostId' | 'folderAccount'
 >;
 
@@ -40,14 +40,19 @@ export class ChatSpawner {
     beforeFirstTurn?: (chatId: string) => Promise<void>,
   ): Promise<string> {
     const created = await this.create(req);
-    if (!created.fresh) return created.chatId;
+    if (!created.fresh) {
+      // A repeat is confirmed again: the first answer may never have reached the server.
+      this.emitSpawned(created.chatId);
+      this.host.emitState(created.chatId);
+      return created.chatId;
+    }
     const { chatId } = created;
     await beforeFirstTurn?.(chatId);
     if (req.prompt !== undefined && req.prompt.length > 0) {
       const localId = randomUUID();
       // Run in the background; failures surface as chat.error rather than rejecting the spawn (the chat exists either way).
       // Sent through the pump like any message, so the chat's notes ride with it and input arriving DURING it joins the turn (spec/04).
-      void this.host.pump
+      void this.host.intake
         .sendInput(
           req.source === undefined
             ? { chatId, message: req.prompt, localId }
@@ -200,6 +205,7 @@ export class ChatSpawner {
       folder: state.folder,
       ...(parentChatId !== undefined ? { parentChatId } : {}),
       ...(parentName ? { parentChatName: parentName } : {}),
+      ...(state.subagent !== undefined ? { subagentOf: state.subagent.parentChatId } : {}),
       ...(state.model !== undefined ? { model: state.model } : {}),
     });
   }

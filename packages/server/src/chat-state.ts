@@ -61,11 +61,10 @@ export interface ChatState {
   recompute(chatId: string): Promise<void>;
   accountStatesChanged(): void;
   readMarkChanged(chatIds: readonly string[]): void;
-  /** Reads every chat of the host again against where the host is now; resolves to those that changed. */
-  /** Every chat of the host reads its status again; `away` is how the host stood when it changed, for a change that may be undone before it is read. */
+  /** Every chat of the host reads its status again, each told as it moves; `away` is how the host stood when it changed, for a change that may be undone before it is read. Resolves to those that changed. */
   hostAwayChanged(hostId: string, away?: AwayHost | null): Promise<ChatStateEvent[]>;
-  /** The chats a host's outage mattered to: a turn in flight, a message held, or used since `activeSince`. */
-  chatsTouchedByOutage(hostId: string, activeSince: number): Promise<string[]>;
+  /** The chats a host's outage interrupted: a turn in flight or a message held. */
+  chatsTouchedByOutage(hostId: string): Promise<string[]>;
   midTurnChatIds(hostId: string): string[];
   hostGonePhrase(hostId: string, hostName: string): string;
   isHostAway(hostId: string): boolean;

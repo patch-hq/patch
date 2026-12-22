@@ -43,5 +43,7 @@ export function registerAccountEvents(conn: Connection): void {
   conn.own('signin.requested', (event) =>
     useSignInStore.getState().add({ id: event.id, label: event.label, expiresAt: event.expiresAt }),
   );
-  conn.own('signin.resolved', (event) => useSignInStore.getState().remove(event.id));
+  conn.own('signin.resolved', (event) =>
+    useSignInStore.getState().resolved(event.id, event.outcome),
+  );
 }

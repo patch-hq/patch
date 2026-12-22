@@ -2,6 +2,7 @@
 //
 // Renders header + event stream + composer. Real diff viewer + file browser
 // land in group 19 (the Monaco editor right-rail).
+import { useChatRow } from '../lib/chatRows.js';
 import type { JSX } from 'react';
 import { useCallback, useState } from 'react';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
@@ -9,7 +10,9 @@ import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
-import { type Connection, useChatStore, isAskOutstanding } from '@patch/client';
+import { type ChatRow, type Connection, useChatStore, isAskOutstanding } from '@patch/client';
+import { useChatStatus } from '../chat/useChatStatus.js';
+import { AgentRow } from '../components/AgentRow.js';
 import { ChatBar } from '../components/ChatBar.js';
 import { SubscribedRows } from '../chat/SubscribedRows.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
@@ -21,7 +24,6 @@ import { ParentChatBar } from '../components/ParentChatBar.js';
 import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
 import { TaskBar } from '../components/TaskBar.js';
 import { ReminderBanner } from '../components/ReminderBanner.js';
-import { ManagerBar } from '../components/ManagerBar.js';
 import { WakeBar } from '../components/WakeBar.js';
 import { JobTickBar } from '../components/JobTickBar.js';
 import { api } from '../api/rest.js';
@@ -78,7 +80,35 @@ export function ChatRoute({
   initialSeq: number | null;
   onSeqConsumed?: () => void;
 }): JSX.Element {
-  const row = useChatStore((s) => s.chats[chatId]);
+  const row = useChatRow(chatId);
+  return row ? (
+    <ChatPane
+      ws={ws}
+      row={row}
+      focused={focused}
+      initialSeq={initialSeq}
+      {...(onSeqConsumed ? { onSeqConsumed } : {})}
+    />
+  ) : (
+    <ChatNotFound chatId={chatId} />
+  );
+}
+
+function ChatPane({
+  ws,
+  row,
+  focused,
+  initialSeq,
+  onSeqConsumed,
+}: {
+  ws: Connection | null;
+  row: ChatRow;
+  focused: boolean;
+  initialSeq: number | null;
+  onSeqConsumed?: () => void;
+}): JSX.Element {
+  const { chatId } = row;
+  const { status, archiveArtifact } = useChatStatus(row);
   // spec/04 § Branching — the chat's track graph (undefined until the host
   // publishes one; a single-root graph shows no switcher).
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY_TIMELINE);
@@ -90,10 +120,10 @@ export function ChatRoute({
   const hostOnline = !useChatStore((st) => isHostAway(st.chats[chatId]?.chatStatus));
 
   // A turned-off Speakers thread loses its composer (spec/06); the Manager's flag leaves its chat usable.
-  const disabledThread: boolean = (row?.disabled ?? false) && chatId !== SPECIAL_THREAD_IDS.manager;
+  const disabledThread: boolean = (row.disabled ?? false) && chatId !== SPECIAL_THREAD_IDS.manager;
   const composerBlocked: boolean = disabledThread;
 
-  const { editedToBranchRef } = useChatOpen(chatId, ws, focused, row?.snoozeRecords);
+  const { editedToBranchRef } = useChatOpen(chatId, ws, focused, row.snoozeRecords);
   const scroll = useTranscriptScroll({ chatId, timeline, initialSeq, onSeqConsumed });
   const { streamRef, contentRef, windowStart, expandTo } = scroll;
 
@@ -102,7 +132,7 @@ export function ChatRoute({
   const meetingShown = isMeetingShown(meeting, meetingFolded);
   const chatDrop = useWholeChatDrop({ chatId, noComposer: composerBlocked });
   const actions = useChatActions(chatId, ws, timeline);
-  const turns = useTurnActions(chatId, ws, timeline, row?.model, editedToBranchRef);
+  const turns = useTurnActions(chatId, ws, timeline, row.model, editedToBranchRef);
   const { promoteHover, pendingApprovalCount } = actions;
   const { turnEdit, handleFork, endTurnEdit } = turns;
 
@@ -121,10 +151,6 @@ export function ChatRoute({
     handleHookUseSuggestion,
   } = useSend({ chatId, ws, row, turnEdit, handleFork, endTurnEdit });
 
-  if (!row) {
-    return <ChatNotFound chatId={chatId} />;
-  }
-
   async function handleAddToTodo(message: string, files: OutgoingFile[]): Promise<boolean> {
     try {
       await addToTodoList(chatId, message, files);
@@ -141,7 +167,7 @@ export function ChatRoute({
       pushError(errorCopy.title('notConnected'));
       return;
     }
-    const warning = stopWarning(row?.runningAgents);
+    const warning = stopWarning(row.runningAgents);
     if (
       warning &&
       !(await useUiStore.getState().confirm({ ...warning, confirmLabel: 'Stop', danger: true }))
@@ -183,7 +209,7 @@ export function ChatRoute({
           {chatDrop.dropBlocked ? 'Can’t attach right now' : 'Drop to attach'}
         </div>
       ) : null}
-      <ChatBar row={row} />
+      <ChatBar row={row} status={status} onArchiveItem={archiveArtifact} />
       {/* Under the header, not across the top of the window: up there it sat
           on the desktop's traffic lights and the header's buttons. Only the
           focused pane draws it, so a split view shows it once. */}
@@ -202,7 +228,6 @@ export function ChatRoute({
         />
       ) : null}
       <RunningProblemsBanner chatId={chatId} />
-      {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar row={row} /> : null}
       <ReminderBanner row={row} />
       <ProviderContextPanel chatId={chatId} />
       <WakeBar row={row} />
@@ -297,8 +322,9 @@ export function ChatRoute({
               />
             ) : null}
             <NeedsYouBar chatId={chatId} />
-            <ChatDecisionCards chatId={chatId} decisions={row?.decisions} />
+            <ChatDecisionCards chatId={chatId} decisions={row.decisions} />
             <ChatHostBanner row={row} />
+            <AgentRow agents={status.agents} />
             <Composer
               key={chatId}
               chatId={chatId}

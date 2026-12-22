@@ -31,7 +31,10 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     title: 'Server',
     group: 'Setup',
     intro: 'Where your chats are kept.',
-    sections: [{ entries: ['server-info', 'server-backups', 'server-move'] }],
+    sections: [
+      { entries: ['server-info', 'server-backups', 'server-move'] },
+      { title: 'Connection', entries: ['server-connection'] },
+    ],
   },
   {
     id: 'hosts',
@@ -182,7 +185,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
       "The chat that keeps an eye on all the others: where it runs, what it's told, and its voice.",
     experimental: 'experimentalManager',
     sections: [
-      { title: 'Home', entries: ['manager-home'] },
+      { title: 'Home', entries: ['manager-auto', 'manager-home'] },
       {
         title: 'Prompts',
         entries: ['prompt:agent.manager-prompt', 'prompt:voice.manager.prompt'],

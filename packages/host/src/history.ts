@@ -41,7 +41,7 @@ export function createClaudeSessionProbe(opts: ClaudeSessionProbeOptions = {}): 
   return {
     hasSession({ folder, sessionId, chatDir }) {
       if (chatDir !== undefined) {
-        return findTranscript({ chatDir, folder, sessionId, claudeProjectsRoot: root }) !== null;
+        return findTranscript({ chatDir, folder, sessionId }) !== null;
       }
       return existsSync(join(root, encodeFolder(folder), `${sessionId}.jsonl`));
     },

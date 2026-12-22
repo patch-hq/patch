@@ -114,7 +114,7 @@ describe('AskUserQuestion — question card, not a permission prompt', () => {
     });
   });
 
-  it('the submit button is disabled until every question has an answer', () => {
+  it('the submit button is disabled until a question has an answer', () => {
     askQuestion();
     const r = renderRN(<ChatDetailScreen />);
     const submit = findHost(r.root, byTestId('question-submit'));

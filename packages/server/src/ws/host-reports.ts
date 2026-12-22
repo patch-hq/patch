@@ -11,7 +11,7 @@ import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 
 export interface HostReportsDeps {
-  registry: Pick<Registry, 'listedHostIds' | 'managerHostId' | 'hostName' | 'markHostReported'>;
+  registry: Pick<Registry, 'listedHostIds' | 'hostName' | 'markHostReported'>;
   hostLink: Pick<HostLink, 'onlineHostIds' | 'isOnline'>;
   connections: Pick<SurfaceConnections, 'sendToAll'>;
   /** Absent: reports carry no verdict. */
@@ -41,18 +41,12 @@ export class HostReports {
     return ids;
   }
 
-  /** The registry's explicit choice, else the first registered host. */
-  private managerHostId(): string | null {
-    return this.deps.registry.managerHostId() ?? this.registeredHostIds()[0] ?? null;
-  }
-
-  /** The name, the Manager flag and the version verdict belong to the server, not to what the host reports. */
+  /** The name and the version verdict belong to the server, not to what the host reports. */
   private withServerOwnedFields(event: HostInfoEvent): HostInfoEvent {
     const name = this.deps.registry.hostName(event.hostId);
     return {
       ...event,
       ...(name !== undefined ? { hostName: name } : {}),
-      runsManager: this.managerHostId() === event.hostId,
       compat: this.deps.serverVersion
         ? hostCompat(event.hostVersion, this.deps.serverVersion)
         : undefined,

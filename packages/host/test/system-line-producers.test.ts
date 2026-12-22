@@ -10,7 +10,7 @@ import type { ChatMessageEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), 'patch-lines-'));
@@ -21,7 +21,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

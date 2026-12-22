@@ -35,8 +35,8 @@ export interface ChatRow {
   /** A special thread turned off (spec/06 § Disabled). `false` for ordinary chats. */
   disabled: boolean;
   lastUpdated: number;
-  /** ms epoch the chat last really did something; a row shows this, not `lastUpdated`, which also moves on hide and snooze. Absent from an older host. */
-  lastActivityAt?: number;
+  /** ms epoch the chat last really did something; a row shows this, not `lastUpdated`, which also moves on hide and snooze. */
+  lastActivityAt: number;
   /**
    * ms epoch of the user's own last activity on this chat — when they last
    * sent a message, or chat creation if they never have (spec/14 § Sidebar
@@ -180,6 +180,8 @@ export interface ChatRow {
   parentChatId?: string;
   /** The parent's name as the host knew it at spawn; used when the parent is not in the local store. */
   parentChatName?: string;
+  /** The chat this is a `patch_agent` subagent of, from `chat.spawned` and `chat.state`; no list shows such a chat. */
+  subagentOf?: string;
   /**
    * The model this chat is running on: what it spawned with (`chat.spawned`),
    * then whatever a later change made it (`chat.state`, spec/04 § Model). Shown
@@ -212,9 +214,8 @@ export interface ChatRow {
    * RUNNING, as the host counted them (`chat.state`, spec/02 § Background
    * task completions). Drives the sidebar's `background` badge.
    *
-   * `null` is UNKNOWN and is never rendered as anything: a host that predates
-   * the field reports nothing, and a row that has not yet heard a state frame
-   * knows nothing either. `0` is the positive claim that nothing is running.
+   * `null` is UNKNOWN and is never rendered as anything: a row that has not
+   * yet heard a state frame knows nothing. `0` is the positive claim that nothing is running.
    * The distinction is the whole point — drawing "nothing running" from silence
    * is the guess this field exists to avoid (spec/12 — NO FALLBACK).
    *

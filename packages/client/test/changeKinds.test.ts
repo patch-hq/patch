@@ -26,7 +26,7 @@ import {
 } from '../src/index.js';
 import { clearDeviceCopies } from '../src/copy/deviceCopy.js';
 import { emptyRow } from '../src/chat/rows.js';
-import { memory } from './memory.js';
+import { memory, wire } from './memory.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 async function submit(...args: Parameters<typeof submitChange>): Promise<string> {
@@ -73,6 +73,13 @@ describe('change kinds send an absolute value or a device-chosen id', () => {
       'snoozeChat',
       ['a', 5, undefined, false, signal],
     ],
+    [
+      'chat.snooze',
+      { chatId: 'a', snoozedUntil: 5, setId: 's', waitForSet: true },
+      'snoozeChat',
+      ['a', 5, 's', true, signal],
+    ],
+    ['chat.hide', { chatId: 'a', hidden: true }, 'hideChat', ['a', true, signal]],
     ['chat.archive', { chatId: 'a', archived: true }, 'archiveChat', ['a', true, signal]],
     ['chat.delete', { chatId: 'a', deleted: true }, 'deleteChat', ['a', signal]],
     ['chat.delete', { chatId: 'a', deleted: false }, 'restoreChat', ['a', signal]],
@@ -120,6 +127,7 @@ describe('change kinds send an absolute value or a device-chosen id', () => {
     expect(apply('chat.read', {}).readSeq).toBe(9);
     expect(apply('chat.read', {}, emptyRow('a', '/f') as typeof row)).toEqual(emptyRow('a', '/f'));
     expect(apply('chat.snooze', { snoozedUntil: 3 }).snoozedUntil).toBe(3);
+    expect(apply('chat.hide', { hidden: true }).hidden).toBe(true);
     expect(apply('chat.archive', { archived: true }).status).toBe('archived');
     expect(apply('chat.archive', { archived: false }).status).toBe('active');
     expect(apply('chat.delete', { deleted: true }).status).toBe('deleted');
@@ -133,6 +141,41 @@ describe('change kinds send an absolute value or a device-chosen id', () => {
       name: 'Fresh',
     });
     expect(pendingChatRow(spawn).name).toBeNull();
+  });
+});
+
+describe('frames the server takes over the socket', () => {
+  beforeEach(() => {
+    wire.sent = [];
+  });
+  const kinds = changeKinds as unknown as Record<
+    string,
+    { send(b: unknown, s: AbortSignal): Promise<void> }
+  >;
+
+  it('go at once while the socket is connected', async () => {
+    const lane = (n: string, b: unknown): string =>
+      (changeKinds as unknown as Record<string, { lane(b: unknown): string }>)[n]!.lane(b);
+    expect(lane('chat.effort', { chatId: 'a' })).toBe('a');
+    expect(lane('chat.assign', { chatId: 'a' })).toBe('a');
+    await kinds['chat.effort']!.send({ chatId: 'a', effort: 'high' }, signal);
+    await kinds['chat.assign']!.send({ chatId: 'a', taskId: 't' }, signal);
+    expect(wire.sent).toHaveLength(2);
+    expect(wire.sent[0]).toMatchObject({
+      type: 'chat.effort_request',
+      chatId: 'a',
+      effort: 'high',
+    });
+  });
+
+  it('wait for the socket when it is down, then go', async () => {
+    usePresenceStore.setState({ connection: 'reconnecting' });
+    const sent = kinds['chat.effort']!.send({ chatId: 'a', effort: 'high' }, signal);
+    await settle();
+    expect(wire.sent).toHaveLength(0);
+    usePresenceStore.setState({ connection: 'connected' });
+    await sent;
+    expect(wire.sent).toHaveLength(1);
   });
 });
 
@@ -161,21 +204,30 @@ describe('submitChange', () => {
     ]);
   });
 
-  it("shows the server's own words when it refuses, and the error's text for anything else", async () => {
+  it("shows a plain sentence when it refuses, with the server's own words kept as detail", async () => {
     vi.spyOn(api, 'pinChat').mockRejectedValue(
       new ApiError(409, 'conflict', { error: 'conflict', message: 'nope' }),
     );
     const id = await submitChange('chat.pin', { chatId: 'a', pinned: true });
     await settle();
-    expect(outbox.get('a', id)!.failure?.message).toBe('nope');
+    expect(outbox.get('a', id)!.failure).toMatchObject({
+      message: 'Host refused',
+      detail: 'conflict: nope',
+    });
     vi.spyOn(api, 'archiveChat').mockRejectedValue(new ApiError(500, 'internal', null));
     const bare = await submitChange('chat.archive', { chatId: 'd', archived: true });
     await settle();
-    expect(outbox.get('d', bare)!.failure?.message).toBe('internal');
+    expect(outbox.get('d', bare)!.failure).toMatchObject({
+      message: 'Host refused',
+      detail: 'HTTP 500',
+    });
     vi.spyOn(api, 'renameChat').mockRejectedValue(new Error('odd'));
     const other = await submitChange('chat.rename', { chatId: 'c', name: 'x' });
     await settle();
-    expect(outbox.get('c', other)!.failure?.message).toBe('odd');
+    expect(outbox.get('c', other)!.failure).toMatchObject({
+      message: 'Host refused',
+      detail: 'odd',
+    });
   });
 
   it('refuses a change it has no kind for', async () => {
@@ -194,7 +246,7 @@ describe('what a screen reads from the outbox', () => {
     const id = await submit('chat.pin', { chatId: 'a', pinned: true });
     await act(settle);
     expect(stats.current()).toMatchObject({ waiting: 0, notSent: 1 });
-    expect(lane.current().map((c) => [c.phase, c.reason])).toEqual([['notSent', 'no']]);
+    expect(lane.current().map((c) => [c.phase, c.reason])).toEqual([['notSent', 'Host refused']]);
     vi.spyOn(api, 'pinChat').mockResolvedValue({});
     act(() => sendAgain('a', id));
     await act(settle);

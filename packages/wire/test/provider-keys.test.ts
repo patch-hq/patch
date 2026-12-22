@@ -55,7 +55,6 @@ describe('host.host', () => {
       hostVersion: '1.0.0',
       updateAvailable: false,
       permissionModeDefault: 'default',
-      runsManager: true,
       backends: [],
       components: [],
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },

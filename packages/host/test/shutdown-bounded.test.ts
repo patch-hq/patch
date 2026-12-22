@@ -19,7 +19,7 @@ import { buildControl } from '../src/control/app.js';
 import { testControlDeps } from './helpers/controlDeps.js';
 import { createServerLink } from '../src/serverLink.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const idle: SdkBackend = withSessions({
@@ -40,7 +40,7 @@ describe('flushHistory writes only the chats that moved', () => {
         hostId: 'd1',
         metaStore: store,
         sdkBackend: withSessions(idle),
-        accountService: fakeAccountService(),
+        ...withAvailability(fakeAccountService()),
         emit: () => {},
         logger,
         now: () => 1_700_000_000_000,

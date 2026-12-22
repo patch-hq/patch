@@ -43,9 +43,9 @@ async function openPage(page: Page, name: string): Promise<void> {
 
 test.describe('Settings rows — label and value are distinct, bordered fields', () => {
   // The shared settings (spec/01 § Settings) carry a Kokoro voice and a
-  // chat-name interval, so both fields have a value to size to.
+  // cleanup period, so both fields have a value to size to.
   test.beforeEach(async ({ page }) => {
-    await stubSettingsApi(page, { preferences: { kokoroVoice: 'af_heart', chatNameInterval: 3 } });
+    await stubSettingsApi(page, { preferences: { kokoroVoice: 'af_heart', cleanupPeriodDays: 3 } });
   });
 
   for (const f of FIELDS) {

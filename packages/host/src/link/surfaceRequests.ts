@@ -1,12 +1,6 @@
-import { AcpRegistry } from '../acpRegistry.js';
-import { CodexAccounts } from '../codexAccounts.js';
-import { ModelEndpointRegistry } from '../modelEndpoints.js';
 import { Daemon } from '../chatRunner.js';
-import { ChatMoveError } from '../chatMove.js';
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
-import { CLAUDE_BACKEND_ID } from '../host.js';
-import { collectModels } from '../link/hostOps.js';
 import { FolderRegistry } from '../folders.js';
 import { draftGoalFor } from '../goalDraft.js';
 import { ModelCatalog } from '../modelCatalog.js';
@@ -62,7 +56,7 @@ export async function handleSkillsRequest(
       paths[name] ??= file;
     }
     const names = Object.keys(paths).sort();
-    // Each skill's whole frontmatter by field; `descriptions` stays for older surfaces. Unreadable or field-less files are left out.
+    // Each skill's whole frontmatter by field, and each description on its own. Unreadable or field-less files are left out.
     const descriptions: Record<string, string> = {};
     const frontmatter: Record<string, Record<string, string>> = {};
     for (const name of names) {
@@ -99,60 +93,25 @@ export async function handleSkillsRequest(
   }
 }
 
-// Answers the model-picker request from the host catalogue; a credential or upstream failure is `ok:false`.
+// Answers the model-picker request from the host catalogue; a backend that cannot answer is an error against it beside the others' models.
 export async function handleModelsRequest(
   event: import('@patch/wire').PatchModelsRequestEvent,
   catalog: ModelCatalog,
   sender: (e: WireEvent) => void,
   logger: Logger,
   hostId: string,
-  codex?: CodexAccounts,
-  endpoints?: ModelEndpointRegistry,
-  acp?: AcpRegistry,
 ): Promise<void> {
-  // Each entry names its backend; a failed backend is an error against it beside the others' models.
-  if (codex) {
-    const { models, errors } = await collectModels({ catalog, codex, endpoints, acp });
-    sender({
-      type: 'patch.models.response',
-      requestId: event.requestId,
-      hostId,
-      models,
-      errors,
-      fetchedAt: new Date().toISOString(),
-      ...(event.forSurfaceId ? { forSurfaceId: event.forSurfaceId } : {}),
-    });
-    return;
-  }
-  try {
-    const snapshot = await catalog.get();
-    sender({
-      type: 'patch.models.response',
-      requestId: event.requestId,
-      hostId,
-      models: snapshot.models.map((m) => ({ ...m, backend: CLAUDE_BACKEND_ID })),
-      errors: [],
-      fetchedAt: snapshot.fetchedAt,
-      ...(event.forSurfaceId !== undefined ? { forSurfaceId: event.forSurfaceId } : {}),
-    });
-  } catch (err) {
-    const message = (err as Error).message;
-    logger.warn({ err: message }, 'patch.models.request: catalogue read failed');
-    sender({
-      type: 'patch.models.response',
-      requestId: event.requestId,
-      hostId,
-      models: [],
-      errors: [
-        {
-          backend: CLAUDE_BACKEND_ID,
-          code: /oauth/i.test(message) ? 'oauth_unavailable' : 'upstream',
-          message,
-        },
-      ],
-      ...(event.forSurfaceId !== undefined ? { forSurfaceId: event.forSurfaceId } : {}),
-    });
-  }
+  const { models, errors, fetchedAt } = await catalog.read();
+  for (const e of errors) logger.warn({ backend: e.backend, err: e.message }, 'model list failed');
+  sender({
+    type: 'patch.models.response',
+    requestId: event.requestId,
+    hostId,
+    models,
+    errors,
+    fetchedAt,
+    ...(event.forSurfaceId ? { forSurfaceId: event.forSurfaceId } : {}),
+  });
 }
 
 /** Translates natural-language schedule input; a null from the translator is `ok:false`, never a guessed RRULE. */
@@ -274,44 +233,5 @@ export async function handleFoldersBrowseRequest(
       ok: false,
       error: { code, message: (err as Error).message },
     });
-  }
-}
-
-export function handleChatMoveRequest(
-  event: import('@patch/wire').PatchChatMoveRequestEvent,
-  daemon: Daemon,
-  sender: (e: WireEvent) => void,
-  logger: Logger,
-  hostId: string,
-): void {
-  const base = {
-    type: 'patch.chat_move.response' as const,
-    requestId: event.requestId,
-    hostId,
-    chatId: event.chatId,
-    op: event.op,
-  };
-  try {
-    // The only thing a server still asks: retire an old copy.
-    if (event.op === 'retire' && event.force === true) {
-      // Stopping running work takes a moment: answer when done.
-      void daemon.lifecycle
-        .retireTakenOverChat(event.chatId)
-        .then(() => sender({ ...base, ok: true }))
-        .catch(refuse);
-      return;
-    }
-    throw new ChatMoveError(
-      'unsupported',
-      `this host no longer copies chats between hosts (${event.op}); moving starts a new linked chat`,
-    );
-  } catch (err) {
-    refuse(err);
-  }
-  function refuse(err: unknown): void {
-    const code = err instanceof ChatMoveError ? err.code : 'internal';
-    const message = (err as Error).message;
-    logger.warn({ op: event.op, chatId: event.chatId, code, err: message }, 'chat move refused');
-    sender({ ...base, ok: false, error: { code, message } });
   }
 }

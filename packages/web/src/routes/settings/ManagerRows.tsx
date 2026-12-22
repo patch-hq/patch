@@ -1,17 +1,79 @@
-// The Manager rows the generic rows cannot draw: what is waiting to be sent to
-// the Manager, and the current session.
+// The Manager rows the generic rows cannot draw: where it lives, what is
+// waiting to be sent to it, and the current session.
 
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS, finishedStatusLine, count, errorCopy } from '@patch/wire';
-import { api } from '../../api/rest.js';
+import { hostNameOf, useChatRow, useChatStore, usePresenceStore } from '@patch/client';
+import { api, ApiError } from '../../api/rest.js';
+import { MoveChatModal } from '../../components/MoveChatModal.js';
+import { Toggle } from '../../components/Toggle.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { serverSays } from './ManagerHomeGroup.js';
 import { Row } from './ui.js';
 
 export const MANAGER_SESSION_QUERY = ['manager-session'] as const;
 export const MANAGER_FINISHED_QUERY = ['manager-finished'] as const;
+
+/** The server's own sentence for a refusal, else the thrown message. */
+export function serverSays(e: unknown): string {
+  if (e instanceof ApiError) {
+    const m = (e.body as { message?: unknown } | null)?.message;
+    if (typeof m === 'string' && m !== '') return m;
+  }
+  return (e as Error).message;
+}
+
+/** Auto manager is the Manager's `disabled` flag turned the other way round (spec/06 § Auto manager). */
+export function ManagerAutoRow(): JSX.Element {
+  const row = useChatRow(SPECIAL_THREAD_IDS.manager);
+  const patchRow = useChatStore((s) => s.patchRow);
+  const pushError = useUiStore((s) => s.pushError);
+
+  async function setAuto(next: boolean): Promise<void> {
+    patchRow(SPECIAL_THREAD_IDS.manager, { disabled: !next });
+    try {
+      await api.disableChat(SPECIAL_THREAD_IDS.manager, !next);
+    } catch (err) {
+      patchRow(SPECIAL_THREAD_IDS.manager, { disabled: next });
+      pushError(errorCopy.failed('update'), { detail: err as Error });
+    }
+  }
+
+  return (
+    <Row title="Auto manager" testid="manager-auto-row">
+      <Toggle
+        checked={row !== undefined && !row.disabled}
+        onChange={(next) => void setAuto(next)}
+        ariaLabel="Auto manager"
+        testid="manager-auto"
+        disabled={!row}
+      />
+    </Row>
+  );
+}
+
+/** Home → the host and folder the Manager chat lives in; Move is the ordinary chat move. */
+export function ManagerHomeRow(): JSX.Element {
+  const row = useChatRow(SPECIAL_THREAD_IDS.manager);
+  const host = usePresenceStore((s) => (row ? s.hosts[row.hostId] : undefined));
+  const [moving, setMoving] = useState(false);
+  const sub = row ? `${host ? hostNameOf(host, row.hostId) : row.hostId} · ${row.folder}` : '';
+  return (
+    <Row title="Home host" sub={sub} testid="manager-home">
+      <button
+        type="button"
+        className="set-link"
+        data-testid="manager-home-move"
+        disabled={!row}
+        onClick={() => setMoving(true)}
+      >
+        Move…
+      </button>
+      {moving && row ? <MoveChatModal row={row} onClose={() => setMoving(false)} /> : null}
+    </Row>
+  );
+}
 
 /** Finished chats → what is waiting and when the last delivery went (spec/06 § Finished chats). */
 function useFinishedStatusLine(): JSX.Element | string {

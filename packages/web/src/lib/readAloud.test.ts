@@ -1,22 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { plainSpeech, useReadAloud } from './readAloud.js';
+import { useReadAloud } from './readAloud.js';
 
 class FakeUtterance {
   onend: (() => void) | null = null;
   onerror: ((e: { error: string }) => void) | null = null;
   constructor(public text: string) {}
 }
-
-describe('plainSpeech', () => {
-  it('drops markdown furniture', () => {
-    expect(plainSpeech('# Title\n\nSome **bold** and [a link](http://x.y) `code`.')).toBe(
-      'Title. Some bold and a link code.',
-    );
-  });
-  it('skips fenced code silently', () => {
-    expect(plainSpeech('a\n```js\nlet x=1\n```\nb')).toBe('a. b');
-  });
-});
 
 describe('useReadAloud', () => {
   const speakFn = vi.fn();

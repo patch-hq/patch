@@ -2,6 +2,7 @@
 // a visible tab, a bottom-nav row for the subject of the focused group. Nothing is read
 // from the URL or from `chatStore.activeChatId` (spec/14 § Sidebar §7).
 
+import { useListViewStore } from '@patch/client';
 import { focusChat } from './helpers/focusChat.js';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -58,7 +59,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.setState({ errors: [] });
     useUiStore.getState().setSearchQuery('');
     useUiStore.getState().resolveConfirm(false);

@@ -1,36 +1,18 @@
 import type { ChatState } from '../chatState.js';
-import { sendOptionsToChatInput, type SendInputOptions } from '../sendOptions.js';
+import type { SendInputOptions } from '../sendOptions.js';
 import type { ChatPart } from './context.js';
 import { isPersonsMessage } from './turnRequest.js';
 
 export type AdmissionHost = ChatPart<
-  | 'chatLog'
-  | 'delegates'
-  | 'hostFacts'
-  | 'lifecycle'
-  | 'pending'
-  | 'recovery'
-  | 'parks'
-  | 'turnControl'
-  | 'startup'
-  | 'pump',
+  'chatLog' | 'delegates' | 'hostFacts' | 'lifecycle' | 'turnControl' | 'startup' | 'intake',
   'hostId' | 'emit'
 >;
 
-/** Whether a message is taken now, sent back to the server's queue, or recognised as one already held. */
+/** Acknowledging a message, and recognising one already held. */
 export class Admission {
-  /** Chats whose first turn is a fork's, sent back while the chat was busy. */
-  readonly forkWaiting = new Set<string>();
-  /** Chats that sent a turn back during the current pump. */
-  readonly sentBack = new Set<string>();
-  private readonly seenLocalIds = new Map<string, Set<string>>();
   private readonly acceptWaiters = new Map<string, () => void>();
 
   constructor(private readonly host: AdmissionHost) {}
-
-  forget(chatId: string): void {
-    this.seenLocalIds.delete(chatId);
-  }
 
   /**
    * spec/02 § Questions are not approvals: a person's message answers or cancels what the turn is parked on. A
@@ -52,30 +34,6 @@ export class Admission {
       : 0;
   }
 
-  /**
-   * A turn reaching a host that cannot start it now goes back to the server's queue (spec/04 § Message queueing) before anything of it is
-   * taken. Says whether it went back, and whether it also answered a question that must now be stopped.
-   */
-  sendBack(req: SendInputOptions, cancelled: number | undefined): false | 'sent' | 'and-stop' {
-    const { host } = this;
-    if (req.deliver !== undefined || cancelled === undefined) return false;
-    const { chatId } = req;
-    // A chat takes a message straight in; it is held by the server only while a credit park or a recovery waits.
-    const busy =
-      host.recovery.parked(chatId) !== undefined || host.startup.awaitingRecovery.has(chatId);
-    if (!busy || this.seen(chatId).has(req.localId)) return false;
-    if (req.fork) this.forkWaiting.add(chatId);
-    this.sentBack.add(chatId);
-    host.pending.holdQueue(chatId);
-    host.opts.emit({
-      type: 'host.queue_input',
-      hostId: host.opts.hostId,
-      event: sendOptionsToChatInput(req),
-    });
-    this.acceptWaiters.get(this.key(chatId, req.localId))?.();
-    return cancelled > 0 ? 'and-stop' : 'sent';
-  }
-
   /** spec/12 § Guaranteed input delivery: a repeat of a held id is a redelivery: re-ack it, never run it again. */
   redelivered(chatId: string, localId: string): void {
     this.ack(chatId, localId);
@@ -92,7 +50,6 @@ export class Admission {
     }
     state.disabledTools = req.disabledTools;
     // The facts go before the ack so the server never reads the chat idle between the ack and the turn.
-    if (!host.pump.pumping.has(chatId)) host.recovery.accept(chatId);
     host.hostFacts.emit(chatId);
     this.ack(chatId, localId);
     // The status summary and closing text describe the turn that just settled; a new message makes
@@ -111,7 +68,7 @@ export class Admission {
 
   /** `sendInput`, resolving once the message is accepted rather than when its turn ends; rejects if refused first. */
   async submitInput(req: SendInputOptions): Promise<void> {
-    await this.untilAccepted(req.chatId, req.localId, () => this.host.pump.sendInput(req));
+    await this.untilAccepted(req.chatId, req.localId, () => this.host.intake.sendInput(req));
   }
 
   /** Run `start` and resolve once `localId` is accepted, or the call ends first (a refusal). */
@@ -141,19 +98,5 @@ export class Admission {
 
   private key(chatId: string, localId: string): string {
     return `${chatId}\u0000${localId}`;
-  }
-
-  /** Every localId the chat holds a turn under: its history log and what it owes. */
-  private seen(chatId: string): Set<string> {
-    let seen = this.seenLocalIds.get(chatId);
-    if (!seen) {
-      const owedId = this.host.metaStore.read(chatId)?.pendingTurn?.localId;
-      seen = new Set([
-        ...this.host.chatLog.localIds(chatId),
-        ...(owedId === undefined ? [] : [owedId]),
-      ]);
-      this.seenLocalIds.set(chatId, seen);
-    }
-    return seen;
   }
 }

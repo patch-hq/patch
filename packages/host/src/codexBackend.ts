@@ -144,16 +144,7 @@ export class CodexBackend implements SdkBackend {
       ? undefined
       : runner?.durable.attaching
         ? opts.durableTurn?.accountId
-        : (
-            await this.accounts
-              .resolveChosen(
-                opts.accountId,
-                opts.model?.startsWith('openai/api/') ? 'apiKey' : 'chatgpt',
-              )
-              .catch((error: Error) => {
-                throw new CodexTurnError(error.message, true);
-              })
-          ).accountId;
+        : await this.chosenAccount(opts);
     const client =
       accountId === undefined
         ? await this.accounts.endpointProcessClient(endpoint!.env, runner)
@@ -174,17 +165,27 @@ export class CodexBackend implements SdkBackend {
         permissionMode: opts.permissionMode,
         onPermissionRequest: opts.onPermissionRequest,
         release: () => this.accounts.releaseClient(client),
-        accountExhausted: () => {
-          // An endpoint has no Codex login to mark.
+        accountExhausted: (message, limit) => {
           if (accountId === undefined) return;
-          this.accounts.markExhausted(accountId);
-          void this.accounts.refresh();
+          this.accounts.refused(accountId, message, limit);
         },
       });
     } catch (error) {
       await this.accounts.releaseClient(client);
       throw error;
     }
+  }
+
+  /** The account the turn's gate chose, still held and connected. */
+  private async chosenAccount(opts: SdkRunOptions): Promise<string> {
+    const refused = (reason: string) => new CodexTurnError(reason, true);
+    if (opts.accountId === undefined) throw refused('No OpenAI account was chosen for this turn');
+    const kind = opts.model?.startsWith('openai/api/') ? 'apiKey' : 'chatgpt';
+    return (
+      await this.accounts.clientFor(opts.accountId, kind).catch((e: Error) => {
+        throw refused(e.message);
+      })
+    ).accountId;
   }
 
   /**

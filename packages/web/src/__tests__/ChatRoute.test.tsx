@@ -32,6 +32,8 @@ import {
   type WireEvent,
   type ChatSummaryRow,
   DEFAULT_SHARED_SETTINGS,
+  rootBranch,
+  rootBranchId,
 } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 import { shownPath } from './layoutFixtures.js';
@@ -99,6 +101,7 @@ function seedChat(
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       ...(opts.jobId !== undefined ? { jobId: opts.jobId } : {}),
     },
   ]);
@@ -184,6 +187,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     render(
@@ -211,6 +215,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: 1,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     render(
@@ -238,6 +243,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: 1,
         disabled: true,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     render(
@@ -1426,6 +1432,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     useChatStore.setState((s) => ({
@@ -4920,7 +4927,25 @@ describe('ChatRoute regression', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
+        lastUserActivity: 0,
         jobId: null,
+        hidden: false,
+        decisions: [],
+        snoozedUntil: null,
+        snoozeRecords: [],
+        runningSince: null,
+        model: null,
+        effort: null,
+        context: null,
+        branches: [rootBranch(chatId, 0)],
+        activeBranchId: rootBranchId(chatId),
+        backgroundTasks: null,
+        runningAgents: null,
+        statusSummary: null,
+        statusKind: null,
+        statusDeclared: null,
+        statusItems: [],
       };
     }
 
@@ -4988,96 +5013,6 @@ describe('ChatRoute regression', () => {
       expect(screen.getByTestId('chat-missing-manager')).toBeInTheDocument();
       expect(screen.getByTestId('chat-missing-retry')).toBeInTheDocument();
     });
-  });
-});
-
-// LEGACY records only (written before notes were their own entries): a turn's
-// captured `<system-reminder>` blocks render as a collapsed, click-to-expand box
-// at that turn, never inlined into the bubble text and never open by default.
-describe('ChatRoute — legacy system-reminder disclosure', () => {
-  beforeEach(() => {
-    useChatStore.getState()._reset();
-  });
-  afterEach(() => {
-    cleanup();
-  });
-
-  it('renders a captured reminder collapsed by default, with the label as its summary', () => {
-    seedChat('c-sysctx', [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: 'carry on',
-        systemContext: [
-          {
-            source: 'patch',
-            label: 'Turn interrupted by restart',
-            text: 'This turn was already running when the host restarted.',
-          },
-        ],
-      },
-    ]);
-    renderChat('c-sysctx');
-
-    const disclosure = screen.getByTestId('system-context');
-    expect(disclosure.getAttribute('data-open')).toBe('false');
-    expect(screen.getByTestId('system-context-summary').textContent).toContain(
-      'Turn interrupted by restart',
-    );
-    expect(screen.queryByTestId('system-context-detail')).toBeNull();
-    expect(screen.queryByText('This turn was already running when the host restarted.')).toBeNull();
-  });
-
-  it('expands on click to show the raw reminder text', () => {
-    seedChat('c-sysctx-2', [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: 'go',
-        systemContext: [
-          {
-            source: 'patch',
-            label: 'Broadcast digest',
-            text: 'Recent broadcasts: bus leaves in 5',
-          },
-        ],
-      },
-    ]);
-    renderChat('c-sysctx-2');
-
-    fireEvent.click(screen.getByTestId('system-context-summary'));
-    expect(screen.getByTestId('system-context').getAttribute('data-open')).toBe('true');
-    expect(screen.getByTestId('system-context-detail').textContent).toContain(
-      'Recent broadcasts: bus leaves in 5',
-    );
-  });
-
-  it('renders one disclosure per captured reminder when a turn carried more than one', () => {
-    seedChat('c-sysctx-3', [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: 'go',
-        systemContext: [
-          { source: 'patch', label: 'Broadcast digest', text: 'bus leaves in 5' },
-          { source: 'patch', label: 'Todo list updated', text: 'the user edited the list' },
-        ],
-      },
-    ]);
-    renderChat('c-sysctx-3');
-
-    const disclosures = screen.getAllByTestId('system-context');
-    expect(disclosures).toHaveLength(2);
-  });
-
-  it('shows no disclosure at all on an ordinary turn', () => {
-    seedChat('c-sysctx-4', [{ seq: 0, kind: 'message', role: 'user', content: 'hello' }]);
-    renderChat('c-sysctx-4');
-
-    expect(screen.queryByTestId('system-context')).toBeNull();
   });
 });
 

@@ -94,6 +94,7 @@ describe('chatKebabItems', () => {
       'Set goal…',
       'Loop or wake…',
       'Clear context',
+      'Move to…',
       'Auto-notify',
     ]);
   });

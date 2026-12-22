@@ -15,7 +15,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { chatDirOf, createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -35,7 +35,7 @@ function setup(backend: SdkBackend, extra: Partial<ConstructorParameters<typeof 
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -65,7 +65,7 @@ describe('a goal verdict that arrives after archiving', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     await daemon.goals.setProse(chatId, 'goal x');
-    void daemon.pump.sendInput({ chatId, message: 'hi', localId: 'u1', fromUser: true });
+    void daemon.intake.sendInput({ chatId, message: 'hi', localId: 'u1', fromUser: true });
     await tick(80); // the turn has settled; the evaluator is in flight
     expect(turns).toBe(1);
 
@@ -100,9 +100,19 @@ describe('soft-deleting a chat', () => {
     });
     const { daemon, folder } = setup(backend);
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'hang on this', localId: 'L1', fromUser: true });
+    void daemon.intake.sendInput({
+      chatId,
+      message: 'hang on this',
+      localId: 'L1',
+      fromUser: true,
+    });
     await tick();
-    void daemon.pump.sendInput({ chatId, message: 'queued behind', localId: 'L2', fromUser: true });
+    void daemon.intake.sendInput({
+      chatId,
+      message: 'queued behind',
+      localId: 'L2',
+      fromUser: true,
+    });
     await tick();
     expect(daemon.chatState.get(chatId)?.activity).toBe('running');
 

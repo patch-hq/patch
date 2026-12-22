@@ -9,7 +9,6 @@
 
 import { z } from 'zod';
 import { parseCallReply } from './chat-send.js';
-import { WebhookDelivery } from './webhook-delivery.js';
 import { GoalLineFields, GoalTriggerKind } from './goals.js';
 import { PermissionMode } from './permission-mode.js';
 
@@ -85,8 +84,6 @@ export const SystemLine = z.discriminatedUnion('type', [
       step: GoalTriggerKind.optional(),
       /** A `job` turn only: the webhook request that fired it, as the sender stamped it. */
       event: z.record(z.string(), z.unknown()).optional(),
-      /** Records written before `event`: who sent the request and the line the chat gave. Read only by `storedLine`. */
-      webhook: WebhookDelivery.optional(),
       /** What the agent was sent. */
       body: z.string(),
     })

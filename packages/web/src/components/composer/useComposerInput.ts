@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
-import { insertDictation } from '../../lib/dictationInsert.js';
 import { joinThread, splitThread } from '../../lib/composerQuotes.js';
 import { focusIsClaimed } from '../../lib/focusClaim.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
@@ -12,6 +11,7 @@ import { useMicMenu } from './MicMenu.js';
 import type { SubmitOptions } from './useSendPipeline.js';
 import { useSkillMenu } from './useSkillMenu.js';
 import { openPath } from '../../lib/open.js';
+import { insertDictation } from '@patch/client';
 
 export type SubmitFn = (text: string, flags?: SubmitOptions) => boolean;
 

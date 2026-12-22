@@ -44,7 +44,7 @@ import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
 import { resolveHost } from './hosts.js';
 import { usageLine } from './accountUsageLines.js';
-import { CLI_SETTINGS, RETIRED_SETTINGS, type CliEntry } from './settingKeys.js';
+import { CLI_SETTINGS, type CliEntry } from './settingKeys.js';
 
 type SharedState = Omit<SettingsChangedEvent, 'type'>;
 export type AcpAccountView = NonNullable<SharedState['secrets']['acp']>[number];
@@ -241,11 +241,6 @@ export function settingPatch(
   raw: string,
   current: SharedSettings,
 ): { patch: Partial<SharedSettings>; shown: string } {
-  const retired = RETIRED_SETTINGS[key];
-  if (retired !== undefined) {
-    const value = retired.kind === 'switch' ? parseBooleanValue(key, raw) : raw.trim();
-    return { patch: { [retired.field]: value }, shown: raw };
-  }
   const entry = CLI_SETTINGS.get(key);
   if (entry === undefined) {
     throw new Error(`no setting "${key}" — \`patch settings set --help\` lists them`);

@@ -17,10 +17,8 @@ import type { HostStateFile, HostStateStore } from './hostState.js';
  */
 const KEPT = {
   hostName: 'own',
-  runsManager: 'own',
   ttsBackend: 'own',
   keepAwakeOnAc: 'own',
-  chatNameInterval: 'defaulted',
   autoJobs: 'defaulted',
   managerContextWindow: 'defaulted',
   goalStringency: 'defaulted',
@@ -37,7 +35,6 @@ const KEPT = {
   patchMcpEnabled: 'defaulted',
   voiceToolGroupsOff: 'defaulted',
   agentToolGroupsOff: 'defaulted',
-  managerFolder: 'optional',
   defaultModel: 'optional',
   elevenLabsModel: 'optional',
   elevenLabsSpeechModel: 'optional',
@@ -121,7 +118,6 @@ export function createHostSettings(store: HostStateStore, hostName: string): Hos
     ...pick(DEFAULT_SHARED_SETTINGS, FROM_DEFAULTS),
     ...derivedFrom(DEFAULT_SHARED_SETTINGS),
     hostName,
-    runsManager: false,
     ttsBackend: 'kokoro',
     managerContextWindow: 200,
     webBotAuthEnabled: false,

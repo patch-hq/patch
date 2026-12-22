@@ -1,6 +1,7 @@
 // spec/14 § Pads — the web half: the Pads page, a Pad card in the transcript, a
 // Pad open in a tab, New Pad, and the screen capture.
 
+import { api as sharedApi } from '@patch/client';
 import type { PadView } from '@patch/wire';
 import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -8,11 +9,10 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { findTab } from '../model/select.js';
 import type { Ref } from '../model/types.js';
-import { usePadsStore } from '../stores/padsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { PadsPage } from '../components/PadsPage.js';
 import { PadCard } from '../components/PadCard.js';
@@ -57,17 +57,19 @@ function wrap(ui: Parameters<typeof render>[0]) {
 beforeEach(() => {
   store().load(single([chat('c1')]));
   useChatStore.getState()._reset();
-  usePadsStore.setState({ pads: null, error: null });
   useChatStore
     .getState()
     .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' } as never);
   useChatStore.getState().patchRow('c1', { name: 'Puppy Care Logging' });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.removeItem('patch.pads.opened.v1');
+});
 
 describe('PadsPage', () => {
   it('groups pads by app, badges Working or the pending count, and searches', async () => {
-    vi.spyOn(api, 'listPads').mockResolvedValue({
+    vi.spyOn(sharedApi, 'listPads').mockResolvedValue({
       pads: [
         pad(),
         pad({ id: 'w', name: 'Weight', pending: 0, working: true }),
@@ -97,7 +99,7 @@ describe('PadsPage', () => {
   });
 
   it('opens a pad in this tab, and New Pad opens the form', async () => {
-    vi.spyOn(api, 'listPads').mockResolvedValue({ pads: [pad()] });
+    vi.spyOn(sharedApi, 'listPads').mockResolvedValue({ pads: [pad()] });
     wrap(<PadsPage />);
     fireEvent.click(await screen.findByTestId('pad-tile-care'));
     expect(findTab(store(), padRef('care'))).toBeDefined();
@@ -106,7 +108,7 @@ describe('PadsPage', () => {
   });
 
   it('shows the failure instead of an empty list when the server errors', async () => {
-    vi.spyOn(api, 'listPads').mockRejectedValue(new Error('HTTP 500'));
+    vi.spyOn(sharedApi, 'listPads').mockRejectedValue(new Error('HTTP 500'));
     wrap(<PadsPage />);
     expect(await screen.findByTestId('pads-error')).toHaveTextContent('HTTP 500');
   });
@@ -114,7 +116,7 @@ describe('PadsPage', () => {
 
 describe('PadCard', () => {
   it('names the pad, its screens and state, and adds it to the group', async () => {
-    vi.spyOn(api, 'getPad').mockResolvedValue(
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(
       pad({
         pending: 2,
         screens: [
@@ -131,7 +133,7 @@ describe('PadCard', () => {
     expect(groupRefs()[0]).toContainEqual(padRef('care'));
   });
   it('says so when the pad is gone, and cannot be opened', async () => {
-    vi.spyOn(api, 'getPad').mockRejectedValue(new Error('no pad "care"'));
+    vi.spyOn(sharedApi, 'getPad').mockRejectedValue(new Error('no pad "care"'));
     wrap(<PadCard padId="care" title="Care screens" />);
     expect(await screen.findByTestId('pad-card-error')).toHaveTextContent('no pad "care"');
     expect(screen.getByTestId('pad-card-open')).toBeDisabled();
@@ -140,7 +142,7 @@ describe('PadCard', () => {
 
 describe('PadPane', () => {
   it('frames the editor from its signed url under the pad’s name', async () => {
-    vi.spyOn(api, 'getPad').mockResolvedValue(pad({ working: true }));
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad({ working: true }));
     wrap(<PadPane padId="care" />);
     const frame = await screen.findByTestId('pad-frame');
     expect(frame).toHaveAttribute('src', '/api/padx/care/sig/');
@@ -148,8 +150,27 @@ describe('PadPane', () => {
     expect(screen.getByText('Dog Log')).toBeInTheDocument();
     expect(screen.getByText('Working')).toBeInTheDocument();
   });
+  it('a Pad never opened on this device waits for the link instead of framing a page it cannot load', async () => {
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());
+    usePresenceStore.getState().setConnection('reconnecting');
+    wrap(<PadPane padId="care" />);
+    expect(await screen.findByTestId('pad-opens-online')).toHaveTextContent(
+      "Opens when you're back online",
+    );
+    expect(screen.queryByTestId('pad-frame')).toBeNull();
+  });
+  it('a Pad that has opened here is framed offline too, and a frame loaded online counts as opened', async () => {
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());
+    const { unmount } = wrap(<PadPane padId="care" />);
+    fireEvent.load(await screen.findByTestId('pad-frame'));
+    unmount();
+    usePresenceStore.getState().setConnection('reconnecting');
+    wrap(<PadPane padId="care" />);
+    expect(await screen.findByTestId('pad-frame')).toBeInTheDocument();
+    expect(screen.queryByTestId('pad-opens-online')).toBeNull();
+  });
   it('dictates for the frame: records on start, transcribes on stop, answers with the words', async () => {
-    vi.spyOn(api, 'getPad').mockResolvedValue(pad());
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());
     const clip = new Blob(['x']);
     const stop = vi.fn().mockResolvedValue(clip);
     vi.spyOn(recorder, 'startRecording').mockResolvedValue({
@@ -181,7 +202,7 @@ describe('PadPane', () => {
     expect(tx).toHaveBeenCalledWith({ name: 'voice.wav', source: clip });
   });
   it('tells the frame when dictation fails, instead of leaving the mic spinning', async () => {
-    vi.spyOn(api, 'getPad').mockResolvedValue(pad());
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());
     vi.spyOn(recorder, 'startRecording').mockRejectedValue(new Error('mic denied'));
     wrap(<PadPane padId="care" />);
     const frame = (await screen.findByTestId('pad-frame')) as HTMLIFrameElement;
@@ -198,13 +219,15 @@ describe('PadPane', () => {
     );
   });
   it('says why when the pad’s screens cannot be read, instead of a blank frame', async () => {
-    vi.spyOn(api, 'getPad').mockResolvedValue(pad({ screensError: 'pad.json is not valid JSON' }));
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(
+      pad({ screensError: 'pad.json is not valid JSON' }),
+    );
     wrap(<PadPane padId="care" />);
     expect(await screen.findByTestId('pad-screens-error')).toHaveTextContent('not valid JSON');
     expect(screen.queryByTestId('pad-frame')).not.toBeInTheDocument();
   });
   it('shares read-only: picks a mode, shows the link, and can issue a new one', async () => {
-    const get = vi.spyOn(api, 'getPad').mockResolvedValue(pad());
+    const get = vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());
     const patch = vi
       .spyOn(api, 'patchPad')
       .mockResolvedValue(pad({ share: { mode: 'link', url: '/api/shared/abc/' } }));
@@ -223,7 +246,7 @@ describe('PadPane', () => {
     );
   });
   it('deletes after a confirmation and closes its tab', async () => {
-    vi.spyOn(api, 'getPad').mockResolvedValue(pad());
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());
     const del = vi.spyOn(api, 'deletePad').mockResolvedValue(null);
     vi.spyOn(useUiStore.getState(), 'confirm').mockResolvedValue(true);
     openRef(padRef('care'), 'add');

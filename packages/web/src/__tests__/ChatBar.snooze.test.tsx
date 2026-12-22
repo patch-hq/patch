@@ -10,9 +10,10 @@
 import { goalSetOf } from '@patch/client/testing';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 import type { JSX } from 'react';
 import { render as rtlRender, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
-import { ChatBar } from '../components/ChatBar.js';
+import { QuietBar } from './helpers/QuietBar.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
 import { type ChatRow, useChatStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
@@ -27,7 +28,6 @@ vi.mock('../api/rest.js', () => ({
     deleteChat: vi.fn(),
     getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
     pinChat: vi.fn(),
-    snoozeChat: vi.fn(async () => undefined),
     draftGoal: vi.fn(),
   },
 }));
@@ -61,6 +61,7 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     lastUserActivity: 0,
     readSeq: -1,
     preview: null,
@@ -99,6 +100,8 @@ const dayCell = (ms: number): HTMLElement => {
   );
 };
 
+let snooze: MockInstance<(typeof clientApi)['snoozeChat']>;
+
 describe('ChatBar — snooze', () => {
   beforeEach(() => {
     HTMLInputElement.prototype.showPicker = vi.fn();
@@ -106,7 +109,7 @@ describe('ChatBar — snooze', () => {
     useLayoutStore.getState().load(single([chat('c1')]));
     useUiStore.getState().clearToasts();
     useUiStore.getState().closeSnoozeSheet();
-    vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
+    snooze = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
     vi.spyOn(clientApi, 'setGoal').mockResolvedValue(undefined as never);
     vi.mocked(api.draftGoal).mockReset();
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
@@ -118,7 +121,7 @@ describe('ChatBar — snooze', () => {
 
   it('is one list — Until done, the times, Pick a time — with no slider, run panel or confirm', () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     const sheet = screen.getByTestId('snooze-sheet');
     for (const label of [
@@ -141,15 +144,16 @@ describe('ChatBar — snooze', () => {
 
   it('choosing "1 hour" posts an absolute now+1h, closes and toasts with Undo', async () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     pick('1-hour');
     await waitFor(() =>
-      expect(clientApi.snoozeChat).toHaveBeenCalledWith(
+      expect(snooze).toHaveBeenCalledWith(
         'c1',
         NOW + 3_600_000,
         expect.any(String),
         false,
+        expect.anything(),
       ),
     );
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
@@ -158,9 +162,7 @@ describe('ChatBar — snooze', () => {
     expect(toast.detail).toBeNull();
     toast.action!.run();
     expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBeNull();
-    await waitFor(() =>
-      expect(vi.mocked(clientApi.snoozeChat).mock.lastCall?.slice(0, 2)).toEqual(['c1', null]),
-    );
+    await waitFor(() => expect(snooze.mock.lastCall?.slice(0, 2)).toEqual(['c1', null]));
   });
 
   it("offers the account's morning hour and wakes at it", async () => {
@@ -169,15 +171,16 @@ describe('ChatBar — snooze', () => {
     });
     vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 7, 25, 12, 0, 0).getTime());
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     pick('tomorrow-morning');
     await waitFor(() =>
-      expect(clientApi.snoozeChat).toHaveBeenCalledWith(
+      expect(snooze).toHaveBeenCalledWith(
         'c1',
         new Date(2026, 7, 26, 7, 0, 0, 0).getTime(),
         expect.any(String),
         false,
+        expect.anything(),
       ),
     );
     usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
@@ -186,22 +189,23 @@ describe('ChatBar — snooze', () => {
   it('hides This evening once the evening hour has passed', () => {
     vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 7, 25, 18, 30, 0).getTime());
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     expect(screen.queryByTestId('snooze-sheet-preset-evening')).toBeNull();
   });
 
   it('Until done on a chat with a goal snoozes at once; the host waits for the sentinel', async () => {
     seed(row({ goalSet: goalSetOf('ship it') }));
-    render(<ChatBar row={row({ goalSet: goalSetOf('ship it') })} />);
+    render(<QuietBar row={row({ goalSet: goalSetOf('ship it') })} />);
     open();
     pick('until-done');
     await waitFor(() =>
-      expect(clientApi.snoozeChat).toHaveBeenCalledWith(
+      expect(snooze).toHaveBeenCalledWith(
         'c1',
         8_640_000_000_000_000,
         expect.any(String),
         false,
+        expect.anything(),
       ),
     );
     expect(useUiStore.getState().errors[0]!.message).toBe('fix layout snoozed until done');
@@ -211,7 +215,7 @@ describe('ChatBar — snooze', () => {
     let finish!: (v: { goal: string }) => void;
     vi.mocked(api.draftGoal).mockReturnValue(new Promise((r) => (finish = r)) as never);
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     pick('until-done');
     expect(screen.getByTestId('snooze-sheet-title')).toHaveTextContent('Set goal to snooze');
@@ -223,7 +227,7 @@ describe('ChatBar — snooze', () => {
     expect(screen.getByTestId('goal-confirm')).toHaveTextContent('Set goal and snooze');
     fireEvent.change(box, { target: { value: 'Ship the billing migration' } });
     fireEvent.click(screen.getByTestId('goal-confirm'));
-    await waitFor(() => expect(clientApi.snoozeChat).toHaveBeenCalled());
+    await waitFor(() => expect(snooze).toHaveBeenCalled());
     expect(clientApi.setGoal).toHaveBeenCalledWith(
       'c1',
       expect.objectContaining({
@@ -231,7 +235,7 @@ describe('ChatBar — snooze', () => {
       }),
     );
     expect(vi.mocked(clientApi.setGoal).mock.invocationCallOrder[0]!).toBeLessThan(
-      vi.mocked(clientApi.snoozeChat).mock.invocationCallOrder[0]!,
+      snooze.mock.invocationCallOrder[0]!,
     );
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
   });
@@ -239,14 +243,14 @@ describe('ChatBar — snooze', () => {
   it('the header menu shortcut opens the sheet; Until done goes to the goal step and back returns to the list', async () => {
     vi.mocked(api.draftGoal).mockResolvedValue({ goal: 'g' } as never);
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze-until-done'));
     expect(screen.getByTestId('snooze-sheet-title')).toHaveTextContent('Snooze');
     expect(api.draftGoal).not.toHaveBeenCalled();
     pick('until-done');
     expect(screen.getByTestId('snooze-sheet-title')).toHaveTextContent('Set goal to snooze');
-    expect(clientApi.snoozeChat).not.toHaveBeenCalled();
+    expect(snooze).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('snooze-sheet-back'));
     expect(screen.getByTestId('snooze-sheet-title')).toHaveTextContent('Snooze');
   });
@@ -254,21 +258,21 @@ describe('ChatBar — snooze', () => {
   it('cancelling the goal step closes the sheet without snoozing', async () => {
     vi.mocked(api.draftGoal).mockResolvedValue({ goal: 'g' } as never);
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze-until-done'));
     pick('until-done');
     await waitFor(() => expect(screen.getByTestId('goal-text')).toHaveValue('g'));
     fireEvent.click(screen.getByTestId('goal-cancel'));
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
-    expect(clientApi.snoozeChat).not.toHaveBeenCalled();
+    expect(snooze).not.toHaveBeenCalled();
   });
 
   it('does not snooze when the goal is refused, and says so', async () => {
     vi.mocked(api.draftGoal).mockResolvedValue({ goal: 'g' } as never);
     vi.mocked(clientApi.setGoal).mockRejectedValue(new Error('no') as never);
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze-until-done'));
     pick('until-done');
@@ -277,14 +281,14 @@ describe('ChatBar — snooze', () => {
     await waitFor(() =>
       expect(useUiStore.getState().errors.filter((e) => e.level === 'error')).toHaveLength(1),
     );
-    expect(clientApi.snoozeChat).not.toHaveBeenCalled();
+    expect(snooze).not.toHaveBeenCalled();
     expect(useChatStore.getState().chats['c1']?.goalSet).toBeNull();
   });
 
   it('a failed drafting returns to the list with a toast', async () => {
     vi.mocked(api.draftGoal).mockRejectedValue(new Error('nope') as never);
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     pick('until-done');
     await waitFor(() =>
@@ -295,15 +299,15 @@ describe('ChatBar — snooze', () => {
 
   it('Pick a time… snoozes to the picked date and time with one button naming it', async () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     pick('custom');
     expect(screen.getByTestId('snooze-sheet-title')).toHaveTextContent('Pick a time');
     fireEvent.click(dayCell(NOW + 2 * DAY));
     expect(screen.getByTestId('snooze-sheet-custom-submit')).toHaveTextContent(/^Snooze until /);
     fireEvent.click(screen.getByTestId('snooze-sheet-custom-submit'));
-    await waitFor(() => expect(clientApi.snoozeChat).toHaveBeenCalledTimes(1));
-    const [, until] = vi.mocked(clientApi.snoozeChat).mock.calls[0]!;
+    await waitFor(() => expect(snooze).toHaveBeenCalledTimes(1));
+    const [, until] = snooze.mock.calls[0]!;
     const offset = (until as number) - (NOW + 2 * DAY);
     expect(offset).toBeGreaterThanOrEqual(3_600_000);
     expect(offset).toBeLessThanOrEqual(3_600_000 + 15 * 60_000);
@@ -311,18 +315,18 @@ describe('ChatBar — snooze', () => {
 
   it('a past time is refused without posting', async () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     pick('custom');
     fireEvent.click(dayCell(NOW - 2 * DAY));
     fireEvent.click(screen.getByTestId('snooze-sheet-custom-submit'));
-    expect(clientApi.snoozeChat).not.toHaveBeenCalled();
+    expect(snooze).not.toHaveBeenCalled();
     await waitFor(() => expect(useUiStore.getState().errors).toHaveLength(1));
   });
 
   it('the cog closes the sheet and asks Settings to open on Chats', () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     fireEvent.click(screen.getByTestId('snooze-sheet-settings'));
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
@@ -332,41 +336,30 @@ describe('ChatBar — snooze', () => {
   it('a snoozed chat’s Snooze row is a direct Unsnooze, with no sheet', async () => {
     const r = row({ snoozedUntil: NOW + 60_000 });
     seed(r);
-    render(<ChatBar row={r} />);
+    render(<QuietBar row={r} />);
     fireEvent.click(screen.getByTestId('action-more'));
     expect(screen.getByTestId('head-menu-snooze')).toHaveTextContent('Unsnooze');
     fireEvent.click(screen.getByTestId('head-menu-snooze'));
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
-    await waitFor(() => expect(api.snoozeChat).toHaveBeenCalledWith('c1', null));
-  });
-
-  it('a failed snooze toasts', async () => {
-    vi.mocked(clientApi.snoozeChat).mockRejectedValue(new Error('boom') as never);
-    seed(row());
-    render(<ChatBar row={row()} />);
-    open();
-    pick('1-hour');
-    await waitFor(() =>
-      expect(useUiStore.getState().errors.filter((e) => e.level === 'error').length).toBe(1),
-    );
+    await waitFor(() => expect(snooze.mock.lastCall?.slice(0, 2)).toEqual(['c1', null]));
   });
 
   it('Esc and the scrim close the sheet without snoozing', () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
     open();
     fireEvent.click(screen.getByTestId('snooze-sheet-backdrop'));
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
-    expect(clientApi.snoozeChat).not.toHaveBeenCalled();
+    expect(snooze).not.toHaveBeenCalled();
   });
 
   it('special threads cannot be snoozed', () => {
     const r = row({ chatId: 'thread_manager' });
     seed(r);
-    render(<ChatBar row={r} />);
+    render(<QuietBar row={r} />);
     fireEvent.click(screen.getByTestId('action-more'));
     expect(screen.queryByTestId('head-menu-snooze')).toBeNull();
   });

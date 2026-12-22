@@ -15,12 +15,13 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * The protocol hosts, the server and surfaces speak. A host takes a message straight into
  * the agent it is running and reports what it holds waiting; the server renews surface
  * credentials and states its protocol on `auth.ok` and `auth.expired`; a job's fire carries
- * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`. A peer below
+ * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`; a subagent is an
+ * ordinary chat that names its parent (`subagentOf`). A peer below
  * the minimum is told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 16;
-export const MIN_HOST_PROTOCOL = 16;
-export const MIN_SERVER_PROTOCOL = 16;
+export const WIRE_PROTOCOL_VERSION = 18;
+export const MIN_HOST_PROTOCOL = 18;
+export const MIN_SERVER_PROTOCOL = 18;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. Below this the
  * server answers `CLOSE_CLIENT_TOO_OLD` and the surface updates itself.
@@ -28,7 +29,7 @@ export const MIN_SERVER_PROTOCOL = 16;
  * The wire compatibility contract (`compat/contract.json`, spec/03 § Compatibility
  * contract) is reset only when the lowest of the three minimums rises.
  */
-export const MIN_SURFACE_PROTOCOL = 16;
+export const MIN_SURFACE_PROTOCOL = 18;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types
@@ -249,6 +250,7 @@ export * from './permissionModeCopy.js';
 export * from './modelCapabilities.js';
 export * from './modelLabel.js';
 export * from './accountDisplay.js';
+export * from './accountChoice.js';
 export * from './folder-picker.js';
 // Which of an account's rate-limit windows can actually stop work (spec/12) —
 // one copy of the rule, because the host, the usage probe and every surface
@@ -268,14 +270,11 @@ export * from './host-update-status.js';
 export * from './chat-status-label.js';
 export * from './stop-warning.js';
 export * from './chat-status.js';
-export * from './artifact-ref.js';
 export * from './chat-badge.js';
 export * from './turn-failure.js';
 export * from './running.js';
 export * from './notification-display.js';
-export * from './recovery-line.js';
 export * from './line.js';
-export * from './webhook-delivery.js';
 export * from './permission-mode.js';
 export * from './turn-states.js';
 export * from './error-copy.js';
@@ -307,14 +306,12 @@ export * from './tool-source.js';
 export * from './chat-move.js';
 export * from './chat-query.js';
 export * from './chat-query-fields.js';
-export * from './sweep-prompt.js';
 export * from './manager-prompt.js';
 export * from './manager-finished.js';
 export * from './thread-rows.js';
 export * from './manager-voice-prompt.js';
 export * from './voice-instructions.js';
 export * from './voice-relay.js';
-export * from './link-summary-prompt.js';
 export * from './voice-profiles.js';
 export * from './question-expired-prompt.js';
 export * from './meeting-prompts.js';

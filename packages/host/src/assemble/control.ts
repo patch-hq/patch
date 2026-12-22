@@ -51,12 +51,11 @@ export async function assembleControl(d: ControlDeps) {
   const { socketPath, logger, lifecycle, settings, localKey, daemon, emit } = d;
   const { describeHost, folderRegistry, hostOps, components } = d;
   const { selfUpdate, claudeAccounts, remote, serverAsk, serverApiClient } = d;
-  const { codexAccounts, modelCatalog, modelEndpoints, accountService, acp } = d.accounts;
+  const { modelCatalog, accountService } = d.accounts;
   const { jobs, webhooks, artifactPublisher, padClient, accountsClient, serverEventsClient } =
     d.linked;
   const { spawnViaServer, peekFromServer, historyFromServer } = remote;
   const { sendToViaServer, stopViaServer, snoozeViaServer } = remote;
-  const acpRegistry = acp.registry;
   const audioServer = d.audioServer;
   const meetings = d.meetings;
   const link = d.serverLink;
@@ -80,9 +79,6 @@ export async function assembleControl(d: ControlDeps) {
       hostOps,
       claudeAccounts,
       modelCatalog,
-      codexAccounts,
-      modelEndpoints,
-      acpRegistry,
       components,
       selfUpdate,
       logger,

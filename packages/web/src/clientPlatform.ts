@@ -7,13 +7,13 @@ import {
   type KeyValueStorage,
 } from '@patch/client';
 import { setAutoUpdateHosts } from './lib/autoUpdatePref.js';
-import { migrateWebDrafts } from './lib/draftMigrations.js';
 import { webOutboxPlatform } from './lib/outbox.js';
 import { webDraftsPlatform } from './stores/composerAttachmentStore.js';
 import { getActiveWs } from './api/ws.js';
 import { refreshArtifact } from './lib/artifactRefresh.js';
 import { webCredentialPlatform, webRestPlatform } from './lib/restPlatform.js';
 import { webChatPersistence } from './lib/chatPersistence.js';
+import { watchInternet } from './lib/network.js';
 import { serverUrl } from './lib/serverOrigin.js';
 import { visibleChatIds } from './model/select.js';
 import { useLayoutStore } from './stores/layoutStore.js';
@@ -25,8 +25,6 @@ const storage: KeyValueStorage = {
   remove: (key) => window.localStorage.removeItem(key),
   keys: (prefix) => Object.keys(window.localStorage).filter((k) => k.startsWith(prefix)),
 };
-
-migrateWebDrafts(storage);
 
 configureClient({
   storage,
@@ -58,3 +56,5 @@ configureDrafts(webDraftsPlatform);
 usePreferencesStore.subscribe((s) => {
   if (s.preferences) setAutoUpdateHosts(s.preferences.autoUpdateHosts);
 });
+
+watchInternet();

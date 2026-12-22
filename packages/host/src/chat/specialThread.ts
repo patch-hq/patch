@@ -5,6 +5,7 @@ import {
   providerDescriptor,
   providerForModel,
   SPECIAL_THREAD_IDS,
+  type ChatMovedEvent,
   type ManagerFinishedChat,
   type ManagerFinishedResultEvent,
 } from '@patch/wire';
@@ -102,7 +103,7 @@ export function finishedLine(
 type RecordedMessage = { seq: number; role: 'user' | 'assistant'; content: string };
 
 export type SpecialThreadHost = ChatPart<
-  'chatLog' | 'voice' | 'pump' | 'startup',
+  'chatLog' | 'voice' | 'intake' | 'startup',
   'hostId' | 'hostName'
 >;
 
@@ -241,46 +242,11 @@ export class SpecialThread {
       this.window ?? DEFAULT_CONTEXT_WINDOW,
     );
     // Patch started the fresh session, not a person.
-    await this.host.pump.sendInput({
+    await this.host.intake.sendInput({
       chatId,
       message: `${handoff.note}Picking up after a scheduled session rotation.`,
       localId: `rotation-${chatId}-${this.host.now()}`,
       origin: 'machine',
-    });
-  }
-
-  /** This host takes over a special thread: its record carries on from `nextSeq`, a divider names both hosts, and the approved summary goes as a message. */
-  async handOver(
-    chatId: string,
-    handover: {
-      nextSeq: number;
-      fromHostName: string;
-      toHostName: string;
-      message: string;
-      folderReset?: string;
-    },
-  ): Promise<void> {
-    this.continueFrom(chatId, handover.nextSeq);
-    const at = this.host.now();
-    const say = (content: string): void =>
-      this.host.events.emit({
-        type: 'chat.message',
-        chatId,
-        role: 'system',
-        content,
-        seq: this.host.events.nextSeq(chatId),
-        createdAt: at,
-      });
-    say(`Home moved · ${handover.fromHostName} to ${handover.toHostName}`);
-    if (handover.folderReset !== undefined) {
-      say(`Folder back to the default · ${handover.folderReset} is on ${handover.fromHostName}`);
-    }
-    if (handover.message.trim() === '') return;
-    await this.host.pump.sendInput({
-      chatId,
-      message: handover.message,
-      localId: `handover-${chatId}-${at}`,
-      fromUser: true,
     });
   }
 
@@ -293,6 +259,24 @@ export class SpecialThread {
       ...m,
       nextSeq: Math.max(m.nextSeq, nextSeq),
       updatedAt: this.host.now(),
+    }));
+  }
+
+  /**
+   * The chat carries on the branches the server holds, on the branch it was on. Sessions are per host, so
+   * every branch starts without one: the next turn begins a fresh session.
+   */
+  continueOnTrack(chatId: string, track: NonNullable<ChatMovedEvent['track']>): void {
+    if (!track.branches.some((b) => b.branchId === track.activeBranchId)) {
+      throw new Error(
+        `chat.moved: ${chatId} is on ${track.activeBranchId}, which is not one of its branches`,
+      );
+    }
+    this.retireSession(chatId);
+    this.host.metaStore.update(chatId, (m) => ({
+      ...m,
+      branches: track.branches.map(({ running: _running, ...b }) => b),
+      activeBranchId: track.activeBranchId,
     }));
   }
 
@@ -338,7 +322,7 @@ export class SpecialThread {
       }),
     );
     try {
-      await host.pump.sendInput({
+      await host.intake.sendInput({
         chatId: manager,
         message: notes.join('') + finishedLine(req.chats, req.windowMinutes),
         localId: `finished-${req.runId}`,

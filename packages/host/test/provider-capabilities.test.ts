@@ -13,7 +13,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { forkAt, sideAt } from './forkPointFromLog.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), 'patch-cap-'));
@@ -26,7 +26,7 @@ function setup() {
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend({ claudeProjectsRoot: projectsRoot }),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
@@ -61,7 +61,7 @@ describe('capability gating in the chat core', () => {
   it('still edits on a provider that declares it', async () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'q', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'q', localId: 'l1' });
     events.length = 0;
     await forkAt(daemon, { chatId, seq: 0, message: 'q2', localId: 'l2' });
     expect(codes(events)).not.toContain('capability_unsupported');

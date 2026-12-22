@@ -15,6 +15,7 @@ const ACCEPTED_SURFACE_FRAMES = [
   'composer_draft.set',
   'composer_draft.clear',
   'view_position.set',
+  'list_view.set',
   'new_chat_draft.set',
   'new_chat_draft.remove',
   'tasks.op',

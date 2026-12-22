@@ -26,21 +26,6 @@
   margin: var(--space-xs) var(--sb-inset-right) var(--space-sm) var(--sb-inset);
   padding: 0 var(--space-sm);
 }
-.batch-start-btn,
-.batch-checkin-now-btn {
-  padding: 5px 10px;
-  font-size: var(--text-min);
-  line-height: 1.2;
-  color: var(--ink-2);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  cursor: pointer;
-}
-.batch-start-btn:hover,
-.batch-checkin-now-btn:hover {
-  background: var(--bg-soft);
-}
 .batch-checkin {
   margin: var(--space-xs) var(--sb-inset-right) 0 var(--sb-inset);
   padding: 0 var(--space-sm);

@@ -26,6 +26,7 @@
 
 @import './styles/primitives/button.css';
 @import './styles/primitives/chip.css';
+@import './styles/primitives/tag.css';
 @import './styles/primitives/menu.css';
 @import './styles/primitives/modal.css';
 @import './styles/primitives/tooltip.css';

@@ -43,7 +43,7 @@ describe('chat.artifact cards', () => {
     useChatStore.getState().show('c-unresolved');
   });
 
-  it('a card with a view ref opens a view tab, and a card stamped before refs does too', () => {
+  it('a card with a view ref opens a view tab', () => {
     const chatId = 'c-view';
     const store = useChatStore.getState();
     store.applyEvent(
@@ -53,15 +53,14 @@ describe('chat.artifact cards', () => {
         ref: { kind: 'view', chatId, viewId: 'v1' },
       }),
     );
-    store.applyEvent(card(chatId, 2, { artifactId: 'view-v2', url: '/views/v2' }));
     focusChat(chatId);
     renderChat(chatId);
 
-    for (const chip of screen.getAllByTestId('artifact-chip')) fireEvent.click(chip);
+    fireEvent.click(screen.getByTestId('items-chip'));
+    for (const row of screen.getAllByTestId('artifact-row')) fireEvent.click(row);
 
     const layout = useLayoutStore.getState();
     expect(findTab(layout, { kind: 'view', chatId, viewId: 'v1' })).toBeDefined();
-    expect(findTab(layout, { kind: 'view', chatId, viewId: 'v2' })).toBeDefined();
   });
 
   it('a card that names no page is a disabled button with the problem, and the chat renders', () => {
@@ -72,9 +71,10 @@ describe('chat.artifact cards', () => {
     focusChat(chatId);
     renderChat(chatId);
 
-    const chip = screen.getByTestId('artifact-chip');
-    expect(chip).toBeDisabled();
-    expect(chip).toHaveTextContent('Cannot open');
+    fireEvent.click(screen.getByTestId('items-chip'));
+    const row = screen.getByTestId('artifact-row');
+    expect(row).toBeDisabled();
+    expect(row).toHaveTextContent('Cannot open');
     expect(screen.getByTestId('artifact-card')).toBeDisabled();
   });
 });

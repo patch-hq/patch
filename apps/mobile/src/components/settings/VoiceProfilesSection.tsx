@@ -5,7 +5,13 @@
 // (they need a recording); the prompt is Default or Custom like every other,
 // opened in a full-screen editor.
 
-import { usePreferencesStore, usePreference } from '@patch/client';
+import {
+  usePreferencesStore,
+  usePreference,
+  matchLevelOf,
+  MatchLevel,
+  MATCH_LEVELS,
+} from '@patch/client';
 import type { AccountPreferences } from '@patch/client';
 import React from 'react';
 import { View } from 'react-native';
@@ -43,22 +49,11 @@ import { count } from '@patch/wire';
 const ACCESS: readonly VoiceProfileAccess[] = ['owner', 'household', 'guest'];
 const ACCESS_LABEL = { owner: 'Owner', household: 'Household', guest: 'Guest' } as const;
 
-type MatchLevel = keyof typeof VOICE_MATCH_LEVELS;
-const MATCH_LEVELS = Object.keys(VOICE_MATCH_LEVELS) as MatchLevel[];
 const MATCH_LABEL: Record<MatchLevel, string> = {
   relaxed: 'Relaxed',
   normal: 'Normal',
   strict: 'Strict',
 };
-
-/** The level a stored threshold reads as: the nearest of the three. */
-function levelOf(threshold: number): MatchLevel {
-  return MATCH_LEVELS.reduce((best, l) =>
-    Math.abs(VOICE_MATCH_LEVELS[l] - threshold) < Math.abs(VOICE_MATCH_LEVELS[best] - threshold)
-      ? l
-      : best,
-  );
-}
 
 function ago(at: number, now: number = Date.now()): string {
   const s = Math.max(0, Math.round((now - at) / 1000));
@@ -181,7 +176,7 @@ function Speakers({ preferences }: { preferences: AccountPreferences }): React.R
           <Row title="Match" testID="voice-match-row" stack>
             <Chips
               options={MATCH_LEVELS}
-              selected={levelOf(preferences.voiceMatchThreshold)}
+              selected={matchLevelOf(preferences.voiceMatchThreshold)}
               labelOf={(l) => MATCH_LABEL[l]}
               testIDPrefix="voice-match-level"
               labelPrefix="How sure Patch must be of a voice"

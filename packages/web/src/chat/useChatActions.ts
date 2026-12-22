@@ -5,7 +5,6 @@ import {
   type Connection,
   editQueuedMessage,
   isLocalIdSettled,
-  outbox,
   permissionResponses,
   promoteMessage,
   takeSentEdit,
@@ -170,13 +169,6 @@ export function useChatActions(
     [chatId],
   );
 
-  const handleRetryDelivery = useCallback(
-    (localId: string): void => {
-      outbox.retry(chatId, localId);
-    },
-    [chatId],
-  );
-
   // A stopped turn was already seen by the agent, so Continue sends a fresh
   // nudge rather than the same text twice (spec/14 § Running-turn controls).
   const handleContinueTurn = useCallback((): void => {
@@ -201,7 +193,6 @@ export function useChatActions(
     queuedEdit,
     handleQueuedDraft,
     handleEditQueued,
-    handleRetryDelivery,
     handleContinueTurn,
   };
 }

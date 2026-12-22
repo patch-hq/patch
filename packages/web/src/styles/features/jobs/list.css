@@ -31,16 +31,6 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-tint);
 }
-.jl-count {
-  min-width: 18px;
-  padding: 0 5px;
-  font-size: var(--text-sm);
-  line-height: 18px;
-  text-align: center;
-  color: var(--accent-strong);
-  background: var(--accent-tint);
-  border-radius: var(--radius-pill);
-}
 .jl-new {
   margin-left: auto;
 }

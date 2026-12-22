@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
+import { createAccountState } from '../src/accounts/accountState.js';
 import { ClaudeAccounts, type ClaudeAccountsLate } from '../src/accounts/claudeAccounts.js';
 
 const silent = pino({ level: 'silent' });
@@ -16,7 +17,7 @@ function build(): ClaudeAccounts {
     logger: silent,
     lifecycle: { own: () => undefined },
     oauthOpts: { storePath: join(home, 'claude-oauth.json') },
-    patchHome: home,
+    state: createAccountState({ patchHome: home, logger: silent }),
     sdkBackend: 'mock',
     claudeCredentialsPath: undefined,
     credentialOk: true,
@@ -25,10 +26,8 @@ function build(): ClaudeAccounts {
 
 const late = (): ClaudeAccountsLate => ({
   hostId: 'h1',
-  daemon: {} as ClaudeAccountsLate['daemon'],
   outbox: { pending: () => [] },
   settings: { accountStrategy: { claude: 'priority', codex: 'priority' } },
-  metaStore: { read: () => undefined },
   emit: () => undefined,
   send: () => undefined,
   onCredentialState: () => undefined,

@@ -202,14 +202,10 @@ export interface HostOptions {
   mcpServer?: { command: string; args: string[]; env: Record<string, string> };
   /** Test hook: clock. */
   now?: () => number;
-  /** How long the resume line waits for a released turn's first model output before the next chat starts anyway. 30 s by default. */
-  resumeAdmitTimeoutMs?: number;
-  /** How long a turn waits before it is tried again after its `attempt`th failure in a row (`retryPolicy.ts`). Test hook. */
-  retryDelayMs?: (cls: 'outage' | 'broken', attempt: number) => number;
   /** Whether this host's link to the server is up. Absent: no link, so a provider that cannot be reached is no network. */
   isLinkOnline?: () => boolean;
-  /** Whether a provider's API answers from here (`providerReach.ts`). A mock backend's provider always answers. */
-  providerReachable?: (origin: string) => Promise<boolean>;
+  /** Q1: whether a model can run now, and under which credential (`availability/`). */
+  availability: import('./availability/index.js').Availability;
   /** Test hook: id generator. */
   generateChatId?: () => string;
   /**

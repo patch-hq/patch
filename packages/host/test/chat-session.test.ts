@@ -17,6 +17,7 @@ import {
   TOKEN_EXPIRY_MARGIN_MS,
   type SessionObserver,
 } from '../src/session/ChatSession.js';
+import { chooseWhatToSend } from '../src/chat/runner/sessionHolds.js';
 import { KEPT_FINISHED, Ledger, messageUuid } from '../src/session/ledger.js';
 import { SessionRegistry } from '../src/session/registry.js';
 import { specHash, type SessionSpec } from '../src/session/spec.js';
@@ -112,7 +113,6 @@ function harness(
     startedLive?: LiveSettings;
     takes?: Takes;
     spec?: SessionSpec;
-    restartDelayMs?: () => number;
   } = {},
 ) {
   const ledger = new Ledger(
@@ -123,7 +123,6 @@ function harness(
   const procs: FakeProvider[] = [];
   const calls = {
     settle: 0,
-    cutOff: [] as string[][],
     started: [] as string[],
     failed: [] as string[],
     gaveUp: [] as { ids: string[]; code: number | null; detail?: string }[],
@@ -132,27 +131,31 @@ function harness(
       return order;
     },
   };
+  let deaths = 0;
   const observer: SessionObserver = {
     started: (e) => calls.started.push(e.localId),
     output: () => undefined,
     settle: () => {
+      deaths = 0;
       calls.settle++;
       order.push('settle');
     },
-    cutOff: (es) => {
-      calls.cutOff.push(es.map((e) => e.localId));
+    died: (es, exit) => {
+      // The runner's rule: three deaths in a row and the turn is given up on.
+      if (++deaths < 3) return true;
+      deaths = 0;
+      calls.gaveUp.push({
+        ids: ledger.in('accepted').map((e) => e.localId),
+        code: exit.code,
+        ...(exit.detail === undefined ? {} : { detail: exit.detail }),
+      });
+      return false;
     },
     failed: (f) => {
       calls.failed.push(f.error.message);
       return false;
     },
-    gaveUp: (es, exit) => {
-      calls.gaveUp.push({
-        ids: es.map((e) => e.localId),
-        code: exit.code,
-        ...(exit.detail === undefined ? {} : { detail: exit.detail }),
-      });
-    },
+    failureSettled: () => undefined,
     requiresAction: () => undefined,
     startFailed: (es, err) => {
       calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message });
@@ -162,6 +165,10 @@ function harness(
   const session = new ChatSession({
     chatId: 'c1',
     ledger,
+    admit: () => {
+      chooseWhatToSend(ledger, { model: undefined, sessionId: wanted.resumeSessionId });
+      return Promise.resolve({ accountId: undefined });
+    },
     start: () => {
       const provider = new FakeProvider();
       if (over.takes !== undefined) provider.takes = over.takes;
@@ -178,7 +185,6 @@ function harness(
     inLog: () => false,
     observer,
     now: () => now,
-    restartDelayMs: over.restartDelayMs ?? (() => 0),
     keepWarm: () => over.keepWarm ?? true,
     ...(over.idleCloseMs !== undefined ? { idleCloseMs: over.idleCloseMs } : {}),
   });
@@ -244,24 +250,6 @@ describe('ledger', () => {
     }
     expect(l.has('m0')).toBe(false);
     expect(l.has(`m${KEPT_FINISHED + 4}`)).toBe(true);
-  });
-
-  it('migrates what an older host recorded, once', () => {
-    const path = join(dir, 'session.json');
-    const migrate = vi.fn(() => [
-      {
-        localId: 'old',
-        uuid: uuidOf('old'),
-        mode: 'normal' as const,
-        content: 'owed',
-        turn: {},
-      },
-    ]);
-    expect(new Ledger(path, 'b0', () => now, migrate).in('accepted').map((e) => e.localId)).toEqual(
-      ['old'],
-    );
-    new Ledger(path, 'b0', () => now, migrate);
-    expect(migrate).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -520,15 +508,6 @@ describe('ChatSession', () => {
     expect(h.calls.gaveUp[0]!.detail).toBe('ENOSPC: no space left on device');
   });
 
-  it('waits the retry policy before starting the process again, not at once', async () => {
-    const h = harness({ restartDelayMs: () => 80 });
-    await h.session.send({ localId: 'a', content: '1' });
-    h.procs[0]!.crash();
-    await new Promise((r) => setTimeout(r, 30));
-    expect(h.procs).toHaveLength(1);
-    await vi.waitFor(() => expect(h.procs).toHaveLength(2));
-  });
-
   it('gives up on a message that kills its process every time it is carried on, however far it gets', async () => {
     const h = harness({ spec: { ...baseSpec, resumeSessionId: 's' } });
     await h.session.send({ localId: 'a', content: '1' });
@@ -568,8 +547,6 @@ describe('ChatSession', () => {
     expect(h.procs[0]!.closed).toBe(true);
     await vi.waitFor(() => expect(h.procs).toHaveLength(2));
     expect(h.calls.failed).toEqual(['limit']);
-    // The exit asks the owner to end whatever turn is open; no message of the ledger's was cut.
-    expect(h.calls.cutOff).toEqual([[]]);
     expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['b']);
   });
 
@@ -602,6 +579,7 @@ describe('ChatSession', () => {
     const failing = new ChatSession({
       chatId: 'c1',
       ledger: h.ledger,
+      admit: () => Promise.resolve({ accountId: undefined }),
       start: () => Promise.reject(new Error('no credential')),
       wantedSpec: () => baseSpec,
       wantedLive: () => ({}),
@@ -610,16 +588,15 @@ describe('ChatSession', () => {
         started: () => undefined,
         output: () => undefined,
         settle: () => undefined,
-        cutOff: () => undefined,
+        died: () => false,
         failed: () => false,
-        gaveUp: () => undefined,
+        failureSettled: () => undefined,
         requiresAction: () => undefined,
         startFailed: (es, err) =>
-          h.calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message }),
+          void h.calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message }),
       },
       now: () => now,
       keepWarm: () => true,
-      restartDelayMs: () => 0,
     });
     await failing.send({ localId: 'a', content: '1' });
     await failing.send({ localId: 'b', content: '2' });
@@ -716,7 +693,6 @@ describe('resuming after a restart', () => {
       spec: { ...baseSpec, resumeSessionId: 's' },
     });
     await h.session.resume(undefined);
-    expect(h.calls.cutOff).toEqual([]);
     expect(h.procs).toHaveLength(1);
     expect(h.procs[0]!.sent.map((m) => [m.localId, m.content])).toEqual([
       ['continue:a', CONTINUE_TEXT],

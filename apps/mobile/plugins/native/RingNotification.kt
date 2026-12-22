@@ -24,7 +24,9 @@ import android.os.Build
 class RingNotification(private val ctx: Context) {
   companion object {
     /** Android fixes a channel's sound when it is made: a new sound needs a new id. */
-    const val CHANNEL_ID = "patch_agent_ringing"
+    const val CHANNEL_ID = "patch_agent_ringing_v2"
+    /** Channels an older ring sound was fixed to, deleted so Settings lists one. */
+    private val OLD_CHANNEL_IDS = listOf("patch_agent_ringing")
     /** A ring over a call this phone holds is posted apart from that call's notification. */
     const val OVER_CALL_ID = 4712
     private const val SOUND = "call_agent_calling"
@@ -33,6 +35,7 @@ class RingNotification(private val ctx: Context) {
   private val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
   fun ensureChannel() {
+    OLD_CHANNEL_IDS.forEach { manager.deleteNotificationChannel(it) }
     if (manager.getNotificationChannel(CHANNEL_ID) != null) return
     val sound = Uri.parse("android.resource://${ctx.packageName}/raw/$SOUND")
     val attributes =

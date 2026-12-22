@@ -7,16 +7,13 @@ import { dirname } from 'node:path';
 import type { WireEvent } from '@patch/wire';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import type { AcpRegistry } from './acpRegistry.js';
 import type { ClaudeAccounts } from './accounts/claudeAccounts.js';
-import type { CodexAccounts } from './codexAccounts.js';
 import type { ComponentManager } from './components.js';
 import type { HostControls } from './control/hostSettings.js';
 import type { FolderRegistry } from './folders.js';
 import type { HostInfoEvent } from '@patch/wire';
-import { collectModels, LOCAL_FOLDER_POLICY, type HostOps } from './link/hostOps.js';
+import { LOCAL_FOLDER_POLICY, type HostOps } from './link/hostOps.js';
 import type { ModelCatalog } from './modelCatalog.js';
-import type { ModelEndpointRegistry } from './modelEndpoints.js';
 import type { UpdateService } from './update/service.js';
 
 export interface LocalHostControlsDeps {
@@ -26,9 +23,6 @@ export interface LocalHostControlsDeps {
   hostOps: HostOps;
   claudeAccounts: Pick<ClaudeAccounts, 'buildReport'>;
   modelCatalog: ModelCatalog;
-  codexAccounts: CodexAccounts;
-  modelEndpoints: ModelEndpointRegistry;
-  acpRegistry: AcpRegistry;
   components: Pick<ComponentManager, 'install' | 'remove'>;
   selfUpdate: Pick<UpdateService, 'update'>;
   logger: Logger;
@@ -50,13 +44,7 @@ export function localHostControls(d: LocalHostControlsDeps): HostControls {
       list: () => d.describe().backends,
       accounts: () => d.claudeAccounts.buildReport().accounts,
     },
-    models: () =>
-      collectModels({
-        catalog: d.modelCatalog,
-        codex: d.codexAccounts,
-        endpoints: d.modelEndpoints,
-        acp: d.acpRegistry,
-      }),
+    models: () => d.modelCatalog.read(),
     components: {
       install: (id) => componentChange(() => d.components.install(id)),
       remove: (id) => componentChange(() => d.components.remove(id)),

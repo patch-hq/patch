@@ -20,8 +20,16 @@
 // in memory for a restart to lose.
 //
 // There is no fallback: if the child cannot start, the request that needed it
-// gets an HTTP 502 and the chat's MCP status shows the server as failed
-// (`mcpSupervisor.ts` then reconnects it with backoff, as before).
+// gets an HTTP 502 and the chat's MCP status shows the server as failed.
+//
+// A start that fails is the pool's to remember, not each chat's: every chat
+// retries its failed servers (`mcpSupervisor.ts`), so a pool that started a
+// child for each of those retries would run a broken server once per chat per
+// minute. A server that never answers because it is waiting for a person (an
+// `mcp-remote` bridge opening a browser to sign in) would open a tab each time.
+// So a failed start is kept against the command, whatever folder asked, and
+// survives a restart; requests are refused with it until a retry is due, and
+// each failure in a row doubles the wait.
 //
 // A shared server is shared state: two chats driving the same `playwright`
 // see the same browser. That is the cost of sharing, and the reason a server
@@ -63,6 +71,13 @@ export interface SharedMcpOptions {
   stateFile?: string;
   /** Per-call limit upstream, ms. */
   toolTimeoutMs?: number;
+  /** Longest a child is given to answer its first request, ms. */
+  startTimeoutMs?: number;
+  /** Wait after a first failed start, ms; doubled for each failure in a row up to `maxRetryMs`. */
+  retryMs?: number;
+  maxRetryMs?: number;
+  /** A server failed to start after working (or never having been tried): told once per run of failures. */
+  onFailed?: (name: string, message: string) => void;
   log?: (line: string) => void;
 }
 
@@ -72,12 +87,23 @@ interface Upstream {
   instructions: string | undefined;
 }
 
-/** What survives a restart: enough to answer a URL a chat was handed earlier. */
+/** Failed starts in a row of one command, and when it may be started again. */
+interface Failure {
+  count: number;
+  retryAt: number;
+  error: string;
+}
+
+/** What survives a restart: enough to answer a URL a chat was handed earlier, and what is failing. */
 interface PersistedState {
   port: number;
   token: string;
   servers: Record<string, { spec: SharedMcpSpec; cwd: string | null }>;
+  failures?: Record<string, Failure>;
 }
+
+const commandKey = (spec: SharedMcpSpec): string =>
+  JSON.stringify([spec.command, spec.args, spec.env]);
 
 class Shared {
   upstream: Promise<Upstream> | undefined;
@@ -95,7 +121,13 @@ export class SharedMcpPool {
   private readonly idleMs: number;
   private readonly stateFile: string | undefined;
   private readonly toolTimeoutMs: number;
+  private readonly startTimeoutMs: number;
+  private readonly retryMs: number;
+  private readonly maxRetryMs: number;
+  private readonly onFailed: (name: string, message: string) => void;
   private readonly log: (line: string) => void;
+  /** By `commandKey`. */
+  private readonly failures = new Map<string, Failure>();
   private token = randomBytes(18).toString('hex');
   private readonly shared = new Map<string, Shared>();
   private http: HttpServer | undefined;
@@ -109,6 +141,10 @@ export class SharedMcpPool {
     this.idleMs = opts.idleMs ?? 30 * 60_000;
     this.stateFile = opts.stateFile;
     this.toolTimeoutMs = opts.toolTimeoutMs ?? 3_660_000;
+    this.startTimeoutMs = opts.startTimeoutMs ?? 120_000;
+    this.retryMs = opts.retryMs ?? 60_000;
+    this.maxRetryMs = opts.maxRetryMs ?? 6 * 3_600_000;
+    this.onFailed = opts.onFailed ?? (() => undefined);
     this.log = opts.log ?? ((l) => console.warn(l));
     this.restore();
   }
@@ -188,10 +224,12 @@ export class SharedMcpPool {
       for (const [id, e] of Object.entries(state.servers)) {
         this.shared.set(id, new Shared(id, e.spec, e.cwd ?? undefined));
       }
+      for (const [key, f] of Object.entries(state.failures ?? {})) this.failures.set(key, f);
       this.token = state.token;
       this.wantedPort = state.port;
     } catch (err) {
       this.shared.clear();
+      this.failures.clear();
       this.log(
         `shared mcp: ${this.stateFile} is unreadable, chats started earlier lose their MCP servers: ${String(err)}`,
       );
@@ -206,6 +244,7 @@ export class SharedMcpPool {
       servers: Object.fromEntries(
         [...this.shared].map(([id, sh]) => [id, { spec: sh.spec, cwd: sh.cwd ?? null }]),
       ),
+      failures: Object.fromEntries(this.failures),
     };
     const tmp = `${this.stateFile}.tmp`;
     writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
@@ -297,6 +336,15 @@ export class SharedMcpPool {
 
   private ensureUpstream(sh: Shared): Promise<Upstream> {
     if (sh.upstream) return sh.upstream;
+    const key = commandKey(sh.spec);
+    const failed = this.failures.get(key);
+    if (failed && Date.now() < failed.retryAt) {
+      return Promise.reject(
+        new Error(
+          `${sh.spec.name} failed to start (${failed.error}); not tried again until ${new Date(failed.retryAt).toISOString()}`,
+        ),
+      );
+    }
     const p = (async (): Promise<Upstream> => {
       const transport = new StdioClientTransport({
         command: sh.spec.command,
@@ -312,7 +360,15 @@ export class SharedMcpPool {
         this.log(`shared mcp: ${sh.spec.name} exited`);
       };
       this.log(`shared mcp: starting ${sh.spec.name} (${sh.spec.command})`);
-      await client.connect(transport, { timeout: 120_000 });
+      try {
+        await client.connect(transport, { timeout: this.startTimeoutMs });
+      } catch (err) {
+        // A child that missed its start is stopped, or it lives on unanswered (and a sign-in
+        // bridge keeps its browser tab waiting).
+        await client.close().catch(() => undefined);
+        throw err;
+      }
+      if (this.failures.delete(key)) this.persist();
       return {
         client,
         capabilities: client.getServerCapabilities() ?? {},
@@ -322,7 +378,14 @@ export class SharedMcpPool {
     sh.upstream = p;
     p.catch((err: unknown) => {
       if (sh.upstream === p) sh.upstream = undefined;
-      this.log(`shared mcp: ${sh.spec.name} failed to start: ${String(err)}`);
+      const count = (this.failures.get(key)?.count ?? 0) + 1;
+      const wait = Math.min(this.maxRetryMs, this.retryMs * 2 ** (count - 1));
+      const error = err instanceof Error ? err.message : String(err);
+      this.failures.set(key, { count, retryAt: Date.now() + wait, error });
+      this.persist();
+      const message = `MCP server "${sh.spec.name}" failed to start: ${error}`;
+      this.log(`shared mcp: ${message}; next try in ${Math.round(wait / 1000)}s`);
+      if (count === 1) this.onFailed(sh.spec.name, message);
     });
     return p;
   }

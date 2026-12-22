@@ -46,6 +46,8 @@ const PushRegisterBody = z
     fresh: z.boolean().optional(),
     /** The phone rings an agent's call natively, so its ring is sent data only (spec/09 § `patch_call`). */
     ringsNatively: z.boolean().optional(),
+    /** The phone rings a timer natively until it is stopped, so its ring is sent data only (spec/16 § Timers and alarms). */
+    ringsTimers: z.boolean().optional(),
   })
   .strict();
 
@@ -86,6 +88,7 @@ export function registerNotificationRoutes(
           registeredAt: now(),
           fresh: parsed.data.fresh === true,
           ringsNatively: parsed.data.ringsNatively === true,
+          ringsTimers: parsed.data.ringsTimers === true,
         });
       } catch (e) {
         if (!(e instanceof PushTokenDeadError)) throw e;

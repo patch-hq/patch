@@ -14,7 +14,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { withoutLabel } from './support/automaticLabel.js';
 
@@ -75,7 +75,7 @@ function setup(backend: SdkBackend, opts: { autoAdvanceTodos?: boolean } = {}) {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -118,7 +118,7 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.pump.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
     // The host worked the list one focused turn at a time, in order.
     await vi.waitFor(() => expect(todoPrompts(prompts)).toEqual(['[todo] sweep', '[todo] mop']));
     await tick(50);
@@ -142,7 +142,7 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     const { daemon, folder } = setup(backend, { autoAdvanceTodos: true });
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.pump.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
     await vi.waitFor(() => expect(todoPrompts(prompts)).toHaveLength(1), { timeout: 10_000 });
 
     const fired = prompts.find((p) => withoutReminder(p).startsWith('[todo]'));
@@ -164,7 +164,7 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     const { daemon, folder, events } = setup(backend, { autoAdvanceTodos: true });
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.pump.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
     await vi.waitFor(
       () =>
         expect(
@@ -188,7 +188,6 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
       text: expect.stringContaining('sweep'),
     });
     expect(firedNote!.seq).toBeLessThan(firedMsg!.seq);
-    expect(firedMsg).not.toHaveProperty('systemContext');
     // The user's own turn carried no note, so none precedes it.
     expect(events.filter((e) => e.type === 'chat.note')).toHaveLength(1);
     const own = events.find(
@@ -212,7 +211,7 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     const { daemon, folder, events } = setup(backend, { autoAdvanceTodos: true });
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
-    await daemon.pump.sendInput({ chatId, message: 'help me', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'help me', localId: 'u1' });
     // The fired turn settles and the item is marked in progress, in place of a second fire.
     await vi.waitFor(() => expect(headStatus(events)).toBe('in_progress'), {
       timeout: 10_000,
@@ -238,7 +237,7 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.pump.sendInput({ chatId, message: 'help me', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'help me', localId: 'u1' });
     // Fired once, came back pending: marked in progress rather than fired again.
     await vi.waitFor(() => expect(headStatus(events)).toBe('in_progress'), {
       timeout: 10_000,
@@ -263,7 +262,7 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.pump.sendInput({ chatId, message: 'plan it', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'plan it', localId: 'u1' });
     await vi.waitFor(() => expect(lastTodos(events)).toBeDefined(), { timeout: 10_000 });
 
     const withTodos = asServerSees(events).filter(
@@ -292,7 +291,7 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.pump.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
     await tick(120);
 
     expect(todoPrompts(prompts)).toEqual([]);

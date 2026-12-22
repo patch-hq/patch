@@ -19,7 +19,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { chatStateFromMeta } from '../src/chatState.js';
 import { buildTodoEditNote } from '../src/todos.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -46,7 +46,7 @@ function setup() {
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'S1' };
       },
     }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -88,7 +88,7 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     daemon.todos.set(chatId, LIST);
 
-    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
     expect(prompt).toContain('[Note: Todo list updated]');
@@ -106,7 +106,7 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
     daemon.todos.set(chatId, LIST);
     events.length = 0;
 
-    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
 
     const userMsg = events.find(
       (e) => e.type === 'chat.message' && 'role' in e && e.role === 'user',
@@ -122,7 +122,6 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
     // the user's own words, and nothing rides on it out-of-band.
     expect(note && userMsg && note.seq < (userMsg as { seq: number }).seq).toBe(true);
     expect(userMsg && 'content' in userMsg ? userMsg.content : undefined).toBe('carry on');
-    expect(userMsg).not.toHaveProperty('systemContext');
   });
 
   it('sends that reminder once, not on every later turn', async () => {
@@ -130,8 +129,8 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     daemon.todos.set(chatId, LIST);
 
-    await daemon.pump.sendInput({ chatId, message: 'first', localId: randomUUID() });
-    await daemon.pump.sendInput({ chatId, message: 'second', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'first', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'second', localId: randomUUID() });
 
     expect(capturedPrompts[0]).toContain('[Note: ');
     expect(capturedPrompts[1]).not.toContain('[Note: ');
@@ -142,7 +141,7 @@ describe('Host setTodos (spec/02 § Task list — surface edits)', () => {
     const { daemon, folder, capturedPrompts } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
 
-    await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'hello', localId: randomUUID() });
 
     expect(capturedPrompts.at(-1)).toBe('hello');
   });

@@ -1,7 +1,7 @@
 // G6 — special-thread action policy on mobile (spec/15 ## Chats tab + ## Chat
 // detail). Manager occupy fixed slots: their Pin, Snooze,
 // Archive and Delete affordances are HIDDEN (both in the chat-detail ⋯ menu and
-// the row context sheet). Their menu still carries what does apply — New chat,
+// the row context sheet). Their menu still carries what does apply — Move to…, New chat,
 // Call and Tools (not on the read-only mirrors) and Disable (spec/06 §
 // Disabled). The raw wire event log is NOT a chat affordance on any thread. The
 // server enforces the special-thread policy regardless (wire
@@ -15,16 +15,7 @@ type KebabState = Parameters<typeof kebabItems>[1];
 const chatKebabItems = (chatId: string, state: KebabState): string[] =>
   kebabItems(chatId, state).map((i) => i.label);
 
-const LIFECYCLE = [
-  'Pin',
-  'Unpin',
-  'Snooze…',
-  'Unsnooze',
-  'Archive',
-  'Unarchive',
-  'Move to…',
-  'Delete',
-];
+const LIFECYCLE = ['Pin', 'Unpin', 'Snooze…', 'Unsnooze', 'Archive', 'Unarchive', 'Delete'];
 
 describe('mobile special-thread action policy', () => {
   it('no special thread is ever offered Pin / Snooze / Archive / Delete, in any state', () => {
@@ -42,6 +33,7 @@ describe('mobile special-thread action policy', () => {
             });
             expect(items.filter((i) => LIFECYCLE.includes(i))).toEqual([]);
             expect(items).not.toContain('Disable');
+            expect(items).toContain('Move to…');
           }
     }
   });

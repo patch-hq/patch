@@ -49,6 +49,7 @@ function seed(extra: Record<string, unknown> = {}): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet: null,
       reminder: null,
       ...extra,
@@ -64,6 +65,7 @@ function seed(extra: Record<string, unknown> = {}): void {
         role: 'system',
         content: GONE,
         sessionGone: true,
+        line: { type: 'session_gone' },
         seq: 3,
       },
     ]);

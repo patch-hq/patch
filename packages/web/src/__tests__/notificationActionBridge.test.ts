@@ -23,7 +23,7 @@ vi.mock('@patch/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@patch/client')>()),
   permissionResponses: { send: (...args: unknown[]) => permissionSend(...args) },
   useChatStore: { getState: () => ({ resolvePermission }) },
-  usePresenceStore: { getState: () => ({ connection }) },
+  usePresenceStore: { getState: () => ({ connection }), setState: () => undefined },
 }));
 
 let activeWs: { send: ReturnType<typeof vi.fn> } | null = { send: vi.fn() };

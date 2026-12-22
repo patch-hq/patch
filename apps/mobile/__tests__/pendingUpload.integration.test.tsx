@@ -307,7 +307,7 @@ describe('the composer stays usable while a message uploads', () => {
     ]);
   });
 
-  it('a failed upload does not hold up the message behind it', async () => {
+  it('a failed upload holds the message behind it until it is sent again or discarded', async () => {
     const r = renderRN(<ChatDetailScreen />);
     attach(['a.png']);
     await send(r);
@@ -317,7 +317,7 @@ describe('the composer stays usable while a message uploads', () => {
     expect(submitSpy).not.toHaveBeenCalled();
 
     await settle(r, () => uploads[0]!.reject(new Error('boom')));
-    expect(submitSpy.mock.calls.map((c) => c[1])).toEqual(['behind it']);
+    expect(submitSpy).not.toHaveBeenCalled();
     expect(statusText(r)).toBe('Not uploaded');
   });
 

@@ -1,56 +1,25 @@
-.signin-prompt {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  padding: 20px var(--space-xl);
-  min-width: 320px;
-  max-width: calc(100vw - 24px);
-  text-align: center;
-  z-index: calc(var(--z-overlay) + 100);
+/* The sign-in approval dialog, on the shared Modal (SignInApprovalPrompt):
+   a title, then Deny and Allow, the code, or nothing. */
+.si-modal {
+  max-width: 380px;
 }
-.signin-prompt p {
-  margin: 0 0 14px;
-}
-.signin-prompt p.signin-detail {
-  color: var(--ink-3);
-  font-size: var(--text-min);
-}
-.signin-prompt.warning p[data-testid='signin-title'] {
-  color: var(--danger);
+.si-modal .si-head .modal-title {
+  margin: 0;
   font-weight: 600;
 }
-.signin-code {
-  font-family: var(--font-mono);
-  font-size: 36px;
-  letter-spacing: 0.25em;
-  margin: 0 0 var(--space-lg);
-  user-select: all;
-}
-.signin-buttons {
-  display: flex;
-  gap: 10px;
-  justify-content: center;
-}
-.signin-buttons button {
-  background: var(--accent);
-  color: var(--on-accent);
-  border: 0;
-  padding: var(--space-sm) 18px;
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-.signin-buttons button.quiet {
-  background: transparent;
-  color: inherit;
-  border: 1px solid var(--line);
-}
-.signin-error {
+.si-modal .modal-title.warn {
   color: var(--danger);
+}
+.si-modal .tick {
+  flex: none;
+  color: var(--accent-strong);
+}
+.si-modal.done .si-head {
+  margin: 0;
+  justify-content: flex-start;
+}
+.si-modal .modal-actions .btn {
+  flex: 1;
 }
 
 /* Sign-in card in the transcript for a browser hand-off (spec/14 § Browser). */

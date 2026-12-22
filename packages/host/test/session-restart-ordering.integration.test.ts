@@ -24,7 +24,7 @@ import {
   resetDurableTurnsForTest,
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { endRunners } from './helpers/runners.js';
 import { fakeClaudeSessions } from './support/sessionBackend.js';
 
@@ -61,7 +61,7 @@ function startHost(rig: Pick<Rig, 'home' | 'cfg' | 'events' | 'attached'>): Daem
     hostId: 'd1',
     metaStore: createMetaStore(rig.home),
     sdkBackend: fakeClaudeSessions(rig.attached),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     durableTurns: rig.cfg,
     emit: (e) => void rig.events.push(e),
     logger: silent,
@@ -138,7 +138,7 @@ async function interruptedChat(r: Rig, beforeRestart?: (chatId: string) => void 
       r.daemon.chatState.get(chatId)?.activity === 'idle',
     'the first turn to settle',
   );
-  void r.daemon.pump.sendInput({ chatId, message: 'running job', localId: 'L1' });
+  void r.daemon.intake.sendInput({ chatId, message: 'running job', localId: 'L1' });
   await until(() => received(r).includes('running job'), 'the agent to begin the message');
   await beforeRestart?.(chatId);
   detachDurableTurns();
@@ -189,26 +189,20 @@ describe('a host restart while the agent is working', () => {
     const r = rig();
     const { chatId, next } = await interruptedChat(r);
     next.startup.hydrate({ deferWorkUntilReconciled: true });
-    await next.pump.sendInput({ chatId, message: 'sent during the restart', localId: 'L2' });
+    void next.intake.sendInput({ chatId, message: 'sent during the restart', localId: 'L2' });
     await sleep(150);
-    // Held for the server to hand on once the host has reconciled: not written down, not run.
+    // Accepted into the ledger and waiting behind the work in hand: nothing is run until the runner is taken over.
     expect(r.attached).toEqual([false]);
     expect(received(r).some((m) => m.includes('sent during the restart'))).toBe(false);
-    expect(
-      r.events.some(
-        (e) =>
-          e.type === 'host.queue_input' &&
-          (e as { event?: { localId?: string } }).event?.localId === 'L2',
-      ),
-    ).toBe(true);
+    expect(next.sessionTurns.owes(chatId)).toBe(true);
 
     next.startup.resumeAfterReconciliation();
     await until(() => r.attached.length === 2, 'the agent process to be taken over');
     expect(r.attached[1]).toBe(true);
     expect(processesStarted(r)).toBe(1);
     release(r, 'running');
-    // The carried message is delivered once the running job ends and waits for its own release, or the chat never settles.
-    release(r, 'sent');
+    // The carried message joins the running job, as the agent is told it arrived while it worked.
+    release(r, 'The');
     // Flaky in CI only (12 and 13 Dec; failed twice on 17 Dec): what the chat and its agent were doing is in the error.
     await until(
       () => next.chatState.get(chatId)?.activity === 'idle',
@@ -227,7 +221,7 @@ describe('a host restart while the agent is working', () => {
   it('a waiting message can still be edited once the host has restarted', async () => {
     const r = rig();
     const { chatId, next } = await interruptedChat(r, async (chatId) => {
-      void r.daemon.pump.sendInput({ chatId, message: 'second one', localId: 'L2' });
+      void r.daemon.intake.sendInput({ chatId, message: 'second one', localId: 'L2' });
       await until(
         () => received(r).some((m) => m.includes('second one')),
         'the agent to hold the second message',
@@ -284,7 +278,7 @@ describe('a host restart while the agent is idle', () => {
   it("closes a machine chat's process once it is taken over", async () => {
     const r = rig();
     const { chatId, next } = await idleChat(r, (chatId) =>
-      r.daemon.pump.sendInput({
+      r.daemon.intake.sendInput({
         chatId,
         message: 'first job run',
         localId: 'M1',
@@ -297,7 +291,7 @@ describe('a host restart while the agent is idle', () => {
   it("keeps a person's chat process warm once it is taken over", async () => {
     const r = rig();
     const { chatId, next } = await idleChat(r, (chatId) =>
-      r.daemon.pump.sendInput({ chatId, message: 'first hello', localId: 'P1', fromUser: true }),
+      r.daemon.intake.sendInput({ chatId, message: 'first hello', localId: 'P1', fromUser: true }),
     );
     expect(next.sessionTurns.isOpen(chatId)).toBe(true);
   }, 60_000);

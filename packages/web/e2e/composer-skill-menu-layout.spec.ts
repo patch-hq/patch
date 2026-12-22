@@ -19,7 +19,7 @@ async function stubSkillsApi(
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(skills),
+      body: JSON.stringify({ paths: {}, descriptions: {}, frontmatter: {}, ...skills }),
     }),
   );
 }

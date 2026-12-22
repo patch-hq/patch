@@ -15,7 +15,7 @@ import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const KEY = 'local-secret';
 const auth = { authorization: `Bearer ${KEY}` };
@@ -25,7 +25,7 @@ async function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-mgr-'))),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => {},
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

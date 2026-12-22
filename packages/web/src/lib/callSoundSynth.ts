@@ -61,6 +61,30 @@ export function note(
   o.stop(t + dur + 0.02);
 }
 
+/** A bell: a fundamental with a quieter, faster-fading overtone. */
+export function bell(
+  ctx: BaseAudioContext,
+  t: number,
+  freq: number,
+  dur: number,
+  gain: number,
+): void {
+  note(ctx, t, freq, dur, { gain });
+  note(ctx, t, freq * 2.76, dur * 0.4, { gain: gain * 0.25 });
+}
+
+/** A marimba: a warm triangle body with a short, quiet strike on top. */
+export function mallet(
+  ctx: BaseAudioContext,
+  t: number,
+  freq: number,
+  dur: number,
+  gain: number,
+): void {
+  note(ctx, t, freq, dur, { type: 'triangle', gain, attack: 0.004 });
+  note(ctx, t, freq * 4, 0.06, { gain: gain * 0.2, attack: 0.002 });
+}
+
 const C5 = 523.25;
 const E5 = 659.25;
 const G5 = 783.99;
@@ -130,14 +154,14 @@ export const CALL_SOUNDS: Record<CallSoundName, CallSoundSpec> = {
       return 0.75;
     },
   },
-  // Agent calling you C: a rising three-note triplet, repeated while it rings.
+  // Agent calling you: a four-note marimba roll, repeated while it rings. The
+  // phone's incoming-call notification rings with the same sound
+  // (design/notification-sounds, Incoming call C).
   'agent-calling': {
     loop: true,
     draw: (c, t) => {
-      for (let r = 0; r < 3; r++) {
-        [C5, E5, G5].forEach((f, i) => note(c, t + r * 0.9 + i * 0.1, f, 0.12, { gain: 0.1 }));
-      }
-      return 2.7;
+      [C5, E5, G5, C5 * 2].forEach((f, i) => mallet(c, t + i * 0.09, f, 0.4, 0.15));
+      return 1.1;
     },
   },
   // Agent working (direct calls): one soft, low, warm pulse every five seconds,

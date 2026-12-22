@@ -7,7 +7,7 @@ import { test, expect } from '@playwright/test';
 // ordinary tool-call row, real CSS included.
 const BUS = '/app/dev-harness.html?chat=chat_bus';
 
-test('a replayed Monitor call reads as a tool call naming what it watched, with no chip', async ({
+test('a replayed Monitor call reads as a tool call naming what it watched, with no background count', async ({
   page,
 }) => {
   await page.goto(BUS);
@@ -15,5 +15,5 @@ test('a replayed Monitor call reads as a tool call naming what it watched, with 
   await expect(row).toBeVisible();
   await expect(row).toContainText('Watching departures on the 36');
   await expect(row).toContainText('tail -f /var/log/bus.log');
-  await expect(page.getByTestId('running-chip')).toHaveCount(0);
+  await expect(page.getByTestId('background-chip')).toHaveCount(0);
 });

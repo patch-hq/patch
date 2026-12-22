@@ -9,7 +9,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AppState, __emitAppStateChange } from 'react-native';
 import {
   HEARTBEAT_INTERVAL_MS,
-  useOutageStore,
   outbox,
   STORE_BATCH_MS,
   TOO_OLD_RETRY_MS,
@@ -56,7 +55,6 @@ beforeEach(() => {
   // would spuriously suppress the connecting-state assertion below.
   usePresenceStore.getState().setConnection('connecting');
   usePresenceStore.setState({ hostOnline: false, hostsSeeded: false });
-  useOutageStore.setState({ outageVisible: false, serverLost: false });
   AppState.currentState = 'active';
   vi.spyOn(outbox, 'reconnected');
   vi.spyOn(outbox, 'ack');
@@ -697,19 +695,19 @@ describe('message dispatch', () => {
       },
       { error: null },
     );
-    const changed = (version: number, chatNameInterval: number) =>
+    const changed = (version: number, cleanupPeriodDays: number) =>
       JSON.stringify({
         type: 'settings.changed',
         version,
-        settings: { ...DEFAULT_SHARED_SETTINGS, chatNameInterval },
+        settings: { ...DEFAULT_SHARED_SETTINGS, cleanupPeriodDays },
         secrets: { claude: [], codex: [], providerKeys: [] },
         hosts: [],
       });
     sock.emitMessage(changed(3, 5));
-    expect(requirePreferences().chatNameInterval).toBe(5);
+    expect(requirePreferences().cleanupPeriodDays).toBe(5);
     expect(usePreferencesStore.getState().shared?.version).toBe(3);
     sock.emitMessage(changed(2, 9));
-    expect(requirePreferences().chatNameInterval).toBe(5);
+    expect(requirePreferences().cleanupPeriodDays).toBe(5);
   });
 
   // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.

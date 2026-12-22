@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import pino from 'pino';
 import { makeBranchSendBackSummarizer } from '../src/branchSendBackGen.js';
-import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
+import type { RunOnAccountWithCredit } from '../src/accounts/oneShots.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { withSessions } from './support/sessions.js';
 

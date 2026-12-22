@@ -180,7 +180,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     expect(screen.getByTestId('settings-providers')).toBeInTheDocument();
   });
 
-  it('says when /api/settings cannot be read, and its Retry reads again', async () => {
+  it('keeps what it held when /api/settings cannot be read, shows no toast, and reads again on the next load', async () => {
     let fail = true;
     vi.stubGlobal(
       'fetch',
@@ -191,10 +191,10 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       ),
     );
     renderSettings('/settings/devices');
-    await waitFor(() => expect(errors()).toHaveLength(1));
-    expect(errors()[0]).toContain('Couldn’t load settings');
+    await waitFor(() => expect(usePreferencesStore.getState().error).toContain('boom'));
+    expect(errors()).toHaveLength(0);
     fail = false;
-    useUiStore.getState().errors[0]?.retry?.();
+    await usePreferencesStore.getState().load();
     await waitFor(() => expect(usePreferencesStore.getState().details).not.toBeNull());
   });
 
@@ -247,8 +247,8 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     'draws none on %s, however many hosts have reported',
     async (page) => {
       vi.stubGlobal('fetch', makeFetch());
-      reportHost('d1', { hostName: 'mac', runsManager: false });
-      reportHost('d2', { hostName: 'hetzner', runsManager: true });
+      reportHost('d1', { hostName: 'mac' });
+      reportHost('d2', { hostName: 'hetzner' });
       renderSettings(`/settings/${page}`);
       await screen.findByTestId(`settings-${page}`);
       expect(screen.queryByTestId('settings-host-switch')).toBeNull();

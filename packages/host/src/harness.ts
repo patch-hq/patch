@@ -7,7 +7,7 @@ import { VoiceToolbox } from './audio/voiceTools.js';
 import type { Daemon } from './chatRunner.js';
 import type { HostSettings } from './hostSettings.js';
 import { setMcpRejectionListener, setMcpRejectionStore } from './mcpClient.js';
-import { enabledMcpServers } from './mcpServers.js';
+import { enabledMcpServers, voiceMcpServers } from './mcpServers.js';
 
 export interface HarnessDeps {
   logger: Logger;
@@ -44,9 +44,9 @@ export function createHarness(deps: HarnessDeps) {
     toolbox,
     /** What each MCP server offered when last read, for Settings. */
     mcpTools: (): Record<string, McpServerTools> => mcpTools,
-    /** Read every server turned on for the voice again, and drop what is no longer configured. */
+    /** Read every server turned on for the voice again, and drop what is no longer read. */
     async refreshMcpTools(): Promise<void> {
-      const live = new Set(settings.harnessMcpServers.map((s) => s.name));
+      const live = new Set(voiceMcpServers(settings.harnessMcpServers).map((s) => s.name));
       mcpTools = Object.fromEntries(Object.entries(mcpTools).filter(([name]) => live.has(name)));
       await toolbox.describeAll();
       deps.announce();

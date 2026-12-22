@@ -28,6 +28,7 @@ async function seedPermission(page: import('@playwright/test').Page): Promise<vo
       chatStatus: { state: 'waiting_for_user', since: 0 },
       permissionMode: 'auto',
       lastUpdated: Date.now(),
+      lastActivityAt: Date.now(),
     });
   });
 }

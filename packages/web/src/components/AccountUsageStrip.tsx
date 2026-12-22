@@ -1,12 +1,10 @@
 // AccountUsageStrip — the new-chat screen's usage block (spec/14 §8 § New-chat
 // setup row): one read-only card per connected subscription account, beneath
-// the selections and apart from them, so the account a chat will draw on is
-// chosen with its headroom in view without the figures being the control.
+// the selections and apart from them, so an account is chosen with its headroom
+// in view; the cards only display, the Account row is the control.
 //
 // Two meters a card — the 5-hour window and the week — each a bar WITH the
-// figure said in words (`79% used · resets 14:00`). It used to be one line of
-// abbreviations (`5h 55% · wk 12%`), which did not say whether 55% was used or
-// left. A 5-hour window absent beside a reported week has not started, and says
+// figure said in words (`79% used · resets 14:00`). A 5-hour window absent beside a reported week has not started, and says
 // so; any other window the host has not reported is said to be missing rather than
 // drawn as an empty bar, and an account nothing has read yet says so.
 //
@@ -14,14 +12,8 @@
 // height however many accounts are connected.
 
 import { usePresenceStore, usePreferencesStore } from '@patch/client';
-import { Fragment, useState, type JSX, type KeyboardEvent } from 'react';
-import {
-  accountRows,
-  bedrockAtCap,
-  rateLimitWindowState,
-  type AccountUsageRow,
-  type ProviderId,
-} from '@patch/wire';
+import { Fragment, useState, type JSX } from 'react';
+import { accountRows, bedrockAtCap, rateLimitWindowState, type AccountUsageRow } from '@patch/wire';
 import { formatReset } from '../lib/usage.js';
 import { bedrockSpendText } from '../routes/settings/bedrockAccounts.js';
 
@@ -34,14 +26,8 @@ const METERS: { scope: 'session' | 'week'; label: string }[] = [
 ];
 
 export interface AccountUsageStripProps {
-  /** The backend the new chat's model runs on; only its accounts can be picked. */
-  providerId: ProviderId;
   /** The host the chat will run on: a Bedrock account shows only for its own host. */
   hostId?: string | null;
-  /** The account the chat will start on — chosen, or the strategy's pick. */
-  usedAccountId: string | null;
-  /** Called with the account id when a usable card is clicked. */
-  onSelect: (accountId: string) => void;
 }
 
 /** An account is unusable while any of its windows is blocked. */
@@ -53,12 +39,7 @@ function rowBlocked(row: AccountUsageRow): boolean {
   });
 }
 
-export function AccountUsageStrip({
-  providerId,
-  hostId = null,
-  usedAccountId,
-  onSelect,
-}: AccountUsageStripProps): JSX.Element | null {
+export function AccountUsageStrip({ hostId = null }: AccountUsageStripProps): JSX.Element | null {
   const hosts = usePresenceStore((s) => s.hosts);
   const shared = usePreferencesStore((s) => s.shared);
   const rows = accountRows(hosts, shared).filter(
@@ -103,14 +84,7 @@ export function AccountUsageStrip({
       </div>
       <div className="new-chat-usage-grid">
         {shown.map((r) => (
-          <UsageCard
-            key={r.key}
-            row={r}
-            used={r.providerId === providerId && r.accountId === usedAccountId}
-            selectable={r.providerId === providerId && !rowBlocked(r)}
-            blocked={rowBlocked(r)}
-            onSelect={() => onSelect(r.accountId)}
-          />
+          <UsageCard key={r.key} row={r} blocked={rowBlocked(r)} />
         ))}
       </div>
     </section>
@@ -124,40 +98,12 @@ export function usageCardSubtitle(row: AccountUsageRow): string | undefined {
   return row.label === row.backend ? undefined : row.backend;
 }
 
-function UsageCard({
-  row,
-  used,
-  selectable,
-  blocked,
-  onSelect,
-}: {
-  row: AccountUsageRow;
-  used: boolean;
-  selectable: boolean;
-  blocked: boolean;
-  onSelect: () => void;
-}): JSX.Element {
+function UsageCard({ row, blocked }: { row: AccountUsageRow; blocked: boolean }): JSX.Element {
   return (
     <div
-      className={`new-chat-usage-card${used ? ' used' : ''}${blocked ? ' blocked' : ''}${
-        selectable ? ' selectable' : ''
-      }`}
+      className={`new-chat-usage-card${blocked ? ' blocked' : ''}`}
       data-testid={`new-chat-usage-${row.key}`}
-      data-used={used}
       data-blocked={blocked}
-      {...(selectable
-        ? {
-            role: 'button',
-            tabIndex: 0,
-            onClick: onSelect,
-            onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelect();
-              }
-            },
-          }
-        : {})}
     >
       <div className="new-chat-usage-name">
         <span>{row.label}</span>

@@ -32,6 +32,7 @@ function chatState(state: string): WireEvent {
     permissionMode: 'auto',
     chatStatus: { state, since: 0 },
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
   } as unknown as WireEvent;
 }
 

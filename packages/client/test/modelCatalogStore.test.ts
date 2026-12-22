@@ -5,12 +5,9 @@ import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   api,
-  getModelCatalog,
-  loadModels,
-  refreshModelsForHost,
+  getHostModels,
   resetModelCatalog,
-  setModelCatalog,
-  subscribeModelCatalog,
+  setHostModels,
   useHostModels,
   usePresenceStore,
 } from '../src/index.js';
@@ -33,119 +30,6 @@ beforeEach(resetModelCatalog);
 afterEach(() => vi.restoreAllMocks());
 
 describe('model catalogue', () => {
-  it('starts empty: there is no baked-in list to go stale', () => {
-    expect(getModelCatalog()).toEqual({ models: [], status: 'idle' });
-  });
-
-  it('loads the host list, keeps a failed backend visible and tells subscribers', async () => {
-    vi.spyOn(api, 'models').mockResolvedValue({
-      models: [model('a')],
-      errors: [{ backend: 'claude', code: 'upstream', message: 'HTTP 401' }],
-      fetchedAt: '2026-08-03T09:00:00.000Z',
-    });
-    const seen: string[] = [];
-    const unsub = subscribeModelCatalog(() => seen.push(getModelCatalog().status));
-    await loadModels('h1');
-    unsub();
-    expect(seen).toEqual(['loading', 'ready']);
-    expect(getModelCatalog()).toMatchObject({
-      status: 'ready',
-      models: [model('a')],
-      backendErrors: [{ backend: 'claude', code: 'upstream', message: 'HTTP 401' }],
-      fetchedAt: '2026-08-03T09:00:00.000Z',
-    });
-    expect(api.models).toHaveBeenCalledWith('h1');
-  });
-
-  it('shows a failure instead of a stale list, with the message or the thrown value', async () => {
-    vi.spyOn(api, 'models').mockRejectedValueOnce(new Error('daemon_timeout'));
-    await loadModels('h1');
-    expect(getModelCatalog()).toMatchObject({
-      status: 'error',
-      models: [],
-      error: 'daemon_timeout',
-    });
-    vi.spyOn(api, 'models').mockRejectedValueOnce('boom');
-    await loadModels('h1', true);
-    expect(getModelCatalog().error).toBe('boom');
-  });
-
-  it('refuses to ask without a host', async () => {
-    const asked = vi.spyOn(api, 'models');
-    await loadModels(null);
-    expect(asked).not.toHaveBeenCalled();
-    expect(getModelCatalog()).toMatchObject({ status: 'error', error: 'no_machine_chosen' });
-  });
-
-  it('does not ask again for a loaded host unless forced, but does for another host', async () => {
-    const asked = vi.spyOn(api, 'models').mockResolvedValue({ models: [model('m')] });
-    await loadModels('a');
-    await loadModels('a');
-    expect(asked).toHaveBeenCalledTimes(1);
-    await loadModels('a', true);
-    await loadModels('b');
-    expect(asked.mock.calls.map((c) => c[0])).toEqual(['a', 'a', 'b']);
-  });
-
-  it('ignores a slower answer for a host that is no longer current', async () => {
-    const pending = pendingModels();
-    const a = loadModels('a', true);
-    const b = loadModels('b');
-    pending.get('b')?.({ models: [model('b-model')] });
-    await b;
-    pending.get('a')?.({ models: [model('a-model')] });
-    await a;
-    expect(getModelCatalog().models.map((m) => m.id)).toEqual(['b-model']);
-  });
-
-  it("does not let a superseded answer or failure touch the current host's request", async () => {
-    const pending = pendingModels();
-    const a = loadModels('a', true);
-    const b = loadModels('b');
-    pending.get('a')?.({ models: [model('a-model')] });
-    await a;
-    expect(getModelCatalog().status).toBe('loading');
-    void loadModels('b', true);
-    expect(api.models).toHaveBeenCalledTimes(2);
-    pending.get('b')?.({ models: [model('b-model')] });
-    await b;
-    expect(getModelCatalog().models.map((m) => m.id)).toEqual(['b-model']);
-
-    vi.spyOn(api, 'models').mockRejectedValueOnce(new Error('late'));
-    const c = loadModels('c', true);
-    setModelCatalog({ status: 'idle' });
-    resetModelCatalog();
-    await c;
-    expect(getModelCatalog().status).toBe('idle');
-  });
-
-  it('refreshes only the host on screen after a provider connects', async () => {
-    let list = [model('claude')];
-    vi.spyOn(api, 'models').mockImplementation(async () => ({ models: list }));
-    await refreshModelsForHost('a');
-    expect(api.models).not.toHaveBeenCalled();
-    await loadModels('a');
-    list = [...list, model('openai')];
-    await refreshModelsForHost('b');
-    expect(getModelCatalog().models).toHaveLength(1);
-    await refreshModelsForHost('a');
-    expect(getModelCatalog().models).toHaveLength(2);
-  });
-
-  it('waits for a load in flight before refreshing', async () => {
-    const pending = pendingModels();
-    const first = loadModels('a');
-    const refresh = refreshModelsForHost('a');
-    pending.get('a')?.({ models: [model('one')] });
-    await first;
-    await vi.waitFor(() => expect(api.models).toHaveBeenCalledTimes(2));
-    pending.get('a')?.({ models: [model('one'), model('two')] });
-    await refresh;
-    expect(getModelCatalog().models).toHaveLength(2);
-  });
-});
-
-describe('useHostModels', () => {
   function mount(hostId: string | null) {
     let value!: ReturnType<typeof useHostModels>;
     const Probe = (): null => {
@@ -158,11 +42,12 @@ describe('useHostModels', () => {
     });
     return { current: () => value, unmount: () => act(() => root.unmount()) };
   }
-  const setAccounts = (connected: boolean) =>
+  const settle = () => act(async () => void (await Promise.resolve()));
+  const setAccounts = (hostId: string, connected: boolean) =>
     act(() => {
       usePresenceStore.setState({
         hosts: {
-          h: {
+          [hostId]: {
             accounts: {
               claude: {
                 backendId: 'claude',
@@ -175,40 +60,138 @@ describe('useHostModels', () => {
       } as never);
     });
 
-  it('stays idle with no host and reloads a failed read on request', async () => {
-    const asked = vi.spyOn(api, 'models').mockResolvedValue({ models: [model('m')] });
-    const none = mount(null);
-    expect(none.current()).toMatchObject({ status: 'idle', models: [] });
-    none.current().reload();
-    expect(asked).not.toHaveBeenCalled();
-    expect(mount('').current().status).toBe('idle');
-    none.unmount();
+  it('starts empty: there is no baked-in list to go stale', () => {
+    expect(getHostModels('h')).toEqual({ models: [], status: 'idle' });
+  });
 
-    const view = mount('h');
-    expect(view.current().status).toBe('loading');
-    await act(async () => {
-      await loadModels('h');
+  it('loads the host list and keeps a failed backend visible', async () => {
+    vi.spyOn(api, 'models').mockResolvedValue({
+      models: [model('a')],
+      errors: [{ backend: 'claude', code: 'upstream', message: 'HTTP 401' }],
+      fetchedAt: '2026-08-03T09:00:00.000Z',
     });
-    expect(view.current().models).toEqual([model('m')]);
-    await act(async () => view.current().reload());
-    expect(asked).toHaveBeenCalledTimes(2);
+    const view = mount('h1');
+    expect(view.current().status).toBe('loading');
+    await settle();
+    expect(view.current()).toMatchObject({
+      status: 'ready',
+      models: [model('a')],
+      backendErrors: [{ backend: 'claude', code: 'upstream', message: 'HTTP 401' }],
+      fetchedAt: '2026-08-03T09:00:00.000Z',
+    });
+    expect(api.models).toHaveBeenCalledWith('h1');
     view.unmount();
   });
 
-  it('shows loading for a host whose list is not the cached one, and reloads when its accounts change', async () => {
-    const asked = vi.spyOn(api, 'models').mockResolvedValue({ models: [model('m')] });
-    setAccounts(true);
-    const view = mount('h');
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(asked).toHaveBeenCalledTimes(1);
-    setAccounts(false);
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(asked).toHaveBeenCalledTimes(2);
+  it('shows a failure instead of a stale list, and retries on request', async () => {
+    vi.spyOn(api, 'models').mockRejectedValueOnce(new Error('daemon_timeout'));
+    const view = mount('h1');
+    await settle();
+    expect(view.current()).toMatchObject({ status: 'error', models: [], error: 'daemon_timeout' });
+    vi.spyOn(api, 'models').mockRejectedValueOnce('boom');
+    await act(async () => view.current().reload());
+    expect(view.current().error).toBe('boom');
+    vi.spyOn(api, 'models').mockResolvedValueOnce({ models: [model('m')] });
+    await act(async () => view.current().reload());
+    expect(view.current()).toMatchObject({ status: 'ready', models: [model('m')] });
     view.unmount();
-    expect(mount('other').current().status).toBe('loading');
+  });
+
+  it('treats a response without a models list as a failure', async () => {
+    vi.spyOn(api, 'models').mockResolvedValueOnce({} as never);
+    const view = mount('h1');
+    await settle();
+    expect(view.current()).toMatchObject({ status: 'error', models: [] });
+    view.unmount();
+  });
+
+  it('stays idle with no host', () => {
+    const asked = vi.spyOn(api, 'models');
+    const view = mount(null);
+    expect(view.current()).toMatchObject({ status: 'idle', models: [] });
+    view.current().reload();
+    expect(asked).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('keeps one catalogue per host and asks once however many subscribe', async () => {
+    const pending = pendingModels();
+    const a1 = mount('a');
+    const a2 = mount('a');
+    const b = mount('b');
+    expect(api.models).toHaveBeenCalledTimes(2);
+    pending.get('b')?.({ models: [model('b-model')] });
+    pending.get('a')?.({ models: [model('a-model')] });
+    await settle();
+    expect(a1.current().models).toEqual([model('a-model')]);
+    expect(a2.current().models).toEqual([model('a-model')]);
+    expect(b.current().models).toEqual([model('b-model')]);
+    expect(getHostModels('a').models).toEqual([model('a-model')]);
+    for (const v of [a1, a2, b]) v.unmount();
+    const again = mount('a');
+    expect(again.current().status).toBe('ready');
+    again.unmount();
+  });
+
+  it('lets a newer request win over a slower, superseded one', async () => {
+    const asked: Array<(a: Answer) => void> = [];
+    vi.spyOn(api, 'models').mockImplementation(
+      () => new Promise<Answer>((resolve) => asked.push(resolve)),
+    );
+    const view = mount('a');
+    act(() => view.current().reload());
+    asked[1]?.({ models: [model('new')] });
+    await settle();
+    asked[0]?.({ models: [model('old')] });
+    await settle();
+    expect(view.current().models).toEqual([model('new')]);
+    view.unmount();
+  });
+
+  it('does not let a superseded request that fails overwrite the newer list', async () => {
+    const asked: Array<{ resolve: (a: Answer) => void; reject: (e: Error) => void }> = [];
+    vi.spyOn(api, 'models').mockImplementation(
+      () => new Promise<Answer>((resolve, reject) => asked.push({ resolve, reject })),
+    );
+    const view = mount('a');
+    act(() => view.current().reload());
+    asked[1]?.resolve({ models: [model('new')] });
+    await settle();
+    asked[0]?.reject(new Error('timeout'));
+    await settle();
+    expect(view.current()).toMatchObject({ status: 'ready', models: [model('new')] });
+    view.unmount();
+  });
+
+  it('ignores an answer that arrives after a reset', async () => {
+    const pending = pendingModels();
+    mount('a').unmount();
+    resetModelCatalog();
+    pending.get('a')?.({ models: [model('late')] });
+    await settle();
+    expect(getHostModels('a').status).toBe('idle');
+  });
+
+  it('reloads only the host whose accounts changed', async () => {
+    const asked = vi.spyOn(api, 'models').mockResolvedValue({ models: [model('m')] });
+    setAccounts('a', true);
+    const a = mount('a');
+    const b = mount('b');
+    await settle();
+    expect(asked).toHaveBeenCalledTimes(2);
+    setAccounts('a', false);
+    await settle();
+    expect(asked.mock.calls.map((c) => c[0])).toEqual(['a', 'b', 'a']);
+    a.unmount();
+    b.unmount();
+  });
+
+  it('does not ask for a seeded host', () => {
+    const asked = vi.spyOn(api, 'models');
+    setHostModels('h', { status: 'ready', models: [model('m')] });
+    const view = mount('h');
+    expect(view.current().models).toEqual([model('m')]);
+    expect(asked).not.toHaveBeenCalled();
+    view.unmount();
   });
 });

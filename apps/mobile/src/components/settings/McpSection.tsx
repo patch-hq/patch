@@ -8,7 +8,8 @@
 // The list is the account's (shared settings, spec/01 § Settings): every change
 // sends the WHOLE list to the server, validated with the wire's McpServerList
 // first; nothing is patched locally — the list settles on the server's answer.
-// A host that cannot run a server is named, as a problem and never as a place.
+// Why a server could not be read is said on its own row, naming the hosts only
+// when another host read it.
 
 import {
   usePresenceStore,
@@ -17,20 +18,21 @@ import {
   usePreferencesStore,
 } from '@patch/client';
 import React from 'react';
-import { Switch, View } from 'react-native';
+import { Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { api } from '../../api/rest';
 import {
   TOOL_GROUPS,
   groupsInUse,
   offeredToolGroups,
+  mcpServerProblem,
   mcpServerSummary,
   mcpToolsAcrossHosts,
   voiceToolCount,
   voiceToolCountNote,
   withVoiceToolSwitch,
   type McpServerConfig,
-  type McpServerTools,
+  type McpServerReading,
   type ToolGroup,
 } from '@patch/wire';
 import { applyMcpDraft, commandLine, envText, serverTarget } from '../../lib/mcpServers';
@@ -45,12 +47,14 @@ import { McpSignIn } from './McpSignIn';
 import { Row } from '../ui/Row';
 import { confirmDestructive } from '../../lib/dialogs';
 
-/** What the account's hosts read from each server, and the hosts that could not run one. */
+/** What the account's hosts read from each server, and the Claude Code entries they could not load. */
 function useHostTools() {
   const hosts = usePresenceStore((s) => s.hosts);
   const list = sortedHosts(hosts);
   return {
-    ...mcpToolsAcrossHosts(list.map((h) => ({ label: hostName(h), mcpTools: h.host?.mcpTools }))),
+    readings: mcpToolsAcrossHosts(
+      list.map((h) => ({ label: hostName(h), mcpTools: h.host?.mcpTools })),
+    ),
     skipped: list.flatMap((h) =>
       (h.host?.unsupportedMcpEntries ?? []).map((u) => ({ host: hostName(h), ...u })),
     ),
@@ -90,7 +94,7 @@ export function McpBuiltin(): React.ReactElement {
 export function McpServers(): React.ReactElement {
   const router = useRouter();
   const preferences = usePreference((p) => p);
-  const { read, problems, skipped } = useHostTools();
+  const { readings, skipped } = useHostTools();
   const screensOn = useExperimental('experimentalScreens');
   return (
     <>
@@ -100,7 +104,7 @@ export function McpServers(): React.ReactElement {
             key={s.name}
             list={preferences.harnessMcpServers}
             server={s}
-            tools={read[s.name]}
+            reading={readings[s.name]}
           />
         ))}
         <NoticeRow
@@ -109,7 +113,7 @@ export function McpServers(): React.ReactElement {
             voiceToolCount(
               preferences.harnessMcpServers,
               groupsInUse(preferences.voiceToolGroupsOff, screensOn),
-              read,
+              readings,
             ),
           )}
         />
@@ -125,16 +129,8 @@ export function McpServers(): React.ReactElement {
           }
         />
       </SettingsSection>
-      {problems.length > 0 || skipped.length > 0 ? (
+      {skipped.length > 0 ? (
         <SettingsSection title="Needs attention" testID="mcp-problems">
-          {problems.map((p) => (
-            <Row
-              key={`${p.host}/${p.name}`}
-              testID={`mcp-problem-${p.name}`}
-              title={p.name}
-              subtitle={p.error}
-            />
-          ))}
           {skipped.map((u) => (
             <Row
               key={`${u.host}/${u.name}`}
@@ -240,13 +236,15 @@ function GroupRow({
 function ServerRow({
   list,
   server,
-  tools,
+  reading,
 }: {
   list: McpServerConfig[];
   server: McpServerConfig;
-  tools: McpServerTools | undefined;
+  reading: McpServerReading | undefined;
 }): React.ReactElement {
   const router = useRouter();
+  const colors = useTheme();
+  const problem = mcpServerProblem(reading);
   const tokened = usePreferencesStore((s) => s.shared?.secrets.mcpTokens) ?? [];
   const set = (patch: Partial<McpServerConfig>): void =>
     void saveSettings('MCP servers', {
@@ -257,9 +255,20 @@ function ServerRow({
       testID={`mcp-server-${server.name}`}
       accessibilityLabel={`Edit ${server.name}`}
       title={server.name}
-      subtitle={[mcpServerSummary(server, tools), serverTarget(server)]
-        .filter((x) => x !== '')
-        .join(' · ')}
+      subtitle={
+        problem === null ? (
+          [mcpServerSummary(server, reading), serverTarget(server)]
+            .filter((x) => x !== '')
+            .join(' · ')
+        ) : (
+          <>
+            <Text testID={`mcp-server-${server.name}-problem`} style={{ color: colors.red }}>
+              {problem}
+            </Text>
+            {` · ${serverTarget(server)}`}
+          </>
+        )
+      }
       onPress={() =>
         router.push({ pathname: '/settings/mcp-server', params: { name: server.name } })
       }
@@ -287,7 +296,7 @@ function ServerRow({
 export function McpServerEditor({ name }: { name: string | null }): React.ReactElement {
   const router = useRouter();
   const list = usePreference((p) => p.harnessMcpServers);
-  const { read: readByName } = useHostTools();
+  const { readings } = useHostTools();
   const existing = name === null ? null : (list.find((s) => s.name === name) ?? null);
   const [draftName, setDraftName] = React.useState(existing?.name ?? '');
   const [transport, setTransport] = React.useState<'command' | 'url'>(
@@ -299,7 +308,8 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
   const [env, setEnv] = React.useState(existing && 'env' in existing ? envText(existing.env) : '');
   const [url, setUrl] = React.useState(existing && 'url' in existing ? existing.url : '');
   const [voiceOff, setVoiceOff] = React.useState<string[]>(existing?.voiceOff ?? []);
-  const read = name === null ? undefined : readByName[name];
+  const reading = name === null ? undefined : readings[name];
+  const readProblem = mcpServerProblem(reading);
   const [token, setToken] = React.useState('');
   const [problem, setProblem] = React.useState<string | null>(null);
   const title = name === null ? 'Add server' : name;
@@ -415,12 +425,15 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
               />
             </>
           )}
+          {readProblem !== null ? (
+            <ErrorLine testID="mcp-editor-read-problem" message={readProblem} />
+          ) : null}
           {problem ? <ErrorLine testID="mcp-editor-error" message={problem} /> : null}
         </View>
       </SettingsSection>
-      {read !== undefined && 'tools' in read && read.tools.length > 0 ? (
+      {reading?.tools !== undefined && reading.tools.length > 0 ? (
         <SettingsSection title="Tools for the voice" testID="mcp-editor-tools">
-          {read.tools.map((t) => (
+          {reading.tools.map((t) => (
             <Row
               key={t.name}
               testID={`mcp-tool-${t.name}`}

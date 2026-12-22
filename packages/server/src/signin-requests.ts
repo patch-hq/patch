@@ -161,6 +161,15 @@ export class SignInRequestStore {
     return r;
   }
 
+  /** The asking device gives up (needs its secret): the request goes, whatever its state. */
+  withdraw(id: string, secret: string, nowMs: number): boolean {
+    const r = this.get(id, nowMs);
+    if (!r || !safeEqual(r.secret, secret)) return false;
+    this.entries.delete(id);
+    this.persist();
+    return true;
+  }
+
   /**
    * Check the typed code. Success consumes the request, so a code works once.
    * A wrong code counts against the request; the last allowed miss burns it.

@@ -4,16 +4,21 @@
 // itself last said was signed out.
 
 import { parseAcpModel } from '@patch/wire';
+import type { AccountState } from './accounts/accountState.js';
+import { credentialOutcome } from './accounts/credentialOutcome.js';
 import type { AcpBackend } from './acpBackend.js';
-import type { AcpAccounts, AcpRoute } from './acpAccounts.js';
+import type { AcpAccounts } from './acpAccounts.js';
 import type { AcpRegistry } from './acpRegistry.js';
 import type { ProviderAdapter } from './providerAdapters.js';
+
+/** ACP states no reset and has no usage reading, so a refused account is tried again after this. */
+export const ACP_REFUSAL_HOLD_MS = 60 * 60_000;
 
 export function acpProvider(o: {
   acpBackend: AcpBackend;
   acpRegistry: AcpRegistry;
   acpAccounts: AcpAccounts;
-  route: (agentId: string, preferredAccountId?: string) => AcpRoute;
+  state: AccountState;
 }): ProviderAdapter {
   const { acpRegistry, acpAccounts } = o;
   return {
@@ -33,39 +38,27 @@ export function acpProvider(o: {
         return { ok: false, reason: `${agent.label} is not installed on this host.` };
       // An agent with accounts runs on one (the API key is the default); one
       // without runs on a provider key.
-      const account =
-        agent.apiKeyEnv !== undefined
-          ? acpAccounts.resolve(
-              agent.id,
-              o.route(agent.id, turn?.preferredAccountId),
-              turn !== undefined,
-            )
-          : undefined;
-      return { ok: true, accessToken: '', ...(account ? { accountId: account.id } : {}) };
+      if (agent.apiKeyEnv === undefined || acpAccounts.forAgent(agent.id).length === 0) {
+        return { ok: true, accessToken: '' };
+      }
+      return credentialOutcome(
+        o.state.chooser.choose({
+          scope: `acp:${agent.id}`,
+          model,
+          chosen: turn?.chosenAccountId,
+          pin: turn?.preferredAccountId,
+          sessionAccount: turn?.sessionAccountId,
+          starting: turn !== undefined && turn.check !== true,
+        }),
+        async (account) => ({ ok: true, accessToken: '', accountId: account.id }),
+      );
     },
-    // A chat on an agent runs on, and can be locked to, that agent's accounts only.
-    heldAccounts: (model) => {
+    accountScope: (model) => {
       const agentId = parseAcpModel(model)?.agentId;
-      return agentId !== undefined
-        ? acpAccounts.forAgent(agentId).map((x) => ({ id: x.id, label: x.label }))
-        : [];
+      if (agentId === undefined) throw new Error(`${model ?? 'This model'} is not an ACP model`);
+      return `acp:${agentId}`;
     },
-    accountLabel: (accountId) => acpAccounts.get(accountId)?.label,
-    accountSpent: (accountId) => ({ spent: acpAccounts.isSkipped(accountId) }),
-    // The agent refused this account with a limit: the turn runs again on the
-    // next of the agent's accounts that has not been refused, if any.
-    nextAccountAfterExhausted: (chat, id, message) => {
-      const account = id !== undefined ? acpAccounts.get(id) : undefined;
-      return account
-        ? acpAccounts.markLimited(
-            account.id,
-            message,
-            o.route(account.agentId, chat.preferredAccountId),
-          )
-        : undefined;
-    },
-    accountRouting: () => undefined,
-    // An ACP agent's own files are its own (`AcpAgentConfig.ownSettings`).
+    unstatedResetHoldMs: ACP_REFUSAL_HOLD_MS,
     ownConfigs: () => [],
   };
 }

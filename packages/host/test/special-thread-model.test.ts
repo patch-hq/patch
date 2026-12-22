@@ -12,9 +12,9 @@ import type { ChatStateEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { ensureSpecialThreads } from '../src/specialThreads.js';
+import { ensureSpecialThread } from '../src/specialThreads.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -29,20 +29,23 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
     knownModelIds: async () => new Set(CATALOGUE),
   });
-  ensureSpecialThreads({
-    patchHome: home,
-    metaStore,
-    chatState: daemon.chatState,
-    now: () => 1_700_000_000_000,
-    logger: silent,
-    permissionModeDefault: 'auto',
-  });
+  ensureSpecialThread(
+    {
+      patchHome: home,
+      metaStore,
+      chatState: daemon.chatState,
+      now: () => 1_700_000_000_000,
+      logger: silent,
+      permissionModeDefault: 'auto',
+    },
+    'thread_manager',
+  );
   return { daemon, events, metaStore };
 }
 

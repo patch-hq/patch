@@ -259,22 +259,18 @@ const BANNERS: {
 }[] = [
   {
     name: 'reconnecting',
-    testId: 'offline-banner',
+    testId: 'offline-line',
     show: (page) =>
       page.evaluate(() => {
         const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
         p.noteWsOpen('ws://harness');
         p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
         p.setConnection('reconnecting');
-        // The banner shows once the outage has outlasted the grace.
-        (
-          window as unknown as { __outageStore: { setState: (s: unknown) => void } }
-        ).__outageStore.setState({ outageVisible: true });
       }),
   },
   {
     name: 'server restarting',
-    testId: 'offline-banner',
+    testId: 'offline-line',
     show: (page) =>
       page.evaluate(() => {
         const store = (window as unknown as { __presenceStore: { setState: (s: unknown) => void } })
@@ -286,16 +282,6 @@ const BANNERS: {
           restarting: { version: null, at: Date.now() },
           lastClose: { code: 4503, reason: 'server restarting', at: Date.now() },
         });
-      }),
-  },
-  {
-    name: 'agent offline',
-    testId: 'daemon-offline-banner',
-    show: (page) =>
-      page.evaluate(() => {
-        const store = (window as unknown as { __presenceStore: { setState: (s: unknown) => void } })
-          .__presenceStore;
-        store.setState({ connection: 'connected', hostsSeeded: true, hostOnline: false });
       }),
   },
   { name: 'staged update', testId: 'update-banner', show: async () => {} },
@@ -359,13 +345,10 @@ test('the top row does not move when a banner appears or goes', async ({ page })
     const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
     p.noteWsOpen('ws://harness');
     p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
+    p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
     p.setConnection('reconnecting');
-    // The banner shows once the outage has outlasted the grace.
-    (
-      window as unknown as { __outageStore: { setState: (s: unknown) => void } }
-    ).__outageStore.setState({ outageVisible: true });
   });
-  await expect(page.getByTestId('offline-banner')).toBeVisible();
+  await expect(page.getByTestId('offline-line')).toBeVisible();
   const during = (await page.getByTestId('sidebar-collapse').boundingBox())!;
   expect(during.y).toBe(before.y);
   expect(during.x).toBe(before.x);
@@ -374,7 +357,7 @@ test('the top row does not move when a banner appears or goes', async ({ page })
       .getState()
       .setConnection('connected');
   });
-  await expect(page.getByTestId('offline-banner')).toBeHidden();
+  await expect(page.getByTestId('offline-line')).toBeHidden();
   const after = (await page.getByTestId('sidebar-collapse').boundingBox())!;
   expect(after.y).toBe(before.y);
 });
@@ -392,11 +375,11 @@ test('the signed-out desktop keeps a full-width drag strip and usable sign-in co
   expect(box!.y).toBe(0);
   expect(box!.width).toBe(1280);
   expect(box!.height).toBeGreaterThanOrEqual(44);
-  await page.getByText('Use a credential token instead').click();
+  await page.getByTestId('signin-token').click();
   const input = page.getByTestId('pairing-input');
   await input.fill('not-a-token');
-  await page.getByTestId('pairing-submit').click();
-  await expect(page.getByTestId('pairing-error')).toBeVisible();
+  await input.press('ControlOrMeta+Enter');
+  await expect(page.getByTestId('pairing-title')).toHaveText('Not a credential token');
 });
 
 test('the browser sign-in screen adds no desktop drag strip', async ({ page }) => {

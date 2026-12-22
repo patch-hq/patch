@@ -43,7 +43,7 @@ import { NotificationsDrawer } from '../src/components/NotificationsDrawer';
 import { SnoozeSheet } from '../src/components/SnoozeSheet';
 import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
 import { ContextSheet } from '../src/components/chat/ContextSheet';
-import { ConnectionDiagnosticsGate } from '../src/components/ConnectionDiagnostics';
+import { OfflineLine } from '../src/components/OfflineLine';
 import { SignedOutRedirect } from '../src/components/SignedOutRedirect';
 import { TimeZoneOffer } from '../src/components/TimeZoneOffer';
 import {
@@ -357,6 +357,7 @@ function RootLayout(): React.ReactElement | null {
           {/* Pinned above every screen while a call runs (spec/15 § Voice states). */}
           {/* A screen is a display, not a phone (spec/16 § Screens): it draws the
             timers itself and shows no call or handover UI. */}
+          {onScreen ? null : <OfflineLine />}
           {onScreen ? null : (
             <SettingsGate quiet>
               <CallStrip />
@@ -394,7 +395,6 @@ function RootLayout(): React.ReactElement | null {
             <GoalEditorSheet />
             <ContextSheet />
             <NotificationsDrawer />
-            <ConnectionDiagnosticsGate />
           </SettingsGate>
           {/* A credential the server REFUSED is terminal, not a link that might
             come back — leave for pairing rather than sit in a shell that can

@@ -11,7 +11,7 @@ import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -46,7 +46,7 @@ function setup(backend: SdkBackend, extra: Partial<HostOptions> = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -57,82 +57,6 @@ function setup(backend: SdkBackend, extra: Partial<HostOptions> = {}) {
 }
 
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
-describe("changing the Manager's home (spec/06 § Changing home)", () => {
-  const okBackend = (prompts: string[]): SdkBackend => ({
-    async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
-      prompts.push(opts.prompt);
-      yield { type: 'assistant', content: 'ok', sessionId: 'sess' };
-      yield { type: 'result', sessionId: 'sess' };
-    },
-  });
-
-  it('continues the numbering, marks the handover, and sends the approved summary as an ordinary message', async () => {
-    const prompts: string[] = [];
-    const { daemon, events, folder } = setup(okBackend(prompts));
-    const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.specialThread.handOver(chatId, {
-      nextSeq: 40,
-      fromHostName: 'Laptop',
-      toHostName: 'Server',
-      message: 'Recent conversation: user: hello',
-    });
-
-    const messages = events.filter((e) => e.type === 'chat.message') as Array<{
-      seq: number;
-      role: string;
-      content: string;
-      systemContext?: unknown;
-    }>;
-    expect(Math.min(...messages.map((m) => m.seq))).toBeGreaterThanOrEqual(40);
-    expect(messages.find((m) => m.role === 'system')?.content).toBe(
-      'Home moved · Laptop to Server',
-    );
-    // An ordinary visible message, not a hidden system reminder.
-    const user = messages.find((m) => m.role === 'user');
-    expect(user?.content).toBe('Recent conversation: user: hello');
-    expect(user?.systemContext).toBeUndefined();
-    expect(prompts[0]).not.toContain('<system-reminder>');
-
-    // Nothing is carried into later messages.
-    await daemon.pump.sendInput({ chatId, message: 'next', localId: 'L2' });
-    expect(prompts[1]).not.toContain('Recent conversation');
-  });
-
-  it('sends no message when the user cleared the summary', async () => {
-    const prompts: string[] = [];
-    const { daemon, events, folder } = setup(okBackend(prompts));
-    const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.specialThread.handOver(chatId, {
-      nextSeq: 5,
-      fromHostName: 'A',
-      toHostName: 'B',
-      message: '   ',
-    });
-    expect(prompts).toEqual([]);
-    expect(
-      events.filter((e) => e.type === 'chat.message').map((e) => (e as { role: string }).role),
-    ).toEqual(['system']);
-  });
-
-  it('never lowers the numbering it already has', async () => {
-    const { daemon, events, folder } = setup(okBackend([]));
-    const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'a', localId: 'A' });
-    const maxSeq = (): number =>
-      Math.max(
-        ...events.filter((e) => e.type === 'chat.message').map((e) => (e as { seq: number }).seq),
-      );
-    const before = maxSeq();
-    await daemon.specialThread.handOver(chatId, {
-      nextSeq: 1,
-      fromHostName: 'A',
-      toHostName: 'B',
-      message: '',
-    });
-    expect(maxSeq()).toBeGreaterThan(before);
-  });
-});
 
 describe('the host log and the server (spec/01 § Message log)', () => {
   const echo: SdkBackend = {
@@ -145,7 +69,7 @@ describe('the host log and the server (spec/01 § Message log)', () => {
   it('says how far its own log reaches on every state frame', async () => {
     const { daemon, events, folder } = setup(echo);
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'a', localId: 'A' });
+    await daemon.intake.sendInput({ chatId, message: 'a', localId: 'A' });
     const states = asServerSees(events).filter((e) => e.type === 'chat.state') as Array<{
       lastSeq?: number;
     }>;
@@ -184,7 +108,7 @@ describe('a message from one chat to another (submitInput)', () => {
     const b = boundaryBackend();
     const { daemon, folder } = setup(b.backend);
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'work', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'work', localId: 'L1' });
     await tick();
 
     await daemon.admission.submitInput({

@@ -285,30 +285,6 @@
   word-break: break-word;
 }
 
-/* The inline transcript a Delegate tool row expands to (spec/14 § Main chat
-   panel — Delegate tool row): read-only, no composer, no tool calls, no
-   permission cards. */
-.delegate-transcript-stream {
-  max-height: 50vh;
-  overflow: auto;
-  padding: 6px 10px 10px;
-  border-top: 1px solid var(--line);
-}
-.delegate-transcript-stream .msg {
-  margin: 0 0 var(--space-md);
-  /* The chat column's gutter slack (see `.msg`) belongs to the main column; in
-     this narrower box it squeezed the bubble to a sliver. */
-  padding-inline: 0;
-}
-.delegate-transcript-loading,
-.delegate-transcript-error {
-  color: var(--ink-3);
-  padding: 10px 0;
-}
-.delegate-transcript-error {
-  color: var(--danger);
-}
-
 /* "What the agent received" — the Tools column's frame, with its own rows. */
 .ctx-panel select {
   width: 100%;

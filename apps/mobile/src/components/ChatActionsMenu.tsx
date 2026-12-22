@@ -30,8 +30,14 @@ import { chatKebabItems, KEBAB_HEADINGS, openNewChatHere } from '../lib/chatActi
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
 import { toggleReach } from '../lib/reach';
 import { useReadAloud } from '../lib/readAloud';
-import { api } from '../api/rest';
-import { type ChatRow, isHidden, isSnoozed, useChatStore, usePreference } from '@patch/client';
+import {
+  type ChatRow,
+  isHidden,
+  isSnoozed,
+  submitChange,
+  useChatStore,
+  usePreference,
+} from '@patch/client';
 import { roster, useRoster } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
 import { space, useTheme } from '../lib/theme';
@@ -166,8 +172,7 @@ export function ChatActionsMenu({
         void clearContext(chatId);
         return;
       case 'delete':
-        void api.deleteChat(chatId);
-        useChatStore.getState().removeChat(chatId);
+        void submitChange('chat.delete', { chatId, deleted: true });
         router.back();
         return;
       case 'archive':

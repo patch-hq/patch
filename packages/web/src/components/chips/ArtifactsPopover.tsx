@@ -1,11 +1,11 @@
 import type { JSX } from 'react';
-import { LayoutTemplate, X } from 'lucide-react';
+import { LayoutTemplate, PenLine, X } from 'lucide-react';
 import type { ArtifactRef } from '@patch/wire';
 import { formatClock } from '../../lib/formatDateTime.js';
 import { ArtifactOpenButton } from '../ArtifactOpenButton.js';
 import { Paged } from './Paged.js';
 
-/** Every artifact the chat has published, newest first. */
+/** Every artifact and pad the chat has, newest first. */
 export function ArtifactsPopover({
   artifacts,
   onArchive,
@@ -24,7 +24,11 @@ export function ArtifactsPopover({
             data-testid="artifact-row"
             title={a.path}
           >
-            <LayoutTemplate size={14} aria-hidden />
+            {a.ref?.kind === 'pad' ? (
+              <PenLine size={14} aria-hidden />
+            ) : (
+              <LayoutTemplate size={14} aria-hidden />
+            )}
             <span className="pn">{a.title}</span>
             <span className="pt">{formatClock(a.at)}</span>
           </ArtifactOpenButton>

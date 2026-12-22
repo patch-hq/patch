@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { CodexAccounts } from '../src/codexAccounts.js';
+import { AccountLedger } from '../src/accounts/ledger.js';
 import { CodexSessions } from '../src/codexSessions.js';
 import { CodexBackend } from '../src/codexBackend.js';
 import type { SdkEnvelope } from '../src/sdkBackend.js';
@@ -25,6 +26,7 @@ describe('real OpenAI backend', () => {
     async () => {
       const root = mkdtempSync(join(tmpdir(), 'patch-openai-e2e-'));
       let accounts = new CodexAccounts({
+        ledger: new AccountLedger(),
         root: join(root, 'accounts'),
         hostId: 'test',
         executable: process.env['PATCH_CODEX_EXECUTABLE'] ?? 'codex',
@@ -34,7 +36,7 @@ describe('real OpenAI backend', () => {
       try {
         // This host's own Codex login, as the server would send it back (spec/01 § Settings).
         await accounts.applyShared([hostLogin()]);
-        const resolved = await accounts.resolve();
+        const resolved = await accounts.clientFor(accounts.held('codex:chatgpt')[0]!.id, 'chatgpt');
         expect((await resolved.client.request('account/read')).account.type).toBe('chatgpt');
         const models = await accounts.models();
         expect(models.length).toBeGreaterThan(0);
@@ -73,6 +75,7 @@ describe('real OpenAI backend', () => {
         expect(history.hasSession({ folder: root, sessionId: session })).toBe(true);
         await accounts.close();
         accounts = new CodexAccounts({
+          ledger: new AccountLedger(),
           root: join(root, 'accounts'),
           hostId: 'test',
           executable: process.env['PATCH_CODEX_EXECUTABLE'] ?? 'codex',
@@ -105,6 +108,7 @@ it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
   async () => {
     const root = mkdtempSync(join(tmpdir(), 'patch-openai-interrupt-'));
     const accounts = new CodexAccounts({
+      ledger: new AccountLedger(),
       root: join(root, 'accounts'),
       hostId: 'test',
       executable: process.env['PATCH_CODEX_EXECUTABLE'] ?? 'codex',

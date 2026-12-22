@@ -93,7 +93,7 @@ beforeEach(() => {
   __setInitialURL(null);
   __resetOpenedUrls();
   __setRootNavigationReady(true);
-  useUiStore.setState({ errors: [], diagnosticsOpen: false, diagnosticsBlockingClosed: false });
+  useUiStore.setState({ errors: [] });
   usePresenceStore.setState({ connection: 'connecting', everConnected: false, failedAttempts: 0 });
   bootstrapSpy.mockClear();
   checkForOtaUpdateSpy.mockClear();
@@ -541,38 +541,22 @@ describe('RootLayout — notification tap deep-link (spec/15 § Push notificatio
   });
 });
 
-// The diagnostics takeover draws over the WHOLE app from the root layout, so
-// its escape hatch is only real if it survives the real tree — ErrorToasts and
-// the other overlays mount after it. Exercised here at the actual mount point
-// rather than on the gate in isolation.
-describe('RootLayout — connection diagnostics takeover', () => {
-  beforeEach(() => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        async () =>
-          ({ ok: true, status: 200, json: async () => ({ ok: true }) }) as unknown as Response,
-      ),
-    );
-  });
-
-  it('a never-connected phone can close the takeover and get the app back', async () => {
-    actSync(() => {
-      usePresenceStore.setState({
-        connection: 'offline',
-        everConnected: false,
-        failedAttempts: 2,
-      });
-    });
+// The Offline line is mounted once, in the root layout, so every screen has it and none draws its own.
+describe('RootLayout — the Offline line', () => {
+  it('shows while the link is down, with what is waiting to send', async () => {
+    actSync(() => usePresenceStore.setState({ connection: 'offline', dialFailed: true }));
     const r = renderRN(<RootLayout />);
     await flush();
-    expect(queryHost(r.root, byTestId('connection-diagnostics'))).not.toBeNull();
-    findHost(r.root, byTestId('diagnostics-dismiss')).props.onPress();
-    await flush();
+    expect(queryHost(r.root, byTestId('offline-line'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('connection-diagnostics'))).toBeNull();
-    // And the Stack (the app itself) is still mounted behind where it was.
     expect(findAllHost(r.root, byType('Stack')).length).toBe(1);
-    vi.unstubAllGlobals();
+  });
+
+  it('is absent while connected', async () => {
+    actSync(() => usePresenceStore.setState({ connection: 'connected' }));
+    const r = renderRN(<RootLayout />);
+    await flush();
+    expect(queryHost(r.root, byTestId('offline-line'))).toBeNull();
   });
 });
 

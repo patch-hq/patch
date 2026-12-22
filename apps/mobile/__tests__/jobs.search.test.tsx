@@ -21,14 +21,19 @@ import { __resetRouterMock } from './stubs/expo-router';
 import { EMPTY_STATES } from '../src/lib/emptyStates';
 import { JOBS_SEARCH_PLACEHOLDER } from '../src/lib/labels';
 
+import { clearDeviceCopies } from '@patch/client';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
 vi.mock('../src/api/rest', () => ({
   api: {
-    listJobs: vi.fn(),
     listAddresses: vi.fn(),
     enableJob: vi.fn(),
     disableJob: vi.fn(),
   },
 }));
+
+const listJobsSpy = vi.fn();
+const patchJobSpy = vi.fn();
 
 const JOBS = [
   {
@@ -47,7 +52,12 @@ const JOBS = [
 ];
 
 beforeEach(() => {
-  vi.mocked(api.listJobs).mockReset().mockResolvedValue({ jobs: JOBS });
+  clearDeviceCopies();
+  resetOutbox();
+  listJobsSpy.mockReset();
+  patchJobSpy.mockReset().mockReturnValue(new Promise(() => {}));
+  mockClientApi({ listJobs: listJobsSpy, patchJob: patchJobSpy });
+  listJobsSpy.mockReset().mockResolvedValue({ jobs: JOBS });
   vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   vi.mocked(api.enableJob).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.disableJob).mockReset().mockResolvedValue(undefined);
@@ -119,7 +129,7 @@ describe('Jobs — search', () => {
   });
 
   it('shows no search box at all when there are no jobs to search', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [] });
+    listJobsSpy.mockResolvedValue({ jobs: [] });
     const r = renderRN(<Jobs />);
     await flush();
     expect(queryHost(r.root, byTestId('jobs-search'))).toBeNull();
@@ -136,6 +146,6 @@ describe('Jobs — search', () => {
     await actAsync(() => {
       (sw.props['onValueChange'] as (v: boolean) => void)(true);
     });
-    expect(vi.mocked(api.enableJob)).toHaveBeenCalledWith('job_hook');
+    expect(patchJobSpy).toHaveBeenCalledWith('job_hook', { enabled: true }, expect.anything());
   });
 });

@@ -20,7 +20,7 @@ import {
   ChatToolCallEvent,
   ChatToolResultEvent,
   NativeRef,
-  RecordedHarnessId,
+  HarnessId,
   PermissionDecision,
   PermissionMode,
   StoppedBy,
@@ -101,7 +101,7 @@ export const LogRecordBody = z.discriminatedUnion('k', [
   z
     .object({
       k: z.literal('turn.start'),
-      harness: RecordedHarnessId,
+      harness: HarnessId,
       /** Null when the chat names no model (the harness's own default ran). */
       model: z.string().min(1).nullable(),
       sessionId: z.string().min(1).optional(),
@@ -126,7 +126,7 @@ export const LogRecordBody = z.discriminatedUnion('k', [
   z
     .object({
       k: z.literal('session'),
-      harness: RecordedHarnessId,
+      harness: HarnessId,
       model: z.string().min(1).nullable(),
       sessionId: z.string().min(1),
       reason: SessionReason,
@@ -183,13 +183,13 @@ export const LogRecordBody = z.discriminatedUnion('k', [
   z
     .object({
       k: z.literal('import'),
-      harness: RecordedHarnessId,
+      harness: HarnessId,
       sessionId: z.string().min(1),
       records: z.number().int().nonnegative(),
     })
     .strict(),
-  /** First record of every log. Not strict: records already on disk carry a `legacyUpTo` that is ignored. */
-  z.object({ k: z.literal('log.start') }),
+  /** First record of every log. */
+  z.object({ k: z.literal('log.start') }).strict(),
 ]);
 export type LogRecordBody = z.infer<typeof LogRecordBody>;
 
@@ -236,14 +236,10 @@ export function isOutboxEvent(event: { type: string }): boolean {
 }
 
 /**
- * What the server keeps that is not an entry of a listed chat — host-wide facts,
- * and a subagent's entries wrapped with their parent — sent through the outbox
+ * What the server keeps that is not an entry of a chat — host-wide facts — sent through the outbox
  * so a dropped link or a restart loses none of them.
  */
 export const HOST_OUTBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
-  'host.delegate_entry',
-  // What an earlier host kept to itself, handed to the account once.
-  'host.handoff',
   // What a run on a Bedrock account cost: lost, the cap would let turns past it.
   'host.account_spend',
 ]);
@@ -279,6 +275,7 @@ export const HOST_INBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   'chat.branch_switch_request',
   'chat.branch_rename_request',
   'chat.held_input_expired',
+  'chat.moved',
 ]);
 
 /**

@@ -17,6 +17,7 @@ import {
   usePreference,
   usePreferencesStore,
   usePresenceStore,
+  permissionModeLabel,
 } from '@patch/client';
 import type { JSX } from 'react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
@@ -46,7 +47,6 @@ import { api } from '../api/rest.js';
 import { ErrorDetail } from '../components/ErrorDetail.js';
 import { requestInstall } from '../lib/useInstallPickedProviders.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
-import { permissionModeLabel } from '../lib/permissionModeLabel.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { backendTaskId } from '../lib/backendTasks.js';
 import { noUsageText, useBackendLimit } from '../lib/accountLimits.js';

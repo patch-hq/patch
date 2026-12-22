@@ -151,7 +151,7 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
   }, [pickerHostId, draftId, updateDraft]);
   // Configured project folders (Settings → Project folders) — offered first in
   // the picker (spec/04 § Folders).
-  // They predate per-host folders and name the default host's paths.
+  // They name the default host's paths.
   const configuredFolders = usePreferencesStore((s) => s.details?.projectFolders) ?? [];
   // Picker option list for the chosen host: configured first, then that
   // host's own registered roots, then its recents (de-duped).

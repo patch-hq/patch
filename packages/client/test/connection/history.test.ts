@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { UNREPLAYABLE_SEQ, type ChatHistoryEvent } from '@patch/wire';
+import { type ChatHistoryEvent } from '@patch/wire';
 import type { HistoryPort } from '../../src/index.js';
 import { STORE_BATCH_MS } from '../../src/index.js';
 import { harness, type Harness } from './support.js';
@@ -135,7 +135,6 @@ describe('reading history', () => {
       type: 'chat.error',
       chatId: 'c1',
       error: { code: 'sdk_error', message: 'no' },
-      seq: UNREPLAYABLE_SEQ,
     });
     h.conn.requestHistory('c1');
     expect(requests()).toHaveLength(2);

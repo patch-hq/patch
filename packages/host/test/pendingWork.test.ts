@@ -13,7 +13,6 @@ function make(
     delegates: boolean;
     activity: 'idle' | 'running';
     goal: boolean;
-    owed: boolean;
     sessionOwes: boolean;
     turnRunning: boolean;
     permission: boolean;
@@ -26,7 +25,6 @@ function make(
     delegates: false,
     activity: 'idle',
     goal: false,
-    owed: false,
     sessionOwes: false,
     turnRunning: false,
     permission: false,
@@ -37,9 +35,6 @@ function make(
     watch: { count: () => o.watches + o.unownedWatches, countOwned: () => o.watches },
     wake: { peek: () => o.wake as WakeRecord | null },
     delegates: { running: () => (o.delegates ? [{}] : []) },
-    recovery: {
-      isOwed: () => o.owed,
-    },
     sessionTurns: { owes: () => o.sessionOwes },
     turnControl: { isRunning: () => o.turnRunning },
     permissions: { hasPending: () => o.permission },
@@ -77,7 +72,6 @@ describe('PendingWork', () => {
     it.each([
       ['a turn running', { turnRunning: true }],
       ['the chat running', { activity: 'running' as const }],
-      ['a turn owed', { owed: true }],
       ['a message the agent still owes', { sessionOwes: true }],
       ['a permission waiting', { permission: true }],
       ['a delegate running', { delegates: true }],
@@ -105,7 +99,6 @@ describe('PendingWork', () => {
     for (const over of [
       { activity: 'running' as const },
       { turnRunning: true },
-      { owed: true },
       { goal: true },
       { delegates: true },
       { wake: { fireAt: 1 } },

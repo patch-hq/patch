@@ -1,9 +1,9 @@
 // Where an open lands: one pure function from (layout, ref, intent) to the next layout.
 // Rows follow docs/plans/tabs-workspaces.md §6 and §16.
 import { activeTab, focusedGroup, focusedWorkspace } from './select.js';
-import { refKey, sameRef } from './tab.js';
+import { newTab, refKey, sameRef } from './tab.js';
 import { newGroup, rightNeighbour, splitGroup } from './tree.js';
-import type { Edge, Layout, Ref, Workspace } from './types.js';
+import type { Edge, Layout, Ref, Tab, Workspace } from './types.js';
 import {
   activate,
   addTab,
@@ -55,11 +55,11 @@ function splitTo(layout: Layout, workspace: Workspace, groupId: string, edge: Ed
   };
 }
 
-/** A new group beside `groupId` whose subject is `ref`; a group already showing `ref` is focused instead. */
-function group(layout: Layout, ref: Ref, groupId: string, edge: Edge, seq?: number): Layout {
-  const shown = showing(layout, ref);
-  if (shown) return showRef({ ...layout, focusedGroupId: shown.id }, ref, seq);
-  return showRef(splitTo(layout, workspaceFor(layout, ref), groupId, edge), ref, seq);
+/** A new group beside `groupId` whose subject is `tab`'s ref, on its workspace when it has one (shown or parked), else on a new one with `tab` as its subject tab; a group already showing the ref is focused instead. */
+export function group(layout: Layout, tab: Tab, groupId: string, edge: Edge, seq?: number): Layout {
+  const shown = showing(layout, tab.ref);
+  if (shown) return showRef({ ...layout, focusedGroupId: shown.id }, tab.ref, seq);
+  return showRef(splitTo(layout, workspaceFor(layout, tab.ref, tab), groupId, edge), tab.ref, seq);
 }
 
 /** Show `ref` in the group right of the focused one (a new one if there is none), leaving focus where it was. */
@@ -80,7 +80,7 @@ export function place(layout: Layout, ref: Ref, intent: Intent, seq?: number): L
   if (typeof intent === 'object') {
     return intent.type === 'drop-tab'
       ? addTab(layout, intent.groupId, ref, seq, intent.index)
-      : group(layout, ref, intent.groupId, intent.edge, seq);
+      : group(layout, newTab(ref), intent.groupId, intent.edge, seq);
   }
   switch (intent) {
     case 'open':
@@ -88,7 +88,7 @@ export function place(layout: Layout, ref: Ref, intent: Intent, seq?: number): L
     case 'add':
       return addTab(layout, focusedGroup(layout).id, ref, seq);
     case 'group':
-      return group(layout, ref, layout.focusedGroupId, 'right', seq);
+      return group(layout, newTab(ref), layout.focusedGroupId, 'right', seq);
     case 'beside':
       return beside(layout, ref, seq);
     case 'window':

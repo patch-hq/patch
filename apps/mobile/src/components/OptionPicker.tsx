@@ -7,12 +7,13 @@
 // can all reuse ONE picker rather than three separate wrapping-chip rows.
 
 import React from 'react';
-import { Pressable, ScrollView, Text, TextInput } from 'react-native';
+import { Pressable, ScrollView, Text } from 'react-native';
 import { ChevronDown } from 'lucide-react-native';
 import { useAnchor, usePopoverPlace } from '../lib/popoverPlace';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
 import { Popover, PopoverNote } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
+import { SearchField } from './ui/SearchField';
 
 interface OptionPickerOption {
   id: string;
@@ -105,26 +106,11 @@ export function OptionPicker({
           dismissLabel={`Dismiss ${testID} list`}
         >
           {searchPlaceholder !== undefined ? (
-            <TextInput
+            <SearchField
               testID={`${testID}-search`}
               placeholder={searchPlaceholder}
-              placeholderTextColor={colors.ink3}
               value={query}
               onChangeText={setQuery}
-              autoCorrect={false}
-              autoCapitalize="none"
-              style={{
-                marginHorizontal: space.md,
-                marginBottom: space.xs,
-                paddingHorizontal: space.sm,
-                paddingVertical: space.xs,
-                borderWidth: 1,
-                borderColor: colors.divider,
-                borderRadius: radii.radius,
-                color: colors.ink,
-                fontFamily: fonts.body,
-                fontSize: 15,
-              }}
             />
           ) : null}
           {shown.length === 0 ? (

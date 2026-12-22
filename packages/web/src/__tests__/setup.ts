@@ -146,7 +146,9 @@ if (typeof Element.prototype.scrollIntoView !== 'function') {
 // Imported lazily: a static import here would load the store (and api/rest)
 // before each test file's vi.mock is registered, defeating those mocks.
 beforeEach(async () => {
-  const { usePreferencesStore } = await import('@patch/client');
+  const { usePreferencesStore, usePresenceStore } = await import('@patch/client');
+  // A test of the app starts with the link up, as the harness does; a test of being offline says so.
+  usePresenceStore.setState({ connection: 'connected' });
   const { DEFAULT_SHARED_SETTINGS } = await import('@patch/wire');
   usePreferencesStore.setState({
     preferences: {
@@ -166,6 +168,12 @@ afterEach(async () => {
   useComposerAttachmentStore.getState()._reset();
   // Unsent text lives in a module-level store keyed by chat too.
   useComposerDraftStore.getState()._reset();
+  // What this device kept from the server is per test too.
+  await import('../clientPlatform.js');
+  const client = await import('@patch/client');
+  client.clearDeviceCopies();
+  for (const e of client.outbox.list())
+    client.outbox.discard(e.kind === 'turn' ? e.chatId : e.lane, e.localId);
   // Unsaved job-form drafts persist per job; none may carry into the next test.
   useJobDraftStore.getState()._reset();
   // What is open is per test too.

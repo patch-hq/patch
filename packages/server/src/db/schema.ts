@@ -23,13 +23,33 @@ export interface Schema {
   migrations: Migration[];
 }
 
-/** An index for each way a roster section is sorted, so any page of any section is a read of the index in order. */
-const SORT_INDEXES = INDEXED_SORTS.flatMap((by) =>
-  (['desc', 'asc'] as const).map((dir) => {
+const SORT_INDEX_NAMES = INDEXED_SORTS.flatMap((by) =>
+  (['desc', 'asc'] as const).map((dir) => ({ by, dir, name: `chats_by_${by}_${dir}` })),
+);
+
+/** The indexes that lead with a chat's `state`: an index for each way a roster section is sorted, so any page of any section is a read of the index in order. */
+const STATE_INDEXES = `
+  ${SORT_INDEX_NAMES.map(({ by, dir, name }) => {
     const keys = primary(by, dir).map((k) => `${k.sql} ${k.dir.toUpperCase()}`);
-    return `CREATE INDEX chats_by_${by}_${dir} ON chats (state, ${keys.join(', ')}, chat_id);`;
-  }),
-).join('\n  ');
+    return `CREATE INDEX ${name} ON chats (state, ${keys.join(', ')}, chat_id);`;
+  }).join('\n  ')}
+  CREATE INDEX chats_pinned ON chats (state, pinned_at DESC) WHERE pinned = 1;
+  CREATE INDEX chats_by_folder_state ON chats (folder, state, last_updated DESC);
+`;
+const STATE_INDEX_NAMES = [
+  ...SORT_INDEX_NAMES.map((i) => i.name),
+  'chats_pinned',
+  'chats_by_folder_state',
+];
+
+/** Which roster section a chat is in; a subagent is in none, so no list, count or search reaches it. */
+const STATE_COLUMN = `state TEXT GENERATED ALWAYS AS (CASE
+      WHEN chat_id IN (${[...RESERVED_SPECIAL_THREAD_IDS].map((id) => `'${id}'`).join(', ')}) THEN 'special'
+      WHEN json_extract(row_json, '$.subagentOf') IS NOT NULL THEN 'subagent'
+      WHEN json_extract(row_json, '$.status') = 'deleted' THEN 'deleted'
+      WHEN json_extract(row_json, '$.status') = 'archived' THEN 'archived'
+      WHEN json_extract(row_json, '$.hidden') AND json_extract(row_json, '$.status') = 'active' THEN 'hidden'
+      ELSE 'normal' END) VIRTUAL`;
 
 const CHATS = `
   CREATE TABLE chats (
@@ -55,12 +75,7 @@ const CHATS = `
     chat_state TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.chatStatus.state')) VIRTUAL,
     feed_pos INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.feedPos')) VIRTUAL,
     spawn_local_id TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.spawnLocalId')) VIRTUAL,
-    state TEXT GENERATED ALWAYS AS (CASE
-      WHEN chat_id IN (${[...RESERVED_SPECIAL_THREAD_IDS].map((id) => `'${id}'`).join(', ')}) THEN 'special'
-      WHEN json_extract(row_json, '$.status') = 'deleted' THEN 'deleted'
-      WHEN json_extract(row_json, '$.status') = 'archived' THEN 'archived'
-      WHEN json_extract(row_json, '$.hidden') AND json_extract(row_json, '$.status') = 'active' THEN 'hidden'
-      ELSE 'normal' END) VIRTUAL
+    ${STATE_COLUMN}
   );
   CREATE INDEX chats_by_activity ON chats (hidden, last_user_activity);
   CREATE INDEX chats_by_folder ON chats (folder, last_user_activity DESC, chat_id);
@@ -68,9 +83,7 @@ const CHATS = `
   CREATE INDEX chats_by_host ON chats (host_id, last_user_activity);
   CREATE INDEX chats_by_job ON chats (job_id, last_updated DESC, chat_id);
   CREATE INDEX chats_by_job_activity ON chats (job_id, last_user_activity DESC, chat_id);
-  CREATE INDEX chats_by_folder_state ON chats (folder, state, last_updated DESC);
-  ${SORT_INDEXES}
-  CREATE INDEX chats_pinned ON chats (state, pinned_at DESC) WHERE pinned = 1;
+  ${STATE_INDEXES}
   CREATE INDEX chats_by_feed ON chats (feed_pos) WHERE feed_pos IS NOT NULL;
   CREATE UNIQUE INDEX chats_by_spawn_local_id ON chats (spawn_local_id) WHERE spawn_local_id IS NOT NULL;
   CREATE INDEX chats_busy_on_host ON chats (host_id, chat_id) WHERE chat_state IS NOT 'idle';
@@ -197,7 +210,7 @@ const ROOT_BRANCHES = `
 `;
 
 export const SCHEMA: Schema = {
-  baselineVersion: 5,
+  baselineVersion: 6,
   oldestVersion: 3,
   baseline: (db) => db.exec(CHATS + CHATS_FTS + EVENTS + MESSAGE_TABLES + MESSAGE_TRIGGERS),
   migrations: [
@@ -210,6 +223,17 @@ export const SCHEMA: Schema = {
           DROP TABLE import_files;
           DROP TABLE import_state;
           DROP TABLE export_baseline;
+        `),
+    },
+    {
+      // A subagent's row is in no section. The column is rebuilt, which the indexes on it must be dropped for.
+      version: 6,
+      up: (db) =>
+        db.exec(`
+          ${STATE_INDEX_NAMES.map((name) => `DROP INDEX ${name};`).join('\n          ')}
+          ALTER TABLE chats DROP COLUMN state;
+          ALTER TABLE chats ADD COLUMN ${STATE_COLUMN};
+          ${STATE_INDEXES}
         `),
     },
   ],

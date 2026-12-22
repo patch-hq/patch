@@ -1,12 +1,12 @@
 // Starting a chat's agent process: the gates it must clear, what it is started with, and what a message needs of it.
 
+import type { RunRequest } from '../availability/index.js';
 import { randomUUID } from 'node:crypto';
 import { modelHasCapability, parseAcpModel, SPECIAL_THREAD_IDS, type HarnessId } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
 import { harnessOfSessionId, HARNESS_TRAITS } from '../harnesses.js';
 import { chatDirOf } from '../meta.js';
 import type { SdkRunOptions } from '../sdkBackend.js';
-import { TurnFailedError } from '../providers/claude/limits.js';
 import type { LedgerEntry } from '../session/ledger.js';
 import type { SessionSpec } from '../session/spec.js';
 import type { StartedProcess } from '../session/ChatSession.js';
@@ -25,22 +25,6 @@ export type ProcessHost = ChatContext &
     readonly lastQuery: Map<string, { resumeSessionId: string | undefined; at: number }>;
     readonly opts: ChatOpts;
   };
-
-/** The gates refused the start and have already said why in the chat. */
-export class StartRefused extends Error {
-  constructor() {
-    super('the agent process was not started: a gate refused it');
-    this.name = 'StartRefused';
-  }
-}
-
-/** Every account the chat may use is known to be out of credit: the first message meets the limit as if the provider had said it. */
-export class LimitRefused extends Error {
-  constructor(readonly failure: TurnFailedError) {
-    super(failure.message);
-    this.name = 'LimitRefused';
-  }
-}
 
 /** The branch a process serves. */
 export interface ProcessBranch {
@@ -80,15 +64,16 @@ export function wantedSpec(
 }
 
 /**
- * Clear the gates and start the branch's process, for a first message that may fork, or take over the
+ * Get the credential and start the branch's process, for a first message that may fork, or take over the
  * runner a previous host left (`survivorId`).
  */
 export async function startProcess(
   host: ProcessHost,
-  chatId: string,
+  req: RunRequest,
   branch: ProcessBranch,
   first: { uuid: string; fork: LedgerEntry['turn']['fork'] },
   abort: AbortController,
+  accountId: string | undefined,
   survivorId?: string,
 ): Promise<
   StartedProcess & {
@@ -98,10 +83,8 @@ export async function startProcess(
     capture: TurnCapture | undefined;
   }
 > {
-  const gate = await host.preflight.gateProcess(chatId, abort.signal, branch.track, survivorId);
-  if (gate === false) throw new StartRefused();
-  const { state, oauth, refusedAtLimit } = gate;
-  if (refusedAtLimit !== undefined) throw new LimitRefused(limitFailure(refusedAtLimit));
+  const { chatId } = req;
+  const { state, oauth } = await host.preflight.clearStart(req, accountId, survivorId);
   const harness: HarnessId = host.chatState.harnessOf(chatId);
   const { fork } = first;
   if (chatId === SPECIAL_THREAD_IDS.manager && !modelHasCapability(state.model, 'systemPrompt'))
@@ -166,25 +149,6 @@ export async function startProcess(
   };
 }
 
-function limitFailure(refusal: {
-  reason: string;
-  resetsAt?: number;
-  kind?: 'limit' | 'out';
-  rateLimitType?: string;
-}): TurnFailedError {
-  return new TurnFailedError(
-    refusal.reason,
-    refusal.kind === 'out'
-      ? { kind: 'billing_error', status: 'rejected' }
-      : {
-          kind: 'rate_limit',
-          status: 'rejected',
-          ...(refusal.rateLimitType !== undefined ? { rateLimitType: refusal.rateLimitType } : {}),
-          ...(refusal.resetsAt !== undefined ? { resetsAt: refusal.resetsAt } : {}),
-        },
-  );
-}
-
 /** Patch never carries one provider's session into another's (spec/04 § Provider switches). */
 function retireForeignSession(
   host: ProcessHost,
@@ -210,12 +174,9 @@ export async function readySession(
   const chatDir = chatDirOf(host.metaStore, chatId);
   if (sessionId !== undefined) {
     await traits.prepareSession({
-      chatId,
       folder: host.chatState.require(chatId).folder,
       chatDir,
       sessionId,
-      sessionStoreRoot: host.sessionStoreRoot,
-      logger: host.opts.logger,
     });
   }
   const configDir = traits.configDir(chatDir);

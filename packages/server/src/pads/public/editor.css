@@ -285,22 +285,21 @@ button {
   flex: 1;
   display: flex;
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-.stage.zoomed {
   overflow: auto;
+}
+.sizer {
+  flex: none;
+  margin: 0 auto;
+}
+.sizer.phone {
+  margin: 16px auto;
 }
 .wrap {
   position: relative;
-  height: 100%;
-  margin: 0 auto;
-  flex: none;
+  transform-origin: 0 0;
   background: #fff;
 }
-.wrap.phone {
-  margin: 16px auto;
-  height: calc(100% - 32px);
+.sizer.phone .wrap {
   border-radius: 18px;
   overflow: hidden;
   box-shadow: 0 10px 40px rgba(20, 16, 40, 0.25);
@@ -776,9 +775,10 @@ iframe {
     padding: 7px 10px;
     flex: none;
   }
-  .wrap.phone {
-    margin: 0;
-    height: 100%;
+  .sizer.phone {
+    margin: 0 auto;
+  }
+  .sizer.phone .wrap {
     border-radius: 0;
     box-shadow: none;
   }

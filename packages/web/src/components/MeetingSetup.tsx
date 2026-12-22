@@ -83,7 +83,7 @@ export function MeetingSetupPopover({ chatId }: { chatId: string }) {
             ) : (
               <button
                 type="button"
-                className={r.kind === 'accessibility' ? 'mm-btn' : 'mm-btn pri'}
+                className={r.kind === 'accessibility' ? 'btn' : 'btn btn-primary'}
                 data-testid={`meeting-perm-allow-${r.kind}`}
                 disabled={asking !== null}
                 onClick={() => void allowPermission(r.kind)}
@@ -113,7 +113,7 @@ export function MeetingSetupPopover({ chatId }: { chatId: string }) {
         {onlyNames ? (
           <button
             type="button"
-            className="mm-btn"
+            className="btn"
             data-testid="meeting-start-without-names"
             onClick={() => void startFromSetup(chatId, false)}
           >
@@ -122,7 +122,7 @@ export function MeetingSetupPopover({ chatId }: { chatId: string }) {
         ) : null}
         <button
           type="button"
-          className="mm-btn pri"
+          className="btn btn-primary"
           data-testid="meeting-setup-start"
           disabled={!canStart || gaps.length > 0}
           onClick={() => void startFromSetup(chatId, true)}

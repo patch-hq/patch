@@ -1,11 +1,11 @@
 // Views in the web app (spec/14 § Views): the card in the chat, the pane, the
 // marks, Send, and the pane following the agent's changes in place.
 
+import { api as sharedApi } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { api } from '../api/rest.js';
 import { useChatStore, type ViewJson } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { findTab } from '../model/select.js';
@@ -64,7 +64,7 @@ describe('view ref', () => {
 
 describe('ViewCard', () => {
   it('names the view, counts items and marks to send, and opens it beside the chat', async () => {
-    vi.spyOn(api, 'getView').mockResolvedValue(view({ unsent: 2 }));
+    vi.spyOn(sharedApi, 'getView').mockResolvedValue(view({ unsent: 2 }));
     wrap(<ViewCard viewId="v1" title="Which names?" chatId="c1" />);
     await screen.findByText(/2 items · 2 to send/);
     fireEvent.click(screen.getByTestId('view-card-open'));
@@ -73,7 +73,7 @@ describe('ViewCard', () => {
     ).toBeDefined();
   });
   it('says so when the view is gone', async () => {
-    vi.spyOn(api, 'getView').mockRejectedValue(new Error('no view "v1"'));
+    vi.spyOn(sharedApi, 'getView').mockRejectedValue(new Error('no view "v1"'));
     wrap(<ViewCard viewId="v1" title="Which names?" chatId="c1" />);
     expect(await screen.findByTestId('view-card-error')).toHaveTextContent('no view "v1"');
     expect(screen.getByTestId('view-card-open')).toBeDisabled();
@@ -82,9 +82,13 @@ describe('ViewCard', () => {
 
 describe('ViewPane', () => {
   it('draws the items and saves a verdict and a note', async () => {
-    vi.spyOn(api, 'getView').mockResolvedValue(view());
+    vi.spyOn(sharedApi, 'getView')
+      .mockResolvedValueOnce(view())
+      .mockResolvedValue(
+        view({ unsent: 1, marks: { a: { verdict: 'yes', note: '', unsent: true, at: 2 } } }),
+      );
     const mark = vi
-      .spyOn(api, 'markView')
+      .spyOn(sharedApi, 'markView')
       .mockResolvedValue(
         view({ unsent: 1, marks: { a: { verdict: 'yes', note: '', unsent: true, at: 2 } } }),
       );
@@ -94,7 +98,9 @@ describe('ViewPane', () => {
     expect(screen.getByTestId('view-send')).toBeDisabled();
     const first = screen.getAllByTestId('view-item')[0]!;
     fireEvent.click(within(first).getByTestId('view-yes'));
-    await waitFor(() => expect(mark).toHaveBeenCalledWith('v1', { itemId: 'a', verdict: 'yes' }));
+    await waitFor(() =>
+      expect(mark).toHaveBeenCalledWith('v1', { itemId: 'a', verdict: 'yes' }, expect.anything()),
+    );
     await screen.findByText('Send 1 to agent');
     expect(within(first).getByTestId('view-yes')).toHaveAttribute('aria-pressed', 'true');
 
@@ -103,29 +109,37 @@ describe('ViewPane', () => {
     fireEvent.change(note, { target: { value: 'too plain' } });
     fireEvent.blur(note);
     await waitFor(() =>
-      expect(mark).toHaveBeenCalledWith('v1', { itemId: 'b', note: 'too plain' }),
+      expect(mark).toHaveBeenCalledWith(
+        'v1',
+        { itemId: 'b', note: 'too plain' },
+        expect.anything(),
+      ),
     );
   });
 
   it('sends the marks to the agent', async () => {
-    vi.spyOn(api, 'getView').mockResolvedValue(
-      view({ unsent: 1, marks: { a: { verdict: 'no', note: '', unsent: true, at: 2 } } }),
-    );
-    const send = vi.spyOn(api, 'sendView').mockResolvedValue({
+    vi.spyOn(sharedApi, 'getView')
+      .mockResolvedValueOnce(
+        view({ unsent: 1, marks: { a: { verdict: 'no', note: '', unsent: true, at: 2 } } }),
+      )
+      .mockResolvedValue(
+        view({ unsent: 0, marks: { a: { verdict: 'no', note: '', unsent: false, at: 2 } } }),
+      );
+    const send = vi.spyOn(sharedApi, 'sendView').mockResolvedValue({
       sent: 1,
       view: view({ unsent: 0, marks: { a: { verdict: 'no', note: '', unsent: false, at: 2 } } }),
     });
     wrap(<ViewPane viewId="v1" />);
     fireEvent.click(await screen.findByText('Send 1 to agent'));
-    await waitFor(() => expect(send).toHaveBeenCalledWith('v1'));
+    await waitFor(() => expect(send).toHaveBeenCalledWith('v1', expect.anything()));
     await screen.findByText('Nothing to send');
   });
 
   it('follows the agent in place and keeps a note being typed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      vi.spyOn(api, 'getView').mockResolvedValue(view());
-      const poll = vi.spyOn(api, 'pollView').mockResolvedValue(
+      vi.spyOn(sharedApi, 'getView').mockResolvedValue(view());
+      const poll = vi.spyOn(sharedApi, 'pollView').mockResolvedValue(
         view({
           rev: 2,
           data: {
@@ -156,7 +170,7 @@ describe('ViewPane', () => {
   });
 
   it('says so when the view cannot be read', async () => {
-    vi.spyOn(api, 'getView').mockRejectedValue(new Error('HTTP 404'));
+    vi.spyOn(sharedApi, 'getView').mockRejectedValue(new Error('HTTP 404'));
     wrap(<ViewPane viewId="v1" />);
     expect(await screen.findByTestId('view-error')).toHaveTextContent('HTTP 404');
   });

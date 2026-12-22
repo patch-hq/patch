@@ -20,7 +20,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { chatStateFromMeta } from '../src/chatState.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -37,7 +37,7 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -58,7 +58,7 @@ describe('a chat effort change takes effect on the next turn', () => {
     expect(sdk.lastOptions()?.effort).toBeUndefined();
 
     await daemon.settings.setEffort(chatId, 'high');
-    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.effort).toBe('high');
   });
@@ -68,7 +68,7 @@ describe('a chat effort change takes effect on the next turn', () => {
     const chatId = await daemon.spawner.spawn({ folder, model: 'claude-sonnet-4-6' });
     await daemon.settings.setEffort(chatId, 'low');
     await daemon.settings.setEffort(chatId, null);
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.effort).toBeUndefined();
   });
@@ -104,7 +104,7 @@ describe('a chat effort override survives a model change', () => {
     await daemon.settings.setModel(chatId, 'claude-opus-4-1');
     // A model change does not silently drop a choice the user made about effort.
     expect(metaStore.read(chatId)?.effort).toBe('max');
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.effort).toBe('max');
   });
@@ -128,14 +128,14 @@ describe('a chat effort change survives a daemon restart', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(sdk),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
       generateChatId: () => 'unused',
     });
     restarted.startup.hydrate();
-    await restarted.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await restarted.intake.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.effort).toBe('max');
   });

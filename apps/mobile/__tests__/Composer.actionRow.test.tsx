@@ -40,7 +40,7 @@ import {
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { compactModelLabel } from '../src/lib/modelLabel';
+import { compactModelLabel } from '@patch/wire';
 import { lightColors } from '../src/lib/theme';
 import { mockClientApi } from './testUtils/mockClientApi';
 
@@ -394,7 +394,7 @@ describe('Composer account menu', () => {
     expect(tick('account-option-c0')).toBe(false);
   });
 
-  it('switching an account mid-chat sends chat.account_request; By strategy sends null', async () => {
+  it('switching an account mid-chat sends chat.account_request; Automatic sends null', async () => {
     seed();
     connect();
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
@@ -412,7 +412,7 @@ describe('Composer account menu', () => {
       findHost(r.root, byTestId('chat-account')).props['onPress']();
       await flush();
     });
-    actSync(() => findHost(r.root, byTestId('account-option-strategy')).props['onPress']());
+    actSync(() => findHost(r.root, byTestId('account-option-automatic')).props['onPress']());
     expect(wsMock.send).toHaveBeenCalledWith({
       type: 'chat.account_request',
       chatId: 'c1',
@@ -448,7 +448,6 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('composer-model-pill')).props['onPress']();
       await flush();
     });
-    actSync(() => findHost(r.root, byTestId('model-menu-all')).props['onPress']());
     actSync(() =>
       findHost(r.root, byTestId('new-chat-model-option-claude-sonnet-5')).props['onPress'](),
     );
@@ -471,7 +470,6 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('composer-model-pill')).props['onPress']();
       await flush();
     });
-    actSync(() => findHost(r.root, byTestId('model-menu-all')).props['onPress']());
     expect(textOf(findHost(r.root, byTestId('model-picker-note')))).toMatch(
       /next message — this turn keeps its model/,
     );
@@ -484,7 +482,6 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('composer-model-pill')).props['onPress']();
       await flush();
     });
-    actSync(() => findHost(r.root, byTestId('model-menu-all')).props['onPress']());
     actSync(() =>
       findHost(r.root, byTestId('new-chat-model-option-claude-opus-5-5')).props['onPress'](),
     );
@@ -498,7 +495,6 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('composer-model-pill')).props['onPress']();
       await flush();
     });
-    actSync(() => findHost(r.root, byTestId('model-menu-all')).props['onPress']());
     actSync(() =>
       findHost(r.root, byTestId('new-chat-model-option-claude-sonnet-5')).props['onPress'](),
     );
@@ -522,7 +518,6 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('composer-model-pill')).props['onPress']();
       await vi.advanceTimersByTimeAsync(0);
     });
-    actSync(() => findHost(r.root, byTestId('model-menu-all')).props['onPress']());
     actSync(() =>
       findHost(r.root, byTestId('new-chat-model-option-claude-sonnet-5')).props['onPress'](),
     );
@@ -657,7 +652,7 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
     usePresenceStore.setState({ connection: 'offline' });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     const stop = findHost(r.root, byTestId('composer-stop'));
-    expect(stop.props['accessibilityLabel']).toMatch(/^Stop unavailable — /);
+    expect(stop.props['accessibilityLabel']).toBe('Stop needs a connection');
   });
 });
 

@@ -93,6 +93,7 @@ function serve(jobs: Job[], extra: (c: Call) => Response | undefined = () => und
         return json({ hosts: [{ hostId: 'h1', roots: ['/work'], recent: [] }] });
       }
       if (call.url.includes('/api/skills')) return json({ skills: ['digest'] });
+      if (call.url.includes('/api/models')) return json({ models: [] });
       return json({});
     }),
   );
@@ -176,8 +177,9 @@ describe('a new job', () => {
       trigger: { type: 'cron', expression: '0 7 * * 1', timezone: 'Europe/London' },
       action: { type: 'spawn', hostId: 'h1', folder: '/work', prompt: 'do it' },
     });
+    const id = (sent(calls, 'POST')?.body as { id: string }).id;
     await waitFor(() =>
-      expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'job', jobId: 'j_new' }),
+      expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'job', jobId: id }),
     );
     expect(useJobDraftStore.getState().drafts.new).toBeUndefined();
   });

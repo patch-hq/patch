@@ -36,6 +36,7 @@ import {
   SettingsButton,
   ToggleSwitch,
 } from './ui';
+import { formatBytes } from '@patch/wire';
 
 type Hours = `${(typeof REPORT_WINDOW_HOURS)[number]}`;
 const HOUR_OPTIONS = REPORT_WINDOW_HOURS.map((h) => `${h}` as Hours);
@@ -57,12 +58,6 @@ function message(e: unknown): string {
 
 function lineCount(n: number): string {
   return `${n.toLocaleString()} ${n === 1 ? 'line' : 'lines'}`;
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /** Bytes as base64, for expo-file-system: chunked so a few MB never builds one huge argument list. */

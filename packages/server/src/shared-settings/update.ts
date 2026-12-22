@@ -14,11 +14,6 @@ import { type SettingsStore } from './store.js';
 import { catalogue } from './prompts.js';
 import { endpointKeysFor, replaceEndpointKeys } from './credentials.js';
 
-/** `''` (the default folder) or an absolute path, POSIX or Windows. */
-export function isManagerFolder(folder: string): boolean {
-  return folder === '' || /^(\/|[A-Za-z]:[\\/])/.test(folder);
-}
-
 /** Takes the patch's input shape: it is parsed here, which fills in a field's default. */
 export function update(
   store: SettingsStore,
@@ -77,13 +72,6 @@ export function update(
   if (speechModel !== undefined && speechModel !== store.settings.elevenLabsSpeechModel) {
     const problem = speechModelRefusal(store, speechModel, 'listed');
     if (problem !== null) throw new SettingsError(400, 'invalid_input', problem);
-  }
-  if (parsed.data.managerFolder !== undefined && !isManagerFolder(parsed.data.managerFolder)) {
-    throw new SettingsError(
-      400,
-      'invalid_input',
-      `The Manager folder must be an absolute path: ${parsed.data.managerFolder}`,
-    );
   }
   // An endpoint taken out takes its key with it.
   const keptKeys = parsed.data.modelEndpoints

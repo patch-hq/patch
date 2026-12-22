@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 describe('the Daemon as the chat modules’ context', () => {
@@ -22,16 +22,22 @@ describe('the Daemon as the chat modules’ context', () => {
           yield { type: 'result', sessionId: 's', content: '', raw: {} };
         },
       }),
-      accountService: fakeAccountService({
-        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      }),
+      ...withAvailability(
+        fakeAccountService({
+          resolveCredential: async () => ({
+            ok: true as const,
+            accessToken: 'tok',
+            accountId: 'a1',
+          }),
+        }),
+      ),
       emit: () => undefined,
       logger: pino({ level: 'silent' }),
     });
     const chatId = await daemon.spawner.spawn({
       folder: realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctx-f-'))),
     });
-    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'hi', localId: 'l1' });
     expect(daemon.chatState.require(chatId).activity).toBe('idle');
     daemon.shutdown();
   });

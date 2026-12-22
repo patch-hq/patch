@@ -12,8 +12,6 @@ import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { CallRelay } from './call-relay.js';
 import type { AwayHost } from '../chat-status.js';
-import { OUTAGE_RELEVANCE_MS } from '../host-group.js';
-import type { ChatStateRelay } from './chat-state.js';
 import type { ChatHistory } from './history.js';
 import type { HostReports } from './host-reports.js';
 import type { TerminalRoutes } from './terminal-routes.js';
@@ -34,7 +32,6 @@ export interface HostPresenceDeps {
   reports: Pick<HostReports, 'registeredHostIds' | 'noteSeen' | 'nameOf'>;
   terminals: Pick<TerminalRoutes, 'armLossTimer' | 'hostReturned' | 'forgetSearchesOn'>;
   history: Pick<ChatHistory, 'forgetRunningOn'>;
-  chatRelay: Pick<ChatStateRelay, 'broadcast'>;
   calls: Pick<CallRelay, 'hostDown'>;
   /** Timings of a host going away and returning (tests shorten them). */
   hostAway?: Partial<HostAwayTimers>;
@@ -191,22 +188,15 @@ export class HostPresence {
   ): Promise<void> {
     const { deps } = this;
     if (kind === 'restarting') {
-      for (const event of await deps.chatState.hostAwayChanged(hostId, away))
-        deps.chatRelay.broadcast(event);
+      await deps.chatState.hostAwayChanged(hostId, away);
       return;
     }
     const midTurn = deps.chatState.midTurnChatIds(hostId);
     for (const chatId of midTurn) deps.onChatLinkLost?.(chatId);
     const touched = this.outageChats.get(hostId) ?? new Set<string>();
     this.outageChats.set(hostId, touched);
-    for (const chatId of await deps.chatState.chatsTouchedByOutage(
-      hostId,
-      Date.now() - OUTAGE_RELEVANCE_MS,
-    )) {
-      touched.add(chatId);
-    }
+    for (const chatId of await deps.chatState.chatsTouchedByOutage(hostId)) touched.add(chatId);
     const changed = await deps.chatState.hostAwayChanged(hostId, away);
-    for (const event of changed) deps.chatRelay.broadcast(event);
     if (changed.length > 0) {
       deps.logger.warn(
         { hostId, chats: changed.length, midTurn },

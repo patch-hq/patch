@@ -24,7 +24,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { translateSdkMessage } from '../src/providers/claude/translate.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -41,7 +41,7 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -230,7 +230,7 @@ describe('Host — compaction boundary on the wire', () => {
         compaction: { trigger: 'auto', preTokens: 981000 },
       },
     ]);
-    await daemon.pump.sendInput({ chatId, message: 'again' });
+    await daemon.intake.sendInput({ chatId, message: 'again' });
     await new Promise((r) => setTimeout(r, 30));
     expect(daemon.chatState.get(chatId)?.context?.usedTokens).toBeUndefined();
   });

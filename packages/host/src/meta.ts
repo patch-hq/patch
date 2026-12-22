@@ -6,11 +6,11 @@
 // Mirrors the server's registry.ts fsync discipline. Read-modify-write callers
 // go through `update` to keep updates serialised per chatId.
 
-import { mkdirSync, readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { z } from 'zod';
-import { StoredGoalSet, migrateGoalMeta } from './chat/goalSet.js';
+import { StoredGoalSet } from './chat/goalSet.js';
 import { StoredDecision } from './chat/decisions.js';
 import {
   ChatActivity,
@@ -19,86 +19,10 @@ import {
   HarnessId,
   PermissionMode,
   rootBranch,
-  GoalTriggerKind,
   ReminderEvery,
   SnoozeRecord,
   TodoItem,
-  TurnLimit,
-  TurnOrigin,
 } from '@patch/wire';
-
-/** A turn the host owes a chat: running, parked or accepted and not yet started. */
-const OwedTurn = z
-  .object({
-    message: z.string(),
-    /** The surface's id for the turn; absent for daemon-originated turns. */
-    localId: z.string().min(1).optional(),
-    /**
-     * Present when the turn opens a new track (spec/04 § Branching).
-     * Carried so a resumed fork turn still lands in its own session
-     * rather than being replayed into the parent's.
-     */
-    fork: z.object({ throughNativeId: z.string().nullable() }).strict().optional(),
-    /**
-     * Who started the turn (spec/09 § Whose turn it was). Persisted so a
-     * turn re-sent after a restart is still attributed to whoever
-     * started it — a self-wake killed mid-tick must not come back as a
-     * user turn and ring the doorbell for a loop nobody asked about.
-     * Absent means `user`, matching the wire field.
-     */
-    origin: TurnOrigin.optional(),
-    /**
-     * The seq of the ORIGINAL user message for this turn, once the turn
-     * has been persisted as a bubble at least once (spec/12 § A turn is
-     * owed until it settles). Carried so a re-send emits its
-     * `chat.message` with `retryOfSeq` set and every surface folds it
-     * into the bubble already on screen rather than drawing a second
-     * one. Absent on a turn that died BEFORE its `chat.message` landed
-     * — there is no bubble to fold into, so the re-send is the first.
-     */
-    retryOfSeq: z.number().int().nonnegative().optional(),
-    /**
-     * This turn is a job's own fire into the chat (spec/08 § Action), not
-     * something the user typed. Persisted so a turn re-sent after a
-     * restart still carries the quiet transcript-furniture treatment
-     * (spec/14 § Job trigger turn) instead of coming back as a plain user
-     * bubble just because the host that remembered why died.
-     */
-    jobTrigger: z.literal(true).optional(),
-    /** Like `jobTrigger`, for a turn the goal runner started: it comes back from a restart as the same row. */
-    goalTrigger: z
-      .object({ kind: GoalTriggerKind.optional(), reason: z.string() })
-      .strict()
-      .optional(),
-    /**
-     * Why this turn is still owed after its last attempt ended. Absent
-     * means it was genuinely running/queued when the process died.
-     * A credit wait is released only by the account-credit machinery,
-     * never merely because the host restarted. A connection wait is
-     * released when the provider can be reached again.
-     */
-    waitingFor: z.enum(['credit', 'connection']).optional(),
-    /**
-     * The provider's own records showed it took this turn's message before the turn
-     * stopped (`TurnLoop.feed`). Kept with a wait so that when it ends, the turn is
-     * carried on with Continue rather than its message sent a second time.
-     */
-    taken: z.literal(true).optional(),
-    /**
-     * For a credit wait, what releases it (spec/10 § When an account
-     * hits a limit): the host by itself at a reset or on another
-     * account, or only the user. Kept so a restart cannot turn a turn
-     * that was waiting for the user into one that runs on its own.
-     */
-    limitNext: z.enum(['resume_at_reset', 'other_account', 'switch_provider', 'ask']).optional(),
-    /**
-     * For a credit wait, the limit the turn met: the account, the pool,
-     * the stated reset and the provider's words. Kept so a restart can
-     * re-arm the reset and report the same hold as before it.
-     */
-    limit: TurnLimit.optional(),
-  })
-  .strict();
 
 export const ChatMeta = z
   .object({
@@ -366,32 +290,6 @@ export const ChatMeta = z
       .nullable()
       .optional(),
     /**
-     * Turns this chat owes the agent, oldest first: index 0 is the turn that is
-     * RUNNING right now, the rest are queued behind it (spec/04 ## Message
-     * queueing). Written as the pump's contents change and emptied as it drains,
-     * so on a clean shutdown this is absent or `[]`.
-     *
-     * It exists to survive an UNclean one. A host restart — every deploy does
-     * one — kills the SDK query mid-turn; `runQuery`'s finally never runs, so
-     * this file is left holding exactly the turns that died. `hydrate` re-sends
-     * them (chatRunner `resumeInterruptedTurns`), which is the only reason a
-     * killed chat can carry on instead of sitting `errored` with
-     * "Connection to the host was lost. Message will resend."
-     */
-    pendingTurn: OwedTurn.optional(),
-    /**
-     * Turns an older host recorded beyond the one it owes: read from its
-     * `pendingTurns` list, handed to the server's queue once at the next start
-     * and never written back.
-     */
-    strayTurns: z.array(OwedTurn).optional(),
-    /**
-     * Side branches' turns waiting to go again (spec/12 § Continue), by branch id, in the owed turn's own
-     * shape: `message` is what is sent on that branch when the wait ends, `waitingFor` is `connection`.
-     * Kept so a restart finds the wait and carries on; removed when the wait ends or the branch is stopped.
-     */
-    branchWaits: z.record(z.string().min(1), OwedTurn).optional(),
-    /**
      * A status the AGENT declared for itself (spec/04 § Current status): the
      * chat is blocked on the user (`question` — `patch_ask_human`), or it has
      * something the user should see though nothing is blocked (`report`).
@@ -437,13 +335,6 @@ export const ChatMeta = z
      * (a chat that needs the user is shown). Absent ⇒ not hidden.
      */
     hidden: z.boolean().optional(),
-    /**
-     * Legacy, no longer read or written: "Hide until complete" was removed. Kept
-     * only so a meta.json written by an older host still parses (the schema is strict).
-     */
-    hideUntilComplete: z.boolean().optional(),
-    /** Legacy like `hideUntilComplete`: whether a person hid the chat is no longer recorded. */
-    hiddenByUser: z.boolean().optional(),
     /**
      * The chat whose `patch_spawn` created this one; absent for a chat a person
      * or a job started. Set once at spawn and never changed — surfaces show it
@@ -591,86 +482,6 @@ export function createMetaStore(patchHome: string): MetaStore {
   }
 
   /**
-   * Keys a chat's meta used to carry and no longer may.
-   *
-   * `ChatMeta` is `.strict()`, so a key that has been retired makes every meta
-   * file written before the retirement unreadable — which for `accountId` would
-   * have been every chat on the host. Dropped on read; the key leaves the disk
-   * for good the next time that chat's meta is written.
-   *
-   * `accountId` — a chat pinned the Claude account its turns ran on. A chat has
-   * no account now: every turn resolves the host's stored keys in order and
-   * takes the first with credit (spec/10-auth.md § Backend credentials).
-   *
-   * `retryMarks` — which user messages were re-sends, kept so a history rebuilt
-   * from the provider's transcript could fold them back together. History now
-   * comes only from Patch's record, whose entries carry `retryOfSeq` themselves.
-   *
-   * `interrupted` — a turn cut off by a restart left the chat waiting for Continue. A cut-off
-   * turn is now reported as stopped, and a turn's `waitingFor: 'retry'` goes the same way.
-   */
-  const RETIRED_META_KEYS = ['accountId', 'retryMarks', 'interrupted'] as const;
-
-  function dropRetiredKeys(parsed: unknown): unknown {
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
-    const rest = { ...(parsed as Record<string, unknown>) };
-    for (const key of RETIRED_META_KEYS) delete rest[key];
-    const owed = rest['pendingTurn'];
-    if (
-      owed !== null &&
-      typeof owed === 'object' &&
-      'waitingFor' in owed &&
-      owed.waitingFor === 'retry'
-    ) {
-      const { waitingFor: _retry, ...kept } = owed as Record<string, unknown>;
-      rest['pendingTurn'] = kept;
-    }
-    return renameLegacyKeys(migrateGoalMeta(withRootBranch(rest as unknown as NewChatMeta)));
-  }
-
-  /**
-   * Names the reader still accepts from files written before meta used the
-   * provider-neutral ones: `claudeSessionId` → `sessionId`, `claudeSessionAccountId`
-   * → `sessionAccountId`, a queued fork turn's `resumeAtUuid` → `throughNativeId`, and the
-   * one-entry `pendingTurns` list → `pendingTurn`. The writer only ever writes the new names.
-   */
-  const OLD_NAMES: ReadonlyArray<readonly [current: string, old: string]> = [
-    ['sessionId', 'claudeSessionId'],
-    ['sessionAccountId', 'claudeSessionAccountId'],
-  ];
-  const OLD_FORK_NAMES = ['throughNativeId', 'resumeAtUuid'] as const;
-
-  /** `obj` with each key named by `current` (first) or `old`, under `current`. */
-  function toCurrentNames(
-    obj: Record<string, unknown>,
-    names: ReadonlyArray<readonly [string, string]>,
-  ): Record<string, unknown> {
-    const out = { ...obj };
-    for (const [current, old] of names) {
-      if (!(old in out)) continue;
-      if (!(current in out)) out[current] = out[old];
-      delete out[old];
-    }
-    return out;
-  }
-
-  function renameLegacyKeys(meta: Record<string, unknown>): Record<string, unknown> {
-    const { pendingTurns, ...rest } = toCurrentNames(meta, OLD_NAMES);
-    if (!Array.isArray(pendingTurns)) return rest;
-    const [turn, ...stray] = pendingTurns.map((t: unknown) => {
-      const fork = (t as { fork?: Record<string, unknown> } | null)?.fork;
-      return fork
-        ? { ...(t as Record<string, unknown>), fork: toCurrentNames(fork, [OLD_FORK_NAMES]) }
-        : t;
-    });
-    return {
-      ...rest,
-      ...(turn !== undefined ? { pendingTurn: turn } : {}),
-      ...(stray.length > 0 ? { strayTurns: stray } : {}),
-    };
-  }
-
-  /**
    * Parsed meta keyed by the file's identity. Every replay lists every chat on
    * the host (`listDelegates`), and re-reading and re-validating thousands of
    * meta files each time froze the host for minutes until the server dropped
@@ -678,23 +489,6 @@ export function createMetaStore(patchHome: string): MetaStore {
    * write renames a new file into place, so a write always changes the inode.
    */
   const parsedCache = new Map<string, { key: string; meta: ChatMeta }>();
-
-  /**
-   * Files earlier builds left in a chat's directory that nothing reads: temp
-   * files from a write that never finished, and the sequence index. Removed the
-   * first time this process reads the chat, once, never on a timer.
-   */
-  const LEFTOVER = /^(meta\.json\.tmp\..*|seqindex\.jsonl)$/;
-  const tidied = new Set<string>();
-
-  function tidyChatDir(chatId: string): void {
-    if (tidied.has(chatId)) return;
-    tidied.add(chatId);
-    const dir = join(root, chatId);
-    for (const name of readdirSync(dir)) {
-      if (LEFTOVER.test(name)) rmSync(join(dir, name), { force: true });
-    }
-  }
 
   function read(chatId: string): ChatMeta | undefined {
     const p = pathFor(chatId);
@@ -710,7 +504,6 @@ export function createMetaStore(patchHome: string): MetaStore {
       }
       throw err;
     }
-    tidyChatDir(chatId);
     const hit = parsedCache.get(chatId);
     if (hit && hit.key === key) return structuredClone(hit.meta);
     let raw: string;
@@ -721,7 +514,7 @@ export function createMetaStore(patchHome: string): MetaStore {
       throw err;
     }
     const parsed: unknown = JSON.parse(raw);
-    const meta = ChatMeta.parse(dropRetiredKeys(parsed));
+    const meta = ChatMeta.parse(withRootBranch(parsed as NewChatMeta));
     parsedCache.set(chatId, { key, meta: structuredClone(meta) });
     return meta;
   }
@@ -733,8 +526,7 @@ export function createMetaStore(patchHome: string): MetaStore {
 
   function write(given: NewChatMeta): void {
     const meta = withRootBranch(given);
-    const { strayTurns: _handedOn, ...onDisk } = meta;
-    writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(onDisk, null, 2), 0o600);
+    writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(meta, null, 2), 0o600);
     writeObserver?.(meta);
   }
 

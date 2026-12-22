@@ -26,6 +26,7 @@ function seedChat(folder = '/proj', model?: string): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet: null,
       reminder: null,
       pendingWake: null,

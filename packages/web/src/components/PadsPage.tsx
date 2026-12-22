@@ -4,31 +4,32 @@
 // changes he has pending, and when it last moved. Click one to open it beside
 // its chat; New Pad starts one.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { JSX } from 'react';
 import { Layers, Plus } from 'lucide-react';
-import { startPadsPolling, usePadsStore } from '../stores/padsStore.js';
-import { useChatRowsOf, relativeTime } from '@patch/client';
+import { usePads, usePadsError } from '../lib/pads.js';
+import { useChatRowsOf, relativeTime, useLinkDown } from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { openRef } from '../lib/open.js';
 import { OpenableButton } from './OpenableLink.js';
 import { count, type PadView } from '@patch/wire';
 import { serverUrl } from '../lib/serverOrigin.js';
+import { Tag } from './Tag.js';
 
 export function PadBadge({ pad }: { pad: PadView }): JSX.Element | null {
   if (pad.working) {
     return (
-      <span className="pads-badge working" data-testid={`pad-badge-${pad.id}`}>
+      <Tag tone="waiting" data-testid={`pad-badge-${pad.id}`}>
         <span className="pads-dot" />
         Working
-      </span>
+      </Tag>
     );
   }
   if (pad.pending > 0) {
     return (
-      <span className="pads-badge" data-testid={`pad-badge-${pad.id}`}>
+      <Tag tone="accent" data-testid={`pad-badge-${pad.id}`}>
         {count(pad.pending, 'change')}
-      </span>
+      </Tag>
     );
   }
   return null;
@@ -51,9 +52,9 @@ export function PadThumb({ pad }: { pad: PadView }): JSX.Element {
 const OTHER = 'Other';
 
 export function PadsPage(): JSX.Element {
-  const pads = usePadsStore((s) => s.pads);
-  const error = usePadsStore((s) => s.error);
-  useEffect(() => startPadsPolling(5000), []);
+  const pads = usePads(5000);
+  const linkDown = useLinkDown();
+  const error = usePadsError();
   const chatIds = (pads ?? []).map((p) => p.chatId);
   const chatRows = useChatRowsOf(chatIds);
   const [query, setQuery] = useState('');
@@ -76,17 +77,18 @@ export function PadsPage(): JSX.Element {
     return [...out].sort(([a], [b]) => Number(a === OTHER) - Number(b === OTHER));
   }, [pads, query, chatRows]);
 
-  if (error && pads === null) {
+  if (pads === undefined && linkDown) {
+    return (
+      <div className="route-error" data-testid="pads-opens-online">
+        Opens when you're back online
+      </div>
+    );
+  }
+
+  if (pads === undefined && error) {
     return (
       <div className="route-error" data-testid="pads-error">
-        Failed to load pads: {error}
-        <button
-          type="button"
-          className="btn btn-lg"
-          onClick={() => void usePadsStore.getState().refresh()}
-        >
-          Retry
-        </button>
+        {error}
       </div>
     );
   }
@@ -102,7 +104,7 @@ export function PadsPage(): JSX.Element {
         >
           <Plus size={16} aria-hidden /> New Pad
         </button>
-        {pads !== null && pads.length > 0 ? (
+        {pads !== undefined && pads.length > 0 ? (
           <input
             type="search"
             className="jobs-search"
@@ -115,7 +117,7 @@ export function PadsPage(): JSX.Element {
           />
         ) : null}
       </header>
-      {pads === null ? null : groups.length === 0 ? (
+      {pads === undefined ? null : groups.length === 0 ? (
         query ? (
           <p className="jobs-no-matches" data-testid="pads-empty">
             No pads match.

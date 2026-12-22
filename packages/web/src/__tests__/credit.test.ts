@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountUsageRow } from '@patch/wire';
-import {
-  creditDefaultAccountId,
-  firstInCreditAccountId,
-  modelSpent,
-  providerSpent,
-  routableRows,
-} from '../lib/credit.js';
+import { modelSpent, providerSpent, routableRows } from '../lib/credit.js';
 
 const NOW = 1_000_000;
 const blocked = { session: { status: 'rejected' as const, resetsAt: NOW + 60_000 } };
@@ -29,17 +23,7 @@ function row(
 }
 
 describe('credit', () => {
-  it('picks the first account that is not refusing work', () => {
-    const rows = [row('claude', 'a', blocked), row('claude', 'b', open), row('claude', 'c', open)];
-    expect(firstInCreditAccountId(rows, 'claude', NOW)).toBe('b');
-  });
-
-  it('returns null when every account of the provider is spent', () => {
-    expect(firstInCreditAccountId([row('claude', 'a', blocked)], 'claude', NOW)).toBeNull();
-  });
-
   it('treats an account nothing has read yet as available, not spent', () => {
-    expect(firstInCreditAccountId([row('claude', 'a', undefined)], 'claude', NOW)).toBe('a');
     expect(providerSpent([row('claude', 'a', undefined)], 'claude', new Set(), NOW)).toBe(false);
   });
 
@@ -60,14 +44,6 @@ describe('credit', () => {
     const rows = [row('claude', 'a', blocked), row('codex', 'x', open)];
     expect(modelSpent('claude-opus-5-5', rows, new Set(), NOW)).toBe(true);
     expect(modelSpent('openai/gpt-5', rows, new Set(), NOW)).toBe(false);
-  });
-
-  it('defaults to the in-credit account only when a sibling is spent', () => {
-    const mixed = [row('claude', 'a', blocked), row('claude', 'b', open)];
-    expect(creditDefaultAccountId(mixed, 'claude', NOW)).toBe('b');
-    const healthy = [row('claude', 'a', open), row('claude', 'b', open)];
-    expect(creditDefaultAccountId(healthy, 'claude', NOW)).toBeNull();
-    expect(creditDefaultAccountId([row('claude', 'a', blocked)], 'claude', NOW)).toBeNull();
   });
 });
 
@@ -93,23 +69,15 @@ describe('credit with Bedrock accounts and auto off', () => {
   ): AccountUsageRow => ({ ...row('claude', accountId, usage), ...extra });
   const spentSub = r('sub', { session: { status: 'rejected' as const, resetsAt: T + 60_000 } });
 
-  it('never defaults to an account with auto off', () => {
-    const rows = [spentSub, r('manual', undefined, { auto: false })];
-    expect(creditDefaultAccountId(rows, 'claude', T)).toBeNull();
-    expect(firstInCreditAccountId(rows, 'claude', T)).toBeNull();
-  });
-
   it('an account with auto off does not keep the provider in credit', () => {
     const rows = [spentSub, r('manual', undefined, { auto: false })];
     expect(providerSpent(rows, 'claude', new Set(), T)).toBe(true);
   });
 
-  it('never defaults to a Bedrock account at its cap, and counts it as spent', () => {
+  it('counts a Bedrock account at its cap as spent', () => {
     const rows = [spentSub, r('aws', undefined, { bedrock: bedrock('h1', 100) })];
-    expect(creditDefaultAccountId(rows, 'claude', T)).toBeNull();
     expect(providerSpent(rows, 'claude', new Set(), T)).toBe(true);
     const under = [spentSub, r('aws', undefined, { bedrock: bedrock('h1', 40) })];
-    expect(creditDefaultAccountId(under, 'claude', T)).toBe('aws');
     expect(providerSpent(under, 'claude', new Set(), T)).toBe(false);
   });
 
@@ -120,7 +88,6 @@ describe('credit with Bedrock accounts and auto off', () => {
     for (const host of ['h2', null]) {
       const routable = routableRows(rows, host, T);
       expect(routable.map((x) => x.accountId)).toEqual(['sub']);
-      expect(creditDefaultAccountId(routable, 'claude', T)).toBeNull();
       expect(providerSpent(routable, 'claude', new Set(), T)).toBe(true);
     }
   });

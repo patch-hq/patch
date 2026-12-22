@@ -93,23 +93,15 @@ test.describe('the Other free-text answer takes newlines on Enter', () => {
     await expect(page.locator(OTHER)).toHaveValue('Temporal');
   });
 
-  test('⌘↵ does nothing while the card is still incomplete', async ({ page }) => {
+  test('⌘↵ sends a partial answer, with the other question left blank', async ({ page }) => {
     await page.goto(HARNESS);
-    // Second question deliberately unanswered.
     await openOther(page);
-    await expect(page.getByTestId('question-submit')).toBeDisabled();
+    await expect(page.getByTestId('question-submit')).toBeEnabled();
 
     await page.keyboard.press('Meta+Enter');
 
-    expect(await sendAttempts(page)).toBe(0);
-    // Nor does the blocked shortcut fall through to a stray newline.
-    await expect(page.locator(OTHER)).toHaveValue('Temporal');
-
-    // Answer the other question and the very same keystroke goes through.
-    await completeCard(page);
-    await page.locator(OTHER).click();
-    await page.keyboard.press('Meta+Enter');
     await expect.poll(() => sendAttempts(page)).toBe(1);
+    await expect(page.locator(OTHER)).toHaveValue('Temporal');
   });
 
   test('the box still reads as the one-line field it replaced, and grows', async ({ page }) => {

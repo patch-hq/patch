@@ -9,6 +9,7 @@ import type { ReadMarkStore } from '../read-marks.js';
 import type { TaskStore } from '../tasks.js';
 import type { ReportStore } from '../reports.js';
 import type { ViewPositionStore } from '../view-position.js';
+import type { ListViewStore } from '../list-view.js';
 
 /** A change to more chats than this is told as one feed reset, not a `chat.state` each. */
 export const READ_MARK_FANOUT_MAX = 200;
@@ -17,6 +18,7 @@ export interface StoreFanoutDeps {
   connections: Pick<SurfaceConnections, 'sendToAll'>;
   composerDrafts?: Pick<ComposerDraftStore, 'onChange'>;
   viewPosition?: Pick<ViewPositionStore, 'onChange'>;
+  listView?: Pick<ListViewStore, 'onChange'>;
   readMarks?: Pick<ReadMarkStore, 'onChange'>;
   logger: Logger;
   chatState?: Pick<ChatState, 'open' | 'readMarkChanged' | 'stateEventFor' | 'settled'>;
@@ -29,7 +31,7 @@ export interface StoreFanoutDeps {
 }
 
 /**
- * Drafts, the view position and the read marks are account-wide, not per host:
+ * Drafts, the view position, the list view and the read marks are account-wide, not per host:
  * every change, from a surface's frame or a server-side clear, reaches every
  * connected surface including the sender, whose copy is already the same. A read
  * mark rides the chat's own `chat.state`, so a surface that was away catches up
@@ -58,6 +60,7 @@ export function fanOutStoreChanges(deps: StoreFanoutDeps): () => void {
       ),
     ),
     deps.viewPosition?.onChange((p) => send({ type: 'view_position.updated', ...p })),
+    deps.listView?.onChange((v) => send({ type: 'list_view.updated', ...v })),
     deps.readMarks?.onChange(({ chatIds }) => {
       const { chatState, roster } = deps;
       if (!chatState || !roster) return;

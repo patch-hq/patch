@@ -39,6 +39,8 @@ export interface TurnAccountHint {
   chatId: string;
   preferredAccountId?: string;
   sessionAccountId?: string;
+  /** The account `canRun` answered `go` with: the turn starts on it and nothing is chosen again. */
+  chosenAccountId?: string;
   /** Only asking where this chat would run (a spawn's check): no round-robin moves on. */
   check?: boolean;
 }
@@ -50,22 +52,14 @@ export interface ProviderAdapter {
   openChatSession: SdkBackend['openChatSession'];
   /** The credential a turn on `model` runs under, or why there is none. */
   resolveCredential(model: string | undefined, turn?: TurnAccountHint): Promise<CredentialResult>;
-  /** The accounts this host holds for the provider, in the shared order. */
-  /** The accounts a chat on `model` can run on, or be locked to. */
-  heldAccounts(model: string | undefined): Array<{ id: string; label: string }>;
-  /** An account's label, if the host holds it. */
-  accountLabel(accountId: string): string | undefined;
-  /** Is a move off `fromAccountId` because it is out of credit, and until when. */
-  accountSpent(fromAccountId: string): { spent: boolean; until?: number };
-  /** Record an exhausted account and name the one to retry on, if any. */
-  nextAccountAfterExhausted(
-    chat: { chatId: string; preferredAccountId?: string },
-    spentAccountId: string | undefined,
-    message: string,
-    limit?: { resetsAt?: number; kind?: string },
-  ): string | undefined;
-  /** How far through its accounts exhaustion has got; undefined when the provider has nothing to say. */
-  accountRouting(): AccountRouting | undefined;
+  /** The accounts a chat on `model` draws from: a chooser scope (`accounts/accountChoice.ts`). */
+  accountScope(model: string | undefined): string;
+  /** What a chat on `model` waits for when this host holds no account for it; undefined: it runs without one. */
+  noAccounts?(model: string | undefined): string | undefined;
+  /** A turn was refused on this account for want of credit. */
+  refused?(accountId: string): void;
+  /** How long a refusal that states no reset holds, where no usage reading can lift it. */
+  unstatedResetHoldMs?: number;
   /**
    * The provider's own configuration files on this host that its own settings
    * are written into (spec/10 § Provider settings), in the format its
@@ -103,28 +97,23 @@ export function adapterForModel(
   return adapters[providerForModel(model)];
 }
 
-/**
- * What the chat engine asks about accounts, across providers. The model picks
- * the provider; a question about one account or chat without a model is
- * Claude's or Codex's by the account's own record.
- */
+/** What an account question about one chat needs: its model picks the provider. */
+export interface ChatAccountAsk {
+  model: string | undefined;
+  preferredAccountId?: string;
+  sessionAccountId?: string;
+}
+
+/** What the chat engine asks about accounts, across providers. */
 export interface AccountService {
   /** The accounts a chat on `model` can run on, or be locked to. */
   heldAccounts(model: string | undefined): Array<{ id: string; label: string }>;
-  label(model: string | undefined, accountId: string): string | undefined;
-  spent(model: string | undefined, accountId: string): { spent: boolean; until?: number };
-  /** Record an exhausted account and name the one to retry on, if any. */
-  nextAfterExhausted(
-    chat: { chatId: string; model: string | undefined; preferredAccountId?: string },
-    spentAccountId: string | undefined,
-    message: string,
-    limit?: { resetsAt?: number; kind?: string },
-  ): string | undefined;
+  label(accountId: string): string | undefined;
+  /** Is the account in the ledger, and until when. */
+  spent(accountId: string): { spent: boolean; until?: number };
   routing(model: string | undefined): AccountRouting | undefined;
   /** The credential a turn on `model` runs under, or why there is none. */
   resolveCredential(model: string | undefined, turn?: TurnAccountHint): Promise<CredentialResult>;
-  /** Has this host nowhere to run a turn (for `chatId`, nowhere its lock allows)? */
-  hostOutOfCredit(chatId?: string): boolean;
   /** What is true of the account a blocked turn ran on; undefined for no account. */
   limitInfo(accountId: string | undefined): AccountLimitInfo | undefined;
 }

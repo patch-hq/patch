@@ -90,7 +90,6 @@ async function seedEverything(page: Page): Promise<void> {
   await reportHost(page, {
     harnessMemoryEnabled: true,
     kokoroVoice: 'af_heart',
-    chatNameInterval: 3,
     updateAvailable: true,
     backends: [{ id: 'claude-code', label: 'Claude Code', version: '2.1.0', state: 'present' }],
   });
@@ -451,15 +450,13 @@ test.describe('Settings — behaviour', () => {
     expect(await wsSent(page)).toEqual([]);
   });
 
-  test('MCP: a host that cannot run a server is named as a problem, never as a tab', async ({
-    page,
-  }) => {
+  test('MCP: why a server cannot be read is said on its row, never as a tab', async ({ page }) => {
     server = await stubSettingsApi(page, { preferences: { harnessMcpServers: [PLAYWRIGHT_MCP] } });
     await page.goto(settingsUrl('mcp'));
     await reportHost(page, {
       mcpTools: { playwright: { error: "Can't start: npx isn't installed" } },
     });
-    await expect(page.getByTestId('mcp-problem-playwright')).toContainText(
+    await expect(page.getByTestId('mcp-server-playwright-problem')).toContainText(
       "Can't start: npx isn't installed",
     );
     await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);
@@ -561,14 +558,6 @@ test.describe('Settings — behaviour', () => {
 
   test('Hosts: removing a host asks, DELETEs it, and drops it from the list', async ({ page }) => {
     const deletes: string[] = [];
-    // The Manager's home is d1, so removing d2 goes straight to the confirm.
-    await page.route('**/api/manager/home', (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ hostId: 'd1' }),
-      }),
-    );
     await page.route('**/api/hosts/d2', (r) => {
       deletes.push(r.request().method());
       return r.fulfill({

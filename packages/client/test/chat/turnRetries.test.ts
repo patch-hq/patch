@@ -202,67 +202,6 @@ describe('chatStore — a failure belongs to the attempt it ended', () => {
   });
 });
 
-// spec/02 § System-reminder disclosure — a restart resume re-sends the turn it
-// cut off with a leading `<system-reminder>` saying so, captured as
-// `systemContext` on the re-send's `chat.message`. That re-send FOLDS onto the
-// original bubble, and the fold used to keep only the attempt's seq — so the
-// one reminder this disclosure most exists to show (the restart notice) never
-// reached the screen, live or on replay.
-describe('chatStore — a folded re-send keeps the system context it carried', () => {
-  const restart = {
-    source: 'patch' as const,
-    label: 'Turn interrupted by restart',
-    text: 'This turn was already running when the host restarted.',
-  };
-  const resendWith = (seq: number, retryOfSeq: number): void =>
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'user',
-      content: 'Carry on',
-      seq,
-      retryOfSeq,
-      systemContext: [restart],
-    });
-
-  beforeEach(() => {
-    useChatStore.getState()._reset();
-  });
-
-  it("lands the re-send's systemContext on the bubble it folded into", () => {
-    spawn();
-    originalTurn();
-    resendWith(7, 2);
-    expect(userBubbles()).toHaveLength(1);
-    expect(userBubbles()[0]!.systemContext).toEqual([restart]);
-  });
-
-  it('appends after context the bubble already had, once per attempt, and a replay adds nothing', () => {
-    spawn();
-    const todo = { source: 'patch' as const, label: 'Todo list updated', text: 'adopt the list' };
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'user',
-      content: 'go',
-      seq: 2,
-      systemContext: [todo],
-    });
-    resendWith(7, 2);
-    resendWith(9, 7);
-    // A replay hands the same re-send back — it must not stack another copy.
-    resendWith(9, 7);
-    expect(userBubbles()[0]!.systemContext).toEqual([todo, restart, restart]);
-  });
-
-  it('a re-send carrying no context leaves the bubble without any', () => {
-    spawn();
-    originalTurn();
-    resend(7, 2);
-    expect(userBubbles()[0]!.systemContext).toBeUndefined();
-  });
-});
-
 describe('chatStore — a failure stays on its turn', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();

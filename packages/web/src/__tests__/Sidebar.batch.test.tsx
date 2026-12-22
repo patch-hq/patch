@@ -5,6 +5,7 @@
 // (spec/14 § Batch mode — auto-membership), so there is no per-row control
 // here any more; `BatchPanel.test.tsx` covers the panel's own behaviour.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
@@ -18,7 +19,6 @@ import {
   useBatchStore,
 } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useUiStore } from '../stores/uiStore.js';
 import { api } from '@patch/client';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
@@ -38,6 +38,7 @@ function seedChat(chatId: string, name: string): void {
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     lastUserActivity: 0,
     readSeq: 5,
     preview: null,
@@ -73,7 +74,7 @@ describe('Sidebar batch mode', () => {
     useBatchStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
   });
   afterEach(() => {
     cleanup();

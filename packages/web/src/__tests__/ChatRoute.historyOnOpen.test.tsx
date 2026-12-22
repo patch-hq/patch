@@ -74,6 +74,7 @@ it('asks for history when opening a chat that appeared after connect', async () 
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
 
@@ -119,6 +120,7 @@ it('asks for a chat’s transcript once when open and connect race on a cold sta
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
   focusChat(CHAT);
@@ -166,6 +168,7 @@ it('asks again from the same cursor after a reconnect', async () => {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
   focusChat(CHAT);
@@ -205,6 +208,7 @@ it('says Loading… until the history answer lands, then the empty state if noth
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
   const view = render(

@@ -11,7 +11,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -37,7 +37,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-sqe-'))),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
@@ -53,10 +53,10 @@ describe('a message waiting behind the agent’s work', () => {
   it('is announced as queued, then as running once the agent begins it', async () => {
     const { daemon, folder, prompts, release, of } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     expect(of('chat.queued', 'L1')).toHaveLength(0);
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
+    void daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2' });
     await tick();
     expect(of('chat.queued', 'L2')).toMatchObject([{ message: 'two', delivery: { when: 'tool' } }]);
 
@@ -70,9 +70,9 @@ describe('a message waiting behind the agent’s work', () => {
   it('is withdrawn by a cancel before the agent begins it, and the agent never sees it', async () => {
     const { daemon, folder, prompts, release, of } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
+    void daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2' });
     await tick();
 
     await daemon.sessionTurns.unqueue(chatId, 'L2', 'srf-1');
@@ -85,7 +85,7 @@ describe('a message waiting behind the agent’s work', () => {
   it('refuses a cancel once the agent has begun it, to the surface that asked', async () => {
     const { daemon, folder, release, of } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
 
     await daemon.sessionTurns.unqueue(chatId, 'L1', 'srf-1');
@@ -98,9 +98,9 @@ describe('a message waiting behind the agent’s work', () => {
   it('is withdrawn, and said to be, by a stop', async () => {
     const { daemon, folder, of } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
+    void daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2' });
     await tick();
 
     await daemon.stopChat(chatId, 'user');

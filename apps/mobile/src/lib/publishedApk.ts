@@ -2,7 +2,7 @@
 // (spec/11 § Mobile updates): the install banner and Settings → Updates both
 // read it, so they can never disagree about whether a new build needs installing.
 
-import { usePresenceStore } from '@patch/client';
+import { isNotReached, usePresenceStore } from '@patch/client';
 import { AppState, type NativeEventSubscription } from 'react-native';
 import { create } from 'zustand';
 import { getRoute } from '../config';
@@ -28,6 +28,7 @@ export async function refreshPublishedApk(): Promise<void> {
     usePublishedApkStore.setState({ apk, error: null });
     if (apk?.needsInstall) await stageApk(apk.url, apk.version);
   } catch (err) {
+    if (isNotReached(err)) return;
     usePublishedApkStore.setState({ error: (err as Error).message });
   }
 }

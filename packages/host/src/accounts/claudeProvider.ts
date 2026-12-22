@@ -1,4 +1,4 @@
-// The Claude provider adapter: run a turn, resolve its credential, report accounts, expose Claude Code's settings file.
+// The Claude provider adapter: run a turn, resolve its credential, expose Claude Code's settings file.
 
 import { join } from 'node:path';
 import { isEndpointModel } from '@patch/wire';
@@ -6,10 +6,13 @@ import type { ModelEndpointRegistry } from '../modelEndpoints.js';
 import type { ProviderAdapter } from '../providerAdapters.js';
 import { readClaudeSettingsJson, writeClaudeSettingsJson } from '../claudeSettings.js';
 import type { SdkBackend, SdkRunOptions } from '../sdkBackend.js';
+import type { AccountState } from './accountState.js';
 import type { ClaudeAccounts } from './claudeAccounts.js';
+import { credentialOutcome } from './credentialOutcome.js';
 
 export function claudeProvider(o: {
   claude: ClaudeAccounts;
+  state: AccountState;
   sdkBackend: SdkBackend;
   modelEndpoints: Pick<ModelEndpointRegistry, 'claudeLaunch'>;
   claudeHome: string;
@@ -32,14 +35,24 @@ export function claudeProvider(o: {
   return {
     run: (opts) => o.sdkBackend.run(onEndpoint(opts)),
     openChatSession: (opts) => o.sdkBackend.openChatSession(onEndpoint(opts)),
-    resolveCredential: async (model, turn) =>
-      isEndpointModel(model) ? { ok: true, accessToken: '' } : claude.resolveCredit(turn),
-    heldAccounts: () => claude.heldAccounts(),
-    accountLabel: (accountId) => claude.label(accountId),
-    accountSpent: (accountId) => claude.spent(accountId),
-    nextAccountAfterExhausted: ({ chatId }, id, message, limit) =>
-      claude.failover(chatId, id, message, limit),
-    accountRouting: () => claude.routing(),
+    resolveCredential: async (model, turn) => {
+      if (isEndpointModel(model)) return { ok: true, accessToken: '' };
+      if (!claude.hasAccounts) return claude.resolveOAuth();
+      return credentialOutcome(
+        o.state.chooser.choose({
+          scope: 'claude',
+          model,
+          chosen: turn?.chosenAccountId,
+          pin: turn?.preferredAccountId,
+          sessionAccount: turn?.sessionAccountId,
+          starting: turn !== undefined && turn.check !== true,
+        }),
+        (account) => claude.credentialOf(account),
+        'claude_oauth_missing',
+      );
+    },
+    accountScope: () => 'claude',
+    refused: (accountId) => claude.refused(accountId),
     ownConfigs: () => [
       {
         label: join(claudeHome, 'settings.json'),

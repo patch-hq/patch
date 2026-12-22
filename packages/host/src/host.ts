@@ -70,7 +70,6 @@ export interface HostDescriptionInput {
    * so, so this must not be filled in with a guess (spec/04 § Spawn).
    */
   defaultModel?: string | undefined;
-  runsManager: boolean;
   /** Salted hash of the OS's machine id (`host.host.machineId`). */
   machineId?: string | undefined;
   backends: HostBackend[];
@@ -150,7 +149,6 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.sandbox ? { sandbox: input.sandbox } : {}),
     permissionModeDefault: input.permissionModeDefault,
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
-    runsManager: input.runsManager,
     ...(input.machineId !== undefined ? { machineId: input.machineId } : {}),
     backends: input.backends,
     components: input.components,

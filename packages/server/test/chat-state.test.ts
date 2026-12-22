@@ -74,6 +74,19 @@ describe('ChatState', () => {
     expect(state.held('a')?.feedPos).toBe(second.feedPos);
   });
 
+  it('settles when a host snapshot arrives as the server stops, even though its write is dropped', async () => {
+    const { state } = await build();
+    await spawn(state, 'a');
+    state.stop();
+    // The snapshot opens the chat and writes it: the write is dropped (the database is closing) and never settles.
+    void state.observe(facts('a', [{ turnId: 't1', startedAt: NOW, endedAt: null }]));
+    const outcome = await Promise.race([
+      state.settled().then(() => 'settled'),
+      new Promise((r) => setTimeout(() => r('hung'), 500)),
+    ]);
+    expect(outcome).toBe('settled');
+  });
+
   it('ignores a state frame for a chat with no row, and a frame applied twice', async () => {
     const { state, roster } = await build();
     await state.observe(chatState('ghost'));
@@ -148,6 +161,24 @@ describe('ChatState', () => {
       chats: [],
     } as WireEvent);
     expect((await roster.get('a'))?.chatStatus?.state).toBe('idle');
+  });
+
+  it('tells each chat as it reads away, and never lets that overtake the host coming back', async () => {
+    const { state, roster } = await build();
+    for (const id of ['a', 'b']) await spawn(state, id);
+    for (const id of ['a', 'b']) await state.observe(chatState(id, { lastUpdated: NOW }));
+    await state.observe(facts('a', [{ turnId: 't', since: NOW }]));
+    await state.settled();
+    const away: AwayHost = { kind: 'restarting', since: NOW, hostName: 'Mac' };
+    const heard: string[] = [];
+    state.onStatus((e) => heard.push(`${e.chatId}:${e.chatStatus?.state}`));
+    const walk = state.hostAwayChanged('h1', away);
+    const back = state.observe(facts('a', [{ turnId: 't', since: NOW }]));
+    await Promise.all([walk, back]);
+    expect(heard.filter((h) => h.startsWith('a:'))).toEqual(['a:host_restarting', 'a:running']);
+    expect(heard).toContain('b:host_restarting');
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('running');
+    expect((await roster.get('b'))?.chatStatus?.state).toBe('idle');
   });
 
   it('leaves a chat nobody has used lately alone when its host goes away', async () => {

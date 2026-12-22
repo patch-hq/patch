@@ -8,6 +8,7 @@ import {
   type ProviderId,
 } from './providers.js';
 import { refusingRateLimitScope } from './usageWindows.js';
+import type { AccountChoice } from './accountChoice.js';
 import type { ClaudeBedrock, HostAccountEvent, OwedLimit } from './events.js';
 
 /** An account of the shared settings, as far as the rows need. */
@@ -92,18 +93,13 @@ export interface LimitControl {
 }
 
 export interface LimitControls {
-  account: LimitControl & { options: { id: string; label: string }[] };
   provider: LimitControl & { options: { id: string; label: string }[] };
   extraUsage: LimitControl;
-  /** True when no other account of this chat's provider is connected at all. */
-  onlyAccount: boolean;
 }
 
-/** What could be moved to now: the other accounts and providers with usage left, and whether extra usage would help. */
+/** What could be moved to now: the other providers with usage left, and whether extra usage would help. */
 export function limitControls(input: {
   now: number;
-  /** The account the blocked turn ran on. */
-  currentAccountId: string | undefined;
   /** The provider the chat runs on, from its model. */
   currentProviderId: string;
   rows: readonly AccountUsageRow[];
@@ -111,25 +107,7 @@ export function limitControls(input: {
 }): LimitControls {
   const { now, rows } = input;
   const left = rows.filter((r) => refusingRateLimitScope(r.usage, now) === undefined);
-
-  const sameProvider = rows.filter((r) => r.providerId === input.currentProviderId);
-  const onlyAccount = !sameProvider.some((r) => r.accountId !== input.currentAccountId);
   const otherProviderConnected = rows.some((r) => r.providerId !== input.currentProviderId);
-
-  const accountOptions = left
-    .filter(
-      (r) => r.providerId === input.currentProviderId && r.accountId !== input.currentAccountId,
-    )
-    .map((r) => ({ id: r.accountId, label: r.label }));
-  const account = accountOptions.length
-    ? { enabled: true, options: accountOptions }
-    : {
-        enabled: false,
-        reason: onlyAccount
-          ? 'Only one account is connected. Add another to continue now'
-          : 'No other account has usage left',
-        options: accountOptions,
-      };
 
   const providerOptions = PROVIDERS.filter(
     (p) => p.id !== input.currentProviderId && left.some((r) => r.providerId === p.id),
@@ -148,7 +126,7 @@ export function limitControls(input: {
     ? { enabled: true }
     : { enabled: false, reason: 'Extra usage is already on' };
 
-  return { account, provider, extraUsage, onlyAccount };
+  return { provider, extraUsage };
 }
 
 /** `16 min`, `2 h 5 min`, `3 d 4 h` — the compact span the card's corner uses. */
@@ -179,8 +157,8 @@ export interface LimitCardView {
   countdown: string | null;
   /** What happens next, in one line. */
   next: string;
-  /** Pinned chats only: the accounts with usage left the chat can be moved to, each a plain statement of the change. */
-  moves: { id: string; label: string; text: string }[];
+  /** Pinned chats only: Automatic, then each other account with usage left. `id` null is Automatic. */
+  moves: { id: string | null; label: string }[];
   /** Other providers with usage left: a new chat linked to this one. */
   providers: { id: string; label: string }[];
   /** Extra usage is the way past the limit and a link to it helps. */
@@ -189,53 +167,45 @@ export interface LimitCardView {
 
 export function limitCardView(input: {
   limit: OwedLimit;
+  /** The chat's account choice (`accountChoice`): its pin and the accounts it can be moved between. */
+  choice: AccountChoice;
   now: number;
   /** How a reset instant reads on this surface. */
   formatAt(at: number): string;
-  /** The chat's own account when a person chose one for it; null for Automatic. */
-  pinnedAccountId: string | null;
   /** The provider the chat runs on, from its model. */
   currentProviderId: string;
   rows: readonly AccountUsageRow[];
 }): LimitCardView {
-  const { limit, now } = input;
+  const { limit, choice, now } = input;
   // Nothing said when nothing stated a reset: an invented one reads as a promise the limit has not made.
   // Epoch 0 is not a stated reset.
   const stated = limit.resetsAt ?? limit.resumeAt ?? null;
   const resetsAt = stated !== null && stated > 0 ? stated : null;
   const pastReset = resetsAt !== null && resetsAt <= now;
   const name = LIMIT_NAME[limit.scope as keyof typeof LIMIT_NAME] ?? LIMIT_NAME.unknown;
-  const account = limit.accountLabel ? ` · ${limit.accountLabel}` : '';
   const controls = limitControls({
     now,
-    currentAccountId: limit.accountId,
     currentProviderId: input.currentProviderId,
     rows: input.rows,
     overageBlocked: limit.overageBlocked === true,
   });
-  const pinned = input.pinnedAccountId !== null;
-  const pinnedName =
-    input.rows.find((r) => r.accountId === input.pinnedAccountId)?.label ?? limit.accountLabel;
+  const { pinned } = choice;
   const next = pastReset
     ? 'Credit is back. Carrying on now.'
-    : pinned
-      ? `This chat stays on ${pinnedName ?? 'its account'} and carries on by itself when it has credit again.`
-      : 'Carries on by itself on the first account with credit.';
+    : pinned !== null
+      ? `Set to ${choice.label}, so it waits for it.`
+      : 'Carries on by itself on the first account back.';
   return {
-    heading: `${name.charAt(0).toUpperCase()}${name.slice(1)}${account}`,
+    heading: `${name.charAt(0).toUpperCase()}${name.slice(1)} · ${pinned !== null ? choice.label : 'every account'}`,
     countdown:
-      resetsAt === null
+      resetsAt === null || pastReset
         ? null
-        : pastReset
-          ? null
-          : `Resets in ${formatSpanShort(resetsAt - now)} · ${input.formatAt(resetsAt)}`,
+        : `Resets in ${formatSpanShort(resetsAt - now)} · ${input.formatAt(resetsAt)}`,
     next,
-    moves: pinned
-      ? controls.account.options.map((o) => ({
-          ...o,
-          text: `Move this chat to ${o.label}`,
-        }))
-      : [],
+    moves:
+      pinned === null
+        ? []
+        : choice.options.filter((o) => o.id !== pinned && o.detail === undefined),
     providers: controls.provider.options,
     extraUsage: controls.extraUsage.enabled,
   };

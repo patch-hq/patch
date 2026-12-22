@@ -38,7 +38,7 @@ describe('reading a frame', () => {
 
   it('says once that a value from a newer sender is ignored, and still routes the frame', () => {
     const frame =
-      '{"type":"chat.error","chatId":"c","seq":-1,"error":{"code":"a_code_from_the_future","message":"m"}}';
+      '{"type":"chat.error","chatId":"c","error":{"code":"a_code_from_the_future","message":"m"}}';
     expect(reader.read(frame, undefined)).toMatchObject({ type: 'chat.error' });
     reader.read(frame, undefined);
     expect(

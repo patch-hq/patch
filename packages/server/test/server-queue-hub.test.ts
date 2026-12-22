@@ -62,7 +62,6 @@ describe('server-run queue through the hub', () => {
       hostVersion: '1.0.0',
       updateAvailable: false,
       permissionModeDefault: 'auto',
-      runsManager: true,
       backends: [],
       components: [],
     } as never);

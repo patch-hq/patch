@@ -21,8 +21,8 @@ import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { udsRequest } from '../src/mcp.js';
-import { ensureSpecialThreads } from '../src/specialThreads.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { ensureSpecialThread } from '../src/specialThreads.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC); the MCP child
@@ -71,20 +71,23 @@ async function startHost(): Promise<HostStack> {
         yield { type: 'result', sessionId: 'S1' };
       },
     }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => upstream.push(e),
     logger: silent,
     now: () => Date.now(),
   });
   daemon.startup.hydrate();
-  ensureSpecialThreads({
-    patchHome: cwd,
-    metaStore,
-    chatState: daemon.chatState,
-    now: () => Date.now(),
-    logger: silent,
-    permissionModeDefault: 'auto',
-  });
+  ensureSpecialThread(
+    {
+      patchHome: cwd,
+      metaStore,
+      chatState: daemon.chatState,
+      now: () => Date.now(),
+      logger: silent,
+      permissionModeDefault: 'auto',
+    },
+    'thread_manager',
+  );
 
   const jobs = new MemoryJobsStore({ now: () => Date.now() });
 
@@ -192,7 +195,7 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
     const capturedPrompts: string[] = [];
     const upstream: WireEvent[] = [];
 
-    // Pre-seed meta.json exactly as a prior boot's ensureSpecialThreads would
+    // Pre-seed meta.json exactly as a prior boot's ensureSpecialThread would
     // have written it: a special thread that never had a turn.
     metaStore.write({
       chatId: 'thread_manager',
@@ -219,21 +222,24 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
           yield { type: 'result', sessionId: 'sess-tg-1' };
         },
       }),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => upstream.push(e),
       logger: silent,
       now: () => Date.now(),
     });
     // RESTART path: hydrate marks thread_manager as hydrated-from-disk.
     daemon.startup.hydrate();
-    ensureSpecialThreads({
-      patchHome: cwd,
-      metaStore,
-      chatState: daemon.chatState,
-      now: () => Date.now(),
-      logger: silent,
-      permissionModeDefault: 'auto',
-    });
+    ensureSpecialThread(
+      {
+        patchHome: cwd,
+        metaStore,
+        chatState: daemon.chatState,
+        now: () => Date.now(),
+        logger: silent,
+        permissionModeDefault: 'auto',
+      },
+      'thread_manager',
+    );
     const jobs = new MemoryJobsStore({ now: () => Date.now() });
     const app = await buildControl(
       testControlDeps({
@@ -248,7 +254,7 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
     try {
       // First user turn arrives on a thread that has never run. It must NOT be
       // refused with claude_session_missing.
-      await daemon.pump.sendInput({
+      await daemon.intake.sendInput({
         chatId: 'thread_manager',
         message: 'hello from the manager',
         localId: 'first-turn-1',

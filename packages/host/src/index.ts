@@ -41,6 +41,7 @@ import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
 import { FolderRegistry } from './folders.js';
 import { assembleAccounts } from './assemble/accounts.js';
+import { assembleAvailability } from './assemble/availability.js';
 import { HostStateStore } from './hostState.js';
 import { createHarness } from './harness.js';
 import { createSpecialThreadsHost } from './specialThreadsHost.js';
@@ -156,7 +157,7 @@ async function startHost(
     hostId: selfHostId,
     emit,
   });
-  const { oauth, rawSdkBackend, claudeAccounts } = booted;
+  const { oauth, rawSdkBackend, claudeAccounts, accountState } = booted;
   const sdkBackend = withMemorySync(booted.sdkBackend, memories, logger);
   /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
@@ -173,6 +174,7 @@ async function startHost(
     settings,
     providerKeys,
     claudeAccounts,
+    state: accountState,
     sdkBackend,
     claudeHome,
     send: port.send,
@@ -414,7 +416,7 @@ async function startHost(
       selfUpdate.serverRunning(greeting_.serverVersion);
       selfUpdate.checkNow();
       // The network is back for the server, so likely for the providers too.
-      daemon.parks.lookForConnection();
+      availability.reachability.noteLinkUp();
     },
     onFrame: router.route,
     onPersonChangeApplied: (event) => {
@@ -464,9 +466,6 @@ async function startHost(
   function forward(event: import('@patch/wire').WireEvent): void {
     // spec/14 § Artifacts — editing a published page's source republishes it.
     linked?.artifactAutoRepublisher.observe(event);
-    // A `patch_delegate` subagent is never on the wire: gate every chat-addressed frame.
-    const addressed = (event as { chatId?: unknown }).chatId;
-    if (typeof addressed === 'string' && daemon.delegates.isDelegate(addressed)) return;
     voiceReplies.observe(event);
     chatVoice.observe(event);
     link.send(event);
@@ -488,7 +487,18 @@ async function startHost(
   });
   // spec/04 § Message queueing — the server-run queue's tool-boundary pull.
   const darkWake = createDarkWake({ logger });
+  // Q1 for the turn runner: whether a model can run now, from accounts, provider reachability and host state.
+  const availability = assembleAvailability({
+    state: accountState,
+    accountService,
+    adapters: providerAdapters,
+    darkWake,
+    isLinkOnline: port.isLinkOnline,
+    realProviders: config.sdkBackend === 'real',
+  });
+  lifecycle.own('provider reachability', 'work', () => availability.reachability.close());
   const daemon = createDaemon({
+    availability,
     hostId: selfHostId,
     config,
     logger,
@@ -503,9 +513,6 @@ async function startHost(
     routedBackend,
     codexSessions,
     modelCatalog,
-    codexAccounts,
-    modelEndpoints,
-    acpRegistry,
     claudeAccounts,
     aiJobs,
     voiceReplies,
@@ -517,10 +524,8 @@ async function startHost(
   });
   claudeAccounts.attach({
     hostId: selfHostId,
-    daemon,
     outbox: hostOutbox,
     settings,
-    metaStore,
     ...port,
     onCredentialState: () => emit(describeHost()),
   });
@@ -529,6 +534,7 @@ async function startHost(
     patchHome: config.patchHome,
     logger,
     daemon,
+    announce: (state) => specialThreads.announceChat(state),
     send: port.send,
     lifecycle,
   });
@@ -561,7 +567,6 @@ async function startHost(
   });
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
   harness.apply();
-  void harness.refreshMcpTools();
   daemon.startup.hydrate({ deferWorkUntilReconciled: true });
   // The host owns the folder registry: project roots first, then folders of recent chats.
   folderRegistry = new FolderRegistry({
@@ -610,7 +615,6 @@ async function startHost(
     forward,
     logger,
   });
-  if (settings.runsManager) specialThreads.create();
 
   const snapshot = createSnapshotHost({
     hostId: selfHostId,
@@ -645,7 +649,7 @@ async function startHost(
       logger.warn({ chatId }, 'calls: the calling chat is gone; not told how its ring ended');
       return;
     }
-    daemon.pump
+    daemon.intake
       .sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' })
       .catch((err: Error) =>
         logger.error(

@@ -16,7 +16,7 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import type { ScreenDriver } from '../src/screen/driver.js';
 import { SCREEN_CONTROL_TOOL } from '../src/screen/service.js';
 
@@ -78,7 +78,7 @@ async function setup(opts: { mode: ScreenMode; reach?: 'full' | 'controls' }) {
     hostName: () => 'Studio Mac',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),

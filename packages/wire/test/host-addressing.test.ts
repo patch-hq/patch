@@ -245,7 +245,6 @@ describe("a host's self-description", () => {
     hostVersion: '0.1.0',
     updateAvailable: false,
     permissionModeDefault: 'bypassPermissions' as const,
-    runsManager: false,
     backends: [],
     components: [],
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
@@ -310,7 +309,6 @@ describe('the greeting carries every registered host', () => {
     hostVersion: '0.1.0',
     updateAvailable: false,
     permissionModeDefault: 'bypassPermissions' as const,
-    runsManager: true,
     backends: [
       { id: 'claude-code', label: 'Claude Code', version: '2.1.0', state: 'present' as const },
     ],

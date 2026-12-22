@@ -4,7 +4,6 @@ import {
   DRAFT_SEND_DEBOUNCE_MS,
   isKeptDraft,
   NEW_CHAT_DRAFTS_KEY,
-  NEW_CHAT_IMPORTED_KEY,
   NEW_CHAT_PENDING_KEY,
   useNewChatDraftStore,
 } from '../../src/index.js';
@@ -188,30 +187,6 @@ describe('a draft that was sent', () => {
     wire.sent = [];
     store().resendPendingOnReconnect();
     expect(wire.sent).toEqual([]);
-  });
-});
-
-describe('drafts imported from an older place', () => {
-  it('give way to the server’s copy, and are sent where the server has none', async () => {
-    const old = (id: string, text: string) => ({ id, folder: '/old', text, updatedAt: 1 });
-    vi.resetModules();
-    const m = await import('../memory.js');
-    m.memory.set(
-      NEW_CHAT_DRAFTS_KEY,
-      JSON.stringify({
-        drafts: { kept: old('kept', 'old text'), unknown: old('unknown', 'only here') },
-        order: ['kept', 'unknown'],
-      }),
-    );
-    m.memory.set(NEW_CHAT_IMPORTED_KEY, JSON.stringify(['kept', 'unknown']));
-    const fresh = (await import('../../src/index.js')).useNewChatDraftStore.getState();
-    vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS * 5);
-    expect(m.wire.sent).toEqual([]);
-    fresh.applyList([{ ...body('kept', 'newer on server'), updatedAt: 5 }]);
-    expect(fresh.get('kept')?.text).toBe('newer on server');
-    expect(fresh.get('unknown')?.text).toBe('only here');
-    vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS);
-    expect(m.wire.sent).toEqual([set('unknown', 'only here', { folder: '/old' })]);
   });
 });
 

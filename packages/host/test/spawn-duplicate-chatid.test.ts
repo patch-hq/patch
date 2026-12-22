@@ -9,9 +9,12 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
+
+const emitted: { type: string; chatId?: string }[] = [];
 
 function setup() {
+  emitted.length = 0;
   const home = mkdtempSync(join(tmpdir(), 'patch-dupid-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dupid-f-')));
   const other = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dupid-o-')));
@@ -19,8 +22,8 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
-    emit: () => {},
+    ...withAvailability(fakeAccountService()),
+    emit: (e) => void emitted.push(e as (typeof emitted)[number]),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
     generateChatId: () => 'gen-1',
@@ -43,5 +46,19 @@ describe('spawnChat with a repeated chatId', () => {
     await expect(daemon.spawner.spawn({ folder: other, chatId: 'CHAT1' })).rejects.toThrow(
       /already exists/,
     );
+  });
+});
+
+describe('spawnChat with a repeated localId', () => {
+  it('confirms the chat again so the server hears of it', async () => {
+    const { daemon, folder } = setup();
+    const a = await daemon.spawner.spawn({ folder, chatId: 'CHAT1', localId: 'L1' });
+    emitted.length = 0;
+    const b = await daemon.spawner.spawn({ folder, chatId: 'CHAT1', localId: 'L1' });
+    expect(b).toBe(a);
+    expect(emitted.filter((e) => e.type === 'chat.spawned' && e.chatId === 'CHAT1')).toHaveLength(
+      1,
+    );
+    expect(emitted.some((e) => e.type === 'chat.state' && e.chatId === 'CHAT1')).toBe(true);
   });
 });

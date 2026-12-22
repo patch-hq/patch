@@ -42,11 +42,13 @@ export interface OutboxTurn {
 
 interface Queued {
   localId: string;
-  /** Orders the lane, and starts the hour: `Date.now() * 1000` plus a counter. */
+  /** Orders the lane, and starts the hour (unless sent again): `Date.now() * 1000` plus a counter. */
   at: number;
   attempts: number;
+  /** When the user sent it again: the hour counts from here instead of from `at`. */
+  sentAgainAt?: number;
   /** Terminal until the user sends it again or discards it; `message` is what to show. */
-  failure?: { stage: 'upload' | 'send' | 'blocked'; message: string };
+  failure?: { stage: 'upload' | 'send' | 'blocked'; message: string; detail?: string };
 }
 
 /** A chat turn, sent over the socket and removed when the host acknowledges it. */
@@ -79,7 +81,8 @@ export const laneOf = (entry: QueueEntry): string =>
   entry.kind === 'turn' ? entry.chatId : entry.lane;
 
 /** When an entry that has not reached the server stops being sent. */
-export const expiresAt = (entry: QueueEntry): number => Math.floor(entry.at / 1000) + HOLD_MS;
+export const expiresAt = (entry: QueueEntry): number =>
+  (entry.sentAgainAt ?? Math.floor(entry.at / 1000)) + HOLD_MS;
 
 /** Not yet handed to the server and past its hour: it is not sent, whatever has not happened to it since. */
 export const isExpired = (entry: QueueEntry, now: number): boolean =>
@@ -90,6 +93,30 @@ export function phaseOf(entry: QueueEntry, now = Date.now()): OutboxPhase {
   if (entry.kind === 'change') return 'sending';
   if (!entry.promoted || entry.files.some((f) => !f.ref)) return 'uploading';
   return entry.held ? 'held' : 'sending';
+}
+
+/** What the server said, kept for a Details line; never the reason itself. */
+export function notSentDetail(entry: QueueEntry): string | null {
+  return entry.failure?.detail ?? null;
+}
+
+/** A port rejects with this when the other end refused the change: `message` is the sentence to show, `detail` the raw cause. */
+export class Refused extends Error {
+  constructor(
+    message: string,
+    readonly detail?: string,
+  ) {
+    super(message);
+    this.name = 'Refused';
+  }
+}
+
+/** A port rejects with this when the change was not refused, only could not be taken now: it is held and sent when the link or its host next changes. */
+export class TryLater extends Error {
+  constructor(message = 'try later') {
+    super(message);
+    this.name = 'TryLater';
+  }
 }
 
 /** The reason to show beside a not-sent entry. */

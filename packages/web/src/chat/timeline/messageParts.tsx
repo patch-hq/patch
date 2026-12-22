@@ -2,13 +2,7 @@ import { formatWhen } from '../../lib/formatDateTime.js';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  type ChatBranch,
-  type SystemContextItem,
-  count,
-  errorCopy,
-  splitQuoteLines,
-} from '@patch/wire';
+import { type ChatBranch, count, errorCopy, splitQuoteLines } from '@patch/wire';
 import {
   type ChatEventEntry,
   linkSkillTokens,
@@ -258,7 +252,7 @@ export function SideThreadMarker({
   return (
     <button
       type="button"
-      className="msg-side-thread-marker"
+      className="tag tag-accent msg-side-thread-marker"
       data-testid={`side-thread-marker-${branch.branchId}`}
       onClick={() => openExistingSideThread(chatId, branch.branchId)}
     >
@@ -269,7 +263,7 @@ export function SideThreadMarker({
   );
 }
 
-/** A note's text, and the legacy disclosure of records written before notes were their own entries. */
+/** A note's text. */
 export function SystemContextText({ text }: { text: string }): JSX.Element {
   return (
     <div className="system-context-text">
@@ -282,22 +276,6 @@ export function SystemContextText({ text }: { text: string }): JSX.Element {
           <span key={i}>{run.text}</span>
         ),
       )}
-    </div>
-  );
-}
-
-export function SystemContextDisclosures({ items }: { items: SystemContextItem[] }): JSX.Element {
-  return (
-    <div className="system-context-group" data-testid="system-context-group">
-      {items.map((item, i) => (
-        <ToolDisclosure
-          key={i}
-          testid="system-context"
-          variant="system-context"
-          summary={item.label}
-          detail={<SystemContextText text={item.text} />}
-        />
-      ))}
     </div>
   );
 }

@@ -52,8 +52,7 @@ export function SkillPreviewPanel({
   if (!item) return null;
 
   // The description is the SAME one the row above already resolved (from
-  // `descriptions`, kept for a host too old to send `frontmatter` at all) —
-  // not re-read from `frontmatter`, so an older host's panel still shows it.
+  // `descriptions`), not re-read from `frontmatter`.
   // A built-in has no `.claude/skills` file and therefore no frontmatter and
   // no Edit link.
   const description = item.description;

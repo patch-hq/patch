@@ -19,7 +19,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { readBack } from './helpers/readBack.js';
 import { forkAt, sideAt } from './forkPointFromLog.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -41,7 +41,7 @@ function setup(opts: { turnDelayMs?: number } = {}) {
     metaStore,
     sdkBackend: withSessions(sdk),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -79,8 +79,8 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
   it('forks at the edited turn: shared prefix kept, edit runs on a NEW session, original track untouched', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
-    await daemon.pump.sendInput({ chatId, message: 'second question', localId: 'l2' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'second question', localId: 'l2' });
 
     const before = replay(daemon, chatId);
     const secondTurn = userMessages(before).find((m) => m.content === 'second question');
@@ -123,8 +123,8 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
   it('switching back to the original track restores its session and transcript', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
-    await daemon.pump.sendInput({ chatId, message: 'second question', localId: 'l2' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'second question', localId: 'l2' });
     const rootSessionId = metaStore.read(chatId)!.sessionId;
     const secondTurn = userMessages(replay(daemon, chatId)).find(
       (m) => m.content === 'second question',
@@ -153,7 +153,7 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
   it('refuses a fork with no text and no attachment, leaving the graph alone', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const turn = userMessages(replay(daemon, chatId))[0]!;
     const before = metaStore.read(chatId)!.branches;
     events.length = 0;
@@ -168,7 +168,7 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
   it('the graph survives a host restart (persisted in meta.json)', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const turn = userMessages(replay(daemon, chatId))[0]!;
     await forkAt(daemon, { chatId, seq: turn.seq, message: 'rephrased', localId: 'l2' });
     const graph = lastBranches(events);
@@ -181,7 +181,7 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
   it('a fork publishes the graph, which the server keeps and sends with history', async () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const turn = userMessages(replay(daemon, chatId))[0]!;
     await forkAt(daemon, { chatId, seq: turn.seq, message: 'rephrased', localId: 'l2' });
 
@@ -193,7 +193,7 @@ describe('spec/04 § Branching — edit a user turn forks a new track', () => {
   it('a chat that has never been forked has a single root track', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'only question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'only question', localId: 'l1' });
 
     const graph = daemon.branches.event(chatId);
     expect(graph!.branches).toHaveLength(1);
@@ -206,12 +206,12 @@ describe('spec/04 § Branching — forking while a turn is running', () => {
   it('the fork QUEUES behind the running turn and still forks when it runs, not before', async () => {
     const { daemon, events, folder, metaStore } = setup({ turnDelayMs: 40 });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const turn = userMessages(replay(daemon, chatId))[0]!;
     const rootSessionId = metaStore.read(chatId)!.sessionId;
 
     // A turn is in flight when the edit lands (type-ahead, spec/04 § queueing).
-    const inFlight = daemon.pump.sendInput({ chatId, message: 'second question', localId: 'l2' });
+    const inFlight = daemon.intake.sendInput({ chatId, message: 'second question', localId: 'l2' });
     await forkAt(daemon, { chatId, seq: turn.seq, message: 'rephrased', localId: 'l3' });
     await inFlight;
     // The server's queue hands the fork over once the chat is free.
@@ -234,7 +234,7 @@ describe('spec/04 § Branching — NO FALLBACK on a bad fork/switch', () => {
   it('forking a seq that is not a user turn errors with fork_point_not_found and creates no branch', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
 
     events.length = 0;
     await forkAt(daemon, { chatId, seq: 9999, message: 'nope', localId: 'l2' });
@@ -249,7 +249,7 @@ describe('spec/04 § Branching — NO FALLBACK on a bad fork/switch', () => {
   it('switching to an unknown branch errors with branch_not_found and leaves the active track alone', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const sessionBefore = metaStore.read(chatId)!.sessionId;
 
     events.length = 0;
@@ -266,8 +266,8 @@ describe('spec/04 § Side threads — a side message extends the graph SIDEWAYS'
   it('keeps the prefix up to AND INCLUDING the message, and leaves the main track intact', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
-    await daemon.pump.sendInput({ chatId, message: 'second question', localId: 'l2' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'second question', localId: 'l2' });
     const mainSessionId = metaStore.read(chatId)!.sessionId;
     // The first answer: a side thread hangs off an entry the provider gave an
     // id, and a user's own message has none.
@@ -317,7 +317,7 @@ describe('spec/04 § Side threads — a side message extends the graph SIDEWAYS'
   it("hangs off a user's own message, keeping it: the turn was sent under an id the provider keeps", async () => {
     const { daemon, sdk, events, folder, home, projectsRoot } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const log = readFileSync(join(home, 'chats', chatId, 'events.jsonl'), 'utf8')
       .split('\n')
       .filter((l) => l.length > 0)
@@ -352,7 +352,7 @@ describe('spec/04 § Side threads — a side message extends the graph SIDEWAYS'
   it('hangs off an ASSISTANT message too — asking about an answer is the common case', async () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const answer = replay(daemon, chatId).find(
       (e): e is Extract<WireEvent, { type: 'chat.message' }> =>
         e.type === 'chat.message' && e.role === 'assistant',
@@ -379,7 +379,7 @@ describe('spec/04 § Side threads — a side message extends the graph SIDEWAYS'
   it('NO FALLBACK: a seq with no transcript entry errors and creates no branch', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
 
     events.length = 0;
     await sideAt(daemon, { chatId, seq: 9999, message: 'nope', localId: 'l2' });
@@ -396,7 +396,7 @@ describe('spec/04 § Branching — active track and written track never disagree
   it('the phantom track of a never-run fork is abandoned, not a permanent refusal', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
 
     // The phantom track a cut-off fork leaves behind: active, but no session
     // and no turn that will ever run on it.
@@ -423,7 +423,7 @@ describe('spec/04 § Branching — active track and written track never disagree
     }));
 
     events.length = 0;
-    await daemon.pump.sendInput({ chatId, message: 'second question', localId: 'l2' });
+    await daemon.intake.sendInput({ chatId, message: 'second question', localId: 'l2' });
 
     expect(events.find((e) => e.type === 'chat.error')).toBeUndefined();
     expect(metaStore.read(chatId)!.activeBranchId).toBe(`${chatId}-b0`);
@@ -433,7 +433,7 @@ describe('spec/04 § Branching — active track and written track never disagree
   it('abandons the phantom track even when the root track record never noted its session (#2135)', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
 
     // The root's record carries no sessionId (the chat's session lives on its state), and a cut-off fork is active.
     metaStore.update(chatId, (m) => ({
@@ -458,7 +458,7 @@ describe('spec/04 § Branching — active track and written track never disagree
     }));
 
     events.length = 0;
-    await daemon.pump.sendInput({ chatId, message: 'second question', localId: 'l2' });
+    await daemon.intake.sendInput({ chatId, message: 'second question', localId: 'l2' });
 
     expect(events.find((e) => e.type === 'chat.error')).toBeUndefined();
     expect(metaStore.read(chatId)!.activeBranchId).toBe(`${chatId}-b0`);
@@ -477,8 +477,8 @@ describe('spec/04 § Branching — the fork point comes from the record', () => 
   it("an edit forks at the nativeRef of the entry before the edited turn, never reading the provider's session", async () => {
     const { daemon, sdk, events, folder, home, projectsRoot } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
-    await daemon.pump.sendInput({ chatId, message: 'second question', localId: 'l2' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'second question', localId: 'l2' });
     const second = userMessages(replay(daemon, chatId)).find(
       (m) => m.content === 'second question',
     )!;
@@ -503,7 +503,7 @@ describe('spec/04 § Branching — the fork point comes from the record', () => 
   it('a side thread forks at the nativeRef of the entry it hangs off', async () => {
     const { daemon, sdk, folder, home } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const answer = logOf(home, chatId).find(
       (r) => r.rec?.event?.type === 'chat.message' && r.rec.event.role === 'assistant',
     )!;
@@ -517,8 +517,8 @@ describe('spec/04 § Branching — the fork point comes from the record', () => 
   it('refuses an edit whose earlier entries were recorded before provider ids were kept', async () => {
     const { daemon, events, folder, home } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
-    await daemon.pump.sendInput({ chatId, message: 'second question', localId: 'l2' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'second question', localId: 'l2' });
     const second = userMessages(replay(daemon, chatId)).find(
       (m) => m.content === 'second question',
     )!;
@@ -535,7 +535,7 @@ describe('spec/04 § Branching — the fork point comes from the record', () => 
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,

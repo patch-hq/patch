@@ -4,10 +4,10 @@
 // cards answer with Send. Settling a card steps to the next.
 
 import { openChatFile } from '../files/openFile.js';
+import { usePad } from '../lib/pads.js';
 import type { JSX, KeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { useQuery } from '@tanstack/react-query';
 import {
   Check,
   ChevronLeft,
@@ -57,7 +57,7 @@ export const useDecisionDraftStore = create<DecisionDraftStore>((set) => ({
 /** How long a settled card may stay open on chat.state before it is shown again. */
 export const CONFIRM_MS = 15_000;
 
-/** Only web links open from a ref; anything else from an older host shows as its label. */
+/** Only web links open from a ref; anything else shows as its label. */
 const isWebLink = (url: string): boolean => /^https?:\/\//i.test(url);
 
 export interface DeckEntry {
@@ -201,7 +201,7 @@ function RefChip({
 }): JSX.Element {
   if (r.url !== undefined && !isWebLink(r.url)) {
     return (
-      <span className="dc-ref" data-testid="decision-ref">
+      <span className="chip dc-ref" data-testid="decision-ref">
         <Link2 size={14} aria-hidden />
         {r.label}
       </span>
@@ -210,7 +210,7 @@ function RefChip({
   if (r.url !== undefined) {
     return (
       <a
-        className="dc-ref"
+        className="chip dc-ref"
         data-testid="decision-ref"
         href={r.url}
         target="_blank"
@@ -224,7 +224,7 @@ function RefChip({
   if (r.pad !== undefined) {
     return (
       <OpenableLink
-        className="dc-ref"
+        className="chip dc-ref"
         data-testid="decision-ref"
         opens={{ kind: 'pad', padId: r.pad }}
         intent="add"
@@ -237,7 +237,7 @@ function RefChip({
   const path = r.path;
   if (path === undefined) {
     return (
-      <span className="dc-ref" data-testid="decision-ref">
+      <span className="chip dc-ref" data-testid="decision-ref">
         <FileText size={14} aria-hidden />
         {r.label}
       </span>
@@ -246,7 +246,7 @@ function RefChip({
   return (
     <button
       type="button"
-      className="dc-ref"
+      className="chip dc-ref"
       data-testid="decision-ref"
       onClick={() => openChatFile(chatId, path)}
     >
@@ -258,14 +258,14 @@ function RefChip({
 
 /** A Pad named on a card shows as its preview; it opens in a tab like any Pad link. */
 function PadPreview({ padId, label }: { padId: string; label: string }): JSX.Element {
-  const pad = useQuery({ queryKey: ['pad', padId], queryFn: () => api.getPad(padId) });
-  if (pad.isError) {
+  const { pad, error } = usePad(padId);
+  if (pad === undefined && error !== null) {
     // The Pad could not be read (deleted, or another chat's): the chip still opens it and says why.
     return (
       <OpenableLink
-        className="dc-ref failed"
+        className="chip dc-ref"
         data-testid="decision-ref"
-        title={pad.error instanceof Error ? pad.error.message : String(pad.error)}
+        title={error}
         opens={{ kind: 'pad', padId }}
         intent="add"
       >
@@ -277,10 +277,10 @@ function PadPreview({ padId, label }: { padId: string; label: string }): JSX.Ele
       </OpenableLink>
     );
   }
-  const thumb = pad.data?.thumbUrl ?? null;
+  const thumb = pad?.thumbUrl ?? null;
   return (
     <OpenableLink
-      className={thumb ? 'dc-pad' : 'dc-ref'}
+      className={thumb ? 'dc-pad' : 'chip dc-ref'}
       data-testid={thumb ? 'decision-pad' : 'decision-ref'}
       opens={{ kind: 'pad', padId }}
       intent="add"

@@ -8,33 +8,17 @@
 //      config dir, and no `claude-resume-*` temp dir is ever created.
 //   2. A host that dies mid-`sleep` (a host update) leaves the turn running; the
 //      next host carries it to completion and the transcript is continuous.
-//   3. A chat whose session lives only in Claude Code's shared projects dir still
-//      resumes, migrated once into the chat's own dir.
 
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 import { loadClaudeOAuth } from '@patch/auth';
-import {
-  chatClaudeDir,
-  chatTranscriptPath,
-  createClaudeSessionStore,
-} from '../src/claudeSessionStore.js';
+import { chatClaudeDir, chatTranscriptPath } from '../src/claudeSessionStore.js';
 import { createRealSdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
 import { REAL_CLAUDE_SKIP_REASON, realClaudeEnabled } from './helpers/real-claude.js';
 
@@ -200,83 +184,5 @@ describe(`one conversation file per chat, real Claude${realClaudeEnabled() ? '' 
       }
     },
     300_000,
-  );
-
-  real(
-    '(3) a chat whose session lives only in Claude Code’s shared store still resumes, migrated once',
-    async () => {
-      const chatDir = mkdtempSync(join(tmpdir(), 'patch-real-chat-'));
-      const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'patch-real-cwd-')));
-      const word = `heron-${randomUUID().slice(0, 6)}`;
-      const sessionId = randomUUID();
-      const log = pino({ level: 'silent' });
-      try {
-        // An old chat: its conversation exists only in native/claude, as the old store wrote it.
-        // Two lines in Claude Code's own transcript shape.
-        const u1 = randomUUID();
-        const seeded = [
-          {
-            type: 'user',
-            uuid: u1,
-            parentUuid: null,
-            sessionId,
-            cwd,
-            timestamp: new Date(1).toISOString(),
-            message: { role: 'user', content: `The codeword is ${word}.` },
-          },
-          {
-            type: 'assistant',
-            uuid: randomUUID(),
-            parentUuid: u1,
-            sessionId,
-            cwd,
-            timestamp: new Date(2).toISOString(),
-            message: {
-              id: `msg_${randomUUID().slice(0, 8)}`,
-              type: 'message',
-              role: 'assistant',
-              model: MODEL,
-              content: [{ type: 'text', text: 'Noted.' }],
-              stop_reason: 'end_turn',
-              usage: { input_tokens: 1, output_tokens: 1 },
-            },
-          },
-        ];
-        mkdirSync(legacyMirrorDir(chatDir), { recursive: true });
-        writeFileSync(
-          join(legacyMirrorDir(chatDir), `${sessionId}.jsonl`),
-          seeded.map((e) => JSON.stringify(e)).join('\n') + '\n',
-        );
-
-        const store = createClaudeSessionStore({
-          chatId: 'real-dir',
-          folder: cwd,
-          chatDir,
-          claudeProjectsRoot: shared,
-          logger: log,
-        });
-        await store.prepare(sessionId);
-        const file = chatTranscriptPath(chatDir, cwd, sessionId);
-        expect(existsSync(file)).toBe(true);
-
-        const r = await turn(
-          'What is the codeword? Reply with just the word.',
-          chatDir,
-          cwd,
-          sessionId,
-        );
-        expect(r.sessionId).toBe(sessionId);
-        expect(r.text).toContain(word);
-        // Migrated once: the shared copy is left as it was, the live file grew.
-        expect(readFileSync(sharedFile, 'utf8').split('\n').filter(Boolean)).toHaveLength(
-          seeded.length,
-        );
-        expect(entriesOf(file).length).toBeGreaterThan(seeded.length);
-      } finally {
-        rmSync(chatDir, { recursive: true, force: true });
-        rmSync(cwd, { recursive: true, force: true });
-      }
-    },
-    180_000,
   );
 });

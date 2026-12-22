@@ -37,6 +37,7 @@ async function seed(page: Page, ids: [string, string, number, string?][]): Promi
           pinnedAt: null,
           disabled: false,
           lastUpdated: at,
+          lastActivityAt: at,
         })),
       );
       const chats = { ...store.getState().chats };

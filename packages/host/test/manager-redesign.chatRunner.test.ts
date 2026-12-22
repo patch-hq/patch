@@ -17,7 +17,7 @@ import type { RemoteHost } from '../src/link/remoteHost.js';
 import { createMetaStore } from '../src/meta.js';
 import { readTrack } from '../src/readTrack.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -36,7 +36,7 @@ function setup(over: Partial<HostOptions> = {}) {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -78,7 +78,7 @@ async function turn(
 ): Promise<void> {
   n += 1;
   t.sdk.enqueue([{ type: 'assistant', content: reply ?? `reply ${n}`, sessionId }]);
-  await t.daemon.pump.sendInput({ chatId, message: `msg ${n}`, localId: `L${n}` });
+  await t.daemon.intake.sendInput({ chatId, message: `msg ${n}`, localId: `L${n}` });
   await tick();
 }
 
@@ -270,7 +270,7 @@ describe('the Manager folder', () => {
       hostName: () => 'Studio Mac',
       metaStore: t.metaStore,
       sdkBackend: t.sdk,
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => t.events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -297,25 +297,6 @@ describe('the Manager folder', () => {
     await turn(t, manager, 'native-2');
     expect(t.sdk.lastOptions()?.cwd).toBe(next);
     expect(t.sdk.lastOptions()?.resumeSessionId).toBeUndefined();
-  });
-});
-
-describe('a change of home', () => {
-  it('says the folder went back to the default when it was a path on the old home', async () => {
-    const t = setup();
-    const manager = await t.daemon.spawner.spawn({ folder: t.folder });
-    t.events.length = 0;
-    await t.daemon.specialThread.handOver(manager, {
-      nextSeq: 10,
-      fromHostName: 'Laptop',
-      toHostName: 'Server',
-      message: '',
-      folderReset: '/Users/me/work',
-    });
-    expect(systemLines(t.events)).toEqual([
-      'Home moved · Laptop to Server',
-      'Folder back to the default · /Users/me/work is on Laptop',
-    ]);
   });
 });
 
@@ -371,7 +352,7 @@ describe('finished chats', () => {
       sessionId: 'c1-native',
     }));
     t.sdk.enqueue(replies);
-    await t.daemon.pump.sendInput({ chatId: c1, message: 'go', localId: 'long' });
+    await t.daemon.intake.sendInput({ chatId: c1, message: 'go', localId: 'long' });
     await tick(200);
     expect(t.daemon.readHistory({ chatId: c1, fromSeq: 600 }).events.length).toBeGreaterThan(0);
     t.sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 'mgr' }]);
@@ -439,7 +420,7 @@ describe('finished chats', () => {
     n = 0;
     const t = setup();
     await t.daemon.spawner.spawn({ folder: t.folder });
-    t.daemon.pump.sendInput = async () => {
+    t.daemon.intake.sendInput = async () => {
       throw new Error('queue full');
     };
     t.events.length = 0;

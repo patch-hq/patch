@@ -17,7 +17,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -28,7 +28,7 @@ function makeHost(home: string, events: WireEvent[]) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
@@ -66,7 +66,7 @@ describe('a declared status survives what would erase a generated one', () => {
   it('is NOT cleared by a machine turn — the chat carrying on is not somebody reading it', async () => {
     const { daemon, chatId } = await setup();
     await daemon.lifecycle.declareStatus(chatId, 'question', 'sign the form');
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: '[wake] checking again',
       localId: 'm1',
@@ -84,7 +84,7 @@ describe('a declared status survives what would erase a generated one', () => {
       'report',
       'the backup has been failing since Tuesday',
     );
-    await daemon.pump.sendInput({ chatId, message: 'ok, looking', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'ok, looking', localId: 'u1' });
     const state = daemon.chatState.get(chatId);
     expect(state?.declaredStatus).toBeNull();
     expect(state?.statusKind).toBeNull();
@@ -93,7 +93,7 @@ describe('a declared status survives what would erase a generated one', () => {
   it('a question is cleared when the turn a user message started settles, not at accept time', async () => {
     const { daemon, chatId } = await setup();
     await daemon.lifecycle.declareStatus(chatId, 'question', 'sign the form');
-    await daemon.pump.sendInput({ chatId, message: 'side remark', localId: 'u2' });
+    await daemon.intake.sendInput({ chatId, message: 'side remark', localId: 'u2' });
     expect(daemon.chatState.get(chatId)?.declaredStatus).toBeNull();
   });
 

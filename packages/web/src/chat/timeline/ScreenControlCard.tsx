@@ -16,6 +16,7 @@ import { api } from '../../api/rest.js';
 import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { EMPTY_TIMELINE } from './timelineShared.js';
+import { Tag } from '../../components/Tag.js';
 
 /** The host's SCREEN_CONTROL_TOOL: the card this file draws. */
 export const SCREEN_CONTROL_TOOL = 'Screen control';
@@ -40,14 +41,6 @@ export function waitingOnComputer(screen: ScreenUseStatus | undefined, chatId: s
     screen.active &&
     screen.chatId === chatId &&
     screen.actionLabel?.startsWith('Waiting for') === true
-  );
-}
-
-function Tag({ children, ok }: { children: React.ReactNode; ok?: boolean }): JSX.Element {
-  return (
-    <span className={`sc-tag${ok ? ' ok' : ''}`} data-testid="screen-control-tag">
-      {children}
-    </span>
   );
 }
 
@@ -92,11 +85,15 @@ export function ScreenControlCardBody({
   let tag: JSX.Element | null = null;
   let note: string | null = null;
   if (!resolved) {
-    tag = blocked ? <Tag>Needs {blocked.label}</Tag> : null;
+    tag = blocked ? (
+      <Tag tone="waiting" data-testid="screen-control-tag">
+        Needs {blocked.label}
+      </Tag>
+    ) : null;
     note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` You allow it once on ${where}.` : ''}`;
   } else if (waiting && blocked) {
     tag = (
-      <Tag>
+      <Tag tone="waiting" data-testid="screen-control-tag">
         <span className="sc-dot" aria-hidden />
         Waiting for {where}
       </Tag>
@@ -105,10 +102,18 @@ export function ScreenControlCardBody({
       ? `On ${where}: ${screenPermissionSteps(blocked.label)}`
       : `Someone at ${where} has to allow ${blocked.label}.`;
   } else if (approved) {
-    tag = <Tag ok>{callRunning ? 'Ready' : 'Approved'}</Tag>;
+    tag = (
+      <Tag tone="accent" data-testid="screen-control-tag">
+        {callRunning ? 'Ready' : 'Approved'}
+      </Tag>
+    );
     note = callRunning ? 'The agent is carrying on.' : null;
   } else if (resolved) {
-    tag = <Tag>Denied</Tag>;
+    tag = (
+      <Tag tone="waiting" data-testid="screen-control-tag">
+        Denied
+      </Tag>
+    );
   }
 
   return (

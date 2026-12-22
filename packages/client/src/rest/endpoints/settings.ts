@@ -33,8 +33,8 @@ export interface IssueReportingStatus {
   tokenConfigured: boolean;
   pending: number;
   filed: number;
-  /** Newest first. Older servers leave it out. */
-  issues?: FiledIssue[];
+  /** Newest first. */
+  issues: FiledIssue[];
   lastError: string | null;
 }
 
@@ -56,7 +56,7 @@ export type ComputerUseHost = {
   tabs?: number;
   lastStoppedAt?: number;
   closed?: number;
-  /** Screen control (spec/02 § Screen control); absent from a host too old to have it. */
+  /** Screen control (spec/02 § Screen control); absent when the host did not answer. */
   screen?: ScreenUseStatus;
   /** Present when the host did not answer, or could not do or check something. */
   error?: string;
@@ -162,16 +162,6 @@ export const settingsApi = {
     }),
   deleteMemory: (id: string) =>
     request<{ ok: true }>(`/api/memories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  // The Manager's home host (spec/06 § Changing home). Moving it is a visible
-  // handover: fetch the draft, let the user edit or clear it, then PUT it.
-  managerHome: () => request<{ hostId: string | null }>('/api/manager/home'),
-  managerHomeDraft: (hostId: string) =>
-    request<{ message: string }>(`/api/manager/home/draft?hostId=${encodeURIComponent(hostId)}`),
-  setManagerHome: (hostId: string, message: string) =>
-    request<{ hostId: string }>('/api/manager/home', {
-      method: 'PUT',
-      body: { hostId, message },
-    }),
   // Selectable models for a new chat (spec/14 § Model selector). Live list —
   // the host reads it from Anthropic with its Claude OAuth credential, so a
   // newly released model is offered without a redeploy. NO FALLBACK: a failure
@@ -191,10 +181,7 @@ export const settingsApi = {
   // name; `descriptions` carries each skill's frontmatter `description:`,
   // keyed by name; `frontmatter` carries the WHOLE parsed frontmatter block
   // per skill, keyed by name then by field — what the preview panel shows
-  // beyond the description. All three absent when the host doesn't report
-  // them, in which case nothing may link to a skill's source or show a
-  // description/preview rather than guess/invent one (spec/01 §
-  // GET /api/skills).
+  // beyond the description (spec/01 § GET /api/skills).
   // Per HOST, same as `models` above: skills are per-host (a folder's
   // `.claude/skills`, or a host-level skill that only lives on one
   // host), so the caller must say which — omitting it let the request
@@ -203,8 +190,8 @@ export const settingsApi = {
   skills: (folder: string, hostId: string) =>
     request<{
       skills: string[];
-      paths?: Record<string, string>;
-      descriptions?: Record<string, string>;
-      frontmatter?: Record<string, Record<string, string>>;
+      paths: Record<string, string>;
+      descriptions: Record<string, string>;
+      frontmatter: Record<string, Record<string, string>>;
     }>(`/api/skills?folder=${encodeURIComponent(folder)}&hostId=${encodeURIComponent(hostId)}`),
 };

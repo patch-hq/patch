@@ -8,17 +8,20 @@
 // "chat=chat_tool_paired" (tool rows). Settings pages need the e2e stub:
 // see capture-settings.spec.ts. Starts its own Vite dev server on port 5199.
 // Writes <out>/_src/<name>.html (body), <out>/real.css and <out>/fonts/.
-import { chromium } from 'playwright';
+import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+
+// Resolved from the working directory (packages/web): the kit folder has no node_modules of its own.
+const { chromium } = createRequire(path.resolve('package.json'))('playwright');
 
 const [, , outDir, name, query] = process.argv;
 if (!outDir || !name || !query) {
   console.error('usage: capture-web.mjs <out-dir> <name> "<harness query>"');
   process.exit(1);
 }
-const vite = spawn('npx', ['vite', '--port', '5199', '--strictPort'], { stdio: 'ignore' });
+const vite = spawn('pnpm', ['exec', 'vite', '--port', '5199', '--strictPort'], { stdio: 'ignore' });
 try {
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 1400, height: 900 } });

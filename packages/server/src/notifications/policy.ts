@@ -8,7 +8,7 @@ import {
   type NotifyEvent,
 } from '@patch/wire';
 
-export type PushSound = 'urgent' | 'question';
+export type PushSound = 'urgent' | 'question' | 'timer';
 
 export interface PushPayload {
   title: string;

@@ -4,7 +4,6 @@ import { errorCopy } from '@patch/wire';
 import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
 import { api } from '../../api/rest.js';
 import { appendWords, appendToDraft } from '../../lib/composerDraftText.js';
-import { insertDictation } from '../../lib/dictationInsert.js';
 import { deriveChatTitle } from '../../lib/chatTitle.js';
 import {
   landLateWords,
@@ -29,7 +28,7 @@ import {
   type VoiceRecording,
   type VoiceRecorderDeps,
 } from '../../lib/voiceRecorder.js';
-import { useChatStore, requirePreferences } from '@patch/client';
+import { useChatStore, requirePreferences, insertDictation } from '@patch/client';
 import { useDictationSessionStore } from '../../stores/dictationSessionStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';

@@ -9,7 +9,7 @@ import { chatIdOf, activeTab } from '../model/select.js';
 import type { Ref, Tab, Workspace } from '../model/types.js';
 import { useChatRow, useChatStore, useExperimental } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { usePadsStore } from '../stores/padsStore.js';
+import { usePads } from '../lib/pads.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { renameChat } from './chatActions.js';
 import type { ContextMenuItem } from './ContextMenu.js';
@@ -32,7 +32,7 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
   const chatId = chatIdOf(activeTab(workspace).ref);
   const chatName = useChatRow(chatId ?? '')?.name;
   const timeline = useChatStore((s) => (chatId ? s.timelines[chatId] : undefined));
-  const pads = usePadsStore((s) => s.pads);
+  const pads = usePads();
   const terminalOn = useExperimental('experimentalTerminal');
   const inboxOn = useExperimental('experimentalInbox');
   const waitingOn = useExperimental('experimentalWaiting');

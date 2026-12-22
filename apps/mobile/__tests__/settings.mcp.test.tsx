@@ -123,17 +123,18 @@ describe('MCP page', () => {
     expect(findHost(r.root, byTestId('mcp-server-playwright-enabled')).props.disabled).toBeFalsy();
   });
 
-  it('names a host that cannot run a server only as a problem', () => {
+  it("says on the server's row why no host could read it", () => {
     const quiet = render(<SettingsPageView pageId="mcp" />);
-    expect(queryHost(quiet.root, byTestId('mcp-problems'))).toBeNull();
+    expect(queryHost(quiet.root, byTestId('mcp-server-playwright-problem'))).toBeNull();
     reportHost('d1', {
       hostName: 'laptop',
       mcpTools: { playwright: { error: "Can't start: npx isn't installed" } },
     });
     const r = render(<SettingsPageView pageId="mcp" />);
-    expect(textOf(findHost(r.root, byTestId('mcp-problem-playwright')))).toBe(
-      "playwrightCan't start: npx isn't installed",
+    expect(textOf(findHost(r.root, byTestId('mcp-server-playwright-problem')))).toBe(
+      "Can't start: npx isn't installed",
     );
+    expect(queryHost(r.root, byTestId('mcp-problems'))).toBeNull();
   });
 
   it('tapping a server opens it; Add server opens an empty one', () => {

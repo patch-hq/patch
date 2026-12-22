@@ -10,7 +10,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 function setup() {
@@ -28,7 +28,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-goalnotice-'))),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
@@ -44,13 +44,18 @@ describe('the agent is told its goal was set or cleared', () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.setProse(chatId, 'Ship the release');
-    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'carry on',
+      localId: 'L1',
+      origin: 'machine',
+    });
     await tick();
     expect(prompts[0]).toContain('[Note: ');
     expect(prompts[0]).not.toContain('system-reminder');
     expect(prompts[0]).toContain('Ship the release');
     expect(prompts[0]).toMatch(/goal/i);
-    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L2', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'again', localId: 'L2', origin: 'machine' });
     await tick();
     expect(prompts[1]).not.toContain('Ship the release');
   });
@@ -68,10 +73,10 @@ describe('the agent is told its goal was set or cleared', () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.setProse(chatId, 'Ship the release');
-    await daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1', origin: 'machine' });
     await tick();
     await daemon.goals.setProse(chatId, null);
-    await daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2', origin: 'machine' });
     await tick();
     expect(prompts[1]).toMatch(/goal.*cleared/i);
   });
@@ -81,7 +86,7 @@ describe('the agent is told its goal was set or cleared', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.setProse(chatId, 'first goal');
     await daemon.goals.setProse(chatId, 'second goal');
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await tick();
     expect(prompts[0]).toContain('second goal');
     expect(prompts[0]).not.toContain('first goal');
@@ -91,7 +96,7 @@ describe('the agent is told its goal was set or cleared', () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.setProse(chatId, null);
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await tick();
     expect(prompts[0]).not.toMatch(/goal/i);
   });

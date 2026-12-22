@@ -53,7 +53,7 @@ import { createServerLink, type ServerLink } from '../../../host/src/serverLink.
 import { Outbox } from '../../../host/src/outbox.js';
 import { InboxCursor } from '../../../host/src/inboxCursor.js';
 import { describeHost } from '../../../host/src/host.js';
-import { ensureSpecialThreads } from '../../../host/src/specialThreads.js';
+import { ensureSpecialThread } from '../../../host/src/specialThreads.js';
 import { handleGoalDraftRequest } from '../../../host/src/link/surfaceRequests.js';
 // J1: the REAL host files handler (server↔host file-content round-trip was
 // previously untested end-to-end — see files.e2e.test.ts). `handleFileOpRequest`
@@ -61,7 +61,7 @@ import { handleGoalDraftRequest } from '../../../host/src/link/surfaceRequests.j
 import { handleHostFilesRequest } from '../../../host/src/hostFiles/handler.js';
 import { buildAll, type BuiltApp } from '../../src/app.js';
 import { Registry } from '../../src/registry.js';
-import { fakeAccountService } from '../../../host/src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const unwiredPeek = (): never => {
@@ -182,7 +182,7 @@ export interface E2EHarness {
   /**
    * Simulate an in-transit LOSS of the next inbound `chat.input` carrying this
    * `localId` — the frame reaches the host's serverLink but is swallowed
-   * before `daemon.pump.sendInput`, so the host never records or runs it. Models
+   * before `daemon.intake.sendInput`, so the host never records or runs it. Models
    * the two holes spec/12 § Guaranteed input delivery closes: a link FLAP (a
    * frame handed to a socket that dies before the host reads it — never
    * buffered) and a SERVER RESTART (the buffered copy flushed to the host but
@@ -315,7 +315,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       metaStore,
       sdkBackend: opts.wrapSdk && id === hostId ? withSessions(opts.wrapSdk(hostSdk)) : hostSdk,
       sdkBackendKind: 'mock',
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: hostClaudeRoot }),
       emit,
       logger: silent,
@@ -326,17 +326,20 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     hostDaemon.startup.hydrate();
 
     if (opts.specialThreads && id === hostId) {
-      ensureSpecialThreads({
-        // The special threads live under the host's `~/.patch` (spec/06 § Where
-        // special threads run), not under the project folder — same `patchHome`
-        // the MetaStore is built on, so meta and folders agree.
-        patchHome: hostHome,
-        metaStore,
-        chatState: hostDaemon.chatState,
-        now: () => Date.now(),
-        logger: silent,
-        permissionModeDefault: hostDaemon.permissionMode.default(),
-      });
+      ensureSpecialThread(
+        {
+          // The special threads live under the host's `~/.patch` (spec/06 § Where
+          // special threads run), not under the project folder — same `patchHome`
+          // the MetaStore is built on, so meta and folders agree.
+          patchHome: hostHome,
+          metaStore,
+          chatState: hostDaemon.chatState,
+          now: () => Date.now(),
+          logger: silent,
+          permissionModeDefault: hostDaemon.permissionMode.default(),
+        },
+        'thread_manager',
+      );
     }
 
     const daemonKey = await mintDaemonKey({
@@ -380,7 +383,6 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
             hostVersion: '1',
             updateAvailable: false,
             permissionModeDefault: 'default',
-            runsManager: opts.specialThreads === true && id === hostId,
             backends: [],
             components: [],
             voiceLocal: { whisper: false, parakeet: false, kokoro: false },
@@ -598,7 +600,7 @@ async function handleServerEvent(
         return;
       case 'chat.input':
         // The host's own frame conversion, so a queued turn keeps its trigger and origin.
-        await daemon.pump.sendInput(chatInputToSendOptions(event));
+        await daemon.intake.sendInput(chatInputToSendOptions(event));
         return;
       case 'chat.stop_request':
         await daemon.stopChat(event.chatId, 'user');

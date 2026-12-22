@@ -3,16 +3,14 @@
 // editor never decides what is sent.
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Job } from '@patch/wire/jobs';
 import { errorCopy } from '@patch/wire';
 import { api } from '../../../api/rest.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { describeApiError } from './describeApiError.js';
-import { saveJob, toBody, type JobDraft } from '@patch/client';
-
-type JobList = { jobs: Job[] };
+import { submitChange, toBody, type JobDraft } from '@patch/client';
+import { saveJobChange } from '../../../lib/jobs.js';
 
 export function useSaveJob(tabId: string, draft: JobDraft, dirty: boolean) {
   const qc = useQueryClient();
@@ -20,18 +18,14 @@ export function useSaveJob(tabId: string, draft: JobDraft, dirty: boolean) {
   const jobId = draft.base?.id ?? 'new';
 
   const save = useMutation({
-    mutationFn: (): Promise<Job> => saveJob(api, draft),
-    onSuccess: (job) => {
-      // The list is the draft's base: put the saved job in it before the draft goes.
-      qc.setQueryData<JobList>(['jobs'], (old) => ({
-        jobs: [...(old?.jobs ?? []).filter((j) => j.id !== job.id), job],
-      }));
+    mutationFn: () => saveJobChange(draft),
+    onSuccess: (savedId) => {
       useJobDraftStore.getState().clear(jobId);
-      void qc.invalidateQueries({ queryKey: ['jobs'] });
       void qc.invalidateQueries({ queryKey: ['addresses'] });
-      void qc.invalidateQueries({ queryKey: ['job', job.id] });
+      void qc.invalidateQueries({ queryKey: ['job', savedId] });
       void qc.invalidateQueries({ queryKey: ['job-webhooks'] });
-      if (jobId === 'new') useLayoutStore.getState().promote(tabId, { kind: 'job', jobId: job.id });
+      if (jobId === 'new')
+        useLayoutStore.getState().promote(tabId, { kind: 'job', jobId: savedId });
     },
     onError: (e) =>
       pushError(errorCopy.failed(jobId === 'new' ? 'create' : 'update'), {
@@ -51,10 +45,9 @@ export function useSaveJob(tabId: string, draft: JobDraft, dirty: boolean) {
   });
 
   const remove = useMutation({
-    mutationFn: () => api.deleteJob(jobId),
+    mutationFn: () => submitChange('job.delete', { id: jobId }),
     onSuccess: () => {
       useJobDraftStore.getState().clear(jobId);
-      void qc.invalidateQueries({ queryKey: ['jobs'] });
       void qc.invalidateQueries({ queryKey: ['addresses'] });
       void useLayoutStore
         .getState()

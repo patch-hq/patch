@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
-import type { ManagerFolderCheck } from '../manager-folder-check.js';
 import { registerSettingsRoutes } from '../settings-routes.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import { registerWebBotAuthRoutes } from '../web-bot-auth-routes.js';
@@ -12,7 +11,7 @@ export function buildAccountsArea(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-  deps: { settings: SharedSettingsService; checkManagerFolder: ManagerFolderCheck },
+  deps: { settings: SharedSettingsService },
 ): void {
   const { registry, now, hostLink } = core;
   const { settings } = deps;
@@ -23,7 +22,6 @@ export function buildAccountsArea(
     ...(opts.listenForClaudeSignIn ? { listenForClaudeSignIn: opts.listenForClaudeSignIn } : {}),
     ...(opts.chatgptDevice ? { chatgptDevice: opts.chatgptDevice } : {}),
     ...(opts.mcpOAuth ? { mcpOAuth: opts.mcpOAuth } : {}),
-    checkManagerFolder: deps.checkManagerFolder,
     now,
   });
   registerWebBotAuthRoutes(app, {

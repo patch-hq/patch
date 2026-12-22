@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -9,7 +9,7 @@ import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -23,7 +23,7 @@ function setup(home = mkdtempSync(join(tmpdir(), 'patch-unhide-'))) {
     hostId: 'd1',
     metaStore,
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -64,7 +64,7 @@ describe('a declared status shows a hidden chat until it is cleared', () => {
     expect(shown(events, chatId)).toBe(true);
     expect(metaStore.read(chatId)?.hidden).toBe(true);
 
-    await daemon.pump.sendInput({ chatId, message: 'thanks', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'thanks', localId: 'L1' });
     await tick();
     expect(shown(events, chatId)).toBe(false);
     expect(metaStore.read(chatId)?.hidden).toBe(true);
@@ -153,8 +153,8 @@ describe('the intent changes only by the person', () => {
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     daemon.wakes.schedule(chatId, { in: '1h', message: 'later' });
     daemon.watches.start(chatId, { command: 'sleep 1', description: 'w', timeoutSec: 60 });
-    await daemon.pump.sendInput({ chatId, message: 'tick', localId: 'L1', origin: 'machine' });
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({ chatId, message: 'tick', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({
       chatId,
       message: 'from a sibling',
       localId: 'L2',
@@ -170,13 +170,13 @@ describe('the intent changes only by the person', () => {
   it("the user's own message un-hides it for good", async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
-    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'L1', fromUser: true });
+    await daemon.intake.sendInput({ chatId, message: 'hi', localId: 'L1', fromUser: true });
     await tick();
     expect(metaStore.read(chatId)?.hidden ?? false).toBe(false);
     expect(shown(events, chatId)).toBe(true);
 
     await daemon.lifecycle.declareStatus(chatId, 'report', 'done');
-    await daemon.pump.sendInput({ chatId, message: 'ok', localId: 'L2' });
+    await daemon.intake.sendInput({ chatId, message: 'ok', localId: 'L2' });
     await tick();
     expect(shown(events, chatId)).toBe(true);
   });
@@ -191,14 +191,5 @@ describe('the intent changes only by the person', () => {
     await daemon.lifecycle.setHidden(chatId, false);
     expect(metaStore.read(chatId)?.hidden).toBe(false);
     expect(shown(events, chatId)).toBe(true);
-  });
-
-  it('a meta.json written with the retired hiddenByUser still loads', async () => {
-    const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
-    const file = metaStore.pathFor(chatId);
-    const meta = JSON.parse(readFileSync(file, 'utf8'));
-    writeFileSync(file, JSON.stringify({ ...meta, hiddenByUser: true }));
-    expect(metaStore.read(chatId)?.hidden).toBe(true);
   });
 });

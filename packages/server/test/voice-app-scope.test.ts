@@ -404,11 +404,6 @@ describe('voice-app scope', () => {
         });
         built.connections.sendToAll({ type: 'tasks.state', areas: [], tasks: [] });
         await hostLink.emit({
-          type: 'host.delegate_entry',
-          parentChatId: 'other',
-          event: { type: 'chat.message' },
-        });
-        await hostLink.emit({
           type: 'chat.message',
           chatId: 'other',
           role: 'user',
@@ -423,7 +418,6 @@ describe('voice-app scope', () => {
         await v.settle();
         expect(v.types()).not.toContain('composer_draft.list');
         expect(v.types()).not.toContain('tasks.state');
-        expect(v.types()).not.toContain('host.delegate_entry');
         expect(JSON.stringify(v.seen)).not.toContain('private words');
         expect(JSON.stringify(v.seen)).not.toContain('secret draft');
         expect(v.types()).toContain('call.record');

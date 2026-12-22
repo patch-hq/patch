@@ -7,12 +7,17 @@ import { test, expect, type Page, type Request } from '@playwright/test';
 // as an empty "New chat" (spec/14 § New chat drafts).
 
 const NEW = '/app/dev-harness.html?chat=new';
-const CREATED = 'c-left-empty';
+// The device chooses the new chat's id; the host just echoes it back.
+let CREATED = '';
 
 async function stubCreate(page: Page): Promise<Request[]> {
   const deletes: Request[] = [];
-  await page.route('**/api/chats', (r) =>
-    r.fulfill({
+  CREATED = '';
+  await page.route('**/api/chats', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    const body = JSON.parse(r.request().postData() ?? '{}') as { localId: string };
+    CREATED = body.localId;
+    return r.fulfill({
       status: 202,
       contentType: 'application/json',
       body: JSON.stringify({
@@ -20,10 +25,11 @@ async function stubCreate(page: Page): Promise<Request[]> {
         folder: '/home/tom/projects/portfolio',
         status: 'pending',
       }),
-    }),
-  );
-  await page.route(`**/api/chats/${CREATED}`, (r) => {
-    if (r.request().method() === 'DELETE') deletes.push(r.request());
+    });
+  });
+  await page.route(/\/api\/chats\/[^/]+$/, (r) => {
+    if (r.request().method() !== 'DELETE') return r.fallback();
+    deletes.push(r.request());
     return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
   });
   return deletes;

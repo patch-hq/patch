@@ -85,8 +85,18 @@ export class HostGroup {
     }
   }
 
-  /** Every chat of the host that is doing something or was used lately reads its status again. */
-  async awayChanged(hostId: string, away?: AwayHost | null): Promise<ChatStateEvent[]> {
+  /**
+   * Every chat of the host that is doing something or was used lately reads its status again, each told as it
+   * moves. `away` is how the host stood when it changed, for a change that may be undone before it is read.
+   * The walk runs in the snapshots' queue, so a host that is back never has its snapshot overtaken by it.
+   */
+  awayChanged(hostId: string, away?: AwayHost | null): Promise<ChatStateEvent[]> {
+    const run = this.snapshots.then(() => this.walk(hostId, away));
+    this.snapshots = run.catch(() => undefined);
+    return run;
+  }
+
+  private async walk(hostId: string, away?: AwayHost | null): Promise<ChatStateEvent[]> {
     const events: ChatStateEvent[] = [];
     const visited = new Set<string>();
     const visit = async (rows: ChatSummary[]): Promise<void> => {
@@ -94,7 +104,7 @@ export class HostGroup {
         if (visited.has(chatId) || !(await this.s.open(chatId))) continue;
         visited.add(chatId);
         const event = await this.s.refresh(chatId, this.s.factsOf(chatId), {
-          tell: false,
+          tell: true,
           own: true,
           ...(away !== undefined ? { away } : {}),
         });
@@ -111,17 +121,14 @@ export class HostGroup {
     return events;
   }
 
-  /** The chats an outage mattered to: a turn in flight or a message held, or a live chat used since `activeSince`. */
-  async touchedByOutage(hostId: string, activeSince: number): Promise<string[]> {
+  /** The chats an outage interrupted: a turn in flight or a message held. */
+  async touchedByOutage(hostId: string): Promise<string[]> {
     const ids = new Set(this.midTurn(hostId));
     for (const [chatId, entry] of this.s.entries()) {
       if (entry.hostId === hostId && this.s.owed(chatId)) ids.add(chatId);
     }
     for await (const rows of this.s.roster.busyOnHost(hostId)) {
       for (const row of rows) if (this.s.owed(row.chatId)) ids.add(row.chatId);
-    }
-    for await (const rows of this.s.roster.recentOnHost(hostId, activeSince)) {
-      for (const row of rows) if (row.status === 'active') ids.add(row.chatId);
     }
     return [...ids];
   }

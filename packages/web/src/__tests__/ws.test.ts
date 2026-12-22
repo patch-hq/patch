@@ -194,6 +194,7 @@ const historyRow = (chatId: string, hostId = 'd1') => ({
   pinnedAt: null,
   disabled: false,
   lastUpdated: 1,
+  lastActivityAt: 1,
 });
 
 function sentOf(fake: FakeWS, type: string): Array<Record<string, unknown>> {
@@ -510,6 +511,7 @@ describe('Connection message dispatch — frames from a NEWER host (spec/03 § F
       chatStatus: { state: 'running', since: 0 },
       permissionMode: 'bypassPermissions',
       lastUpdated: 1700000000,
+      lastActivityAt: 1700000000,
       // Whatever the next host adds. This is the frame that drives the
       // sidebar and the chat view, so dropping it does not degrade the surface,
       // it stops it.
@@ -548,6 +550,7 @@ describe('Connection message dispatch — frames from a NEWER host (spec/03 § F
         chatId: 'c1',
         permissionMode: 'vibing', // not a real mode — this IS a bug
         lastUpdated: 1700000000,
+        lastActivityAt: 1700000000,
       });
 
       expect(reload).toHaveBeenCalledTimes(1);
@@ -692,7 +695,6 @@ describe('Connection dispatch — host refusals addressed to no chat (pending-sp
       type: 'chat.error',
       chatId: 'pending-spawn',
       error: { code: 'invalid_frame', message: 'host.update: host d1 did not update — reason' },
-      seq: -1,
     });
     expect(
       useUiStore.getState().errors.some((e) => (e.detail ?? '').includes('did not update')),
@@ -1141,6 +1143,7 @@ describe('Connection dispatch — chat.state clearing the voice permission banne
       chatId: 'c2',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 1,
+      lastActivityAt: 1,
     });
     expect(useVoiceStore.getState().permission).not.toBeNull();
     // Still awaiting-permission for c1 → banner stays.
@@ -1150,6 +1153,7 @@ describe('Connection dispatch — chat.state clearing the voice permission banne
       chatId: 'c1',
       chatStatus: { state: 'waiting_for_user', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
     });
     expect(useVoiceStore.getState().permission).not.toBeNull();
     // c1 leaves awaiting-permission → banner clears.
@@ -1159,6 +1163,7 @@ describe('Connection dispatch — chat.state clearing the voice permission banne
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 3,
+      lastActivityAt: 3,
     });
     expect(useVoiceStore.getState().permission).toBeNull();
   });
@@ -1172,6 +1177,7 @@ describe('Connection dispatch — chat.state clearing the voice permission banne
         chatId: 'c1',
         chatStatus: { state: 'idle', since: 0 },
         lastUpdated: 1,
+        lastActivityAt: 1,
       }),
     ).not.toThrow();
   });

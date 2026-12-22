@@ -19,6 +19,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { Markdown } from '../../components/Markdown.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { Group, Note } from './ui.js';
+import { Tag } from '../../components/Tag.js';
 
 const TYPES = ['user', 'feedback', 'project', 'reference'] as const;
 type Filter = 'All' | (typeof TYPES)[number];
@@ -128,7 +129,7 @@ export function MemoryBrowser(): JSX.Element {
               <div key={groupScope} className="set-mem-project">
                 <div className="set-mem-proj">
                   <span className="set-label">{scopeLabel(groupScope)}</span>
-                  <span className="set-chip">{ms.length}</span>
+                  <Tag>{ms.length}</Tag>
                 </div>
                 {ms.map((m) => (
                   <button

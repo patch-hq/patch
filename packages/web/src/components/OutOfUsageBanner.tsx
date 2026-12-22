@@ -26,8 +26,7 @@ import {
   usePreferencesStore,
   draftLinkedChat,
   linkedChatError,
-  getModelCatalog,
-  loadModels,
+  useHostModels,
   formatDuration,
 } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
@@ -71,20 +70,17 @@ export function OutOfUsageBanner({
   const hosts = usePresenceStore((s) => s.hosts);
   const providerControl = limitControls({
     now,
-    currentAccountId: undefined,
     currentProviderId: model === undefined ? '' : harnessForModel(model),
     rows: accountRows(hosts, shared),
     overageBlocked: false,
   }).provider;
   const wantsCatalogue = outage !== null && providerControl.enabled && chatId !== undefined;
-  useEffect(() => {
-    if (wantsCatalogue && hostId) void loadModels(hostId);
-  }, [wantsCatalogue, hostId]);
+  const catalogue = useHostModels(wantsCatalogue ? hostId : null);
   // spec/04 § Provider switches — another provider is a new chat linked to
   // this one, its drafted first message carrying the request that met the limit.
   const sendSwitch = (providerId: string): void => {
     if (chatId === undefined) return;
-    const target = getModelCatalog().models.find((m) => harnessForModel(m.id) === providerId);
+    const target = catalogue.models.find((m) => harnessForModel(m.id) === providerId);
     if (!target) {
       pushError(errorCopy.title('noModelAvailable'), { detail: providerId });
       return;

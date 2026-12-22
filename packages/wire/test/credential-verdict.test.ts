@@ -6,7 +6,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   AUTH_CLOSE_REASONS,
-  signedOutReason,
+  signedOutTitle,
   SESSION_EXPIRED,
   CLOSE_AUTH_FAILED,
   credentialDeviceKey,
@@ -104,26 +104,33 @@ describe('device key', () => {
   });
 });
 
-describe('signedOutReason', () => {
-  it('names the device in the reasons that are about it', () => {
-    expect(signedOutReason('surface revoked', 'phone')).toBe(
-      'This phone was removed from your linked devices.',
+describe('signedOutTitle', () => {
+  it('names each reason in a short title, not a sentence', () => {
+    expect(signedOutTitle('surface revoked', 'phone')).toBe('This phone was removed');
+    expect(signedOutTitle('revoked', 'device')).toBe('This device was removed');
+    expect(signedOutTitle('surface merged into the same device', 'device')).toBe(
+      'Replaced by a newer sign-in',
     );
-    expect(signedOutReason('revoked', 'device')).toBe(
-      'This device was removed from your linked devices.',
-    );
-    expect(signedOutReason('surface merged into the same device', 'device')).toBe(
-      'This device was linked again, which replaced this sign-in.',
-    );
+    expect(signedOutTitle(SESSION_EXPIRED, 'device')).toBe('Sign-in expired');
+    expect(signedOutTitle('no account', 'device')).toBe('Patch was reset');
+    expect(signedOutTitle('invalid credential', 'device')).toBe('Sign-in not recognised');
+    expect(signedOutTitle('something new', 'device')).toBe('Signed out');
   });
-  it('says an expired credential that could not be renewed, and never the raw code', () => {
-    expect(signedOutReason(SESSION_EXPIRED, 'device')).toBe(
-      'Its sign-in ran out and could not be renewed.',
-    );
-    expect(signedOutReason('something new', 'device')).toBe('Patch refused its sign-in.');
+
+  it('says nothing for a device that was never signed in', () => {
+    expect(signedOutTitle('this device is not linked yet', 'phone')).toBeNull();
   });
-  it('says nothing for a device that was never linked', () => {
-    expect(signedOutReason('this device is not linked yet', 'phone')).toBeNull();
+
+  it('never ends a title with a full stop', () => {
+    for (const r of [
+      'revoked',
+      'surface merged into the same device',
+      SESSION_EXPIRED,
+      'no account',
+      'invalid credential',
+      'x',
+    ])
+      expect(signedOutTitle(r, 'device')).not.toMatch(/\.$/);
   });
 });
 

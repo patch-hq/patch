@@ -22,6 +22,7 @@ import { registerDeviceLog } from './deviceLog.js';
 import { registerDiag } from './diag.js';
 import { registerExperimental } from './experimental.js';
 import { registerMeetingNotes } from './meetingNotes.js';
+import { registerManager } from './manager.js';
 import { registerDecisions } from './decisions.js';
 import { installErrorHandlers } from './errors.js';
 import { installAccessLog } from '../accessLog.js';
@@ -98,6 +99,7 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   registerMeetingNotes(app, kit, deps);
   registerArtifacts(app, kit, deps);
   registerExperimental(app, kit, deps);
+  registerManager(app, kit, deps);
   registerHostSettings(app, kit, deps);
   registerAccount(app, kit, deps);
   registerVoice(app, kit, deps);

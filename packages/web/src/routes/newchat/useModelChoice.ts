@@ -6,13 +6,13 @@ import {
   anyProviderConnected,
   providerConnectedForModel,
   usePreferencesStore,
-  loadModels,
-  useModelCatalog,
+  useHostModels,
   usePreference,
 } from '@patch/client';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { backendIdForModel, errorCopy, lockableAccounts, providerForModel } from '@patch/wire';
-import { creditDefaultAccountId, modelSpent, useCredit } from '../../lib/credit.js';
+import { useEffect, useMemo, useState } from 'react';
+import { accountChoice, accountRows, backendIdForModel, errorCopy } from '@patch/wire';
+import { modelSpent, useCredit } from '../../lib/credit.js';
+import { formatReset } from '../../lib/usage.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
 // How many models the Model row offers as chips (spec/14 §8): the account
@@ -59,12 +59,6 @@ export function useModelChoice({
       backendIdForModel(model ?? hostDefaultModel(s.hosts, pickerHostId)),
     ),
   );
-  // The catalogue is per HOST, so it loads once the host is known and
-  // RELOADS when it changes — showing one host's models while a chat is
-  // about to be pinned to another is how the wrong model gets sent.
-  useEffect(() => {
-    void loadModels(pickerHostId);
-  }, [pickerHostId]);
   // What an omitted `model` resolves to on that host — the ACCOUNT's default
   // model, which the host reports as `host.host.defaultModel` and the server
   // mirrors down. `null` until it has reached that host, in which case a spawn
@@ -73,49 +67,26 @@ export function useModelChoice({
   // The model this chat will actually run on: the explicit choice if there is
   // one, else the account default (which is what omitting `model` selects).
   const effectiveModel = model ?? hostModel;
-  // The accounts a chat on this model could start on: the shared Claude or
-  // ChatGPT list, whichever backend the model runs on. A Bedrock account runs
-  // only on its own host, so it is offered only when that host is chosen.
-  const sharedSecrets = usePreferencesStore((st) => st.shared?.secrets);
-  const preferableAccounts = useMemo(() => {
-    return lockableAccounts(sharedSecrets, effectiveModel, pickerHostId).filter((a) => a.connected);
-  }, [sharedSecrets, effectiveModel, pickerHostId]);
-  // Default to an account that is in credit: when one of the model's accounts
-  // is spent and another is not, the chat is pinned to the one that is not
-  // until the user chooses, so it never starts on a spent one. Auto stays one click
-  // away, and a choice the user made is never overridden.
+  // Automatic until a person picks an account chip; only that pick is sent (spec/10 § Choosing an account).
+  const shared = usePreferencesStore((st) => st.shared);
+  const hosts = usePresenceStore((st) => st.hosts);
   const credit = useCredit(pickerHostId, preferredAccountId);
-  const accountTouched = useRef(false);
-  const effectiveProvider = providerForModel(effectiveModel);
-  const defaultAccountId = creditDefaultAccountId(credit.rows, effectiveProvider);
-  useEffect(() => {
-    if (accountTouched.current) return;
-    if (!preferableAccounts.some((a) => a.id === defaultAccountId)) return;
-    setPreferredAccountId(defaultAccountId);
-  }, [defaultAccountId, preferableAccounts]);
-  function chooseAccount(id: string | null): void {
-    accountTouched.current = true;
-    setPreferredAccountId(id);
-  }
-  // A preference for the other backend's account means nothing; drop it.
-  useEffect(() => {
-    if (
-      preferredAccountId !== null &&
-      !preferableAccounts.some((a) => a.id === preferredAccountId)
-    ) {
-      setPreferredAccountId(null);
-    }
-  }, [preferableAccounts, preferredAccountId]);
-  // The account the chat will draw on: the one picked, else the host's active one.
-  const usedAccountId = preferredAccountId ?? chosenAccount?.activeAccountId ?? null;
+  const accounts = accountChoice({
+    pinnedId: preferredAccountId,
+    ranOnId: chosenAccount?.activeAccountId,
+    model: effectiveModel,
+    hostId: pickerHostId,
+    secrets: shared?.secrets,
+    rows: accountRows(hosts, shared),
+    now: Date.now(),
+    formatAt: formatReset,
+  });
   // The models offered as chips in the Model row (spec/14 §8): the account
   // default first — marked as such — then the head of the catalogue
-  // (newest-first), in the catalogue's own order. Fixed, like the projects:
-  // this used to follow the models recent chats ran on, and reshuffled with
-  // them. Drawn from the SAME catalogue the pop-up lists — a shortcut into it,
-  // never a second source — so a retired model is offered nowhere.
-  const modelCatalog = useModelCatalog();
-  const catalogModels = modelCatalog.models;
+  // (newest-first), in the catalogue's own order. Drawn from the SAME catalogue
+  // the pop-up lists — a shortcut into it, never a second source — so a retired
+  // model is offered nowhere.
+  const catalogModels = useHostModels(pickerHostId).models;
   const quickModels = useMemo(() => {
     const ids = catalogModels.map((m) => m.id);
     const out: string[] = hostModel !== null && ids.includes(hostModel) ? [hostModel] : [];
@@ -145,18 +116,18 @@ export function useModelChoice({
   }
 
   return {
+    hostId: pickerHostId,
     model,
     chooseModel: setModel,
-    preferredAccountId,
-    chooseAccount,
+    accounts,
+    preferredAccountId: accounts.pinned,
+    chooseAccount: setPreferredAccountId,
     hostHasCreditSource,
     noAI,
     signedOut,
     hostModel,
     effectiveModel,
-    preferableAccounts,
     credit,
-    usedAccountId,
     catalogModels,
     quickModels,
     accountDefaultModel,

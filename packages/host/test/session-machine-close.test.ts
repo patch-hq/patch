@@ -11,7 +11,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { resetDurableTurnsForTest } from '../src/durableTurn.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { fakeClaudeSessions } from './support/sessionBackend.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -36,7 +36,7 @@ function make() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: fakeClaudeSessions(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     durableTurns: {
       turnsDir: join(home, 'turns'),
       runner: {
@@ -65,7 +65,7 @@ describe('an agent process once its chat settles', () => {
   it('closes at once for a job chat', async () => {
     const { daemon, folder } = make();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'first job run',
       localId: 'J1',
@@ -82,7 +82,7 @@ describe('an agent process once its chat settles', () => {
       folder,
       subagent: { parentChatId: 'parent', label: 'child' },
     } as never);
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'first do it',
       localId: 'A1',
@@ -95,7 +95,12 @@ describe('an agent process once its chat settles', () => {
   it('stays warm for a chat a person talks in', async () => {
     const { daemon, folder } = make();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first hello', localId: 'P1', fromUser: true });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'first hello',
+      localId: 'P1',
+      fromUser: true,
+    });
     await settled(daemon, chatId);
     expect(daemon.sessionTurns.isOpen(chatId)).toBe(true);
     await daemon.sessionTurns.close(chatId, 'archive');
@@ -104,7 +109,7 @@ describe('an agent process once its chat settles', () => {
   it('stays warm once a person messages a machine chat', async () => {
     const { daemon, folder } = make();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'first job run',
       localId: 'M1',
@@ -113,7 +118,7 @@ describe('an agent process once its chat settles', () => {
     await settled(daemon, chatId);
     expect(daemon.sessionTurns.isOpen(chatId)).toBe(false);
     await sleep(5);
-    await daemon.pump.sendInput({ chatId, message: 'first hi', localId: 'M2', fromUser: true });
+    await daemon.intake.sendInput({ chatId, message: 'first hi', localId: 'M2', fromUser: true });
     await settled(daemon, chatId);
     expect(daemon.sessionTurns.isOpen(chatId)).toBe(true);
     await daemon.sessionTurns.close(chatId, 'archive');

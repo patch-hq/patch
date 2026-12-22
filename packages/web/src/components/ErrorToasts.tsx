@@ -7,7 +7,7 @@
 
 import type { JSX } from 'react';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
-import { TOAST_STACK_MAX, useToastClock } from '@patch/client';
+import { TOAST_STACK_MAX, toastAction, useToastClock } from '@patch/client';
 import { useUiStore, type ErrorToast } from '../stores/uiStore.js';
 import { CloseIcon } from './icons.js';
 
@@ -30,7 +30,7 @@ function Toast({ toast: e }: { toast: ErrorToast }): JSX.Element {
   const { hold } = useToastClock(e, dismiss);
 
   const Icon = ICON[e.level];
-  const act = e.action ?? (e.retry ? { label: 'Retry', run: e.retry } : null);
+  const act = toastAction(e);
   const action = act ? (
     <button
       type="button"

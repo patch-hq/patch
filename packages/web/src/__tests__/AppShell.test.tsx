@@ -33,7 +33,6 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 import { getActiveWs } from '../api/ws.js';
 import { AUTO_CALL_KEY } from '../routes/MenubarRoute.js';
 import { testTitle } from './helpers/errorTitle.js';
-import { toastText } from './helpers/errorTitle.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 // The time-zone offer talks to the server; it has its own tests (TimeZoneOffer.test.tsx).
@@ -94,6 +93,7 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     pinnedAt: null,
     disabled: false,
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
     lastUserActivity: Date.now(),
     readSeq: -1,
     preview: null,
@@ -108,6 +108,7 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     jobId: null,
     model: null,
     effort: null,
+    ...(overrides.lastUpdated !== undefined ? { lastActivityAt: overrides.lastUpdated } : {}),
     ...overrides,
   };
 }
@@ -136,6 +137,9 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
           pinnedAt: c.pinnedAt,
           disabled: false,
           lastUpdated: c.lastUpdated,
+          lastActivityAt: c.lastActivityAt,
+          lastUserActivity: c.lastUserActivity,
+          snoozedUntil: c.snoozedUntil,
           lastMessageSeq: c.lastMessageSeq,
           readSeq: c.readSeq,
         })),
@@ -152,6 +156,7 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
       return json({ hidden: 0, archived: 0, snoozed: 0, deleted: 0, automations: 0 });
     }
     if (u.endsWith('/artifacts')) return json({ artifacts: [] });
+    if (u.startsWith('/api/models')) return json({ models: [] });
     if (u === '/api/notifications') return json({ items: [], unread: 0 });
     // No batch running — a running batch owns the sidebar, so the catch-all `{}` must not stand in for one.
     if (u === '/api/batch') return json({ batch: null, carryover: [] });
@@ -239,32 +244,6 @@ describe('AppShell', () => {
     usePresenceStore.setState({ connection: 'offline', hostOnline: false });
   });
 
-  // Patch Updates: "a bar when something not connected on main screen" — the
-  // daemon-offline banner used to render only inside ChatRoute, so Jobs,
-  // Settings and New chat showed nothing even though the WS→server link was
-  // fine and every host was unreachable (spec/12 § Host-offline UX: "There
-  // is no window where the UI says connected while the agent is actually
-  // unreachable."). It now lives in AppShell, once, so it reaches every route.
-  it('shows the daemon-offline banner on a non-chat route (Jobs) when connected but every host is offline', async () => {
-    usePresenceStore.setState({ connection: 'connected', hostOnline: false, hostsSeeded: true });
-    await renderShell('/jobs');
-    expect(await screen.findByTestId('jobs-route')).toBeInTheDocument();
-    expect(screen.getByTestId('daemon-offline-banner')).toBeInTheDocument();
-  });
-
-  it('does not show the daemon-offline banner on a non-chat route once a host is online', async () => {
-    usePresenceStore.setState({ connection: 'connected', hostOnline: true });
-    await renderShell('/jobs');
-    expect(await screen.findByTestId('jobs-route')).toBeInTheDocument();
-    expect(screen.queryByTestId('daemon-offline-banner')).not.toBeInTheDocument();
-  });
-
-  it('leaves the host-offline message to the chat itself inside a chat, and says it once on new chat', async () => {
-    usePresenceStore.setState({ connection: 'connected', hostOnline: false, hostsSeeded: true });
-    await renderShell('/chats/some-chat');
-    expect(screen.queryByTestId('daemon-offline-banner')).not.toBeInTheDocument();
-  });
-
   it('renders the bare /menubar route with no sidebar/editor rail', async () => {
     await renderShell('/menubar');
     expect(screen.getByTestId('app-shell-bare')).toBeInTheDocument();
@@ -293,14 +272,11 @@ describe('AppShell', () => {
     await waitFor(() => expect(useChatStore.getState().chats['c1']).toBeDefined());
   });
 
-  it('a cold-start hydrate failure surfaces "failed to load chats: …"', async () => {
+  it('a cold-start hydrate failure raises no toast', async () => {
     const fetchMock = vi.fn(async () => new Response('boom', { status: 500 }));
     await renderShell('/', [], fetchMock);
-    await waitFor(() => {
-      expect(
-        useUiStore.getState().errors.some((e) => /couldn’t load chats/i.test(toastText(e))),
-      ).toBe(true);
-    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('opens and closes the WS socket across mount/unmount', async () => {
@@ -916,14 +892,6 @@ describe('AppShell', () => {
     const b = makeRow('nc-b', { lastUpdated: 200, lastUserActivity: 200 });
     await renderShell('/', [a, b]);
     await waitFor(() => expect(useChatStore.getState().chats['nc-b']).toBeDefined());
-    // The cold-start payload strips lastUserActivity, which the sidebar sorts by.
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        ['nc-a']: { ...s.chats['nc-a']!, lastUserActivity: 100 },
-        ['nc-b']: { ...s.chats['nc-b']!, lastUserActivity: 200 },
-      },
-    }));
     await waitFor(() =>
       expect(useSelectionStore.getState().order.slice(0, 2)).toEqual(['nc-b', 'nc-a']),
     );
@@ -936,14 +904,6 @@ describe('AppShell', () => {
     const b = makeRow('kc-b', { lastUpdated: 200, lastUserActivity: 200 });
     await renderShell('/chats/does-not-exist', [a, b]);
     await waitFor(() => expect(useChatStore.getState().chats['kc-b']).toBeDefined());
-    // The cold-start payload strips lastUserActivity, which the sidebar sorts by.
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        ['kc-a']: { ...s.chats['kc-a']!, lastUserActivity: 100 },
-        ['kc-b']: { ...s.chats['kc-b']!, lastUserActivity: 200 },
-      },
-    }));
     await waitFor(() =>
       expect(useSelectionStore.getState().order.slice(0, 2)).toEqual(['kc-b', 'kc-a']),
     );
@@ -1069,69 +1029,6 @@ describe('AppShell', () => {
     });
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
     expect(useUiStore.getState().errors.length).toBe(0);
-  });
-
-  it('⌘⌥A surfaces "archive failed: …" on a server error', async () => {
-    const row = makeRow('c-archive-fail');
-    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
-      const u = String(url);
-      if (u === '/api/chats' && (!init || (init.method ?? 'GET') === 'GET')) {
-        return new Response(JSON.stringify({ chats: [row] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      if (u.endsWith('/artifacts')) {
-        return new Response(JSON.stringify({ artifacts: [] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      if (u === '/api/chats/folders') {
-        return new Response(JSON.stringify({ folders: [] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      if (u === '/api/chats/counts') {
-        return new Response(
-          JSON.stringify({ hidden: 0, archived: 0, snoozed: 0, deleted: 0, automations: 0 }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (u === '/api/notifications') {
-        return new Response(JSON.stringify({ items: [], unread: 0 }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      if (u === '/api/settings') {
-        return new Response(
-          JSON.stringify({ preferences: { ...DEFAULT_SHARED_SETTINGS }, devices: [] }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (u.includes('/archive')) {
-        return new Response(JSON.stringify({ error: 'nope' }), { status: 500 });
-      }
-      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-    });
-    await renderShell('/chats/c-archive-fail', [row], fetchMock);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-archive-fail'));
-    fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
-    await waitFor(() => {
-      expect(
-        useUiStore
-          .getState()
-          .errors.some((e) => /archive failed nope/i.test(`${e.message} ${e.detail}`)),
-      ).toBe(true);
-    });
-    expect(useChatStore.getState().chats['c-archive-fail']?.status).toBe('active');
-    expect(
-      useUiStore
-        .getState()
-        .errors.some((e) => /archive failed nope/i.test(`${e.message} ${e.detail}`)),
-    ).toBe(true);
   });
 
   // REGRESSION (the user — "⌘; errors with transcription failed, stops immediately"):

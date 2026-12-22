@@ -15,18 +15,13 @@ import { resumeOutbox } from './hookGate';
 import { initPush, resetPush } from './push';
 import { startNotificationLevelSync } from './notificationLevelSync';
 import { useUiStore } from '../stores/uiStore';
-import {
-  rowFromServer,
-  useChatStore,
-  useNotificationsStore,
-  usePreferencesStore,
-} from '@patch/client';
+import { projectsCopy, useNotificationsStore, usePreferencesStore } from '@patch/client';
 import { useFolderStore } from '../stores/folderStore';
-import { api } from '../api/rest';
+import { refreshRoster } from './rosterRefresh';
+import '../stores/pendingRows';
+import './refreshOnDelivery';
 import { startIncomingRing } from './incomingRing';
 import { loadPreferences } from './preferences';
-import { ensurePermission } from './permissionGate';
-import { canRingFullScreen } from './ringModule';
 import { reaimAtVoiceAddress } from '../voice/reaim';
 import { errorCopy } from '@patch/wire';
 
@@ -34,6 +29,7 @@ let _booted = false;
 /** Unsubscribes the incoming-call bridge, so a re-pair does not stack a second one. */
 let stopStatsSend: { remove(): void } | null = null;
 let stopCallBridge: (() => void) | null = null;
+let stopProjects: (() => void) | null = null;
 
 export function expoExtra<T = unknown>(key: string): T | undefined {
   const extra = Constants.expoConfig?.extra ?? {};
@@ -87,11 +83,9 @@ export async function bootstrap(): Promise<void> {
   // address word it gates utterances on (spec/07 § Session modes). Surfaced on
   // failure but never aborts bootstrap: a call opened before they load simply
   // carries no address word, which the host reports rather than guessing.
-  void loadPreferences()
-    .then(askToRingFullScreen)
-    .catch((e: Error) => {
-      useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e });
-    });
+  void loadPreferences().catch((e: Error) => {
+    useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e });
+  });
 
   // Roster catch-up. This is NOT what paints the Chats tab — the store is
   // already populated from the on-device cache at construction (spec/15 §
@@ -99,29 +93,24 @@ export async function bootstrap(): Promise<void> {
   // even made. `hydrate` REPLACES that cached roster with the server's answer
   // and rewrites the cache, which is how a chat deleted or renamed elsewhere
   // stops being shown.
-  try {
-    const list = await api.listChats({ snoozed: 'include' });
-    useChatStore.getState().hydrate(list.chats.map(rowFromServer));
-  } catch (e) {
-    useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });
-  }
+  void refreshRoster();
 
   // The agent-notification log behind the Chats header bell (spec/09 § bell).
   // A failure lands in the store's `error` and shows in the drawer.
   void useNotificationsStore.getState().load();
   startNotificationLevelSync();
 
-  // Cold-start the host-owned folder list (spec/04 § Folders) so the new-chat
-  // + job-editor pickers are populated before the WS delivers live
-  // `folders.list` / `folders.updated`. A failure is surfaced but must not
-  // abort bootstrap — the picker still works via the custom-path field and the
-  // WS snapshot on connect.
-  try {
-    const { hosts } = await api.folders();
-    useFolderStore.getState().setAllFolders(hosts);
-  } catch (e) {
-    useUiStore.getState().pushError(errorCopy.title('loadProjectsFailed'), { detail: e as Error });
-  }
+  // The host-owned folder list (spec/04 § Folders) the new-chat and job-editor pickers read: the device copy
+  // at once, the server's answer when it comes, and the live `folders.list` after.
+  const projects = projectsCopy();
+  const showProjects = (): void => {
+    const value = projects.use.getState().value;
+    if (value) useFolderStore.getState().setAllFolders(value.hosts);
+  };
+  stopProjects?.();
+  stopProjects = projects.use.subscribe(showProjects);
+  showProjects();
+  void projects.refresh();
 
   // An agent's call rings natively (spec/15 § Incoming call): the ring the host's records show
   // is handed to it, and its Answer and Decline come back here. Started after the chat list,
@@ -136,16 +125,6 @@ export async function bootstrap(): Promise<void> {
   _booted = true;
 }
 
-/**
- * Agent calls are on but this phone may not ring full screen (turned off in
- * Android's settings, or on before it was asked): ask on open (spec/15 §
- * Ringing full screen).
- */
-async function askToRingFullScreen(prefs: { agentsCanCall: boolean }): Promise<void> {
-  if (!prefs.agentsCanCall || (await canRingFullScreen())) return;
-  await ensurePermission('fullScreen');
-}
-
 /** What Patch Voice needs to list chats and place a call: the account's settings, and the chat index. */
 async function bootstrapVoiceApp(): Promise<void> {
   // A call is placed the way the account's `callMode` says, read from the settings store
@@ -158,12 +137,7 @@ async function bootstrapVoiceApp(): Promise<void> {
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e as Error });
   }
-  try {
-    const list = await api.listChats({ snoozed: 'include' });
-    useChatStore.getState().hydrate(list.chats.map(rowFromServer));
-  } catch (e) {
-    useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });
-  }
+  void refreshRoster();
 }
 
 export function teardown(): void {
@@ -171,6 +145,8 @@ export function teardown(): void {
   stopStatsSend = null;
   stopCallBridge?.();
   stopCallBridge = null;
+  stopProjects?.();
+  stopProjects = null;
   resetPush();
   resetWs();
   // The account being left must not leak into the next: its "keep the newer version" rule would

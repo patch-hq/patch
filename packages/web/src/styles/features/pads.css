@@ -196,23 +196,6 @@
   flex: none;
   color: var(--ink-faint);
 }
-.pads-badge {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 1px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-  font-size: var(--text-min);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.pads-badge.working {
-  background: var(--waiting-tint);
-  color: var(--ink);
-}
 .pads-dot {
   width: 7px;
   height: 7px;
@@ -281,18 +264,6 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.pads-open {
-  flex: none;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--bg-elevated);
-  color: var(--ink);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
 
 /* A Pad open in a pane */
 .pad-pane {
@@ -324,7 +295,7 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.pad-pane-sub > span:not(.pads-badge) + span:not(.pads-badge)::before {
+.pad-pane-sub > span:not(.tag) + span:not(.tag)::before {
   content: '·';
   margin-right: 10px;
 }

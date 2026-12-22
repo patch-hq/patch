@@ -1,5 +1,4 @@
 import { makePreviewSnippet } from './prompt.js';
-import { StartRefused } from './sessionProcess.js';
 import { inspectTurnDir, listTurnDirs, retireTurn, turnDirFor } from '../durableTurn.js';
 import { existsSync } from 'node:fs';
 import { chatDirOf, ChatMeta } from '../meta.js';
@@ -18,8 +17,7 @@ export type StartupHost = ChatPart<
   | 'chatLog'
   | 'liveChats'
   | 'running'
-  | 'recovery'
-  | 'parks'
+  | 'lifecycle'
   | 'pending'
   | 'turnControl'
   | 'runs'
@@ -29,12 +27,11 @@ export type StartupHost = ChatPart<
   | 'watch'
   | 'goals'
   | 'hostFacts'
-  | 'refusals'
   | 'delegates'
   | 'readHistory'
   | 'sessionTurns'
-  | 'pump',
-  'hostId' | 'durableTurns' | 'recordOnly'
+  | 'intake',
+  'hostId' | 'durableTurns' | 'recordOnly' | 'userEnv'
 >;
 
 /** Bringing chats in from disk at start, on demand, and what they owed when the last host stopped. */
@@ -49,8 +46,6 @@ export class Startup {
 
   /** Chats restored from disk: their next query is a resume and must carry a `sessionId` (spec/04, F1). Chats created live this process are not in it, so their first query starts a session. */
   readonly hydratedFromDisk = new Set<string>();
-  /** Chats whose previous host left a turn (a runner on disk, or an owed one) while start-up waits for `host.reconciled`: input to them queues behind the turn about to be reattached, because starting one retires a surviving runner. */
-  readonly awaitingRecovery = new Set<string>();
   private deferredStartupWork: ChatMeta[] | undefined;
   /** Chats being opened right now, so opening one that names itself does not recurse. */
   private readonly opening = new Set<string>();
@@ -119,50 +114,21 @@ export class Startup {
       { count: metas.length, tookMs: Date.now() - started },
       'chat_state hydrated from disk (chats with live or owed work)',
     );
-    // A turn parked on credit is held from the first frame this host sends:
-    // reporting the chat idle until its resume runs would read as finished.
-    for (const m of metas) {
-      const head = m.pendingTurn;
-      if (head?.waitingFor !== undefined && this.host.chatState.loaded(m.chatId)) {
-        this.host.recovery.restoreParked(m.chatId, head);
-      }
-    }
-    for (const m of metas) {
-      if (m.branchWaits !== undefined && this.host.chatState.loaded(m.chatId)) {
-        this.host.parks.restoreBranchWaits(m.chatId, m.branchWaits);
-      }
-    }
     this.resendLogTails(metas);
     this.host.running.start();
     this.startLiveListTrim();
-    // Persisted wakes re-arm and any that came due while the host was down fire (spec/02 § Self-wake).
+    // Messages that arrive before the work starts are accepted and wait in their ledgers: a runner starts nothing until it does.
     if (options.deferWorkUntilReconciled) {
       this.deferredStartupWork = metas;
-      const onDisk = new Set(
-        this.host.opts.durableTurns ? listTurnDirs(this.host.opts.durableTurns) : [],
-      );
-      for (const m of metas) {
-        const dirs = this.host.sessionTurns.runnerDirs(m.chatId);
-        if (
-          dirs.some((dir) => onDisk.has(dir)) ||
-          m.pendingTurn !== undefined ||
-          m.branchWaits !== undefined ||
-          this.host.chatLog.openTurns(m.chatId).length > 0
-        ) {
-          this.awaitingRecovery.add(m.chatId);
-        }
-      }
-    } else {
-      this.startHydratedWork(metas);
-    }
+      this.host.sessionTurns.runners.hold();
+    } else void this.startHydratedWork(metas);
   }
 
   /** A host killed between writing the log and handing an entry to the outbox owes the server that entry: the last few records of every loaded chat are offered again, and a duplicate is taken as one. */
   private resendLogTails(metas: ChatMeta[]): void {
     if (!this.host.opts.recordOnly) return;
     for (const m of metas) {
-      if (!this.host.chatState.loaded(m.chatId) || this.host.chatState.get(m.chatId)?.subagent)
-        continue;
+      if (!this.host.chatState.loaded(m.chatId)) continue;
       const tail = this.host.chatLog.readTail(m.chatId, LOG_TAIL_RESENT);
       const entries = recordEntries(m.chatId, tail, {
         rehydrate: (result) => this.host.chatLog.rehydrate(result),
@@ -268,7 +234,7 @@ export class Startup {
           'chat with owed work was not on the live list; loaded on demand and resumed',
         );
       }
-      this.startHydratedWork([meta], true);
+      void this.startHydratedWork([meta]);
       return this.host.chatState.loaded(chatId);
     } finally {
       this.opening.delete(chatId);
@@ -277,8 +243,9 @@ export class Startup {
 
   /** Is this chat holding work the host must keep an eye on? */
   private hasLiveWork(chatId: string): boolean {
-    if (this.host.turnControl.isRunning(chatId) || this.host.pump.pumping.has(chatId)) return true;
-    if (this.host.recovery.isOwed(chatId) || this.host.sessionTurns.owes(chatId)) return true;
+    if (this.host.turnControl.isRunning(chatId) || this.host.intake.pumping.has(chatId))
+      return true;
+    if (this.host.sessionTurns.owes(chatId)) return true;
     const meta = this.readMetaForOpen(chatId);
     if (!meta) return false;
     return metaHasLiveWork(meta) || this.host.pending.hasScheduledWork(chatId);
@@ -331,7 +298,10 @@ export class Startup {
           repaired.push({ chatId: m.chatId, droppedBytes: opened.repaired.droppedBytes });
         }
         // Finished chats are cold storage; a replay or append reopens one. Owed turns stay hot for restart recovery.
-        if (m.pendingTurn === undefined && this.host.chatLog.openTurns(m.chatId).length === 0) {
+        if (
+          this.host.chatLog.openTurns(m.chatId).length === 0 &&
+          !anyLedgerOwes(chatDirOf(this.host.metaStore, m.chatId))
+        ) {
           this.host.chatLog.close(m.chatId);
         }
       } catch (err) {
@@ -373,23 +343,22 @@ export class Startup {
     const pending = this.deferredStartupWork;
     if (!pending) return;
     this.deferredStartupWork = undefined;
-    this.startHydratedWork(pending);
+    const resumed = this.startHydratedWork(pending);
+    // No turn starts before every surviving process is taken over, nor before the shell's PATH is read.
+    void Promise.all([resumed, this.host.opts.userEnv?.untilRead()]).then(() =>
+      this.host.sessionTurns.runners.open(),
+    );
   }
 
-  private startHydratedWork(metas: ChatMeta[], onDemand = false): void {
+  private startHydratedWork(metas: ChatMeta[]): Promise<unknown> {
     const owned = metas.filter((m) => this.host.chatState.loaded(m.chatId));
     this.hideArchivedWithLiveWork(owned);
-    // Owed turns first: resending one marks the chat busy, so an overdue wake loaded after it is held. Held chats are released first so the resend is not itself held.
-    const held = onDemand ? [] : [...this.awaitingRecovery];
-    if (!onDemand) this.awaitingRecovery.clear();
-    this.resumeInterruptedTurns(owned);
-    // What reached these chats meanwhile went back to the server's queue; telling it
-    // the facts again is what hands it on.
-    for (const chatId of held) this.host.hostFacts.emit(chatId, true);
+    const resumed = this.resumeInterruptedTurns(owned);
     const ownedIds = owned.map((m) => m.chatId);
     this.host.wake.loadAll(ownedIds);
     this.host.watch.loadAll(ownedIds);
     this.host.goals.resume(owned.map((m) => m.chatId));
+    return resumed;
   }
 
   /** Chats archived before archiving meant stopped (2026-09-28) may still own work: they move to Hidden (spec/04) before wakes re-arm. Finds nothing on a host that has run since. */
@@ -397,7 +366,9 @@ export class Startup {
     for (const m of metas) {
       const state = this.host.chatState.get(m.chatId);
       if (!state || state.status !== 'archived') continue;
-      const live = this.host.pending.hasScheduledWork(m.chatId) || m.pendingTurn !== undefined;
+      const live =
+        this.host.pending.hasScheduledWork(m.chatId) ||
+        anyLedgerOwes(chatDirOf(this.host.metaStore, m.chatId));
       if (!live) continue;
       state.status = 'active';
       state.archivedAt = null;
@@ -414,16 +385,19 @@ export class Startup {
   }
 
   /** Restart catch-up: each chat's sessions pick up the runners the previous host left, and continue what they had begun. */
-  resumeInterruptedTurns(metas: ChatMeta[]): void {
+  resumeInterruptedTurns(metas: ChatMeta[]): Promise<unknown> {
     const { host } = this;
-    for (const { chatId } of metas) {
-      this.refuseVisibly(
-        chatId,
-        host.sessionTurns
-          .resume(chatId)
-          .then((carried) => this.closeOpenSessionTurns(chatId, carried)),
-      );
-    }
+    return Promise.all(
+      metas.map(({ chatId }) =>
+        // A host that went down part-way through deleting a chat finishes deleting it; it does not carry on its turn.
+        (host.chatState.get(chatId)?.status === 'deleted'
+          ? host.lifecycle.stopAllWork(chatId).then(() => host.sessionTurns.endRunners(chatId))
+          : host.sessionTurns
+              .resume(chatId)
+              .then((carried) => this.closeOpenSessionTurns(chatId, carried))
+        ).catch((err: unknown) => this.resumeFailed(chatId, err)),
+      ),
+    );
   }
 
   /** The same for a chat on sessions, where each branch whose runner survived carries on its own last open turn. */
@@ -445,30 +419,26 @@ export class Startup {
     if (open.length === 0) return;
     for (const turn of open)
       if (!carried.includes(turn)) this.host.chatLog.closeInterrupted(chatId, turn);
-    if (
-      carried.length === 0 &&
-      !this.host.recovery.isOwed(chatId) &&
-      !this.host.sessionTurns.owes(chatId)
-    )
+    if (carried.length === 0 && !this.host.sessionTurns.owes(chatId))
       this.host.delegates.onTurnSettled(chatId);
   }
 
-  /** An owed turn's send that fails to start is said in the chat, not only the log: an idle chat with no word reads as finished. */
-  refuseVisibly(chatId: string, sending: Promise<void> | undefined): void {
-    void sending?.catch((err: unknown) => {
-      // A gate that refused the start has already said why in the chat.
-      if (err instanceof StartRefused) return;
-      // A chat that left this host (moved, deleted) while its turn was owed has no chat to say it in.
-      if (err instanceof ChatNotFoundError) {
-        this.host.logger.warn(
-          { chatId },
-          'owed turn: the chat is gone from this host; not restarted',
-        );
-        return;
-      }
-      const reason = err instanceof Error ? err.message : String(err);
-      this.host.logger.error({ chatId, err }, 'owed turn: could not be sent');
-      this.host.refusals.fail(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
+  /** A turn the last host left that could not be picked up is said in the chat, not only the log: an idle chat with no word reads as finished. */
+  private resumeFailed(chatId: string, err: unknown): void {
+    // A chat that left this host (moved, deleted) while its turn was owed has no chat to say it in.
+    if (err instanceof ChatNotFoundError) {
+      this.host.logger.warn(
+        { chatId },
+        'owed turn: the chat is gone from this host; not restarted',
+      );
+      return;
+    }
+    const reason = err instanceof Error ? err.message : String(err);
+    this.host.logger.error({ chatId, err }, 'owed turn: could not be picked up');
+    this.host.events.emit({
+      type: 'chat.error',
+      chatId,
+      error: { code: 'sdk_error', message: `The turn could not be restarted: ${reason}` },
     });
   }
 

@@ -30,6 +30,7 @@ import { ContextPanel } from './components/ContextPanel.js';
 import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThreadsPanel.js';
 import { useSideThreadsStore } from './stores/sideThreadsStore.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
+import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
 import { PromptModal } from './components/PromptModal.js';
 import { ChoiceModal } from './components/ChoiceModal.js';
 import { DevErrorOverlay } from './components/DevErrorOverlay.js';
@@ -52,14 +53,12 @@ import { startVoiceNote, cancelVoiceNote } from './lib/voiceController.js';
 import { warmCallSounds } from './lib/callSound.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
-import { OfflineBanner } from './components/OfflineBanner.js';
-import { HostOfflineBanner } from './components/HostOfflineBanner.js';
+import { OfflineLine } from './components/OfflineLine.js';
 import {
   callCommands,
   chatPlatform,
   outbox,
   useChatStore,
-  useOutageStore,
   useChangesStore,
   useDirStore,
   useFilesStore,
@@ -75,9 +74,10 @@ import {
   useBatchStore,
   useBatchView,
   usePreferencesStore,
-  setModelCatalog,
+  setHostModels,
   requirePreferences,
   useBatchWatcher,
+  useSignInStore,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
@@ -169,6 +169,13 @@ const openingUnloadedFixture =
 // `openingJobTriggerFixture` — a `jobId` fills the Automations group.
 const hostRecencyFixture = new URLSearchParams(window.location.search).get('recency') === 'host';
 
+/** The agents chat_status runs: id, label, and what the host says about each. */
+const STATUS_AGENTS = [
+  ['a-1', 'OpenNext review and repair', 'running'],
+  ['a-2', 'Check PR 412 against the Unite rules', 'awaiting-permission'],
+  ['a-3', 'Draft the release notes', 'paused'],
+] as const;
+
 // Hydrate the real chat store with the three special threads plus a regular
 // chat, exactly as the host would emit them.
 const surfaceShown = chatPlatform().isShown;
@@ -186,6 +193,7 @@ useChatStore.getState().hydrate([
     pinnedAt: 50,
     disabled: false,
     lastUpdated: hostRecencyFixture ? 90 : 3,
+    lastActivityAt: hostRecencyFixture ? 90 : 3,
     ...(hostRecencyFixture ? { model: 'claude-haiku-4-5' } : {}),
   },
   ...(hostRecencyFixture
@@ -202,6 +210,7 @@ useChatStore.getState().hydrate([
           pinnedAt: null,
           disabled: false,
           lastUpdated: 99,
+          lastActivityAt: 99,
           jobId: 'job_nightly',
           model: 'claude-opus-4-1',
         },
@@ -219,6 +228,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 4,
+    lastActivityAt: 4,
     // The model this chat resolved to at spawn (spec/04 § Spawn) — shown in
     // the header's folder crumb (ChatHeader.tsx).
     model: 'claude-sonnet-4-6',
@@ -250,6 +260,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 5,
+    lastActivityAt: 5,
     pendingWake: {
       message: 'look at the board again',
       fireAt: Date.now() + 9 * 60_000,
@@ -267,6 +278,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 4,
+    lastActivityAt: 4,
     pendingWake: {
       message: 'check whether the deploy finished',
       fireAt: Date.now() - 60_000,
@@ -286,6 +298,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 5,
+    lastActivityAt: 5,
   },
   // A reply built around a wide many-column table (spec/14 § Wide tables) —
   // drives the table e2e. On its own fixture so the markdown/typography specs'
@@ -302,6 +315,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 5,
+    lastActivityAt: 5,
   },
   {
     chatId: 'chat_longcell',
@@ -315,6 +329,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 5,
+    lastActivityAt: 5,
   },
   // A chat whose permission mode was changed part-way through (spec/02 §
   // Permission mode) — drives the mode-change line e2e. On its own fixture so
@@ -334,6 +349,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 5,
+    lastActivityAt: 5,
   },
   {
     chatId: 'chat_perm_mode',
@@ -347,6 +363,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 5,
+    lastActivityAt: 5,
   },
   // A chat Claude Code itself landed on `plan` (spec/02 § Permission mode's
   // plan-mode exception) — drives the AUTOMATIC mode-change line e2e, proving
@@ -363,6 +380,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 5,
+    lastActivityAt: 5,
   },
   // A goal plus a task list (spec/02 § Task list, spec/14 § Main chat panel) —
   // drives the goal-bar / task-bar e2e. Kept on its own fixture so the wake-bar
@@ -379,6 +397,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 6,
+    lastActivityAt: 6,
     goalSet: workingGoal(),
     todos: [
       { text: 'read the current indexer', status: 'completed' as const },
@@ -402,6 +421,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 6,
+    lastActivityAt: 6,
     decisions: [
       {
         id: 'd-yesno',
@@ -466,6 +486,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 6,
+    lastActivityAt: 6,
   },
   // System-role furniture rows side by side — drives the furniture-style e2e.
   {
@@ -480,22 +501,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 6,
-  },
-  // A turn a host restart cut off and re-sent with its restart reminder
-  // (spec/02 § System-reminder disclosure) — drives the system-context e2e.
-  // Its transcript is seeded below through the real `chat.message` reducer.
-  {
-    chatId: 'chat_system_context',
-    hostId: 'd1',
-    permissionMode: 'auto' as const,
-    name: 'system context demo',
-    folder: '/home/tom/projects/bus',
-    chatStatus: { state: 'idle', since: 0 },
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    disabled: false,
-    lastUpdated: 6,
+    lastActivityAt: 6,
   },
   // Two type-ahead turns parked behind a running turn (spec/04 ## Message
   // queueing) — drives the queued-message e2e: the hover-revealed promote (↑)
@@ -512,6 +518,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A turn the user stopped with nothing queued behind it (spec/14 §
   // Running-turn controls) — drives the stopped-message e2e: the status line
@@ -529,6 +536,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A turn cut off by a newer message getting promoted ahead of it (spec/14 §
   // Running-turn controls) — drives the interrupted-message e2e: the muted
@@ -550,6 +558,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A turn parked on a browser hand-off a message cancels (spec/14 § Running-turn
   // controls): the header pill and the send button name it.
@@ -571,6 +580,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A running turn with a held message and a stuck one waiting behind it.
   {
@@ -585,6 +595,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A forked chat (spec/04 § Branching) — drives the edit/track-switch e2e:
   // the hover-revealed pencil on a user turn and the ‹ 2/2 › switcher on the
@@ -601,6 +612,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A turn carrying an inline image attachment (spec/14 § Composer) — drives
   // the lightbox e2e: only a real browser can prove the overlay covers the
@@ -617,6 +629,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A turn that fired a run of tools around one file edit (spec/14 § Main chat
   // panel — "Tool runs collapse to one row") — drives the tool-group e2e.
@@ -632,6 +645,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A plan between two command runs — drives the todo card e2e.
   {
@@ -646,6 +660,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A running patch_agent child — drives the delegate transcript layout e2e.
   {
@@ -660,6 +675,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // Goal, several agents and several artifacts — drives the status list e2e.
   {
@@ -674,6 +690,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     goalSet: workingGoal('build this as you have it now, but it should all actually work'),
   },
   // A run of tools whose AI summary failed — drives the failed-summary marker e2e.
@@ -689,6 +706,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // The mockup's call (design/manager-voice-tools): every tool call in the one
   // box style, hand-offs as one row each, the phone mark right of the user's own
@@ -706,6 +724,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // Words said in a call, user and assistant, for the call-mark e2e (spec/07).
   {
@@ -720,6 +739,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A live turn narrating between tool runs — prose, a run, prose, a run, a
   // lone call still in flight — the shape every real agent turn takes. Drives
@@ -736,6 +756,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // Single tool calls, each outside any run, so the collapsed one-line summary
   // is the ONLY thing on screen for them (spec/14 § Main chat panel — Tool
@@ -752,6 +773,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   {
     chatId: 'chat_scroll',
@@ -765,6 +787,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   {
     chatId: 'chat_long_history',
@@ -778,6 +801,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // No seeded timeline — driven live via `__store.applyEvent` by the spec
   // itself (a re-delivered history read doesn't duplicate/reorder tool
@@ -794,6 +818,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // No seeded timeline — driven live via `__store.applyEvent` by the spec
   // itself (spec/04 § Activity: the server's host-link-lost notice must
@@ -810,6 +835,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A patch_notify call carrying a deepLink (spec/09 § `### push`, spec/14 ##
   // Main chat panel) — drives the tappable-link-on-the-collapsed-summary e2e.
@@ -825,6 +851,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A `Skill` tool call (spec/14 ## Main chat panel — the Skill tool-call
   // link + tooltip) — drives the "links to the skill's SKILL.md, tooltip
@@ -842,6 +869,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A tool result carrying an Anthropic image content block (spec/14 § Tool
   // calls) — drives the "renders as a picture, not raw base64" e2e.
@@ -857,6 +885,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A tool call folded together with its own result (spec/14 § Tool calls) —
   // drives the "one row, not two" e2e.
@@ -872,6 +901,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A published artifact (spec/14 § Artifacts) — drives the artifact-as-tab e2e.
   {
@@ -886,6 +916,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   {
     chatId: 'chat_artifact_kinds',
@@ -899,6 +930,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // An MCP App (SEP-1865): an `mcp__dash__show` call whose template runs in a frame.
   {
@@ -913,6 +945,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A `view_file` call showing a page inline (spec/14 § Viewing files).
   {
@@ -927,6 +960,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A `view_file` call showing an image inline (spec/14 § Viewing files) —
   // drives the click-to-lightbox e2e.
@@ -942,6 +976,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A `view_file` call handing over a Word document (spec/14 § Viewing files) —
   // a download card, not a frame.
@@ -957,6 +992,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A `link_file` call naming a file on the host's disk — drives the Files e2e
   // for opening a file from a chat.
@@ -987,6 +1023,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // Archived chat — reuses the portfolio folder (no new sidebar folder row) and,
   // being archived, lives in the collapsed Archived section so it doesn't alter
@@ -1004,6 +1041,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A chat another chat launched with patch_spawn. `?chat=chat_launched` opens
   // it to verify the "Started by" bar.
@@ -1019,6 +1057,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   {
     chatId: 'chat_launched',
@@ -1033,6 +1072,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // Hidden chat (spec/04 § Hidden) — running, but out of the active list, so it
   // lives only in the collapsed Hidden section and leaves every other list as
@@ -1050,6 +1090,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   {
     chatId: 'chat_user_fits_measure',
@@ -1063,6 +1104,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A long-unbroken-string fixture (todo item: "long text in a message flows
   // over the edge of the message box") — drives the message-overflow e2e.
@@ -1078,6 +1120,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A user message typed with single newlines — drives the user-newlines e2e.
   {
@@ -1092,6 +1135,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // spec/14 § Messages — Long user messages collapse (accordion) — drives
   // the accordion-collapse e2e.
@@ -1107,6 +1151,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A job-spawned chat (spec/08 § Action) — drives the job-trigger e2e: the
   // first user turn (the job's raw prompt/payload) renders as quiet
@@ -1123,6 +1168,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     ...(openingJobTriggerFixture ? { jobId: 'job_bus_watch' } : {}),
   },
   {
@@ -1137,6 +1183,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     ...(openingUnloadedFixture ? { jobId: 'job_bus_watch' } : {}),
   },
   // spec/14 § Job trigger turn — drives the later-fire half of the e2e: a
@@ -1161,6 +1208,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // spec/08 § Subscriptions — drives the webhook-subscription e2e: the card asking to allow a
   // subscription and a request it delivered.
@@ -1176,6 +1224,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // spec/14 § Background task completions — drives the raw-notification e2e: a
   // replayed chat where a background task's whole `<task-notification>` block
@@ -1192,6 +1241,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // spec/14 § Main chat panel — Background task bar. An idle chat with two
   // background tasks still running and a third already finished, so the bar has
@@ -1208,6 +1258,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     // spec/14 § Status badges — the same two tasks, as the host reports them
     // on `chat.state`. The sidebar never sees this chat's transcript, so this
     // count is all its row has to go on; it matches the bar's deliberately, so
@@ -1229,6 +1280,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     backgroundTasks: 2,
     runningAgents: 2,
   },
@@ -1248,6 +1300,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // spec/14 § Status badges — `monitoring`: a self-wake armed and nothing else
   // going on. `activity: 'idle'` (not `running`, which would show `working`
@@ -1264,6 +1317,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     pendingWake: { message: 'check back in 10 minutes', fireAt: Date.now() + 600_000 },
   },
   // spec/14 § Status badges — a declared `question` (`patch_ask_human`) drives
@@ -1283,6 +1337,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     statusKind: 'question' as const,
     statusSummary: 'Grant Screen Recording permission in System Settings',
   },
@@ -1306,6 +1361,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // Two pending questions on the host's clock: one with a whole minute left
   // and one about to run out, so the countdown ring can be watched depleting
@@ -1324,6 +1380,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // Every state of the question card at once, next to a real approval card, so
   // the styling e2e can compare them in one screenshot and one page load:
@@ -1342,6 +1399,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // Screen control's first-use card (design/screen-first-use): the e2e walks it from asking,
   // through waiting on the computer, to Ready.
@@ -1357,6 +1415,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A resolved `AskUserQuestion` in every shape its stored answer can take —
   // single-select, multi-select, and free-text `Other` — so the e2e can prove
@@ -1376,6 +1435,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // Deliberately NO timeline fixture: its transcript comes only from the
   // device's own IndexedDB cache, so a spec can seed that and `page.reload()`
@@ -1392,6 +1452,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A chat whose last turn failed with the provider's context_length_exceeded.
   {
@@ -1406,6 +1467,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   {
     chatId: 'chat_turn_stopped',
@@ -1419,6 +1481,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   {
     chatId: 'chat_old_host_failure',
@@ -1432,6 +1495,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   {
     chatId: 'chat_failure_attempt',
@@ -1445,6 +1509,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A chat blocked on a usage limit with NO resume armed — auto-resume off
   // (spec/12). The host publishes the structured block and no
@@ -1477,6 +1542,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // The same limit, with its stated reset already BEHIND us and the turn still
   // un-run (spec/12). Drives the e2e for what the notice says once the wait is
@@ -1506,6 +1572,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // The exact reproduction of Todoist "patch error is wrong": a limitBlock
   // whose resetsAt is literally epoch 0 (an upstream header/probe reading
@@ -1537,6 +1604,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A row naming neither a host nor a folder — the shape chatStore's `emptyRow`
   // seeds optimistically before `chat.spawned` lands. Drives the header-crumb
@@ -1554,8 +1622,27 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   ...GOAL_ROWS,
+  // The agents of chat_status: ordinary chats, in no list, opened from the agent row.
+  ...(new URLSearchParams(window.location.search).get('chat') === 'chat_status'
+    ? STATUS_AGENTS.map(([id, name]) => ({
+        chatId: id,
+        hostId: 'd1',
+        permissionMode: 'auto' as const,
+        name,
+        folder: '/home/tom/projects/bus',
+        chatStatus: { state: 'running', since: 0 },
+        status: 'active' as const,
+        pinned: false,
+        pinnedAt: null,
+        disabled: false,
+        lastUpdated: 0,
+        lastActivityAt: 0,
+        subagentOf: 'chat_status',
+      }))
+    : []),
 ]);
 
 // The server stamps every row with the account's read mark: a fixture starts with one unread message unless a fixture says otherwise.
@@ -2331,19 +2418,36 @@ useChatStore.setState((s) => ({
     },
     chat_status: {
       items: [
-        ['a-1', 'OpenNext review and repair', 19, 'claude-opus-5-5'],
-        ['a-2', 'Check PR 412 against the Unite rules', 6, undefined],
-        ['a-3', 'Draft the release notes', 1, undefined],
-      ].map(([id, label, minutes, model]) => ({
-        kind: 'agent' as const,
-        id: id as string,
-        label: label as string,
-        status: 'running' as const,
-        startedAt: Date.now() - (minutes as number) * 60_000,
-        lastActivityAt: Date.now() - 20_000,
-        canStop: true,
-        ...(model ? { model: model as string } : {}),
-      })),
+        ...STATUS_AGENTS.map(([id, label, status], n) => ({
+          kind: 'agent' as const,
+          id,
+          label,
+          status,
+          startedAt: Date.now() - (n + 1) * 60_000,
+          lastActivityAt: Date.now() - 20_000,
+          canStop: true,
+        })),
+        {
+          kind: 'watch' as const,
+          id: 'w-1',
+          label: 'Build the web package',
+          command: 'pnpm build',
+          outputFile: '/data/chats/chat_status/watch/w-1.output',
+          status: 'running' as const,
+          startedAt: Date.now() - 300_000,
+          canStop: true,
+        },
+        {
+          kind: 'process' as const,
+          id: 'p-1',
+          label: 'node',
+          command: 'node server.js',
+          pid: 4242,
+          status: 'running' as const,
+          startedAt: Date.now() - 120_000,
+          canStop: true,
+        },
+      ],
     },
     chat_bgtask: {
       items: [
@@ -2373,20 +2477,45 @@ useChatStore.setState((s) => ({
     chat_perm_mode_auto: permissionModeAutomaticEntries,
     chat_tools: toolRunEntries,
     chat_tools_failed: toolRunFailedEntries,
-    chat_status: [
-      'Cadence: two products, one platform',
-      'Flow test report',
-      'Marketplace audit',
-    ].map((title, i) => ({
-      seq: i + 1,
-      kind: 'artifact' as const,
-      artifactId: `art-${i}`,
-      artifactTitle: title,
-      artifactUrl: `/api/chats/chat_status/artifact/art-${i}`,
-      artifactRef: { kind: 'artifact' as const, chatId: 'chat_status', artifactId: `art-${i}` },
-      artifactPath: `out/art-${i}.html`,
-      at: Date.now() - (3 - i) * 20 * 60_000,
-    })),
+    chat_status: ['Cadence: two products, one platform', 'Flow test report', 'Marketplace audit']
+      .map((title, i) => ({
+        seq: i + 1,
+        kind: 'artifact' as const,
+        artifactId: `art-${i}`,
+        artifactTitle: title,
+        artifactUrl: `/api/chats/chat_status/artifact/art-${i}`,
+        artifactRef: { kind: 'artifact' as const, chatId: 'chat_status', artifactId: `art-${i}` },
+        artifactPath: `out/art-${i}.html`,
+        at: Date.now() - (3 - i) * 20 * 60_000,
+      }))
+      .concat([
+        {
+          seq: 4,
+          kind: 'artifact' as const,
+          artifactId: 'pad-1',
+          artifactTitle: 'Top bar redesign',
+          artifactUrl: '/pads/pad-1',
+          artifactRef: { kind: 'pad' as const, padId: 'pad-1' } as never,
+          artifactPath: '',
+          at: Date.now() - 5 * 60_000,
+        },
+      ]),
+    'a-1': [
+      {
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        content: 'Review and repair the OpenNext setup.',
+        at: 0,
+      },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'assistant',
+        content: 'Reading the build config first.',
+        at: 1,
+      },
+    ],
     chat_delegate: [
       { seq: 0, kind: 'message', role: 'user', content: 'run the job', at: 0 },
       {
@@ -3309,9 +3438,11 @@ useChatStore.getState().applyEvents([
 Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: cancelVoiceNote });
 (window as unknown as { __presenceStore?: typeof usePresenceStore }).__presenceStore =
   usePresenceStore;
-(window as unknown as { __outageStore?: typeof useOutageStore }).__outageStore = useOutageStore;
 (window as unknown as { __serverMoveStore?: typeof useServerMoveStore }).__serverMoveStore =
   useServerMoveStore;
+// Exposed so specs can play `signin.requested` / `signin.resolved` (spec/10 §
+// Sign-in by approval) the way the server pushes them.
+(window as unknown as { __signInStore?: typeof useSignInStore }).__signInStore = useSignInStore;
 // Exposed so specs can play a `settings.changed` (spec/03 § Settings) the way
 // the server pushes one, without a live server.
 (window as unknown as { __preferencesStore?: typeof usePreferencesStore }).__preferencesStore =
@@ -3544,13 +3675,18 @@ void resumeOutbox();
 // harness has no backend, and the chat header's model crumb is a live control —
 // it opens this list and sends a `chat.model_request` for the chosen row
 // (spec/04 § Model). Without a seed the pop-up could only show its error state.
-setModelCatalog({
-  status: 'ready',
-  models: [
-    { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
-    { id: 'claude-opus-4-1', label: 'Opus 4.1' },
-  ],
-});
+// `&models=route` leaves the catalogue to the spec's own `page.route`.
+for (const hostId of new URLSearchParams(window.location.search).get('models') === 'route'
+  ? []
+  : ['d1', 'd2']) {
+  setHostModels(hostId, {
+    status: 'ready',
+    models: [
+      { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
+      { id: 'claude-opus-4-1', label: 'Opus 4.1' },
+    ],
+  });
+}
 // The forked chat's track graph (spec/04 § Branching): the root track plus one
 // fork at seq 2, with the FORK active — so the switcher reads 2/2 and ‹ goes
 // back to the original.
@@ -3868,45 +4004,6 @@ furniture.forEach((e, i) => {
   });
 });
 seedGoalChats();
-// `chat_system_context` (spec/02 § System-reminder disclosure): a turn carrying
-// a todo-edit reminder, re-sent after a restart with the restart reminder, then
-// answered — all through the real reducer, so the fold is the store's own.
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_system_context',
-  role: 'user',
-  content: 'tidy the garden notes',
-  seq: 0,
-  systemContext: [
-    {
-      source: 'patch',
-      label: 'Todo list updated',
-      text: 'The user edited this chat’s task list. Adopt it before your next TodoWrite.',
-    },
-  ],
-});
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_system_context',
-  role: 'user',
-  content: 'Carry on',
-  seq: 1,
-  retryOfSeq: 0,
-  systemContext: [
-    {
-      source: 'patch',
-      label: 'Turn interrupted by restart',
-      text: 'This turn was already running when the host restarted, and was cut off partway.',
-    },
-  ],
-});
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_system_context',
-  role: 'assistant',
-  content: 'Picking up where I left off with the garden notes.',
-  seq: 2,
-});
 // `?providerContextVerbosity=off|summary|full` seeds the account preference
 // the panel above reads (spec/02 § Provider-level context) — otherwise it is
 // left at the store's own default (`summary`), exercised by every other e2e
@@ -3959,7 +4056,6 @@ usePresenceStore.getState().setHosts([
       permissionModeDefault: 'auto',
       toolPromptDefaults: { patch_peek: 'Built-in peek description.' },
       defaultModel: 'claude-opus-5',
-      runsManager: true,
       backends: [],
       components: [],
       questionExpiry: true,
@@ -4023,7 +4119,7 @@ if (new URLSearchParams(window.location.search).get('hosts') === 'two') {
       hostId: 'd2',
       online: true,
       lastSeenAt: Date.now(),
-      host: home?.host ? { ...home.host, hostId: 'd2', hostName: 'mac', runsManager: false } : null,
+      host: home?.host ? { ...home.host, hostId: 'd2', hostName: 'mac' } : null,
       accounts: [
         {
           hostId: 'd2',
@@ -4814,6 +4910,7 @@ function Harness(): JSX.Element {
         <SideThreadsReconciler />
         <SideThreadsPanel floating />
         <ConfirmModal />
+        <SignInApprovalPrompt />
         <PromptModal />
         <QuickOpen />
         <ChoiceModal />
@@ -4838,8 +4935,7 @@ function Harness(): JSX.Element {
   // the DOM is byte-for-byte what it was, and no column measurement moves.
   const withChrome = (
     <>
-      <OfflineBanner />
-      <HostOfflineBanner />
+      <OfflineLine />
       <UpdateBanner />
       {columns}
       <VoiceNoteOverlay />

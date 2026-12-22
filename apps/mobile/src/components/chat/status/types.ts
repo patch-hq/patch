@@ -1,10 +1,10 @@
 import type { ReactElement } from 'react';
 import type { LucideIcon } from 'lucide-react-native';
-import type { ArtifactRef } from '@patch/wire';
+import type { AgentEntry, ArtifactRef } from '@patch/wire';
 
 /**
  * Where a status item is shown: `aware` is a full-width line (the user must act or something is
- * wrong); `running` and `about` are chips on the strip and rows in the sheet.
+ * wrong); `running` and `about` are rows in the sheet, and `about` is also a chip on the strip.
  */
 export type StatusTier = 'aware' | 'running' | 'about';
 
@@ -27,10 +27,8 @@ export interface StatusItem {
   summary: string;
   /** The summary is code (a shell command). */
   mono?: boolean;
-  /** Running rows: what it is (agent, command, browser, job). */
+  /** Running rows: what it is (command, browser, job). */
   kind?: string;
-  /** Appended to the kind, e.g. how long since a worker last did anything. */
-  kindNote?: (now: number) => string | null;
   /** Right of the row in the sheet; called with the sheet's ticking clock. */
   clock?: (now: number) => string;
   /** Icon drawn in amber (a paused wake). */
@@ -70,24 +68,16 @@ export function sortAware(items: StatusItem[]): StatusItem[] {
   return items.sort((a, b) => rank(a.id) - rank(b.id));
 }
 
-/** One labelled chip on the strip; a tap without its own `onPress` opens the sheet at its `kind`. */
-export interface StatusChip {
-  id: string;
-  kind: string;
-  label: string;
-  count?: string | undefined;
-  warn?: boolean | undefined;
-  icon?: LucideIcon;
-  onPress?: () => void;
-}
-
 export interface ChatStatusModel {
   aware: StatusItem[];
+  /** Everything running but the agents, which have their own row above the composer. */
   running: StatusItem[];
+  /** The goal and what the chat is about; each is a chip on the strip and a row in the sheet. */
   about: StatusItem[];
+  /** Artifacts and pads. */
   artifacts: ArtifactRef[];
-  chips: StatusChip[];
-  /** Artifacts past the chips. */
-  overflow: number;
+  /** Live background work the wire counts; the running list also holds ended items and errors. */
+  backgroundCount: number;
+  agents: AgentEntry[];
   openArtifact: (a: ArtifactRef) => void;
 }

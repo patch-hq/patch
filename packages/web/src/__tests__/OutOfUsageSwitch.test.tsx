@@ -6,7 +6,7 @@
 import {
   usePresenceStore,
   usePreferencesStore,
-  setModelCatalog,
+  setHostModels,
   resetModelCatalog,
 } from '@patch/client';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
@@ -97,7 +97,7 @@ beforeEach(() => {
   });
   setActiveWs({ send: (e: WireEvent) => void sent.push(e) } as never);
   resetModelCatalog();
-  setModelCatalog({
+  setHostModels('h', {
     status: 'ready',
     models: [
       { id: 'claude-opus-5', label: 'Opus 5' },

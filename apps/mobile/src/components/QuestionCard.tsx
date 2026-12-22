@@ -9,7 +9,6 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import {
   NO_PICKS,
   QUESTION_OTHER_LABEL,
-  allAnswered,
   answersOf,
   picksFromAnswers,
   toggleOther,
@@ -209,15 +208,16 @@ function QuestionForm({
     [storedAnswers, questions],
   );
 
-  const complete = allAnswered(questions, picks);
+  const answers = answersOf(questions, picks);
+  const answered = Object.keys(answers).length > 0;
   const toggle = (question: string, label: string, multiSelect: boolean): void =>
     setPicks((prev) => togglePick(prev, question, label, multiSelect));
   const toggleOtherOn = (question: string, multiSelect: boolean): void =>
     setPicks((prev) => toggleOther(prev, question, multiSelect));
 
   function submit(): void {
-    if (!requestId || !complete) return;
-    onAnswer(requestId, answersOf(questions, picks));
+    if (!requestId || !answered) return;
+    onAnswer(requestId, answers);
   }
 
   return (
@@ -307,7 +307,7 @@ function QuestionForm({
       <QuestionFooter
         entry={entry}
         onCancel={onCancel}
-        submit={{ disabled: !complete, onPress: submit }}
+        submit={{ disabled: !answered, onPress: submit }}
       />
     </View>
   );

@@ -14,7 +14,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -30,7 +30,7 @@ function setup(managerContextWindow: number | undefined) {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -50,7 +50,7 @@ async function turn(
 ): Promise<void> {
   n += 1;
   sdk.enqueue([{ type: 'assistant', content: `reply ${n}`, sessionId }]);
-  await daemon.pump.sendInput({ chatId, message: `msg ${n}`, localId: `L${n}` });
+  await daemon.intake.sendInput({ chatId, message: `msg ${n}`, localId: `L${n}` });
   await new Promise((r) => setTimeout(r, 30));
 }
 
@@ -187,7 +187,7 @@ describe('the Manager’s bounded context', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(sdk),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,

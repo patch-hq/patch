@@ -12,7 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { refused } from './support/refused.js';
 
@@ -44,7 +44,7 @@ function setup(backend: SdkBackend = finishing, home?: string, clockRef?: { t: n
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => clock.t,
@@ -105,7 +105,7 @@ describe('snooze records and outcome', () => {
     const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 400);
     clock.t = T0 + 100;
-    await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await daemon.intake.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(60);
     await pastWake(clock, T0 + 400);
     expect(last(daemon, id).outcome).toEqual({ kind: 'finished', at: T0 + 100 });
@@ -117,7 +117,7 @@ describe('snooze records and outcome', () => {
     const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 600);
     clock.t = T0 + 100;
-    await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await daemon.intake.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(100);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBeNull();
     expect(last(daemon, id).outcome).toMatchObject({ kind: 'errored', at: T0 + 100 });
@@ -129,7 +129,7 @@ describe('snooze records and outcome', () => {
     const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 5_000);
     clock.t = T0 + 100;
-    await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await daemon.intake.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(60);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(T0 + 5_000);
     daemon.shutdown();
@@ -151,7 +151,12 @@ describe('snooze records and outcome', () => {
     const id = await first.daemon.spawner.spawn({ folder: first.folder });
     await first.daemon.snooze.set(id, T0 + 400);
     first.clock.t = T0 + 100;
-    await first.daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await first.daemon.intake.sendInput({
+      chatId: id,
+      message: 'go',
+      localId: 'L1',
+      origin: 'user',
+    });
     await sleep(60);
     first.daemon.shutdown();
 
@@ -228,7 +233,7 @@ describe('clearing the Back state', () => {
 
   it('sending to a chat that came back clears its set', async () => {
     const { daemon, a, b } = await twoBack();
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId: a,
       message: 'hello',
       localId: 'L1',

@@ -6,7 +6,7 @@
 // is a no-op the second time.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomicSync } from '../atomicWrite.js';
 import { CONTINUE_TEXT, type AttachmentRef, type JobSource } from '@patch/wire';
@@ -50,6 +50,8 @@ export interface LedgerEntry extends SessionMessage {
   state: EntryState;
   acceptedAt: number;
   turn: TurnMeta;
+  /** The provider's output showed it took the message, so its saved session holds the turn (`sessionHolds`). */
+  took?: true;
 }
 
 /** How many finished entries are kept for dedupe; older ones are still in the chat's log. */
@@ -70,27 +72,9 @@ export function messageUuid(localId: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/**
- * Where a branch's ledger lives. The chat's root branch keeps `session.json`, the one name a chat's ledger had
- * before each branch had its own; every other branch's is beside it.
- */
+/** Where a branch's ledger lives: the chat's root branch keeps `session.json`; every other branch's is beside it. */
 export function ledgerPath(chatDir: string, branchId: string, rootBranchId: string): string {
   return join(chatDir, branchId === rootBranchId ? 'session.json' : `session.${branchId}.json`);
-}
-
-/**
- * A ledger written before branches had their own belongs to the branch that was active: when that was not
- * the root, it moves to that branch's name so the root does not run what the active branch was owed.
- */
-export function adoptUnstampedLedger(
-  chatDir: string,
-  rootBranchId: string,
-  activeId: string,
-): void {
-  const legacy = ledgerPath(chatDir, rootBranchId, rootBranchId);
-  if (activeId === rootBranchId || !existsSync(legacy)) return;
-  if (readFile(legacy).branchId !== undefined) return;
-  renameSync(legacy, ledgerPath(chatDir, activeId, rootBranchId));
 }
 
 /** Whether any of the chat's ledgers holds a message its agent has not finished with. */
@@ -102,8 +86,7 @@ export function anyLedgerOwes(chatDir: string): boolean {
 }
 
 interface LedgerFile {
-  /** Absent on a ledger written before branches had their own. */
-  branchId?: string;
+  branchId: string;
   entries: LedgerEntry[];
 }
 
@@ -112,30 +95,13 @@ const readEntries = (path: string): LedgerEntry[] => readFile(path).entries;
 
 export class Ledger {
   private entries: LedgerEntry[];
-  private readonly inherited = new Set<string>();
 
-  /** `migrate` supplies what an older host recorded elsewhere; called only when there is no file yet. */
   constructor(
     private readonly path: string,
     private readonly branchId: string,
     private readonly now: () => number,
-    migrate?: () => Array<SessionMessage & { turn: TurnMeta; state?: 'started' }>,
   ) {
-    if (existsSync(path)) {
-      this.entries = readEntries(path);
-      for (const e of this.entries)
-        if (e.state === 'handed' || e.state === 'started') this.inherited.add(e.uuid);
-    } else {
-      const at = now();
-      this.entries = (migrate?.() ?? []).map((m) => ({
-        ...m,
-        state: m.state ?? 'accepted',
-        acceptedAt: at,
-      }));
-      // What an older host had begun is in the same position as what a previous host of this version had begun.
-      for (const e of this.entries) if (e.state === 'started') this.inherited.add(e.uuid);
-      if (this.entries.length > 0) this.save();
-    }
+    this.entries = existsSync(path) ? readEntries(path) : [];
   }
 
   has(localId: string): boolean {
@@ -163,6 +129,55 @@ export class Ledger {
     return entry;
   }
 
+  /** The agent began these and has since said something: its saved session holds them. */
+  markTook(): void {
+    let changed = false;
+    for (const e of this.entries) {
+      if (e.state === 'started' && e.took !== true) {
+        e.took = true;
+        changed = true;
+      }
+    }
+    if (changed) this.save();
+  }
+
+  /** The newest turn that ended failed or withdrawn goes back to be carried on, ahead of what waits. */
+  revive(): LedgerEntry | undefined {
+    const entry = [...this.entries].reverse().find((e) => e.state === 'cancelled');
+    if (entry === undefined) return undefined;
+    this.entries = this.entries.filter((e) => e !== entry);
+    const first = this.entries.findIndex((e) => RANK[e.state] < RANK.completed);
+    entry.state = 'accepted';
+    this.entries.splice(first < 0 ? this.entries.length : first, 0, entry);
+    this.save();
+    return entry;
+  }
+
+  /** The provider's session no longer holds these: they go as they were written. */
+  forgetTook(entries: readonly LedgerEntry[]): void {
+    for (const e of entries) delete e.took;
+    if (entries.length > 0) this.save();
+  }
+
+  /** The turn's message was drawn in the record at `seq`: a later delivery of it does not draw it again. */
+  noteDrawn(uuid: string, seq: number): void {
+    const entry = this.entries.find((e) => e.uuid === uuid);
+    if (entry === undefined || entry.turn.drawnSeq !== undefined) return;
+    entry.turn = { ...entry.turn, drawnSeq: seq };
+    this.save();
+  }
+
+  /** A turn that was refused or cut off goes back to wait for its next go, ahead of what was accepted behind it. */
+  retry(entries: readonly LedgerEntry[]): void {
+    const back = entries.filter((e) => RANK[e.state] < RANK.completed);
+    if (back.length === 0) return;
+    this.entries = this.entries.filter((e) => !back.includes(e));
+    const first = this.entries.findIndex((e) => RANK[e.state] < RANK.completed);
+    for (const e of back) e.state = 'accepted';
+    this.entries.splice(first < 0 ? this.entries.length : first, 0, ...back);
+    this.save();
+  }
+
   /** Change what a message not yet begun says, and what it was sent as. */
   rewrite(uuid: string, content: string, asked?: TurnMeta['asked']): void {
     const entry = this.entries.find((e) => e.uuid === uuid);
@@ -176,16 +191,6 @@ export class Ledger {
   requeueHanded(handed: LedgerEntry[] = this.in('handed')): void {
     for (const e of handed) e.state = 'accepted';
     if (handed.length > 0) this.save();
-  }
-
-  /** What a previous host left handed or begun and no process of this one has spoken of; asked once, at the restart. */
-  takeInherited(): { handed: LedgerEntry[]; started: LedgerEntry[] } {
-    const left = this.entries.filter((e) => this.inherited.has(e.uuid));
-    this.inherited.clear();
-    return {
-      handed: left.filter((e) => e.state === 'handed'),
-      started: left.filter((e) => e.state === 'started'),
-    };
   }
 
   /**

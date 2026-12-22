@@ -13,7 +13,7 @@ import {
   NO_JOB_FILTER,
   type JobFilter,
 } from '../../../lib/jobFilter.js';
-import { useModelCatalog } from '@patch/client';
+import { Tag } from '../../../components/Tag.js';
 
 interface Props {
   filter: JobFilter;
@@ -67,7 +67,6 @@ export function FilterMenu({
 }: Props): JSX.Element {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const catalog = useModelCatalog();
 
   const active = [
     filter.status !== NO_JOB_FILTER.status,
@@ -91,7 +90,7 @@ export function FilterMenu({
         onClick={() => setOpen((o) => !o)}
       >
         Filter
-        {active > 0 ? <span className="jl-count">{active}</span> : null}
+        {active > 0 ? <Tag tone="accent">{active}</Tag> : null}
         <ChevronDown size={16} aria-hidden />
       </button>
       {open ? (
@@ -130,7 +129,7 @@ export function FilterMenu({
               <option value={ALL_MODELS}>All</option>
               {modelIds.map((id) => (
                 <option key={id} value={id}>
-                  {compactModelLabel(id, catalog.models.find((m) => m.id === id)?.label)}
+                  {compactModelLabel(id)}
                 </option>
               ))}
               {hasUnsetModel || filter.model === UNSET_MODEL ? (

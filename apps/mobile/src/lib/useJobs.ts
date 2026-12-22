@@ -1,0 +1,74 @@
+import React from 'react';
+import { useFocusEffect } from 'expo-router';
+import { webhookPreset, type WebhookAddressView } from '@patch/wire/jobs';
+import { deviceCopy, jobsCopy, outbox, useOutboxVersion } from '@patch/client';
+import { api } from '../api/rest';
+import type { ChangeEntry, QueueEntry } from '@patch/outbox';
+
+type JobRow = Record<string, unknown>;
+
+/** The jobs as the person left them: each waiting `job.patch` laid over its job, each waiting `job.create` added. */
+export function withChanges(rows: readonly JobRow[], entries: readonly ChangeEntry[]): JobRow[] {
+  if (entries.length === 0) return rows as JobRow[];
+  const bodies = new Map<string, JobRow>();
+  for (const e of [...entries].sort((a, b) => a.at - b.at)) {
+    const { id, body } = e.body as { id: string; body: JobRow };
+    bodies.set(id, { ...bodies.get(id), ...body });
+  }
+  const placed = new Set<string>();
+  const out = rows.map((r) => {
+    const id = String(r['id']);
+    const body = bodies.get(id);
+    if (!body) return r;
+    placed.add(id);
+    return { ...r, ...body };
+  });
+  for (const [id, body] of bodies) if (!placed.has(id)) out.push({ id, ...body });
+  return out;
+}
+
+const isJobChange = (e: QueueEntry): e is ChangeEntry =>
+  e.kind === 'change' && !e.failure && e.name.startsWith('job.');
+
+/** The jobs held on the device, refreshed whenever the screen is focused. A failed refresh leaves them as they were. */
+export function useJobs(): { jobs: JobRow[] | undefined; error: string | null } {
+  const copy = jobsCopy().use();
+  const version = useOutboxVersion();
+  useFocusEffect(
+    React.useCallback(() => {
+      void jobsCopy().refresh();
+    }, []),
+  );
+  const jobs = React.useMemo(
+    () =>
+      copy.value === undefined
+        ? undefined
+        : withChanges(copy.value.jobs as JobRow[], outbox.list().filter(isJobChange)),
+    [copy.value, version],
+  );
+  return { jobs, error: copy.error };
+}
+
+const addressesCopy = () => deviceCopy('addresses', () => api.listAddresses());
+
+/** The webhook addresses held on the device, asked again when the screen opens. */
+export function useAddresses(): WebhookAddressView[] | undefined {
+  const copy = addressesCopy().use();
+  React.useEffect(() => void addressesCopy().refresh(), []);
+  return copy.value?.addresses;
+}
+
+/** The label each webhook address sender shows under its jobs. */
+export function useSenders(): Record<string, string> {
+  const addresses = useAddresses();
+  return React.useMemo(
+    () =>
+      Object.fromEntries(
+        (addresses ?? []).flatMap((x) => {
+          const label = webhookPreset(x.preset)?.label;
+          return label ? [[x.id, label] as const] : [];
+        }),
+      ),
+    [addresses],
+  );
+}

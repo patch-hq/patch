@@ -17,7 +17,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -54,34 +54,36 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend,
-    accountService: fakeAccountService({
-      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      nextAfterExhausted: () => undefined,
-    }),
+    ...withAvailability(
+      fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      }),
+      { accounts: ['a1'], now: () => Date.now() },
+    ),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
     generateChatId: () => 'chat-q',
   });
-  return { daemon, events, folder, metaStore, state };
+  return { daemon, events, folder, state };
 }
 
 describe('queue behind a usage limit', () => {
   it('keeps every queued message and runs them in order when the limit lifts', async () => {
     vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
-      const { daemon, folder, metaStore, state } = setup();
+      const { daemon, folder, state } = setup();
       const chatId = await daemon.spawner.spawn({ folder });
-      const first = daemon.pump.sendInput({ chatId, message: 'one', localId: 'l1' });
-      await daemon.pump.sendInput({ chatId, message: 'two', localId: 'l2' });
-      await daemon.pump.sendInput({ chatId, message: 'three', localId: 'l3' });
+      const first = daemon.intake.sendInput({ chatId, message: 'one', localId: 'l1' });
+      await daemon.intake.sendInput({ chatId, message: 'two', localId: 'l2' });
+      await daemon.intake.sendInput({ chatId, message: 'three', localId: 'l3' });
       state.release?.();
       await first;
       await vi.advanceTimersByTimeAsync(0);
 
       // Limit hit: nothing ran, and the turn it stopped is still owed on disk.
       expect(state.ran).toEqual([]);
-      const owed = [metaStore.read(chatId)?.pendingTurn?.message];
+      const owed = [daemon.sessionTurns.owes(chatId) ? 'one' : undefined];
       expect(owed).toEqual(['one']);
 
       // The limit lifts and the stated reset time passes.
@@ -99,13 +101,13 @@ describe('queue behind a usage limit', () => {
   it('a message typed while parked waits behind the parked ones instead of replacing them', async () => {
     vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
-      const { daemon, folder, metaStore, state } = setup();
+      const { daemon, folder, state } = setup();
       const chatId = await daemon.spawner.spawn({ folder });
-      const first = daemon.pump.sendInput({ chatId, message: 'one', localId: 'l1' });
+      const first = daemon.intake.sendInput({ chatId, message: 'one', localId: 'l1' });
       state.release?.();
       await first;
-      await daemon.pump.sendInput({ chatId, message: 'two', localId: 'l2' });
-      expect([metaStore.read(chatId)?.pendingTurn?.message]).toEqual(['one']);
+      await daemon.intake.sendInput({ chatId, message: 'two', localId: 'l2' });
+      expect([daemon.sessionTurns.owes(chatId) ? 'one' : undefined]).toEqual(['one']);
 
       state.limited = false;
       await vi.advanceTimersByTimeAsync(10 * 3600_000);
@@ -120,22 +122,22 @@ describe('queue behind a usage limit', () => {
   it('a message typed while parked only queues: the known block is not retried', async () => {
     vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
-      const { daemon, folder, metaStore, state } = setup();
+      const { daemon, folder, state } = setup();
       const chatId = await daemon.spawner.spawn({ folder });
-      const first = daemon.pump.sendInput({ chatId, message: 'one', localId: 'l1' });
+      const first = daemon.intake.sendInput({ chatId, message: 'one', localId: 'l1' });
       state.release?.();
       await first;
 
       // Even if the limit has in fact lifted, the host does not know that: it
       // waits for the timer or the retry control rather than re-sending.
       state.limited = false;
-      await daemon.pump.sendInput({ chatId, message: 'two', localId: 'l2' });
+      await daemon.intake.sendInput({ chatId, message: 'two', localId: 'l2' });
       await vi.advanceTimersByTimeAsync(0);
       expect(state.ran).toEqual([]);
-      expect([metaStore.read(chatId)?.pendingTurn?.message]).toEqual(['one']);
+      expect([daemon.sessionTurns.owes(chatId) ? 'one' : undefined]).toEqual(['one']);
 
       // The retry control (resume now) is how someone who knows better lifts it.
-      expect(daemon.parks.resumeNow(chatId)).toBe(true);
+      expect(daemon.sessionTurns.resumeNow(chatId)).toBe(true);
       await vi.advanceTimersByTimeAsync(200);
       const prompts = state.ran.map((p) => ['one', 'two'].find((m) => p.includes(m)));
       expect(prompts).toEqual(['one', 'two']);

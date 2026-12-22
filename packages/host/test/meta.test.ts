@@ -82,17 +82,6 @@ describe('meta store', () => {
     expect(readdirSync(dir)).toEqual(['meta.json']);
   });
 
-  it("clears an earlier build's leftovers the first time a chat is read", () => {
-    const store = createMetaStore(home);
-    store.write(makeMeta({ folder: home }));
-    const dir = join(home, 'chats', 'c1');
-    writeFileSync(join(dir, 'meta.json.tmp.123.1793577088338'), '{}');
-    writeFileSync(join(dir, 'seqindex.jsonl'), '{}\n');
-    writeFileSync(join(dir, 'events.jsonl'), '');
-    createMetaStore(home).read('c1');
-    expect(readdirSync(dir).sort()).toEqual(['events.jsonl', 'meta.json']);
-  });
-
   it('gives a meta written without a branch graph its main branch on read', () => {
     const store = createMetaStore(home);
     store.write(makeMeta({ chatId: 'bare', folder: home }));
@@ -113,81 +102,19 @@ describe('meta store', () => {
     expect(got).toEqual(m);
   });
 
-  it('reads a meta written back when a chat still had an accountId', () => {
-    // `ChatMeta` is `.strict()`, so a retired key makes every file written
-    // before the retirement unreadable — and `accountId` was on EVERY chat on
-    // the host. Dropped on read rather than refused; the chat is fine, it just
-    // no longer has an account (spec/10-auth.md § Backend credentials).
-    const store = createMetaStore(home);
-    const m = makeMeta({ chatId: 'old', folder: home });
-    store.write(m);
-    const path = join(home, 'chats', 'old', 'meta.json');
-    const onDisk = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
-    writeFileSync(path, JSON.stringify({ ...onDisk, accountId: 'acct-b' }));
-    const got = store.read('old');
-    expect(got).toEqual(m);
-    expect(got).not.toHaveProperty('accountId');
-    // And it leaves the disk for good the next time that chat is written.
-    store.write(got!);
-    expect(JSON.parse(readFileSync(path, 'utf8'))).not.toHaveProperty('accountId');
-  });
-
-  it("reads an older host's list of owed turns as one turn and the strays", () => {
-    const store = createMetaStore(home);
-    store.write(makeMeta({ chatId: 'old', folder: home }));
-    const path = join(home, 'chats', 'old', 'meta.json');
-    const onDisk = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
-    writeFileSync(
-      path,
-      JSON.stringify({
-        ...onDisk,
-        pendingTurns: [{ message: 'first' }, { message: 'second', localId: 'L2' }],
-      }),
-    );
-    const got = createMetaStore(home).read('old');
-    expect(got?.pendingTurn?.message).toBe('first');
-    expect(got?.strayTurns?.map((t) => t.message)).toEqual(['second']);
-    // Written back, only the one turn remains, as `pendingTurn`.
-    createMetaStore(home).write(got!);
-    const written = JSON.parse(readFileSync(path, 'utf8'));
-    expect(written.pendingTurn).toMatchObject({ message: 'first' });
-    expect(written).not.toHaveProperty('pendingTurns');
-    expect(written).not.toHaveProperty('strayTurns');
-  });
-
-  it('writes the current field names, and still reads the old ones', () => {
+  it('writes the current field names', () => {
     const store = createMetaStore(home);
     const m = makeMeta({
       chatId: 'named',
       folder: home,
       sessionId: 'sess-1',
       sessionAccountId: 'acct-a',
-      pendingTurn: { message: 'edit', fork: { throughNativeId: 'u-7' } },
     });
     store.write(m);
     const path = join(home, 'chats', 'named', 'meta.json');
     const onDisk = JSON.parse(readFileSync(path, 'utf8')) as Record<string, any>;
     expect(onDisk).toMatchObject({ sessionId: 'sess-1', sessionAccountId: 'acct-a' });
-    expect(onDisk).not.toHaveProperty('claudeSessionId');
-    expect(onDisk).not.toHaveProperty('claudeSessionAccountId');
-    expect(onDisk).not.toHaveProperty('pendingTurns');
-    expect(onDisk.pendingTurn.fork).toEqual({ throughNativeId: 'u-7' });
     expect(store.read('named')).toEqual(m);
-
-    const { sessionId: _s, sessionAccountId: _a, pendingTurn: _p, ...rest } = onDisk;
-    writeFileSync(
-      path,
-      JSON.stringify({
-        ...rest,
-        claudeSessionId: 'sess-old',
-        claudeSessionAccountId: 'acct-old',
-        pendingTurns: [{ message: 'edit', fork: { resumeAtUuid: 'u-1' } }],
-      }),
-    );
-    const old = createMetaStore(home).read('named')!;
-    expect(old.sessionId).toBe('sess-old');
-    expect(old.sessionAccountId).toBe('acct-old');
-    expect(old.pendingTurn?.fork).toEqual({ throughNativeId: 'u-1' });
   });
 
   it('round-trips a persisted lastError for an errored chat (G1-d6)', () => {

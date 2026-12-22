@@ -21,6 +21,11 @@ const own = {
     request<{ state: 'pending' | 'approved' | 'denied' | 'expired' }>(
       `/api/auth/signin/${encodeURIComponent(id)}/state?secret=${encodeURIComponent(secret)}`,
     ),
+  signInCancel: (id: string, secret: string) =>
+    request<{ ok: true }>(`/api/auth/signin/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      body: { secret },
+    }),
   signInRedeem: (id: string, secret: string, code: string) =>
     request<{ credential: string }>(`/api/auth/signin/${encodeURIComponent(id)}/redeem`, {
       method: 'POST',

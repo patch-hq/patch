@@ -2,40 +2,44 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CodexAccounts, selectCodexAccount, codexUsage } from '../src/codexAccounts.js';
-describe('OpenAI credit selection', () => {
-  it('skips disconnected, exhausted and paid accounts without permission', () => {
-    expect(
-      selectCodexAccount(
-        [
-          { id: 'off', connected: false },
-          { id: 'spent', connected: true, blockedUntil: 200 },
-          { id: 'paid', connected: true, kind: 'apiKey' },
-          { id: 'ready', connected: true },
-        ],
-        100,
-      )?.id,
-    ).toBe('ready');
+import { CodexAccounts, codexUsage } from '../src/codexAccounts.js';
+import { AccountLedger } from '../src/accounts/ledger.js';
+describe('Codex accounts as the chooser sees them', () => {
+  const login = JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: 't' } });
+  async function held() {
+    const accounts = new CodexAccounts({
+      ledger: new AccountLedger(),
+      root: join(mkdtempSync(join(tmpdir(), 'patch-codex-held-')), 'openai'),
+      hostId: 'd',
+      executable: '/bin/false',
+      onChange: () => {},
+    });
+    await accounts.applyShared([
+      { id: 'a', label: 'A', kind: 'chatgpt', authJson: login, identity: 'pool' },
+      { id: 'b', label: 'B', kind: 'chatgpt', authJson: login, identity: 'pool', auto: false },
+      { id: 'paid', label: 'Paid', kind: 'apiKey', authJson: login },
+    ]);
+    return accounts;
+  }
+
+  it('lists a provider kind per scope, with the pool, the auto flag and what bills dollars', async () => {
+    const accounts = await held();
+    expect(accounts.held('codex:chatgpt').map((a) => [a.id, a.pool, a.auto])).toEqual([
+      ['a', 'pool', undefined],
+      ['b', 'pool', false],
+    ]);
+    expect(accounts.held('codex:apiKey')).toMatchObject([{ id: 'paid', billsDollars: true }]);
+    expect(accounts.held('codex')).toHaveLength(3);
+    await accounts.close();
   });
-  it('keeps explicitly selected paid credit separate from subscription credit', () => {
-    const accounts = [
-      { id: 'subscription', connected: true, kind: 'chatgpt' },
-      { id: 'paid', connected: true, kind: 'apiKey' },
-    ];
-    expect(selectCodexAccount(accounts, 100, 'apiKey')?.id).toBe('paid');
-    expect(selectCodexAccount(accounts.slice(0, 1), 100, 'apiKey')).toBeUndefined();
-    expect(selectCodexAccount(accounts.slice(1), 100)).toBeUndefined();
+
+  it('hands a turn only an account that is held, connected and of the model’s kind', async () => {
+    const accounts = await held();
+    await expect(accounts.clientFor('paid', 'chatgpt')).rejects.toThrow(/no longer available/);
+    await expect(accounts.clientFor('missing', 'chatgpt')).rejects.toThrow(/no longer available/);
+    await accounts.close();
   });
-  it('returns to the first account after its reset', () => {
-    expect(selectCodexAccount([{ id: 'first', connected: true, blockedUntil: 200 }], 200)?.id).toBe(
-      'first',
-    );
-  });
-  it('does not treat unknown reset as immediately available', () => {
-    expect(
-      selectCodexAccount([{ id: 'first', connected: true, blockedUntil: null }], 200),
-    ).toBeUndefined();
-  });
+
   it('converts percentage and seconds and retains absent windows', () => {
     expect(
       codexUsage(
@@ -101,6 +105,7 @@ describe('CodexAccounts — the list is the server’s (spec/01 § Settings)', (
     let changes = 0;
     // A Codex that cannot start: nothing here may reach the network.
     const accounts = new CodexAccounts({
+      ledger: new AccountLedger(),
       root,
       hostId: 'd1',
       executable: '/bin/false',
@@ -145,7 +150,7 @@ describe('CodexAccounts — the list is the server’s (spec/01 § Settings)', (
     const { accounts } = boot();
     await accounts.applyShared([{ id: 'a', label: 'A', kind: 'chatgpt', authJson: login('ta') }]);
     expect(accounts.report().accounts?.[0]?.refusal).toBeUndefined();
-    accounts.markExhausted('a');
+    accounts.refused('a', 'ChatGPT usage limit reached', undefined);
     const refusal = accounts.report().accounts?.[0]?.refusal;
     expect(refusal).toMatchObject({ kind: 'limit', message: 'ChatGPT usage limit reached' });
     expect(refusal?.at).toBeGreaterThan(0);

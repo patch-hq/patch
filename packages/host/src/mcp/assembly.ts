@@ -17,6 +17,7 @@ import { registerArtifacts } from './artifacts.js';
 import { registerPads } from './pads.js';
 import { registerViews } from './views.js';
 import { registerExperimental } from './experimental.js';
+import { registerManager } from './manager.js';
 import { registerVoice } from './voice.js';
 import { wrapRegisterTool } from './register.js';
 import { routeRequest, withRetry } from './transport.js';
@@ -113,6 +114,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     registerPads,
     registerViews,
     registerExperimental,
+    registerManager,
     registerVoice,
   ]) {
     register(ctx);

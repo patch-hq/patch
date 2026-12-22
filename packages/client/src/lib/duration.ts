@@ -2,15 +2,25 @@ import { count } from '@patch/wire';
 
 /**
  * A length of time. `clock` is a countdown face (`1:02:05`, `0:05`), rounded up so the last
- * second shown is one still left. `words` is a sentence a person reads while stuck
+ * second shown is one still left; `elapsed` is the same face counting up, rounded down. `words` is a sentence a person reads while stuck
  * (`1 hour 3 minutes`), minutes kept beside hours and days beside hours.
  */
-export function formatDuration(ms: number, style: 'clock' | 'words'): string {
-  return style === 'clock' ? clock(ms) : words(ms);
+export function formatDuration(ms: number, style: 'clock' | 'elapsed' | 'words'): string {
+  if (style === 'words') return words(ms);
+  return style === 'clock' ? clock(ms) : elapsed(ms);
+}
+
+/** Time already spent, `0:24` or `1:02:33`, rounded down so it never runs ahead. */
+function elapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  return clockFace(total);
 }
 
 function clock(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000));
+  return clockFace(Math.max(0, Math.ceil(ms / 1000)));
+}
+
+function clockFace(total: number): string {
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const two = (n: number): string => String(n).padStart(2, '0');

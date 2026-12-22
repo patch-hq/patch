@@ -23,7 +23,7 @@ import type { Logger } from 'pino';
 type VoiceDeps = Parameters<typeof createChatVoice>[0];
 
 export interface ChatVoiceWiringDeps {
-  settings: Pick<HostSettings, 'voiceStartMessages' | 'runsManager'>;
+  settings: Pick<HostSettings, 'voiceStartMessages'>;
   serverAsk: ServerAsk;
   serverApi: Pick<ServerApiClient, 'request'>;
   peekFromServer: (req: {
@@ -140,8 +140,8 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
       get stateEvent() {
         return daemon().stateEvent;
       },
-      get pump() {
-        return daemon().pump;
+      get intake() {
+        return daemon().intake;
       },
       get permissions() {
         return daemon().permissions;

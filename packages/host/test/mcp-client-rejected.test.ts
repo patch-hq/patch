@@ -58,7 +58,9 @@ describe.each([401, 403])('a server answering %i', (code) => {
     await expect(connect()).rejects.toThrow(/refused its credentials/);
     const asked = requests;
     await expect(connect()).rejects.toThrow(/refused its credentials/);
-    await expect(connect()).rejects.toThrow(/refused its credentials/);
+    await expect(connect()).rejects.toMatchObject({
+      settingsText: 'Refused its token. Open it and paste a new one',
+    });
     expect(requests).toBe(asked);
     expect(told).toHaveBeenCalledTimes(1);
   });

@@ -1,6 +1,5 @@
 // The host's Claude accounts: stored keys, which a turn may run on, what each has spent. `attach` supplies the late services.
 
-import { join } from 'node:path';
 import type { Logger } from 'pino';
 import {
   readPatchStore,
@@ -8,39 +7,32 @@ import {
   writePatchStore,
   type LoadClaudeOAuthOptions,
 } from '@patch/auth';
+import type { ClaudeUsageReading } from '@patch/auth';
 import {
-  bedrockCapResetsAt,
-  bedrockSpentThisMonth,
-  refusingRateLimitScope,
+  rateLimitWindowBlocks,
   type HostAccountEvent,
   type SettingsSnapshotEvent,
   type SharedSecrets,
   type WireEvent,
 } from '@patch/wire';
-import { readAccountExhaustion, writeAccountExhaustion } from '../accountAvailabilityStore.js';
-import { AccountRotation, type FailoverAccount, type RouteOptions } from '../accountFailover.js';
 import { AccountUsageTracker } from '../accountUsage.js';
 import {
-  BEDROCK_CAP_REACHED,
   BedrockSignIn,
-  bedrockCappedWith,
   bedrockRunOf,
   checkAwsProfile,
   claudeAccountsIdentity,
-  pendingBedrockSpendUsd,
   readAwsProfiles,
 } from '../bedrockAccounts.js';
-import type { Daemon } from '../chatRunner.js';
-import type { OAuthCheckResult } from '../hostOptions.js';
 import type { HostLifecycle } from '../hostLifecycle.js';
 import type { HostSettings } from '../hostSettings.js';
-import type { MetaStore } from '../meta.js';
 import type { Outbox } from '../outbox.js';
-import type { ClaudeOneShotDeps } from '../claudeOneShot.js';
-import { buildClaudeReport } from './claudeReport.js';
-import { refuseTurn } from './claudeRefusal.js';
-import type { AccountLimitInfo, AccountRouting, TurnAccountHint } from '../providerAdapters.js';
+import type { AccountLimitInfo, CredentialResult } from '../providerAdapters.js';
 import { makeResolveOAuth } from '../registration.js';
+import type { HeldAccount } from './accountChoice.js';
+import type { AccountState } from './accountState.js';
+import { BedrockCaps } from './claudeCaps.js';
+import { claudeHeldAccounts, claudeLimitInfo } from './claudeHeld.js';
+import { buildClaudeReport } from './claudeReport.js';
 
 type Store = NonNullable<ReturnType<typeof readPatchStore>>;
 type StoredAccount = Store['accounts'][number];
@@ -50,7 +42,7 @@ export interface ClaudeAccountsOptions {
   logger: Logger;
   lifecycle: Pick<HostLifecycle, 'own'>;
   oauthOpts: LoadClaudeOAuthOptions;
-  patchHome: string;
+  state: AccountState;
   sdkBackend: 'mock' | 'real';
   claudeCredentialsPath: string | undefined;
   /** Whether the boot credential check found no error. */
@@ -60,10 +52,8 @@ export interface ClaudeAccountsOptions {
 /** The services built after the boot, handed over once by `attach`. */
 export interface ClaudeAccountsLate {
   hostId: string;
-  daemon: Pick<Daemon, 'chatState' | 'accounts' | 'parks'>;
   outbox: Pick<Outbox, 'pending'>;
   settings: Pick<HostSettings, 'accountStrategy'>;
-  metaStore: Pick<MetaStore, 'read'>;
   /** To every surface. */
   emit: (event: WireEvent) => void;
   /** To the server only. */
@@ -73,12 +63,12 @@ export interface ClaudeAccountsLate {
 }
 
 export class ClaudeAccounts {
-  readonly #rotation: AccountRotation;
+  readonly ledger: AccountState['ledger'];
+  readonly #caps: BedrockCaps;
   readonly usage: AccountUsageTracker;
   readonly #signIn: BedrockSignIn;
   readonly resolveOAuth: ReturnType<typeof makeResolveOAuth>;
   readonly #o: ClaudeAccountsOptions;
-  readonly #capMarked = new Set<string>();
   #late: ClaudeAccountsLate | undefined;
   #credentialOk: boolean;
   #shared: SharedClaude = [];
@@ -87,12 +77,12 @@ export class ClaudeAccounts {
   constructor(o: ClaudeAccountsOptions) {
     this.#o = o;
     this.#credentialOk = o.credentialOk;
-    const availabilityPath = join(o.patchHome, 'account-availability.json');
-    this.#rotation = new AccountRotation(
-      () => Date.now(),
-      readAccountExhaustion(availabilityPath),
-      (entries) => writeAccountExhaustion(availabilityPath, entries),
-    );
+    this.ledger = o.state.ledger;
+    this.#caps = new BedrockCaps(this.ledger, () => this.#attached().outbox.pending());
+    this.ledger.onChange((ids) => {
+      const mine = new Set(this.#storedAccounts().map((a) => a.id));
+      if (ids.some((id) => mine.has(id))) this.#publish();
+    });
     this.resolveOAuth = makeResolveOAuth({
       sdkBackend: o.sdkBackend,
       logger: o.logger,
@@ -113,11 +103,11 @@ export class ClaudeAccounts {
         const resolved = await this.resolveOAuth(accountId);
         return resolved.ok ? resolved.accessToken : undefined;
       },
-      onChange: () => this.#publish(),
-      // A reading showing credit is told to the chats stopped for it.
-      onReading: (accountId, reading) => {
-        if (!reading.blocked) this.#creditSeen(accountId);
+      onChange: () => {
+        this.#markBlocked();
+        this.#publish();
       },
+      onReading: (accountId, reading) => this.#reading(accountId, reading),
       rememberOrganization: (accountId, organizationId) => {
         if (!setAccountOrganization(accountId, organizationId, o.oauthOpts)) return;
         o.logger.info(
@@ -218,334 +208,115 @@ export class ClaudeAccounts {
       connected: activeOverride?.connected ?? this.#credentialOk,
       credentialError,
       usageOf: (id) => this.usage.get(id),
-      spent: this.#rotation.snapshot(),
+      spent: this.ledger.entries(),
       signInError: (id) => this.#signIn.error(id),
     });
   }
 
-  heldAccounts(): Array<{ id: string; label: string }> {
-    return this.#storedAccounts().map((a) => ({ id: a.id, label: a.label }));
+  credentialedIds(): string[] {
+    return this.#storedAccounts()
+      .filter((a) => a.credential !== null)
+      .map((a) => a.id);
   }
 
   label(accountId: string): string | undefined {
     return this.#storedAccounts().find((a) => a.id === accountId)?.label;
   }
 
-  spent(accountId: string): { spent: boolean; until?: number } {
-    if (!this.#rotation.isExhausted(accountId)) return { spent: false };
-    const until = this.#rotation.exhaustedUntil(accountId);
-    return { spent: true, ...(until !== undefined ? { until } : {}) };
+  /** Why a chat pinned to this account cannot run here, when it is a Bedrock account held on another host. */
+  elsewhere(accountId: string): string | undefined {
+    const label = this.#heldElsewhere.find((a) => a.id === accountId)?.label;
+    return label === undefined
+      ? undefined
+      : `This chat is set to ${label}, an Amazon Bedrock account on another host, so it cannot run here. Choose another account for the chat.`;
   }
 
-  /** The strategy and how many held keys are out, for a blocked chat's "all 3 accounts out". */
-  routing(): AccountRouting | undefined {
-    const store = this.#store();
-    if (!store) return undefined;
-    const out = store.accounts.filter((a) => this.#rotation.isExhausted(a.id));
-    const next = out
-      .map((a) => ({ label: a.label, at: this.#rotation.exhaustedUntil(a.id) }))
-      .filter((r): r is { label: string; at: number } => r.at !== undefined)
-      .sort((x, y) => x.at - y.at)[0];
-    return {
-      strategy: this.#attached().settings.accountStrategy.claude,
-      accounts: store.accounts.length,
-      exhausted: out.length,
-      ...(next !== undefined
-        ? { nextResetsAt: next.at, ...(next.label ? { nextLabel: next.label } : {}) }
-        : {}),
-    };
+  /** The accounts as the chooser sees them. */
+  held(): HeldAccount[] {
+    return claudeHeldAccounts(this.#storedAccounts(), this.usage, this.#signIn);
   }
 
-  /**
-   * What is actually true of the account a blocked turn ran on: the probe
-   * first, the store second. Absent stays absent; an invented "session" is not
-   * something a surface can act on. Overage is never the limit named: it is the
-   * overflow that covers for the other two, and has a different remedy.
-   */
   limitInfo(accountId: string): AccountLimitInfo {
-    const windows = this.usage.get(accountId)?.reading.windows;
-    const refusing = refusingRateLimitScope(windows);
-    const window = refusing ? windows?.[refusing] : undefined;
-    const overage = windows?.overage;
-    const label = this.label(accountId);
-    return {
-      ...(label !== undefined ? { label } : {}),
-      ...(refusing !== undefined ? { scope: refusing } : {}),
-      ...(window?.utilization !== undefined ? { utilization: window.utilization } : {}),
-      ...(window?.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
-      ...(overage?.status === 'rejected' ? { overageBlocked: true } : {}),
-      ...(overage?.disabledReason !== undefined ? { overageReason: overage.disabledReason } : {}),
-    };
+    return claudeLimitInfo(this.usage, this.label(accountId), accountId);
   }
 
   // ---- routing
 
-  #usageLimited(accountId: string): { limited?: { resetsAt?: number } } {
-    const reading = this.usage.get(accountId)?.reading;
-    if (reading?.blocked !== true) return {};
-    const scope = refusingRateLimitScope(reading.windows);
-    const resetsAt = scope !== undefined ? reading.windows[scope]?.resetsAt : undefined;
-    return { limited: resetsAt !== undefined ? { resetsAt } : {} };
-  }
-
-  #claudeRoute(
-    store: Store,
-    preferredAccountId?: string,
-    sessionAccountId?: string,
-  ): { accounts: FailoverAccount[]; route: RouteOptions } {
-    const usage = this.usage;
-    return {
-      accounts: store.accounts.map((a) => ({
-        id: a.id,
-        // A Bedrock account has no credential: it can run while its profile is signed in.
-        connected: a.bedrock !== undefined ? !this.#signIn.signedOut(a.id) : a.credential !== null,
-        ...(a.auto !== undefined ? { auto: a.auto } : {}),
-        ...(this.#atCap(a, Date.now()) ? { capped: true } : {}),
-        ...this.#usageLimited(a.id),
-        ...(a.credential?.organizationId !== undefined
-          ? { organizationId: a.credential.organizationId }
-          : {}),
-      })),
-      route: {
-        strategy: this.#attached().settings.accountStrategy.claude,
-        ...(preferredAccountId !== undefined ? { preferred: preferredAccountId } : {}),
-        ...(preferredAccountId !== undefined &&
-        this.#heldElsewhere.some((a) => a.id === preferredAccountId)
-          ? { preferredHeldElsewhere: true }
-          : {}),
-        ...(sessionAccountId !== undefined ? { sessionAccount: sessionAccountId } : {}),
-        weekResetsAt: (id) => usage.get(id)?.reading.windows.week?.resetsAt,
-        utilization: (id) => {
-          const w = usage.get(id)?.reading.windows;
-          const values = [w?.session?.utilization, w?.week?.utilization].filter(
-            (v): v is number => v !== undefined,
-          );
-          return values.length ? Math.max(...values) : undefined;
-        },
-      },
-    };
-  }
-
-  /** The route for a question about one chat: its own lock and any-account choice. */
-  #routeForChat(
-    store: Store,
-    chatId: string | undefined,
-  ): { accounts: FailoverAccount[]; route: RouteOptions } {
-    const { daemon } = this.#attached();
-    return this.#claudeRoute(
-      store,
-      chatId === undefined ? undefined : daemon.chatState.get(chatId)?.preferredAccountId,
-      undefined,
-    );
-  }
-
-  /** A turn failed because `spentAccountId` is out of credit: the account to retry on, or none. */
-  failover(
-    chatId: string,
-    spentAccountId: string | undefined,
-    message: string,
-    limit?: { resetsAt?: number; kind?: string },
-  ): string | undefined {
-    const store = this.#store();
-    if (!store) return undefined;
-    // The key the turn actually ran on, never the chat's preference, which is only where its walk starts.
-    const failed = spentAccountId;
-    const { accounts, route } = this.#routeForChat(store, chatId);
-    // A turn refused before it started, its account already known to be spent,
-    // taught nothing new: the record and when it was made stay as they were.
-    const alreadyKnown =
-      failed !== undefined &&
-      this.#rotation.isExhausted(failed) &&
-      (limit?.resetsAt === undefined || limit.resetsAt === this.#rotation.exhaustedUntil(failed));
-    if (failed !== undefined && !alreadyKnown) {
-      const until = limit?.resetsAt;
-      // Siblings sharing this account's organisation share its pool, so they
-      // have nothing of their own left to try.
-      const marked = this.#rotation.markExhaustedWithSiblings(
-        accounts,
-        failed,
-        message.slice(0, 200),
-        until,
-        limit?.kind === 'billing_error' ? 'out' : 'limit',
-      );
-      if (marked.length > 1) {
-        this.#o.logger.warn(
-          { failed, alsoSidelined: marked.slice(1) },
-          'account failover: the key that ran out shares a Claude account with others — they are the same pool, not a fallback',
-        );
-      }
-      // The turn's error says only that it was refused; the probe says by which
-      // window and until when, and works on an account too spent to run anything.
-      void this.usage.refresh(failed, true);
-    }
-    // Peeked with the chat's own route, so it names where the re-run will start.
-    const next = this.#rotation.usableAccount(accounts, route);
-    if (next === undefined) {
-      this.#o.logger.warn(
-        {
-          chatId,
-          failed: failed ?? null,
-          accounts: accounts.map((a) => a.id),
-          sidelined: this.#rotation.snapshot(),
-        },
-        'account failover: every account is out of credit',
-      );
-    }
-    this.#publish();
-    return next;
-  }
-
-  /** Has this host nowhere to run a turn (for `chatId`, nowhere its lock allows)? No store: no. */
-  hostOutOfCredit(chatId?: string): boolean {
-    const store = this.#store();
-    if (!store) return false;
-    const { accounts, route } = this.#routeForChat(store, chatId);
-    return this.#rotation.usableAccount(accounts, route) === undefined;
-  }
-
-  /** The gate every turn goes through: the first stored key with credit; the account used rides back on the result. */
-  async resolveCredit(turn?: TurnAccountHint): Promise<OAuthCheckResult> {
-    const store = this.#store();
-    // No store wiring (the mock backend in tests): there is no key to name.
-    if (!store || store.accounts.length === 0) return this.resolveOAuth();
-    const { accounts, route } = this.#claudeRoute(
-      store,
-      turn?.preferredAccountId,
-      turn?.sessionAccountId,
-    );
-    // Read before `startTurn`, which moves a round-robin on.
-    const first = this.#rotation.order(accounts, route)[0]?.id;
-    // Only a starting turn moves the rotation; a credential check peeks.
-    const effective =
-      turn !== undefined && turn.check !== true
-        ? this.#rotation.startTurn(accounts, route)
-        : this.#rotation.effectiveAccount(accounts, route);
-    if (effective !== undefined && effective !== first) {
-      this.#o.logger.info(
-        {
-          first: first ?? null,
-          effective,
-          strategy: route.strategy,
-          sidelined: this.#rotation.snapshot(),
-        },
-        'account routing: the first key has no credit — running this turn on the next one',
-      );
-    }
-    if (effective === undefined) {
-      return refuseTurn({
-        store,
-        accounts,
-        route,
-        rotation: this.#rotation,
-        heldElsewhere: this.#heldElsewhere,
-        signInError: (id) => this.#signIn.error(id),
-      });
-    }
-    const effectiveAccount = store.accounts.find((a) => a.id === effective);
-    const bedrock = effectiveAccount !== undefined ? bedrockRunOf(effectiveAccount) : undefined;
+  /** The credential of the account the chooser picked (spec/10 § Choosing an account). */
+  async credentialOf(account: HeldAccount): Promise<CredentialResult> {
+    const stored = this.#storedAccounts().find((a) => a.id === account.id);
+    const bedrock = stored !== undefined ? bedrockRunOf(stored) : undefined;
     if (bedrock !== undefined) {
       return { ok: true, accessToken: '', accountId: bedrock.accountId, bedrock };
     }
-    const result = await this.resolveOAuth(effective);
-    return result.ok ? { ...result, accountId: effective } : result;
+    const result = await this.resolveOAuth(account.id);
+    return result.ok ? { ...result, accountId: account.id } : result;
   }
 
-  /** The one-shot walker's view of the accounts (`claudeOneShot.ts`). */
-  oneShotDeps(): ClaudeOneShotDeps {
-    return {
-      accounts: () => this.#store()?.accounts ?? null,
-      rotation: this.#rotation,
-      route: (preferred) =>
-        this.#claudeRoute(this.#store() ?? { accounts: [], activeAccountId: null }, preferred),
-      resolveOAuth: (accountId) => this.resolveOAuth(accountId),
-      probeBlocked: (accountId) =>
-        refusingRateLimitScope(this.usage.get(accountId)?.reading.windows) !== undefined,
-      onMarked: () => this.#publish(),
-      logger: this.#o.logger,
-    };
+  /** A host with no stored accounts (the mock backend in tests) runs on the store's default login. */
+  get hasAccounts(): boolean {
+    return this.#storedAccounts().length > 0;
+  }
+
+  /** A turn was refused on this account: its reset and window are the probe's to say, and it works on an account too spent to run anything. */
+  refused(accountId: string): void {
+    void this.usage.refresh(accountId, true);
+  }
+
+  /** A window a turn saw rejected blocks its account before any probe says so. */
+  #markBlocked(): void {
+    for (const a of this.#storedAccounts()) {
+      const reading = this.usage.get(a.id)?.reading;
+      if (reading?.blocked) this.#reading(a.id, reading);
+    }
+  }
+
+  /** A reading is the account's own word on credit: blocked marks it, credit lifts what it is later than. */
+  #reading(accountId: string, reading: ClaudeUsageReading): void {
+    // The probe measures the two windows and Anthropic's overall verdict; the model-credit pool is not among them.
+    let overall = reading.blocked;
+    for (const pool of ['session', 'week'] as const) {
+      const window = reading.windows[pool];
+      if (!rateLimitWindowBlocks(pool, window, reading.at)) {
+        this.ledger.creditSeen(accountId, reading.at, [pool]);
+        continue;
+      }
+      overall = false;
+      this.ledger.mark(accountId, {
+        kind: 'limit',
+        source: 'reading',
+        pool,
+        reason: `a usage reading shows the ${pool} window at its limit`,
+        ...(window?.resetsAt !== undefined ? { until: window.resetsAt } : {}),
+      });
+    }
+    if (overall) {
+      this.ledger.mark(accountId, {
+        kind: 'limit',
+        source: 'reading',
+        reason: 'a usage reading shows the account blocked',
+      });
+    } else {
+      this.ledger.creditSeen(accountId, reading.at, ['unscoped']);
+    }
   }
 
   // ---- credit coming back
 
-  /** Probe every account and tell the chats stopped for credit about any that has some: a person asked, so believe it. */
+  /** Probe every account: a person asked, so believe the readings, and tell the chats stopped for credit. */
   async refreshAndOfferContinue(): Promise<void> {
     await this.usage.refreshAll(true);
-    for (const a of this.#storedAccounts()) {
-      const entry = this.usage.get(a.id);
-      if (entry !== undefined && !entry.reading.blocked) this.#creditSeen(a.id);
-    }
-  }
-
-  /** Credit is seen: the account's spent mark is cleared and chats stopped for credit are offered Continue. */
-  #creditSeen(accountId?: string): void {
-    if (accountId !== undefined) this.#rotation.clear(accountId);
-    this.#attached().daemon.parks.creditSeen();
-    this.#publish();
   }
 
   // ---- Bedrock caps (spec/10 § Spending caps)
 
-  /** Is this Bedrock account at its cap, counting spend the server has not acknowledged? */
-  #atCap(a: { id: string; bedrock?: SharedClaude[number]['bedrock'] }, now: number): boolean {
-    return (
-      a.bedrock !== undefined &&
-      bedrockCappedWith(
-        a.bedrock,
-        pendingBedrockSpendUsd(this.#attached().outbox.pending(), a.id, now, a.bedrock.spendIds),
-        now,
-      )
-    );
-  }
-
-  /** The Bedrock accounts as a capped account is limited until the first of next month, UTC; a raised cap is ready at once. */
   syncCaps(): void {
-    const now = Date.now();
-    let changed = false;
-    let lifted = false;
-    for (const a of this.#shared) {
-      if (a.bedrock === undefined) continue;
-      const capped = this.#atCap(a, now);
-      const marked =
-        this.#capMarked.has(a.id) ||
-        (this.#rotation
-          .snapshot()
-          .find((e) => e.accountId === a.id)
-          ?.reason.includes(BEDROCK_CAP_REACHED) ??
-          false);
-      if (capped) this.#capMarked.add(a.id);
-      else this.#capMarked.delete(a.id);
-      if (capped && !marked) {
-        this.#rotation.markExhausted(
-          a.id,
-          BEDROCK_CAP_REACHED,
-          bedrockCapResetsAt(now),
-          undefined,
-          'limit',
-        );
-        changed = true;
-      } else if (!capped && marked) {
-        this.#rotation.clear(a.id);
-        changed = true;
-        lifted = true;
-      }
-    }
-    if (!changed) return;
-    if (lifted) this.#creditSeen();
-    this.#publish();
+    this.#caps.sync(this.#shared);
   }
 
-  /** What a Bedrock account may still spend this month, counting spend the server has not acknowledged. */
   bedrockRemainingUsd(accountId: string): number | undefined {
     const a = this.#shared.find((x) => x.id === accountId);
-    if (a?.bedrock === undefined) return undefined;
-    const now = Date.now();
-    const pending = pendingBedrockSpendUsd(
-      this.#attached().outbox.pending(),
-      a.id,
-      now,
-      a.bedrock.spendIds,
-    );
-    return a.bedrock.monthlyCapUsd - bedrockSpentThisMonth(a.bedrock, now) - pending;
+    return a === undefined ? undefined : this.#caps.remainingUsd(a);
   }
 
   // ---- the shared store
@@ -563,9 +334,8 @@ export class ClaudeAccounts {
     this.#shared = accounts;
     if (claudeAccountsIdentity(accounts) !== before) {
       void this.#signIn.checkAll();
-      this.#rotation.clearAll();
+      this.ledger.clearAll();
       void this.usage.refreshAll(true);
-      this.#creditSeen();
       void this.refreshCredentialState();
     }
     this.syncCaps();

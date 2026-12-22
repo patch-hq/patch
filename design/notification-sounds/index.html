@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notification sounds</title>
+<style>
+  :root { --ink:#1b1813; --ink3:#645c50; --line:#ddd6c6; --paper:#f6f4ee; --card:#fff; --leaf:#46802f; --tint:#e7f0dd; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#efede9; --ink3:#928d84; --line:#4a463f; --paper:#191817; --card:#242220; --leaf:#77a966; --tint:#252e1f; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 16px 40px; background: var(--paper); color: var(--ink); font: 15px/1.4 -apple-system, system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 14px; }
+  table { width: 100%; max-width: 720px; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  td { padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: middle; }
+  tr:first-child td { border-top: 0; }
+  td.state { font-weight: 600; width: 30%; }
+  td.opts { text-align: right; }
+  .group { display: inline-flex; gap: 6px; align-items: center; margin: 4px 0 4px 14px; }
+  .group span { color: var(--ink3); font-size: 14px; }
+  button { font: inherit; font-size: 15px; min-width: 44px; min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); cursor: pointer; }
+  button.picked { border-color: var(--leaf); font-weight: 700; }
+  button:active, button.playing { background: var(--tint); border-color: var(--leaf); color: var(--leaf); }
+</style>
+</head>
+<body>
+<h1>Notification sounds</h1>
+<table id="list"></table>
+
+<script>
+let ctx;
+function ac() { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); return ctx; }
+
+// One note with a soft attack and decay.
+function note(t, freq, dur, { type = 'sine', gain = 0.18, attack = 0.012 } = {}) {
+  const c = ac(), o = c.createOscillator(), g = c.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+// A bell: a fundamental with a quieter, faster-fading overtone.
+function bell(t, f, dur = 0.9, gain = 0.16) { note(t, f, dur, { gain }); note(t, f * 2.76, dur * 0.4, { gain: gain * 0.25 }); }
+// A marimba: a warm triangle body with a short bright strike on top.
+function mallet(t, f, dur = 0.45, gain = 0.2) { note(t, f, dur, { type: 'triangle', gain, attack: 0.004 }); note(t, f * 4, 0.06, { gain: gain * 0.2, attack: 0.002 }); }
+
+const C6 = 1046.5, G4 = 392, A4 = 440, B4 = 493.88, C5 = 523.25, D5 = 587.33, E5 = 659.25, G5 = 783.99, A5 = 880;
+
+const SOUNDS = [
+  ['Normal', null, [
+    // A: two quick light mallet notes
+    t => { mallet(t, E5, 0.3, 0.14); mallet(t + 0.1, A5, 0.45, 0.14); return 0.6; },
+    // B: one short high bell
+    t => { bell(t, C6, 0.6, 0.1); return 0.7; },
+    // C: a soft rising pair of bells
+    t => { bell(t, G5, 0.4, 0.09); bell(t + 0.09, C6, 0.6, 0.09); return 0.75; },
+  ]],
+  ['Urgent', 'urgent', [
+    // A: two rising bells, twice
+    t => { for (let r = 0; r < 2; r++) { bell(t + r * 0.8, E5, 0.7, 0.14); bell(t + r * 0.8 + 0.18, A5, 0.8, 0.14); } return 1.8; },
+    // B: three-note marimba, twice
+    t => { for (let r = 0; r < 2; r++) [G4, C5, E5].forEach((f, i) => mallet(t + r * 0.75 + i * 0.12, f)); return 1.6; },
+    // C: one warm chord, struck twice
+    t => { for (let r = 0; r < 2; r++) [C5, E5, G5].forEach((f) => bell(t + r * 0.7, f, 1.1, 0.07)); return 1.9; },
+  ]],
+  ['Question', 'question', [
+    // A: two rising notes, like a voice asking
+    t => { bell(t, A4, 0.5, 0.13); bell(t + 0.2, E5, 0.7, 0.13); return 0.9; },
+    // B: one soft bell
+    t => { bell(t, G5, 0.9, 0.12); return 1.0; },
+    // C: marimba up and back down
+    t => { mallet(t, D5, 0.35, 0.18); mallet(t + 0.14, G5, 0.5, 0.18); return 0.7; },
+  ]],
+  ['Incoming call', null, [
+    // A: the in-call "agent calling you" ring, so the push matches the call
+    t => { for (let r = 0; r < 3; r++) [C5, E5, G5].forEach((f, i) => note(t + r * 0.9 + i * 0.1, f, 0.12, { gain: 0.1 })); return 2.7; },
+    // B: double bell, twice
+    t => { for (let r = 0; r < 2; r++) { bell(t + r * 1.2, A5, 0.5, 0.12); bell(t + r * 1.2 + 0.25, A5, 0.6, 0.12); } return 2.4; },
+    // C: marimba roll, twice
+    t => { for (let r = 0; r < 2; r++) [C5, E5, G5, C6].forEach((f, i) => mallet(t + r * 1.1 + i * 0.09, f, 0.4, 0.15)); return 2.2; },
+  ]],
+  ['Timer', 'timer', [
+    // D: kitchen-timer bell, a fast ring of the same bell, repeating
+    t => { for (let r = 0; r < 2; r++) for (let i = 0; i < 8; i++) bell(t + r * 1.6 + i * 0.075, 1318.5, 0.25, 0.08); return 3.2; },
+    // E: alarm clock, four rounded beeps, repeating
+    t => { for (let r = 0; r < 2; r++) for (let i = 0; i < 4; i++) note(t + r * 1.4 + i * 0.16, 1046.5, 0.11, { type: 'triangle', gain: 0.22, attack: 0.006 }); return 2.8; },
+    // F: alarm that builds, each round louder than the last
+    t => { for (let r = 0; r < 3; r++) for (let i = 0; i < 3; i++) bell(t + r * 1.1 + i * 0.15, i === 2 ? E5 * 2 : C6, 0.3, 0.06 + r * 0.05); return 3.3; },
+  ], 'DEF'],
+];
+
+// The timer as it sounds now (alarmSound.ts): three hard 880 Hz beeps, repeating.
+function oldTimer(t) {
+  const c = ac();
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 3; i++) {
+    const o = c.createOscillator(), g = c.createGain(), s = t + r * 1.5 + i * 0.3;
+    o.frequency.value = 880; g.gain.setValueAtTime(0.2, s); g.gain.setValueAtTime(0, s + 0.18);
+    o.connect(g).connect(c.destination); o.start(s); o.stop(s + 0.2);
+  }
+  return 3.0;
+}
+
+function flash(btn, ms) { btn.classList.add('playing'); setTimeout(() => btn.classList.remove('playing'), ms); }
+function play(fn, btn) { const c = ac(); if (c.state === 'suspended') c.resume(); flash(btn, fn(c.currentTime + 0.03) * 1000); }
+function playFile(src, btn) { const a = new Audio(src); a.onloadedmetadata = () => flash(btn, a.duration * 1000); a.play(); }
+
+function button(label, onclick) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => onclick(b); return b; }
+function group(label, buttons) { const g = document.createElement('span'); g.className = 'group'; const s = document.createElement('span'); s.textContent = label; g.append(s, ...buttons); return g; }
+
+const list = document.getElementById('list');
+const PICKS = { Normal: 'B', Urgent: 'B', Question: 'A', 'Incoming call': 'C' };
+SOUNDS.forEach(([name, file, versions, letters = 'ABC']) => {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td class="state">${name}</td><td class="opts"></td>`;
+  const now = file === 'timer'
+    ? [button('Web', (b) => play(oldTimer, b))]
+    : file
+      ? [button('Phone', (b) => playFile(`current/phone-${file}.wav`, b))]
+      : [];
+  tr.lastChild.append(
+    ...(now.length ? [group('Now', now)] : []),
+    group('New', versions.map((fn, i) => { const b = button(letters[i], (b) => play(fn, b)); if (PICKS[name] === letters[i]) b.classList.add('picked'); return b; })),
+  );
+  list.appendChild(tr);
+});
+</script>
+</body>
+</html>

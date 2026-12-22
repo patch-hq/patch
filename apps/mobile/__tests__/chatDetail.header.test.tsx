@@ -33,6 +33,9 @@ import { openSheet } from './testUtils/status';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
 import { toastText } from './helpers/errorTitle';
 import { goalSetFixture } from './testUtils/goalSet';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
+import '../src/stores/pendingRows';
 
 const apiMocks = vi.hoisted(() => ({
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
@@ -86,6 +89,13 @@ let ChatDetailScreen: React.ComponentType;
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  resetOutbox();
+  mockClientApi({
+    archiveChat: apiMocks.archiveChat,
+    snoozeChat: apiMocks.snoozeChat,
+    deleteChat: apiMocks.deleteChat,
+    pinChat: apiMocks.pinChat,
+  });
   (await import('./testUtils/settingsFixtures')).seedSettings();
   __resetRouterMock();
   useChatStore.getState()._reset();
@@ -155,7 +165,6 @@ describe('chat-detail header', () => {
       hostVersion: '0.1.400',
       updateAvailable: false,
       permissionModeDefault: 'default',
-      runsManager: false,
       backends: [],
       components: [],
     });
@@ -165,6 +174,26 @@ describe('chat-detail header', () => {
     const crumb = findHost(r.root, byTestId('chat-folder'));
     expect(textOf(crumb)).toBe('project · hetzner');
     expect(crumb.props.numberOfLines).toBe(1);
+  });
+
+  it('a subagent’s crumb names the chat it reports to, and its title is the agent’s label', () => {
+    const base = {
+      folder: '~/project',
+      chatStatus: { state: 'idle' as const, since: 0 },
+      status: 'active' as const,
+      pinned: false,
+      pinnedAt: null,
+      lastUpdated: 1,
+    };
+    useChatStore.getState().hydrate([
+      { ...base, chatId: 'parent', name: 'Refactor offline' },
+      { ...base, chatId: 'c1', name: 'Offline core: plan', subagentOf: 'parent' },
+    ]);
+    __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
+    const r = renderRN(<ChatDetailScreen />);
+    expect(textOf(findHost(r.root, byTestId('chat-folder')))).toBe('Refactor offline');
+    expect(hasText(r.root, 'Offline core: plan')).toBe(true);
   });
 
   it('crumb omits the host segment when the chat has no host yet', () => {
@@ -729,8 +758,9 @@ describe('chat-detail — kebab menu', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     tapItem(r.root, 'Archive');
-    await Promise.resolve();
-    expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', true);
+    await vi.waitFor(() =>
+      expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', true, expect.anything()),
+    );
     expect(routerMock.back).toHaveBeenCalled();
   });
 
@@ -787,8 +817,9 @@ describe('chat-detail — kebab menu', () => {
       'Next',
     ]);
     tapItem(r.root, 'Unarchive');
-    await Promise.resolve();
-    expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false);
+    await vi.waitFor(() =>
+      expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false, expect.anything()),
+    );
     expect(routerMock.back).not.toHaveBeenCalled();
   });
 
@@ -808,22 +839,21 @@ describe('chat-detail — kebab menu', () => {
       'Loop or wake…',
       'Add tasks',
       'Clear context',
+      'Move to…',
       'Auto-notify',
       'Previous',
       'Next',
     ]);
   });
 
-  it('Auto manager switch on the Manager chat turns it off through the same route as web', async () => {
+  it('the Manager has a settings cog in its top row, and no bar above the transcript', () => {
     seedChat(SPECIAL_THREAD_IDS.manager);
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
     useActiveChatStore.getState().setActiveChat(SPECIAL_THREAD_IDS.manager);
     const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byTestId('manager-auto')).props.onValueChange(false);
-    await Promise.resolve();
-    expect(apiMocks.disableChat).toHaveBeenCalledWith(SPECIAL_THREAD_IDS.manager, true);
-    expect(useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]!.disabled).toBe(true);
-    expect(findHost(r.root, byTestId('manager-auto')).props.value).toBe(false);
+    expect(queryHost(r.root, byTestId('manager-auto'))).toBeNull();
+    findHost(r.root, byTestId('manager-settings')).props.onPress();
+    expect(routerMock.push).toHaveBeenCalledWith('/settings/manager');
   });
 
   it('Clear context on Manager calls rotateChat through the same route as web', async () => {
@@ -860,10 +890,11 @@ describe('chat-detail — kebab menu', () => {
       hasText(i, 'Delete'),
     )!;
     del.props.onPress();
-    await Promise.resolve();
-    expect(apiMocks.deleteChat).toHaveBeenCalledWith('c1');
+    await vi.waitFor(() =>
+      expect(apiMocks.deleteChat).toHaveBeenCalledWith('c1', expect.anything()),
+    );
     expect(routerMock.back).toHaveBeenCalled();
-    expect(useChatStore.getState().chats['c1']).toBeUndefined();
+    expect(useChatStore.getState().chats['c1']?.status).toBe('deleted');
   });
 
   it('dismisses without acting when the backdrop is tapped', () => {
@@ -911,8 +942,15 @@ describe('chat-detail — kebab menu', () => {
       (i) => hasText(i, 'Unsnooze'),
     )!;
     unsnooze.props.onPress();
-    await Promise.resolve();
-    expect(apiMocks.snoozeChat).toHaveBeenCalledWith('c1', null);
+    await vi.waitFor(() =>
+      expect(apiMocks.snoozeChat).toHaveBeenCalledWith(
+        'c1',
+        null,
+        undefined,
+        false,
+        expect.anything(),
+      ),
+    );
   });
 
   it('a snoozed chat names its wake time in a banner above the transcript', () => {

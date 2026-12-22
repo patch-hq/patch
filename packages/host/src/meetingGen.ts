@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
 import { prompts } from './promptStore.js';
-import type { RunOnAccountWithCredit } from './accountFailover.js';
+import type { RunOnAccountWithCredit } from './accounts/oneShots.js';
 import { DEFAULT_MEETING_MODEL, formatMeetingClock, MeetingWriteup } from '@patch/wire';
 import {
   MeetingAnalysis,

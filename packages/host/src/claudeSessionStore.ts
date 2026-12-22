@@ -6,20 +6,16 @@
 // `<claudeDir>/projects/<encoded folder>/<sessionId>.jsonl` — the only live
 // copy, with no throwaway `claude-resume-*` materialisation in between.
 //
-// This module is the host's side of that file, used BEFORE a turn spawns: a
-// session that still lives in the old per-chat mirror
-// (`native/claude/<sessionId>.jsonl`) or Claude Code's shared
-// `~/.claude/projects` is copied, unchanged, into the chat's dir once.
+// This module is the host's side of that file, used BEFORE a turn spawns.
 //
 // Patch never edits the file (spec/04 § History): it does not rebuild,
 // reseed, strip or annotate a session. What Claude Code wrote is what Claude
 // Code resumes.
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { copyFile, cp, mkdir, readFile, rename } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
-import type { Logger } from 'pino';
 import { encodeFolder } from './history.js';
 
 /** `~/.patch/chats/<chatId>/claude` — the chat's own `CLAUDE_CONFIG_DIR`. */
@@ -36,35 +32,20 @@ function nonEmpty(path: string): boolean {
   return existsSync(path) && statSync(path).size > 0;
 }
 
-/**
- * The transcript `sessionId` resumes from: the chat's own file; failing that
- * Claude Code's shared projects dir (a chat not migrated yet — the next resume
- * copies it in). `null` when none exists.
- */
+/** The chat's transcript for `sessionId`, or null when it has none. */
 export function findTranscript(opts: {
   chatDir: string;
   folder: string;
   sessionId: string;
-  claudeProjectsRoot: string;
-}): { path: string; source: 'chat' | 'shared' } | null {
+}): string | null {
   const own = chatTranscriptPath(opts.chatDir, opts.folder, opts.sessionId);
-  if (nonEmpty(own)) return { path: own, source: 'chat' };
-  const shared = join(
-    opts.claudeProjectsRoot,
-    encodeFolder(opts.folder),
-    `${opts.sessionId}.jsonl`,
-  );
-  if (existsSync(shared)) return { path: shared, source: 'shared' };
-  return null;
+  return nonEmpty(own) ? own : null;
 }
 
 export interface ClaudeSessionStoreOptions {
-  chatId: string;
   folder: string;
   /** `~/.patch/chats/<chatId>`. */
   chatDir: string;
-  claudeProjectsRoot: string;
-  logger: Logger;
 }
 
 export interface SessionKey {
@@ -75,8 +56,8 @@ export interface SessionKey {
 export interface ClaudeSessionStore {
   /** The conversation `key` resumes from, as Claude Code wrote it, or null if none. */
   load(key: SessionKey): Promise<SessionStoreEntry[] | null>;
-  /** Make the chat's own transcript ready for Claude to resume `sessionId` in place. */
-  prepare(sessionId: string): Promise<void>;
+  /** Make the chat's own projects dir ready for Claude to resume in place. */
+  prepare(): Promise<void>;
 }
 
 export function parseJsonl(text: string): SessionStoreEntry[] {
@@ -93,52 +74,21 @@ export function parseJsonl(text: string): SessionStoreEntry[] {
 }
 
 export function createClaudeSessionStore(opts: ClaudeSessionStoreOptions): ClaudeSessionStore {
-  const own = (sessionId: string): string =>
-    chatTranscriptPath(opts.chatDir, opts.folder, sessionId);
-
-  /** Copy a not-yet-migrated session into the chat's own dir. Once. */
-  async function migrate(sessionId: string): Promise<void> {
-    const target = own(sessionId);
-    if (nonEmpty(target)) return;
-    const found = findTranscript({
-      chatDir: opts.chatDir,
-      folder: opts.folder,
-      sessionId,
-      claudeProjectsRoot: opts.claudeProjectsRoot,
-    });
-    if (found === null || found.source === 'chat') return;
-    await mkdir(dirname(target), { recursive: true });
-    const tmp = `${target}.tmp-${process.pid}`;
-    await copyFile(found.path, tmp);
-    await rename(tmp, target);
-    // Sub-agent transcripts and tool results live in `<sessionId>/` beside it.
-    const sibling = join(dirname(found.path), sessionId);
-    if (found.source === 'shared' && existsSync(sibling)) {
-      await cp(sibling, join(dirname(target), sessionId), { recursive: true });
-    }
-    opts.logger.info(
-      { chatId: opts.chatId, sessionId, from: found.source, path: found.path },
-      'claude session: migrated into the chat’s own config dir',
-    );
-  }
-
   return {
     async load(key) {
-      const found = findTranscript({
+      const path = findTranscript({
         chatDir: opts.chatDir,
         folder: opts.folder,
         sessionId: key.sessionId,
-        claudeProjectsRoot: opts.claudeProjectsRoot,
       });
-      if (found === null) return null;
-      const entries = parseJsonl(await readFile(found.path, 'utf8'));
+      if (path === null) return null;
+      const entries = parseJsonl(await readFile(path, 'utf8'));
       if (entries.length === 0) return null;
       return entries;
     },
 
-    async prepare(sessionId) {
+    async prepare() {
       await mkdir(join(chatClaudeDir(opts.chatDir), 'projects'), { recursive: true });
-      await migrate(sessionId);
     },
   };
 }

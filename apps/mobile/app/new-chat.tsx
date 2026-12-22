@@ -35,11 +35,9 @@ import {
   pickAvailableModel,
   type EffortLevel,
   type PermissionMode,
-  lockableAccounts,
   errorCopy,
 } from '@patch/wire';
-import { api, ApiError } from '../src/api/rest';
-import { getWs } from '../src/api/ws';
+import { randomUUID } from 'expo-crypto';
 import { ensureDraftChat } from '@patch/outbox';
 import { FolderPickerSheet } from '../src/components/FolderPickerSheet';
 import { draftDictationChatId } from '@patch/wire/audio';
@@ -51,17 +49,17 @@ import {
   hostNameOf,
   loadLastNewChat,
   saveLastNewChat,
+  submitChange,
   useChatStore,
   usePresenceStore,
-  sendTaskOp,
   useTasksStore,
   useNewChatDraftStore,
   useExperimental,
-  usePreferencesStore,
   useHostModels,
 } from '@patch/client';
 import { dictationSession } from '../src/lib/dictationSession';
 import { deriveChatTitle } from '../src/lib/labels';
+import { useAccountChoice } from '../src/lib/useAccountChoice';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { newChatRoute } from '../src/lib/newChat';
@@ -208,20 +206,15 @@ export default function NewChat(): React.ReactElement {
       ...(model !== null ? { model } : {}),
     });
   }, [draftId, folder, hostId, model]);
-  // The shared accounts a chat on this model could start on (spec/10 —
-  // preferred account); null leaves it to the strategy.
-  const [preferredAccountId, setPreferredAccountId] = React.useState<string | null>(null);
+  // Automatic until a person picks an account; only that pick rides on the spawn (spec/10 § Choosing an account).
+  const [pickedAccountId, setPickedAccountId] = React.useState<string | null>(null);
   const callsOn = useExperimental('experimentalCalls');
-  const sharedSecrets = usePreferencesStore((st) => st.shared?.secrets);
-  const preferable = React.useMemo(() => {
-    // A Bedrock account runs only on its own host, so a host change can rule one out.
-    return lockableAccounts(sharedSecrets, effectiveModel, hostId).filter((a) => a.connected);
-  }, [sharedSecrets, effectiveModel, hostId]);
-  React.useEffect(() => {
-    if (preferredAccountId !== null && !preferable.some((a) => a.id === preferredAccountId)) {
-      setPreferredAccountId(null);
-    }
-  }, [preferable, preferredAccountId]);
+  const preferredAccountId = useAccountChoice({
+    pinnedId: pickedAccountId,
+    ranOnId: null,
+    model: effectiveModel,
+    hostId,
+  }).choice.pinned;
   // Thinking effort: only a pick rides to the new chat (sent as the chat's
   // effort once it exists); untouched, the model decides.
   const [effort, setEffort] = React.useState<EffortLevel | null>(null);
@@ -239,19 +232,12 @@ export default function NewChat(): React.ReactElement {
   const effectiveMode = mode ?? modeForModel(hostModeDefault, effectiveModel);
 
   const chooseFolder = (id: string, picked: string): void => {
-    const h = hosts[id];
-    if (h && !h.online) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.title('hostOffline'), { detail: hostNameOf(h, id) });
-      return;
-    }
     if (id !== hostId) {
       // A model and a mode belong to the host they were picked on; neither
       // carries over to another.
       setModel(null);
       setMode(null);
-      setPreferredAccountId(null);
+      setPickedAccountId(null);
     }
     setHostId(id);
     setFolder(picked);
@@ -262,7 +248,7 @@ export default function NewChat(): React.ReactElement {
   // The first of Send and Call creates the chat; the other gets the same one
   // (the draft remembers it). Once created, the send goes into the chat at
   // once (its uploads follow it there).
-  const createChat = (localId: string): Promise<string> => {
+  const createChat = (): Promise<string> => {
     const pushError = useUiStore.getState().pushError;
     if (hostId === null) {
       pushError(errorCopy.title('chooseHost'));
@@ -272,41 +258,23 @@ export default function NewChat(): React.ReactElement {
       pushError(errorCopy.title('chooseFolder'));
       return Promise.reject(new Error('no folder chosen'));
     }
-    return api
-      .createChat({
-        hostId,
-        folder,
-        localId,
-        ...(model === null ? {} : { model }),
-        ...(mode === null ? {} : { permissionMode: mode }),
-        ...(preferredAccountId === null ? {} : { preferredAccountId }),
-        ...(continuedFrom !== undefined ? { continuedFrom } : {}),
-      })
-      .then((res) => {
-        // Seed the row BEFORE the composer echoes into it and before navigating
-        // (spec/15 § New chat flow): a chat with no store row is invisible to
-        // the WS replay loop, so it would never receive a reply. The server's
-        // echoed folder is the canonical path `chat.spawned` will carry.
-        useChatStore.getState().ensureChat(res.chatId, res.folder);
-        saveLastNewChat({ hostId, folder, model, permissionMode: mode });
-        if (effort !== null) {
-          getWs().send({ type: 'chat.effort_request', chatId: res.chatId, effort });
-        }
-        // The create route does not carry the task (only `chat.spawn_request` does),
-        // so file the chat the same way a task's tick or a move would.
-        if (taskForChat !== undefined) {
-          sendTaskOp({ kind: 'chat.assign', chatId: res.chatId, taskId: taskForChat.id });
-        }
-        return res.chatId;
-      })
-      .catch((e: unknown) => {
-        // The host's `chat.error` for a refused spawn may already have seeded
-        // a row for a chat that does not exist — retract it (web does the same).
-        const body = e instanceof ApiError ? (e.body as { retractChatId?: string } | null) : null;
-        if (body?.retractChatId) useChatStore.getState().removeChat(body.retractChatId);
-        pushError(errorCopy.title('chatNotCreated'), { detail: e as Error });
-        throw e;
-      });
+    const chatId = randomUUID();
+    return submitChange('chat.spawn', {
+      chatId,
+      hostId,
+      folder,
+      ...(model === null ? {} : { model }),
+      ...(mode === null ? {} : { permissionMode: mode }),
+      ...(preferredAccountId === null ? {} : { preferredAccountId }),
+      ...(continuedFrom !== undefined ? { continuedFrom } : {}),
+    }).then(async () => {
+      saveLastNewChat({ hostId, folder, model, permissionMode: mode });
+      if (effort !== null) await submitChange('chat.effort', { chatId, effort });
+      if (taskForChat !== undefined) {
+        await submitChange('chat.assign', { chatId, taskId: taskForChat.id });
+      }
+      return chatId;
+    });
   };
 
   const ensureChat = (): Promise<string> =>
@@ -390,7 +358,7 @@ export default function NewChat(): React.ReactElement {
     effort,
     onEffort: setEffort,
     accountId: preferredAccountId,
-    onAccount: setPreferredAccountId,
+    onAccount: setPickedAccountId,
   };
 
   return (

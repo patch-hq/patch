@@ -7,10 +7,8 @@
 // what had been chosen so far, and the card remounts constantly: switching
 // chats and back (`ChatRoute`'s `key={chatId}` forces it), a reload, opening
 // the chat in another tab, the timeline row's `${seq}-${index}` key shifting.
-// Every one of those silently emptied the form. Worse than losing a selection,
-// it loses the SUBMIT: "Submit is disabled until every question has an answer"
-// (spec/14), so a card that reset itself sits there looking answerable with a
-// dead Send answer button, and the agent is still waiting (User: "i answer and
+// Every one of those silently emptied the form, so answers the user had
+// already given were gone and the agent was still waiting (User: "i answer and
 // it never gets to the chat. on returning, the form is reset").
 //
 // LOCAL ONLY, unlike `composerDraftStore.ts` in `@patch/client`, which is server-owned. A composer

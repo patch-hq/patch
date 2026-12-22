@@ -1,7 +1,7 @@
 // spec/04 § Reminders — a reminder with a cadence is re-injected into the
 // agent's prompt every N turns or N minutes; a plain reminder never is.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 function setup() {
@@ -29,7 +29,7 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
     now: () => clock,
@@ -38,12 +38,14 @@ function setup() {
   return { daemon, prompts, folder, metaStore, advance: (ms: number) => (clock += ms) };
 }
 
-const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const MARK = 'Reminder set on this chat by the user';
 
 async function send(daemon: Daemon, chatId: string, n: number) {
-  await daemon.pump.sendInput({ chatId, message: `m${n}`, localId: `L${n}`, origin: 'machine' });
-  await tick();
+  await daemon.intake.sendInput({ chatId, message: `m${n}`, localId: `L${n}`, origin: 'machine' });
+  await vi.waitFor(() => {
+    expect(daemon.sessionTurns.owes(chatId)).toBe(false);
+    expect(daemon.sessionTurns.isWorking(chatId)).toBe(false);
+  });
 }
 
 describe('periodic reminder injection', () => {

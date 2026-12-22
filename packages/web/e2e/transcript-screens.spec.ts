@@ -9,13 +9,11 @@ for (const [name, size] of SIZES) {
   test.describe(name, () => {
     test.use({ viewport: size });
 
-    test('a running delegate shows as its own chip and as its card, with its controls', async ({
+    test('a running delegate shows as a block in the agent row and as its card, with its controls', async ({
       page,
     }) => {
       await page.goto('/app/dev-harness.html?chat=chat_delegate');
-      // The header's call button leaves a phone little room: one agent may read "1 agent".
-      await page.locator('[data-testid=running-chip], [data-testid=running-count-chip]').click();
-      await expect(page.getByTestId('running-item')).toHaveCount(1);
+      await expect(page.getByTestId('agent-block')).toHaveCount(1);
       const card = page.locator('[data-delegate="true"]');
       await expect(card).toHaveCount(1);
       await expect(card.getByTestId('tool-source')).toHaveText('Agents · Running');

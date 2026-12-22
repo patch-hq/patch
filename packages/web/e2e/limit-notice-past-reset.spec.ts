@@ -29,6 +29,7 @@ function chatState(page: Page, state: string): Promise<void> {
       permissionMode: 'auto',
       chatStatus: { state: a, since: 0 },
       lastUpdated: Date.now(),
+      lastActivityAt: Date.now(),
     });
   }, state);
 }
@@ -60,6 +61,7 @@ function parkedState(page: Page): Promise<void> {
         },
       },
       lastUpdated: Date.now(),
+      lastActivityAt: Date.now(),
     });
   });
 }

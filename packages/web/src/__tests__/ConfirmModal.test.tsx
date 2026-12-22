@@ -1,17 +1,15 @@
+import { api as sharedApi } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ConfirmModal } from '../components/ConfirmModal.js';
-import { ChatBar } from '../components/ChatBar.js';
+import { QuietBar } from './helpers/QuietBar.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { type ChatRow, useChatStore } from '@patch/client';
-import { api } from '../api/rest.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {
-    deleteChat: vi.fn(),
-    pinChat: vi.fn(),
-    archiveChat: vi.fn(),
     getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
   },
 }));
@@ -36,6 +34,7 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     lastUserActivity: 0,
     readSeq: -1,
     preview: null,
@@ -53,17 +52,15 @@ function row(overrides: Partial<ChatRow> = {}): ChatRow {
   };
 }
 
+let deleteChat: MockInstance<(typeof sharedApi)['deleteChat']>;
+
 describe('ConfirmModal + uiStore.confirm', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
     useUiStore.setState({ confirmDialog: null });
-    vi.mocked(api.deleteChat)
-      .mockReset()
-      .mockResolvedValue(undefined as never);
-    vi.mocked(api.pinChat)
-      .mockReset()
-      .mockResolvedValue(undefined as never);
+    deleteChat = vi.spyOn(sharedApi, 'deleteChat').mockResolvedValue(undefined as never);
+    vi.spyOn(sharedApi, 'pinChat').mockResolvedValue(undefined as never);
   });
   afterEach(() => {
     cleanup();
@@ -180,7 +177,7 @@ describe('ConfirmModal + uiStore.confirm', () => {
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
     render(
       <MemoryRouter>
-        <ChatBar row={row()} />
+        <QuietBar row={row()} />
         <ConfirmModal />
       </MemoryRouter>,
     );
@@ -193,16 +190,15 @@ describe('ConfirmModal + uiStore.confirm', () => {
     expect(modal.textContent).toContain('fix layout');
     fireEvent.click(screen.getByTestId('confirm-ok'));
     await vi.waitFor(() => {
-      expect(api.deleteChat).toHaveBeenCalledWith('c1');
+      expect(deleteChat).toHaveBeenCalledWith('c1', expect.anything());
     });
-    expect(useChatStore.getState().chats['c1']?.status).toBe('deleted');
     confirmSpy.mockRestore();
   });
 
   it('ChatBar delete does nothing when the modal is cancelled', async () => {
     render(
       <MemoryRouter>
-        <ChatBar row={row()} />
+        <QuietBar row={row()} />
         <ConfirmModal />
       </MemoryRouter>,
     );
@@ -214,6 +210,6 @@ describe('ConfirmModal + uiStore.confirm', () => {
     await vi.waitFor(() => {
       expect(screen.queryByTestId('confirm-modal')).not.toBeInTheDocument();
     });
-    expect(api.deleteChat).not.toHaveBeenCalled();
+    expect(deleteChat).not.toHaveBeenCalled();
   });
 });

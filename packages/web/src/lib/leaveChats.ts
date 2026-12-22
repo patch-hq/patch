@@ -5,9 +5,8 @@
 
 import { useEffect } from 'react';
 import { chatIdOf, focusedSubject } from '../model/select.js';
-import { rowsMoved, useChatStore } from '@patch/client';
+import { rowsMoved, useChatStore, useListViewStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { useUiStore } from '../stores/uiStore.js';
 import type { Ref } from '../model/types.js';
 import { nextChatAfterArchive } from './chatGroups.js';
 import { newDraft } from '../model/workspace.js';
@@ -27,12 +26,12 @@ export function leaveChats(chatIds: readonly string[]): void {
   };
   const shown = focusedSubject(useLayoutStore.getState());
   if (isGone(shown)) {
-    const { attentionOnly, chatSort, groupSort } = useUiStore.getState();
+    const { filter, chatSort, groupSort } = useListViewStore.getState();
     const next = nextChatAfterArchive(
       Object.values(useChatStore.getState().chats),
       chatIdOf(shown)!,
       chatIds,
-      attentionOnly,
+      filter === 'unread',
       { chatSort, groupSort },
     );
     openRef(next === null ? newDraft() : { kind: 'chat', chatId: next });

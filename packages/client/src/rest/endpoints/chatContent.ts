@@ -36,18 +36,6 @@ export const chatContentApi = {
     request<{ events: Array<Record<string, unknown>>; nextFromSeq?: number }>(
       `/api/chats/${encodeURIComponent(chatId)}/history?branchId=${encodeURIComponent(opts.branchId)}`,
     ),
-  // spec/14 § Main chat panel — Delegate tool row: the parent tool row's
-  // "Open transcript" action. A subagent is never in the chat registry
-  // (spec/02 § Native subagent dispatch), so this reads its history through
-  // the PARENT instead of the ordinary /api/chats/:id/history route.
-  // `since` returns only events with seq >= since, so a poll fetches the new
-  // tail rather than the whole transcript.
-  getDelegateHistory: (parentId: string, delegateId: string, since?: number) =>
-    request<{ events: Array<Record<string, unknown>>; nextFromSeq?: number }>(
-      `/api/chats/${encodeURIComponent(parentId)}/delegates/${encodeURIComponent(delegateId)}/history${
-        since === undefined ? '' : `?since=${since}`
-      }`,
-    ),
   // GET /api/chats/:id/context — what the chat's agent was handed, at `atSeq` or now.
   chatContext: (chatId: string, atSeq?: number) =>
     request<ChatContextAnswer>(

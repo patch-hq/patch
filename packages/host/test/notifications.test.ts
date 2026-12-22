@@ -13,8 +13,8 @@ import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { ensureSpecialThreads, specialThreadFolder } from '../src/specialThreads.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { ensureSpecialThread, specialThreadFolder } from '../src/specialThreads.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 // The control socket is gated as a whole (spec/02 § Control IPC): every
@@ -37,7 +37,7 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -49,14 +49,17 @@ function setup() {
 describe('special threads — bootstrap', () => {
   it('creates folders + empty CLAUDE.md + chat_state entries on first run', () => {
     const { cwd, metaStore, daemon } = setup();
-    ensureSpecialThreads({
-      patchHome: cwd,
-      metaStore,
-      chatState: daemon.chatState,
-      now: () => 1_700_000_000_000,
-      logger: silent,
-      permissionModeDefault: 'auto',
-    });
+    ensureSpecialThread(
+      {
+        patchHome: cwd,
+        metaStore,
+        chatState: daemon.chatState,
+        now: () => 1_700_000_000_000,
+        logger: silent,
+        permissionModeDefault: 'auto',
+      },
+      'thread_manager',
+    );
     for (const id of ['thread_manager']) {
       const folder = specialThreadFolder(cwd, id as 'thread_manager');
       expect(existsSync(folder)).toBe(true);
@@ -71,24 +74,30 @@ describe('special threads — bootstrap', () => {
 
   it('is idempotent — re-running does not overwrite a user-edited CLAUDE.md', () => {
     const { cwd, metaStore, daemon } = setup();
-    ensureSpecialThreads({
-      patchHome: cwd,
-      metaStore,
-      chatState: daemon.chatState,
-      now: () => 1_700_000_000_000,
-      logger: silent,
-      permissionModeDefault: 'auto',
-    });
+    ensureSpecialThread(
+      {
+        patchHome: cwd,
+        metaStore,
+        chatState: daemon.chatState,
+        now: () => 1_700_000_000_000,
+        logger: silent,
+        permissionModeDefault: 'auto',
+      },
+      'thread_manager',
+    );
     const claude = join(specialThreadFolder(cwd, 'thread_manager'), 'CLAUDE.md');
     writeFileSync(claude, '# user content', 'utf8');
-    ensureSpecialThreads({
-      patchHome: cwd,
-      metaStore,
-      chatState: daemon.chatState,
-      now: () => 1_700_000_000_000,
-      logger: silent,
-      permissionModeDefault: 'auto',
-    });
+    ensureSpecialThread(
+      {
+        patchHome: cwd,
+        metaStore,
+        chatState: daemon.chatState,
+        now: () => 1_700_000_000_000,
+        logger: silent,
+        permissionModeDefault: 'auto',
+      },
+      'thread_manager',
+    );
     expect(readFileSync(claude, 'utf8')).toBe('# user content');
   });
 });

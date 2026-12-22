@@ -3,13 +3,12 @@ import type { SystemLine } from '@patch/wire';
 import type { ChatEvents, EmitContext } from './events.js';
 import type { ForkRun, TurnRequest } from './turnRequest.js';
 import type { TurnError } from '../providerError.js';
+import type { TrackRunner } from './runner/trackRunner.js';
 
 /** What a track's turn does to the chat around it. */
 export interface TurnPolicy {
   /** Its events and its running and settled `chat.state` frames go out live; otherwise they are only logged. */
   broadcast: boolean;
-  /** A usage limit parks it and an empty account fails it over; it takes a place in the resume line. */
-  parks: boolean;
   /** It is the chat's own turn: it takes the chat's queue and notes, and its start and end settle the chat (idle, closing words, title, todos, hooks, goal). */
   settlesChat: boolean;
 }
@@ -17,14 +16,12 @@ export interface TurnPolicy {
 /** The chat's own turn. */
 export const SESSION_TURN_POLICY: TurnPolicy = {
   broadcast: true,
-  parks: true,
   settlesChat: true,
 };
 
-/** A side branch's turn: logged to its own track, owed and parked by nothing, and no business of the chat's. */
+/** A side branch's turn: logged to its own track, and no business of the chat's. */
 export const SIDE_TRACK_POLICY: TurnPolicy = {
   broadcast: false,
-  parks: false,
   settlesChat: false,
 };
 
@@ -60,7 +57,7 @@ export class TurnEvents {
     );
   }
 
-  notice(content: string, line: SystemLine | null, extra: Partial<ChatMessageEvent> = {}): void {
+  notice(content: string, line: SystemLine, extra: Partial<ChatMessageEvent> = {}): void {
     this.events.notice(this.run.chatId, content, line, extra, this.run.ctx);
   }
 
@@ -74,6 +71,8 @@ export class TurnRun {
   readonly abort = new AbortController();
   readonly policy: TurnPolicy;
   readonly events: TurnEvents;
+  /** The runner that started this turn, and judges how it ended. */
+  runner!: TrackRunner;
   /** The prompt as the agent reads it; preflight may add to the request's. */
   prompt: string;
   /** The track this turn writes to, kept even if a fork makes another one active. */
@@ -82,8 +81,6 @@ export class TurnRun {
   turnId: string | undefined;
   /** The harness message being handled, while one is. */
   ref: NativeRef | undefined;
-  /** Between holding the chat and the loop taking over, a throw is the starter's to clean up. */
-  starting = false;
   startedAt = 0;
   /** The seq of the bubble the whole run belongs to; every rung of a retry points at it. */
   anchorSeq: number | undefined;
@@ -96,8 +93,6 @@ export class TurnRun {
   usage: Record<string, unknown> | undefined;
   /** A reply still streaming: the seq its first delta reserved, and what has arrived. */
   pendingDelta: { seq: number; text: string } | undefined;
-  /** The provider's output for this run has shown it took the message (`TurnLoop.feed`). */
-  acknowledged = false;
   /** Model output or a tool call has been seen. */
   didSomething = false;
   /** callId -> when the tool call began, for calls not yet returned. */

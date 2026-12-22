@@ -29,3 +29,12 @@ export function useToastClock<Id>(
   }, [transient, held, dismiss, toast.id]);
   return { hold };
 }
+
+/** The one button a toast shows: its named action, else Retry when it carries a retry. */
+export function toastAction(toast: {
+  action?: { label: string; run: () => void } | null | undefined;
+  retry?: (() => void) | null | undefined;
+}): { label: string; run: () => void } | null {
+  if (toast.action) return toast.action;
+  return toast.retry ? { label: 'Retry', run: toast.retry } : null;
+}

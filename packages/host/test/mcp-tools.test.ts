@@ -18,7 +18,7 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC); the MCP child
@@ -37,7 +37,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: silent,
   });
@@ -195,6 +195,8 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_end_call',
         'patch_experimental_list',
         'patch_experimental_set',
+        'patch_hosts',
+        'patch_manager',
         'patch_switch_call',
         'patch_play_audio',
         'patch_goal_get',
@@ -682,7 +684,7 @@ describe('patch_activity — full MCP round-trip with a configured getActivity',
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: silent,
   });
@@ -853,7 +855,7 @@ describe('patch_search_chats — full MCP round-trip with a configured searchAcc
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: silent,
   });
@@ -936,7 +938,7 @@ describe('timer tools — full MCP round-trip through the shared timers request'
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: silent,
   });
@@ -1023,7 +1025,7 @@ describe('screen tools — full MCP round-trip through the shared screens reques
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: silent,
   });

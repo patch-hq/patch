@@ -55,9 +55,10 @@ async function world(messages = 5) {
 }
 
 describe('a patch_agent subagent', () => {
-  async function withChild() {
+  it('is read like any chat, and says whose it is', async () => {
     const w = await world();
-    await w.records.noteParent('kid', 'c1');
+    const kid = { ...row, chatId: 'kid', subagentOf: 'c1' } as ChatSummary;
+    const chatState = { open: async (id: string) => (id === 'kid' ? kid : undefined) };
     await w.records.append([
       {
         type: 'chat.message',
@@ -68,29 +69,14 @@ describe('a patch_agent subagent', () => {
         createdAt: 2000,
       } as WireEvent,
     ]);
-    return w;
-  }
-
-  it('peeks through its parent even though it is not in the registry', async () => {
-    const out = await peekChat((await withChild()).deps, 'kid');
-    expect(out.ok).toBe(true);
-    if (!out.ok) return;
-    expect(out.result.chat_state).toMatchObject({
+    const deps = { chatState, records: w.records };
+    const peek = await peekChat(deps, 'kid');
+    expect(peek.ok && peek.result.chat_state).toMatchObject({
       chatId: 'kid',
       subagentOf: 'c1',
       lastMessage: 'ok',
     });
-  });
-
-  it('reads its history', async () => {
-    const out = await chatHistory((await withChild()).deps, 'kid');
-    expect(out.ok).toBe(true);
-  });
-
-  it('is still not found when its parent is unknown', async () => {
-    const w = await world();
-    await w.records.noteParent('orphan', 'nope');
-    expect((await peekChat(w.deps, 'orphan')).ok).toBe(false);
+    expect((await chatHistory(deps, 'kid')).ok).toBe(true);
   });
 });
 
