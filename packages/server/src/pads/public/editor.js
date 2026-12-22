@@ -69,7 +69,6 @@
     if (e.source !== window.parent || !d) return;
     if (d.type === 'pad:host') {
       hostSends = d.send === true;
-      panelSig = null;
       renderPanel();
       return;
     }
@@ -1106,7 +1105,14 @@
   var panelSig = null;
   function renderPanel() {
     var held = queue.held();
-    var sig2 = JSON.stringify([state.screens, state.changes, state.batches, sending, held]);
+    var sig2 = JSON.stringify([
+      state.screens,
+      state.changes,
+      state.batches,
+      sending,
+      held,
+      hostSends,
+    ]);
     if (sig2 === panelSig) return;
     panelSig = sig2;
     var pending = state.changes.filter(function (c) {
