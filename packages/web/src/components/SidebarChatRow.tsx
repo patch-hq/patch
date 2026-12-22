@@ -437,7 +437,6 @@ export const ChatRowView = memo(function ChatRowView({
           menu.openAt(e);
         }}
         title={title}
-        data-tooltip-full
       >
         {badge === 'signin' ? (
           // Waiting for sign-in carries its Sign in action on the row too

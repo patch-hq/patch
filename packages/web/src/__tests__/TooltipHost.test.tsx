@@ -324,30 +324,22 @@ describe('TooltipHost — detached trigger', () => {
     expect(screen.queryByTestId('app-tooltip')).toBeNull();
   });
 
-  it('does not cut copy on a control that opts out with data-tooltip-full', () => {
-    const long = 'Claude Code returned an error result: You have hit your limit for this account';
+  it('shows long copy in full', () => {
+    const long =
+      'Patch tablet recipe screen Christmas Day\nportfolio · work mode on the kitchen tablet for the whole day';
     render(
       <>
-        <button data-testid="full" title={long} data-tooltip-full="">
-          x
-        </button>
-        <button data-testid="cut" title={long}>
+        <button data-testid="long" title={long}>
           x
         </button>
         <TooltipHost />
       </>,
     );
-    fireEvent.mouseOver(screen.getByTestId('full'));
+    fireEvent.mouseOver(screen.getByTestId('long'));
     act(() => {
       vi.advanceTimersByTime(500);
     });
     expect(screen.getByTestId('app-tooltip').textContent).toBe(long);
-    fireEvent.mouseOut(screen.getByTestId('full'));
-    fireEvent.mouseOver(screen.getByTestId('cut'));
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
-    expect(screen.getByTestId('app-tooltip').textContent?.endsWith('…')).toBe(true);
   });
 
   it('draws no bubble when the title only repeats text the element already shows in full', () => {

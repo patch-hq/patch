@@ -178,7 +178,6 @@ export function StatusBadge({
         data-testid="badge-errored"
         aria-label="failed"
         title={failureReason || title}
-        data-tooltip-full={failureReason ? '' : undefined}
       >
         <TriangleAlert size={14} strokeWidth={2.25} aria-hidden />
       </span>
