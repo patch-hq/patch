@@ -754,6 +754,9 @@ importers:
       '@patch/client':
         specifier: workspace:*
         version: link:../client
+      '@patch/editor':
+        specifier: workspace:*
+        version: link:../editor
       '@patch/outbox':
         specifier: workspace:*
         version: link:../outbox

@@ -38,6 +38,8 @@ function makeHandlers(): ShortcutHandlers {
     onNextChat: vi.fn(),
     onCheatSheet: vi.fn(),
     onToggleTerminal: vi.fn(),
+    onToggleFiles: vi.fn(),
+    onQuickOpen: vi.fn(),
     onCaptureScreen: vi.fn(),
     onCloseTab: vi.fn(),
     onPrevTab: vi.fn(),

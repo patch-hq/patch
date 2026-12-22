@@ -75,10 +75,8 @@
 @import './styles/features/meeting/setup.css';
 @import './styles/features/meeting/meeting.css';
 
-@import './styles/features/files/browse.css';
-@import './styles/features/files/editor.css';
-@import './styles/features/files/documents.css';
 @import './styles/features/files/annotator.css';
+@import './styles/features/files/files.css';
 @import './styles/features/files/terminal.css';
 
 @import './styles/features/pads.css';

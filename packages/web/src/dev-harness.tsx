@@ -100,6 +100,8 @@ import { loadLayout, saveLayout } from './layout/persist.js';
 import { openPath, openRef, toggleRef } from './lib/open.js';
 import { focusedChatId, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
+import { useFilesUiStore } from './files/filesUiStore.js';
+import { QuickOpen } from './files/QuickOpen.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs } from './api/ws.js';
 import { DEFAULT_SHARED_SETTINGS, type TaskArea, type TaskItem, type TaskOp } from '@patch/wire';
@@ -4543,6 +4545,14 @@ function recordingHandlers(): ShortcutHandlers {
     onNextChat: record('nextChat'),
     onCheatSheet: record('cheatSheet'),
     onCaptureScreen: record('captureScreen'),
+    onToggleFiles: () => {
+      record('toggleFiles')();
+      useFilesUiStore.getState().toggleMode();
+    },
+    onQuickOpen: () => {
+      record('quickOpen')();
+      useFilesUiStore.getState().setQuickOpen(true);
+    },
     // ⌃` (spec/14 § Panes and tabs): recorded AND wired to the real layoutStore action.
     onToggleTerminal: () => {
       record('toggleTerminal')();
@@ -4752,6 +4762,7 @@ function Harness(): JSX.Element {
         <SideThreadsPanel floating />
         <ConfirmModal />
         <PromptModal />
+        <QuickOpen />
         <ChoiceModal />
         {/* Mirrors AppShell: the toast queue is the app's ONE error surface
             (spec/12 § Principles), so e2e can see what a failure actually

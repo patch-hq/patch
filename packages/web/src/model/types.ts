@@ -28,6 +28,7 @@ export const KINDS = {
   view: { id: ['chatId', 'viewId'], data: [], home: 'chat' },
   lifecycle: { id: ['section'], data: ['folder?', 'host?'], home: 'self' },
   web: { id: ['url'], data: [], home: 'self' },
+  file: { id: ['hostId', 'path'], data: ['line?'], home: 'self', dirtyAware: true },
 } as const satisfies Record<
   string,
   {

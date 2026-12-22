@@ -1,0 +1,55 @@
+import { relativeTime, useChangesStore, useChatStore } from '@patch/client';
+import { FileText } from 'lucide-react';
+import { useEffect, type JSX } from 'react';
+import { deriveChatTitle } from '../../lib/chatTitle.js';
+import { openFile } from '../openFile.js';
+
+const SHOWN = 6;
+
+function ChangedRow({
+  hostId,
+  path,
+  chatId,
+  state,
+  at,
+}: {
+  hostId: string;
+  path: string;
+  chatId: string;
+  state: 'editing' | 'done';
+  at: number;
+}): JSX.Element {
+  const chat = useChatStore((s) => s.chats[chatId]?.name ?? null);
+  const slash = path.lastIndexOf('/');
+  return (
+    <div className="fx-chg" data-testid="changed-row" onClick={() => openFile(hostId, path)}>
+      <FileText size={14} aria-hidden />
+      <div>
+        <div className="nm">
+          {path.slice(slash + 1)}
+          {state === 'editing' ? <span className="fx-live" /> : null}
+        </div>
+        <div className="sub">
+          {state === 'editing' ? 'editing now' : relativeTime(at)} · {deriveChatTitle(chat)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The files agents changed lately on this host, newest first. */
+export function ChangedList({ hostId }: { hostId: string }): JSX.Element | null {
+  const changes = useChangesStore((s) => s.byHost[hostId]);
+  useEffect(() => {
+    void useChangesStore.getState().load(hostId);
+  }, [hostId]);
+  if (!changes || changes.length === 0) return null;
+  return (
+    <section data-testid="changed-list">
+      <div className="fx-exp-sec">Changed</div>
+      {changes.slice(0, SHOWN).map((c) => (
+        <ChangedRow key={c.path} hostId={hostId} {...c} />
+      ))}
+    </section>
+  );
+}

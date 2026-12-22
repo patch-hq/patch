@@ -441,6 +441,24 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
       (Web, { ref, tab }) => <Web tabId={tab.id} url={ref.url} />,
     ),
   },
+  file: {
+    title: (r) => r.path.slice(r.path.lastIndexOf('/') + 1),
+    icon: FileText,
+    path: (r) =>
+      `/files/${enc(r.hostId)}${r.path.split('/').map(enc).join('/')}${query({ line: r.line })}`,
+    parse: (url) => {
+      const [head, hostId, ...rest] = segments(url);
+      return head === 'files' && hostId && rest.length > 0
+        ? { kind: 'file', hostId, path: `/${rest.join('/')}`, ...pick(url, ['line']) }
+        : null;
+    },
+    Content: content(
+      () => import('../files/FileTab.js').then((m) => m.FileTab),
+      (Tab, { ref, tab, focused }) => (
+        <Tab hostId={ref.hostId} path={ref.path} line={ref.line} tabId={tab.id} focused={focused} />
+      ),
+    ),
+  },
 };
 
 export function pathOf(ref: Ref): string {

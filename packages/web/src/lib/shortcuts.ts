@@ -66,6 +66,10 @@ export interface ShortcutHandlers {
   onCheatSheet(): void;
   /** ⌃` toggles the chat's terminal drawer (spec/14 § Terminal). */
   onToggleTerminal(): void;
+  /** ⌘E — the sidebar's Chats / Files switch (spec/14 § Files). */
+  onToggleFiles(): void;
+  /** ⌘P — the find-a-file box (spec/14 § Files). */
+  onQuickOpen(): void;
   /** ⌘⇧K — send what is on screen to the server for agents to read. */
   onCaptureScreen(): void;
   /** ⌘W — close the active pane's active tab (spec/14 § Panes and tabs). */
@@ -244,6 +248,20 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     action: 'Toggle terminal',
     scope: other('Chat focused'),
     feature: 'experimentalTerminal',
+  },
+  {
+    keys: '⌘ E',
+    ids: ['toggleFiles'],
+    action: 'Switch the sidebar between Chats and Files',
+    scope: ANYWHERE,
+    feature: 'experimentalFiles',
+  },
+  {
+    keys: '⌘ P',
+    ids: ['quickOpen'],
+    action: 'Find a file',
+    scope: ANYWHERE,
+    feature: 'experimentalFiles',
   },
   {
     keys: '⌘ ⇧ K',
@@ -483,6 +501,16 @@ export function useShortcuts(handlers: ShortcutHandlers, scope: ShortcutScopeSta
       if (is('toggleTerminal')) {
         e.preventDefault();
         handlers.onToggleTerminal();
+        return;
+      }
+      if (is('toggleFiles')) {
+        e.preventDefault();
+        handlers.onToggleFiles();
+        return;
+      }
+      if (is('quickOpen')) {
+        e.preventDefault();
+        handlers.onQuickOpen();
         return;
       }
       if (is('captureScreen')) {

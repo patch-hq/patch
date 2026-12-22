@@ -46,6 +46,8 @@ export type ActionId =
   | 'archiveCurrent'
   | 'searchChats'
   | 'toggleTerminal'
+  | 'toggleFiles'
+  | 'quickOpen'
   | 'captureScreen'
   | 'globalVoice'
   | 'prevTab'
@@ -114,6 +116,8 @@ export const ACTIONS: ActionDef[] = [
   def('archiveCurrent', 'Archive current chat', '⌘⌥A'),
   def('toggleArchived', 'Toggle archived view', '⌘⇧A'),
   def('toggleTerminal', 'Toggle terminal', '⌃`'),
+  def('toggleFiles', 'Switch the sidebar between Chats and Files', '⌘E'),
+  def('quickOpen', 'Find a file', '⌘P'),
   def('captureScreen', 'Capture this screen for agents', '⌘⇧K'),
   def('closeTab', 'Close tab', '⌘W'),
   def('prevTab', 'Previous tab', '⌘⌥←'),

@@ -5,6 +5,7 @@ import type { JSX } from 'react';
 import {
   Archive,
   CircleAlert,
+  Folder,
   Globe,
   MoreHorizontal,
   PackageOpen,
@@ -12,6 +13,7 @@ import {
   SquareTerminal,
 } from 'lucide-react';
 import { SPECIAL_THREAD_IDS, headerPill } from '@patch/wire';
+import { useFilesUiStore } from '../files/filesUiStore.js';
 import { toggleRef, openRef, openPath } from '../lib/open.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { findTab } from '../model/select.js';
@@ -100,6 +102,18 @@ export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
             onOpenVoiceSettings={() => openPath('/settings/voice')}
           />
         </span>
+        {filesOn && row.folder && row.hostId ? (
+          <button
+            type="button"
+            className="head-action group-tool"
+            data-testid="chat-tool-files"
+            aria-label="Files"
+            title="Files"
+            onClick={() => useFilesUiStore.getState().showFolder(row.hostId, row.folder)}
+          >
+            <Folder size={16} aria-hidden />
+          </button>
+        ) : null}
         {filesOn || terminalOn ? (
           <ToolButton
             tabRef={{ kind: 'browser', chatId }}

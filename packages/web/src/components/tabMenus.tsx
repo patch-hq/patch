@@ -34,7 +34,6 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
   const timeline = useChatStore((s) => (chatId ? s.timelines[chatId] : undefined));
   const pads = usePadsStore((s) => s.pads);
   const terminalOn = useExperimental('experimentalTerminal');
-  const filesOn = useExperimental('experimentalFiles');
   const inboxOn = useExperimental('experimentalInbox');
   const waitingOn = useExperimental('experimentalWaiting');
   const triageOn = useExperimental('experimentalTriage');
@@ -86,7 +85,7 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
       entry('new-settings', 'Settings', { kind: 'settings' }, 'Pages'),
     );
     return out;
-  }, [open, chatId, chatName, timeline, pads, terminalOn, filesOn, triageOn, waitingOn, inboxOn]);
+  }, [open, chatId, chatName, timeline, pads, terminalOn, triageOn, waitingOn, inboxOn]);
 }
 
 /** A tab's right-click menu: Rename (a chat), Open in new window, Close tab (group, for the subject), Close other tabs. */

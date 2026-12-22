@@ -124,6 +124,8 @@ import { getDesktopBridge } from './lib/desktopBridge.js';
 import { initNotificationActionBridge } from './lib/notificationActionBridge.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
+import { useFilesUiStore } from './files/filesUiStore.js';
+import { QuickOpen } from './files/QuickOpen.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
 import { useNotificationLevelSync } from './lib/useNotificationLevelSync.js';
 // The last dictate-chord press went to a Pad, so its release is not a voice note's.
@@ -533,6 +535,12 @@ export function AppShell(): JSX.Element {
             ui.pushError(errorCopy.failed('screenshot'), { detail: err as Error }),
           );
       },
+      onToggleFiles: () => {
+        if (experimentalOn('experimentalFiles')) useFilesUiStore.getState().toggleMode();
+      },
+      onQuickOpen: () => {
+        if (experimentalOn('experimentalFiles')) useFilesUiStore.getState().setQuickOpen(true);
+      },
       onToggleTerminal: () => {
         if (!experimentalOn('experimentalTerminal')) return;
         // ⌃` — spec/14 § Terminal. Only meaningful on a live chat: a terminal
@@ -685,6 +693,7 @@ export function AppShell(): JSX.Element {
       <SpeechSetupModal />
       <FeatureSetupModal />
       <PromptModal />
+      <QuickOpen />
       <ChoiceModal />
       <TooltipHost />
     </div>
