@@ -2,6 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -87,43 +88,80 @@ function fakeSpawn(exitCode: number, printed: string) {
   return { impl, calls };
 }
 
-test('runs the published installer with the code as environment, not as shell text', async () => {
+/** A folder of carried host builds, holding one whose installer prints what it was run with. */
+function carried(installer = 'echo "installed: $* code=$PATCH_PAIRING_CODE"'): string {
+  const root = mkdtempSync(join(tmpdir(), 'patch-carried-'));
+  const build = join(root, 'patch-host-1.2.3-darwin-arm64');
+  const hostDir = join(root, 'host');
+  mkdirSync(build);
+  mkdirSync(hostDir);
+  writeFileSync(join(build, 'install'), `#!/bin/sh\n${installer}\n`, { mode: 0o755 });
+  execFileSync('tar', [
+    '-czf',
+    join(hostDir, 'patch-host-1.2.3-darwin-arm64.tar.gz'),
+    '-C',
+    root,
+    'patch-host-1.2.3-darwin-arm64',
+  ]);
+  return hostDir;
+}
+
+test('installs the carried build, with the code as environment and not as shell text', async () => {
   const { impl, calls } = fakeSpawn(0, 'service started');
   const res = await installLocalHost({
     serverUrl: 'https://s',
     code: CODE,
     home: '/Users/t',
+    hostDir: carried(),
     spawnImpl: impl,
   });
   assert.deepEqual(res, { ok: true, exitCode: 0, output: 'service started' });
   assert.equal(calls.length, 1);
   assert.equal(calls[0]!.args.join(' ').includes(CODE), false);
+  assert.equal(calls[0]!.args.join(' ').includes('curl'), false);
   assert.equal(calls[0]!.env['PATCH_PAIRING_CODE'], CODE);
   assert.equal(calls[0]!.env['PATCH_SERVER_URL'], 'https://s');
   assert.equal(calls[0]!.env['HOME'], '/Users/t');
 });
 
-test("a failed install says so, with the installer's own words", async () => {
-  const { impl } = fakeSpawn(75, 'the pairing code could not be submitted');
+test('runs the installer from inside the carried build, joined to the server', async () => {
   const res = await installLocalHost({
     serverUrl: 'https://s',
     code: CODE,
-    home: '/h',
-    spawnImpl: impl,
+    home: mkdtempSync(join(tmpdir(), 'patch-home-')),
+    hostDir: carried(),
+  });
+  assert.equal(res.ok, true, res.output);
+  assert.match(
+    res.output,
+    new RegExp(`installed: --server https://s --non-interactive code=${CODE}`),
+  );
+});
+
+test("a failed install says so, with the installer's own words", async () => {
+  const res = await installLocalHost({
+    serverUrl: 'https://s',
+    code: CODE,
+    home: mkdtempSync(join(tmpdir(), 'patch-home-')),
+    hostDir: carried('echo "the pairing code could not be submitted" >&2; exit 75'),
   });
   assert.equal(res.ok, false);
   assert.equal(res.exitCode, 75);
   assert.match(res.output, /could not be submitted/);
 });
 
-test('an installer that cannot be downloaded is a failed install', async () => {
+test('an app that carries no host build says so and runs nothing', async () => {
+  const { impl, calls } = fakeSpawn(0, '');
   const res = await installLocalHost({
-    serverUrl: 'http://127.0.0.1:9',
+    serverUrl: 'https://s',
     code: CODE,
-    home: mkdtempSync(join(tmpdir(), 'patch-home-')),
+    home: '/h',
+    hostDir: join(tmpdir(), 'patch-no-such-folder'),
+    spawnImpl: impl,
   });
   assert.equal(res.ok, false);
-  assert.notEqual(res.exitCode, 0);
+  assert.match(res.output, /carries 0 host builds/);
+  assert.equal(calls.length, 0);
 });
 
 test('refuses something that is not a pairing code without running anything', async () => {
@@ -132,11 +170,13 @@ test('refuses something that is not a pairing code without running anything', as
     serverUrl: 'https://s',
     code: 'x;y',
     home: '/h',
+    hostDir: '/nowhere',
     spawnImpl: impl,
   });
   assert.equal(res.ok, false);
   assert.equal(calls.length, 0);
 });
+
 test('the name the person chose travels to the installer as environment', async () => {
   const { impl, calls } = fakeSpawn(0, '');
   await installLocalHost({
@@ -144,6 +184,7 @@ test('the name the person chose travels to the installer as environment', async 
     code: CODE,
     home: '/h',
     name: "Tom's MacBook Pro",
+    hostDir: carried(),
     spawnImpl: impl,
   });
   assert.equal(calls[0]!.env['PATCH_HOST_NAME'], "Tom's MacBook Pro");
