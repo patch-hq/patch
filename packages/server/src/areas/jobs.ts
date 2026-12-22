@@ -46,6 +46,7 @@ export function openJobStore(
   core: CoreArea,
 ): JobsInterface & AddressBook {
   if (opts.jobsStore) return opts.jobsStore;
+  const home = process.env['PATCH_SERVER_HOME'];
   const store = new JobStore({
     dataDir: core.accountDir,
     addressKeyStore: () =>
@@ -54,7 +55,7 @@ export function openJobStore(
         dataDir: core.serverDir,
         keysDir: defaultKeysDir(),
       }),
-    keepPlainSecrets: openCheckPending(process.env['PATCH_SERVER_HOME'] ?? ''),
+    keepPlainSecrets: home !== undefined && openCheckPending(home),
     logger: core.log.child({ component: 'job-store' }),
     // Tests pass a registry rather than a data dir and must not accumulate fs watchers.
     watch: opts.jobsWatch ?? opts.dataDir !== undefined,
