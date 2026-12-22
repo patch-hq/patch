@@ -2,7 +2,7 @@
 // every CRUD surface (REST `/api/hooks`, direct file edits loaded by the
 // store), mirroring `../jobs/validate.ts`.
 
-import jsonata from 'jsonata';
+import { filterSyntaxError } from '../jobs/filter.js';
 import { SUPPORTED_HOOK_WHENS, type HookCreateBody, type HookPatchBody } from './types.js';
 
 export class HookValidationError extends Error {
@@ -50,13 +50,9 @@ export function assertValidHookBody(
   }
   const filter = body.gate?.filter;
   if (typeof filter === 'string' && filter.length > 0) {
-    try {
-      jsonata(filter);
-    } catch (err) {
-      throw new HookValidationError(
-        `invalid JSONata (gate.filter): ${(err as Error).message}`,
-        'gate.filter',
-      );
+    const invalid = filterSyntaxError(filter);
+    if (invalid !== null) {
+      throw new HookValidationError(`invalid JSONata (gate.filter): ${invalid}`, 'gate.filter');
     }
   }
 }

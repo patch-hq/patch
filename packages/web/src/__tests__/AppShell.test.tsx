@@ -768,20 +768,20 @@ describe('AppShell', () => {
     expect(screen.getByTestId('cheat-sheet')).toBeInTheDocument();
   });
 
-  it('⌘1 jumps to the Manager chat when present; is a no-op when absent', async () => {
+  it('⌘⇧M jumps to the Manager chat when present; is a no-op when absent', async () => {
     await renderShell('/', [makeRow(SPECIAL_THREAD_IDS.manager, { name: 'Manager' })]);
     await waitFor(() =>
       expect(useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]).toBeDefined(),
     );
-    fireEvent.keyDown(window, { key: '1', metaKey: true });
+    fireEvent.keyDown(window, { key: 'm', metaKey: true, shiftKey: true });
     await waitFor(() =>
       expect(focusedChatId(useLayoutStore.getState())).toBe(SPECIAL_THREAD_IDS.manager),
     );
   });
 
-  it('⌘1 with no Manager chat known is a no-op', async () => {
+  it('⌘⇧M with no Manager chat known is a no-op', async () => {
     await renderShell('/', []);
-    fireEvent.keyDown(window, { key: '1', metaKey: true });
+    fireEvent.keyDown(window, { key: 'm', metaKey: true, shiftKey: true });
     expect(focusedChatId(useLayoutStore.getState())).toBeNull();
   });
 

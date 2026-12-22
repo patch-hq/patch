@@ -40,9 +40,9 @@ describe('AccountControl', () => {
 
   it('reads Automatic with the account the chat is on, and lists Automatic first', () => {
     render(<AccountControl chatId="c1" />);
-    expect(screen.getByTestId('chat-account')).toHaveTextContent('Automatic · on work');
+    expect(screen.getByTestId('chat-account')).toHaveTextContent('Auto (work)');
     act(() => seed({ id: 'a1', label: 'Default' }));
-    expect(screen.getByTestId('chat-account')).toHaveTextContent('Automatic · on Default');
+    expect(screen.getByTestId('chat-account')).toHaveTextContent('Auto (Default)');
     fireEvent.click(screen.getByTestId('chat-account'));
     const options = screen.getAllByRole('option');
     expect(options.map((o) => o.textContent)).toEqual(['Automatic✓', 'Default', 'work']);

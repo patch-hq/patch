@@ -62,6 +62,7 @@ import {
 import { EventBuffer, DEFAULT_BUFFER_PER_CHAT } from './eventBuffer.js';
 import type { InboxCursor } from './inboxCursor.js';
 import type { Outbox } from './outbox.js';
+import { ServerAddressRefused } from './serverAddress.js';
 import { classifyDrop, describeDrop, type LinkDrop } from './linkDropCause.js';
 
 /**
@@ -93,7 +94,10 @@ export const DEFAULT_HEARTBEAT_MISSES_ALLOWED = 3;
 const compatSeen = new Set<string>();
 
 export interface ServerLinkOptions {
-  /** ws:// or wss:// URL of the patch-server, e.g. ws://server:3000/ws. */
+  /**
+   * The server's WebSocket address, e.g. `wss://<host>/ws`. A function that
+   * throws `ServerAddressRefused` keeps the link down without retrying.
+   */
   url: string | (() => string);
   /** EdDSA-JWT daemonKey read from ~/.patch/daemon.key. */
   daemonKey: string;
@@ -500,6 +504,12 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
     try {
       socket = wsFactory(typeof opts.url === 'function' ? opts.url() : opts.url);
     } catch (err) {
+      if (err instanceof ServerAddressRefused) {
+        // Nothing but a change to this host's own configuration, which takes a
+        // restart, makes the address diallable: the link stays down.
+        log.error({ err }, 'server-link: not dialling the server');
+        return;
+      }
       log.error({ err }, 'server-link: failed to construct WebSocket');
       scheduleReconnect();
       return;

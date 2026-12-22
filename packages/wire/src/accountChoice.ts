@@ -17,7 +17,7 @@ export interface AccountOption {
 export interface AccountChoice {
   /** The pin in force: `pinnedId` when this model and host can run on it, else null. */
   pinned: string | null;
-  /** The closed picker: the pinned account, or `Automatic · on Work` once a turn has run. */
+  /** The closed picker: the pinned account, or `Auto (Work)` once a turn has run. */
   label: string;
   /** The account an Automatic chat is on or starts on; undefined when not known. */
   automaticOn: string | undefined;
@@ -58,7 +58,7 @@ export function accountChoice(input: {
         ? labelOf(pinned)!
         : automaticOn === undefined
           ? 'Automatic'
-          : `Automatic · on ${automaticOn}`,
+          : `Auto (${automaticOn})`,
     automaticOn,
     choosable: held.length >= 2,
     options: [

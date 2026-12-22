@@ -6,6 +6,13 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { WebhookCheck, WebhookRejection } from '@patch/wire/jobs';
 import { readSource, type WebhookRequest } from './source.js';
 
+/**
+ * Longest received signature and signed text a rejection carries. The signed
+ * text holds the body, and a rejection is anyone's to cause, so it is the start
+ * that is kept: enough to see what was signed.
+ */
+export const SIGNATURE_DETAIL_KEEP = 4 * 1024;
+
 export interface SignatureDetail {
   received: string;
   expected: string;
@@ -120,9 +127,9 @@ function checkSignature(
       ok: false,
       rejection: { code: 'mismatch', field: check.header },
       signature: {
-        received: candidates[0] as string,
+        received: (candidates[0] as string).slice(0, SIGNATURE_DETAIL_KEEP),
         expected: expected.toString(check.encoding),
-        signedText: signed.toString('utf8'),
+        signedText: signed.toString('utf8', 0, SIGNATURE_DETAIL_KEEP),
       },
     };
   }

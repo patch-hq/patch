@@ -70,6 +70,8 @@ export interface BuildOptions {
   logger?: boolean | object;
   /** Names at the top of the data folder the server itself holds open, such as its listening socket. */
   keepInDataDir?: string[];
+  /** Which proxy header names the caller (edge/trusted-proxy.ts). Absent: none is believed. */
+  edge?: import('./edge/index.js').TrustedProxySetting;
   /** Where an address is, for sign-in requests (`ip-geo.ts` when unset). Tests inject. */
   locateIp?: (ip: string) => Promise<GeoResult>;
   webDistDir?: string;
