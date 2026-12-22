@@ -5,10 +5,10 @@
 //   - `?link=`: a link from `links.ts`. A signed-in browser that opened the bare
 //     address is given one that may also save the page's state; "anyone with the
 //     link" sharing gives one that may only read.
-//   - `?sig=`: what the chat card carries, signed over (chat, artifact).
-// The bare address carries neither, so it needs sign-in.
+// The bare address, which is what a chat card carries, has none, so it needs
+// sign-in: a surface asks for a link with its credential before it loads one.
 
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -23,7 +23,7 @@ const SHARE_TTL_MS = 30 * 24 * 3600 * 1000;
 /** A `.share` file that holds a bare token: the `?share=<token>` form of share link. */
 const OLD_SHARE_RE = /^[0-9a-f]{64}$/;
 
-export type LinkQuery = { sig?: string; link?: string; share?: string };
+export type LinkQuery = { link?: string; share?: string };
 
 export type ArtifactAccess =
   | { scope: LinkScope }
@@ -55,10 +55,10 @@ export function artifactPath(chatId: string, artifactId: string): string {
 }
 
 export interface ArtifactLinks {
-  /** The in-app link handed back at publish. */
-  appUrl(chatId: string, artifactId: string): string;
+  /** The address with a read link on it, for a surface's image, video or download. */
+  readUrl(chatId: string, artifactId: string, expiresAt: number): string;
   hasBearer(req: FastifyRequest): Promise<boolean | 'invalid'>;
-  /** What the request may do: a bearer and the in-app link may write, a link has its own scope. */
+  /** What the request may do: a bearer may write, a link has its own scope. */
   access(
     req: FastifyRequest<{ Querystring: LinkQuery }>,
     chatId: string,
@@ -90,8 +90,6 @@ export function createArtifactLinks(
     const y = Buffer.from(b);
     return x.length === y.length && timingSafeEqual(x, y);
   };
-  const appSig = (chatId: string, artifactId: string): string =>
-    createHmac('sha256', secret).update(`app|${chatId}|${artifactId}`).digest('hex');
   const resource = (chatId: string, artifactId: string): string =>
     `artifact|${chatId}|${artifactId}`;
 
@@ -158,7 +156,7 @@ export function createArtifactLinks(
     const bearer = await hasBearer(req);
     if (bearer === true) return { scope: 'write' };
     if (bearer !== false) return { refused: 'unauthenticated' };
-    const { sig, link } = req.query;
+    const { link } = req.query;
     if (typeof link === 'string') {
       const verdict = links.check(
         link,
@@ -169,9 +167,7 @@ export function createArtifactLinks(
       if ('scope' in verdict) return verdict;
       return { refused: verdict.refused === 'invalid' ? 'unauthenticated' : verdict.refused };
     }
-    return typeof sig === 'string' && same(sig, appSig(chatId, artifactId))
-      ? { scope: 'write' }
-      : { refused: 'unauthenticated' };
+    return { refused: 'unauthenticated' };
   }
 
   function movedShare(
@@ -248,8 +244,8 @@ export function createArtifactLinks(
   }
 
   return {
-    appUrl: (chatId, artifactId) =>
-      `${artifactPath(chatId, artifactId)}?sig=${appSig(chatId, artifactId)}`,
+    readUrl: (chatId, artifactId, expiresAt) =>
+      linkUrl(chatId, artifactId, 'read', expiresAt, readShare(chatId, artifactId).rev),
     hasBearer,
     access,
     movedShare,

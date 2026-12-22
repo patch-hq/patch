@@ -1,3 +1,5 @@
+import { loadLinkSecret } from '../artifact-links.js';
+import { createMediaLinks } from '../media-links.js';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
@@ -98,6 +100,7 @@ export function buildDraftsArea(
     hostLink,
     idGenerator,
     attachmentsDir,
+    media: createMediaLinks(loadLinkSecret(core.secrets), registry),
     newChatDraftAttachmentsDir,
     composerAttachments,
     newChatAttachments,

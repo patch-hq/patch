@@ -36,6 +36,7 @@ import { serveContent } from './http/content.js';
 import { injectIntoHead, storageShim } from './http/content-shim.js';
 import type { Registry } from './registry.js';
 import { LINK_REFUSAL_TEXT } from './links.js';
+import { createMediaLinks } from './media-links.js';
 import { SIGNIN_PAGE_CSP, signInPage, wantsHtml } from './signin-page.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 
@@ -105,6 +106,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   const artifactExists = (chatId: string, artifactId: string): boolean =>
     existsSync(join(deps.artifactsDir, chatId, `${artifactId}.html`)) ||
     existsSync(join(deps.artifactsDir, chatId, `${artifactId}.meta.json`));
+  createMediaLinks(deps.linkSecret, deps.registry).registerRoutes(app, links);
   links.registerRoutes(
     app,
     (chatId, artifactId) =>
@@ -194,7 +196,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       type: 'patch.artifact.publish_response',
       requestId,
       ok: true,
-      url: links.appUrl(chatId, artifactId),
+      url: artifactPath(chatId, artifactId),
     });
   });
 

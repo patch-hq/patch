@@ -30,6 +30,7 @@ import type { SpeechEngineStore } from './speech-engines.js';
 import {
   encodePairingUri,
   formatShortCode,
+  MIN_HOST_PROTOCOL,
   parseShortCode,
   SharedSettingsPatch,
   type PairingRelay,
@@ -886,13 +887,17 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     },
   );
 
-  // GET /api/auth/signin/:id?secret= — the asking device polls for the answer.
+  // GET /api/auth/signin/:id/state — the asking device polls for the answer,
+  // with its secret in the `x-signin-secret` header. A host's CLI below
+  // protocol 21 sends `?secret=` instead; that form goes with those hosts.
   app.get(
     '/api/auth/signin/:id/state',
     { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
     async (req, reply) => {
       const { id } = req.params as { id: string };
-      const secret = (req.query as { secret?: string }).secret ?? '';
+      const header = req.headers['x-signin-secret'];
+      const query = MIN_HOST_PROTOCOL < 21 ? (req.query as { secret?: string }).secret : undefined;
+      const secret = (typeof header === 'string' ? header : query) ?? '';
       const state = signInStore.stateFor(id, secret, now());
       if (state === undefined) return reply.code(404).send({ error: 'unknown sign-in request' });
       return reply.code(200).send({ state });
