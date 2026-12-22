@@ -34,7 +34,8 @@
   max-width: 100%;
   min-width: 0;
 }
-.permission-mode-caret {
+.permission-mode::after {
+  content: '▾';
   position: absolute;
   right: 8px;
   top: 50%;

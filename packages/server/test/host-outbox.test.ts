@@ -88,6 +88,16 @@ describe('HostOutbox', () => {
     expect(gaveUp[0]).toContain('no answer from host d1');
   });
 
+  it('holds an unanswered entry for a host that went away, rather than giving up on it', async () => {
+    const { outbox, link, gaveUp, resent } = setup({ ackRetries: 0 });
+    const e = entry({ hostId: 'gone' });
+    outbox.await(e);
+    await vi.waitFor(() => expect(resent).toEqual([e.localId]));
+    expect(gaveUp).toEqual([]);
+    expect(outbox.list()).toMatchObject([{ localId: e.localId }]);
+    expect(link.isOnline('gone')).toBe(false);
+  });
+
   it('gives a host room for only so many unanswered entries, and an answer takes one off', () => {
     const { outbox } = setup({ maxUnackedPerHost: 2 });
     const [a, b] = [entry(), entry()];

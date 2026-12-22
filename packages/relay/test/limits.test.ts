@@ -281,7 +281,7 @@ describe('a device that never completes the handshake', () => {
     await expect(connect()).rejects.toThrow(/4429/);
 
     await until(() => closed.length === 16);
-    expect(closed[0]).toEqual({ code: 4410, reason: 'no handshake within 300 ms' });
+    expect(closed[0]).toEqual({ code: 4410, reason: 'no handshake within 1000 ms' });
     const client = await connect();
     expect((await client.fetch('/headers')).status).toBe(200);
     client.close();

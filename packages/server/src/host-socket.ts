@@ -204,7 +204,11 @@ export function bindHostSocket(ctx: HostSocketContext, socket: WebSocket, hostId
   let settled: Promise<void> = Promise.resolve();
   const fail = (err: unknown): void => {
     if (broken) return;
-    ctx.opts.logger.error(
+    // A link already detached (the server is closing, or the host re-attached on a newer socket) is not a
+    // fault in the record: the write lost the race with the stop, and the host resends. An error line is
+    // filed as a bug, so only a failure on the live link is one.
+    const detached = link.socket !== socket;
+    ctx.opts.logger[detached ? 'warn' : 'error'](
       { err: (err as Error).message, hostId },
       'host frame: the record could not take it; not acknowledging, dropping the link so the host resends',
     );

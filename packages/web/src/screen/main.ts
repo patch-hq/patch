@@ -51,6 +51,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { titleFor } from '../lib/featureSetup.js';
 import { startCall, endVoiceCall, toggleCallMute } from '../lib/voiceController.js';
+import { tvBridge } from './tvBridge.js';
 import { type ErrorTitle, errorCopy, verdictOfClose } from '@patch/wire';
 
 const TOKEN_KEY = 'patch.screen.token.v1';
@@ -63,21 +64,16 @@ const MANAGER_CHAT = 'thread_manager';
 // On a TV the Patch TV app holds the connection (a foreground service, so it
 // stays up while another app is on screen) and this page is only its display:
 // the app hands frames to `window.patchFrame` and takes the page's own frames
-// (a closed tab, a stopped timer) from `PatchTv.send`. A TV has no microphone
+// (a closed tab, a stopped timer) over its bridge. A TV has no microphone
 // here and opens no socket, so it offers no calls or chats.
 
-interface NativeBridge {
-  send(frameJson: string): void;
-  token(): string;
-}
 declare global {
   interface Window {
-    PatchTv?: NativeBridge;
     patchFrame?: (frameJson: string) => void;
     patchStatus?: (text: string) => void;
   }
 }
-const native = window.PatchTv;
+const native = tvBridge();
 const interactive = native === undefined;
 
 // --- the token -----------------------------------------------------------
@@ -727,9 +723,9 @@ function redrawOnStores(): void {
   });
 }
 
-const stored = native ? native.token() : readToken();
+const stored = native ? null : readToken();
 if (native) {
-  token = stored ?? '';
+  void native.token().then((t) => (token = t));
   window.patchFrame = (raw) => applyFrame(DeviceControlOutbound.parse(JSON.parse(raw)));
   window.patchStatus = (text) => showStatus(text, text !== '');
   render();
