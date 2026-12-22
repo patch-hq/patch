@@ -9099,7 +9099,7 @@ export const PatchHostFilesRequestEvent = z
     /**
      * `list` one level; `read` text; `write` an existing file; `create` an empty
      * file; `mkdir` one directory; `rename` to `to`; `delete` one file, link or
-     * empty directory; `head` a path's git HEAD content; `status` the paths
+     * empty directory; `raw` a file's bytes, any type, for previews; `head` a path's git HEAD content; `status` the paths
      * under `path` that differ from HEAD; `places` where to start; `recent` the
      * agent-change list; `tail` the last bytes of a file (the host log).
      */
@@ -9111,6 +9111,7 @@ export const PatchHostFilesRequestEvent = z
       'mkdir',
       'rename',
       'delete',
+      'raw',
       'head',
       'status',
       'places',
@@ -9146,7 +9147,9 @@ export const PatchHostFilesResponseEvent = z
     /** `read`, `head`, `tail`: UTF-8 content. */
     content: z.string().optional(),
     size: z.number().int().nonnegative().optional(),
-    /** `read`, `write`, `head`: SHA-256 (hex) of the bytes. */
+    /** `raw`: the file's bytes, base64. */
+    dataBase64: z.string().optional(),
+    /** `read`, `write`, `raw`, `head`: SHA-256 (hex) of the bytes. */
     version: z.string().optional(),
     /** `head`: false when the path is not in a repository or not in HEAD. */
     hasBaseline: z.boolean().optional(),

@@ -234,6 +234,41 @@ describe('host files routes', () => {
     }
   });
 
+  it("serves an image's bytes with its type and no sniffing, and refuses other types", async () => {
+    const bytes = Buffer.from([1, 2, 3, 255]);
+    const link = new FakeHostHost((e) => ({
+      ok: true,
+      path: e.path,
+      size: 4,
+      version: 'v9',
+      dataBase64: bytes.toString('base64'),
+    }));
+    const { built, auth } = await boot(link);
+    try {
+      const url = (p: string) => `/api/hosts/d1/files/raw?path=${encodeURIComponent(p)}`;
+      const ok = await built.app.inject({ method: 'GET', url: url('/a/pic.PNG'), headers: auth });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.headers['content-type']).toBe('image/png');
+      expect(ok.headers['x-content-type-options']).toBe('nosniff');
+      expect(ok.headers.etag).toBe('"v9"');
+      expect(Buffer.compare(ok.rawPayload, bytes)).toBe(0);
+      const refused = await built.app.inject({
+        method: 'GET',
+        url: url('/a/run.sh'),
+        headers: auth,
+      });
+      expect(refused.statusCode).toBe(415);
+      const none = await built.app.inject({
+        method: 'GET',
+        url: '/api/hosts/d1/files/raw',
+        headers: auth,
+      });
+      expect(none.statusCode).toBe(400);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('saves with the base version it was opened at', async () => {
     const link = new FakeHostHost((e) => ({ ok: true, path: e.path, size: 3, version: 'v2' }));
     const { built, auth } = await boot(link);
