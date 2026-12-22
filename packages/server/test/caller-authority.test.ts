@@ -228,37 +228,6 @@ describe('a host through its link', () => {
   });
   afterAll(() => rig.close());
 
-  it("changes its own chats and no other host's, unless it is the Manager's host", async () => {
-    await rig.host('host-c');
-    for (const [chatId, hostId] of [
-      ['on-a', 'host-a'],
-      ['on-b', 'host-b'],
-      ['thread_manager', 'host-c'],
-    ]) {
-      await rig.hostLink.emit(
-        { type: 'chat.spawned', hostId, chatId, folder: '/tmp/chat' } as WireEvent,
-        hostId,
-      );
-    }
-    const changes = [
-      ['archive', { archived: true }],
-      ['hide', { hidden: true }],
-      ['pin', { pinned: true }],
-      ['rename', { name: 'New' }],
-      ['move', { hostId: 'host-a', folder: '/tmp/other' }],
-      ['artifacts/archive', { artifactIds: [], archived: true }],
-    ] as const;
-    for (const [action, body] of changes) {
-      const path = `/api/chats/on-b/${action}`;
-      const refused = await rig.bridge('host-a', 'POST', path, body);
-      expect(refused.status, action).toBe(403);
-      for (const hostId of ['host-b', 'host-c']) {
-        const allowed = await rig.bridge(hostId, 'POST', path, body);
-        expect(allowed.status, `${hostId} ${action}`).not.toBe(403);
-      }
-    }
-  });
-
   it('is refused what needs a person, by the route its path reaches', async () => {
     for (const [method, path, route, body] of [
       ['POST', '/api/settings/%2e%2e/auth/revoke', 'POST /api/auth/revoke', { id: 'host-b' }],
@@ -333,6 +302,47 @@ describe('a host through its link', () => {
       null as unknown as string,
     );
     expect(rig.hostLink.sent.length).toBe(before);
+  });
+});
+
+describe('a host changing chats', () => {
+  let rig: Rig;
+  beforeAll(async () => {
+    rig = await callerRig();
+    await rig.host('host-a');
+    await rig.host('host-b');
+  });
+  afterAll(() => rig.close());
+
+  it("changes its own chats and no other host's, unless it is the Manager's host", async () => {
+    await rig.host('host-c');
+    for (const [chatId, hostId] of [
+      ['on-a', 'host-a'],
+      ['on-b', 'host-b'],
+      ['thread_manager', 'host-c'],
+    ]) {
+      await rig.hostLink.emit(
+        { type: 'chat.spawned', hostId, chatId, folder: '/tmp/chat' } as WireEvent,
+        hostId,
+      );
+    }
+    const changes = [
+      ['archive', { archived: true }],
+      ['hide', { hidden: true }],
+      ['pin', { pinned: true }],
+      ['rename', { name: 'New' }],
+      ['move', { hostId: 'host-a', folder: '/tmp/other' }],
+      ['artifacts/archive', { artifactIds: [], archived: true }],
+    ] as const;
+    for (const [action, body] of changes) {
+      const path = `/api/chats/on-b/${action}`;
+      const refused = await rig.bridge('host-a', 'POST', path, body);
+      expect(refused.status, action).toBe(403);
+      for (const hostId of ['host-b', 'host-c']) {
+        const allowed = await rig.bridge(hostId, 'POST', path, body);
+        expect(allowed.status, `${hostId} ${action}`).not.toBe(403);
+      }
+    }
   });
 });
 
