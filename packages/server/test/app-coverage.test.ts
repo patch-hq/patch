@@ -422,6 +422,19 @@ describe('app.ts — /api/download/:name (APK download)', () => {
     }
   });
 
+  it('android-latest.json names the release the server mirrored, for a phone that cannot download here', async () => {
+    writeFileSync(join(downloadsDir, 'android-latest.json'), '{"file":"patch-1.2.3.apk"}');
+    writeFileSync(join(downloadsDir, 'release-mirror.json'), '{"tag":"dev-1.2.3"}');
+    const registry = Registry.load(dir);
+    const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
+    try {
+      const res = await app.inject({ method: 'GET', url: '/api/download/android-latest.json' });
+      expect(res.json()).toEqual({ file: 'patch-1.2.3.apk', releaseTag: 'dev-1.2.3' });
+    } finally {
+      await app.close();
+    }
+  });
+
   it('patch-tv.apk serves the release named in tv-latest.json, and the sidecar itself is public', async () => {
     writeFileSync(join(downloadsDir, 'patch-tv-1.2.3.apk'), 'tv bytes');
     writeFileSync(

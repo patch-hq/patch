@@ -7,6 +7,7 @@ import type { BuildOptions } from '../app.js';
 import { multipartByteRanges, parseByteRanges } from '../byte-range.js';
 import { MobileUpdateNotifier, registerMobileUpdateRoutes } from '../mobile-updates.js';
 import { configuredPublicUrl } from '../public-url.js';
+import { readMirrorState } from '../release-mirror.js';
 import { RELEASE_REPO } from '../release-channel.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import { UpdateControl } from '../update-control.js';
@@ -105,6 +106,12 @@ export function buildDownloadsArea(
         return reply
           .code(404)
           .send({ error: isApk ? 'no such APK published' : 'no APK published' });
+      }
+      // A phone on a relayed route cannot download from this server, so the
+      // APK's description also names the release that holds it.
+      if (name === 'android-latest.json' || name === 'android-voice-latest.json') {
+        const releaseTag = readMirrorState(dir)?.tag;
+        return reply.send({ ...JSON.parse(readFileSync(artifact, 'utf8')), releaseTag });
       }
       const ok = reply.code(200).header('content-length', String(statSync(artifact).size));
       if (isSidecar) {

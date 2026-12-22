@@ -576,7 +576,11 @@ stable code.
   (`checkAutomatically: 'NEVER'`), and the app checks only once the override
   was in place when the launch began. A phone
   reached through the relay cannot use it — native code has no relay
-  connection — and moves on by installing APKs; Settings → Updates says so.
+  connection — and moves on by installing APKs; Settings → Updates says so. The
+  server cannot hand such a phone the file either, so `android-latest.json` also
+  names the release tag, and the phone downloads from that release over https:
+  in the repository its own build names, and only the file named as its own APK
+  (`patch-<version>.apk`, `patch-voice-<version>.apk`).
 - Checking. The app checks at launch, every 30 minutes and on every return to
   the foreground, and only downloads. NO automatic reload: expo-updates
   launches a downloaded bundle at the next cold start. The one reload is the user's: Settings →
