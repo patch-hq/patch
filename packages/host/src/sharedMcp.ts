@@ -128,6 +128,8 @@ export class SharedMcpPool {
   private readonly log: (line: string) => void;
   /** By `commandKey`. */
   private readonly failures = new Map<string, Failure>();
+  /** The latest start of each command, by `commandKey`. */
+  private readonly starting = new Map<string, Promise<Upstream>>();
   private token = randomBytes(18).toString('hex');
   private readonly shared = new Map<string, Shared>();
   private http: HttpServer | undefined;
@@ -337,57 +339,77 @@ export class SharedMcpPool {
   private ensureUpstream(sh: Shared): Promise<Upstream> {
     if (sh.upstream) return sh.upstream;
     const key = commandKey(sh.spec);
-    const failed = this.failures.get(key);
-    if (failed && Date.now() < failed.retryAt) {
-      return Promise.reject(
-        new Error(
-          `${sh.spec.name} failed to start (${failed.error}); not tried again until ${new Date(failed.retryAt).toISOString()}`,
-        ),
-      );
-    }
+    // Starts of one command wait their turn, so folders asking at once learn from the first
+    // failure instead of each starting (and each opening a sign-in) before it is known.
+    const before = this.starting.get(key);
     const p = (async (): Promise<Upstream> => {
-      const transport = new StdioClientTransport({
-        command: sh.spec.command,
-        args: sh.spec.args,
-        env: { ...(process.env as Record<string, string>), ...sh.spec.env },
-        ...(sh.cwd ? { cwd: sh.cwd } : {}),
-        stderr: 'inherit',
-      });
-      const client = new Client({ name: 'patch-shared-mcp', version: '1.0.0' });
-      transport.onclose = () => {
-        // The child went away: the next request starts a fresh one.
-        if (sh.upstream === p) sh.upstream = undefined;
-        this.log(`shared mcp: ${sh.spec.name} exited`);
-      };
-      this.log(`shared mcp: starting ${sh.spec.name} (${sh.spec.command})`);
+      await before?.catch(() => undefined);
+      const failed = this.failures.get(key);
+      if (failed && Date.now() < failed.retryAt) {
+        throw new Error(
+          `${sh.spec.name} failed to start (${failed.error}); not tried again until ${new Date(failed.retryAt).toISOString()}`,
+        );
+      }
       try {
-        await client.connect(transport, { timeout: this.startTimeoutMs });
+        const up = await this.start(sh, () => sh.upstream === p);
+        if (this.failures.delete(key)) this.persist();
+        return up;
       } catch (err) {
-        // A child that missed its start is stopped, or it lives on unanswered (and a sign-in
-        // bridge keeps its browser tab waiting).
-        await client.close().catch(() => undefined);
+        this.recordFailure(sh.spec, err);
         throw err;
       }
-      if (this.failures.delete(key)) this.persist();
-      return {
-        client,
-        capabilities: client.getServerCapabilities() ?? {},
-        instructions: client.getInstructions(),
-      };
     })();
     sh.upstream = p;
-    p.catch((err: unknown) => {
+    this.starting.set(key, p);
+    p.catch(() => {
       if (sh.upstream === p) sh.upstream = undefined;
-      const count = (this.failures.get(key)?.count ?? 0) + 1;
-      const wait = Math.min(this.maxRetryMs, this.retryMs * 2 ** (count - 1));
-      const error = err instanceof Error ? err.message : String(err);
-      this.failures.set(key, { count, retryAt: Date.now() + wait, error });
-      this.persist();
-      const message = `MCP server "${sh.spec.name}" failed to start: ${error}`;
-      this.log(`shared mcp: ${message}; next try in ${Math.round(wait / 1000)}s`);
-      if (count === 1) this.onFailed(sh.spec.name, message);
+    }).finally(() => {
+      if (this.starting.get(key) === p) this.starting.delete(key);
     });
     return p;
+  }
+
+  /** Start the child and connect to it; `current` says whether this start is still the live one. */
+  private async start(sh: Shared, current: () => boolean): Promise<Upstream> {
+    const transport = new StdioClientTransport({
+      command: sh.spec.command,
+      args: sh.spec.args,
+      env: { ...(process.env as Record<string, string>), ...sh.spec.env },
+      ...(sh.cwd ? { cwd: sh.cwd } : {}),
+      stderr: 'inherit',
+    });
+    const client = new Client({ name: 'patch-shared-mcp', version: '1.0.0' });
+    transport.onclose = () => {
+      // The child went away: the next request starts a fresh one.
+      if (current()) sh.upstream = undefined;
+      this.log(`shared mcp: ${sh.spec.name} exited`);
+    };
+    this.log(`shared mcp: starting ${sh.spec.name} (${sh.spec.command})`);
+    try {
+      await client.connect(transport, { timeout: this.startTimeoutMs });
+    } catch (err) {
+      // A child that missed its start is stopped, or it lives on unanswered (and a sign-in
+      // bridge keeps its browser tab waiting).
+      await client.close().catch(() => undefined);
+      throw err;
+    }
+    return {
+      client,
+      capabilities: client.getServerCapabilities() ?? {},
+      instructions: client.getInstructions(),
+    };
+  }
+
+  private recordFailure(spec: SharedMcpSpec, err: unknown): void {
+    const key = commandKey(spec);
+    const count = (this.failures.get(key)?.count ?? 0) + 1;
+    const wait = Math.min(this.maxRetryMs, this.retryMs * 2 ** (count - 1));
+    const error = err instanceof Error ? err.message : String(err);
+    this.failures.set(key, { count, retryAt: Date.now() + wait, error });
+    this.persist();
+    const message = `MCP server "${spec.name}" failed to start: ${error}`;
+    this.log(`shared mcp: ${message}; next try in ${Math.round(wait / 1000)}s`);
+    if (count === 1) this.onFailed(spec.name, message);
   }
 
   private async stopUpstream(sh: Shared): Promise<void> {
