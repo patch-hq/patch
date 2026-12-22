@@ -2427,6 +2427,68 @@ describe('src/index.ts main() — full host boot', () => {
     }
   });
 
+  // spec/02 § Claude Code's MCP servers: reported, switched and edited per host.
+  it("reports Claude Code's MCP servers, switches one off, and edits and removes one in Claude's config", async () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'patch-claude-cfg-'));
+    const file = join(configDir, '.claude.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ keep: 1, mcpServers: { notes: { command: 'node', args: [], env: {} } } }),
+    );
+    const boot = await bootMain({ CLAUDE_CONFIG_DIR: configDir });
+    const entry = (e: WireEvent): { on: boolean; server?: unknown } | undefined =>
+      e.type === 'host.host' ? e.claudeMcp.find((x) => x.name === 'notes') : undefined;
+    try {
+      await boot.fakeServer.waitForHello();
+      boot.fakeServer.authNow();
+      await boot.fakeServer.waitForFrame((e) => entry(e)?.on === true);
+
+      boot.fakeServer.send({
+        type: 'host.settings',
+        hostId: 'd1',
+        claudeMcpSet: { name: 'notes', on: false },
+      });
+      await boot.fakeServer.waitForFrame((e) => entry(e)?.on === false);
+
+      boot.fakeServer.send({
+        type: 'host.claude_mcp_save',
+        hostId: 'd1',
+        name: 'notes',
+        origin: { file: 'claude' },
+        server: { url: 'https://example.com/mcp' },
+      });
+      await boot.fakeServer.waitForFrame(
+        (e) => JSON.stringify(entry(e)?.server) === '{"url":"https://example.com/mcp"}',
+      );
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({
+        keep: 1,
+        mcpServers: { notes: { type: 'http', url: 'https://example.com/mcp' } },
+      });
+
+      boot.fakeServer.send({
+        type: 'host.claude_mcp_remove',
+        hostId: 'd1',
+        name: 'missing',
+        origin: { file: 'claude' },
+      });
+      await boot.fakeServer.waitForFrame(
+        (e) => e.type === 'chat.error' && e.error.code === 'claude_mcp_failed',
+      );
+
+      boot.fakeServer.send({
+        type: 'host.claude_mcp_remove',
+        hostId: 'd1',
+        name: 'notes',
+        origin: { file: 'claude' },
+      });
+      await boot.fakeServer.waitForFrame((e) => e.type === 'host.host' && e.claudeMcp.length === 0);
+      expect(JSON.parse(readFileSync(file, 'utf8')).mcpServers).toEqual({});
+    } finally {
+      await boot.cleanup();
+      rmSync(configDir, { recursive: true, force: true });
+    }
+  });
+
   // spec/01 § Settings: the tools and the Claude Code settings are the account's; the host follows the snapshot.
   it('takes its tools list from the snapshot, not from its own host.json', async () => {
     const own = [

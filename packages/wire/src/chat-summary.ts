@@ -128,8 +128,8 @@ export interface ChatSummary {
   createdAt?: number;
   /**
    * The job whose `spawn` action created this chat (spec/08 § Action), or
-   * `null` for a chat a user/surface spawned. Looked up from the injected
-   * `jobChatLinks` at `chat.spawned` time — never from the wire event itself,
+   * `null` for a chat a user/surface spawned. Told to the server's chat state
+   * when the spawn was sent, never read from the wire event itself,
    * since an old host has no notion of jobs and never sends one. Drives the
    * sidebar's Automations group (spec/14 § Sidebar).
    */
