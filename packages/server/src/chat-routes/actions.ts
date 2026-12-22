@@ -14,7 +14,7 @@ import { isHostSide, senderOf } from '../caller/caller.js';
 import { archiveChat, deleteChat, hideChat, restoreChat, type Refusal } from '../chat-lifecycle.js';
 import { authed, called } from '../http/authed.js';
 import { archiveCancelled } from '../pending-work.js';
-import { knownChat, sendUnknownChat } from './shared.js';
+import { chatToChange, knownChat, sendUnknownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const ArchiveBody = z.object({ archived: z.boolean() }).strict();
@@ -148,8 +148,9 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const row = await deps.roster.get(req.params.id);
-      const cancelled = row && parsed.data.archived ? archiveCancelled(row) : null;
+      const row = await chatToChange(deps, req, reply, caller, req.params.id);
+      if (!row) return reply;
+      const cancelled = parsed.data.archived ? archiveCancelled(row) : null;
       const refusal = await archiveChat(
         deps,
         senderOf(caller),
@@ -169,6 +170,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
+      if (!(await chatToChange(deps, req, reply, caller, req.params.id))) return reply;
       const refusal = await hideChat(deps, senderOf(caller), req.params.id, parsed.data.hidden);
       if (refusal?.reason === 'unknown_chat') return sendUnknownChat(reply, req.params.id);
       if (refusal?.reason === 'reserved_special_thread') {

@@ -7,7 +7,7 @@ import { type ChatArtifactEvent } from '@patch/wire';
 import { isArchived, readArchived, setArchived } from '../artifact-archive.js';
 import { authed, called } from '../http/authed.js';
 import type { RecordStore } from '../record-store.js';
-import { knownChat } from './shared.js';
+import { chatToChange, knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const PAGE = 200;
@@ -81,12 +81,12 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
   // Hides artifacts from the Artifacts list, or brings them back with `archived: false`; republishing restores one.
   app.post(
     '/api/chats/:id/artifacts/archive',
-    called<{ Params: { id: string } }>(async (req, reply) => {
+    called<{ Params: { id: string } }>(async (req, reply, caller) => {
       const parsed = ArchiveBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      if (!(await knownChat(deps, reply, req.params.id))) return reply;
+      if (!(await chatToChange(deps, req, reply, caller, req.params.id))) return reply;
       const known = await latestArtifacts(deps.records, req.params.id);
       const unknown = parsed.data.artifactIds.filter((id) => !known.has(id));
       if (unknown.length > 0) {
