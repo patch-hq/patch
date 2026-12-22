@@ -847,11 +847,13 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   );
 
   // An address a share had before shares were links: `/api/shared/<token>/`.
-  app.get('/api/shared/:key', async (req, reply) => {
-    const pad = store.findShared((req.params as { key: string }).key);
-    if (!pad?.share) return refuse(req, reply, 'invalid');
-    return reply.redirect(`${linkBase(pad, 'read', pad.share.exp)}/`, 302);
-  });
+  for (const address of ['/api/shared/:key', '/api/shared/:key/']) {
+    app.get(address, async (req, reply) => {
+      const pad = store.findShared((req.params as { key: string }).key);
+      if (!pad?.share) return refuse(req, reply, 'invalid');
+      return reply.redirect(`${linkBase(pad, 'read', pad.share.exp)}/`, 302);
+    });
+  }
 
   // The editor's own API.
   app.get(
