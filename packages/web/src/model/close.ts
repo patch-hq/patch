@@ -3,9 +3,10 @@
 import { forget } from './history.js';
 import { groupShowing, workspaceOf, workspaceOfTab } from './select.js';
 import { newWorkspace, refKey } from './tab.js';
-import { findGroup, groupsOf, newGroup, removeGroup, splitGroup } from './tree.js';
+import { group } from './place.js';
+import { findGroup, groupsOf, newGroup, removeGroup } from './tree.js';
 import type { Edge, Layout, Ref } from './types.js';
-import { findSubject, newDraft, put, withTab, withoutTab } from './workspace.js';
+import { newDraft, put, withTab, withoutTab } from './workspace.js';
 
 export type MoveTarget = { groupId: string; index: number } | { groupId: string; edge: Edge };
 
@@ -80,16 +81,8 @@ export function moveTab(layout: Layout, tabId: string, target: MoveTarget): Layo
   const tab = from?.tabs.find((t) => t.id === tabId);
   if (!from || !tab) throw new Error(`Cannot move tab ${tabId}: it is not in the layout`);
   if (tab.id === from.tabs[0]!.id) throw new Error('The subject tab cannot move');
-  if ('edge' in target) {
-    if (findSubject(layout, tab.ref)) throw new Error(`${refKey(tab.ref)} already has a workspace`);
-    const moved = newWorkspace(tab.ref, tab);
-    const group = newGroup(moved.id);
-    return {
-      ...put(put(layout, withoutTab(from, tabId)), moved),
-      root: splitGroup(layout.root, target.groupId, target.edge, group),
-      focusedGroupId: group.id,
-    };
-  }
+  if ('edge' in target)
+    return group(put(layout, withoutTab(from, tabId)), tab, target.groupId, target.edge);
   const to = workspaceOf(layout, findGroup(layout.root, target.groupId)!);
   const shift = from.id === to.id && from.tabs.indexOf(tab) < target.index ? 1 : 0;
   const rest = withoutTab(from, tabId);

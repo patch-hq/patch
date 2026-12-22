@@ -49,6 +49,24 @@ test.describe('dragging a tab', () => {
     expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'jobs']);
   });
 
+  test('a tab for a chat visited before makes a group of it on the right edge', async ({
+    page,
+  }) => {
+    await page.goto(HARNESS);
+    await page.getByTestId('chat-row-chat_md').click();
+    await page.getByTestId('chat-row-chat_bus').click();
+    await page.getByTestId('chat-row-chat_md').click({ button: 'middle' });
+    await expect(tabs(page)).toHaveCount(2);
+
+    await startDrag(page, tabs(page).last());
+    const box = (await page.locator('.group-content').first().boundingBox())!;
+    await dragTo(page, box.x + box.width - 20, box.y + box.height / 2);
+    await page.mouse.up();
+
+    await expect(groups(page)).toHaveCount(2);
+    expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'chat:chat_md']);
+  });
+
   test('a sidebar page link dragged onto the right edge opens a group beside', async ({ page }) => {
     await page.goto(HARNESS);
     await startDrag(page, page.getByTestId('nav-jobs'));
