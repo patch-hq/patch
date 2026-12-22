@@ -26,14 +26,6 @@ import { bootLayout } from './layout/boot.js';
 import { APP_BASE } from './layout/url.js';
 import { warmCallSounds } from './lib/callSound.js';
 import { warmMicDevices } from './lib/micCapture.js';
-// NOTE: the self-hosted Monaco bootstrap (`lib/monaco-loader.js`) is
-// deliberately NOT imported here. Statically importing it put the entire file
-// editor — every monarch tokenizer plus the JSON/CSS/HTML/TS language services
-// — in the ENTRY chunk, so every surface paid to download, parse and evaluate
-// the editor before the first chat could paint, on every cold start, whether or
-// not a file was ever opened (patch/todo.md — "Check app for performance").
-// The EditorRail now pulls it in on the same dynamic path as the editor
-// components it already `lazy()`-loads. See spec/14 § Startup cost.
 import './index.css';
 
 const queryClient = new QueryClient({

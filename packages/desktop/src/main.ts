@@ -392,22 +392,11 @@ function attachWindowLinkPolicy(win: BrowserWindow): void {
   });
   win.webContents.on('context-menu', (_event, params) => {
     void (async () => {
-      // Monaco (the file editor) pops its own rich context menu — undo/redo,
-      // format document, go to definition — from the SAME right-click's DOM
-      // event, via a floating div. Electron's native 'context-menu' event
-      // fires regardless of whether the page called preventDefault() on that
-      // DOM event, so without this guard the generic Cut/Copy/Paste menu
-      // below popped on top of Monaco's own menu on every right-click inside
-      // the file editor. Ask the page what's under the click and stand down
-      // there, leaving Monaco's own menu as the only one.
-      // The same goes for the app's own right-click menu (message actions,
-      // row menus: web ContextMenu, `.context-menu`). It is already open by
-      // the time this event is handled, and the native menu popped on top of
+      // The app's own right-click menu (message actions, row menus: web ContextMenu, `.context-menu`).
+      // It is already open by the time this event is handled, and the native menu popped on top of
       // it, so its Copy / Quote / Send items could not be reached.
       const pageOwnsMenu = await win.webContents
-        .executeJavaScript(
-          `!!document.querySelector('.context-menu') || !!document.elementFromPoint(${params.x}, ${params.y})?.closest('.monaco-editor')`,
-        )
+        .executeJavaScript(`!!document.querySelector('.context-menu')`)
         .catch(() => false);
       if (pageOwnsMenu) return;
 

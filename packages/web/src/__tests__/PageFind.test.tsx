@@ -34,7 +34,7 @@ function setup(paragraphs: string[]) {
 describe('PageFind', () => {
   it('leaves ⌘F to the code editor when focus is inside it', () => {
     const host = document.createElement('div');
-    host.className = 'monaco-editor';
+    host.className = 'cm-editor';
     const ta = document.createElement('textarea');
     host.appendChild(ta);
     document.body.appendChild(host);

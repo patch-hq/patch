@@ -1,4 +1,4 @@
-import { fileKey, useDirStore, useNavStore } from '@patch/client';
+import { fileKey, useDirStore } from '@patch/client';
 import { ChevronDown, ChevronRight, File, Folder } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type JSX, type MouseEvent } from 'react';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '../../components/ContextMenu.js';

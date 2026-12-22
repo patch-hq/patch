@@ -146,7 +146,6 @@ describe('ChatRoute regression', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    useUiStore.setState({ pendingDiffByChat: {} });
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
@@ -1384,36 +1383,6 @@ describe('ChatRoute regression', () => {
   // DiffPanel; resolving the inline card must clear the right-rail pending diff
   // so there is no stale, still-actionable Approve/Deny (and no Monaco editor
   // left to dispose on click).
-  it('clears the right-rail pending diff when the inline permission card is resolved (G2-d3/d4)', () => {
-    seedChat('c-perm-diff', [
-      {
-        seq: 1,
-        kind: 'permission',
-        tool: 'Edit',
-        requestId: 'req-diff',
-        permissionDescription: 'edit src/layout.ts',
-      },
-    ]);
-    // Mirror the ws.ts path that also populates the file tab's diff for the
-    // same request.
-    useUiStore.getState().setPendingDiff({
-      requestId: 'req-diff',
-      chatId: 'c-perm-diff',
-      tool: 'Edit',
-      filePath: 'src/layout.ts',
-      original: 'const a = 1;',
-      modified: 'const a = 2;',
-    });
-    expect(useUiStore.getState().pendingDiffByChat['c-perm-diff']).not.toBeUndefined();
-    const ws = { send() {}, requestHistory() {} } as unknown as Parameters<
-      typeof ChatRoute
-    >[0]['ws'];
-    renderChat('c-perm-diff', ws);
-    clickApprove();
-    // Inline card resolved AND the file tab's diff cleared (no orphaned control).
-    expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
-    expect(useUiStore.getState().pendingDiffByChat['c-perm-diff']).toBeUndefined();
-  });
 
   it('renders a permission card with 1/3 affordances that resolve (spec/14)', () => {
     seedChat('c-perm', [
@@ -1845,40 +1814,6 @@ describe('ChatRoute regression', () => {
     // Still pending delivery — the host never actually heard the first
     // attempt land.
     expect(permissionResponses.size()).toBe(1);
-  });
-
-  it('resolving a permission with no matching pending diff leaves it untouched (both no-diff and mismatched-request cases)', () => {
-    // Case 1: no pending diff at all.
-    seedChat('c-perm-nodiff', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-nodiff' },
-    ]);
-    renderChat('c-perm-nodiff', { send: vi.fn(), requestHistory: vi.fn() } as unknown as Parameters<
-      typeof ChatRoute
-    >[0]['ws']);
-    clickApprove();
-    expect(useUiStore.getState().pendingDiffByChat['c-perm-nodiff']).toBeUndefined();
-  });
-
-  it('resolving a permission whose requestId does not match the pending diff leaves the diff untouched', () => {
-    seedChat('c-perm-mismatch', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-mismatch' },
-    ]);
-    useUiStore.getState().setPendingDiff({
-      requestId: 'some-other-request',
-      chatId: 'c-perm-mismatch',
-      tool: 'Edit',
-      filePath: 'src/x.ts',
-      original: 'a',
-      modified: 'b',
-    });
-    renderChat('c-perm-mismatch', {
-      send: vi.fn(),
-      requestHistory: vi.fn(),
-    } as unknown as Parameters<typeof ChatRoute>[0]['ws']);
-    clickApprove();
-    expect(useUiStore.getState().pendingDiffByChat['c-perm-mismatch']?.requestId).toBe(
-      'some-other-request',
-    );
   });
 
   // ---- Composer wiring: send / stop / unqueue / retry ----

@@ -1,9 +1,5 @@
-// AppShell — three-column layout (sidebar / main fills / editor right rail)
-// per spec/14 ## Layout, plus the Tools sidebar (spec/14 § Tools panel) as its
-// own column between the main column and the editor rail while it is open —
-// App Updates: "tools should show in its own sidebar on right hand side."
-// Editor right-rail starts collapsed (group 19 mounts the
-// Monaco editor + diff viewer + file browser). Hosts the global
+// AppShell — the sidebar and the pane area (spec/14 ## Layout), plus the Tools
+// sidebar (spec/14 § Tools panel) as its own column while it is open. Hosts the global
 // keyboard-shortcut wiring, the offline banner, the incoming-call banner,
 // and the routed main panel.
 

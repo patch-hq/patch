@@ -114,7 +114,7 @@ describe('useShortcuts — ⌘F focuses the page search field', () => {
 
   it('⌘F inside the code editor is left to the editor’s own find widget', () => {
     const host = document.createElement('div');
-    host.className = 'monaco-editor';
+    host.className = 'cm-editor';
     const ta = document.createElement('textarea');
     host.appendChild(ta);
     document.body.appendChild(host);

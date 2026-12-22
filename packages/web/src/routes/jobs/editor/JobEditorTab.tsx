@@ -3,7 +3,7 @@
 
 import { useRef, useState, type JSX } from 'react';
 import { formatDateTime } from '../../../lib/formatDateTime.js';
-import { useSaveHotkey } from '../../../components/EditorRail.js';
+import { useSaveHotkey } from '../../../lib/useSaveHotkey.js';
 import { UNSAVED_BADGE_LABEL } from '../../../lib/unsavedChanges.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useTabDirty } from '../useTabDirty.js';

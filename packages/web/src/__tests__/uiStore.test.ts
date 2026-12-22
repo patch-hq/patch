@@ -106,34 +106,8 @@ describe('uiStore layout widths (spec/14 ## Layout — drag-resize persists)', (
   });
 
   // F1: the file-browser directory tree width is resizable + persisted.
-  it('setBrowseTreeWidth clamps (140–560) and persists the tree width', () => {
-    useUiStore.getState().setBrowseTreeWidth(320);
-    expect(useUiStore.getState().browseTreeWidth).toBe(320);
-    expect(localStorage.getItem('patch.layout.browseTreeWidth')).toBe('320');
-    useUiStore.getState().setBrowseTreeWidth(10);
-    expect(useUiStore.getState().browseTreeWidth).toBe(140);
-    useUiStore.getState().setBrowseTreeWidth(9999);
-    expect(useUiStore.getState().browseTreeWidth).toBe(560);
-  });
 
   // F1: the collapsed flag is persisted so it survives a reload.
-  it('setBrowseTreeCollapsed persists the collapsed flag', () => {
-    useUiStore.getState().setBrowseTreeCollapsed(true);
-    expect(useUiStore.getState().browseTreeCollapsed).toBe(true);
-    expect(localStorage.getItem('patch.browse.treeCollapsed')).toBe('true');
-    useUiStore.getState().setBrowseTreeCollapsed(false);
-    expect(useUiStore.getState().browseTreeCollapsed).toBe(false);
-    expect(localStorage.getItem('patch.browse.treeCollapsed')).toBe('false');
-  });
-
-  it('restores a persisted browse-tree width + collapsed flag on a fresh store (reload path)', async () => {
-    localStorage.setItem('patch.layout.browseTreeWidth', '410');
-    localStorage.setItem('patch.browse.treeCollapsed', 'true');
-    vi.resetModules();
-    const fresh = await import('../stores/uiStore.js');
-    expect(fresh.useUiStore.getState().browseTreeWidth).toBe(410);
-    expect(fresh.useUiStore.getState().browseTreeCollapsed).toBe(true);
-  });
 
   it('a persisted width is restored when a fresh store initialises (reload path)', async () => {
     // Simulate a prior session having saved a custom width, then a reload.
@@ -148,20 +122,6 @@ describe('uiStore layout widths (spec/14 ## Layout — drag-resize persists)', (
     vi.resetModules();
     const fresh = await import('../stores/uiStore.js');
     expect(fresh.useUiStore.getState().sidebarWidth).toBe(280);
-  });
-});
-
-describe('uiStore simple boolean/string setters', () => {
-  it('toggles sidebar/cheatsheet/search/editor state', () => {
-    const s = useUiStore.getState();
-    s.setSidebarCollapsed(true);
-    expect(useUiStore.getState().sidebarCollapsed).toBe(true);
-    s.setCheatSheetOpen(true);
-    expect(useUiStore.getState().cheatSheetOpen).toBe(true);
-    s.setSearchQuery('hello');
-    expect(useUiStore.getState().searchQuery).toBe('hello');
-    s.setFilePickerOpen(true);
-    expect(useUiStore.getState().filePickerOpen).toBe(true);
   });
 });
 
@@ -196,50 +156,6 @@ describe('uiStore sidebarCollapsed initial state (§ New windows)', () => {
     vi.resetModules();
     const fresh = await import('../stores/uiStore.js');
     expect(fresh.useUiStore.getState().sidebarCollapsed).toBe(false);
-  });
-});
-
-describe('uiStore pending diffs', () => {
-  beforeEach(() => {
-    useUiStore.setState({
-      pendingDiffByChat: {},
-    });
-  });
-
-  const diffA = {
-    requestId: 'r1',
-    chatId: 'chat-a',
-    tool: 'edit',
-    filePath: '/a.ts',
-    original: 'a',
-    modified: 'a2',
-  };
-  const diffB = {
-    requestId: 'r2',
-    chatId: 'chat-b',
-    tool: 'edit',
-    filePath: '/b.ts',
-    original: 'b',
-    modified: 'b2',
-  };
-
-  it('setPendingDiff records the diff under its own chat, independent of any other chat', () => {
-    useUiStore.getState().setPendingDiff(diffA);
-    useUiStore.getState().setPendingDiff(diffB);
-    expect(useUiStore.getState().pendingDiffByChat['chat-a']).toEqual(diffA);
-    expect(useUiStore.getState().pendingDiffByChat['chat-b']).toEqual(diffB);
-  });
-
-  it('clearPendingDiffForChat only clears the matching chat+requestId, never a different request', () => {
-    useUiStore.getState().setPendingDiff(diffA);
-    useUiStore.getState().setPendingDiff(diffB);
-    // A stale/mismatched requestId must not clear a still-current diff.
-    useUiStore.getState().clearPendingDiffForChat('chat-a', 'not-r1');
-    expect(useUiStore.getState().pendingDiffByChat['chat-a']).toEqual(diffA);
-
-    useUiStore.getState().clearPendingDiffForChat('chat-a', 'r1');
-    expect(useUiStore.getState().pendingDiffByChat['chat-a']).toBeUndefined();
-    expect(useUiStore.getState().pendingDiffByChat['chat-b']).toEqual(diffB);
   });
 });
 

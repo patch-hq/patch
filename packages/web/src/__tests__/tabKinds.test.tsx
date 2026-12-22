@@ -32,6 +32,8 @@ const samples: Ref[] = [
   { kind: 'view', chatId: 'c1', viewId: 'v 1' },
   { kind: 'lifecycle', section: 'archived' },
   { kind: 'lifecycle', section: 'snoozed', folder: '/p/a', host: 'h1' },
+  { kind: 'file', hostId: 'h1', path: '/a b/c.md' },
+  { kind: 'file', hostId: 'h1', path: '/x.ts', line: '12' },
   { kind: 'web', url: 'https://example.com/a?b=1&c=d#e' },
 ];
 

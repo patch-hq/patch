@@ -6,7 +6,6 @@
 // need re-driving through unrelated fetches).
 
 import { composerMicFor, registerComposerMic } from '../lib/composerMic.js';
-import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -37,77 +36,8 @@ import { testTitle } from './helpers/errorTitle.js';
 import { toastText } from './helpers/errorTitle.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
-// A minimal fake DiffEditor so the file.write save flow (EditorRail's
-// FileDiffPanel) can be driven: a real Monaco can't mount under jsdom. The
-// diff editor mount fires `onMount` with a fake editor exposing a controllable
-// `getValue`, and typing into the fake "modified" textarea marks the panel
-// dirty (mirroring `EditorRailFileWrite.test.tsx`'s established pattern).
-// The EditorRail's lazy editor factories first pull in the self-hosted Monaco
-// bootstrap (spec/14 § Startup cost — it moved off the entry chunk, so the rail
-// now owns triggering it). That module imports the real `monaco-editor`, which
-// jsdom cannot evaluate; stub it out alongside the editor wrapper below.
 // The time-zone offer talks to the server; it has its own tests (TimeZoneOffer.test.tsx).
 vi.mock('../components/TimeZoneOffer.js', () => ({ TimeZoneOffer: () => null }));
-
-vi.mock('../lib/monaco-loader.js', () => ({
-  ensureMonacoLoaded: async () => undefined,
-}));
-
-vi.mock('@monaco-editor/react', () => {
-  type DiffEditorProps = {
-    original: string;
-    modified: string;
-    options?: { renderSideBySide?: boolean };
-    onMount?: (editor: unknown) => void;
-  };
-  const DiffEditor = ({ original, modified, onMount }: DiffEditorProps): JSX.Element => {
-    const fakeMe = {
-      _value: modified,
-      _listeners: [] as Array<() => void>,
-      onDidChangeModelContent(cb: () => void) {
-        this._listeners.push(cb);
-      },
-      getValue() {
-        return this._value;
-      },
-      setValue(v: string) {
-        this._value = v;
-        for (const l of this._listeners) l();
-      },
-      onMouseDown() {},
-      updateOptions() {},
-      deltaDecorations() {
-        return [];
-      },
-    };
-    const fakeDiff = { getModifiedEditor: () => fakeMe };
-    setTimeout(() => onMount?.(fakeDiff), 0);
-    return (
-      <div data-testid="mock-diff-editor">
-        <pre data-testid="mock-original">{original}</pre>
-        <textarea
-          data-testid="mock-modified"
-          defaultValue={modified}
-          onChange={(e) => fakeMe.setValue(e.target.value)}
-        />
-      </div>
-    );
-  };
-  const Editor = ({
-    value,
-    onChange,
-  }: {
-    value?: string;
-    onChange?: (v: string | undefined) => void;
-  }): JSX.Element => (
-    <textarea
-      data-testid="mock-editor"
-      value={value}
-      onChange={(e) => onChange?.(e.target.value)}
-    />
-  );
-  return { DiffEditor, Editor };
-});
 
 const wsSend = vi.fn();
 const wsClose = vi.fn();
@@ -285,8 +215,6 @@ describe('AppShell', () => {
     useBatchStore.getState()._reset();
     useUiStore.setState({
       sidebarCollapsed: false,
-      pendingDiffByChat: {},
-      filePickerOpen: false,
       cheatSheetOpen: false,
       errors: [],
     });

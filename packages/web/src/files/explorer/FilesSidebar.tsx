@@ -2,6 +2,7 @@ import { hostNameOf, usePlacesStore, usePresenceStore, useNavStore } from '@patc
 import { Search, Server } from 'lucide-react';
 import type { JSX } from 'react';
 import { MenuButton } from '../../components/MenuButton.js';
+import { shortcutTitle, useActionGlyphs } from '../../lib/shortcuts.js';
 import { useFilesUiStore } from '../filesUiStore.js';
 import { ChangedList } from './ChangedList.js';
 import { FileTree } from './FileTree.js';
@@ -47,6 +48,7 @@ function PathCrumbs({ hostId, root }: { hostId: string; root: string }): JSX.Ele
 
 /** The sidebar in Files mode: host, find, Changed, then the tree (spec/14 § Files). */
 export function FilesSidebar(): JSX.Element {
+  const findGlyphs = useActionGlyphs('quickOpen');
   const hostId = useExplorerHost();
   const root = useExplorerRoot(hostId);
   const hosts = usePresenceStore((s) => s.hosts);
@@ -80,7 +82,7 @@ export function FilesSidebar(): JSX.Element {
         <button
           type="button"
           className="fx-ib"
-          title="Find a file (⌘P)"
+          title={shortcutTitle('Find a file', findGlyphs)}
           aria-label="Find a file"
           data-testid="find-button"
           onClick={() => useFilesUiStore.getState().setQuickOpen(true)}

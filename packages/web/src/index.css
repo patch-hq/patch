@@ -8,8 +8,7 @@
 /* Todoist: "no contrast here in dark mode" — the fenced-code theme was always
    GitHub's LIGHT palette, so `.hljs-string`/`.hljs-property`/etc (navy/near-black
    text meant for a white page) rendered on the dark `--bg-elevated` surface,
-   making most of a code block unreadable. Same bug class as monacoTheme.ts's
-   diff colours, on a different surface: a third-party static theme that never
+   making most of a code block unreadable. A third-party static theme that never
    looked at `prefers-color-scheme`. github-dark is the matching theme GitHub
    ships for its own dark mode, so light and dark code blocks stay visually
    consistent with each other, just like the app's own two palettes. */

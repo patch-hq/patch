@@ -25,7 +25,6 @@
 
 import { FakeSocket } from '@patch/client/testing';
 import { installSocket, TEST_CREDENTIAL, TEST_PROTOCOL } from './helpers/fakeSocket.js';
-import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -45,22 +44,6 @@ import {
 } from '../lib/voiceController.js';
 import { api } from '../api/rest.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
-
-// EditorRail lazy-loads @monaco-editor/react only when the diff editor mounts
-// (we never open it here). Mock it so nothing can reach for the real Monaco
-// bundle during a render, mirroring the established AppShell.test pattern.
-// The EditorRail's lazy editor factories first pull in the self-hosted Monaco
-// bootstrap (spec/14 § Startup cost — it moved off the entry chunk, so the rail
-// now owns triggering it). That module imports the real `monaco-editor`, which
-// jsdom cannot evaluate; stub it out alongside the editor wrapper below.
-vi.mock('../lib/monaco-loader.js', () => ({
-  ensureMonacoLoaded: async () => undefined,
-}));
-
-vi.mock('@monaco-editor/react', () => {
-  const Noop = (): JSX.Element => <div data-testid="mock-monaco" />;
-  return { DiffEditor: Noop, Editor: Noop };
-});
 
 const FakeWs = FakeSocket;
 type FakeWs = FakeSocket;

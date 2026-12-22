@@ -1,6 +1,7 @@
 import { fileKey, useBaselineStore, useFilesStore } from '@patch/client';
 import { createEditor, languageOf, type Editor } from '@patch/editor';
 import { useEffect, useRef, useState, type JSX } from 'react';
+import { useSaveHotkey } from '../lib/useSaveHotkey.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { FileStatus } from './FileStatus.js';
 
@@ -78,6 +79,8 @@ export function FileEditor({ hostId, path, line, tabId, focused }: FileEditorPro
   useEffect(() => {
     if (focused) editor.current?.focus();
   }, [focused, loaded]);
+
+  useSaveHotkey(focused && loaded, () => void files().save(hostId, path), host);
 
   const unsaved = file?.saveError != null;
   useEffect(() => {

@@ -283,7 +283,6 @@ describe('Connection history pages (spec/03 § Chat history)', () => {
     useChatStore
       .getState()
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/proj' });
-    useUiStore.setState({ pendingDiffByChat: {} });
   });
 
   it('applies a whole page in one commit, in order, with no coalescing wait', async () => {
@@ -297,32 +296,6 @@ describe('Connection history pages (spec/03 § Chat history)', () => {
     );
     const timeline = useChatStore.getState().timelines['c1'] ?? [];
     expect(timeline.map((e) => e.content)).toEqual(['first', 'second', 'third']);
-    ws.close();
-  });
-
-  it('a still-pending Edit request in a page reopens the diff', async () => {
-    const { ws, fake } = await connectAndOpen();
-    fake.receive(
-      page(
-        [],
-        [
-          {
-            type: 'chat.permission_request',
-            chatId: 'c1',
-            requestId: 'r1',
-            seq: 1,
-            request: {
-              tool: 'Edit',
-              args: { file_path: '/proj/a.ts', old_string: 'old', new_string: 'new' },
-            },
-          },
-        ],
-      ),
-    );
-    expect(useUiStore.getState().pendingDiffByChat['c1']).toMatchObject({
-      requestId: 'r1',
-      filePath: '/proj/a.ts',
-    });
     ws.close();
   });
 
@@ -1037,168 +1010,6 @@ describe('Connection dispatch — incoming call + chime', () => {
     clearCredential();
     fake.receive(ringing('call-7'));
     expect(useVoiceStore.getState().incomingCall).toBeNull();
-  });
-});
-
-describe('Connection dispatch — permission_request diff routing (Group 19/20)', () => {
-  beforeEach(() => {
-    useChatStore
-      .getState()
-      .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/proj' });
-  });
-
-  it('an Edit permission request with file_path opens the diff rail from old_string/new_string', async () => {
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      requestId: 'r1',
-      seq: 1,
-      request: {
-        tool: 'Edit',
-        description: 'Edit a.ts',
-        args: { file_path: '/proj/a.ts', old_string: 'old', new_string: 'new' },
-      },
-    });
-    const diff = useUiStore.getState().pendingDiffByChat['c1'];
-    expect(diff).toMatchObject({
-      requestId: 'r1',
-      tool: 'Edit',
-      filePath: '/proj/a.ts',
-      original: 'old',
-      modified: 'new',
-    });
-  });
-
-  it('a Write permission request with file_path opens the diff rail with empty original + the content', async () => {
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      requestId: 'r2',
-      seq: 1,
-      request: {
-        tool: 'Write',
-        description: 'Write b.ts',
-        args: { file_path: '/proj/b.ts', content: 'whole file' },
-      },
-    });
-    expect(useUiStore.getState().pendingDiffByChat['c1']).toMatchObject({
-      tool: 'Write',
-      filePath: '/proj/b.ts',
-      original: '',
-      modified: 'whole file',
-    });
-  });
-
-  it('a Write permission request with no `content` field defaults modified to ""', async () => {
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      requestId: 'r2b',
-      seq: 1,
-      request: { tool: 'Write', description: 'Write b.ts', args: { file_path: '/proj/b.ts' } },
-    });
-    expect(useUiStore.getState().pendingDiffByChat['c1']).toMatchObject({
-      tool: 'Write',
-      modified: '',
-    });
-  });
-
-  it('a NotebookEdit permission request with notebook_path opens the diff rail from old_source/new_source', async () => {
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      requestId: 'r3',
-      seq: 1,
-      request: {
-        tool: 'NotebookEdit',
-        description: 'Edit nb',
-        args: { notebook_path: '/proj/nb.ipynb', old_source: 'a', new_source: 'b' },
-      },
-    });
-    expect(useUiStore.getState().pendingDiffByChat['c1']).toMatchObject({
-      tool: 'NotebookEdit',
-      filePath: '/proj/nb.ipynb',
-      original: 'a',
-      modified: 'b',
-    });
-  });
-
-  it('a NotebookEdit request with no old_source/new_source defaults both to ""', async () => {
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      requestId: 'r3b',
-      seq: 1,
-      request: {
-        tool: 'NotebookEdit',
-        description: 'x',
-        args: { notebook_path: '/proj/nb.ipynb' },
-      },
-    });
-    expect(useUiStore.getState().pendingDiffByChat['c1']).toMatchObject({
-      tool: 'NotebookEdit',
-      original: '',
-      modified: '',
-    });
-  });
-
-  it('an Edit request defaults old_string/new_string to "" when the host omits them', async () => {
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      requestId: 'r4',
-      seq: 1,
-      request: { tool: 'Edit', description: 'x', args: { file_path: '/proj/a.ts' } },
-    });
-    expect(useUiStore.getState().pendingDiffByChat['c1']).toMatchObject({
-      original: '',
-      modified: '',
-    });
-  });
-
-  it('a non-file-edit tool (e.g. Bash) does not open the diff rail', async () => {
-    useUiStore.setState({ pendingDiffByChat: {} });
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      requestId: 'r5',
-      seq: 1,
-      request: { tool: 'Bash', description: 'run a command', args: { command: 'ls' } },
-    });
-    expect(useUiStore.getState().pendingDiffByChat['c1']).toBeUndefined();
-  });
-
-  it('an Edit request whose args is not an object is ignored (no diff opened)', async () => {
-    useUiStore.setState({ pendingDiffByChat: {} });
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      requestId: 'r6',
-      seq: 1,
-      request: { tool: 'Edit', description: 'x', args: 'not-an-object' },
-    });
-    expect(useUiStore.getState().pendingDiffByChat['c1']).toBeUndefined();
-  });
-
-  it('an Edit request missing file_path is ignored (falls through every branch)', async () => {
-    useUiStore.setState({ pendingDiffByChat: {} });
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'chat.permission_request',
-      chatId: 'c1',
-      requestId: 'r7',
-      seq: 1,
-      request: { tool: 'Edit', description: 'x', args: { old_string: 'a', new_string: 'b' } },
-    });
-    expect(useUiStore.getState().pendingDiffByChat['c1']).toBeUndefined();
   });
 });
 
