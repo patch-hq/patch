@@ -11,6 +11,7 @@ import type { ChatStatusInfo, WireEvent } from '@patch/wire';
 import { holdsWork } from '../chat-status.js';
 import { defaultPromptText } from '../prompt-text.js';
 import { Append } from './append.js';
+import { FireBudget } from './budget.js';
 import { keySlug, wireFor } from './build.js';
 import { Deadlines } from './deadlines.js';
 import type {
@@ -63,6 +64,7 @@ export class JobDispatcher {
   private readonly append: Append;
   private readonly plan: PlanContext;
   private readonly gate: Gate;
+  private readonly budget: FireBudget;
   private readonly held: HeldFires;
   private readonly unsubscribe: Array<() => void> = [];
   private readonly nowMs: () => number;
@@ -111,6 +113,7 @@ export class JobDispatcher {
       chatLive: (chatId) => this.chatLive(chatId),
       chatHost: o.chatHost ?? ((): null => null),
     };
+    this.budget = new FireBudget(o.logs, this.nowMs);
     this.gate = new Gate({
       logs: o.logs,
       logger: o.logger,
@@ -574,8 +577,19 @@ export class JobDispatcher {
   async dispatch(job: Job, payload: unknown, trigger: RunTrigger): Promise<DispatchResult> {
     // The run window comes before even the gate: a fire outside it costs nothing but a file.
     if (heldByWindow(job, trigger, this.nowMs())) return this.held.hold(job, payload, trigger);
+    const over = this.budget.spend(job);
+    if (over !== null) return this.switchOff(job, payload, trigger, over);
     if (job.gate) return this.gate.ask(job.gate, job, payload, trigger);
     return this.fire(job, payload, trigger);
+  }
+
+  /** A fire past the job's budget is refused and the job switched off, so its triggers stop. */
+  private switchOff(job: Job, payload: unknown, trigger: RunTrigger, why: string): DispatchResult {
+    if (!this.o.jobs) throw new Error('the fire budget needs the dispatcher to be given `jobs`');
+    // Fires already on their way in when the job went off land here too.
+    if (this.o.jobs.get(job.id)?.enabled === true) this.o.jobs.disable(job.id);
+    this.outcomes.failed(job.id, trigger, why, payload, job.action.type);
+    return { status: 'rejected', id: this.newId() };
   }
 
   heldCount(jobId: string): number {

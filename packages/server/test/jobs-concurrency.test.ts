@@ -161,6 +161,9 @@ describe('job concurrency gate', () => {
         list: () => [],
         get: () => null,
         expireOneOff: () => null,
+        disable: () => {
+          throw new Error('not used');
+        },
         onChange: (l) => ((change = l), () => undefined),
       },
     });
@@ -903,7 +906,7 @@ describe('job concurrency gate', () => {
       timeZone: () => 'UTC',
       idGenerator: seqIds(),
     });
-    const job = makeJob({ concurrency: 1 });
+    const job = makeJob({ concurrency: 1, fireBudget: 1000 });
     for (let n = 0; n < 251; n++) await disp.dispatch(job, { n }, 'webhook');
     const view = disp.queue(JOB_ID);
     expect(view.queued).toHaveLength(200);
