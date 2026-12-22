@@ -84,6 +84,15 @@ export function peerOf(
   return { address: named ?? local, kind: 'proxy' };
 }
 
+/**
+ * What a peer's limits are counted under. The kind is part of it, so a program
+ * on this machine is never counted with the callers a proxy or the tunnel
+ * speaks for, whose address can be the same loopback one.
+ */
+export function limitKey(peer: Peer): string {
+  return `${peer.kind}|${peer.address}`;
+}
+
 /** The caller is a program on the server's own machine, so `localhost` there is this server. */
 export function peerIsHere(peer: Peer): boolean {
   return peer.kind === 'direct' && isLoopbackAddress(peer.address);
