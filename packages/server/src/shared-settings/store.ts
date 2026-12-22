@@ -157,11 +157,20 @@ export class SettingsStore {
 
   private loadSettings(): SharedSettings {
     if (!existsSync(this.settingsPath)) return structuredClone(DEFAULT_SHARED_SETTINGS);
-    // A key the file lacks gains its default. A key that is present but wrong, or one this server
-    // does not have, is a corrupt file, and that stops the server.
+    // A key the file lacks gains its default. A key that is present but wrong is a corrupt file, and
+    // that stops the server. A key this server does not have is one a release retired (or a newer
+    // release added): it is dropped and said in the log, never a reason to stop — a retired setting
+    // left in the file once crash-looped a server on upgrade.
     const raw = JSON.parse(readFileSync(this.settingsPath, 'utf8')) as Record<string, unknown>;
-    // The Manager's folder is on its chat row now; an older file still names it.
-    delete raw.managerFolder;
+    const known = new Set(Object.keys(SharedSettings.shape));
+    const unknown = Object.keys(raw).filter((key) => !known.has(key));
+    if (unknown.length > 0) {
+      this.opts.logger?.warn(
+        { keys: unknown },
+        `shared settings: ignoring keys this server does not have in ${this.settingsPath}`,
+      );
+      for (const key of unknown) delete raw[key];
+    }
     const parsed = SharedSettings.partial().strict().safeParse(raw);
     if (!parsed.success) {
       throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);

@@ -1,19 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ChatInFlight } from '@patch/wire';
+import { ChatInFlight, goalSetOpen, type GoalSetView } from '@patch/wire';
 import { withReadableGoalSet } from '../src/roster-ops.js';
 import { pendingWork } from '../src/pending-work.js';
 
 const base = { chatId: 'c1', pendingWake: null, backgroundTasks: null, runningAgents: null };
 
-// A row written before protocol 18: a prose goal (no title) the old judge ruled met.
-const legacy = {
+// A set written before protocol 18: a prose goal the judge never titled, with a judge-written item.
+const legacy = (phase: string) => ({
   goals: [
-    { id: 'g1', text: 'Ship it', title: null, items: [], kind: 'prose', strictness: 'review' },
+    {
+      id: 'g1',
+      kind: 'prose',
+      text: 'Ship it',
+      title: null,
+      items: [{ id: 'i1', text: 'Tests pass', source: 'judge', mark: 'needs_you', note: '' }],
+      outcome: phase === 'met' ? 'met' : null,
+    },
   ],
+  strictness: 'review',
+  checkInEvery: null,
+  remindEvery: null,
   current: 0,
-  phase: 'met',
+  phase,
+  checks: 3,
   startedAt: 1,
-};
+});
 
 const current = {
   goals: [
@@ -25,21 +36,50 @@ const current = {
   startedAt: 1,
 };
 
-describe('a stored row with a goal set in an old shape', () => {
-  it('reads with no goal set, says so, and its in-flight goal decodes', () => {
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const row = withReadableGoalSet({ ...base, goalSet: legacy });
-    expect(row['goalSet']).toBeNull();
-    expect(err).toHaveBeenCalledWith(expect.stringContaining('c1'));
+const read = (goalSet: unknown) =>
+  withReadableGoalSet({ ...base, goalSet }) as typeof base & {
+    goalSet: GoalSetView | null;
+  };
+
+describe('a stored row with a goal set in the pre-18 shape', () => {
+  it.each([
+    ['met', 'complete', false],
+    ['impossible', 'complete', false],
+    ['needs_you', 'working', true],
+    ['paused', 'working', true],
+    ['waiting', 'waiting', true],
+    ['working', 'working', true],
+  ])('%s reads as %s, open: %s, and its in-flight goal decodes', (old, phase, open) => {
+    const row = read(legacy(old));
+    expect(row.goalSet?.phase).toBe(phase);
+    expect(row.goalSet?.goals[0]).toMatchObject({
+      title: 'Ship it',
+      items: [{ id: 'i1', text: 'Tests pass', mark: 'open', note: '' }],
+    });
+    expect(goalSetOpen(row.goalSet)).toBe(open);
     expect(ChatInFlight.safeParse(pendingWork(row as never)).success).toBe(true);
-    err.mockRestore();
   });
 
-  it('keeps a goal set in the current shape', () => {
-    const row = withReadableGoalSet({ ...base, goalSet: current });
-    expect(row['goalSet']).toEqual(current);
-    const inFlight = pendingWork(row as never);
-    expect(inFlight.goal).toEqual({ title: 'Ship it', phase: 'working' });
-    expect(ChatInFlight.safeParse(inFlight).success).toBe(true);
+  it('keeps a set in the current shape', () => {
+    const row = read(current);
+    expect(row.goalSet).toEqual(current);
+    expect(pendingWork(row as never).goal).toEqual({ title: 'Ship it', phase: 'working' });
+  });
+
+  it('drops a set in no known shape, and says so', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const row = read({ nonsense: true });
+    expect(row.goalSet).toBeNull();
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('c1'));
+    err.mockRestore();
+  });
+});
+
+describe('goalSetOpen', () => {
+  it('counts only working, waiting and check_failed as open', () => {
+    for (const phase of ['working', 'waiting', 'check_failed'])
+      expect(goalSetOpen({ phase } as never)).toBe(true);
+    for (const phase of ['complete', 'met', 'impossible'])
+      expect(goalSetOpen({ phase } as never)).toBe(false);
   });
 });

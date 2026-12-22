@@ -1,7 +1,7 @@
 // Shared settings (spec/01 § Settings): the server is the source of truth, and
 // every host runs from the snapshot it was last sent.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   existsSync,
   mkdtempSync,
@@ -242,6 +242,22 @@ describe('SharedSettingsService', () => {
     expect(() => service.update({ claudeSettingsJson: '' })).not.toThrow();
   });
 
+  it('starts on a settings file holding keys a release retired, and logs them', () => {
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({ cleanupPeriodDays: 2, goalStringency: 'review', experimentalFiles: true }),
+    );
+    const warn = vi.fn();
+    const logger = { info: vi.fn(), warn, error: vi.fn(), debug: vi.fn() };
+    const settings = make({ logger: logger as never }).changedEvent().settings;
+    expect(settings.cleanupPeriodDays).toBe(2);
+    expect(settings).not.toHaveProperty('goalStringency');
+    expect(warn).toHaveBeenCalledWith(
+      { keys: ['goalStringency', 'experimentalFiles'] },
+      expect.stringContaining('ignoring keys'),
+    );
+  });
+
   it('refuses to start on a settings file with a key that is present and wrong', () => {
     writeFileSync(join(dir, 'settings.json'), JSON.stringify({ cleanupPeriodDays: 'yes' }));
     expect(() => make()).toThrow(/not valid settings/);
@@ -437,7 +453,7 @@ describe('SharedSettingsService', () => {
     expect(() => service.revokeMcpToken(url)).toThrow(/no token/);
   });
 
-  it('a file with settings the schema no longer has stops the server, naming them — nothing is rewritten', () => {
+  it('a file whose present settings are wrong stops the server, naming them; a retired top-level key does not', () => {
     writeFileSync(
       join(dir, 'settings.json'),
       JSON.stringify({
@@ -448,8 +464,8 @@ describe('SharedSettingsService', () => {
         retiredSpeechSetting: 'Kore',
       }),
     );
-    expect(() => make()).toThrow(/retiredSpeechSetting/);
     expect(() => make()).toThrow(/call/);
+    expect(() => make()).not.toThrow(/retiredSpeechSetting/);
   });
 
   it('never writes a secret in plaintext, and reads it back with the key', async () => {

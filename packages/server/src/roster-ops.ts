@@ -1,7 +1,12 @@
 // The roster's database work: single rows by id, and the chat query. Every read is a page of rows from an index
 // in the order asked for, or a count that stops at a cap.
 
-import { GoalSetView, type ChatQuery, type ChatQueryFilters, type ChatSort } from '@patch/wire';
+import {
+  goalSetFromLegacy,
+  type ChatQuery,
+  type ChatQueryFilters,
+  type ChatSort,
+} from '@patch/wire';
 import { defineOps, defineStatements, statementSql as sqlOf, type Params } from './db/registry.js';
 import type { Tx } from './db/tx.js';
 import {
@@ -62,14 +67,15 @@ function readRow(json: unknown): Row {
 /**
  * A row stored before goals took their current shape (protocol 18) can hold a goal set the wire no
  * longer reads: a 'met' phase, a goal with no title. One such row would make a whole chat list
- * undecodable, so the stale set is dropped, loudly. It is re-derived: the chat's host sends its
- * goal set, migrated from the chat's own meta, with its next state.
+ * undecodable, so an old set is read into today's shape. One that is neither shape is dropped,
+ * loudly; the chat's host sends its goal set, migrated from the chat's own meta, with its next state.
  */
 export function withReadableGoalSet(row: Row): Row {
   if (row['goalSet'] === undefined || row['goalSet'] === null) return row;
-  if (GoalSetView.safeParse(row['goalSet']).success) return row;
+  const set = goalSetFromLegacy(row['goalSet']);
+  if (set !== null) return set === row['goalSet'] ? row : { ...row, goalSet: set };
   console.error(
-    `roster: chat ${row.chatId} has a stored goal set in an old shape; dropped until its host sends the current one`,
+    `roster: chat ${row.chatId} has a stored goal set in no shape this server reads; dropped until its host sends the current one`,
   );
   return { ...row, goalSet: null };
 }
