@@ -35,6 +35,7 @@ export function buildClaudeReport(c: {
   usageOf: (accountId: string) => ReturnType<AccountUsageTracker['get']>;
   spent: readonly LedgerEntry[];
   signInError: (accountId: string) => string | undefined;
+  startsOn: string | undefined;
 }): HostAccountEvent {
   const { store } = c;
   const activeId = store.activeAccountId ?? undefined;
@@ -75,7 +76,7 @@ export function buildClaudeReport(c: {
         ...refusal,
       };
     }),
-    ...(activeId !== undefined ? { activeAccountId: activeId } : {}),
+    ...(c.startsOn !== undefined ? { activeAccountId: c.startsOn } : {}),
     ...(c.credentialError ? { credentialError: c.credentialError } : {}),
   };
 }
