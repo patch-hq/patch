@@ -237,6 +237,7 @@ export async function startServer(
       : {}),
     logger,
     dataDir: config.dataDir,
+    edge: config.edge,
     updateControl,
     internalToken: config.internalToken,
     ...(config.webhooks

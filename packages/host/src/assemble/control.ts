@@ -24,6 +24,7 @@ export interface ControlDeps {
   lifecycle: Lifecycle;
   settings: HostSettings;
   localKey: ControlSocketDeps['localKey'];
+  serverRefusal: () => string | undefined;
   daemon: ControlSocketDeps['daemon'];
   emit: ControlSocketDeps['emitWire'];
   serverLink: ReturnType<typeof createServerLink>;
@@ -68,6 +69,7 @@ export async function assembleControl(d: ControlDeps) {
     }),
     daemon,
     localKey,
+    serverRefusal: d.serverRefusal,
     jobs,
     webhooks,
     host: localHostControls({

@@ -241,6 +241,19 @@ download, so the target cannot be built. Requirements on the result:
 - It reports its version, which drives the stale-host indicator in Settings →
   Hosts and the host's self-update against the server's manifest.
 
+A host sends its key to whatever answers at its server's address and then does
+what it is told, so the address is `https://` (or `wss://`), or plain `http://`
+on the host's own machine (`127.0.0.0/8`, `::1`, `localhost`, which is also what
+a relayed host dials). Any other plain address is refused: the install script
+and the installer print why and exit 78 without contacting it, and a host that
+already has one stays up but does not connect, saying so in its log and in
+`patch host status` (`serverRefused`). The rule covers every address the host
+dials for its server, including a relay named by `server.endpoint`. To allow a
+plain address on a network you trust, set `PATCH_ALLOW_PLAIN_HTTP_SERVER=1` in
+the host's own environment by running the installer with it set
+(`PATCH_ALLOW_PLAIN_HTTP_SERVER=1 ./install`), which writes it into the service
+unit. Nothing the server sends can set it.
+
 The command that adds a machine is `curl -fsSL <install.sh> | sh -s -- --join <code>`
 (`10-auth.md` § Host registration). The server is its only source. With a
 public address, `<install.sh>` is the server's own `/api/daemon/install.sh` and

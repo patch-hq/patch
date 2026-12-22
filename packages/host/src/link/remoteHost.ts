@@ -10,7 +10,8 @@ import type { FrameTable } from './router.js';
 
 export interface RemoteHostDeps extends Pick<LinkPort, 'emit' | 'isLinkOnline'> {
   hostId: string;
-  serverUrl: string;
+  /** The server's address as configured: where its public web-bot-auth directory is named, never dialled from here. */
+  configuredServerUrl: string;
   logger: Logger;
 }
 
@@ -112,7 +113,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
       assertServerReads('patch_spawn');
       return spawns.spawn(req);
     },
-    webBotAuth: webBotAuthFromServer(d.serverUrl, (url, directoryUrl) =>
+    webBotAuth: webBotAuthFromServer(d.configuredServerUrl, (url, directoryUrl) =>
       signatures
         .call(
           (requestId) => ({

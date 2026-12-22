@@ -12,7 +12,7 @@
 //   server  ← {"type":"open","cid":N}          a device arrived
 //   server  ↔ binary  [cid u32 BE][opaque bytes]
 //   server  ← {"type":"close","cid":N}         a device left
-//   server  → {"type":"close","cid":N}         drop that device
+//   server  → {"type":"close","cid":N,"reason":…}   drop that device; it is told the reason
 //
 //   client  ← {"type":"ready"}                 then binary, opaque, both ways
 //
@@ -25,6 +25,7 @@ import type { AddressInfo } from 'node:net';
 import { ed25519 } from '@noble/curves/ed25519';
 import { randomBytes } from '@noble/hashes/utils';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
+import { closeReason } from './control.js';
 import { channelFor, fromBase64Url, toBase64Url } from './crypto.js';
 import { badPairSlotClaim, PAIR_SLOT_RE, PairSlotDirectory } from './pair-slots.js';
 
@@ -41,6 +42,8 @@ export interface RelayServerOptions {
   pingIntervalMs?: number;
   /** Pairing-code lookups one address may make a minute (spec/10 § Surface linking). */
   slotLookupsPerMinute?: number;
+  /** Addresses whose lookups are counted at once; past it, a new address is refused until one's minute is up. */
+  maxLookupAddresses?: number;
   /** Clock, for tests. */
   now?: () => number;
   /**
@@ -78,18 +81,22 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
   const now = opts.now ?? Date.now;
   const slots = new PairSlotDirectory();
   const lookupLimit = opts.slotLookupsPerMinute ?? 30;
+  const maxLookupAddresses = opts.maxLookupAddresses ?? 10_000;
+  /** Each address's minute of lookups, oldest first. The address is the TCP peer's. */
   const lookups = new Map<string, { windowStart: number; count: number }>();
 
-  /** One more lookup from `ip`; false when it has used its minute. */
-  function allowLookup(ip: string): boolean {
+  /** Count one more lookup from `ip`. Why it is refused, or null when it may go ahead. */
+  function lookupRefused(ip: string): string | null {
     const t = now();
-    const seen = lookups.get(ip);
-    if (!seen || t - seen.windowStart >= 60_000) {
-      lookups.set(ip, { windowStart: t, count: 1 });
-      return true;
+    for (const [old, w] of lookups) {
+      if (t - w.windowStart < 60_000) break;
+      lookups.delete(old);
     }
-    seen.count += 1;
-    return seen.count <= lookupLimit;
+    const seen = lookups.get(ip);
+    if (seen) return ++seen.count <= lookupLimit ? null : 'slow down';
+    if (lookups.size >= maxLookupAddresses) return 'the relay is busy: try again in a minute';
+    lookups.set(ip, { windowStart: t, count: 1 });
+    return null;
   }
 
   const json = (res: import('node:http').ServerResponse, status: number, body: unknown): void => {
@@ -129,8 +136,8 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     // A device asks which servers hold a slot. Rate-limited per address.
     const asked = /^\/v1\/pair-slot\/([^/]+)$/.exec(url.pathname);
     if (asked && req.method === 'GET') {
-      if (!allowLookup(req.socket.remoteAddress ?? ''))
-        return json(res, 429, { error: 'slow down' });
+      const refused = lookupRefused(req.socket.remoteAddress ?? '');
+      if (refused) return json(res, 429, { error: refused });
       const slot = decodeURIComponent(asked[1] as string);
       if (!PAIR_SLOT_RE.test(slot)) return json(res, 400, { error: 'bad slot' });
       json(res, 200, slots.lookup(slot, now()));
@@ -209,9 +216,13 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
           return;
         }
         try {
-          const msg = JSON.parse(frame.toString()) as { type?: string; cid?: number };
+          const msg = JSON.parse(frame.toString()) as {
+            type?: string;
+            cid?: number;
+            reason?: unknown;
+          };
           if (msg.type === 'close' && typeof msg.cid === 'number') {
-            entry.clients.get(msg.cid)?.close(4410, 'closed by the server');
+            entry.clients.get(msg.cid)?.close(4410, closeReason(msg.reason));
           }
         } catch {
           ws.close(4400, 'bad control message');
@@ -278,7 +289,6 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
   }
   const pinger = setInterval(() => {
     slots.sweep(now());
-    for (const [ip, w] of lookups) if (now() - w.windowStart >= 60_000) lookups.delete(ip);
     for (const ws of wss.clients) {
       if (alive.get(ws) === false) {
         ws.terminate();

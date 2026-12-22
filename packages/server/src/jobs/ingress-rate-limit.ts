@@ -7,18 +7,17 @@
 //
 // Two properties this module exists to hold:
 //
-//   1. PER-ADDRESS BUCKETS. @fastify/rate-limit's default keyGenerator is the
-//      source IP, so a single bucket is shared by every address. One noisy
-//      sender then 429s every OTHER address on the server. The key is therefore
-//      `<addressId>|<ip>`: each address gets its own bucket, and an address is
-//      still bounded per source IP.
+//   1. PER-ADDRESS BUCKETS. The server's rate-limit key is the edge caller, so
+//      one bucket would be shared by every webhook address and one noisy sender
+//      would 429 every OTHER address. The key is therefore
+//      `<addressId>|<caller>`: each address gets its own bucket, and an address
+//      is still bounded per caller.
 //
 //   2. THE 429 IS AUDITED, on the server logger. An address's id can be a
 //      well-known one (`todoist`), so a refusal writes nothing under the
 //      account's data dir: that would let an anonymous caller grow it.
 
 import type { FastifyRequest } from 'fastify';
-import { clientIp } from '../client-ip.js';
 import type { Logger } from 'pino';
 
 /** Max inbound hits per job per source IP, per window. */
@@ -53,11 +52,11 @@ export function ingressRateLimit(deps: IngressRateLimitDeps): {
   return {
     max: INGRESS_RATE_LIMIT_MAX,
     timeWindow: INGRESS_RATE_LIMIT_WINDOW,
-    keyGenerator: (req) => `${addressIdOf(req)}|${clientIp(req)}`,
+    keyGenerator: (req) => `${addressIdOf(req)}|${req.peer.address}`,
     errorResponseBuilder: (req, context) => {
       const reason = `rate limited: more than ${INGRESS_RATE_LIMIT_MAX} inbound hits per ${INGRESS_RATE_LIMIT_WINDOW}, retry in ${context.after}`;
       deps.logger.warn(
-        { addressId: addressIdOf(req).slice(0, 64), ip: clientIp(req) },
+        { addressId: addressIdOf(req).slice(0, 64), ip: req.peer.address },
         'webhook ingress: rate limited',
       );
       // @fastify/rate-limit THROWS whatever this returns (index.js:333), so it

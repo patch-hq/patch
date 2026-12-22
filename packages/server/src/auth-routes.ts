@@ -1,6 +1,6 @@
 // Auth + presence REST endpoints.
 
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { ulid } from 'ulid';
@@ -37,7 +37,6 @@ import {
 } from '@patch/wire';
 import { join } from 'node:path';
 import { SignInRequestStore, TooManySignInRequestsError } from './signin-requests.js';
-import { clientIp } from './client-ip.js';
 import type { DeviceNetworks } from './device-networks.js';
 import { signInPrompt, voiceAppSettings, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
@@ -805,11 +804,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     '/api/auth/signin/request',
     {
       config: {
-        rateLimit: {
-          max: 5,
-          timeWindow: '1 minute',
-          keyGenerator: (r: FastifyRequest) => clientIp(r),
-        },
+        rateLimit: { max: 5, timeWindow: '1 minute' },
       },
     },
     async (req, reply) => {
@@ -821,10 +816,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       const label = parsed.data.label ?? parsed.data.clientType.replace('surface-', '');
-      const ip = clientIp(req);
+      const ip = req.peer.address;
       const context: SignInContext = {
         requestedAt: now(),
-        ...(await deps.networks.judge(ip)),
+        ...(await deps.networks.judge(req.peer)),
       };
       let created;
       let superseded: string[];

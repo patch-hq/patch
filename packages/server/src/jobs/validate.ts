@@ -14,9 +14,9 @@
 
 import { Cron } from 'croner';
 import cron from 'node-cron';
-import jsonata from 'jsonata';
 import rrulePkg from 'rrule';
 import { assertValidCron, isValidTimeZone } from '@patch/wire';
+import { filterSyntaxError } from './filter.js';
 import { nextOccurrence } from './recurrence.js';
 import type { JobCreateBody, JobPatchBody, JobTriggerInput, Queueing } from './types.js';
 
@@ -214,10 +214,9 @@ export function assertValidJobBody(body: JobCreateBody | JobPatchBody): void {
     }
   }
   if (typeof body.filter === 'string' && body.filter.length > 0) {
-    try {
-      jsonata(body.filter);
-    } catch (err) {
-      throw new JobValidationError(`invalid JSONata (filter): ${(err as Error).message}`, 'filter');
+    const invalid = filterSyntaxError(body.filter);
+    if (invalid !== null) {
+      throw new JobValidationError(`invalid JSONata (filter): ${invalid}`, 'filter');
     }
   }
 }

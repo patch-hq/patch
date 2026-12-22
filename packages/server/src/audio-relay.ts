@@ -15,6 +15,7 @@
 // that fails to connect on the host's own end is refused the same way,
 // carried back as `patch.audio_relay.error`.
 
+import { allowFrames } from './edge/index.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import WebSocket from 'ws';
@@ -298,6 +299,8 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
         sendAudioError(socket, 'host_unreachable', `${hostId} is offline`);
         return;
       }
+      // The session id is this socket's credential, and it named a live session.
+      allowFrames(socket, 'audio');
       const speech = deps.takeSpeech?.(sessionId);
       const speakFrame =
         speech === undefined
