@@ -177,6 +177,12 @@ export class LiveChatState implements ChatState {
   observe(event: WireEvent): Promise<void> {
     if (event.type === 'chat.state' || event.type === 'chat.spawned')
       this.lost.delete(event.chatId);
+    // A turn's end is stamped on its frame: a first turn that ended is not owed, whether or not a busy fact was ever seen.
+    if (
+      event.type === 'chat.state' &&
+      (event.turnSummary !== undefined || event.stoppedBy !== undefined)
+    )
+      this.starting.delete(event.chatId);
     if (event.type === 'chat.error') {
       this.starting.delete(event.chatId);
       this.spawning.delete(event.chatId);
@@ -194,6 +200,9 @@ export class LiveChatState implements ChatState {
 
   private async remove(chatId: string): Promise<void> {
     this.readMarks?.forget(chatId);
+    this.starting.delete(chatId);
+    this.spawning.delete(chatId);
+    this.lost.delete(chatId);
     this.facts.delete(chatId);
     this.rows.release(chatId);
     await this.rows.enqueue(chatId, () => this.o.roster.remove(chatId));
