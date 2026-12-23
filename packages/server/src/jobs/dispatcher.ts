@@ -20,7 +20,7 @@ import type {
   JobConcurrencyCounts,
   JobQueueView,
 } from './dispatch-types.js';
-import { chatKey, scopeOf, type LiveFire } from './fire.js';
+import { scopeOf, type LiveFire } from './fire.js';
 import { FireStore, type Group } from './fire-store.js';
 import { Gate, type GatePassed } from './gate.js';
 import { HeldFires } from './held.js';
@@ -72,13 +72,15 @@ export class JobDispatcher {
   /** What waits on the roster, one thing at a time, so what it decides is decided in order. */
   private chain: Promise<unknown> = Promise.resolve();
   private resuming = false;
+  /** Chats whose slot timed out while their host was away, with that host. */
+  private readonly stopsOwed = new Map<string, string | null>();
   private closed = false;
 
   constructor(private readonly o: DispatcherOptions) {
     this.nowMs = o.nowMs ?? Date.now;
     this.newId = o.idGenerator ?? monotonicFactory();
     const promptText = o.promptText ?? defaultPromptText;
-    const legacy = readLegacyFires(o.dataDir, o.logger);
+    const legacy = readLegacyFires(o.dataDir, o.logger, this.nowMs());
     this.store = new FireStore(join(o.dataDir, 'fires'), o.logger, legacy.fires, (id, item) =>
       this.lost(id, item),
     );
@@ -97,6 +99,11 @@ export class JobDispatcher {
         }),
       chatJob: (chatId) => o.chatStatus?.jobOf(chatId) ?? null,
     });
+    for (const u of legacy.unimportable) {
+      const why = `${u.dir}/${u.name} from an older build could not be imported (${u.error}); it was kept in ${u.dir}.migrated-*`;
+      if (u.jobId === null) o.logger.error({ dir: u.dir, name: u.name }, `jobs: ${why}`);
+      else this.outcomes.failed(u.jobId, u.trigger, why);
+    }
     this.append = new Append({
       dir: join(o.dataDir, 'append'),
       nowMs: this.nowMs,
@@ -119,6 +126,8 @@ export class JobDispatcher {
       logger: o.logger,
       nowMs: this.nowMs,
       newId: this.newId,
+      deadlines: this.deadlines,
+      answerSlackMs: o.ackTimeoutMs ?? ACK_TIMEOUT_MS,
       hostOnline: (hostId) => o.hostLink.isOnline(hostId),
       sendToHost: (event) => o.hostLink.send(SURFACE, event),
       passed: (job, payload, trigger, gated) => {
@@ -152,6 +161,12 @@ export class JobDispatcher {
         this.deadlines.set(`exec:${f.id}`, f.createdAt + SCRIPT_LISTEN_MS);
       else this.deadlines.set(`slot:${f.id}`, this.slotDueAt(f));
     }
+    this.store.settleUnconfirmed((f) =>
+      this.outcomes.unconfirmed(
+        f,
+        `unconfirmed across a restart: the fire was sent to host ${f.delivery.hostId ?? 'unknown'} but the server restarted before it answered`,
+      ),
+    );
     for (const host of this.store.waiting.keys()) this.outage.settle(host);
     this.held.arm();
     const { hostLink, chatStatus } = o;
@@ -189,6 +204,7 @@ export class JobDispatcher {
       if (kind === 'slot') this.slotDue(id);
       else if (kind === 'ack') this.ackDue(id);
       else if (kind === 'exec') this.execExpired(id);
+      else if (kind === 'gate') this.gate.timedOut(id);
       else if (kind === 'late') this.outage.settle(id === '' ? null : id);
       else if (kind === 'window') void this.held.release();
     } catch (err) {
@@ -219,11 +235,27 @@ export class JobDispatcher {
   private slotDue(id: string): void {
     const f = this.store.get(id);
     if (!f || f.state === 'held' || !f.slot) return;
-    this.outcomes.slotTimedOut(f, this.slotBound(f));
+    const stopNow = f.delivery.kind === 'chat' && this.hostOnline(f.delivery.hostId);
+    this.outcomes.slotTimedOut(f, this.slotBound(f), f.delivery.kind === 'chat' && !stopNow);
+    if (f.delivery.kind === 'exec') return this.listenForResult(f);
     // Stop the run itself: a chat left working would carry on beside the next fire the released slot starts.
-    this.o.hostLink.send(SURFACE, { type: 'chat.stop_request', chatId: chatKey(f) });
-    if (f.delivery.kind === 'exec') this.listenForResult(f);
-    else this.releaseSlot(f);
+    // A stop is for now or not at all, so one for a host that is away waits for it to be back.
+    if (stopNow) this.stop(f.delivery.chatId);
+    else this.stopsOwed.set(f.delivery.chatId, f.delivery.hostId);
+    this.releaseSlot(f);
+  }
+
+  private stop(chatId: string): void {
+    this.o.hostLink.send(SURFACE, { type: 'chat.stop_request', chatId });
+  }
+
+  /** The stops a host that was away is owed go out as it is back. */
+  private sendOwedStops(): void {
+    for (const [chatId, hostId] of this.stopsOwed) {
+      if (!this.hostOnline(hostId)) continue;
+      this.stopsOwed.delete(chatId);
+      this.stop(chatId);
+    }
   }
 
   /**
@@ -238,8 +270,32 @@ export class JobDispatcher {
       `no answer from host ${f.delivery.hostId ?? 'unknown'} within ${this.ackBound(f)}ms — the fire was sent but never confirmed`,
     );
     if (f.delivery.kind === 'exec') this.listenForResult(f);
-    else this.finish(f);
+    else {
+      this.finish(f);
+      if (f.delivery.sentAs === 'spawn')
+        this.chatNotMade(f.delivery.chatId, 'the chat it was for was never confirmed by its host');
+    }
     this.resume();
+  }
+
+  /** The host has said the chat exists: the inputs that waited for it go, in the order they came. */
+  private chatMade(chatId: string): void {
+    for (const [id] of this.store.waitingChat.take(chatId)) {
+      const f = this.store.get(id);
+      if (f?.state !== 'waiting_chat') continue;
+      const intoOwnChat = this.store.slots.take(chatId).some(([, i]) => i.jobId === f.jobId);
+      this.launch(f, { landed: true, takeSlot: !intoOwnChat });
+    }
+  }
+
+  /** The chat will not be made as asked, so what waited for it cannot go, and says so. */
+  private chatNotMade(chatId: string, why: string): void {
+    for (const [id] of this.store.waitingChat.take(chatId)) {
+      const f = this.store.get(id);
+      if (f?.state !== 'waiting_chat') continue;
+      this.outcomes.writeRun(f, { status: 'dispatch-error', error: why });
+      this.finish(f);
+    }
   }
 
   /** A script whose answer did not come in time stays on record for a late result. */
@@ -257,6 +313,7 @@ export class JobDispatcher {
 
   /** The ack window is not counted while the host is away; it starts again when the host is back. */
   private hostChanged(hostId: string, status: 'online' | 'offline'): void {
+    if (status === 'online') this.sendOwedStops();
     for (const [id] of this.store.sent.take(hostId)) {
       const f = this.store.get(id);
       if (f?.state !== 'sent') continue;
@@ -270,9 +327,10 @@ export class JobDispatcher {
   }
 
   private onHostEvent(event: WireEvent, fromHostId: string | null): void {
-    if (event.type === 'chat.spawned')
+    if (event.type === 'chat.spawned') {
       this.landed(this.takeSent({ chatId: event.chatId }), event.chatId);
-    else if (event.type === 'chat.input_ack')
+      this.chatMade(event.chatId);
+    } else if (event.type === 'chat.input_ack')
       this.landed(this.takeSent({ localId: event.localId }), event.chatId);
     else if (event.type === 'job.exec_result') this.scriptResult(event);
     else if (event.type === 'chat.error') {
@@ -283,12 +341,24 @@ export class JobDispatcher {
           : { chatId: event.chatId },
       );
       if (!f) {
+        // The server's own refusal of something this dispatcher asked is not the chat failing.
+        if (event.forSurfaceId === SURFACE) {
+          this.o.logger.warn(
+            { chatId: event.chatId, code: event.error.code },
+            'jobs: the server refused a request of the dispatcher',
+          );
+          return;
+        }
         // No fire waiting means it was already settled `ok`: the host accepted it and the chat has failed since.
         this.outcomes.chatFailed(event.chatId, event.error, fromHostId);
         return;
       }
       this.outcomes.hostRefused(f, event.error, fromHostId);
       this.finish(f);
+      this.chatNotMade(
+        event.chatId,
+        `the chat it was for was refused: ${event.error.code}: ${event.error.message}`,
+      );
     }
   }
 
@@ -400,6 +470,7 @@ export class JobDispatcher {
 
   /** A host is back or has answered: what waited on a host, and what waited on a slot, is looked at again. */
   private resume(): void {
+    this.sendOwedStops();
     if (this.resuming) return;
     this.resuming = true;
     this.enqueue(async () => {
@@ -516,15 +587,29 @@ export class JobDispatcher {
       takeSlot?: boolean;
       restamp?: boolean;
       late?: string | undefined;
+      landed?: boolean;
     } = {},
-  ): ReturnType<typeof wireFor> {
+  ): ReturnType<typeof wireFor> | null {
     const { hostLink, chatModel, chatStatus } = this.o;
     const d = f.delivery;
     const event = wireFor(f, {
-      chatKnown: d.kind === 'chat' && this.chatLive(d.chatId),
+      chatKnown: d.kind === 'chat' && (opts.landed === true || this.chatLive(d.chatId)),
       lateDue: opts.late,
       promptText: this.o.promptText ?? defaultPromptText,
     });
+    // An input can reach a chat only once the host has made it, and the spawn and the input travel by different ways.
+    if (
+      event.type === 'chat.input' &&
+      opts.landed !== true &&
+      this.store.findSent({ chatId: event.chatId }) !== undefined
+    ) {
+      const waiting = { ...f, state: 'waiting_chat' } as const;
+      if (opts.fresh) {
+        this.store.add(waiting);
+        this.outcomes.waiting('queued', f);
+      } else this.store.update(f, waiting);
+      return null;
+    }
     // A job's model belongs to the job: editing it must reach the durable chats it already owns. The switch
     // rides ahead of the input so the input's turn runs on the new model.
     if (
@@ -645,12 +730,12 @@ export class JobDispatcher {
       return { status: 'queued', id: fireId };
     }
     // The run is written when the host answers, not now.
-    if (next === 'send')
-      return {
-        status: 'sent',
-        id: fireId,
-        event: this.launch(fire, { fresh: true, takeSlot: !intoOwnChat }),
-      };
+    if (next === 'send') {
+      const event = this.launch(fire, { fresh: true, takeSlot: !intoOwnChat });
+      return event === null
+        ? { status: 'queued', id: fireId }
+        : { status: 'sent', id: fireId, event };
+    }
 
     // The addressed host is offline: keep the fire against it and log it as pending.
     this.store.add({ ...fire, state: 'waiting_host' });

@@ -123,3 +123,64 @@ describe('releasing a queued fire at scale', () => {
     expect(many).toBeLessThanOrEqual(6);
   }, 60_000);
 });
+
+describe('releasing held fires at scale', () => {
+  it('reads no fire file for a job whose window is still closed, however many are held', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-scale-'));
+    try {
+      const fires = join(dir, 'fires');
+      mkdirSync(fires, { recursive: true });
+      for (let i = 0; i < 5000; i++) {
+        const id = `h${String(i).padStart(5, '0')}`;
+        writeFileSync(
+          join(fires, `${id}.json`),
+          JSON.stringify({
+            id,
+            jobId: JOB,
+            trigger: 'cron',
+            createdAt: i,
+            state: 'held',
+            payload: {},
+          }),
+          'utf8',
+        );
+      }
+      const hour = new Date().getUTCHours();
+      const at = (h: number): string => `${String(h % 24).padStart(2, '0')}:00`;
+      const job = {
+        id: JOB,
+        name: 'held',
+        enabled: true,
+        trigger: { type: 'cron', expression: '* * * * *' },
+        filter: null,
+        window: { start: at(hour + 2), end: at(hour + 3), timezone: 'UTC' },
+        action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      const disp = new JobDispatcher({
+        dataDir: dir,
+        logs: new JobLogs(dir),
+        hostLink: new InProcessHostLink(),
+        logger: pino({ level: 'silent' }),
+        timeZone: () => 'UTC',
+        jobs: {
+          get: () => job as never,
+          list: () => [],
+          onChange: () => () => undefined,
+          expireOneOff: () => false,
+          disable: () => undefined as never,
+        },
+      });
+      try {
+        reads.length = 0;
+        expect(await disp.releaseHeld()).toEqual({ released: 0 });
+        expect(reads.filter((p) => p.includes('/fires/'))).toEqual([]);
+      } finally {
+        disp.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

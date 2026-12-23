@@ -304,9 +304,11 @@ describe('job concurrency gate', () => {
     expect((await disp.dispatch(job, { id: 'taskA' }, 'webhook')).status).toBe('sent');
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 0 });
 
-    // An EDIT to task A must land NOW. Queueing it would make the correction
-    // wait for the very run it is correcting — the case this keying exists for.
-    expect((await disp.dispatch(job, { id: 'taskA' }, 'webhook')).status).toBe('sent');
+    // An EDIT to task A must not queue behind the run it is correcting, the case this keying exists
+    // for. It waits only for the host to say the chat exists, which an input cannot reach before.
+    expect((await disp.dispatch(job, { id: 'taskA' }, 'webhook')).status).toBe('queued');
+    expect(link.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(0);
+    await link.emit(spawnedEvent(`jobchat-${JOB_ID}-taskA`));
     const inputs = link.sent.filter((s) => s.event.type === 'chat.input');
     expect(inputs).toHaveLength(1);
     if (inputs[0]?.event.type === 'chat.input') {

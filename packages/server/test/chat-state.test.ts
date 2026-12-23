@@ -148,6 +148,15 @@ describe('ChatState', () => {
     expect((await roster.get('a'))?.chatStatus?.state).toBe('idle');
   });
 
+  it('reads a spawned chat as idle once a frame says its first turn ended, with no busy fact ever seen', async () => {
+    const { state, roster } = await build();
+    await state.open('a');
+    state.expectSpawn('a', { jobId: 'j1', owesFirstTurn: true });
+    await state.observe(spawned('a'));
+    await state.observe(chatState('a', { turnSummary: 'done' }));
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('idle');
+  });
+
   it('forgets a spawn the host refused, so its chat is not owed a turn it will never run', async () => {
     const { state, roster } = await build();
     state.expectSpawn('a', { jobId: 'j1', owesFirstTurn: true });

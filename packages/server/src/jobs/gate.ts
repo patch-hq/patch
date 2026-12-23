@@ -4,6 +4,7 @@
 // restarts is lost and the next tick asks again.
 
 import type { Logger } from 'pino';
+import type { Deadlines } from './deadlines.js';
 import type { JobExecRequestEvent, JobExecResultEvent, WireEvent } from '@patch/wire';
 import { GATE_DEFAULT_TIMEOUT_MS, gateVerdict } from '@patch/wire/jobs';
 import type { JobGate } from '@patch/wire/jobs';
@@ -23,6 +24,7 @@ export interface GatePassed {
 }
 
 interface GatingFire {
+  gate: JobGate;
   job: Job;
   payload: unknown;
   trigger: RunTrigger;
@@ -40,6 +42,9 @@ export interface GateOptions {
   logger: Logger;
   nowMs: () => number;
   newId: () => string;
+  deadlines: Deadlines;
+  /** How long past its own timeout a gate has to be answered before it is a fault. */
+  answerSlackMs: number;
   hostOnline: (hostId: string) => boolean;
   sendToHost: (event: WireEvent) => void;
   /** The gate let the fire through. */
@@ -47,6 +52,8 @@ export interface GateOptions {
 }
 
 const gateKey = (fireId: string): string => `gate-${fireId}`;
+/** The deadline key a gate in flight is waited on under. */
+export const gateDeadline = (fireId: string): string => `gate:${fireId}`;
 
 /** A bare `exit 1` gets its own words: the mistake a hand-written gate makes is not knowing that 1 means hold and a hold must say why. */
 function faultMessage(exitCode: number | null, hostError: string | undefined): string {
@@ -71,22 +78,19 @@ export class Gate {
     const fireId = this.o.newId();
     const payloadDigest = digestPayload(payload);
     if (!this.o.hostOnline(gate.hostId)) {
-      this.o.logs.appendRun({
-        ts: this.o.nowMs(),
-        jobId: job.id,
-        status: 'gate-error',
-        trigger,
-        payloadDigest,
-        error: `gate host ${gate.hostId} is offline, so the gate could not be asked`,
-        action: { type: job.action.type, hostId: gate.hostId, folder: gate.folder },
-      });
+      this.unasked(
+        { gate, job, trigger, payloadDigest },
+        `gate host ${gate.hostId} is offline, so the gate could not be asked`,
+      );
       this.o.logger.warn(
         { jobId: job.id, fireId, hostId: gate.hostId },
         'jobs: gate host offline, fire not dispatched',
       );
       return { status: 'rejected', id: fireId };
     }
-    this.gating.set(gateKey(fireId), { job, payload, trigger, payloadDigest });
+    this.gating.set(gateKey(fireId), { gate, job, payload, trigger, payloadDigest });
+    const timeoutMs = gate.timeoutMs ?? GATE_DEFAULT_TIMEOUT_MS;
+    this.o.deadlines.set(gateDeadline(fireId), this.o.nowMs() + timeoutMs + this.o.answerSlackMs);
     const event: JobExecRequestEvent = {
       type: 'job.exec_request',
       hostId: gate.hostId,
@@ -94,7 +98,7 @@ export class Gate {
       fireId,
       folder: gate.folder,
       command: gate.command,
-      timeoutMs: gate.timeoutMs ?? GATE_DEFAULT_TIMEOUT_MS,
+      timeoutMs,
       payload,
     };
     this.o.sendToHost(event);
@@ -107,8 +111,40 @@ export class Gate {
     const fire = this.gating.get(key);
     if (!fire) return false;
     this.gating.delete(key);
+    this.o.deadlines.clear(gateDeadline(event.fireId));
     this.settle(fire, event);
     return true;
+  }
+
+  /** The host never answered: the fire is a fault, not a vanished question. */
+  timedOut(fireId: string): void {
+    const fire = this.gating.get(gateKey(fireId));
+    if (!fire) return;
+    this.gating.delete(gateKey(fireId));
+    this.unasked(
+      fire,
+      `gate host ${fire.gate.hostId} did not answer the gate, so the fire was not dispatched`,
+    );
+    this.o.logger.error(
+      { jobId: fire.job.id, fireId, hostId: fire.gate.hostId },
+      'jobs: gate unanswered, fire not dispatched',
+    );
+  }
+
+  private unasked(
+    fire: Pick<GatingFire, 'gate' | 'job' | 'trigger' | 'payloadDigest'>,
+    error: string,
+  ): void {
+    const { gate, job } = fire;
+    this.o.logs.appendRun({
+      ts: this.o.nowMs(),
+      jobId: job.id,
+      status: 'gate-error',
+      trigger: fire.trigger,
+      payloadDigest: fire.payloadDigest,
+      error,
+      action: { type: job.action.type, hostId: gate.hostId, folder: gate.folder },
+    });
   }
 
   private settle(fire: GatingFire, event: JobExecResultEvent): void {

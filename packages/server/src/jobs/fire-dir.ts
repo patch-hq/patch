@@ -58,12 +58,13 @@ export class FireDir<T> {
       .sort();
   }
 
-  /** Every readable record, by file name. An unreadable one is logged and left out. */
-  list(): Array<{ name: string; entry: T }> {
+  /** Every readable record, by file name. An unreadable one is logged, left out and handed to `onUnreadable`. */
+  list(onUnreadable?: (name: string) => void): Array<{ name: string; entry: T }> {
     const out: Array<{ name: string; entry: T }> = [];
     for (const name of this.names()) {
       const entry = this.read(name);
       if (entry !== null) out.push({ name, entry });
+      else onUnreadable?.(name);
     }
     return out;
   }

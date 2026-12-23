@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -119,7 +119,7 @@ describe('legacy import', () => {
 
   it('turns each old directory into fires and renames it', () => {
     const dir = oldDataDir();
-    const legacy = readLegacyFires(dir, logger);
+    const legacy = readLegacyFires(dir, logger, 1000);
     const store = new FireStore(join(dir, 'fires'), logger, legacy.fires);
     legacy.retire();
 
@@ -165,22 +165,21 @@ describe('legacy import', () => {
     expect(store.announcedHosts()).toEqual(['d1']);
     for (const old of ['held', 'queued', 'inflight', 'pending', 'exec-fires']) {
       expect(existsSync(join(dir, old))).toBe(false);
-      expect(existsSync(join(dir, `${old}.migrated`))).toBe(true);
+      expect(existsSync(join(dir, `${old}.migrated-1000`))).toBe(true);
     }
   });
 
   it('imports nothing on the next boot', () => {
     const dir = oldDataDir();
-    const first = readLegacyFires(dir, logger);
+    const first = readLegacyFires(dir, logger, 1000);
     new FireStore(join(dir, 'fires'), logger, first.fires);
     first.retire();
-    expect(readLegacyFires(dir, logger).fires).toEqual([]);
+    expect(readLegacyFires(dir, logger, 1000).fires).toEqual([]);
   });
 
-  it('does not import an old directory that has come back beside its migrated copy', () => {
+  it('imports an old directory that has come back beside its migrated copy, and retires it under a new name', () => {
     const dir = oldDataDir();
-    const first = readLegacyFires(dir, logger);
-    first.retire();
+    readLegacyFires(dir, logger, 1000).retire();
     put(dir, 'held', `000000000000900-${JOB}-fz.json`, {
       fireId: 'fz',
       jobId: JOB,
@@ -188,11 +187,44 @@ describe('legacy import', () => {
       trigger: 'cron',
       heldAt: 900,
     });
-    expect(readLegacyFires(dir, logger).fires.some((f) => f.id === 'fz')).toBe(false);
+    put(dir, 'queued', `${JOB}-fy.jsonl`, pending('fy', { concurrency: 1 }));
+    const again = readLegacyFires(dir, logger, 2000);
+    expect(again.fires.map((f) => f.id).sort()).toEqual(['fy', 'fz']);
+    again.retire();
+    expect(
+      readdirSync(dir)
+        .filter((n) => n.startsWith('held'))
+        .sort(),
+    ).toEqual(['held.migrated-1000', 'held.migrated-2000']);
+    expect(existsSync(join(dir, 'queued'))).toBe(false);
+  });
+
+  it('leaves a fire already in fires/ alone', () => {
+    const dir = oldDataDir();
+    const first = readLegacyFires(dir, logger, 1000);
+    new FireStore(join(dir, 'fires'), logger, first.fires);
+    first.retire();
+    put(dir, 'queued', `${JOB}-fq.jsonl`, pending('fq', { concurrency: 1 }));
+    expect(readLegacyFires(dir, logger, 2000).fires).toEqual([]);
+  });
+
+  it('names what it cannot import, and keeps it', () => {
+    const dir = oldDataDir();
+    mkdirSync(join(dir, 'pending'), { recursive: true });
+    writeFileSync(join(dir, 'pending', `${JOB}-bad.jsonl`), '{not json', 'utf8');
+    put(dir, 'pending', `${JOB}-odd.jsonl`, { jobId: JOB, fireId: 'odd', trigger: 'cron' });
+    const legacy = readLegacyFires(dir, logger, 1000);
+    expect(legacy.unimportable.map((u) => [u.dir, u.jobId])).toEqual([
+      ['pending', JOB],
+      ['pending', JOB],
+    ]);
+    expect(legacy.fires.some((f) => f.id === 'odd')).toBe(false);
+    legacy.retire();
+    expect(existsSync(join(dir, 'pending.migrated-1000', `${JOB}-bad.jsonl`))).toBe(true);
   });
 
   it('starts empty on a data directory that never had any', () => {
-    expect(readLegacyFires(mkdtempSync(join(tmpdir(), 'legacy-')), logger).fires).toEqual([]);
+    expect(readLegacyFires(mkdtempSync(join(tmpdir(), 'legacy-')), logger, 1000).fires).toEqual([]);
   });
 
   it('hands the old webhook outbox to the message queue once, and retires it', () => {
