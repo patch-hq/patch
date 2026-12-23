@@ -4617,10 +4617,7 @@ describe('handleServerEvent', () => {
       sender,
       silent,
     );
-    expect(spy).toHaveBeenCalledWith(chatId, {
-      message: 'check on the build',
-      every: '5m',
-    });
+    expect(spy).toHaveBeenCalledWith(chatId, { message: 'check on the build', every: '5m' }, true);
     expect(daemon.wake.peek(chatId)?.every).toBe(5 * 60_000);
     expect(sent).toHaveLength(0);
   });
