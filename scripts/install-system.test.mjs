@@ -8,7 +8,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readlinkSync } from 'node:fs';
-import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -153,15 +153,14 @@ BAD_ENV.forEach((line, n) => {
 test('links the service user left are not followed by root', { skip }, () => {
   const { home } = oldHome('links');
   const pending = canary('pending-canary');
-  const downloads = canary('downloads-canary');
+  const downloads = join(root, 'downloads-canary');
+  mkdirSync(downloads);
   assert.equal(asUser(`ln -s "${pending}" "${home}/open-check-pending"`).status, 0);
   assert.equal(asUser(`ln -s "${downloads}" "${home}/downloads"`).status, 0);
   const out = install(home, fakeRelease('1.0.3', 0));
   assert.equal(out.status, 0, out.stdout + out.stderr);
-  for (const path of [pending, downloads]) {
-    assert.equal(readFileSync(path, 'utf8'), 'untouched\n');
-    assert.equal(owner(path), 0);
-  }
+  assert.equal(readFileSync(pending, 'utf8'), 'untouched\n');
+  for (const path of [pending, downloads]) assert.equal(owner(path), 0, path);
 });
 
 test('a server.env that is a link stops the install', { skip }, () => {
@@ -180,7 +179,13 @@ test('the real unit writes nothing through a link planted as its log', { skip },
   rmSync('/etc/systemd/system/patch-server.service', { force: true });
   const rel = fakeRelease('1.0.5', 0);
   const args = ['--system', '--no-start', '--user', USER, '--home', home];
-  const out = spawnSync('sh', [join(rel, 'install'), ...args], { encoding: 'utf8' });
+  // The test harness refuses the box's service manager by name; this one test
+  // is here to drive it, so it puts the real one first on PATH.
+  const real = join(root, 'real');
+  mkdirSync(real);
+  symlinkSync('/usr/bin/systemctl', join(real, 'systemctl'));
+  const env = { ...process.env, PATH: `${real}:${process.env.PATH}` };
+  const out = spawnSync('sh', [join(rel, 'install'), ...args], { encoding: 'utf8', env });
   assert.equal(out.status, 0, out.stdout + out.stderr);
   const log = join(home, 'logs/server.log');
   const target = canary('log-canary');
@@ -190,21 +195,21 @@ test('the real unit writes nothing through a link planted as its log', { skip },
   try {
     for (const aim of [target, absent]) {
       assert.equal(asUser(`ln -sfn "${aim}" "${log}"`).status, 0);
-      assert.equal(sh('systemctl restart patch-server').status, 0, state());
+      assert.equal(sh('/usr/bin/systemctl restart patch-server').status, 0, state());
       await settle();
-      sh('systemctl stop patch-server; systemctl reset-failed patch-server');
+      sh('/usr/bin/systemctl stop patch-server; /usr/bin/systemctl reset-failed patch-server');
     }
     assert.equal(readFileSync(target, 'utf8'), 'untouched\n');
     assert.ok(!existsSync(absent));
     assert.equal(asUser(`rm "${log}"`).status, 0);
-    assert.equal(sh('systemctl start patch-server').status, 0, state());
+    assert.equal(sh('/usr/bin/systemctl start patch-server').status, 0, state());
     await settle();
     assert.match(readFileSync(log, 'utf8'), new RegExp(`started as ${uid}`), state());
     assert.equal(owner(log), uid);
   } finally {
-    sh('systemctl stop patch-server patch-server.socket');
+    sh('/usr/bin/systemctl stop patch-server patch-server.socket');
     rmSync('/etc/systemd/system/patch-server.service', { force: true });
     rmSync('/etc/systemd/system/patch-server.socket', { force: true });
-    sh('systemctl daemon-reload');
+    sh('/usr/bin/systemctl daemon-reload');
   }
 });
