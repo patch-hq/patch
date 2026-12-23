@@ -141,7 +141,9 @@ function MessageEntryBody({
     () => (pauseKey === undefined ? null : (JSON.parse(pauseKey) as CreditPause)),
     [pauseKey],
   );
-  const chip = queueChip({ position: queuePos ?? 1, delivery: entry.delivery, pause });
+  // A message held for an away host is said once, by its delivery line; the chip keeps what only it says.
+  const heldDelivery = entry.delivery?.reason === 'host_away' ? undefined : entry.delivery;
+  const chip = queueChip({ position: queuePos ?? 1, delivery: heldDelivery, pause });
   // Hover button + right-click "Open side thread" on ANY message, user or agent.
   const sideThreadMenu = useContextMenu();
   // What "Send to new chat" carries: the selection made inside this message when the menu was opened, else the whole message.

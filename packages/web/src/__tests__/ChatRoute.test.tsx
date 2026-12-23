@@ -2405,7 +2405,7 @@ describe('ChatRoute regression', () => {
 
   // spec/04 ## Message queueing — waiting on a running turn and waiting on the
   // host to reconnect are different states and must not read alike.
-  it('a message the server holds for an away host reads as waiting for the host', () => {
+  it('a message the server holds for an away host is said once, by its delivery line', () => {
     seedChat(
       'c-queue-vs-offline',
       [
@@ -2435,10 +2435,8 @@ describe('ChatRoute regression', () => {
       hosts: { ...s.hosts, d1: { ...s.hosts['d1']!, registeredName: 'Mac' } },
     }));
     renderChat('c-queue-vs-offline');
-    expect(screen.getByTestId('queued-tools')).toHaveAttribute(
-      'aria-label',
-      'Waiting for the host to come back',
-    );
+    // The delivery line is the one statement; the chip does not repeat it.
+    expect(screen.getByTestId('queued-tools').getAttribute('aria-label')).not.toMatch(/host/i);
     expect(screen.getByTestId('delivery-pending')).toHaveTextContent('Sends when Mac is back');
   });
 
