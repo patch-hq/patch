@@ -2,7 +2,10 @@
 // What release.yml must hold for a release to be whole and for the keys to stay in one job.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
@@ -92,4 +95,38 @@ test('a rehearsal publishes nothing and signs under its own namespace', () => {
   assert.match(jobs.sign, /inputs\.rehearsal && 'patch-release-rehearsal' \|\| 'patch-release'/);
   assert.match(jobs.sign, /inputs\.rehearsal && '--rehearsal' \|\| ''/);
   assert.match(condition('relay'), /!inputs\.rehearsal/);
+});
+
+/** Runs the Mac job's addon loop over fake addons; `file` and Node are stand-ins. */
+const loadAddons = (addons) => {
+  const dir = mkdtempSync(join(tmpdir(), 'patch-addons-'));
+  const app = join(dir, 'Patch.app');
+  mkdirSync(join(app, 'Contents/Resources'), { recursive: true });
+  for (const [name, kind] of Object.entries(addons))
+    writeFileSync(join(app, 'Contents/Resources', name), kind);
+  const tool = (name, body) => {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+  };
+  tool('file', 'cat "$2"');
+  // Like dlopen: anything but a Mach-O fails.
+  tool('node', 'grep -q Mach-O "$3"');
+  const loop = /\n( +loaded=0\n[\s\S]*?test "\$loaded" -gt 0\n)/.exec(jobs.mac)[1];
+  const run = spawnSync('bash', ['-euo', 'pipefail', '-c', loop], {
+    env: { APP: app, NODE: join(dir, 'node'), PATH: `${dir}:${process.env.PATH}` },
+    encoding: 'utf8',
+  });
+  rmSync(dir, { recursive: true });
+  return run;
+};
+
+test('the Mac job loads the Mac addons and leaves other platforms alone', () => {
+  const mac = 'Mach-O 64-bit bundle arm64';
+  const run = loadAddons({ 'mac.node': mac, 'linux.node': 'ELF 64-bit LSB shared object' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /loaded 1 addons/);
+});
+
+test('the Mac job fails when it finds no addon to load', () => {
+  assert.notEqual(loadAddons({ 'linux.node': 'ELF 64-bit LSB shared object' }).status, 0);
 });
