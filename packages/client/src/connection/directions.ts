@@ -84,6 +84,7 @@ export const NEVER_SENT_TO_SURFACES: Readonly<Record<string, string>> = {
   'patch.browser_view.input': 'sent by surfaces',
   'patch.browser_view.drive': 'sent by surfaces',
   'patch.browser_view.open': 'sent by surfaces',
+  'patch.screen_control.drive': 'sent by surfaces',
   'patch.browser_handoff.input': 'sent by surfaces',
   'patch.browser_handoff.control': 'sent by surfaces',
   'patch.host_search.cancel': 'sent by surfaces',

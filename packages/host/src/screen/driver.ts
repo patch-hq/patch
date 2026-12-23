@@ -2,9 +2,9 @@
 // chosen by platform: macOS (the signed `patch-screen` helper), Linux X11, Linux Wayland, or
 // none. A driver reports what is actually available and fails loudly; it never pretends.
 
-import type { ScreenBlocked, ScreenReach } from '@patch/wire';
+import type { ScreenBlocked, ScreenHolder, ScreenReach } from '@patch/wire';
 
-export type { ScreenBlocked, ScreenReach };
+export type { ScreenBlocked, ScreenHolder, ScreenReach };
 
 export interface ScreenApp {
   name: string;
@@ -63,18 +63,23 @@ export interface PointerRequest {
   scrollY?: number;
 }
 
-/**
- * Given to every input method; every synthetic event goes through it. A person's input is told
- * from ours by when each of ours finished posting: input reported later than that is theirs. The
- * platform reports only the latest input, but it is sampled before every post, so a person's
- * input cannot be hidden behind a later event of ours.
- */
+/** What the computer shows while a chat has it (spec/02 § Screen control — On the computer). */
+export interface ScreenBanner {
+  driver: ScreenHolder;
+  /** The chat's name. */
+  title: string;
+}
+
+/** What a person did at the computer: used its mouse or keyboard, or pressed a banner button. */
+export type PersonAction = 'input' | 'hand-back' | 'stop';
+
+/** Given to every input method; every synthetic event goes through it. */
 export interface InputGuard {
-  /** Throws if Stop was pressed or a person has used the computer; for actions that post nothing. */
-  step(): Promise<void>;
-  /** `step()`, then post one synthetic event and record when it finished. */
+  /** `step()`, then post one synthetic event. */
   input<T>(post: () => Promise<T>): Promise<T>;
-  /** Post an event that must happen whatever stopped the action (a button or key release), and record it. */
+  /** Throws once a person has taken over or the session has ended; for actions that post nothing. */
+  step(): Promise<void>;
+  /** Post an event that must happen whatever stopped the action (a button or key release). */
   release<T>(post: () => Promise<T>): Promise<T>;
 }
 
@@ -88,11 +93,18 @@ export interface ScreenDriver {
   keys(keys: string[], guard: InputGuard): Promise<void>;
   type(text: string, guard: InputGuard): Promise<void>;
   /**
-   * When this computer's mouse or keyboard last produced input, synthetic events included
-   * (ms epoch). Never later than the true time: a person's input must not be dated before it
-   * happened, or it could be mistaken for ours. Undefined when the platform cannot say.
+   * When a person last used this computer's mouse or keyboard (ms epoch); the driver's own
+   * synthetic events never count. Undefined when the platform cannot say.
    */
-  lastInputAt(): Promise<number | undefined>;
+  personLastSeenAt(): Promise<number | undefined>;
+  /**
+   * Show who has the computer, on the computer, and start reporting what a person does there to
+   * `onPerson`; `null` clears both. Resolves once drawn, and throws if it cannot be. A platform
+   * with no banner still reports input.
+   */
+  showSession(banner: ScreenBanner | null): Promise<void>;
+  /** The one listener for `PersonAction`s, set once by the session's owner. */
+  onPerson(listener: (action: PersonAction) => void): void;
   /** Open the system pane that grants `permission`. Throws where there is none. */
   openPermissionSettings(permission: ScreenBlocked['permission']): Promise<void>;
   /**

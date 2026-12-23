@@ -8,7 +8,7 @@
 // inputs (`chat.input`) carry `localId` for server-side dedup on (chatId, localId).
 
 import { AccountRefusal, AccountState } from './accountState.js';
-import { ScreenMode, ScreenUseStatus } from './screen-control.js';
+import { ScreenMode, ScreenSessionView, ScreenUseStatus } from './screen-control.js';
 import {
   CallAckEvent,
   CallCommandEvent,
@@ -2001,6 +2001,8 @@ export const ChatStateEvent = z
      */
     backgroundTasks: z.number().int().nonnegative().optional(),
     runningAgents: z.number().int().nonnegative().optional(),
+    /** The screen session this chat has on its host's computer; `null` when it has none, absent when the host is too old to say. */
+    screen: ScreenSessionView.nullable().optional(),
     /**
      * How full the chat's context window is (spec/14 § Composer — context
      * ring): the tokens the model read on the chat's latest request, against
@@ -7700,6 +7702,16 @@ export const PatchScreenControlRequestEvent = z
   .strict();
 export type PatchScreenControlRequestEvent = z.infer<typeof PatchScreenControlRequestEvent>;
 
+/** Surface → host: who has the computer this chat is using (spec/02 § Screen control). Ignored when the chat has no screen session. */
+export const PatchScreenControlDriveEvent = z
+  .object({
+    type: z.literal('patch.screen_control.drive'),
+    chatId: z.string().min(1),
+    action: z.enum(['take-over', 'hand-back', 'stop']),
+  })
+  .strict();
+export type PatchScreenControlDriveEvent = z.infer<typeof PatchScreenControlDriveEvent>;
+
 export const PatchBrowserUseResponseEvent = z
   .object({
     type: z.literal('patch.browser_use.response'),
@@ -11521,6 +11533,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchBrowserUseRequestEvent,
   PatchBrowserUseResponseEvent,
   PatchScreenControlRequestEvent,
+  PatchScreenControlDriveEvent,
   PatchStopEvent,
   PatchStopResponseEvent,
   PatchSnoozeEvent,
@@ -11877,6 +11890,7 @@ export const EVENT_SCHEMAS = {
   'patch.browser_use.request': PatchBrowserUseRequestEvent,
   'patch.browser_use.response': PatchBrowserUseResponseEvent,
   'patch.screen_control.request': PatchScreenControlRequestEvent,
+  'patch.screen_control.drive': PatchScreenControlDriveEvent,
   'patch.stop': PatchStopEvent,
   'patch.stop.response': PatchStopResponseEvent,
   'patch.snooze': PatchSnoozeEvent,
