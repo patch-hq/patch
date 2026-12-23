@@ -77,7 +77,7 @@ function setup() {
   const posted: Record<string, unknown>[] = [];
   const api = {
     callTool: vi.fn(async () => ({ content: [{ type: 'text', text: 'ok' }] })),
-    sendMessage: vi.fn(),
+    sendMessage: vi.fn(async (_text: string) => true),
     openLink: vi.fn(),
     resize: vi.fn(),
   };
@@ -128,18 +128,21 @@ describe('McpAppBridge', () => {
     await flush();
     expect(posted[1]).toMatchObject({ id: 3, error: { message: 'nope' } });
   });
-  it('posts a user message into the chat', () => {
+  it('posts a user message into the chat, and tells the app when the person did not', async () => {
     const { bridge, api, posted } = setup();
     bridge.receive(
       rpc('ui/message', { role: 'user', content: { type: 'text', text: 'hello' } }, 4),
     );
     expect(api.sendMessage).toHaveBeenCalledWith('hello');
-    expect(posted[0]).toMatchObject({ id: 4, result: {} });
+    await vi.waitFor(() => expect(posted[0]).toMatchObject({ id: 4, result: {} }));
     bridge.receive(
       rpc('ui/message', { role: 'assistant', content: { type: 'text', text: 'x' } }, 5),
     );
     expect(posted[1]).toMatchObject({ id: 5, error: {} });
     expect(api.sendMessage).toHaveBeenCalledTimes(1);
+    api.sendMessage.mockResolvedValueOnce(false);
+    bridge.receive(rpc('ui/message', { role: 'user', content: { type: 'text', text: 'no' } }, 9));
+    await vi.waitFor(() => expect(posted[2]).toMatchObject({ id: 9, error: {} }));
   });
   it('opens only http(s) links', () => {
     const { bridge, api, posted } = setup();
