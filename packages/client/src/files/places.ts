@@ -6,6 +6,7 @@ import type { HostFilePlace } from '@patch/wire';
 import { create } from 'zustand';
 import { platform } from '../platform.js';
 import { api } from '../rest/endpoints/index.js';
+import { isUnder } from './keys.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 
 export const RECENT_FILES_MAX = 30;
@@ -55,22 +56,24 @@ export async function setFavourite(
   await usePreferencesStore.getState().update({ [SETTING[kind]]: { ...all, [hostId]: next } });
 }
 
-/** `from` was renamed to `to`, or deleted (`null`): its favourites, and those inside it, follow. */
-export async function moveFavourites(
-  hostId: string,
-  from: string,
-  to: string | null,
-): Promise<void> {
-  const within = (p: string): boolean => p === from || p.startsWith(`${from}/`);
+/** `paths` once `from` became `to`, or went (`null`), with everything inside it. */
+const moved = (paths: readonly string[], from: string, to: string | null): string[] => [
+  ...new Set(
+    paths.flatMap((p) =>
+      !isUnder(p, from) ? [p] : to === null ? [] : [to + p.slice(from.length)],
+    ),
+  ),
+];
+
+/** `from` was renamed to `to`, or deleted (`null`): the recent files and favourites on it, or inside it, follow. Rejects when the favourites could not be saved. */
+export async function pathMoved(hostId: string, from: string, to: string | null): Promise<void> {
+  useNavStore.getState().moveRecents(hostId, from, to);
   const patch: { filePins?: ByHost; favouriteFiles?: ByHost } = {};
   for (const kind of ['dir', 'file'] as const) {
     const all = held(kind);
     const paths = all[hostId] ?? [];
-    if (!paths.some(within)) continue;
-    const next = paths.flatMap((p) =>
-      !within(p) ? [p] : to === null ? [] : [to + p.slice(from.length)],
-    );
-    patch[SETTING[kind]] = { ...all, [hostId]: [...new Set(next)] };
+    if (paths.some((p) => isUnder(p, from)))
+      patch[SETTING[kind]] = { ...all, [hostId]: moved(paths, from, to) };
   }
   if (Object.keys(patch).length > 0) await usePreferencesStore.getState().update(patch);
 }
@@ -97,6 +100,7 @@ interface Nav {
 
 interface NavState extends Nav {
   noteOpened(hostId: string, path: string): void;
+  moveRecents(hostId: string, from: string, to: string | null): void;
   /** Root the tree at `path` on `hostId`. */
   setLocation(hostId: string, path: string): void;
   setExpanded(hostId: string, paths: string[]): void;
@@ -145,6 +149,14 @@ export const useNavStore = create<NavState>((set, get) => ({
     const recents = {
       ...get().recents,
       [hostId]: [path, ...paths.filter((p) => p !== path)].slice(0, RECENT_FILES_MAX),
+    };
+    set({ recents });
+    saveNav({ ...get(), recents });
+  },
+  moveRecents(hostId, from, to) {
+    const recents = {
+      ...get().recents,
+      [hostId]: moved(get().recents[hostId] ?? [], from, to),
     };
     set({ recents });
     saveNav({ ...get(), recents });

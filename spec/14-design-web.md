@@ -1085,7 +1085,7 @@ A file opens as a pane tab (`{kind:'file'}` keyed by host and absolute path, not
 
 ### Find (`⌘ P`)
 
-From anywhere: one box that takes a file name, a line of text or a typed absolute path (opens the file, or its folder). For any text it runs the name search (fuzzy, recursive under the current tree root) and the content search (under the root, capped with a "more results" notice) side by side, both streamed from the host, and lists the file-name matches first, then the line matches. An empty box lists recent files. A scope chip shows the host.
+From anywhere: one box that takes a file name, a line of text or a typed absolute path (opens the file, or its folder). For any text it runs the name search (fuzzy, recursive under the current tree root) and the content search (under the root, capped with a "more results" notice) side by side, both streamed from the host, and lists the file-name matches first, then the line matches. An empty box lists recent files; one renamed or deleted in Patch is renamed or dropped there too. A scope chip shows the host.
 
 ## Chat bar
 

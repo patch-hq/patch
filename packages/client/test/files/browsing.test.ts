@@ -4,7 +4,7 @@ import {
   CHANGES_MAX,
   RECENT_FILES_MAX,
   restoreNav,
-  moveFavourites,
+  pathMoved,
   setFavourite,
   useChangesStore,
   useDirStore,
@@ -145,12 +145,23 @@ describe('places and favourites', () => {
     expect(update).toHaveBeenCalledWith({ filePins: { [H]: [] } });
   });
 
+  it('recent files follow a rename, once each, and go with a delete', async () => {
+    const nav = () => useNavStore.getState();
+    for (const path of ['/r/x.md', '/r/a/one.md', '/r/b/one.md']) nav().noteOpened('h9', path);
+    await pathMoved('h9', '/r/a', '/r/b');
+    expect(nav().recents['h9']).toEqual(['/r/b/one.md', '/r/x.md']);
+    await pathMoved('h9', '/r/x.md', null);
+    expect(nav().recents['h9']).toEqual(['/r/b/one.md']);
+    await pathMoved('h8', '/r', null);
+    expect(nav().recents['h8']).toEqual([]);
+  });
+
   it('a renamed folder takes its own favourite and those inside it, and no lookalike', async () => {
     const update = settings({
       filePins: { [H]: ['/p', '/pq'], h2: ['/p'] },
       favouriteFiles: { [H]: ['/p/a.md', '/z'] },
     });
-    await moveFavourites(H, '/p', '/new');
+    await pathMoved(H, '/p', '/new');
     expect(update).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith({
       filePins: { [H]: ['/new', '/pq'], h2: ['/p'] },
@@ -160,9 +171,9 @@ describe('places and favourites', () => {
 
   it('a deleted file is dropped, and one that is no favourite writes nothing', async () => {
     const update = settings({ favouriteFiles: { [H]: ['/a', '/b'] } });
-    await moveFavourites(H, '/c', null);
+    await pathMoved(H, '/c', null);
     expect(update).not.toHaveBeenCalled();
-    await moveFavourites(H, '/a', null);
+    await pathMoved(H, '/a', null);
     expect(update).toHaveBeenCalledWith({ favouriteFiles: { [H]: ['/b'] } });
   });
 });
