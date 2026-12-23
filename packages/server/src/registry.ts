@@ -18,6 +18,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { writeJsonDurable } from './account-data.js';
 import { isLocalSurfaceId } from './local-admin.js';
 import type { SealedStore } from './sealed-store.js';
 import { ACCOUNT_SIGNING_KEY, openServerSecrets } from './server-secrets.js';
@@ -45,17 +46,6 @@ const SurfaceRecord = z
      * a new one; a new token clears this (spec/09 § Delivery failure).
      */
     pushDead: z.object({ token: z.string(), reason: z.string(), at: z.number().int() }).optional(),
-    /**
-     * Unix seconds of the device's latest pairing. A credential issued before it
-     * belongs to an earlier pairing and is dead. Absent on a row paired before
-     * this was kept: every credential of that row stands until it is paired again.
-     */
-    credentialsFrom: z.number().int().optional(),
-    /**
-     * The device key this surface has proved it holds (by renewing, or by binding
-     * it). Once set, no other key renews or binds this surface until it pairs again.
-     */
-    devicePublicKey: z.string().min(1).optional(),
   })
   .strict();
 export type SurfaceRecord = z.infer<typeof SurfaceRecord>;
@@ -67,10 +57,34 @@ export const KEY_BINDING_WINDOW_SECONDS = 24 * 60 * 60;
 export const KEY_BINDING_GRACE_SECONDS = 30 * 24 * 60 * 60;
 
 /**
- * Where the end of that grace is kept. Its own file, not the registry: an older
- * server reads the registry strictly, and an installer may roll back to one.
+ * Which of a surface's sign-ins still count, and the key it proved, are kept in
+ * their own files, not the registry: an older server reads the registry
+ * strictly, and an installer may roll back to one. The grace file holds when the
+ * grace ends, and its presence says the credentials file must be there too.
  */
 export const KEY_BINDING_GRACE_FILE = 'key-binding-grace';
+export const SURFACE_CREDENTIALS_FILE = 'surface-credentials.json';
+
+const SurfaceCredentials = z
+  .object({
+    /**
+     * Unix seconds of the device's latest pairing. A credential issued before it
+     * belongs to an earlier pairing and is dead. Absent on a surface paired
+     * before this was kept: every credential of it stands until it pairs again.
+     */
+    credentialsFrom: z.number().int().optional(),
+    /**
+     * The device key this surface has proved it holds (by renewing, or by binding
+     * it). Once set, no other key renews or binds it until it pairs again.
+     */
+    devicePublicKey: z.string().min(1).optional(),
+  })
+  .strict();
+export type SurfaceCredentials = z.infer<typeof SurfaceCredentials>;
+
+const SurfaceCredentialsFile = z
+  .object({ version: z.literal(1), surfaces: z.record(z.string(), SurfaceCredentials) })
+  .strict();
 
 /** How long a registered host may go without ever reporting in before it is removed. */
 export const UNREPORTED_HOST_TTL_MS = 24 * 60 * 60 * 1000;
@@ -210,6 +224,7 @@ export class Registry {
   readonly dataDir: string;
   private accountPrivateKey: string | null;
   private keyBindingGraceUntil = 0;
+  private credentials = new Map<string, SurfaceCredentials>();
 
   private constructor(
     path: string,
@@ -228,6 +243,7 @@ export class Registry {
     if (!existsSync(path)) {
       const r = new Registry(path, dataDir, structuredClone(EMPTY), secrets);
       r.flush();
+      r.openSurfaceCredentials(Math.floor(Date.now() / 1000));
       return r;
     }
     const raw = readFileSync(path, 'utf8');
@@ -236,24 +252,49 @@ export class Registry {
     const parsed = RegistryFile.parse(kept);
     const registry = new Registry(path, dataDir, parsed, secrets);
     registry.mergeDuplicateSurfaces();
-    registry.openKeyBindingGrace(Math.floor(Date.now() / 1000));
+    registry.openSurfaceCredentials(Math.floor(Date.now() / 1000));
     return registry;
   }
 
   /**
-   * The first start with keys bound once: a server that already has sign-ins
-   * gives them the grace to bind theirs, a new one has none to give.
+   * The first start with these files writes them: a server that already has
+   * sign-ins gives them the grace to bind their key, a new one has none to give.
+   * From then on a credentials file that is missing or unreadable stops the
+   * server, since starting without it would let ended sign-ins work again.
    */
-  private openKeyBindingGrace(nowSec: number): void {
-    const file = join(this.dataDir, KEY_BINDING_GRACE_FILE);
-    if (!existsSync(file)) {
+  private openSurfaceCredentials(nowSec: number): void {
+    const graceFile = join(this.dataDir, KEY_BINDING_GRACE_FILE);
+    const file = join(this.dataDir, SURFACE_CREDENTIALS_FILE);
+    if (!existsSync(graceFile)) {
+      // Credentials first: stopped between the two, the next start is still the first.
+      if (!existsSync(file)) writeJsonDurable(file, { version: 1, surfaces: {} });
       const until = this.state.surfaces.length > 0 ? nowSec + KEY_BINDING_GRACE_SECONDS : 0;
-      writeFileSync(`${file}.tmp`, String(until), { mode: 0o600 });
-      renameSync(`${file}.tmp`, file);
+      writeJsonDurable(graceFile, until);
     }
-    const until = Number(readFileSync(file, 'utf8'));
-    if (!Number.isInteger(until)) throw new Error(`${file} does not hold a time`);
+    const until = Number(readFileSync(graceFile, 'utf8'));
+    if (!Number.isInteger(until)) throw new Error(`${graceFile} does not hold a time`);
     this.keyBindingGraceUntil = until;
+    if (!existsSync(file)) {
+      throw new Error(
+        `${file} is missing: it says which sign-ins still count. Restore it from a backup of the data folder.`,
+      );
+    }
+    const { surfaces } = SurfaceCredentialsFile.parse(JSON.parse(readFileSync(file, 'utf8')));
+    this.credentials = new Map(Object.entries(surfaces));
+  }
+
+  /** Written before it takes effect, so a write that fails changes nothing. */
+  private setSurfaceCredentials(surfaceId: string, held: SurfaceCredentials): void {
+    const next = new Map(this.credentials).set(surfaceId, held);
+    writeJsonDurable(join(this.dataDir, SURFACE_CREDENTIALS_FILE), {
+      version: 1,
+      surfaces: Object.fromEntries(next),
+    });
+    this.credentials = next;
+  }
+
+  getSurfaceCredentials(surfaceId: string): SurfaceCredentials | undefined {
+    return this.credentials.get(surfaceId);
   }
 
   /** Atomic write: temp + fsync + rename. */
@@ -455,8 +496,6 @@ export class Registry {
       issuedAt: input.issuedAt,
       ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
       ...(prior?.lastSeenAt !== undefined ? { lastSeenAt: prior.lastSeenAt } : {}),
-      ...(prior?.credentialsFrom !== undefined ? { credentialsFrom: prior.credentialsFrom } : {}),
-      ...(prior?.devicePublicKey !== undefined ? { devicePublicKey: prior.devicePublicKey } : {}),
     };
     if (existing >= 0) {
       this.state.surfaces[existing] = record;
@@ -477,12 +516,12 @@ export class Registry {
     input: Parameters<Registry['upsertSurface']>[0] & { devicePublicKey?: string },
   ): SurfaceRecord {
     const { devicePublicKey, ...surface } = input;
-    const { devicePublicKey: _forgotten, ...record } = this.upsertSurface(surface);
-    return this.replaceSurface({
-      ...record,
-      credentialsFrom: input.issuedAt,
+    // Before the row: stopped between the two, the older sign-ins are already dead.
+    this.setSurfaceCredentials(surface.surfaceId, {
+      credentialsFrom: surface.issuedAt,
       ...(devicePublicKey !== undefined ? { devicePublicKey } : {}),
     });
+    return this.upsertSurface(surface);
   }
 
   /**
@@ -497,13 +536,14 @@ export class Registry {
     const row = this.getSurface(claims.surface_id);
     if (!row) return 'unknown';
     if (row.revoked === true) return 'revoked';
-    if (row.credentialsFrom !== undefined && claims.iat < row.credentialsFrom) return 'superseded';
+    const from = this.getSurfaceCredentials(claims.surface_id)?.credentialsFrom;
+    if (from !== undefined && claims.iat < from) return 'superseded';
     return null;
   }
 
   /** Whether `publicKey` may renew this surface: it has proved no other. */
   surfaceKeyAllows(surfaceId: string, publicKey: string): boolean {
-    const proved = this.getSurface(surfaceId)?.devicePublicKey;
+    const proved = this.getSurfaceCredentials(surfaceId)?.devicePublicKey;
     return proved === undefined || proved === publicKey;
   }
 
@@ -518,9 +558,9 @@ export class Registry {
     publicKey: string,
     nowSec: number,
   ): boolean {
-    const row = this.getSurface(claims.surfaceId);
-    if (!row) return false;
-    if (row.devicePublicKey !== undefined) return row.devicePublicKey === publicKey;
+    if (!this.getSurface(claims.surfaceId)) return false;
+    const proved = this.getSurfaceCredentials(claims.surfaceId)?.devicePublicKey;
+    if (proved !== undefined) return proved === publicKey;
     return (
       nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS || nowSec < this.keyBindingGraceUntil
     );
@@ -528,16 +568,9 @@ export class Registry {
 
   /** The surface has proved it holds `publicKey` (the caller checked `surfaceKeyAllows`). */
   recordSurfaceKey(surfaceId: string, publicKey: string): void {
-    const row = this.getSurface(surfaceId);
-    if (!row || row.devicePublicKey === publicKey) return;
-    this.replaceSurface({ ...row, devicePublicKey: publicKey });
-  }
-
-  private replaceSurface(record: SurfaceRecord): SurfaceRecord {
-    const idx = this.state.surfaces.findIndex((s) => s.surfaceId === record.surfaceId);
-    this.state.surfaces[idx] = record;
-    this.flush();
-    return record;
+    const held = this.getSurfaceCredentials(surfaceId);
+    if (!this.getSurface(surfaceId) || held?.devicePublicKey === publicKey) return;
+    this.setSurfaceCredentials(surfaceId, { ...held, devicePublicKey: publicKey });
   }
 
   // --- host keys (one record per registered host) ---

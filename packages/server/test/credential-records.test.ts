@@ -16,7 +16,9 @@ import { deviceKeyProofMessage, type SignInContext } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { AudioSessionRouter, registerAudioRelayRoute } from '../src/audio-relay.js';
 import { registerEdge } from '../src/edge/index.js';
-import { KEY_BINDING_GRACE_FILE, KEY_BINDING_WINDOW_SECONDS, Registry } from '../src/registry.js';
+import { KEY_BINDING_GRACE_FILE, KEY_BINDING_WINDOW_SECONDS,
+  SURFACE_CREDENTIALS_FILE, Registry } from '../src/registry.js';
+import { SERVER_ENTRIES } from '../src/account-data.js';
 import {
   SIGNIN_MAX_PENDING_PER_CALLER,
   SIGNIN_MAX_STORED,
@@ -116,6 +118,7 @@ describe('the record behind a credential', () => {
     const file = join(dir, 'registry.json');
     const state = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
     rmSync(join(dir, KEY_BINDING_GRACE_FILE), { force: true });
+    rmSync(join(dir, SURFACE_CREDENTIALS_FILE), { force: true });
     state['surfaces'] = [{ surfaceId: 'web-0', surfaceKind: 'web', label: 'w', issuedAt: 1 }];
     writeFileSync(file, JSON.stringify(state));
     const upgraded = Registry.load(dir);
@@ -129,7 +132,7 @@ describe('the record behind a credential', () => {
     const thief = generateUserKeypair();
     const res = await call('POST', '/api/auth/device-key', old, keyProof(old, thief));
     expect(res.statusCode).toBe(403);
-    expect(registry.getSurface('web-1')?.devicePublicKey).toBeUndefined();
+    expect(registry.getSurfaceCredentials('web-1')?.devicePublicKey).toBeUndefined();
   });
 
   it('2.7: a phone’s key is on record from pairing, and no other binds it', async () => {
@@ -146,7 +149,7 @@ describe('the record behind a credential', () => {
         deviceId: 'android-1',
       })
     ).json() as { credential: string; surfaceId: string };
-    expect(registry.getSurface(paired.surfaceId)?.devicePublicKey).toBe(phone.publicKey);
+    expect(registry.getSurfaceCredentials(paired.surfaceId)?.devicePublicKey).toBe(phone.publicKey);
     const res = await call(
       'POST',
       '/api/auth/device-key',
@@ -180,6 +183,28 @@ describe('the record behind a credential', () => {
     expect(paired.surfaceId).toBe('phone-1');
     expect((await call('GET', '/api/auth/me', old)).statusCode).toBe(401);
     expect((await call('GET', '/api/auth/me', paired.credential)).statusCode).toBe(200);
+  });
+
+  it('rollback: the registry an older server reads gains no field', () => {
+    const row = { surfaceId: 'web-2', surfaceKind: 'web', label: 'w', issuedAt: 5 } as const;
+    registry.pairSurface({ ...row, devicePublicKey: 'k' });
+    const stored = JSON.parse(readFileSync(join(dir, 'registry.json'), 'utf8')) as {
+      surfaces: unknown[];
+    };
+    expect(stored.surfaces).toContainEqual(row);
+    const again = Registry.load(dir);
+    expect(again.surfaceCredentialRefusal({ surface_id: 'web-2', iat: 4 })).toBe('superseded');
+    expect(again.surfaceKeyAllows('web-2', 'another')).toBe(false);
+    expect(SERVER_ENTRIES).toContain(SURFACE_CREDENTIALS_FILE);
+    expect(SERVER_ENTRIES).toContain(KEY_BINDING_GRACE_FILE);
+  });
+
+  it('2.8: a missing or unreadable credentials file stops the server', () => {
+    const file = join(dir, SURFACE_CREDENTIALS_FILE);
+    writeFileSync(file, '{');
+    expect(() => Registry.load(dir)).toThrow();
+    rmSync(file);
+    expect(() => Registry.load(dir)).toThrow(/is missing/);
   });
 
   it('2.9: a host under a surface’s id is removed as a host, and the surface stays', async () => {
