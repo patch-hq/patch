@@ -271,7 +271,6 @@ const TITLES = {
   localHostFailed: 'Couldn’t read local host',
   noLocalHost: 'No local host',
   noChatFocused: 'No chat focused',
-  editorFailed: 'Editor failed',
   favouritesNotSaved: 'Favourites not saved',
   pushFailed: 'Notifications failed',
   idleDetectionFailed: 'Idle detection failed',

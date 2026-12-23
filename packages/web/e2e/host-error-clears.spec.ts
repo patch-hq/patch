@@ -1,13 +1,9 @@
 import { test, expect } from '@playwright/test';
 import type { WireEvent } from '@patch/wire';
 
-// spec/04 § Activity — when the host↔server link drops mid-turn the server
-// raises a `daemon_unavailable` chat.error so the spinner unsticks, and the
-// card promises "Message will resend." The host then keeps that promise: it
-// re-sends the interrupted turn on hydrate and the chat returns to `running`.
-// The red card was staying in the transcript regardless, so a two-second blip
-// looked like a permanent failure (the reported bug). It must go with the
-// condition it describes — and a REAL turn failure must not.
+// spec/12 § Offline — when the host↔server link drops mid-turn the server raises
+// a `daemon_unavailable` chat.error so the spinner unsticks. It is a state the
+// status line says, never a line in the transcript; a REAL turn failure still is.
 const HARNESS = '/app/dev-harness.html?chat=chat_daemon_blip';
 const CHAT_ID = 'chat_daemon_blip';
 
@@ -61,32 +57,15 @@ async function deliverBlip(page: import('@playwright/test').Page) {
   } as WireEvent);
 }
 
-test.describe('the host-connection-lost notice disappears once the link is back', () => {
-  test('shown while the chat is errored, gone once the resumed turn reports running', async ({
+test.describe('a lost host connection is not a transcript line', () => {
+  test('the interrupted turn draws no notice: the message stays, nothing is added', async ({
     page,
   }) => {
     await page.goto(HARNESS);
     await deliverBlip(page);
-
-    const notice = page.getByTestId('host-connection-lost');
-    await expect(notice).toHaveCount(1);
-    await expect(notice).toHaveText('Host connection lost');
-
-    // The host comes back and re-sends the interrupted turn.
-    await applyEvent(page, chatState('running'));
-
-    await expect(page.getByTestId('host-connection-lost')).toHaveCount(0);
-    // The user's own message is still there — only the notice went.
     await expect(page.getByText('add a config file')).toBeVisible();
-  });
-
-  test('stays put while nothing resolves it — time alone is not a signal', async ({ page }) => {
-    await page.goto(HARNESS);
-    await deliverBlip(page);
-    await expect(page.getByTestId('host-connection-lost')).toHaveCount(1);
-    // No recovery event. A host that never comes back leaves the notice up.
-    await page.waitForTimeout(1500);
-    await expect(page.getByTestId('host-connection-lost')).toHaveCount(1);
+    await expect(page.getByTestId('turn-error')).toHaveCount(0);
+    await expect(page.getByTestId('host-connection-lost')).toHaveCount(0);
   });
 
   test('a real turn failure survives the chat going running again', async ({ page }) => {

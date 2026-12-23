@@ -5,7 +5,7 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS, finishedStatusLine, count, errorCopy } from '@patch/wire';
-import { hostNameOf, useChatRow, useChatStore, usePresenceStore } from '@patch/client';
+import { useChatRow, useChatStore, useHostName } from '@patch/client';
 import { api, ApiError } from '../../api/rest.js';
 import { MoveChatModal } from '../../components/MoveChatModal.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -56,9 +56,9 @@ export function ManagerAutoRow(): JSX.Element {
 /** Home → the host and folder the Manager chat lives in; Move is the ordinary chat move. */
 export function ManagerHomeRow(): JSX.Element {
   const row = useChatRow(SPECIAL_THREAD_IDS.manager);
-  const host = usePresenceStore((s) => (row ? s.hosts[row.hostId] : undefined));
+  const host = useHostName(row?.hostId ?? '');
   const [moving, setMoving] = useState(false);
-  const sub = row ? `${host ? hostNameOf(host, row.hostId) : row.hostId} · ${row.folder}` : '';
+  const sub = row ? (host === null ? row.folder : `${host} · ${row.folder}`) : '';
   return (
     <Row title="Home host" sub={sub} testid="manager-home">
       <button

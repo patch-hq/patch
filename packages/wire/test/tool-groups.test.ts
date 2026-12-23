@@ -171,6 +171,19 @@ describe('mcpToolsAcrossHosts', () => {
     expect(mcpServerProblem(readings['x'])).toBe('no npx (on a, c)');
   });
 
+  it('leaves a host that is not named out of the hosts it lists', () => {
+    const readings = mcpToolsAcrossHosts([
+      { label: null, mcpTools: { x: { error: 'no npx' } } },
+      { label: 'b', mcpTools: { x: ok } },
+    ]);
+    expect(mcpServerProblem(readings['x'])).toBe('no npx');
+    expect(
+      mcpServerProblem(
+        mcpToolsAcrossHosts([{ label: null, mcpTools: { x: { error: 'e' } } }])['x'],
+      ),
+    ).toBe('e');
+  });
+
   it('says the problem plainly when no host got the tools, and has none when all did', () => {
     const failed = mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: { error: 'e' } } }]);
     expect(mcpServerProblem(failed['x'])).toBe('e');

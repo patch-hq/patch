@@ -4,7 +4,7 @@
 // card reads, so the card and the bell never disagree.
 
 import { usePresenceStore, type HostPresence } from '@patch/client';
-import { hostLabel } from '../routes/settings/hostScope.js';
+import { onHost } from '../routes/settings/hostScope.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { dismissAppTask, failAppTask, finishAppTask, startAppTask } from './appTasks.js';
 
@@ -24,7 +24,7 @@ export function syncBackendTasks(hosts: Record<string, HostPresence>): void {
         if (!useAppTasksStore.getState().tasks.some((t) => t.id === id)) {
           startAppTask({
             id,
-            label: `Installing ${b.label} on ${hostLabel(host)}`,
+            label: `Installing ${b.label}${onHost(host)}`,
             href: '/settings/hosts',
             doneMessage: `${b.label} is installed`,
           });

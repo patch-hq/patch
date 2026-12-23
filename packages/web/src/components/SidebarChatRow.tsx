@@ -107,6 +107,7 @@ export const ChatRowView = memo(function ChatRowView({
     serverLabel &&
     !archived &&
     !deleted &&
+    serverLabel.kind !== 'updating' &&
     !(project !== undefined && serverLabel.kind === 'failed')
       ? serverLabel
       : null;

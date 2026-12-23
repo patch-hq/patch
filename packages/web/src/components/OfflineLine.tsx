@@ -1,21 +1,29 @@
 import type { JSX } from 'react';
-import { CANT_REACH_LABEL, useOfflineLabel, useQueueStats } from '@patch/client';
+import { lastSeenPhrase } from '@patch/wire';
+import { useChatStore, useQueueStats, useStatusLine } from '@patch/client';
 import { openPath } from '../lib/open.js';
-import { Banner } from './Banner.js';
+import { formatClock } from '../lib/formatDateTime.js';
+import { Banner, type BannerTone } from './Banner.js';
 
-/** The one line that says why the link is down, and how much is waiting to go when it is back. */
-export function OfflineLine(): JSX.Element | null {
-  const label = useOfflineLabel();
+const TONE: Record<string, BannerTone> = { updating: 'info', 'host-offline': 'warn' };
+
+/** The one status line (spec/12 § Offline): the link, or the focused chat's host, and how much is waiting to go. */
+export function OfflineLine({ chatId }: { chatId: string | null }): JSX.Element | null {
+  const chatStatus = useChatStore((s) =>
+    chatId === null ? undefined : s.chats[chatId]?.chatStatus,
+  );
+  const line = useStatusLine(chatStatus);
   const { waiting } = useQueueStats();
-  if (label === null) return null;
+  if (line === null) return null;
   return (
     <Banner
-      tone="muted"
+      tone={TONE[line.kind] ?? 'muted'}
       className="banner-shell"
       testId="offline-line"
+      data-kind={line.kind}
       actions={waiting > 0 ? <span>{waiting} waiting to send</span> : false}
     >
-      {label === CANT_REACH_LABEL ? (
+      {line.kind === 'cant-reach' ? (
         <a
           href="/settings/server"
           data-testid="offline-diagnose"
@@ -24,10 +32,12 @@ export function OfflineLine(): JSX.Element | null {
             openPath('/settings/server');
           }}
         >
-          {label}
+          {line.text}
         </a>
+      ) : line.kind === 'host-offline' ? (
+        `${line.text}. ${lastSeenPhrase(formatClock(line.lastSeenAt))}`
       ) : (
-        label
+        line.text
       )}
     </Banner>
   );

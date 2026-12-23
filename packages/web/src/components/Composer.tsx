@@ -25,7 +25,6 @@ import {
   usePresenceStore,
   providerConnectedForModel,
   usePreferencesStore,
-  useOfflineLabel,
 } from '@patch/client';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { ChatModelControl } from './ChatModelControl.js';
@@ -70,9 +69,6 @@ export interface ComposerProps {
   autoFocus?: boolean;
   /** Stops the running turn; the Stop button shows only when this is given. */
   onStop?(): void;
-  /** A hook check is in flight: Send shows "Checking…". */
-  checking?: boolean;
-  checkingHookNames?: string[];
   placeholder?: string;
   /** The main composer re-sending an earlier turn: `text` fills the box (bump `n` to refill); sending forks from it. */
   editingTurn?: { text: string; n: number; onCancel(): void };
@@ -114,14 +110,11 @@ export function Composer({
   dictationModeFactory,
   autoFocus = false,
   onStop,
-  checking = false,
-  checkingHookNames,
   placeholder = 'Type a message',
   editingTurn,
   minimal = false,
 }: ComposerProps): JSX.Element {
   const offline = usePresenceStore((s) => s.connection) !== 'connected';
-  const offlineLabel = useOfflineLabel();
   const hostOnline = usePresenceStore((s) => s.hostOnline);
   const storedModel = useChatStore((s) => s.chats[chatId]?.model);
   const storedStatus = useChatStore((s) => s.chats[chatId]?.chatStatus);
@@ -192,7 +185,7 @@ export function Composer({
   const actionsRef = useRef<HTMLDivElement>(null);
   const compactActions = useCompactActions(actionsRef);
   const hasContent = value.trim().length > 0 || att.all.length > 0 || micState !== 'idle';
-  const showStop = (running || (send.pendingSend && !checking)) && !!onStop && !hasContent;
+  const showStop = (running || send.pendingSend) && !!onStop && !hasContent;
   const sendEndsLabel = sendLabel(storedStatus, hasContent);
 
   const sendMenu = useContextMenu();
@@ -316,7 +309,7 @@ export function Composer({
         <ComposerInput
           input={input}
           inputTestId="composer-input"
-          placeholder={offlineLabel ?? placeholder}
+          placeholder={placeholder}
           disabled={claudeDisconnected && !isNewChat}
           requireChord={false}
           onSubmit={handleSubmit}
@@ -377,25 +370,6 @@ export function Composer({
                 disabled={offline}
               >
                 <TurnIcon stop />
-              </button>
-            ) : checking ? (
-              <button
-                type="button"
-                className="send-btn composer-checking-btn"
-                data-testid="composer-checking"
-                aria-label={
-                  checkingHookNames && checkingHookNames.length > 0
-                    ? `checking: ${checkingHookNames.join(', ')}`
-                    : 'checking'
-                }
-                title={
-                  checkingHookNames && checkingHookNames.length > 0
-                    ? `Checking… (${checkingHookNames.join(', ')})`
-                    : 'Checking…'
-                }
-                disabled
-              >
-                Checking…
               </button>
             ) : (
               <button

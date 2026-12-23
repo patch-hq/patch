@@ -179,10 +179,10 @@ function HookEditor({
   const modelHostId = draft.hosts[0] ?? defaultHostId(hosts);
   const modelCatalog = useHostModels(draft.kind === 'prompt' ? modelHostId : null);
 
-  const hostOptions = Object.values(hosts).map((h) => ({
-    value: h.hostId,
-    label: hostNameOf(h, h.hostId),
-  }));
+  const hostOptions = Object.values(hosts).flatMap((h) => {
+    const label = hostNameOf(h);
+    return label === null ? [] : [{ value: h.hostId, label }];
+  });
   const folderOptions = [
     ...new Set([
       ...(folderData?.hosts ?? []).flatMap((h) => [

@@ -34,24 +34,14 @@ export const deliveryHostWords = (hostName: string): string => `Sends when ${hos
 /** The second half of the host-offline line, `formattedClock` being the host's last-seen time as the surface writes a clock. */
 export const lastSeenPhrase = (formattedClock: string): string => `Last seen ${formattedClock}`;
 
-/** The label for a status that needs one, or null for a status that reads as itself (idle, running). */
+/** The label for a status that needs one (an `updating` one is drawn as its icon alone), or null for a status that reads as itself (idle, running). */
 export function chatStatusLabel(status: ChatStatusInfo | null | undefined): ChatStatusLabel | null {
-  if (status?.state === 'queued_offline' && status.away !== 'restarting') {
-    return { kind: 'waiting', text: 'Waiting' };
-  }
   if (status?.away === 'offline') {
     return { kind: 'offline', text: hostAwayPhrase(status.hostName, 'offline') };
   }
-  if (status?.away === 'restarting') {
-    const text = hostAwayPhrase(status.hostName, 'restarting');
-    return {
-      kind: 'updating',
-      text:
-        status.state === 'queued_offline'
-          ? `${text}, your message will be delivered when it's back`
-          : text,
-    };
-  }
+  // A row draws an updating chat as its spinning icon alone: the word is for a line that has no icon.
+  if (status?.away === 'restarting') return { kind: 'updating', text: STATUS_LINE_WORDS.updating };
+  if (status?.state === 'queued_offline') return { kind: 'waiting', text: 'Waiting' };
   switch (status?.state) {
     case 'failed':
       return status.reason === 'held_message_expired'
@@ -99,8 +89,6 @@ export function hostBanner(
 
 /** What the waiting bubble says: only that it is waiting. */
 export const WAITING_BUBBLE_TEXT = 'Waiting';
-/** What a queued message's chip says while its host is away. */
-export const WAITING_FOR_HOST_TEXT = 'Waiting for the host to come back online';
 
 /** What a turn held for its host to wake says, naming the host. */
 export const wakeHoldText = (hostName: string): string =>

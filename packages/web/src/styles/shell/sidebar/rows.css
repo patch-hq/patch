@@ -410,7 +410,6 @@ a.drop-target,
   -webkit-line-clamp: 1;
   line-clamp: 1;
 }
-.sb-row .preview.status-label.is-updating,
 .sb-row .preview.status-label.is-interrupted {
   color: var(--waiting);
 }

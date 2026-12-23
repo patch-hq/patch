@@ -3,7 +3,6 @@ import { FileText } from 'lucide-react';
 import { useEffect, type JSX } from 'react';
 import { deriveChatTitle } from '../../lib/chatTitle.js';
 import { openFile } from '../openFile.js';
-import { report } from '../report.js';
 import { FoldSection } from './FoldSection.js';
 
 const SHOWN = 6;
@@ -43,7 +42,10 @@ function ChangedRow({
 export function ChangedList({ hostId }: { hostId: string }): JSX.Element | null {
   const changes = useChangesStore((s) => s.byHost[hostId]);
   useEffect(() => {
-    report(useChangesStore.getState().load(hostId));
+    useChangesStore
+      .getState()
+      .load(hostId)
+      .catch((err: unknown) => console.error('[files] changed files not loaded', err));
   }, [hostId]);
   if (!changes || changes.length === 0) return null;
   return (

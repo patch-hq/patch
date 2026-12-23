@@ -570,7 +570,7 @@ export function AppShell(): JSX.Element {
 
   return (
     <div className={`app-shell${zen ? ' zen' : ''}`} data-testid="app-shell">
-      <OfflineLine />
+      <OfflineLine chatId={focusedChat} />
       <UpdateNeededBanner />
       <TimersBar />
       <CardsBar />

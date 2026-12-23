@@ -51,7 +51,9 @@ export function HostDetails({ host }: { host: HostPresence }): JSX.Element {
           {voice ? <HostComponents host={host} /> : null}
         </>
       ) : (
-        <Note testid={`host-${host.hostId}-unreported`}>{hostLabel(host)} hasn’t reported yet</Note>
+        <Note testid={`host-${host.hostId}-unreported`}>
+          {hostLabel(host) ?? 'It'} hasn’t reported yet
+        </Note>
       )}
       <RemoveHost host={host} />
     </div>
@@ -189,7 +191,7 @@ function VersionRow({ host }: { host: HostPresence }): JSX.Element | null {
 function RemoveHost({ host }: { host: HostPresence }): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
   const showSettingsPage = useSettingsNav();
-  const name = hostLabel(host);
+  const name = hostLabel(host) ?? 'this host';
 
   async function remove(): Promise<void> {
     // The Manager is a chat on one host: removing that host waits for it to move.

@@ -62,6 +62,7 @@ export function FileTree({ hostId, root }: { hostId: string; root: string }): JS
   const editing = useEditingPaths(hostId);
   const folders = useFavourites(hostId, 'dir');
   const files = useFavourites(hostId, 'file');
+  const unlisted = useDirStore((s) => s.lists[fileKey(hostId, root)]?.error ?? null);
   const current = useLayoutStore((s) => {
     const ref = focusedRef(s);
     return ref.kind === 'file' && ref.hostId === hostId ? ref.path : null;
@@ -96,6 +97,11 @@ export function FileTree({ hostId, root }: { hostId: string; root: string }): JS
 
   return (
     <div className="fx-rows" ref={scroller} data-testid="file-tree">
+      {unlisted !== null && rows.length === 0 ? (
+        <div className="fx-unlisted" role="status" data-testid="file-tree-unlisted">
+          {unlisted}
+        </div>
+      ) : null}
       <div style={{ height: rows.length * ROW_HEIGHT, position: 'relative' }}>
         {rows.slice(first, last).map((row, i) => (
           <div

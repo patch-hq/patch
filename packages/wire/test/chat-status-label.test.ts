@@ -26,7 +26,7 @@ describe('chatStatusLabel', () => {
         awaySince: 1,
         hostName,
       })?.text,
-    ).toBe('Mac is restarting');
+    ).toBe('Updating');
     expect(chatStatusLabel({ state: 'queued_offline', since: 0 })?.text).toBe('Waiting');
     expect(chatStatusLabel({ state: 'failed', since: 0, reason: 'auth' })?.text).toBe('Failed');
     expect(chatStatusLabel({ state: 'failed', since: 0, reason: 'held_message_expired' })).toEqual({
@@ -34,18 +34,15 @@ describe('chatStatusLabel', () => {
       text: 'Not sent',
     });
   });
-  it('tells a message held for an updating host that it will be delivered', () => {
-    expect(
-      chatStatusLabel({
-        state: 'queued_offline',
-        since: 0,
-        away: 'restarting',
-        awaySince: 1,
-        hostName: 'Mac',
-      }),
-    ).toEqual({
+  it('says an away host the same with or without a message held for it', () => {
+    const held = { state: 'queued_offline' as const, since: 0, awaySince: 1, hostName: 'Mac' };
+    expect(chatStatusLabel({ ...held, away: 'restarting' })).toEqual({
       kind: 'updating',
-      text: "Mac is restarting, your message will be delivered when it's back",
+      text: 'Updating',
+    });
+    expect(chatStatusLabel({ ...held, away: 'offline' })).toEqual({
+      kind: 'offline',
+      text: 'Mac is offline',
     });
   });
   it('has nothing to say for idle or running', () => {
