@@ -127,8 +127,6 @@ export function mergeSnapshotRow(existing: ChatRow | undefined, r: RowInput): Ch
           hidden: existing.hidden,
           snoozedUntil: existing.snoozedUntil,
           snoozeRecords: existing.snoozeRecords,
-          // A card settled since the snapshot was taken stays settled.
-          decisions: existing.decisions,
         }
       : {}),
     // The host captures the preview once and never clears it; `null` tasks is "not measured", not zero.
