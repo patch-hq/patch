@@ -1540,7 +1540,7 @@ mcpServers: {
 
 The SDK launches that script as a child process for the duration of the query. The MCP child reads `PATCH_CHAT_ID` from env on startup and tags every tool call with it. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_HOST_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
 
-Auth is the same for every caller of the socket (§ Control IPC): the MCP child is given `PATCH_HOST_LOCAL_KEY` alongside `PATCH_CHAT_ID` and presents it as a `Bearer` on each call. Host, MCP child and the agent's query all run as the same user on the same host, so the key is defence in depth over the `0600` socket rather than a trust boundary in itself. The host still identifies the child by the env it set, not by the key.
+Auth is the same for every caller of the socket (§ Control IPC): the MCP child is given `PATCH_HOST_LOCAL_KEY_FILE`, the key's path, alongside `PATCH_CHAT_ID`, and presents the file's current value as a `Bearer` on each call. Host, MCP child and the agent's query all run as the same user on the same host, so the key is defence in depth over the `0600` socket rather than a trust boundary in itself. The host still identifies the child by the env it set, not by the key.
 
 Identity is plumbing, not call-time. Each query gets a fresh MCP child with `PATCH_CHAT_ID` baked into env. The chat agent doesn't pass its own ID, the model doesn't echo it, no header parsing — the MCP child knows which chat it is from the moment it boots.
 
@@ -1615,7 +1615,7 @@ revoking one.
 
 Requests carry a `Bearer` local key — a defence-in-depth measure over the OS-level same-host/same-user trust the `0600` socket already provides (cheap to add, closes the case where another local process can reach the socket). When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
 
-The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. It passes the current value as `PATCH_HOST_LOCAL_KEY` in the environment of the children it starts, and every other caller on that host — the CLI a person runs there — reads the file, which the fixed path under `~/.patch` makes findable without discovery.
+The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. Every caller on that host reads the file: the children it starts are given only its path, as `PATCH_HOST_LOCAL_KEY_FILE`, because a value in their launch config shows in the process list; the CLI a person runs there finds it at the fixed path under `~/.patch` without discovery.
 
 ## Terminal sessions
 

@@ -116,10 +116,10 @@ maybe(
   () => {
     // The control socket is gated as a whole (spec/02 § Control IPC): every
     // `/internal/*` call must present the host's local key as a Bearer, and
-    // the MCP child reads it from the environment the host sets for it
-    // (production: index.ts `mintLocalKey` → buildControl({ localKey }) +
-    // mcpServer.env.PATCH_HOST_LOCAL_KEY). This harness builds the stack
-    // itself, so it must mirror both halves — without the env var the child
+    // the MCP child reads it from the file the host's environment points it at
+    // (production: `mintLocalKey` → buildControl({ localKey }) +
+    // mcpServer.env.PATCH_HOST_LOCAL_KEY_FILE). This harness builds the stack
+    // itself, so it must mirror both halves — without the file the child
     // hard-fails at startup (NO FALLBACK) and the whole patch_* toolset simply
     // does not exist in the session.
     const localKey = 'real-sdk-integration-local-key';
@@ -128,6 +128,7 @@ maybe(
     // on a host with no Claude login, and a module-scope mkdtemp litters that
     // host with empty directories on every run of the whole host suite.
     let home: string;
+    let keyFile: string;
     let socketPath: string;
     // The caller chat's folder carries a CLAUDE.md that deterministically steers
     // the model to call the tools we want to exercise. No system-prompt injection
@@ -153,6 +154,8 @@ maybe(
     beforeAll(async () => {
       home = makeTempDir('patch-mcp-real-home-');
       socketPath = join(home, 'host.sock');
+      keyFile = join(home, 'local.key');
+      writeFileSync(keyFile, localKey, { mode: 0o600 });
       callerFolder = makeTempDir('patch-mcp-real-caller-');
       targetFolder = makeTempDir('patch-mcp-real-target-');
       spawnTargetFolder = makeTempDir('patch-mcp-real-spawned-');
@@ -197,7 +200,7 @@ maybe(
         mcpServer: {
           command: process.execPath,
           args: [mcpBin],
-          env: { PATCH_HOST_SOCKET: socketPath, PATCH_HOST_LOCAL_KEY: localKey },
+          env: { PATCH_HOST_SOCKET: socketPath, PATCH_HOST_LOCAL_KEY_FILE: keyFile },
         },
       });
       // emitWire mirrors production wiring (index.ts: `emitWire: emit`) so the
