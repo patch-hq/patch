@@ -1,0 +1,34 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Proposed 1 of 2: the question is only on the card",
+   "path": "index.html"
+  },
+  {
+   "id": "approve",
+   "name": "Proposed 2 of 2: an approval, with the Pad on the card",
+   "path": "approve.html"
+  },
+  {
+   "id": "typed",
+   "name": "Proposed: answered in the message box, and the agent takes the cards down",
+   "path": "typed.html"
+  },
+  {
+   "id": "caught",
+   "name": "Proposed: the agent asked in prose, so the goal check sends it back to use cards",
+   "path": "caught.html"
+  },
+  {
+   "id": "todo",
+   "name": "Proposed: a tick, only for something you do away from Patch",
+   "path": "todo.html"
+  },
+  {
+   "id": "now",
+   "name": "Now: asked three times (message, goal line, tick list)",
+   "path": "now.html"
+  }
+ ]
+}
