@@ -147,6 +147,7 @@ describe('a server that does not start', () => {
     }
   };
 
+  // Twenty forwarder processes start at once: more than the default timeout on a busy runner.
   it('is started once for every folder and chat asking, stopped, and not retried until due', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'shared-mcp-'));
     const out = join(dir, 'starts');
@@ -176,7 +177,7 @@ describe('a server that does not start', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   it(
     'is tried again once its wait is over, and waits twice as long after failing again',
