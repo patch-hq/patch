@@ -54,6 +54,12 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
 A merge reaches every device in roughly the build time (~25 min) plus two,
 or longer when main's previous test run is still going.
 
+The Mac jobs run on GitHub's `macos-15` runners. The repository variable
+`MAC_RUNNER` names a self-hosted runner label to use instead, for runs on `main`
+only; delete it to go back. The jobs install Patch and a login service, so that
+runner must be a throwaway VM, and while the variable is set a release waits for
+it: nothing falls back to GitHub's.
+
 ## Channels
 
 ```sh

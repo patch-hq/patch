@@ -29,7 +29,7 @@ permissions:
 jobs:
   first-run:
     if: github.repository == 'patch-hq/patch'
-    runs-on: macos-15
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
