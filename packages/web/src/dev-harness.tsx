@@ -149,13 +149,8 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
 
-// `chat_job_trigger` only carries `jobId` when IT is the chat being opened —
-// every dev-harness page load hydrates this fixture, and any `jobId` here
-// makes the store's Automations grouping (`Sidebar.tsx`) include it
-// regardless of the chat actually on screen, which broke
-// `automations-sidebar.spec.ts`'s "empty when no job has spawned a chat"
-// case. Scoping it to `?chat=chat_job_trigger` keeps that spec's harness
-// load (no `?chat=`) automations-free.
+// `chat_job_trigger` only carries `jobId` when IT is the chat being opened, so
+// every other dev-harness page load has no job-spawned chat in it.
 const openingJobTriggerFixture =
   new URLSearchParams(window.location.search).get('chat') === 'chat_job_trigger';
 
@@ -166,7 +161,7 @@ const openingUnloadedFixture =
 // something to ignore: a job-spawned chat and the Manager thread, both NEWER
 // than the one chat a person started (`chat_bus`), each on a model of its own
 // (spec/14 § Sidebar §8). Scoped to the param for the same reason as
-// `openingJobTriggerFixture` — a `jobId` fills the Automations group.
+// `openingJobTriggerFixture`.
 const hostRecencyFixture = new URLSearchParams(window.location.search).get('recency') === 'host';
 
 /** The agents chat_status runs: id, label, and what the host says about each. */
@@ -4188,10 +4183,9 @@ else if (params.get('counts') !== 'route') {
       return prevFetch(input, init);
     }
     return Promise.resolve(
-      new Response(
-        JSON.stringify({ hidden: 0, archived: 0, snoozed: 0, deleted: 0, automations: 0 }),
-        { headers: { 'content-type': 'application/json' } },
-      ),
+      new Response(JSON.stringify({ hidden: 0, archived: 0, snoozed: 0, deleted: 0 }), {
+        headers: { 'content-type': 'application/json' },
+      }),
     );
   }) as typeof window.fetch;
 }

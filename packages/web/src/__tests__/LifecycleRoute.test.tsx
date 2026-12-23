@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { LifecycleRoute } from '../routes/LifecycleRoute.js';
-import { useChatStore } from '@patch/client';
+import { api as sharedApi, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { api, ApiError } from '../api/rest.js';
 
@@ -125,6 +125,33 @@ describe('LifecycleRoute', () => {
     await waitFor(() => expect(lastQuery().query.filters).toBeUndefined());
   });
 
+  it('Hidden filters by a job, named on its chip, and by any job', async () => {
+    vi.spyOn(sharedApi, 'listJobs').mockResolvedValue({
+      jobs: [
+        { id: 'j2', name: 'Parcels' },
+        { id: 'j1', name: 'Morning bus' },
+      ],
+    });
+    renderAt('hidden');
+    await screen.findByTestId('lifecycle-route-empty');
+    fireEvent.click(screen.getByTestId('cq-filter-trigger'));
+    fireEvent.click(screen.getByTestId('cq-filter-automation'));
+    fireEvent.click(await screen.findByLabelText('Morning bus'));
+    await waitFor(() =>
+      expect(lastQuery().query.filters).toEqual({ automation: { jobIds: ['j1'] } }),
+    );
+    fireEvent.click(screen.getByLabelText('Parcels'));
+    await waitFor(() =>
+      expect(lastQuery().query.filters).toEqual({ automation: { jobIds: ['j1', 'j2'] } }),
+    );
+    expect(screen.getByTestId('cq-chip-automation')).toHaveTextContent(
+      'Automation: Morning bus, Parcels',
+    );
+    fireEvent.click(screen.getByLabelText('From a job'));
+    await waitFor(() => expect(lastQuery().query.filters).toEqual({ automation: 'any' }));
+    expect(screen.getByLabelText('Morning bus')).not.toBeChecked();
+  });
+
   it('sorting by another key asks for it, and its direction flips it', async () => {
     renderAt('archived');
     await screen.findByTestId('lifecycle-route-empty');
@@ -194,7 +221,7 @@ describe('LifecycleRoute', () => {
     );
   });
 
-  it('Snoozed and Automations have the toolbar but no selection', async () => {
+  it('Snoozed has the toolbar but no selection', async () => {
     vi.mocked(api.queryChats).mockResolvedValue(answer([chat('s1', { status: 'active' })]));
     renderAt('snoozed');
     await screen.findByTestId('chat-row-s1');

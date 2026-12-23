@@ -11,7 +11,7 @@ import { chordLabel } from './support/keyboard.js';
 // from a rendered label the way `toBeVisible`/computed-style checks here can.
 const HARNESS = '/app/dev-harness.html?chat=chat_bus&counts=route';
 
-const COUNTS = { hidden: 5, archived: 12, snoozed: 3, deleted: 1, automations: 7 } as const;
+const COUNTS = { hidden: 5, archived: 12, snoozed: 3, deleted: 1 } as const;
 
 type Section = keyof typeof COUNTS;
 const SECTIONS = Object.keys(COUNTS) as Section[];
@@ -95,7 +95,7 @@ test.describe('Sidebar section counts, icon row', () => {
     // number that grows without bound. Nothing on the row can overflow —
     // there's no text on the row to push out — but the tooltip must still be
     // exactly right.
-    await stubCounts(page, { hidden: 0, archived: 4821, snoozed: 0, deleted: 0, automations: 0 });
+    await stubCounts(page, { hidden: 0, archived: 4821, snoozed: 0, deleted: 0 });
     await page.goto(HARNESS);
     await expect(page.getByTestId('archived-toggle')).toHaveAttribute(
       'title',
@@ -120,7 +120,6 @@ test.describe('Sidebar section counts, icon row', () => {
           archived: served === 1 ? 12 : 13,
           snoozed: 3,
           deleted: 1,
-          automations: 7,
         }),
       });
     });
@@ -165,7 +164,7 @@ test.describe('Sidebar section counts, icon row', () => {
         status: 200,
         contentType: 'application/json',
         // `deleted` missing entirely — the shape a partial server rollout gives.
-        body: JSON.stringify({ hidden: 0, archived: 4, snoozed: 1, automations: 0 }),
+        body: JSON.stringify({ hidden: 0, archived: 4, snoozed: 1 }),
       }),
     );
     await page.goto(HARNESS);

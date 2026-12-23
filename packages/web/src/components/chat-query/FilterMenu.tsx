@@ -8,6 +8,8 @@ import {
   FILTER_FIELDS,
   FILTER_OPTIONS,
   activeFilters,
+  automationOfTicks,
+  automationTicks,
   folderName,
   withFilter,
   withoutFilter,
@@ -17,22 +19,39 @@ import {
   type SectionView,
   type TimeRange,
 } from '@patch/wire';
+import { useJobs } from '../../lib/jobs.js';
 import { CountEditor, ChoiceEditor, DateRangeEditor, type Option } from './FilterEditors.js';
 import { QueryMenu } from './QueryMenu.js';
 
-/** What a filter's chips and editor call a project or a host. */
+/** The automation options after `any` and `none`: every job, by name. */
+function useJobOptions(): Option[] {
+  const jobs = useJobs().data?.jobs;
+  return useMemo(
+    () =>
+      (jobs ?? [])
+        .map((j) => ({ id: j.id, label: j.name }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [jobs],
+  );
+}
+
+/** What a filter's chips and editor call a project, a host or a job. */
 export function useOptionLabels(): (key: FilterKey, id: string) => string {
   const hosts = usePresenceStore((s) => s.hosts);
+  const jobs = useJobOptions();
   return (key, id) => {
     if (key === 'folders') return folderName(id);
     if (key === 'hostIds') return hostNameOf(hosts[id], id);
-    return FILTER_OPTIONS[key]?.find((o) => o.id === id)?.label ?? id;
+    const options =
+      key === 'automation' ? [...(FILTER_OPTIONS.automation ?? []), ...jobs] : FILTER_OPTIONS[key];
+    return options?.find((o) => o.id === id)?.label ?? id;
   };
 }
 
 function useChoiceOptions(key: FilterKey): readonly Option[] {
   const roster = useSidebarStore((s) => s.folderRoster);
   const hosts = usePresenceStore((s) => s.hosts);
+  const jobs = useJobOptions();
   return useMemo(() => {
     if (key === 'folders') {
       return [...new Set(roster.map((r) => r.folder))]
@@ -51,23 +70,25 @@ function useChoiceOptions(key: FilterKey): readonly Option[] {
         { id: 'false', label: 'Not pinned' },
       ];
     }
+    if (key === 'automation') return [...(FILTER_OPTIONS.automation ?? []), ...jobs];
     return FILTER_OPTIONS[key] ?? [];
-  }, [key, roster, hosts]);
+  }, [key, roster, hosts, jobs]);
 }
 
-const SINGLE: readonly FilterKey[] = ['automation', 'pinned'];
+const SINGLE: readonly FilterKey[] = ['pinned'];
 
 function choiceOf(q: ChatQuery, key: FilterKey): string[] {
+  if (key === 'automation') return automationTicks(q.filters?.automation);
   const v = q.filters?.[key];
   if (v === undefined) return [];
   if (typeof v === 'boolean') return [String(v)];
-  return Array.isArray(v) ? v : typeof v === 'string' ? [v] : [];
+  return Array.isArray(v) ? v : [];
 }
 
 function withChoice(q: ChatQuery, key: FilterKey, ids: string[]): ChatQuery {
   if (ids.length === 0) return withoutFilter(q, key);
   if (key === 'pinned') return withFilter(q, 'pinned', ids[0] === 'true');
-  if (key === 'automation') return withFilter(q, 'automation', ids[0] as 'any' | 'none');
+  if (key === 'automation') return withFilter(q, 'automation', automationOfTicks(ids)!);
   return withFilter(q, key as 'folders' | 'hostIds' | 'statuses', ids);
 }
 

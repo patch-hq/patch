@@ -1,11 +1,10 @@
 // Regression: the chat panel has NO background-runs bar.
 //
 // There used to be a bar above the transcript summarising other chats still
-// running ("2 others running · bus-watch"). It is gone: spec/14 § Sidebar §6
-// already makes background runs visible — "glancing at `▸ Automations` shows
-// which background runs are still `working`" — so the bar was a second, noisier
-// readout of something the sidebar already carries, taking a strip off the top
-// of every transcript to say it.
+// running ("2 others running · bus-watch"). It is gone: the sidebar already
+// shows which chats are working, so the bar was a second, noisier readout of
+// something the sidebar carries, taking a strip off the top of every
+// transcript to say it.
 //
 // These lock the removal in: with other chats running, and with one going
 // running live mid-session, the panel shows no such bar and no "N others

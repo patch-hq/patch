@@ -25,5 +25,4 @@ export interface SectionCounts {
   archived: number;
   snoozed: number;
   deleted: number;
-  automations: number;
 }

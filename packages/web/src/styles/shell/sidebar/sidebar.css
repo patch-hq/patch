@@ -425,9 +425,9 @@
   border-top: 1px solid var(--line-soft);
 }
 
-/* Hidden / Archived / Snoozed / Deleted / Automations — one row of icon-only
+/* Hidden / Archived / Snoozed / Deleted — one row of icon-only
    buttons (App Updates: "show as single icon buttons on bottom row"), evenly
-   spread across the sidebar's width so five square hit targets read as one
+   spread across the sidebar's width so the square hit targets read as one
    toolbar rather than a loose row of icons. Each button's label + count is a
    tooltip (`title`, set in Sidebar.tsx's `lifecycleTitle`), not drawn text —
    spec/14 § Copy's rule for any icon-only control. */

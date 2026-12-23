@@ -31,7 +31,7 @@ export const FILTER_FIELDS: Record<FilterKey, { label: string; kind: FilterKind 
   createdAt: { label: 'Created', kind: 'time' },
 };
 
-/** The fixed options of the choice filters that have them (projects and hosts come from the install). */
+/** The fixed options of the choice filters that have them (projects, hosts and jobs come from the install). */
 export const FILTER_OPTIONS: Partial<
   Record<FilterKey, ReadonlyArray<{ id: string; label: string }>>
 > = {
@@ -139,7 +139,7 @@ export const BULK_ACTION_LABELS: Record<BulkAction, string> = {
   show: 'Show',
 };
 
-export type ViewKind = 'hidden' | 'archived' | 'snoozed' | 'deleted' | 'automations';
+export type ViewKind = 'hidden' | 'archived' | 'snoozed' | 'deleted';
 
 export interface SectionView {
   title: string;
@@ -197,24 +197,10 @@ export const SECTION_VIEWS: Record<ViewKind, SectionView> = {
     filters: COMMON_FILTERS,
     sorts: ['snoozedUntil', ...COMMON_SORTS],
   },
-  automations: {
-    title: 'Automations',
-    section: 'automations',
-    defaultSort: { by: 'updated', dir: 'desc' },
-    bulk: [],
-    filters: COMMON_FILTERS.filter((k) => k !== 'automation'),
-    sorts: COMMON_SORTS,
-  },
 };
 
 /** The kinds in the order the sidebar draws their icons. */
-export const VIEW_KINDS: readonly ViewKind[] = [
-  'hidden',
-  'archived',
-  'snoozed',
-  'deleted',
-  'automations',
-];
+export const VIEW_KINDS: readonly ViewKind[] = ['hidden', 'archived', 'snoozed', 'deleted'];
 
 export function isViewKind(v: string | undefined): v is ViewKind {
   return v !== undefined && Object.hasOwn(SECTION_VIEWS, v);
@@ -259,6 +245,26 @@ export function withoutFilter(q: ChatQuery, key: FilterKey): ChatQuery {
   return Object.keys(rest).length === 0 ? base : { ...base, filters: rest };
 }
 
+type Automation = ChatQueryFilters['automation'];
+const isAnyOrNone = (id: string): id is 'any' | 'none' => id === 'any' || id === 'none';
+
+/** The options an automation editor ticks for a filter value: `any`, `none`, or each job named. */
+export function automationTicks(v: Automation): string[] {
+  if (v === undefined) return [];
+  return typeof v === 'string' ? [v] : v.jobIds;
+}
+
+/**
+ * The automation filter made by the ticked options, the latest last. `any` and
+ * `none` stand alone and jobs combine, so the latest tick says which it is.
+ */
+export function automationOfTicks(ids: readonly string[]): Automation {
+  const last = ids.at(-1);
+  if (last === undefined) return undefined;
+  if (isAnyOrNone(last)) return last;
+  return { jobIds: ids.filter((id) => !isAnyOrNone(id)) };
+}
+
 export interface ActiveFilter {
   key: FilterKey;
   label: string;
@@ -289,11 +295,12 @@ export function countRangeText(r: CountRange): string {
   return r.min !== undefined ? `${r.min}+` : `up to ${r.max as number}`;
 }
 
-/** The chips for a query's filters, in the table's order. `optionLabel` names a host or project id. */
+/** The chips for a query's filters, in the table's order. `optionLabel` names a host, project or job id. */
 export function activeFilters(
   q: ChatQuery,
   now: number,
-  optionLabel: (key: FilterKey, id: string) => string = (_k, id) => id,
+  optionLabel: (key: FilterKey, id: string) => string = (k, id) =>
+    FILTER_OPTIONS[k]?.find((o) => o.id === id)?.label ?? id,
 ): ActiveFilter[] {
   const f = q.filters;
   if (f === undefined) return [];
@@ -306,9 +313,10 @@ export function activeFilters(
     if (kind === 'time') value = timeRangeText(v as TimeRange, now);
     else if (kind === 'count') value = countRangeText(v as CountRange);
     else if (kind === 'flag') value = v === true ? 'Yes' : 'No';
-    else if (key === 'automation') {
-      value = typeof v === 'string' ? (v === 'any' ? 'From a job' : 'Not from a job') : 'Some jobs';
-    } else value = (v as string[]).map((id) => optionLabel(key, id)).join(', ');
+    else {
+      const ids = key === 'automation' ? automationTicks(v as Automation) : (v as string[]);
+      value = ids.map((id) => optionLabel(key, id)).join(', ');
+    }
     out.push({ key, label, value });
   }
   return out;

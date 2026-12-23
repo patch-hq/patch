@@ -6,6 +6,8 @@ import {
   SORT_FIELDS,
   VIEW_KINDS,
   activeFilters,
+  automationOfTicks,
+  automationTicks,
   groupKey,
   groupLabel,
   sortOfView,
@@ -71,6 +73,34 @@ describe('activeFilters', () => {
       { key: 'messages', label: 'Messages', value: '5+' },
       { key: 'archivedAt', label: 'Archived', value: '1 Nov – 9 Dec' },
     ]);
+  });
+});
+
+describe('automation filter', () => {
+  it('ticks any, none, or each job named', () => {
+    expect(automationTicks(undefined)).toEqual([]);
+    expect(automationTicks('any')).toEqual(['any']);
+    expect(automationTicks({ jobIds: ['j1', 'j2'] })).toEqual(['j1', 'j2']);
+  });
+  it('lets the latest tick decide between any, none and jobs, and combines jobs', () => {
+    expect(automationOfTicks([])).toBeUndefined();
+    expect(automationOfTicks(['none'])).toBe('none');
+    expect(automationOfTicks(['any', 'j1'])).toEqual({ jobIds: ['j1'] });
+    expect(automationOfTicks(['j1', 'j2'])).toEqual({ jobIds: ['j1', 'j2'] });
+    expect(automationOfTicks(['j1', 'j2', 'any'])).toBe('any');
+  });
+  it('names the jobs on its chip', () => {
+    const names: Record<string, string> = { j1: 'Morning bus', j2: 'Parcels' };
+    const chip = (automation: NonNullable<ChatQuery['filters']>['automation']) =>
+      activeFilters(
+        { section: 'hidden', filters: { automation } },
+        NOW,
+        (_k, id) => names[id] ?? id,
+      )[0]?.value;
+    expect(chip({ jobIds: ['j1', 'j2'] })).toBe('Morning bus, Parcels');
+    expect(
+      activeFilters({ section: 'hidden', filters: { automation: 'any' } }, NOW)[0]?.value,
+    ).toBe('From a job');
   });
 });
 

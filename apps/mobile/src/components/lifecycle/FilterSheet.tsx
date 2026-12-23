@@ -7,6 +7,8 @@ import {
   FILTER_FIELDS,
   SECTION_VIEWS,
   activeFilters,
+  automationOfTicks,
+  automationTicks,
   withFilter,
   withoutFilter,
   type ChatQuery,
@@ -29,14 +31,15 @@ const YES_NO: readonly Option[] = [
 function ticked(key: FilterKey, v: unknown): string[] {
   if (v === undefined) return [];
   if (key === 'pinned') return [v === true ? 'yes' : 'no'];
-  return typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : [];
+  if (key === 'automation') return automationTicks(v as ChatQueryFilters['automation']);
+  return Array.isArray(v) ? (v as string[]) : [];
 }
 
 /** The filter value the ticked ids make; none ticked clears the filter. */
 function valueOf(key: FilterKey, ids: string[]): ChatQueryFilters[FilterKey] {
   if (ids.length === 0) return undefined;
   if (key === 'pinned') return ids[0] === 'yes';
-  return key === 'automation' ? (ids[0] as 'any' | 'none') : ids;
+  return key === 'automation' ? automationOfTicks(ids) : ids;
 }
 
 function ChoiceStep({
@@ -50,7 +53,7 @@ function ChoiceStep({
 }): React.ReactElement {
   const fetched = useChoiceOptions(fieldKey);
   const options = FILTER_FIELDS[fieldKey].kind === 'flag' ? YES_NO : fetched;
-  const multi = fieldKey !== 'automation' && fieldKey !== 'pinned';
+  const multi = fieldKey !== 'pinned';
   const selected = ticked(fieldKey, query.filters?.[fieldKey]);
   const toggle = (id: string): void => {
     const next = !selected.includes(id)
