@@ -144,7 +144,8 @@ describe('scrubLog', () => {
   });
 
   it('does not take a name out of the middle of a word', () => {
-    expect(scrubLog('inbox', { salt: 'saltsalt', names: ['box'], domains: [] })).toBe('inbox');
+    const line = '2026-12-17T10:00:00Z inbox';
+    expect(scrubLog(line, { salt: 'saltsalt', names: ['box'], domains: [] })).toBe(line);
   });
 });
 
