@@ -29,12 +29,12 @@ class FakeSocket extends EventEmitter {
   }
 }
 
-function open(requestId: string, over: { key?: string | undefined; model?: string } = {}) {
+async function open(requestId: string, over: { key?: string | undefined; model?: string } = {}) {
   const socket = new FakeSocket();
   let url = '';
   let headers: Record<string, string> = {};
   const out: WireEvent[] = [];
-  handleFluxOpen(
+  await handleFluxOpen(
     {
       type: 'patch.voice.direct_flux_open',
       requestId,
@@ -72,8 +72,8 @@ function open(requestId: string, over: { key?: string | undefined; model?: strin
 }
 
 describe('Flux on the host', () => {
-  it('connects to Flux with the key and every end-of-turn parameter as set', () => {
-    const f = open('r1');
+  it('connects to Flux with the key and every end-of-turn parameter as set', async () => {
+    const f = await open('r1');
     const u = new URL(f.url());
     expect(u.origin + u.pathname).toBe('wss://api.deepgram.com/v2/listen');
     expect(Object.fromEntries(u.searchParams)).toEqual({
@@ -88,8 +88,8 @@ describe('Flux on the host', () => {
     handleFluxClose({ type: 'patch.voice.direct_flux_close', requestId: 'r1', chatId: 'c1' });
   });
 
-  it('holds audio until Deepgram is open, then sends it in order', () => {
-    const f = open('r2');
+  it('holds audio until Deepgram is open, then sends it in order', async () => {
+    const f = await open('r2');
     f.audio(0);
     expect(f.socket.sent).toHaveLength(0);
     f.socket.emit('open');
@@ -99,8 +99,8 @@ describe('Flux on the host', () => {
     handleFluxClose({ type: 'patch.voice.direct_flux_close', requestId: 'r2', chatId: 'c1' });
   });
 
-  it("relays Flux's events and prices the end of turn by the audio streamed", () => {
-    const f = open('r3');
+  it("relays Flux's events and prices the end of turn by the audio streamed", async () => {
+    const f = await open('r3');
     f.socket.emit('open');
     f.audio(0, 16000 * 2 * 60);
     f.socket.emit('message', Buffer.from(JSON.stringify({ type: 'Connected' })), false);
@@ -139,7 +139,7 @@ describe('Flux on the host', () => {
     handleFluxClose({ type: 'patch.voice.direct_flux_close', requestId: 'r3', chatId: 'c1' });
   });
 
-  it('maps every turn event', () => {
+  it('maps every turn event', async () => {
     const kinds = ['StartOfTurn', 'Update', 'EagerEndOfTurn', 'TurnResumed', 'EndOfTurn'].map(
       (event) =>
         (
@@ -152,8 +152,8 @@ describe('Flux on the host', () => {
     expect(fluxTurnEvent({ type: 'Connected' }, () => null)).toBeNull();
   });
 
-  it('a device hanging up tells Flux to close the stream and closes it', () => {
-    const f = open('r4');
+  it('a device hanging up tells Flux to close the stream and closes it', async () => {
+    const f = await open('r4');
     f.socket.emit('open');
     handleFluxClose({ type: 'patch.voice.direct_flux_close', requestId: 'r4', chatId: 'c1' });
     expect(f.socket.sent).toContain(JSON.stringify({ type: 'CloseStream' }));
@@ -163,8 +163,8 @@ describe('Flux on the host', () => {
     expect(f.out.some((e) => e.type === 'patch.voice.direct_flux_closed')).toBe(false);
   });
 
-  it('no Deepgram key is a plain refusal that is not worth retrying', () => {
-    const f = open('r5', { key: undefined });
+  it('no Deepgram key is a plain refusal that is not worth retrying', async () => {
+    const f = await open('r5', { key: undefined });
     expect(f.out).toEqual([
       expect.objectContaining({
         type: 'patch.voice.direct_flux_closed',
@@ -181,7 +181,7 @@ describe('Flux on the host', () => {
       [402, 'out of credit', false],
       [503, 'not answering (HTTP 503)', true],
     ] as const) {
-      const f = open(`r6-${status}`);
+      const f = await open(`r6-${status}`);
       const res = new EventEmitter() as EventEmitter & { statusCode: number; headers: object };
       res.statusCode = status;
       res.headers = {};
@@ -195,8 +195,8 @@ describe('Flux on the host', () => {
     }
   });
 
-  it('Flux dropping the connection is a retryable failure naming the code', () => {
-    const f = open('r7');
+  it('Flux dropping the connection is a retryable failure naming the code', async () => {
+    const f = await open('r7');
     f.socket.emit('open');
     f.socket.emit('close', 1011, Buffer.alloc(0));
     const closed = f.out.at(-1) as Extract<WireEvent, { type: 'patch.voice.direct_flux_closed' }>;
@@ -204,8 +204,8 @@ describe('Flux on the host', () => {
     expect(closed.error?.message).toBe('Deepgram closed the stream (code 1011)');
   });
 
-  it("a Flux error is passed on, and a bad key's is not retryable", () => {
-    const f = open('r8');
+  it("a Flux error is passed on, and a bad key's is not retryable", async () => {
+    const f = await open('r8');
     f.socket.emit('open');
     f.socket.emit(
       'message',
@@ -219,8 +219,8 @@ describe('Flux on the host', () => {
     });
   });
 
-  it('audio out of order fails the stream instead of sending a gap', () => {
-    const f = open('r9');
+  it('audio out of order fails the stream instead of sending a gap', async () => {
+    const f = await open('r9');
     f.socket.emit('open');
     f.audio(0);
     f.audio(2);

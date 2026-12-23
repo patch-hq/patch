@@ -28,7 +28,7 @@ import { api } from '../../../src/api/rest';
 import { getWs } from '../../../src/api/ws';
 import { HostToolHeader } from '../../../src/components/HostToolHeader';
 import { PlacesList } from '../../../src/components/HostPlaces';
-import { startFolders } from '../../../src/lib/hostTerminal';
+import { startFolders, takeTerminalCommand } from '../../../src/lib/hostTerminal';
 import { useGoBack } from '../../../src/lib/goBack';
 import { KEY_BAR, applyCtrl, keySequence, type BarKey } from '../../../src/lib/terminalKeys';
 import { buildTerminalPage, pageCall, parsePageMessage } from '../../../src/lib/terminalPage';
@@ -44,13 +44,14 @@ function newSessionId(): string {
 
 export default function HostTerminal(): React.ReactElement {
   const colors = useTheme();
-  const params = useLocalSearchParams<{ hostId: string; folder?: string; command?: string }>();
+  const params = useLocalSearchParams<{ hostId: string; folder?: string; run?: string }>();
   const hostId = params.hostId;
   const goBack = useGoBack(`/settings/hosts?hostId=${hostId}`);
   const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
   const hostFolders = useFolderStore((s) => s.byHost[hostId]);
 
   const [folder, setFolder] = React.useState<string | null>(params.folder ?? null);
+  const [command] = React.useState(() => takeTerminalCommand(params.run, hostId, params.folder));
   const [homeError, setHomeError] = React.useState<string | null>(null);
   const [resolvingHome, setResolvingHome] = React.useState(false);
 
@@ -105,7 +106,7 @@ export default function HostTerminal(): React.ReactElement {
       hostId={hostId}
       hostName={hostName}
       folder={folder}
-      command={params.command}
+      command={command}
       onBack={goBack}
     />
   );

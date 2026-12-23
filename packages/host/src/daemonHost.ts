@@ -6,7 +6,7 @@ import type { HostConfig } from './config.js';
 import type { HostSettings } from './hostSettings.js';
 import type { ChatVoice } from './audio/chatVoice.js';
 import type { createChatLookup } from './audio/chatLookup.js';
-import { discoverClaudeMcpServers, unsupportedClaudeMcpEntries } from './claudeConfigMcp.js';
+import type { Harness } from './harness.js';
 import { resolveDurableTurns, resolveMcpServer } from './bootResolve.js';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -37,6 +37,7 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   config: HostConfig;
   logger: Logger;
   settings: HostSettings;
+  harness: Pick<Harness, 'claudeMcp'>;
   hostState: Pick<HostStateStore, 'get' | 'update'>;
   metaStore: DaemonOptions['metaStore'];
   accountService: DaemonOptions['accountService'];
@@ -101,12 +102,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       : {}),
     // Whether a chat's provider session can still be resumed, asked of its provider.
     sessionStoreRoot: config.claudeProjectsRoot,
-    discoverMcpServers: (folder) => {
-      for (const u of unsupportedClaudeMcpEntries(folder)) {
-        logger.warn({ server: u.name, reason: u.reason }, 'Claude MCP entry not loaded by Patch');
-      }
-      return discoverClaudeMcpServers(folder);
-    },
+    discoverMcpServers: (folder) => d.harness.claudeMcp.activeFor(folder),
     sessionProbe: (() => {
       const probes: Record<ProviderId, SessionProbe> = {
         claude: createClaudeSessionProbe({ claudeProjectsRoot: config.claudeProjectsRoot }),

@@ -17,7 +17,9 @@ export interface AcpHostDeps {
   logger: Logger;
   settings: Pick<HostSettings, 'accountStrategy'>;
   state: AccountState;
-  providerKeys: Pick<ProviderKeyStore, 'get'>;
+  providerKeys: Pick<ProviderKeyStore, 'get' | 'keyRev'>;
+  /** One ACP account's key, from the server. */
+  accountKey: (accountId: string) => Promise<string>;
   send: (event: WireEvent) => void;
   /** The configured agents or their state changed. */
   onChange: () => void;
@@ -32,12 +34,21 @@ export function createAcpHost(d: AcpHostDeps) {
     held: (scope) => accounts.held(scope),
     strategy: (scope) => d.settings.accountStrategy.acp?.[scope.split(':')[1]!] ?? 'priority',
   });
+  /** The account a turn of this agent would run on now. */
+  const startsOn = (agentId: string): string | undefined => {
+    const choice = d.state.chooser.choose({ scope: `acp:${agentId}` });
+    return 'account' in choice ? choice.account.id : undefined;
+  };
   const registry = new AcpRegistry({
-    providerKey: (id) => d.providerKeys.get(id),
-    accountKey: (agentId, accountId) => {
-      if (accountId !== undefined) return accounts.get(accountId)?.apiKey;
-      const choice = d.state.chooser.choose({ scope: `acp:${agentId}` });
-      return 'account' in choice ? accounts.get(choice.account.id)?.apiKey : undefined;
+    providerKey: (id) => d.providerKeys.get(id, 'acp agent'),
+    accountKey: async (agentId, accountId) => {
+      const id = accountId ?? startsOn(agentId);
+      return id !== undefined && accounts.get(id) ? d.accountKey(id) : undefined;
+    },
+    keyRev: (agentId, providerKey) => {
+      if (providerKey !== undefined) return d.providerKeys.keyRev(providerKey) ?? '';
+      const id = startsOn(agentId);
+      return (id !== undefined ? accounts.get(id)?.rev : undefined) ?? '';
     },
     baseEnv: () => ({ ...process.env }),
     scratchDir: join(d.patchHome, 'acp-probe'),

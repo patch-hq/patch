@@ -49,7 +49,7 @@ beforeEach(() => {
     },
   };
   const registry = new AcpRegistry({
-    providerKey: () => undefined,
+    providerKey: async () => undefined,
     baseEnv: () => ({ ...process.env, FAKE_ACP_STATE: state, FAKE_ACP_LOG: agentLog }),
     scratchDir: join(root, 'scratch'),
     clientVersion: '1.0.0',

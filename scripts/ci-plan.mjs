@@ -22,11 +22,11 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 // The suites big enough to want a runner each; the rest share one.
-// host ~8 min, web ~4.5 min, everything else together ~5.5 min (Nov 2026).
-const OWN_RUNNER = ['@patch/host', '@patch/web'];
-// Suites still the slowest slice on one runner, split by vitest --shard. The
-// host's was the PR check's critical path.
-const UNIT_SHARDS = { '@patch/host': 2 };
+// server ~20 min, host ~12 min, web ~6 min, everything else together ~2 min (Dec 2026).
+const OWN_RUNNER = ['@patch/host', '@patch/server', '@patch/web'];
+// Suites still the slowest slice on one runner, split by vitest --shard, so no
+// PR slice runs much past the others' ~8 minutes.
+const UNIT_SHARDS = { '@patch/host': 2, '@patch/server': 4 };
 
 /** Root-level paths that cannot change a unit suite's result. */
 const DOC_ONLY = [/^spec\//, /^docs\//, /^design\//, /^[^/]+\.md$/];

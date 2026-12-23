@@ -1,19 +1,27 @@
-// Short pairing codes (spec/10 § Surface linking): a linked device shows six
-// characters, a new device types them. The slot half goes to the relay; the
-// secret half is checked here, with a few tries per code.
+// Short pairing codes (spec/10 § Short pairing code): a linked device shows eight
+// characters, a new device types them. The first three go to the relay; the
+// code itself is never sent: the new device proves it has it with a key
+// exchange, and every exchange started counts as a guess.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import {
+  beginTypedCode,
+  openTypedCode,
+  proveTypedCode,
+  sealTypedCode,
+  type TypedCodeServer,
+} from '@patch/auth/typed-code';
 import { parseShortCode } from '@patch/wire';
 import { lookupPairSlot } from '@patch/relay';
 import { createRelayServer } from '@patch/relay/server';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { MAX_WRONG, ShortCodeStore } from '../src/short-codes.js';
+import { MAX_GUESSES, ShortCodeStore } from '../src/short-codes.js';
 import type { RelayService } from '../src/relay-service.js';
 
 let dir: string;
@@ -26,6 +34,50 @@ afterEach(() => {
 
 const user = generateUserKeypair(() => new Uint8Array(32).fill(41));
 const device = generateUserKeypair(() => new Uint8Array(32).fill(42));
+
+type Post = (path: string, body: unknown) => Promise<{ status: number; body: unknown }>;
+
+/**
+ * What a new device does with a typed code. `status` 0 means the server did not
+ * show it holds that code, so the device sent nothing more.
+ */
+async function typeCode(
+  post: Post,
+  at: TypedCodeServer,
+  typed: string,
+  extra: Record<string, unknown> = {},
+): Promise<{ status: number; body: Record<string, string> }> {
+  const { slot, secret } = parseShortCode(typed);
+  const code = `${slot}${secret}`;
+  const begun = await beginTypedCode(code);
+  const started = await post('/api/auth/pair/code/start', { slot, request: begun.request });
+  const answer = started.body as Record<string, string>;
+  if (started.status !== 200) return { status: started.status, body: answer };
+  const proved = await proveTypedCode(begun.state, code, { slot, server: at }, answer['response']!);
+  if (!proved) return { status: 0, body: {} };
+  const finished = await post('/api/auth/pair/code/finish', {
+    attempt: answer['attempt'],
+    proof: proved.proof,
+    sealed: sealTypedCode(proved.sessionKey, 'device', {
+      devicePublicKey: device.publicKey,
+      clientType: 'surface-desktop',
+      deviceId: 'dev-9',
+      label: 'Studio',
+      ...extra,
+    }),
+  });
+  const body = finished.body as Record<string, string>;
+  return {
+    status: finished.status,
+    body:
+      finished.status === 200
+        ? (openTypedCode(proved.sessionKey, 'server', body['sealed']!) as Record<string, string>)
+        : body,
+  };
+}
+
+/** The code with its last character changed. */
+const miss = (code: string): string => code.slice(0, -1) + (code.endsWith('A') ? 'B' : 'A');
 
 async function setup(
   opts: { claim?: (slot: string, expiresAt: number) => Promise<void>; relay?: boolean } = {},
@@ -74,24 +126,22 @@ async function setup(
       headers: { authorization: `Bearer ${bearer}` },
       payload: body as object,
     });
+  const post: Post = async (url, payload) => {
+    const res = await app.inject({ method: 'POST', url, payload: payload as object });
+    return { status: res.statusCode, body: res.json() };
+  };
+  // What a device connects to: the relay's server key, or the public address.
+  const at = (): TypedCodeServer =>
+    opts.relay === false
+      ? { server: process.env['PATCH_PUBLIC_URL']!.replace(/\/+$/, '') }
+      : { serverKey: 'k' };
   const redeem = (code: string, extra: Record<string, unknown> = {}) =>
-    app.inject({
-      method: 'POST',
-      url: '/api/auth/pair/code',
-      payload: {
-        code,
-        devicePublicKey: device.publicKey,
-        clientType: 'surface-desktop',
-        deviceId: 'dev-9',
-        label: 'Studio',
-        ...extra,
-      },
-    });
-  return { app, claimed, start, redeem, registry };
+    typeCode(post, at(), code, extra);
+  return { app, claimed, start, redeem, post, registry };
 }
 
 describe('POST /api/auth/pair/start with a short code', () => {
-  it('returns six characters and holds their slot at the relay, and only the slot', async () => {
+  it('returns eight characters and holds their slot at the relay, and only the slot', async () => {
     const { app, claimed, start } = await setup();
     try {
       const res = await start();
@@ -147,26 +197,22 @@ describe('a server with a public address and no relay channel', () => {
       expect(claimed).toEqual([{ slot: parsed.slot, expiresAt: body.expiresAt }]);
       expect(JSON.stringify(claimed)).not.toContain(parsed.secret);
       const paired = await redeem(body.code);
-      expect(paired.statusCode).toBe(200);
-      expect(
-        registry.getSurface((paired.json() as { surfaceId: string }).surfaceId)?.surfaceKind,
-      ).toBe('desktop');
-      expect((await redeem(body.code)).statusCode).toBe(410);
+      expect(paired.status).toBe(200);
+      expect(registry.getSurface(paired.body['surfaceId']!)?.surfaceKind).toBe('desktop');
+      expect((await redeem(body.code)).status).toBe(410);
     } finally {
       await app.close();
     }
   });
 
-  it('burns the code after five wrong tries, as for a relayed one', async () => {
+  it('stops answering after five guesses, as for a relayed one', async () => {
     process.env['PATCH_PUBLIC_URL'] = 'https://patch.example.test';
     const { app, start, redeem } = await setup({ relay: false });
     try {
       const { code } = (await start()).json() as { code: string };
-      const { slot, secret } = parseShortCode(code);
-      const wrong = slot + (secret === 'AAA' ? 'BBB' : 'AAA');
-      for (let i = 0; i < MAX_WRONG - 1; i++) expect((await redeem(wrong)).statusCode).toBe(400);
-      expect((await redeem(wrong)).statusCode).toBe(410);
-      expect((await redeem(code)).statusCode).toBe(410);
+      for (let i = 0; i < MAX_GUESSES; i++) expect((await redeem(miss(code))).status).toBe(0);
+      expect((await redeem(miss(code))).status).toBe(410);
+      expect((await redeem(code)).status).toBe(410);
     } finally {
       await app.close();
     }
@@ -252,24 +298,20 @@ describe('a public-address server end to end with a local relay directory', () =
       expect(found.direct[0]?.server).toBe(address);
       expect(JSON.stringify(found)).not.toContain(secret);
 
-      const redeem = (typed: string) =>
-        fetch(`${found.direct[0]!.server}/api/auth/pair/code`, {
+      const post: Post = async (path, body) => {
+        const res = await fetch(`${found.direct[0]!.server}${path}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            code: typed,
-            devicePublicKey: device.publicKey,
-            clientType: 'surface-desktop',
-            deviceId: 'dev-9',
-            label: 'Studio',
-          }),
+          body: JSON.stringify(body),
         });
-      const wrong = slot + (secret === 'AAA' ? 'BBB' : 'AAA');
-      expect((await redeem(wrong)).status).toBe(400);
-      const ok = await redeem(slot + secret);
+        return { status: res.status, body: await res.json() };
+      };
+      const redeem = (typed: string) => typeCode(post, { server: address }, typed);
+      expect((await redeem(miss(code))).status).toBe(0);
+      const ok = await redeem(code);
       expect(ok.status).toBe(200);
-      expect(((await ok.json()) as { credential?: string }).credential).toBeTruthy();
-      expect((await redeem(slot + secret)).status).toBe(410);
+      expect(ok.body['credential']).toBeTruthy();
+      expect((await redeem(code)).status).toBe(410);
     } finally {
       for (const [k, v] of [
         ['PATCH_RELAY_URL', saved.relay],
@@ -284,19 +326,18 @@ describe('a public-address server end to end with a local relay directory', () =
   });
 });
 
-describe('POST /api/auth/pair/code', () => {
+describe('POST /api/auth/pair/code/start and /finish', () => {
   it('pairs a device that types the code, once', async () => {
     const { app, start, redeem, registry } = await setup();
     try {
       const { code } = (await start()).json() as { code: string };
       const res = await redeem(code.toLowerCase().replace('–', ' '));
-      expect(res.statusCode).toBe(200);
-      const body = res.json() as { credential: string; surfaceId: string };
-      expect(registry.getSurface(body.surfaceId)?.surfaceKind).toBe('desktop');
+      expect(res.status).toBe(200);
+      expect(registry.getSurface(res.body['surfaceId']!)?.surfaceKind).toBe('desktop');
       // Single use.
       const again = await redeem(code);
-      expect(again.statusCode).toBe(410);
-      expect((again.json() as { error: string }).error).toContain('expired or been used');
+      expect(again.status).toBe(410);
+      expect(again.body['error']).toContain('expired or been used');
     } finally {
       await app.close();
     }
@@ -307,40 +348,95 @@ describe('POST /api/auth/pair/code', () => {
     try {
       const { code } = (await start()).json() as { code: string };
       const res = await redeem(code, { clientType: 'surface-voice-app', deviceId: 'voice:dev-9' });
-      expect(res.statusCode).toBe(200);
-      const body = res.json() as { surfaceId: string };
-      expect(registry.getSurface(body.surfaceId)?.surfaceKind).toBe('voice-app');
+      expect(res.status).toBe(200);
+      expect(registry.getSurface(res.body['surfaceId']!)?.surfaceKind).toBe('voice-app');
     } finally {
       await app.close();
     }
   });
 
-  it('tells a wrong code in words, and burns the code after five wrong tries', async () => {
-    const { app, start, redeem } = await setup();
+  it('is never sent the code, in either request', async () => {
+    const { app, start, post } = await setup();
     try {
       const { code } = (await start()).json() as { code: string };
-      const { slot, secret } = parseShortCode(code);
-      const wrong = slot + (secret === 'AAA' ? 'BBB' : 'AAA');
-      for (let i = 0; i < MAX_WRONG - 1; i++) {
-        const res = await redeem(wrong);
-        expect(res.statusCode).toBe(400);
-        expect((res.json() as { error: string }).error).toContain('not right');
-      }
-      expect((await redeem(wrong)).statusCode).toBe(410);
-      // The real code no longer works either: the person makes another.
-      expect((await redeem(code)).statusCode).toBe(410);
+      const { secret } = parseShortCode(code);
+      const sent: string[] = [];
+      const recording: Post = (path, body) => {
+        sent.push(JSON.stringify(body));
+        return post(path, body);
+      };
+      expect((await typeCode(recording, { serverKey: 'k' }, code)).status).toBe(200);
+      expect(sent).toHaveLength(2);
+      expect(sent.join()).not.toContain(secret);
+      expect(sent.join()).not.toContain(device.publicKey);
     } finally {
       await app.close();
     }
   });
 
-  it('refuses a code nobody holds, and a malformed one, in words', async () => {
-    const { app, redeem } = await setup();
+  it('cannot be passed on by another server: the device binds what it connected to', async () => {
+    const { app, start, post } = await setup();
     try {
-      expect((await redeem('ZZZ-ZZZ')).statusCode).toBe(410);
-      const bad = await redeem('12');
-      expect(bad.statusCode).toBe(400);
-      expect((bad.json() as { error: string }).error).toContain('six characters');
+      const { code } = (await start()).json() as { code: string };
+      // The right code, typed at a device that connected to a server with another key,
+      // which forwards everything here. The proof fails and nothing more is sent.
+      expect((await typeCode(post, { serverKey: 'other' }, code)).status).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('gives nothing for a made-up proof, or one sent twice', async () => {
+    const { app, start, post } = await setup();
+    try {
+      const { code } = (await start()).json() as { code: string };
+      const { slot } = parseShortCode(code);
+      const begun = await beginTypedCode('WRONGONE');
+      const { attempt } = (
+        await post('/api/auth/pair/code/start', { slot, request: begun.request })
+      ).body as { attempt: string };
+      const forged = { attempt, proof: 'AAAA', sealed: 'AAAA' };
+      const refused = await post('/api/auth/pair/code/finish', forged);
+      expect(refused.status).toBe(400);
+      expect((refused.body as { error: string }).error).toContain('not right');
+      expect((await post('/api/auth/pair/code/finish', forged)).status).toBe(410);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('refuses a device key that was altered on the way, and keeps the code', async () => {
+    const { app, start, post, redeem } = await setup();
+    try {
+      const { code } = (await start()).json() as { code: string };
+      const altering: Post = (path, body) =>
+        post(
+          path,
+          path.endsWith('finish')
+            ? {
+                ...(body as object),
+                sealed: sealTypedCode(Buffer.alloc(64).toString('base64url'), 'device', {}),
+              }
+            : body,
+        );
+      const res = await typeCode(altering, { serverKey: 'k' }, code);
+      expect(res.status).toBe(400);
+      expect(res.body['error']).toContain('altered');
+      expect((await redeem(code)).status).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('refuses a slot nobody holds and a message that is not one', async () => {
+    const { app, start, post } = await setup();
+    try {
+      const { request } = await beginTypedCode('ZZZZZZZZ');
+      expect((await post('/api/auth/pair/code/start', { slot: 'ZZZ', request })).status).toBe(410);
+      expect((await post('/api/auth/pair/code/start', { slot: '12', request })).status).toBe(400);
+      const { slot } = parseShortCode(((await start()).json() as { code: string }).code);
+      const bad = await post('/api/auth/pair/code/start', { slot, request: 'AAAA' });
+      expect(bad.status).toBe(400);
     } finally {
       await app.close();
     }
@@ -350,8 +446,8 @@ describe('POST /api/auth/pair/code', () => {
     const { app, start, redeem } = await setup();
     try {
       const { code } = (await start()).json() as { code: string };
-      expect((await redeem(code, { devicePublicKey: 'nope' })).statusCode).toBe(400);
-      expect((await redeem(code)).statusCode).toBe(200);
+      expect((await redeem(code, { devicePublicKey: 'nope' })).status).toBe(400);
+      expect((await redeem(code)).status).toBe(200);
     } finally {
       await app.close();
     }
@@ -359,12 +455,25 @@ describe('POST /api/auth/pair/code', () => {
 });
 
 describe('ShortCodeStore', () => {
-  it('forgets a code when its nonce expires, and never hands out a live slot twice', () => {
+  const at = { serverKey: 'k' };
+
+  it('forgets a code when its nonce expires, and never hands out a live slot twice', async () => {
     const store = new ShortCodeStore();
-    const slots = new Set<string>();
-    for (let i = 0; i < 200; i++) slots.add(store.issue(`n${i}`, 1000, 0).slot);
-    expect(slots.size).toBe(200);
-    const one = store.issue('x', 1000, 0);
-    expect(store.redeem(one, 1000)).toEqual({ ok: false, reason: 'gone' });
+    const codes = await Promise.all(
+      Array.from({ length: 50 }, (_, i) => store.issue(`n${i}`, 1000, at, 0)),
+    );
+    expect(new Set(codes.map((c) => c.slot)).size).toBe(50);
+    const { request } = await beginTypedCode('ZZZZZZZZ');
+    expect(await store.start(codes[0]!.slot, request, 1000)).toBeNull();
+  });
+
+  it('answers no more than five starts, however many arrive at once', async () => {
+    const store = new ShortCodeStore();
+    const { slot } = await store.issue('n', 1000, at, 0);
+    const { request } = await beginTypedCode('ZZZZZZZZ');
+    const answers = await Promise.all(
+      Array.from({ length: 20 }, () => store.start(slot, request, 0)),
+    );
+    expect(answers.filter((a) => a !== null)).toHaveLength(MAX_GUESSES);
   });
 });

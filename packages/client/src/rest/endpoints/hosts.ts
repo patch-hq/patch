@@ -141,7 +141,10 @@ export const hostsApi = {
     request<HostJoinStart>('/api/auth/daemon/join/start', { method: 'POST', body: {} }),
   /** What the machine running that command has reported so far. */
   hostJoinStatus: (code: string) =>
-    request<HostJoinStatus>(`/api/auth/daemon/join/status?code=${encodeURIComponent(code)}`),
+    request<HostJoinStatus>('/api/auth/daemon/join/status', {
+      method: 'POST',
+      body: { code },
+    }),
   // What host builds the server has published (Add a host).
   hostManifest: () =>
     request<{ version: string; artifacts: { target: string }[] }>('/api/daemon/host-latest.json'),

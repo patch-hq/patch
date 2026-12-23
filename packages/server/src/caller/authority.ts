@@ -1,0 +1,104 @@
+// The one place a request is admitted or refused. The caller is derived once
+// from the Authorization header and judged against the route table on the
+// route Fastify matched, so an encoded path is judged as the route it reaches.
+
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { AUTH_CLOSE_REASONS, VOICE_APP_FORBIDDEN, needsPerson } from '@patch/wire';
+import { routeOf } from '../logging.js';
+import type { Registry } from '../registry.js';
+import { deriveCaller, InternalCallers, isHostSide, isVoiceOnly, type Caller } from './caller.js';
+import { ROUTES, type RouteAccess } from './routes.js';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    caller: Caller;
+  }
+}
+
+/** The table's key for a route. HEAD is answered by the GET route, so it follows GET. */
+export function routeKey(method: string, route: string): string {
+  return `${method === 'HEAD' ? 'GET' : method} ${route}`;
+}
+
+/**
+ * Who may call a route: its own entry, or the entry of the nearest `/*` above
+ * it. A static directory registers one route per file it holds, and the `/*`
+ * entry for the directory is what covers them.
+ */
+export function accessOf(method: string, route: string): RouteAccess | undefined {
+  const table = ROUTES as Record<string, RouteAccess | undefined>;
+  const own = table[routeKey(method, route)];
+  if (own !== undefined) return own;
+  // Stops above the root: no `/*` entry can cover the whole server.
+  for (let cut = route.lastIndexOf('/'); cut > 0; cut = route.lastIndexOf('/', cut - 1)) {
+    const covering = table[routeKey(method, `${route.slice(0, cut)}/*`)];
+    if (covering !== undefined) return covering;
+  }
+  return undefined;
+}
+
+const registered = new WeakMap<FastifyInstance, Set<string>>();
+
+/** The table keys of every route registered on a server, so a test can find a table entry no route answers to. */
+export function registeredRoutes(app: FastifyInstance): ReadonlySet<string> {
+  const seen = registered.get(app);
+  if (!seen) throw new Error('registerCallerAuthority was not called on this server');
+  return seen;
+}
+
+/** The refusal for a caller whose scopes the matched route does not accept. */
+export function replyForbidden(req: FastifyRequest, reply: FastifyReply): FastifyReply {
+  const { caller } = req;
+  const route = routeKey(req.method, routeOf(req));
+  req.log.warn({ route, caller: caller.kind }, 'caller refused');
+  if (isHostSide(caller)) return reply.code(403).send(needsPerson(route));
+  if (isVoiceOnly(caller)) return reply.code(403).send(VOICE_APP_FORBIDDEN);
+  return reply.code(403).send({ error: 'forbidden' });
+}
+
+/**
+ * Puts the caller on every request and refuses the ones the route table does
+ * not admit. Registered before any route, so it sees each one registered: the
+ * server does not become ready while a route has no entry in the table.
+ */
+export function registerCallerAuthority(app: FastifyInstance, registry: Registry): InternalCallers {
+  const internal = new InternalCallers();
+  const seen = new Set<string>();
+  registered.set(app, seen);
+
+  app.decorateRequest('caller');
+  app.addHook('onRoute', (route) => {
+    for (const method of [route.method].flat()) seen.add(routeKey(method, route.url));
+  });
+  app.addHook('onReady', async () => {
+    const unlisted = [...seen].filter((key) => {
+      const [method, route] = key.split(' ') as [string, string];
+      return accessOf(method, route) === undefined;
+    });
+    if (unlisted.length === 0) return;
+    throw new Error(
+      `${unlisted.length} route(s) have no entry saying who may call them. ` +
+        unlisted
+          .map((key) => `Add \`'${key}': [...]\` to packages/server/src/caller/routes.ts.`)
+          .join(' '),
+    );
+  });
+  app.addHook('onRequest', async (req, reply) => {
+    const caller = await deriveCaller(req.headers.authorization, registry, internal);
+    req.caller = caller;
+    const route = req.routeOptions.url;
+    // No route matched: the not-found handler answers.
+    if (route === undefined) return;
+    const allowed = accessOf(req.method, route);
+    if (allowed === 'public') return;
+    if (caller.kind === 'public') {
+      return reply
+        .code(401)
+        .send({ error: caller.expired ? AUTH_CLOSE_REASONS.expired : 'unauthenticated' });
+    }
+    if (!allowed?.some((scope) => caller.scopes.includes(scope))) {
+      return replyForbidden(req, reply);
+    }
+  });
+  return internal;
+}

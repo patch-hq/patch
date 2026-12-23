@@ -13,15 +13,10 @@ import { generateUserKeypair } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { isRelayablePath } from '../src/api-rpc-bridge.js';
+import { ROUTES } from '../src/caller/routes.js';
 
 const CLI_SRC = join(dirname(fileURLToPath(import.meta.url)), '../../cli/src');
 
-/**
- * Paths a CLI command names but the relay refuses on purpose. Each command that
- * names one handles the refusal itself and says where to do it instead; the
- * test below proves each one really is refused, so this list cannot go stale.
- */
 /** Sent before this machine has any credential (sign-in), straight to the server: never via a host. */
 const PRE_CREDENTIAL = new Set([
   '/api/auth/account',
@@ -35,9 +30,39 @@ const NOT_CALLED = new Set(['/api/webhooks']);
 /** Served by a `:backendId` route, so a literal word fills the parameter. */
 const SERVED_BY_PARAMETER = new Set(['/api/accounts/claude-code']);
 
-const REFUSED_BY_DESIGN = new Set([
-  '/api/auth/revoke', // hosts revoke / surfaces revoke
-]);
+/**
+ * Paths the CLI sends through a host that no route opens to a host: account
+ * actions, and actions on another host. The server answers each with
+ * `needs_person`, which the CLI prints. Listed so that a command which stops
+ * working from a host, or starts, is a change someone made on purpose.
+ */
+const NEEDS_A_PERSON = [
+  '/api/accounts/acp/x',
+  '/api/accounts/acp/x/order',
+  '/api/accounts/acp/x/strategy',
+  '/api/accounts/acp/x/x',
+  '/api/accounts/acp/x/x/key',
+  '/api/accounts/claude-code',
+  '/api/accounts/claude-code/signin',
+  '/api/accounts/claude-code/signin/complete',
+  '/api/accounts/codex/signin',
+  '/api/accounts/codex/signin/x',
+  '/api/accounts/x',
+  '/api/accounts/x/x',
+  '/api/accounts/x/x/disconnect',
+  '/api/auth/daemon/join/start',
+  '/api/auth/revoke',
+  '/api/folders/add',
+  '/api/folders/remove',
+  '/api/hooks/x/disable',
+  '/api/hooks/x/enable',
+  '/api/hosts/components/install',
+  '/api/hosts/components/remove',
+  '/api/hosts/rename',
+  '/api/hosts/update',
+  '/api/providers/keys/x',
+  '/api/settings',
+];
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -112,13 +137,8 @@ describe('CLI server paths', () => {
     expect(paths.length).toBeGreaterThan(40);
   });
 
-  it('only exempts paths the relay really refuses', () => {
-    for (const p of REFUSED_BY_DESIGN) expect(isRelayablePath(p), p).toBe(false);
-  });
-
-  it('every CLI path is carried by the host relay', () => {
-    const refused = relayed.filter((p) => !REFUSED_BY_DESIGN.has(p) && !isRelayablePath(p));
-    expect(refused).toEqual([]);
+  it('a host is refused exactly the CLI paths that need a person', () => {
+    expect(relayed.filter((p) => !hostMayCall(p))).toEqual(NEEDS_A_PERSON);
   });
 
   it('every CLI path is a route the server serves', () => {
@@ -130,6 +150,20 @@ describe('CLI server paths', () => {
     expect(missing).toEqual([]);
   });
 });
+
+/** Whether the route table opens some route this path reaches to a host (the CLI's literals carry no method). */
+function hostMayCall(path: string): boolean {
+  return Object.entries(ROUTES).some(
+    ([key, access]) =>
+      access !== 'public' &&
+      (access as readonly string[]).includes('host') &&
+      key
+        .split(' ')[1]!
+        .split('/')
+        .map((seg) => (seg.startsWith(':') ? 'x' : seg))
+        .join('/') === path,
+  );
+}
 
 /**
  * The server's own route table (Fastify's printed radix tree, whose children

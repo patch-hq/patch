@@ -437,6 +437,8 @@ export const ChatErrorCode = openEnum([
   // spec/04 § Folders — a folder-registry edit named a path that is empty or
   // does not exist on that host.
   'folder_invalid',
+  // spec/02 § Claude Code's MCP servers — a change to Claude Code's config was refused (no such server, a file that is not JSON, a file changed under the write).
+  'claude_mcp_failed',
   // spec/04 § Spawn — a spawn naming no model landed on a host that has
   // never read a model catalogue, so it has no last-used model to take. Said
   // out loud; NEVER silently defaulted to a hard-coded model id.
@@ -2747,9 +2749,52 @@ export type McpToolInfo = z.infer<typeof McpToolInfo>;
 /** What the host last read from one MCP server: its tools, or why it could not. */
 export const McpServerTools = z.union([
   z.object({ tools: z.array(McpToolInfo) }).strict(),
+  /** The server refused the read with a 401: it needs a sign-in or a token. */
+  z.object({ needsAuth: z.literal(true) }).strict(),
   z.object({ error: z.string().min(1) }).strict(),
 ]);
 export type McpServerTools = z.infer<typeof McpServerTools>;
+
+/** Where in Claude Code's config one of its MCP servers is written (spec/02 § Claude Code's MCP servers). */
+export const ClaudeMcpOrigin = z
+  .object({
+    /** `settings`: `~/.claude/settings.json`; `claude`: the global `mcpServers` of Claude's config; `project`: that config's entry for `folder`; `mcpjson`: `folder/.mcp.json`. */
+    file: z.enum(['settings', 'claude', 'project', 'mcpjson']),
+    /** The project's folder: present for `project` and `mcpjson`. */
+    folder: z.string().min(1).optional(),
+  })
+  .strict();
+export type ClaudeMcpOrigin = z.infer<typeof ClaudeMcpOrigin>;
+
+/** How one of Claude Code's servers is reached, as its config writes it. */
+export const ClaudeMcpTarget = z.union([
+  z
+    .object({
+      command: z.string().min(1),
+      args: z.array(z.string()),
+      env: z.record(z.string(), z.string()),
+    })
+    .strict(),
+  z.object({ url: z.string().url() }).strict(),
+]);
+export type ClaudeMcpTarget = z.infer<typeof ClaudeMcpTarget>;
+
+/** One MCP server in Claude Code's config, as a host reports it. */
+export const ClaudeMcpEntry = z
+  .object({
+    name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    origin: ClaudeMcpOrigin,
+    /** As written in the file; absent when it has neither a command nor an address. */
+    server: ClaudeMcpTarget.optional(),
+    /** The address it is reached at: its `url`, or the address a stdio `mcp-remote` bridge names. */
+    remoteUrl: z.string().url().optional(),
+    /** This host has it switched on (the default). */
+    on: z.boolean(),
+    /** Why the host cannot load it. */
+    problem: z.string().min(1).optional(),
+  })
+  .strict();
+export type ClaudeMcpEntry = z.infer<typeof ClaudeMcpEntry>;
 
 /** The whole list, names unique. */
 export const McpServerList = z
@@ -3914,14 +3959,158 @@ export function lockableAccounts(
   return held.filter((a) => a.bedrock === undefined || a.bedrock.hostId === hostId);
 }
 
-/** Server → host: every shared setting and secret (spec/03 § Settings). */
+/**
+ * What a host is told about the account's credentials from protocol 21: which
+ * exist, never a value (spec/10 § Credentials on a host). `rev` changes when the
+ * secret behind it does.
+ */
+export const HeldCredentials = z
+  .object({
+    claude: z.array(
+      z
+        .object({
+          id: z.string().min(1),
+          label: z.string().min(1),
+          connected: z.boolean(),
+          /** An Anthropic API key, which bills dollars and has no usage windows. */
+          apiKey: z.boolean(),
+          organizationId: z.string().min(1).optional(),
+          email: z.string().min(1).optional(),
+          rev: z.string().optional(),
+          auto: z.boolean().optional(),
+          bedrock: ClaudeBedrock.optional(),
+        })
+        .strict(),
+    ),
+    codex: z.array(
+      z
+        .object({
+          id: z.string().min(1),
+          label: z.string().min(1),
+          kind: z.enum(['chatgpt', 'apiKey']),
+          email: z.string().min(1).optional(),
+          identity: z.string().min(1).optional(),
+          connected: z.boolean(),
+          rev: z.string().optional(),
+          auto: z.boolean().optional(),
+        })
+        .strict(),
+    ),
+    acp: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1),
+            agentId: z.string().min(1),
+            label: z.string().min(1),
+            rev: z.string(),
+            auto: z.boolean().optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+    providerKeys: z.array(z.object({ id: z.string().min(1), rev: z.string() }).strict()),
+    anthropicWorkspaceId: z.string().regex(ANTHROPIC_WORKSPACE_ID).optional(),
+    endpointKeys: z.array(z.object({ id: z.string().min(1), rev: z.string() }).strict()).optional(),
+    /** MCP servers with a saved token or sign-in, by URL. */
+    /** The shared Claude Code settings have an `env` block, not sent with them. */
+    claudeEnv: z.object({ rev: z.string() }).strict().optional(),
+    mcp: z
+      .array(
+        z.object({ urlDigest: z.string().min(1), rev: z.string(), token: z.boolean() }).strict(),
+      )
+      .optional(),
+  })
+  .strict();
+export type HeldCredentials = z.infer<typeof HeldCredentials>;
+
+export const CredentialKind = z.enum([
+  'claude',
+  'codex',
+  'acp',
+  'providerKey',
+  'endpointKey',
+  'mcp',
+  /** A whole MCP server definition (command, arguments, environment, address), by name. */
+  'mcpServer',
+  /** The `env` block of the shared Claude Code settings. */
+  'claudeEnv',
+]);
+export type CredentialKind = z.infer<typeof CredentialKind>;
+
+/** Host → server: the one credential about to be used (spec/10 § Credentials on a host). */
+export const CredentialRequestEvent = z
+  .object({
+    type: z.literal('credential.request'),
+    requestId: z.string().min(1),
+    hostId: z.string().min(1),
+    kind: CredentialKind,
+    /** The account, provider key or endpoint id, or the MCP server's URL. */
+    id: z.string().min(1),
+    /** What it is for, for the server's log. */
+    purpose: z.string().min(1).max(80),
+    chatId: z.string().min(1).optional(),
+    /** The provider refused the access token the host was given. */
+    renew: z.boolean().optional(),
+  })
+  .strict();
+export type CredentialRequestEvent = z.infer<typeof CredentialRequestEvent>;
+
+export const CredentialResponseEvent = z
+  .object({
+    type: z.literal('credential.response'),
+    requestId: z.string().min(1),
+    /** The secret; absent when `error` says why there is none. */
+    value: z.string().min(1).optional(),
+    chatgptAccountId: z.string().min(1).optional(),
+    error: z.string().min(1).optional(),
+  })
+  .strict();
+export type CredentialResponseEvent = z.infer<typeof CredentialResponseEvent>;
+
+/** Host → server: read these Claude accounts' usage now (the host holds no token to). */
+export const CredentialUsageProbeEvent = z
+  .object({
+    type: z.literal('credential.usage_probe'),
+    hostId: z.string().min(1),
+    accountId: z.string().min(1).optional(),
+  })
+  .strict();
+export type CredentialUsageProbeEvent = z.infer<typeof CredentialUsageProbeEvent>;
+
+/** Server → host: a usage reading the server took, which the host chooses accounts by. */
+export const CredentialUsageReadingEvent = z
+  .object({
+    type: z.literal('credential.usage_reading'),
+    hostId: z.string().min(1),
+    accountId: z.string().min(1),
+    /** A `ClaudeUsageReading` (`@patch/auth`). */
+    reading: z
+      .object({
+        windows: z.record(z.string(), z.unknown()),
+        blocked: z.boolean(),
+        at: z.number(),
+        organizationId: z.string().optional(),
+      })
+      .passthrough(),
+  })
+  .strict();
+export type CredentialUsageReadingEvent = z.infer<typeof CredentialUsageReadingEvent>;
+
+/** Server → host: every shared setting (spec/03 § Settings). */
 export const SettingsSnapshotEvent = z
   .object({
     type: z.literal('settings.snapshot'),
     hostId: z.string().min(1),
     version: z.number().int().nonnegative(),
     settings: SharedSettings,
+    /**
+     * Every credential, to a host below protocol 21. A later host is sent it
+     * empty and reads `held`; it stays required while an older host is served.
+     */
     secrets: SharedSecrets,
+    /** Which credentials exist, to a host on protocol 21 or later. */
+    held: HeldCredentials.optional(),
     /**
      * Claude accounts in the shared settings that this host is not sent: Amazon
      * Bedrock accounts on another host. Id and label only. A chat locked to one
@@ -4401,13 +4590,8 @@ export const HostInfoEvent = z
      * enabled for chats on this host (spec/14 § Agent behavior).
      */
     harnessMemoryEnabled: z.boolean(),
-    /**
-     * Entries in Claude's own config (`~/.claude.json`, `~/.claude/settings.json`)
-     * this host cannot load as MCP servers, with why (Settings → MCP).
-     */
-    unsupportedMcpEntries: z.array(
-      z.object({ name: z.string().min(1), reason: z.string().min(1) }).strict(),
-    ),
+    /** The MCP servers in Claude Code's own config on this host, every scope (Settings → Tools). */
+    claudeMcp: z.array(ClaudeMcpEntry),
     /**
      * Whether this host holds system sleep off while on AC power, between
      * turns as well as during them (Settings → Hosts).
@@ -6871,6 +7055,11 @@ export const HostSettingsEvent = z
     ...hostIdField,
     /** Hold system sleep off while this host is on AC power (default on). */
     keepAwakeOnAc: z.boolean().optional(),
+    /** Switch one of Claude Code's MCP servers on or off on this host. */
+    claudeMcpSet: z
+      .object({ name: ClaudeMcpEntry.shape.name, on: z.boolean() })
+      .strict()
+      .optional(),
     /** Read every MCP server's tools again now. */
     refreshMcpTools: z.literal(true).optional(),
   })
@@ -7008,6 +7197,29 @@ export const HostFolderAddEvent = z
   })
   .strict();
 export type HostFolderAddEvent = z.infer<typeof HostFolderAddEvent>;
+
+/** Surface → host: change one of Claude Code's MCP servers in that host's Claude config (spec/02). */
+export const HostClaudeMcpSaveEvent = z
+  .object({
+    type: z.literal('host.claude_mcp_save'),
+    ...hostIdField,
+    name: ClaudeMcpEntry.shape.name,
+    origin: ClaudeMcpOrigin,
+    server: ClaudeMcpTarget,
+  })
+  .strict();
+export type HostClaudeMcpSaveEvent = z.infer<typeof HostClaudeMcpSaveEvent>;
+
+/** Surface → host: remove one of Claude Code's MCP servers from that host's Claude config. */
+export const HostClaudeMcpRemoveEvent = z
+  .object({
+    type: z.literal('host.claude_mcp_remove'),
+    ...hostIdField,
+    name: ClaudeMcpEntry.shape.name,
+    origin: ClaudeMcpOrigin,
+  })
+  .strict();
+export type HostClaudeMcpRemoveEvent = z.infer<typeof HostClaudeMcpRemoveEvent>;
 
 /** Surface → host: drop a designated project root on that host. */
 export const HostFolderRemoveEvent = z
@@ -7318,6 +7530,8 @@ export const PatchSpawnEvent = z
     hidden: z.boolean().optional(),
     /** Armed on the new chat before its first turn. */
     goal: z.string().min(1).optional(),
+    /** Who the prompt is from, stamped by the server's relay. */
+    source: ChatSender.extend({ kind: z.literal('chat') }).optional(),
   })
   .strict();
 export type PatchSpawnEvent = z.infer<typeof PatchSpawnEvent>;
@@ -7852,10 +8066,9 @@ export const PatchJobsResponseEvent = z
     /** When `ok`, `result` carries the operation's return value (Job, Job[], or null). */
     ok: z.boolean(),
     result: z.unknown().optional(),
-    /** When !ok, `error.code` is one of `not_found` | `invalid_input` | `internal`. */
     error: z
       .object({
-        code: z.enum(['not_found', 'invalid_input', 'internal', 'offline']),
+        code: openEnum(['not_found', 'invalid_input', 'internal', 'offline']),
         message: z.string(),
       })
       .strict()
@@ -7914,7 +8127,7 @@ export const PatchWebhooksResponseEvent = z
     result: z.unknown().optional(),
     error: z
       .object({
-        code: z.enum(['not_found', 'invalid_input', 'forbidden', 'conflict', 'internal']),
+        code: openEnum(['not_found', 'invalid_input', 'forbidden', 'conflict', 'internal']),
         message: z.string(),
       })
       .strict()
@@ -11277,6 +11490,8 @@ export const HOST_ADDRESSED_SURFACE_EVENTS = [
   'host.update',
   'host.folder_add',
   'host.folder_remove',
+  'host.claude_mcp_save',
+  'host.claude_mcp_remove',
   'host.backend_add_account',
   'host.backend_usage_refresh',
   'host.voice_catalog_refresh',
@@ -11388,6 +11603,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostRestartingEvent,
   HostUpdateFailedEvent,
   HostFolderAddEvent,
+  HostClaudeMcpSaveEvent,
+  HostClaudeMcpRemoveEvent,
   HostFolderRemoveEvent,
   ServerMoveProgressEvent,
   ServerMoveStartEvent,
@@ -11569,6 +11786,10 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchTtsResponseEvent,
   PatchAwsProfileCheckRequestEvent,
   PatchAwsProfileCheckResponseEvent,
+  CredentialRequestEvent,
+  CredentialResponseEvent,
+  CredentialUsageProbeEvent,
+  CredentialUsageReadingEvent,
   HostAccountSpendEvent,
   // Terminal sessions
   PatchTerminalOpenEvent,
@@ -11745,6 +11966,8 @@ export const EVENT_SCHEMAS = {
   'host.update_failed': HostUpdateFailedEvent,
   'host.folder_add': HostFolderAddEvent,
   'host.folder_remove': HostFolderRemoveEvent,
+  'host.claude_mcp_save': HostClaudeMcpSaveEvent,
+  'host.claude_mcp_remove': HostClaudeMcpRemoveEvent,
   'server.move.progress': ServerMoveProgressEvent,
   'server.move.start': ServerMoveStartEvent,
   'server.endpoint': ServerEndpointEvent,
@@ -11923,6 +12146,10 @@ export const EVENT_SCHEMAS = {
   'patch.tts.response': PatchTtsResponseEvent,
   'patch.aws_profile_check.request': PatchAwsProfileCheckRequestEvent,
   'patch.aws_profile_check.response': PatchAwsProfileCheckResponseEvent,
+  'credential.request': CredentialRequestEvent,
+  'credential.response': CredentialResponseEvent,
+  'credential.usage_probe': CredentialUsageProbeEvent,
+  'credential.usage_reading': CredentialUsageReadingEvent,
   'host.account_spend': HostAccountSpendEvent,
   'patch.terminal.open': PatchTerminalOpenEvent,
   'patch.terminal.input': PatchTerminalInputEvent,

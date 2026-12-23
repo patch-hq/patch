@@ -75,6 +75,7 @@ const STRUCTURAL_KEYS = new Set([
   'channel',
 ]);
 const ID_KEY = /^ids?$|Ids?$/;
+const FIELD_NAME = /^[A-Za-z_$][A-Za-z0-9_$-]{0,39}$/;
 
 function stackFrames(stack: string): string {
   return stack
@@ -88,7 +89,13 @@ function scrubField(key: string, value: unknown, id: IdReplacer): unknown {
     return value.map((v) => scrubField(key, v, id)).filter((v) => v !== undefined);
   }
   if (typeof value === 'object' && value !== null) {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrubField(k, v, id)]));
+    // A key that is not a field name is data (a title, a path): it says no more than its value would.
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v], i) => [
+        FIELD_NAME.test(k) ? k : `<key ${i + 1}>`,
+        scrubField(k, v, id),
+      ]),
+    );
   }
   if (typeof value !== 'string') return value;
   if (ID_KEY.test(key)) return id(value);
@@ -130,4 +137,16 @@ export function normaliseMessage(message: string): string {
   return scrub(message.split('\n')[0] ?? '')
     .replace(/\d+/g, 'N')
     .slice(0, 200);
+}
+
+/**
+ * A log line that is not JSON has no fields to choose between, so only the two
+ * shapes known to carry no content pass: the desktop's `ui.log` line (it starts
+ * with a timestamp) and a stack frame. Anything else keeps only an error's name.
+ */
+export function allowedText(line: string): string {
+  if (line === '' || /^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s/.test(line) || /^\s+at\s/.test(line))
+    return line;
+  const error = /^(?:Uncaught )?([A-Za-z]*(?:Error|Exception))\b/.exec(line);
+  return error ? `${error[1]}: <left out>` : '<line left out>';
 }

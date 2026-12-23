@@ -212,6 +212,15 @@ if [ -f "${PW_CLI}" ]; then
   fi
 fi
 
+# systemd would make the log as root, and the server could not then rotate it.
+# Made as the server's user: root must not follow a link that user left there.
+LOG="${HOME_DIR}/logs/server.log"
+if [ "${SYSTEM}" = 1 ]; then
+  su -s /bin/sh "${RUN_USER}" -c "umask 077 && touch '${LOG}' && chmod 600 '${LOG}'"
+else
+  touch "${LOG}" && chmod 600 "${LOG}"
+fi
+
 # A server that runs as someone else owns its home.
 if [ "${SYSTEM}" = 1 ]; then chown -R "${RUN_USER}" "${HOME_DIR}"; fi
 
@@ -293,6 +302,12 @@ else
   RUN_AS=""
 fi
 mkdir -p "${UNIT_DIR}"
+# One unit name per user, so the unit belongs to one home. Another home's server
+# is never rewritten, stopped or restarted by an install that is not its own.
+OWNER=$(sed -n 's/^Environment="PATCH_SERVER_HOME=\(.*\)"$/\1/p' "${UNIT_DIR}/patch-server.service" 2>/dev/null || true)
+if [ -n "${OWNER}" ] && [ "${OWNER}" != "${HOME_DIR}" ]; then
+  die "${UNIT_DIR}/patch-server.service runs the server in ${OWNER}, not ${HOME_DIR}; refusing to replace it. Use --home ${OWNER}, or --no-service to lay out a second home without a service."
+fi
 SOCKET_ENV=$(sed -n 's/^PATCH_SOCKET=//p' "${ENV_FILE}" | tail -n 1)
 RUNTIME_DIR=""
 case "${SOCKET_ENV}" in

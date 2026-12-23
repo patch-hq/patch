@@ -57,8 +57,29 @@ describe('the app after a restart', () => {
         hostId: 'd1',
       }),
     );
-    return file;
+    // The old directory is imported on boot, so the slot now lives as a fire.
+    return join(dir, 'fires', 'fire1.json');
   }
+
+  /** A host attaching: it names the chats it is working on, so every other chat of its is at rest. */
+  const hostSnapshot = (working: string[] = []): WireEvent =>
+    ({
+      type: 'host.chat_facts',
+      hostId: 'd1',
+      complete: true,
+      chats: working.map((chatId) => ({
+        chatId,
+        turns: [{ branchId: 'main', turnId: 't1' }],
+        requests: [],
+        pending: 0,
+        owed: null,
+        retrying: null,
+        declaredQuestion: false,
+        toolSince: null,
+        failed: null,
+        accountId: null,
+      })),
+    }) as unknown as WireEvent;
 
   async function boot(first = true) {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(61));
@@ -76,6 +97,9 @@ describe('the app after a restart', () => {
       expect((await built.chatState.open('c1'))?.chatStatus?.state).toBe('idle');
       link.setStatus('offline');
       link.setStatus('online');
+      await link.emit(hostSnapshot());
+      await built.chatState.settled();
+      await built.jobDispatcher.settled();
       expect(existsSync(slot)).toBe(false);
     } finally {
       await built.app.close();
@@ -88,6 +112,9 @@ describe('the app after a restart', () => {
     try {
       link.setStatus('offline');
       link.setStatus('online');
+      await link.emit(hostSnapshot(['c1']));
+      await built.chatState.settled();
+      await built.jobDispatcher.settled();
       expect(existsSync(slot)).toBe(true);
     } finally {
       await built.app.close();

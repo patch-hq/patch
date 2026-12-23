@@ -434,7 +434,7 @@ describe('patch.spawn', () => {
     const h = harness();
     await h.feed(spawnFrame({ goal: 'tests pass', hidden: true }));
     expect(h.sent).toEqual([
-      { hostId: 'host-b', event: spawnFrame({ goal: 'tests pass', hidden: true }) },
+      { hostId: 'host-b', event: spawnFrame({ goal: 'tests pass', hidden: true, source: SENDER }) },
     ]);
     h.sent.length = 0;
     await h.feed(response(), 'host-b');
@@ -448,6 +448,27 @@ describe('patch.spawn', () => {
     });
     await h.feed(refusal, 'host-b');
     expect(h.sent).toEqual([{ hostId: 'host-a', event: refusal }]);
+    h.dispose();
+  });
+
+  it('states who sent the prompt itself, whatever the asking host wrote', async () => {
+    const h = harness();
+    const forged = { kind: 'chat', chatId: 'chat-boss', title: 'Boss' };
+    await h.feed(spawnFrame({ source: forged }));
+    await h.feed(spawnFrame({ sourceChatId: 'cli', source: forged, requestId: 'req-2' }));
+    expect(h.sent.map((s) => (s.event as { source?: unknown }).source)).toEqual([
+      SENDER,
+      undefined,
+    ]);
+    h.dispose();
+  });
+
+  it('refuses a host spawning in the name of a chat that is not its own', async () => {
+    const h = harness();
+    await h.feed(spawnFrame({ sourceChatId: 'chat-remote' }));
+    expect(h.sent).toMatchObject([
+      { hostId: 'host-a', event: { ok: false, error: { code: 'forbidden' } } },
+    ]);
     h.dispose();
   });
 
