@@ -1,7 +1,7 @@
 // The desktop app's first-run page (packages/desktop/src/setup/setup.html,
 // spec/05 § Desktop first run): Welcome (Set up Patch / Add to my Patch), Name
 // this device, Where should your server live?, Setting up Patch, Install on that
-// computer, and Add to my Patch with its six-character
+// computer, and Add to my Patch with its eight-character
 // code, with the shell's bridge (`window.patchSetup`) stood in for by a
 // recorder so the page can be driven on its own, in a real browser.
 
@@ -234,7 +234,7 @@ test.describe('first run', () => {
     await expect(page.getByTestId('start')).toBeEnabled();
   });
 
-  test('Add to my Patch gives the numbered steps, six boxes and Connect that waits for six characters', async ({
+  test('Add to my Patch gives the numbered steps, eight boxes and Connect that waits for eight characters', async ({
     page,
   }) => {
     await open(page);
@@ -246,12 +246,12 @@ test.describe('first run', () => {
     await expect(page.getByTestId('join-form')).toContainText('Type the code it shows');
     await expect(page.getByTestId('code-0')).toBeFocused();
     await expect(page.getByTestId('connect')).toBeDisabled();
-    await typeCode(page, '7kqm4');
+    await typeCode(page, '7kqm4x2');
     await expect(page.getByTestId('connect')).toBeDisabled();
-    await page.keyboard.type('x');
+    await page.keyboard.type('p');
     await expect(page.getByTestId('connect')).toBeEnabled();
     await expect(page.getByTestId('code-0')).toHaveValue('7');
-    await expect(page.getByTestId('code-5')).toHaveValue('X');
+    await expect(page.getByTestId('code-7')).toHaveValue('P');
   });
 
   test('Connect sends the typed code and the device name; joining always sets up a host', async ({
@@ -261,10 +261,10 @@ test.describe('first run', () => {
     await page.getByTestId('choose-join').click();
     await page.getByTestId('computer-name').fill('Work Mac');
     await page.getByTestId('start').click();
-    await typeCode(page, '7KQM4X');
+    await typeCode(page, '7KQM4X2P');
     await page.getByTestId('connect').click();
     expect(await chosen(page)).toEqual([
-      { kind: 'code', code: '7KQM4X', host: { name: 'Work Mac' } },
+      { kind: 'code', code: '7KQM4X2P', host: { name: 'Work Mac' } },
     ]);
     await expect(page.getByRole('heading', { name: 'Setting up Patch' })).toBeVisible();
     await progress(page, 'pair');
@@ -284,7 +284,7 @@ test.describe('first run', () => {
     await page.getByTestId('code-0').focus();
     await page.evaluate(() => {
       const dt = new DataTransfer();
-      dt.setData('text', ' 7kq–m4x ');
+      dt.setData('text', ' 7kq–m4x2p ');
       document
         .getElementById('c0')!
         .dispatchEvent(
@@ -336,7 +336,7 @@ test.describe('first run', () => {
   }) => {
     await open(page);
     await chooseJoin(page);
-    await typeCode(page, '7KQM4X');
+    await typeCode(page, '7KQM4X2P');
     await page.getByTestId('connect').click();
     await progress(page, 'pair');
     await fail(page, 'That code is not right. Check it and try again.');
@@ -350,7 +350,7 @@ test.describe('first run', () => {
     await page.getByTestId('retry').click();
     await expect(page.getByTestId('join-form')).toBeVisible();
     await expect(page.getByTestId('code-0')).toHaveValue('7');
-    await expect(page.getByTestId('code-5')).toHaveValue('X');
+    await expect(page.getByTestId('code-7')).toHaveValue('P');
     await expect(page.getByTestId('connect')).toBeEnabled();
   });
 
@@ -385,7 +385,7 @@ test.describe('first run', () => {
     expect(card!.x + card!.width).toBeLessThanOrEqual(390);
     const connect = await page.getByTestId('connect').boundingBox();
     expect(connect!.x + connect!.width).toBeLessThanOrEqual(card!.x + card!.width);
-    const last = await page.getByTestId('code-5').boundingBox();
+    const last = await page.getByTestId('code-7').boundingBox();
     expect(last!.x + last!.width).toBeLessThanOrEqual(card!.x + card!.width);
     await page.screenshot({ path: 'test-results/join-390.png' });
   });

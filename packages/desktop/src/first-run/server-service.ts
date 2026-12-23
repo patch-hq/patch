@@ -26,8 +26,8 @@ const KEPT_VERSIONS = 3;
 
 export interface ServiceEnv {
   home: string;
-  /** The Node that runs the launcher; in Electron the app's own with `ELECTRON_RUN_AS_NODE`. */
-  node: { execPath: string; env: Record<string, string> };
+  /** The Node that runs the launcher: the one the app carries (`resources/node`). */
+  nodePath: string;
   port: number;
   relayUrl?: string;
   /** The app's bundle id: macOS lists the agent under that app's name and icon. */
@@ -36,8 +36,8 @@ export interface ServiceEnv {
 
 /**
  * macOS lists a login agent in System Settings by the program launchd runs. Run
- * directly, `/bin/sh` made the entry read "sh"; the app's own signed binary
- * reads as Patch. This runs the launcher script as its child and passes its
+ * directly, `/bin/sh` made the entry read "sh"; a binary signed as part of the
+ * app, with AssociatedBundleIdentifiers, reads as Patch. This runs the launcher script as its child and passes its
  * exit and stop signals through, so launchd still sees one process.
  */
 const LAUNCH_SHIM =
@@ -60,9 +60,8 @@ export function serverPlist(env: ServiceEnv, userHome: string): string {
   const vars: Record<string, string> = {
     PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
     HOME: userHome,
-    ...env.node.env,
     PATCH_SERVER_HOME: env.home,
-    PATCH_NODE: env.node.execPath,
+    PATCH_NODE: env.nodePath,
     PATCH_SERVICE_MANAGER: 'launchd',
     PORT: String(env.port),
     HOST: '127.0.0.1',
@@ -79,7 +78,7 @@ export function serverPlist(env: ServiceEnv, userHome: string): string {
   <key>Label</key><string>${SERVER_SERVICE_LABEL}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>${xml(env.node.execPath)}</string>
+    <string>${xml(env.nodePath)}</string>
     <string>-e</string>
     <string>${xml(LAUNCH_SHIM)}</string>
     <string>${xml(join(env.home, 'current', 'patch-server'))}</string>

@@ -21,6 +21,7 @@ import {
   slotAnswer,
   type HeldSlot,
   channelFor,
+  countedAddress,
   fromBase64Url,
   PAIR_SLOT_MAX_SERVERS,
   PAIR_SLOT_RE,
@@ -33,6 +34,8 @@ export interface Env {
   SLOTS: DurableObjectNamespace<PairSlots>;
   /** Pairing-code lookups one slot answers a minute. */
   SLOT_LOOKUPS_PER_MINUTE?: string;
+  /** Pairing-code slot claims one address may make a minute. */
+  SLOT_CLAIMS_PER_MINUTE?: string;
   /** Devices allowed on one channel at once. */
   MAX_CLIENTS_PER_CHANNEL?: string;
   /** Largest message the relay forwards. */
@@ -91,6 +94,12 @@ export default {
       }
       const bad = badPairSlotClaim(claim, Date.now());
       if (bad) return Response.json({ error: bad }, { status: 400 });
+      // Counted by an object of the same class, named for the address: no slot is named `from:…`.
+      const from = countedAddress(req.headers.get('cf-connecting-ip') ?? '');
+      const counted = await env.SLOTS.get(env.SLOTS.idFromName(`from:${from}`)).fetch(
+        new Request('https://slot/count'),
+      );
+      if (counted.status !== 204) return counted;
       return env.SLOTS.get(env.SLOTS.idFromName(claim.slot)).fetch(
         new Request('https://slot/claim', { method: 'PUT', body: text }),
       );
@@ -377,26 +386,38 @@ export class PairSlots extends DurableObject<Env> {
   private windowStart = 0;
   private count = 0;
 
-  override async fetch(req: Request): Promise<Response> {
-    const now = Date.now();
-    const held = await this.live(now);
-    if (req.method === 'PUT') {
-      const claim = (await req.json()) as PairSlotClaim;
-      const channel = channelFor(fromBase64Url(claim.publicKey));
-      held.delete(channel);
-      while (held.size >= PAIR_SLOT_MAX_SERVERS) held.delete(held.keys().next().value as string);
-      held.set(channel, heldFromClaim(claim));
-      await this.ctx.storage.put('held', [...held]);
-      await this.ctx.storage.setAlarm(Math.max(...[...held.values()].map((v) => v.expiresAt)));
-      return new Response(null, { status: 204 });
-    }
+  /** One more request this minute: whether it is still within `max`. */
+  private counted(now: number, max: number): boolean {
     if (now - this.windowStart >= 60_000) {
       this.windowStart = now;
       this.count = 0;
     }
     this.count += 1;
-    const max = Number(this.env.SLOT_LOOKUPS_PER_MINUTE || 60);
-    if (this.count > max) return Response.json({ error: 'slow down' }, { status: 429 });
+    return this.count <= max;
+  }
+
+  override async fetch(req: Request): Promise<Response> {
+    const now = Date.now();
+    if (new URL(req.url).pathname === '/count') {
+      return this.counted(now, Number(this.env.SLOT_CLAIMS_PER_MINUTE || 30))
+        ? new Response(null, { status: 204 })
+        : Response.json({ error: 'slow down' }, { status: 429 });
+    }
+    const held = await this.live(now);
+    if (req.method === 'PUT') {
+      const claim = (await req.json()) as PairSlotClaim;
+      const channel = channelFor(fromBase64Url(claim.publicKey));
+      if (!held.has(channel) && held.size >= PAIR_SLOT_MAX_SERVERS) {
+        return Response.json({ error: 'slot full' }, { status: 409 });
+      }
+      held.set(channel, heldFromClaim(claim));
+      await this.ctx.storage.put('held', [...held]);
+      await this.ctx.storage.setAlarm(Math.max(...[...held.values()].map((v) => v.expiresAt)));
+      return new Response(null, { status: 204 });
+    }
+    if (!this.counted(now, Number(this.env.SLOT_LOOKUPS_PER_MINUTE || 60))) {
+      return Response.json({ error: 'slow down' }, { status: 429 });
+    }
     return Response.json(slotAnswer(held));
   }
 

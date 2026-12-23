@@ -26,6 +26,8 @@ import * as accounts from './accounts.js';
 import * as acp from './acp.js';
 import * as credentials from './credentials.js';
 import { Bedrock } from './bedrock.js';
+import { Grants } from './grant.js';
+import { UsageProbe } from './usage-probe.js';
 import { HostEvents } from './host-events.js';
 import { Renewal } from './renewal.js';
 import { Snapshots } from './snapshot.js';
@@ -40,6 +42,7 @@ export class SharedSettingsService {
   private readonly renewal: Renewal;
   private readonly bedrock: Bedrock;
   private readonly hostEvents: HostEvents;
+  private readonly probe: UsageProbe;
 
   constructor(opts: SharedSettingsOptions) {
     this.store = new SettingsStore(opts, {
@@ -49,7 +52,14 @@ export class SharedSettingsService {
     this.snapshots = new Snapshots(this.store);
     this.renewal = new Renewal(this.store, this.snapshots);
     this.bedrock = new Bedrock(this.store, this.snapshots);
-    this.hostEvents = new HostEvents(this.store, this.snapshots, this.bedrock);
+    this.probe = new UsageProbe(this.store);
+    this.hostEvents = new HostEvents(
+      this.store,
+      this.snapshots,
+      this.bedrock,
+      new Grants(this.store, () => this.renewal.renewMcpOAuth()),
+      this.probe,
+    );
   }
 
   /** A module function that works on the store, as a method of this service. */
@@ -69,10 +79,18 @@ export class SharedSettingsService {
     this.snapshots.onAccountStates(...a);
   readonly hostStates: Snapshots['hostStates'] = (...a) => this.snapshots.hostStates(...a);
   readonly changedEvent: Snapshots['changedEvent'] = (...a) => this.snapshots.changedEvent(...a);
-  readonly hostOnline: Snapshots['hostOnline'] = (...a) => this.snapshots.hostOnline(...a);
-  readonly startCredentialRefresh: Renewal['startCredentialRefresh'] = (...a) =>
-    this.renewal.startCredentialRefresh(...a);
-  readonly close: Renewal['close'] = (...a) => this.renewal.close(...a);
+  readonly hostOnline = (hostId: string): void => {
+    this.snapshots.hostOnline(hostId);
+    if (this.store.heldHosts.has(hostId)) this.probe.sendHeld(hostId);
+  };
+  readonly startCredentialRefresh = (): void => {
+    this.renewal.startCredentialRefresh();
+    this.probe.start();
+  };
+  readonly close = (): void => {
+    this.renewal.close();
+    this.probe.close();
+  };
   readonly checkProviderKey: Renewal['checkProviderKey'] = (...a) =>
     this.renewal.checkProviderKey(...a);
   readonly recheckProviderKeys: Renewal['recheckProviderKeys'] = (...a) =>

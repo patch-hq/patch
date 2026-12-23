@@ -104,7 +104,7 @@ export function openAiChatModel(opts: OpenAiChatModelOptions): CascadeModel {
   const url = opts.url ?? ENDPOINTS[opts.provider];
   return {
     async *stream(req) {
-      const key = readKey(opts.apiKey);
+      const key = await readKey(opts.apiKey);
       if (key === undefined) {
         throw new CascadeModelError(missingKey(opts.provider));
       }
@@ -277,14 +277,14 @@ export function anthropicChatModel(opts: AnthropicChatModelOptions): CascadeMode
   const url = opts.url ?? ANTHROPIC_URL;
   return {
     async *stream(req) {
-      const key = readKey(opts.apiKey);
+      const key = await readKey(opts.apiKey);
       if (key === undefined) throw new CascadeModelError(missingKey('anthropic'));
       const { system, messages } = toAnthropicMessages(req.messages);
       const res = await providerFetch('Anthropic', doFetch, url, {
         method: 'POST',
         signal: req.signal,
         headers: {
-          ...anthropicKeyHeaders(key, readKey(opts.workspaceId)),
+          ...anthropicKeyHeaders(key, await readKey(opts.workspaceId)),
           'content-type': 'application/json',
         },
         body: JSON.stringify({

@@ -24,6 +24,7 @@ import {
   buildCanUseTool,
   confineReadsHooks,
   detachRefusalHooks,
+  watchAskHooks,
   disallowedToolsFor,
   type LiveRun,
 } from './permissions.js';
@@ -34,6 +35,8 @@ import {
 // → `assistant_delta` envelopes → live `chat.message_delta` fan-out.
 export const SHARED_OPTS = {
   includePartialMessages: true as const,
+  // Claude Code adds no MCP server of its own: a chat has Patch's `patch` server and the servers Settings shows (spec/02 § MCP server).
+  strictMcpConfig: true as const,
 };
 
 /**
@@ -201,6 +204,7 @@ export function forkOptsFor(opts: SdkRunOptions): Record<string, unknown> {
 export function agentHooks(
   reload: () => Promise<void>,
   sup: McpSupervisor | undefined,
+  currentMode: () => NonNullable<SdkRunOptions['permissionMode']>,
   confineReadsTo?: string,
 ): { hooks: { PreToolUse: HookCallbackMatcher[]; PostToolBatch: HookCallbackMatcher[] } } {
   const supervised = sup === undefined ? undefined : supervisorHooks(sup);
@@ -208,6 +212,7 @@ export function agentHooks(
     hooks: {
       PreToolUse: [
         ...detachRefusalHooks(),
+        ...watchAskHooks(currentMode),
         ...(confineReadsTo !== undefined ? confineReadsHooks(confineReadsTo) : []),
         ...(supervised?.PreToolUse ?? []),
       ],
@@ -363,7 +368,7 @@ export async function claudeQueryOptions(
       : {}),
     ...SHARED_OPTS,
     ...hostOpts(opts, ctx.durable, undefined, ctx.onExit),
-    ...agentHooks(ctx.reloadSkills, ctx.sup, opts.confineReadsTo),
+    ...agentHooks(ctx.reloadSkills, ctx.sup, () => ctx.live.mode, opts.confineReadsTo),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     ...(opts.maxTurns !== undefined ? { maxTurns: opts.maxTurns } : {}),
     disallowedTools: disallowedToolsFor(opts),

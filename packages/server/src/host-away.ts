@@ -99,7 +99,7 @@ export class HostAway {
     return this.away.get(hostId) ?? null;
   }
 
-  /** The host announced a restart: its chats read updating until it reattaches or the window ends. */
+  /** The host announced a restart: its chats read restarting until it reattaches or the window ends. */
   announceRestart(hostId: string, reason?: HostRestartReason): void {
     this.setAway(hostId, 'restarting', reason);
     this.openWindow(hostId);

@@ -20,7 +20,7 @@ async function runWithApproval(
   server.replies['thread/start'] = () => ({ thread: { id: 'thread1', path: '/p' } });
   const asked: any[] = [];
   const accounts: any = {
-    clientFor: async (id: string) => ({ accountId: id }),
+    chosen: (id: string) => id,
     processClient: async () => server,
     releaseClient: async (c: FakeAppServer) => c.close(),
   };

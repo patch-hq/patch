@@ -10,6 +10,12 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import type { TelemetryBatch } from '@patch/wire';
+import {
+  MAX_COUNT,
+  MAX_DAYS_AHEAD,
+  MAX_ENGINES_PER_BATCH,
+  MAX_INSTALLS_PER_DAY,
+} from './limits.js';
 import { addBatch, emptyDay, type DayTotals } from './totals.js';
 
 export const RETENTION_DAYS = 90;
@@ -46,16 +52,42 @@ export class TotalsStore {
     renameSync(`${path}.tmp`, path);
   }
 
-  record(batch: TelemetryBatch): void {
+  /** Why this batch is not one to store, in words; null when it is. */
+  refusal(batch: TelemetryBatch): string | null {
+    const latest = new Date(Date.parse(this.today()) + MAX_DAYS_AHEAD * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    if (batch.day > latest) return `the day ${batch.day} has not happened yet`;
+    if (Object.keys(batch.engines).length > MAX_ENGINES_PER_BATCH) return 'too many engines';
+    const { calls, dictations, updates } = batch;
+    const counts = [
+      batch.osMajor,
+      batch.crashes,
+      calls.started,
+      calls.completed,
+      ...Object.values(calls.failed),
+      ...Object.values(calls.timeToFirstReply),
+      ...Object.values(calls.length),
+      ...Object.values(dictations),
+      ...Object.values(updates),
+      ...Object.values(batch.engines),
+    ];
+    return counts.some((n) => n > MAX_COUNT) ? `a count is over ${MAX_COUNT}` : null;
+  }
+
+  /** Adds the batch into its day; `false` when the day already counts as many installs as it may. */
+  record(batch: TelemetryBatch): boolean {
     const day = batch.day;
     const hash = createHash('sha256').update(`${day}:${batch.installId}`).digest('hex');
     const seen = this.read<string[]>(this.file(day, 'seen'), () => []);
     const newInstall = !seen.includes(hash);
+    if (newInstall && seen.length >= MAX_INSTALLS_PER_DAY) return false;
     if (newInstall) this.write(this.file(day, 'seen'), [...seen, hash]);
     const totals = this.read<DayTotals>(this.file(day, 'json'), () => emptyDay(day));
     addBatch(totals, batch, newInstall);
     this.write(this.file(day, 'json'), totals);
     this.prune();
+    return true;
   }
 
   days(): DayTotals[] {

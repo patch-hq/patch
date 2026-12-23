@@ -106,28 +106,29 @@ export const DEFAULT_RELAY_URL = 'wss://relay.patchhq.dev';
 
 // ---- The short pairing code (spec/10 § Surface linking) ----
 //
-// A person types it on the new device, so it is six characters from an alphabet
-// with no look-alikes, shown `XXX–XXX`. The halves do different jobs. The first
-// three (the SLOT) are public: the server tells the relay which slot it is
-// holding, and a device asks the relay which servers hold that slot. The last
-// three (the SECRET) never leave the two devices: the typed code is sent only
-// through the end-to-end encrypted session to the server named by the slot, so
-// the relay never sees what proves possession, nor the nonce it unlocks.
+// A person types it on the new device, so it is eight characters from an
+// alphabet with no look-alikes, shown `XXX–XXXXX`. The first three (the SLOT)
+// are public: the server tells the relay which slot it is holding, and a device
+// asks the relay which servers hold that slot. The other five (the SECRET) are
+// never sent to anyone: the device proves it has the code with a key exchange
+// (`@patch/auth/typed-code`), so neither the relay nor a server that only claims
+// the slot learns it.
 
 /** No 0/O, 1/I/L: what a person reads off one screen and types on another. */
 export const SHORT_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-export const SHORT_CODE_HALF = 3;
+export const SHORT_CODE_SLOT = 3;
+export const SHORT_CODE_SECRET = 5;
 
 export interface ShortCode {
   /** The public half, which the relay indexes. */
   slot: string;
-  /** The half that proves possession; never sent to the relay. */
+  /** The part that proves possession; never sent. */
   secret: string;
 }
 
-/** A short code from random bytes (at least six), uniformly over the alphabet. */
+/** A short code from random bytes (at least eight), uniformly over the alphabet. */
 export function shortCodeFromBytes(bytes: Uint8Array): ShortCode {
-  const n = SHORT_CODE_HALF * 2;
+  const n = SHORT_CODE_SLOT + SHORT_CODE_SECRET;
   if (bytes.length < n) throw new Error(`A short code needs ${n} random bytes`);
   // Bytes of 248 and over are skipped: 248 is the largest multiple of 31 under 256, so the rest are uniform.
   let out = '';
@@ -136,10 +137,10 @@ export function shortCodeFromBytes(bytes: Uint8Array): ShortCode {
     if (b < 248) out += SHORT_CODE_ALPHABET[b % SHORT_CODE_ALPHABET.length];
   }
   if (out.length < n) throw new Error('Not enough usable random bytes for a short code');
-  return { slot: out.slice(0, SHORT_CODE_HALF), secret: out.slice(SHORT_CODE_HALF) };
+  return { slot: out.slice(0, SHORT_CODE_SLOT), secret: out.slice(SHORT_CODE_SLOT) };
 }
 
-/** How a person is shown a short code: `7KQ–M4X`. */
+/** How a person is shown a short code: `7KQ–M4X2P`. */
 export function formatShortCode(code: ShortCode): string {
   return `${code.slot}–${code.secret}`;
 }
@@ -147,14 +148,19 @@ export function formatShortCode(code: ShortCode): string {
 /** What a person typed, as a code: case, spaces and dashes of any kind ignored. Throws in words when it cannot be one. */
 export function parseShortCode(raw: string): ShortCode {
   const clean = raw.toUpperCase().replace(/[\s\-–—]/g, '');
-  const n = SHORT_CODE_HALF * 2;
-  if (clean.length !== n) throw new Error('A code is six characters, like 7KQ–M4X.');
+  const n = SHORT_CODE_SLOT + SHORT_CODE_SECRET;
+  if (clean.length === 6) {
+    throw new Error(
+      'That code is from an older Patch. Update Patch on your other device, then make a new code.',
+    );
+  }
+  if (clean.length !== n) throw new Error('A code is eight characters, like 7KQ–M4X2P.');
   for (const ch of clean) {
     if (!SHORT_CODE_ALPHABET.includes(ch)) {
       throw new Error('That code has a character Patch never uses (no 0, O, 1, I or L).');
     }
   }
-  return { slot: clean.slice(0, SHORT_CODE_HALF), secret: clean.slice(SHORT_CODE_HALF) };
+  return { slot: clean.slice(0, SHORT_CODE_SLOT), secret: clean.slice(SHORT_CODE_SLOT) };
 }
 
 /** True when `raw` is shaped like a short code rather than a full pairing code. */

@@ -133,6 +133,60 @@ describe('ChatState', () => {
     expect(heard).toEqual(['running', 'idle']);
   });
 
+  it('reads a chat spawned with a first turn as running from its birth until the host shows work', async () => {
+    const { state, roster } = await build();
+    await state.open('a');
+    state.expectSpawn('a', { jobId: 'j1', owesFirstTurn: true });
+    await state.observe(spawned('a'));
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('running');
+    // The host saying the chat holds nothing yet is not its first turn.
+    await state.observe(facts('a'));
+    await state.observe(chatState('a'));
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('running');
+    await state.observe(facts('a', [{ turnId: 't', since: NOW }]));
+    await state.observe(facts('a'));
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('idle');
+  });
+
+  it('forgets a spawn the host refused, so its chat is not owed a turn it will never run', async () => {
+    const { state, roster } = await build();
+    state.expectSpawn('a', { jobId: 'j1', owesFirstTurn: true });
+    await state.observe({
+      type: 'chat.error',
+      chatId: 'a',
+      error: { code: 'folder_not_found', message: 'no' },
+      seq: -1,
+    } as WireEvent);
+    await state.observe(spawned('a'));
+    expect((await roster.get('a'))?.chatStatus?.state).not.toBe('running');
+    expect((await roster.get('a'))?.jobId).toBeNull();
+  });
+
+  it('tells a host synced once its complete facts are applied, not for an incremental one', async () => {
+    const { state } = await build();
+    await spawn(state, 'a');
+    const synced: string[] = [];
+    state.onHostSynced((h) => synced.push(h));
+    await state.observe({ ...facts('a'), complete: false } as WireEvent);
+    expect(synced).toEqual([]);
+    await state.observe(facts('a'));
+    expect(synced).toEqual(['h1']);
+  });
+
+  it('learns a host lacks a chat only from its owner, and forgets it when the host next speaks of it', async () => {
+    const { state } = await build();
+    await spawn(state, 'a');
+    state.hostLacks('a', 'h2');
+    expect(state.lostOnHost('a')).toBe(false);
+    state.hostLacks('a', 'h1');
+    expect(state.lostOnHost('a')).toBe(true);
+    await state.observe(chatState('a'));
+    expect(state.lostOnHost('a')).toBe(false);
+    state.hostLacks('a', 'h1');
+    await state.observe(facts('a'));
+    expect(state.lostOnHost('a')).toBe(false);
+  });
+
   it('puts a chat the host no longer names at rest, even after a restart lost its facts', async () => {
     const { state, roster } = await build();
     await spawn(state, 'a');

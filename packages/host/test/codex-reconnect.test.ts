@@ -84,7 +84,7 @@ rl.on('line', line => {
     expect(await accounts.models()).toEqual([
       { id: 'openai/test-model', label: 'Test model · ChatGPT' },
     ]);
-    expect((await accounts.clientFor('original', 'chatgpt')).client.alive).toBe(true);
+    expect(accounts.chosen('original', 'chatgpt')).toBe('original');
   } finally {
     await accounts.close();
   }

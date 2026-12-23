@@ -72,6 +72,11 @@ test('denies READING the clipboard from EVERY origin, including the app itself',
   assert.ok(!ALLOWED_PERMISSIONS.includes('clipboard-read-write'));
 });
 
+test('screen sharing is granted to the app only', () => {
+  assert.equal(decidePermission('display-capture', APP, APP), true);
+  assert.equal(decidePermission('display-capture', 'https://evil.example.com', APP), false);
+});
+
 test('grants fullscreen for the app origin only (inline video player)', () => {
   assert.equal(decidePermission('fullscreen', APP, APP), true);
   assert.equal(decidePermission('fullscreen', 'https://evil.example.com', APP), false);
@@ -91,7 +96,6 @@ test('denies every other permission even from the app origin', () => {
     'window-management',
     'storage-access',
     'pointerLock',
-    'display-capture',
     'unknown',
   ]) {
     assert.equal(decidePermission(permission, APP, APP), false, `${permission} must be denied`);

@@ -20,7 +20,7 @@
 
 import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
-import { readKey, type KeySource } from './keySource.js';
+import { hasKey, readKey, requireKey, type KeySource } from './keySource.js';
 import { socketReply, type SocketEvent } from './socket-reply.js';
 import {
   bodyBytes,
@@ -147,8 +147,7 @@ export class ElevenLabsBackend implements TtsBackend {
 
   /** One socket for the whole reply: sentences in as they are written, audio out as one stream. */
   openReply(voice?: string, opts?: SynthOptions): TtsReply {
-    const key = readKey(this.opts.apiKey);
-    if (key === undefined) throw missingKey();
+    if (!hasKey(this.opts.apiKey)) throw missingKey();
     const voiceId = ElevenLabsBackend.voice(voice);
     const model = this.model({ purpose: 'live', ...opts });
     const query = new URLSearchParams({
@@ -163,7 +162,7 @@ export class ElevenLabsBackend implements TtsBackend {
       label: 'ElevenLabs',
       provider: 'elevenlabs',
       url: `${this.wsUrl}/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream-input?${query}`,
-      headers: { 'xi-api-key': key },
+      headers: async () => ({ 'xi-api-key': await requireKey(this.opts.apiKey, 'ElevenLabs') }),
       start: { text: ' ' },
       // Each piece of text ends with one space, as the API asks.
       speak: (sentence) => ({ text: `${sentence.trim()} ` }),
@@ -179,14 +178,14 @@ export class ElevenLabsBackend implements TtsBackend {
   }
 
   isReady(): boolean {
-    return readKey(this.opts.apiKey) !== undefined;
+    return hasKey(this.opts.apiKey);
   }
 
   async close(): Promise<void> {}
 
   /** Every voice on the account. Throws with the provider's reason on failure. */
   async listVoices(): Promise<ElevenLabsVoice[]> {
-    const key = readKey(this.opts.apiKey);
+    const key = await readKey(this.opts.apiKey);
     if (key === undefined) throw missingKey();
     const res = await providerFetch('ElevenLabs', this.fetchImpl, `${this.baseUrl}/v1/voices`, {
       headers: { 'xi-api-key': key },
@@ -210,7 +209,7 @@ export class ElevenLabsBackend implements TtsBackend {
    * account until `saveDesignedVoice`. Spends credits, so it is recorded.
    */
   async designVoicePreviews(description: string): Promise<DesignedVoicePreview[]> {
-    const key = readKey(this.opts.apiKey);
+    const key = await readKey(this.opts.apiKey);
     if (key === undefined) throw missingKey();
     const res = await providerFetch(
       'ElevenLabs',
@@ -255,7 +254,7 @@ export class ElevenLabsBackend implements TtsBackend {
     description: string;
     generatedVoiceId: string;
   }): Promise<ElevenLabsVoice> {
-    const key = readKey(this.opts.apiKey);
+    const key = await readKey(this.opts.apiKey);
     if (key === undefined) throw missingKey();
     const res = await providerFetch(
       'ElevenLabs',
@@ -279,7 +278,7 @@ export class ElevenLabsBackend implements TtsBackend {
   }
 
   async synthesize(text: string, voice?: string, opts?: SynthOptions): Promise<TtsSynthesis> {
-    const key = readKey(this.opts.apiKey);
+    const key = await readKey(this.opts.apiKey);
     if (key === undefined) throw missingKey();
     const voiceId = ElevenLabsBackend.voice(voice);
     const model = this.model(opts);
