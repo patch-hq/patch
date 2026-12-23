@@ -82,6 +82,7 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "POST /api/chats/x/snooze {"snoozedUntil":"x","setId":"x"}",
   "POST /api/chats/x/snooze/back-clear",
   "POST /api/chats/x/hide {"hidden":"x"}",
+  "POST /api/chats/x/trust-folder",
   "POST /api/chats/x/pin {"pinned":"x"}",
   "POST /api/chats/x/rename {"name":"x"}",
   "POST /api/chats/x/goal {"goals":"x"}",
