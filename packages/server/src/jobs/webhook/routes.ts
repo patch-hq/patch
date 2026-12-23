@@ -3,6 +3,7 @@
 // the chat access list and a chat's pending subscription. The user's own
 // surfaces call these; a chat's tools reach the same service through the host.
 
+import { needsPerson } from '@patch/wire';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
@@ -113,11 +114,7 @@ export function registerWebhookManagementRoutes(
     rl,
     authed<Id>(registry, async (req, reply, auth) => {
       if (!PERSONS_APP.has(auth.surfaceKind)) {
-        return reply.code(403).send({
-          error: 'needs_person',
-          message:
-            'POST /api/addresses/:id/arm-handshake needs a person in the app: a terminal, a host or an agent cannot do this',
-        });
+        return reply.code(403).send(needsPerson('POST /api/addresses/:id/arm-handshake'));
       }
       return send(reply, () => service.armHandshake(req.params.id));
     }),

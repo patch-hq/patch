@@ -29,6 +29,7 @@ import { JOB_ID_REGEX, JOB_LOG_MAX_LIMIT } from './logs.js';
 import type { JobAlerts } from './alerts.js';
 import { JobValidationError } from './validate.js';
 import type { JobDispatcher } from './dispatcher.js';
+import { limitOf } from './rules.js';
 import { authed } from '../http/authed.js';
 
 const { RRule } = rrulePkg;
@@ -501,13 +502,10 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       if (!deps.dispatcher) return reply.code(503).send({ error: 'dispatcher not configured' });
       const view = deps.dispatcher.queue(req.params.id);
       return reply.code(200).send({
-        // The gate only learns a job's limit when that job first fires under it,
-        // so a server that has not dispatched this one since boot holds none.
-        // The stored job answers for it then — a limited job must never read as
-        // unlimited just because it is idle.
-        concurrency: view.concurrency ?? job.concurrency ?? null,
+        concurrency: limitOf(job) ?? null,
         inFlight: view.inFlight,
         queued: view.queued,
+        queuedTotal: view.queuedTotal,
       });
     }),
   );

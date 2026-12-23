@@ -16,6 +16,8 @@ import {
   type ThreadItem,
 } from './chats.js';
 import { formatDuration, relativeTime, type ChatRow } from '@patch/client';
+import { icon, type IconName } from './icons.js';
+import { drawMessage } from './richText.js';
 
 export interface View {
   root: HTMLElement;
@@ -38,6 +40,26 @@ export function button(className: string, text: string, onClick: () => void): HT
   const b = el('button', className, text);
   b.type = 'button';
   b.addEventListener('click', onClick);
+  return b;
+}
+
+/** A button that is only its icon; `name` is what it is called to a screen reader. */
+export function iconButton(
+  className: string,
+  ic: IconName,
+  name: string,
+  onClick: () => void,
+): HTMLButtonElement {
+  const b = button(`${className} io`, '', onClick);
+  b.setAttribute('aria-label', name);
+  b.append(icon(ic));
+  return b;
+}
+
+/** A button with its icon ahead of its word, for an action an icon alone would leave unclear. */
+function labelled(className: string, ic: IconName, text: string, onClick: () => void): HTMLElement {
+  const b = button(className, '', onClick);
+  b.append(icon(ic), el('span', undefined, text));
   return b;
 }
 
@@ -69,6 +91,9 @@ export function edgeTab(count: number, onClick: () => void): HTMLElement {
   return b;
 }
 
+/** Where the timers go in a view's one top row. */
+const barSlot = (): HTMLElement => el('div', 'bar-slot');
+
 // --- idle ------------------------------------------------------------------
 
 export interface IdleProps {
@@ -76,6 +101,8 @@ export interface IdleProps {
   /** A device with a microphone and a connection of its own offers calls and chats. */
   interactive: boolean;
   count: number;
+  /** The timers and any call under way, under the date. */
+  bar: BarProps;
   clock(now: number): { time: string; day: string };
   dismissCard(id: string): void;
   callPatch(): void;
@@ -87,6 +114,11 @@ export function idleView(p: IdleProps): View {
   const time = el('div', 'time num');
   const day = el('div', 'day');
   root.append(time, day);
+  const bar = barView(p.bar);
+  if (bar.root.childElementCount > 0) {
+    root.classList.add('busy');
+    root.append(bar.root);
+  }
   if (p.cards.length > 0) {
     const gl = el('div', 'gl');
     gl.append(...p.cards.map((c) => cardEl(c, p.dismissCard)));
@@ -94,7 +126,7 @@ export function idleView(p: IdleProps): View {
   }
   if (p.interactive) {
     const dock = el('div', 'call-dock');
-    dock.append(button('btn quiet', 'Call Patch', p.callPatch));
+    dock.append(labelled('btn quiet', 'call', 'Patch', p.callPatch));
     root.append(dock, edgeTab(p.count, p.openChats));
   }
   return {
@@ -103,6 +135,7 @@ export function idleView(p: IdleProps): View {
       const c = p.clock(now);
       time.textContent = c.time;
       day.textContent = c.day;
+      bar.tick?.(now);
     },
   };
 }
@@ -136,7 +169,7 @@ export function callView(p: CallProps): View {
     el('span', 'nm', p.note !== '' ? `${p.name} · ${p.note}` : p.name),
   );
   if (p.cost !== null) top.append(el('span', 'cs num', formatCallCost(p.cost)));
-  top.append(tm);
+  top.append(barSlot(), tm);
   const tx = el('div', 'tx');
   for (const t of p.turns) {
     const turn = el('div', `turn${t.you ? ' you' : ' pa'}${t.now ? ' now' : ''}`);
@@ -147,7 +180,10 @@ export function callView(p: CallProps): View {
     tx.append(turn);
   }
   const dock = el('div', 'dock');
-  dock.append(button('btn', p.muted ? 'Unmute' : 'Mute', p.mute), button('btn end', 'End', p.end));
+  dock.append(
+    iconButton('btn', p.muted ? 'micOff' : 'mic', p.muted ? 'Unmute' : 'Mute', p.mute),
+    iconButton('btn end', 'call', 'End', p.end),
+  );
   root.append(top, tx, dock);
   return {
     root,
@@ -163,15 +199,19 @@ export interface ChatsProps {
   chats: ScreenChats;
   now: number;
   home(): void;
-  callPatch(): void;
+  /** What `home` goes back to: the clock, or the page that is showing. */
+  homeName: string;
+  /** Null while a call is under way: there is one line. */
+  callPatch: (() => void) | null;
   open(chatId: string): void;
 }
 
 export function chatsView(p: ChatsProps): View {
   const root = fill('');
   const hd = el('div', 'hd');
-  hd.append(button('back', 'Clock', p.home), el('h1', undefined, 'Chats'));
-  hd.append(button('btn quiet', 'Call Patch', p.callPatch));
+  hd.append(iconButton('back', 'back', p.homeName, p.home), el('h1', undefined, 'Chats'));
+  hd.append(barSlot());
+  if (p.callPatch) hd.append(labelled('btn quiet', 'call', 'Patch', p.callPatch));
   const list = el('div', 'lst2 two');
   const { waiting, working, idle } = p.chats;
   if (waiting.length + working.length + idle.length === 0) {
@@ -210,10 +250,10 @@ export function chatsView(p: ChatsProps): View {
       const left = el('div');
       left.append(el('div', 'tt', chatTitle(r)));
       if (r.chatStatus?.message) left.append(el('div', 'st', r.chatStatus.message));
-      const right = el('div', 'rcol');
-      right.append(
-        chip(r),
-        el('span', 'ago', relativeTime(r.lastUpdated, { now: p.now, style: 'compact' })),
+      const right = el(
+        'span',
+        'ago',
+        relativeTime(r.lastUpdated, { now: p.now, style: 'compact' }),
       );
       row.append(left, right);
       list.append(row);
@@ -238,94 +278,259 @@ export function chatsView(p: ChatsProps): View {
 
 // --- one chat --------------------------------------------------------------
 
-export interface DictationProps {
-  /** What has been heard so far. */
-  words: string;
-  /** Listening, or working on the words after Send. */
-  status: 'starting' | 'listening' | 'transcribing';
-  elapsedMs(now: number): number;
-  cancel(): void;
-  send(): void;
-}
+/** What the foot of a chat holds: how to talk to it, or the talking under way. */
+export type ChatFoot =
+  | { kind: 'idle'; call(): void; oneWay(): void; dictate(): void }
+  | {
+      kind: 'dictating';
+      /** Listening, or working on the words after Send. */
+      status: 'starting' | 'listening' | 'transcribing';
+      words: string;
+      elapsedMs(now: number): number;
+      cancel(): void;
+      send(): void;
+    }
+  | {
+      /** A call (Patch speaks) or a one-way call (it answers in text). */
+      kind: 'call' | 'one-way';
+      label: string;
+      cost: LiveCallCost | null;
+      muted: boolean;
+      words: string;
+      elapsedMs(now: number): number;
+      mute(): void;
+      end(): void;
+    };
 
 export interface ChatProps {
   row: ChatRow;
   items: readonly ThreadItem[];
-  /** The chat's last word on what it is doing, when it has one. */
+  /** What the chat is doing right now, when it is working. */
   status: string | null;
-  dictation: DictationProps | null;
+  foot: ChatFoot;
+  /** The page behind the chat, when one is showing. */
+  page: string | null;
   back(): void;
-  call(): void;
-  dictate(): void;
+  toPage(): void;
+  /** The reader is near the top: load what came before. */
+  earlier(): void;
 }
 
-export function chatView(p: ChatProps): View {
+export interface ChatView extends View {
+  /** Draw what changed, leaving the reader where they were in the thread. */
+  sync(p: ChatProps): void;
+}
+
+/** How close to an end of the thread counts as being there, in px. */
+const NEAR = 60;
+
+export function chatView(first: ChatProps): ChatView {
+  let p = first;
   const root = fill('cd');
   const hd = el('div', 'hd');
-  hd.append(button('back', 'Chats', p.back), el('h1', undefined, chatTitle(p.row)), chip(p.row));
-  root.append(hd);
-  if (p.status !== null) {
-    const prog = el('div', 'card prog');
-    const l = el('div', 'l');
-    l.append(el('span', undefined, p.status));
-    prog.append(l);
-    root.append(prog);
-  } else {
-    root.append(el('div'));
-  }
+  const slot = barSlot();
+  const wrap = el('div', 'thread');
   const msgs = el('div', 'msgs');
-  for (const it of p.items) {
-    if (it.kind === 'me') msgs.append(el('div', 'm me', it.text));
-    else if (it.kind === 'tool') msgs.append(el('div', 'm tool', it.text));
-    else {
-      const m = el('div', 'm ag');
-      if (it.who) m.append(el('div', 's', it.who));
-      m.append(document.createTextNode(it.text));
-      msgs.append(m);
+  const latest = iconButton('btn latest', 'down', 'Latest', () => {
+    follow = true;
+    settle();
+  });
+  latest.hidden = true;
+  wrap.append(msgs, latest);
+  const status = el('div', 'm tool now');
+  const foot = el('div', 'foot');
+  root.append(hd, wrap, foot);
+
+  /** Whether the thread keeps to its newest line; scrolling up lets go of it. */
+  let follow = true;
+  const atEnd = (): void => {
+    latest.hidden = follow;
+    wrap.classList.toggle('up', !follow);
+  };
+  const settle = (): void => {
+    if (follow) msgs.scrollTop = msgs.scrollHeight;
+    atEnd();
+  };
+  msgs.addEventListener('scroll', () => {
+    follow = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < NEAR;
+    atEnd();
+    if (!follow && msgs.scrollTop < msgs.clientHeight) p.earlier();
+  });
+  // Turning the tablet, or the foot growing, resizes the thread under the reader.
+  new ResizeObserver(() => settle()).observe(msgs);
+
+  const drawn = new Map<string, { node: HTMLElement; text: string }>();
+  let firstKey: string | undefined;
+  const drawItems = (): void => {
+    const prepended = firstKey !== undefined && p.items[0]?.key !== firstKey;
+    const fromEnd = msgs.scrollHeight - msgs.scrollTop;
+    const keep = new Set(p.items.map((i) => i.key));
+    for (const [key, d] of drawn) {
+      if (!keep.has(key)) {
+        d.node.remove();
+        drawn.delete(key);
+      }
     }
-  }
-  root.append(msgs);
-  let tick: View['tick'];
-  const d = p.dictation;
-  if (d === null) {
-    const acts = el('div', 'acts');
-    acts.append(
-      button('btn pri', 'Call this chat', p.call),
-      button('btn tint', 'Dictate', p.dictate),
+    let after: Element | null = null;
+    for (const it of p.items) {
+      let d = drawn.get(it.key);
+      if (!d) {
+        const cls = { me: 'm me', agent: 'm ag', tool: 'm tool' }[it.kind];
+        d = { node: el('div', cls), text: '' };
+        drawn.set(it.key, d);
+      }
+      if (d.text !== it.text) {
+        if (it.kind === 'tool') d.node.textContent = it.text;
+        else drawMessage(d.node, it.text);
+        d.text = it.text;
+      }
+      const want: Element | null =
+        after === null ? msgs.firstElementChild : after.nextElementSibling;
+      if (want !== d.node) msgs.insertBefore(d.node, want);
+      after = d.node;
+    }
+    if (p.status === null) status.remove();
+    else {
+      if (status.textContent !== p.status) status.textContent = p.status;
+      if (msgs.lastElementChild !== status) msgs.append(status);
+    }
+    firstKey = p.items[0]?.key;
+    if (prepended && !follow) msgs.scrollTop = msgs.scrollHeight - fromEnd;
+  };
+
+  let headIs = '';
+  const drawHead = (): void => {
+    const is = JSON.stringify([chatTitle(p.row), stateLabel(p.row), p.page]);
+    if (is === headIs) return;
+    headIs = is;
+    hd.replaceChildren(
+      iconButton('back', 'back', 'Chats', () => p.back()),
+      el('h1', undefined, chatTitle(p.row)),
     );
-    root.append(acts);
-  } else {
-    const wrap = el('div');
-    const box = el('div', 'dict');
-    const tp = el('div', 'tp');
-    const wave = el('div', 'wave');
-    for (let i = 0; i < 7; i++) wave.append(el('i'));
-    const num = el('span', 'num');
-    tp.append(
-      wave,
-      document.createTextNode(d.status === 'transcribing' ? 'Transcribing' : 'Listening'),
-      num,
-    );
-    const w = el('div', 'w', d.words);
-    if (d.status !== 'transcribing') w.append(el('span', 'caret'));
-    box.append(tp, w);
-    const acts = el('div', 'acts');
-    acts.style.alignItems = 'center';
-    const cancel = button('btn', 'Cancel', d.cancel);
-    const ring = el('div', 'holdbig');
-    ring.style.flex = 'none';
-    ring.append(el('div', 'ring', 'Dictate'));
-    const send = button('btn pri', 'Send', d.send);
-    if (d.status !== 'listening') send.disabled = true;
-    acts.append(cancel, ring, send);
-    wrap.append(box, acts);
-    root.append(wrap);
-    tick = (now) => {
-      const s = Math.floor(d.elapsedMs(now) / 1000);
-      num.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    };
+    if (stateOf(p.row) === 'working') hd.append(chip(p.row));
+    hd.append(slot);
+    if (p.page !== null) hd.append(button('btn page', p.page, () => p.toPage()));
+  };
+
+  let footIs = '';
+  let num: HTMLElement | null = null;
+  let words: HTMLElement | null = null;
+  const drawFoot = (): void => {
+    const f = p.foot;
+    root.classList.toggle('talking', f.kind !== 'idle');
+    const is = JSON.stringify([
+      f.kind,
+      'status' in f && f.status,
+      'muted' in f && [f.muted, f.label, f.cost],
+    ]);
+    if (is !== footIs) {
+      footIs = is;
+      num = el('span', 'num');
+      words = null;
+      const acts = el('div', 'acts');
+      if (f.kind === 'idle') {
+        foot.replaceChildren(acts);
+        acts.append(
+          labelled('btn pri', 'call', 'Call', f.call),
+          labelled('btn tint', 'read', 'One-way call', f.oneWay),
+          labelled('btn tint', 'mic', 'Dictate', f.dictate),
+        );
+      } else {
+        const box = el('div', 'dict');
+        const tp = el('div', 'tp');
+        const muted = f.kind !== 'dictating' && f.muted;
+        if (!muted) {
+          const wave = el('div', 'wave');
+          for (let i = 0; i < 7; i++) wave.append(el('i'));
+          tp.append(wave);
+        }
+        tp.append(
+          f.kind === 'dictating'
+            ? f.status === 'transcribing'
+              ? 'Transcribing'
+              : 'Listening'
+            : f.label,
+        );
+        if (f.kind !== 'dictating' && f.cost) tp.append(el('span', 'cs', formatCallCost(f.cost)));
+        tp.append(num);
+        words = el('div', 'w');
+        box.append(tp, words);
+        if (f.kind === 'dictating') {
+          const send = iconButton('btn pri', 'send', 'Send', () => f.send());
+          send.disabled = f.status !== 'listening';
+          acts.append(iconButton('btn', 'close', 'Cancel', f.cancel), send);
+        } else {
+          acts.append(
+            iconButton('btn', f.muted ? 'micOff' : 'mic', f.muted ? 'Unmute' : 'Mute', f.mute),
+            iconButton('btn end', 'call', 'End', f.end),
+          );
+        }
+        foot.replaceChildren(box, acts);
+      }
+    }
+    if (words && 'words' in f) {
+      words.hidden = f.words === '';
+      if (words.textContent !== f.words) {
+        words.textContent = f.words;
+        words.scrollTop = words.scrollHeight;
+      }
+    }
+  };
+
+  const sync = (next: ChatProps): void => {
+    p = next;
+    drawHead();
+    drawItems();
+    drawFoot();
+    settle();
+  };
+  sync(first);
+  return {
+    root,
+    sync,
+    tick(now) {
+      if (num && 'elapsedMs' in p.foot) {
+        num.textContent = formatDuration(p.foot.elapsedMs(now), 'clock');
+      }
+    },
+  };
+}
+
+// --- the bar over everything but the clock -----------------------------------
+
+export interface BarProps {
+  timers: readonly ScreenTimer[];
+  skewMs: number;
+  /** A call under way that the screen is not showing; tapping it goes back to it. */
+  call: string | null;
+  open(timerId: string): void;
+  toCall(): void;
+}
+
+/** The running timers, soonest first. */
+export function barView(p: BarProps): View {
+  const root = el('div', 'bar-t');
+  if (p.call !== null) {
+    const c = button('tchip call', '', p.toCall);
+    c.setAttribute('aria-label', p.call);
+    c.append(el('span', 'dot live'), icon('call'));
+    root.append(c);
   }
-  return { root, ...(tick ? { tick } : {}) };
+  const chips = p.timers.map((t) => {
+    const b = button(t.state === 'paused' ? 'tchip paused' : 'tchip', '', () => p.open(t.id));
+    const time = el('span', 'tm num');
+    b.append(el('span', 'n', timerName(t)), time);
+    root.append(b);
+    return { t, time };
+  });
+  return {
+    root,
+    tick(now) {
+      for (const { t, time } of chips) {
+        time.textContent = formatDuration(leftMs(t, now, p.skewMs), 'clock');
+      }
+    },
+  };
 }
 
 // --- a page ----------------------------------------------------------------
@@ -345,7 +550,6 @@ export interface PageProps {
   select(id: string): void;
   dismissPage(id: string): void;
   dismissCard(id: string): void;
-  callPatch(): void;
   openChats(): void;
 }
 
@@ -356,20 +560,24 @@ export function pageView(p: PageProps): View {
   for (const t of p.tabs) {
     const tab = el('div', t.on ? 'tab on' : 'tab');
     tab.append(document.createTextNode(t.title));
-    tab.append(button('x', '×', () => p.dismissPage(t.id)));
+    tab.append(iconButton('x', 'close', `Close ${t.title}`, () => p.dismissPage(t.id)));
     tab.addEventListener('click', (e) => {
       if (!(e.target as HTMLElement).closest('button')) p.select(t.id);
     });
     tabs.append(tab);
   }
-  if (p.interactive) tabs.append(el('span', 'sp'), button('btn quiet', 'Call Patch', p.callPatch));
+  tabs.append(barSlot());
+  if (p.interactive) {
+    const chats = iconButton('back', 'read', 'Chats', p.openChats);
+    if (p.count > 0) chats.append(el('span', 'bd', String(p.count)));
+    tabs.append(chats);
+  }
   root.append(tabs);
   if (p.cards.length > 0) {
     const strip = el('div', 'strip');
     strip.append(...p.cards.map((c) => cardEl(c, p.dismissCard)));
     root.append(strip);
   }
-  if (p.interactive) root.append(edgeTab(p.count, p.openChats));
   return { root };
 }
 
@@ -386,11 +594,14 @@ export interface TimerProps {
   pause(): void;
   cancel(): void;
   openChats(): void;
+  /** Opened from the bar: how to go back to what was showing. */
+  back?: () => void;
 }
 
 export function timerView(p: TimerProps): View {
   const t = p.timer;
   const root = fill('tm-a');
+  if (p.back) root.append(iconButton('back tm-back', 'back', 'Back', p.back));
   root.append(el('div', 'tl', timerName(t)));
   const rg = el('div', 'rg');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -411,7 +622,7 @@ export function timerView(p: TimerProps): View {
   };
   const fg = circle('var(--accent)');
   fg.setAttribute('stroke-linecap', 'round');
-  svg.append(circle('var(--bg-soft)'), fg);
+  svg.append(circle('var(--line)'), fg);
   const inner = el('div', 'in');
   const rn = el('div', 'rn num');
   inner.append(rn);
@@ -421,12 +632,17 @@ export function timerView(p: TimerProps): View {
   if (t.kind === 'timer') {
     row.append(
       button('btn', '+1 min', p.plus),
-      button('btn', t.state === 'paused' ? 'Resume' : 'Pause', p.pause),
+      iconButton(
+        'btn',
+        t.state === 'paused' ? 'play' : 'pause',
+        t.state === 'paused' ? 'Resume' : 'Pause',
+        p.pause,
+      ),
     );
   }
-  row.append(button('btn quiet', 'Cancel', p.cancel));
+  row.append(iconButton('btn quiet', 'close', 'Cancel', p.cancel));
   root.append(rg, row);
-  if (p.interactive) root.append(edgeTab(p.count, p.openChats));
+  if (p.interactive && !p.back) root.append(edgeTab(p.count, p.openChats));
   return {
     root,
     tick(now) {
@@ -442,17 +658,19 @@ export interface AlarmProps {
   timer: ScreenTimer;
   stop(): void;
   snooze(): void;
-  snoozeLabel: string;
+  /** How long a snooze is, in words. */
+  snoozeFor: string;
 }
 
 export function alarmView(p: AlarmProps): View {
   const root = fill('al al-c');
   const pulse = el('div', 'pulse');
-  pulse.append(el('div', 'w', timerName(p.timer)));
+  pulse.append(icon('bell'));
   const l = el('div', 'l', p.timer.kind === 'alarm' ? 'Alarm' : 'Timer done');
-  l.style.color = 'var(--ink-3)';
   const row = el('div', 'row');
-  row.append(button('btn', p.snoozeLabel, p.snooze), button('btn pri', 'Stop', p.stop));
-  root.append(pulse, l, row);
+  const later = labelled('btn', 'snooze', p.snoozeFor, p.snooze);
+  later.setAttribute('aria-label', `Snooze ${p.snoozeFor}`);
+  row.append(later, button('btn pri', 'Stop', p.stop));
+  root.append(pulse, el('div', 'w', timerName(p.timer)), l, row);
   return { root };
 }

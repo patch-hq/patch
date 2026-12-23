@@ -437,6 +437,8 @@ export const ChatErrorCode = openEnum([
   // spec/04 § Folders — a folder-registry edit named a path that is empty or
   // does not exist on that host.
   'folder_invalid',
+  // spec/02 § Claude Code's MCP servers — a change to Claude Code's config was refused (no such server, a file that is not JSON, a file changed under the write).
+  'claude_mcp_failed',
   // spec/04 § Spawn — a spawn naming no model landed on a host that has
   // never read a model catalogue, so it has no last-used model to take. Said
   // out loud; NEVER silently defaulted to a hard-coded model id.
@@ -2747,9 +2749,52 @@ export type McpToolInfo = z.infer<typeof McpToolInfo>;
 /** What the host last read from one MCP server: its tools, or why it could not. */
 export const McpServerTools = z.union([
   z.object({ tools: z.array(McpToolInfo) }).strict(),
+  /** The server refused the read with a 401: it needs a sign-in or a token. */
+  z.object({ needsAuth: z.literal(true) }).strict(),
   z.object({ error: z.string().min(1) }).strict(),
 ]);
 export type McpServerTools = z.infer<typeof McpServerTools>;
+
+/** Where in Claude Code's config one of its MCP servers is written (spec/02 § Claude Code's MCP servers). */
+export const ClaudeMcpOrigin = z
+  .object({
+    /** `settings`: `~/.claude/settings.json`; `claude`: the global `mcpServers` of Claude's config; `project`: that config's entry for `folder`; `mcpjson`: `folder/.mcp.json`. */
+    file: z.enum(['settings', 'claude', 'project', 'mcpjson']),
+    /** The project's folder: present for `project` and `mcpjson`. */
+    folder: z.string().min(1).optional(),
+  })
+  .strict();
+export type ClaudeMcpOrigin = z.infer<typeof ClaudeMcpOrigin>;
+
+/** How one of Claude Code's servers is reached, as its config writes it. */
+export const ClaudeMcpTarget = z.union([
+  z
+    .object({
+      command: z.string().min(1),
+      args: z.array(z.string()),
+      env: z.record(z.string(), z.string()),
+    })
+    .strict(),
+  z.object({ url: z.string().url() }).strict(),
+]);
+export type ClaudeMcpTarget = z.infer<typeof ClaudeMcpTarget>;
+
+/** One MCP server in Claude Code's config, as a host reports it. */
+export const ClaudeMcpEntry = z
+  .object({
+    name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    origin: ClaudeMcpOrigin,
+    /** As written in the file; absent when it has neither a command nor an address. */
+    server: ClaudeMcpTarget.optional(),
+    /** The address it is reached at: its `url`, or the address a stdio `mcp-remote` bridge names. */
+    remoteUrl: z.string().url().optional(),
+    /** This host has it switched on (the default). */
+    on: z.boolean(),
+    /** Why the host cannot load it. */
+    problem: z.string().min(1).optional(),
+  })
+  .strict();
+export type ClaudeMcpEntry = z.infer<typeof ClaudeMcpEntry>;
 
 /** The whole list, names unique. */
 export const McpServerList = z
@@ -4401,13 +4446,8 @@ export const HostInfoEvent = z
      * enabled for chats on this host (spec/14 § Agent behavior).
      */
     harnessMemoryEnabled: z.boolean(),
-    /**
-     * Entries in Claude's own config (`~/.claude.json`, `~/.claude/settings.json`)
-     * this host cannot load as MCP servers, with why (Settings → MCP).
-     */
-    unsupportedMcpEntries: z.array(
-      z.object({ name: z.string().min(1), reason: z.string().min(1) }).strict(),
-    ),
+    /** The MCP servers in Claude Code's own config on this host, every scope (Settings → Tools). */
+    claudeMcp: z.array(ClaudeMcpEntry),
     /**
      * Whether this host holds system sleep off while on AC power, between
      * turns as well as during them (Settings → Hosts).
@@ -6871,6 +6911,11 @@ export const HostSettingsEvent = z
     ...hostIdField,
     /** Hold system sleep off while this host is on AC power (default on). */
     keepAwakeOnAc: z.boolean().optional(),
+    /** Switch one of Claude Code's MCP servers on or off on this host. */
+    claudeMcpSet: z
+      .object({ name: ClaudeMcpEntry.shape.name, on: z.boolean() })
+      .strict()
+      .optional(),
     /** Read every MCP server's tools again now. */
     refreshMcpTools: z.literal(true).optional(),
   })
@@ -7008,6 +7053,29 @@ export const HostFolderAddEvent = z
   })
   .strict();
 export type HostFolderAddEvent = z.infer<typeof HostFolderAddEvent>;
+
+/** Surface → host: change one of Claude Code's MCP servers in that host's Claude config (spec/02). */
+export const HostClaudeMcpSaveEvent = z
+  .object({
+    type: z.literal('host.claude_mcp_save'),
+    ...hostIdField,
+    name: ClaudeMcpEntry.shape.name,
+    origin: ClaudeMcpOrigin,
+    server: ClaudeMcpTarget,
+  })
+  .strict();
+export type HostClaudeMcpSaveEvent = z.infer<typeof HostClaudeMcpSaveEvent>;
+
+/** Surface → host: remove one of Claude Code's MCP servers from that host's Claude config. */
+export const HostClaudeMcpRemoveEvent = z
+  .object({
+    type: z.literal('host.claude_mcp_remove'),
+    ...hostIdField,
+    name: ClaudeMcpEntry.shape.name,
+    origin: ClaudeMcpOrigin,
+  })
+  .strict();
+export type HostClaudeMcpRemoveEvent = z.infer<typeof HostClaudeMcpRemoveEvent>;
 
 /** Surface → host: drop a designated project root on that host. */
 export const HostFolderRemoveEvent = z
@@ -7854,10 +7922,9 @@ export const PatchJobsResponseEvent = z
     /** When `ok`, `result` carries the operation's return value (Job, Job[], or null). */
     ok: z.boolean(),
     result: z.unknown().optional(),
-    /** When !ok, `error.code` is one of `not_found` | `invalid_input` | `internal`. */
     error: z
       .object({
-        code: z.enum(['not_found', 'invalid_input', 'internal', 'offline']),
+        code: openEnum(['not_found', 'invalid_input', 'internal', 'offline']),
         message: z.string(),
       })
       .strict()
@@ -7916,7 +7983,7 @@ export const PatchWebhooksResponseEvent = z
     result: z.unknown().optional(),
     error: z
       .object({
-        code: z.enum(['not_found', 'invalid_input', 'forbidden', 'conflict', 'internal']),
+        code: openEnum(['not_found', 'invalid_input', 'forbidden', 'conflict', 'internal']),
         message: z.string(),
       })
       .strict()
@@ -11279,6 +11346,8 @@ export const HOST_ADDRESSED_SURFACE_EVENTS = [
   'host.update',
   'host.folder_add',
   'host.folder_remove',
+  'host.claude_mcp_save',
+  'host.claude_mcp_remove',
   'host.backend_add_account',
   'host.backend_usage_refresh',
   'host.voice_catalog_refresh',
@@ -11390,6 +11459,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostRestartingEvent,
   HostUpdateFailedEvent,
   HostFolderAddEvent,
+  HostClaudeMcpSaveEvent,
+  HostClaudeMcpRemoveEvent,
   HostFolderRemoveEvent,
   ServerMoveProgressEvent,
   ServerMoveStartEvent,
@@ -11747,6 +11818,8 @@ export const EVENT_SCHEMAS = {
   'host.update_failed': HostUpdateFailedEvent,
   'host.folder_add': HostFolderAddEvent,
   'host.folder_remove': HostFolderRemoveEvent,
+  'host.claude_mcp_save': HostClaudeMcpSaveEvent,
+  'host.claude_mcp_remove': HostClaudeMcpRemoveEvent,
   'server.move.progress': ServerMoveProgressEvent,
   'server.move.start': ServerMoveStartEvent,
   'server.endpoint': ServerEndpointEvent,
