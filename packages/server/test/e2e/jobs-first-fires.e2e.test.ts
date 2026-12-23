@@ -2,7 +2,6 @@
 // is the only mock): the first makes the chat and the rest message it, and none of them is lost.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import type { SdkRunOptions } from '@patch/host';
 import { startHarness, until as waitFor, type E2EHarness } from './harness.js';
 
 interface Run {
@@ -22,7 +21,7 @@ describe('fires into a chat still being made [real server + host]', () => {
     h = await startHarness({
       unsyncedOutbox: true,
       wrapSdk: (mock) => ({
-        run: (o: SdkRunOptions) => {
+        run: (o) => {
           prompts.push(String(o.prompt));
           return mock.run(o);
         },

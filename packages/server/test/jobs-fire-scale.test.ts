@@ -168,7 +168,7 @@ describe('releasing held fires at scale', () => {
           get: () => job as never,
           list: () => [],
           onChange: () => () => undefined,
-          expireOneOff: () => false,
+          expireOneOff: () => null,
           disable: () => undefined as never,
         },
       });

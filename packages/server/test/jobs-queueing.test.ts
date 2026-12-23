@@ -66,7 +66,9 @@ describe('job queueing modes', () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-queueing-'));
     now = 1_000_000;
     link = new InProcessHostLink();
-    link.onEvent((e) => e.type === 'chat.spawned' && roster.add(e.chatId));
+    link.onEvent((e) => {
+      if (e.type === 'chat.spawned') roster.add(e.chatId);
+    });
     let n = 0;
     disp = new JobDispatcher({
       dataDir: dir,
