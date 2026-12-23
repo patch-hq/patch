@@ -11267,6 +11267,8 @@ export const AuthOkEvent = z
     protocol: z.number().int().positive(),
     /** The server's build version (`1.1.2890`), for saying which side is behind. */
     serverVersion: z.string().min(1).optional(),
+    /** Sent to a host by a server that moves and acts on calls (`patch.call_switch`, `patch.call_action`). */
+    callMoves: z.boolean().optional(),
     /**
      * Sent to a surface by a server that answers `chat.history_request` and runs
      * the account feed (`feed.resume`, spec/03 § Account feed). Every current

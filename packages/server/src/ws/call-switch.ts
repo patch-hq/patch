@@ -19,6 +19,8 @@ import type { CallRelay } from './call-relay.js';
 
 /** How long the target host has to take a call; under the 15 seconds the asking host waits. */
 export const CALL_TAKE_TIMEOUT_MS = 10_000;
+/** Far more changes than a call sees while it is being taken. */
+const TAKEN_REV_LEAD = 1_000;
 /** A clip runs for up to two minutes, and is answered once it has been heard. */
 const CALL_ACTION_ROUTE_TTL_MS = 5 * 60_000;
 
@@ -162,7 +164,11 @@ export class CallSwitcher {
     }
     const left = await d.chat(from.record.chatId);
     const answer = await this.take(target.hostId, {
-      record: from.record,
+      // The old host goes on changing its record until it is released: the taken one stays newer.
+      record:
+        from.hostId === target.hostId
+          ? from.record
+          : { ...from.record, rev: from.record.rev + TAKEN_REV_LEAD },
       chatId,
       fromName: left === undefined ? from.record.chatId : nameOf(left),
       toName,
@@ -176,6 +182,23 @@ export class CallSwitcher {
         'calls: the move was refused',
       );
       return refused(why.code, why.message);
+    }
+    if (from.hostId !== target.hostId) {
+      // The user may have hung up, paused or gone to another device meanwhile: that stands.
+      const now = d.calls.find({ callId })?.record;
+      if (
+        now === undefined ||
+        now.surfaceId !== from.record.surfaceId ||
+        (now.state === 'paused') !== (from.record.state === 'paused')
+      ) {
+        d.calls.release(target.hostId, callId);
+        return now === undefined
+          ? { moved: false, none: true }
+          : refused(
+              'call_changed',
+              'The call changed while it was moving, so it stays where it is.',
+            );
+      }
     }
     d.calls.moved(answer.record, target.hostId, toName);
     d.logger.info(
@@ -256,10 +279,17 @@ export class CallSwitcher {
         error: { code: 'host_offline', message: `${d.refuseAway(on.hostId).message}.` },
       });
     }
+    if (!d.callMoves(on.hostId)) {
+      const message = `Patch on ${d.hostLabel(on.hostId)} needs updating first.`;
+      return answer({ ok: false, error: { code: 'host_too_old', message } });
+    }
+    if (!d.sendToHost(on.hostId, { ...event, targetChatId: on.record.chatId })) {
+      const message = `${d.hostLabel(on.hostId)} cannot be reached.`;
+      return answer({ ok: false, error: { code: 'host_offline', message } });
+    }
     const timer = setTimeout(() => this.actions.delete(event.requestId), CALL_ACTION_ROUTE_TTL_MS);
     timer.unref();
     this.actions.set(event.requestId, { hostId: fromHostId, timer });
-    d.sendToHost(on.hostId, { ...event, targetChatId: on.record.chatId });
   }
 
   /** The chat of the voice agent call the user is on, newest first. */

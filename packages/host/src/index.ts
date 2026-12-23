@@ -422,6 +422,7 @@ async function startHost(
     },
     onAuthed: (send, greeting_) => {
       greeting.onAuthed(send, greeting_);
+      remote.serverMovesCalls(greeting_.callMoves === true);
       selfUpdate.serverRunning(greeting_.serverVersion);
       selfUpdate.checkNow();
       // The network is back for the server, so likely for the providers too.

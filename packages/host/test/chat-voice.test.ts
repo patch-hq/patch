@@ -862,6 +862,34 @@ describe('chat voice glue', () => {
     expect(lines()).toHaveLength(2);
   });
 
+  it('move call: a take the server gave up on while it was being prepared does nothing', async () => {
+    const { daemon, folder, glue, events, calls } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    const taking = glue.takeCall({
+      type: 'call.take',
+      requestId: 'r',
+      record: {
+        callId: 'call-9',
+        kind: 'direct',
+        chatId: 'far-chat',
+        state: 'live',
+        surfaceId: 'phone',
+        surfaceKind: 'mobile',
+        sessionId: null,
+        startedAt: 1,
+        rev: 7,
+      },
+      chatId,
+      fromName: 'Far away',
+      toName: 'Garden',
+      message: 'the curtains are done',
+    });
+    glue.releaseCall('call-9', 'another chat');
+    await expect(taking).rejects.toThrow('stopped waiting');
+    expect(calls.snapshot()).toEqual([]);
+    expect(messagesOn(events, chatId)).toEqual([]);
+  });
+
   it('move call: a voice agent call this host cannot run is refused before anything changes', async () => {
     const { daemon, folder, glue, calls } = setup({
       callRefusal: () => 'Add an ElevenLabs key first.',

@@ -89,6 +89,41 @@ describe('switching a call to another chat', () => {
     expect(calls.records()).toEqual([record]);
   });
 
+  /** Start the move, let the old host say `change`, then answer that the far host took the call. */
+  async function takenWhile(change: Partial<CallRecord>) {
+    const b = build();
+    const moving = b.switcher.switchCall('call-1', 'far');
+    await settle();
+    const take = b.sent('call.take')[0]!.event as Extract<WireEvent, { type: 'call.take' }>;
+    b.calls.fromHost('h1', { type: 'call.record', record: { ...live, rev: 6, ...change } });
+    const record: CallRecord = {
+      ...take.record,
+      chatId: 'far',
+      state: 'connecting',
+      rev: take.record.rev + 1,
+    };
+    const { requestId } = take;
+    await b.switcher.fromHost({ type: 'call.take.response', requestId, ok: true, record }, 'h2');
+    return { ...b, result: await moving };
+  }
+
+  it.each<[string, Partial<CallRecord>]>([
+    ['ended', { state: 'ended', endReason: 'ended_by_user' }],
+    ['paused', { state: 'paused', pauseReason: 'button', sessionId: null }],
+    ['taken by another device', { surfaceId: 'desk', surfaceKind: 'desktop' }],
+  ])('a call %s while it is being taken stays as the user left it', async (_what, change) => {
+    const { result, sent, calls } = await takenWhile(change);
+    expect(result).toMatchObject({ moved: false });
+    expect(sent('call.release')).toMatchObject([{ hostId: 'h2' }]);
+    expect(calls.records().some((r) => r.chatId === 'far')).toBe(false);
+  });
+
+  it('what the old host said meanwhile never outranks the record as taken', async () => {
+    const { result, calls } = await takenWhile({ state: 'lost' });
+    expect(result).toMatchObject({ moved: true });
+    expect(calls.records()[0]!.rev).toBeGreaterThan(6);
+  });
+
   it('answers a chat with no call, a chat that does not exist, and the chat it is on', async () => {
     const { switcher, sent } = build();
     const ask = async (fromChatId: string, targetChatId: string) => {
@@ -129,6 +164,15 @@ describe('acting on a call from a chat on another host', () => {
     await switcher.fromHost({ ...answer, outcome: 'said' }, 'h1');
     expect(sent('patch.call_action.response')).toMatchObject([
       { hostId: 'h2', event: { outcome: 'said' } },
+    ]);
+  });
+
+  it('says at once that the host running the call is too old to act on it', async () => {
+    const { switcher, sent } = build({ old: ['h1'] });
+    await switcher.fromHost(say, 'h2');
+    expect(sent('patch.call_action')).toEqual([]);
+    expect(sent('patch.call_action.response')).toMatchObject([
+      { hostId: 'h2', event: { ok: false, error: { code: 'host_too_old' } } },
     ]);
   });
 

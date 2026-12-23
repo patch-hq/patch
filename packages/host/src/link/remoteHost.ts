@@ -81,6 +81,16 @@ export function createRemoteHost(d: RemoteHostDeps) {
       );
     }
   };
+  let movesCalls = false;
+  /** A server that predates moving calls drops the frame unread, so it is said at once. */
+  const assertServerMovesCalls = (tool: string): void => {
+    assertServerReads(tool);
+    if (movesCalls) return;
+    throw new RemoteRelayError(
+      'server_too_old',
+      `${tool}: the Patch server needs updating before it can do this`,
+    );
+  };
   const didNotAnswer =
     (tool: string): (() => string) =>
     () =>
@@ -205,12 +215,16 @@ export function createRemoteHost(d: RemoteHostDeps) {
         () => `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,
       );
     },
+    /** What the server said of itself in its greeting. */
+    serverMovesCalls(moves: boolean): void {
+      movesCalls = moves;
+    },
     async switchCallViaServer(req: {
       fromChatId: string;
       targetChatId: string;
       message?: string;
     }): Promise<{ callId?: string }> {
-      assertServerReads('patch_switch_call');
+      assertServerMovesCalls('patch_switch_call');
       return await switches.call(
         (requestId) => ({
           type: 'patch.call_switch',
@@ -225,7 +239,9 @@ export function createRemoteHost(d: RemoteHostDeps) {
     },
     /** Act on a call another host runs: what came of it, `no_call` when there is none. */
     async callActionViaServer(req: Target & { action: CallAction }): Promise<string> {
-      assertServerReads('the call');
+      // Nothing is said into a call elsewhere through a server that cannot: the chat rings, as it did.
+      if (req.action.kind === 'say' && !movesCalls) return 'no_call';
+      assertServerMovesCalls('the call');
       return await callActions.call(
         (requestId) => ({ type: 'patch.call_action', requestId, ...req }),
         didNotAnswer('the call'),

@@ -68,7 +68,11 @@ export async function assembleControl(d: ControlDeps) {
       { targetChatId, action },
       { chatVoice: d.chatVoice, audioServer },
     );
-    return here === 'no_call'
+    // A chat's call is run by the chat's host, so for a chat here that is the whole answer. A line to
+    // say goes to the call the user is on, whichever chat that is.
+    const answered =
+      here !== 'no_call' || (action.kind !== 'say' && daemon.chatState.has(targetChatId));
+    return !answered
       ? await callActionViaServer({ sourceChatId: targetChatId, targetChatId, action })
       : here;
   };

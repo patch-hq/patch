@@ -838,6 +838,9 @@ export function createChatVoice(deps: {
       );
   }
 
+  /** Takes still being prepared; a release while one is means the server has given up on it. */
+  const takesUnderway = new Map<string, { givenUp: boolean }>();
+
   /** The server moves a call to a chat here, from this host or another: run it, or throw why not. */
   async function takeCall(req: CallTakeEvent): Promise<CallRecord> {
     const { records } = deps;
@@ -846,7 +849,13 @@ export function createChatVoice(deps: {
     const { callId } = record;
     if (!deps.isLocal(chatId)) throw new Error(`The chat "${req.toName}" is not here any more.`);
     // Read first: a chat that cannot be read is not moved to.
-    const context = await startContext(chatId);
+    const underway = { givenUp: false };
+    takesUnderway.set(callId, underway);
+    const context = await startContext(chatId).finally(() => {
+      if (takesUnderway.get(callId) === underway) takesUnderway.delete(callId);
+    });
+    if (underway.givenUp)
+      throw new Error('the server stopped waiting for this host to take the call');
     const here = records.get(callId);
     if (record.kind === 'agent' && here === undefined && record.state !== 'paused') {
       const refusal = deps.callRefusal?.() ?? null;
@@ -1025,6 +1034,8 @@ export function createChatVoice(deps: {
     takeCall,
 
     releaseCall(callId, toName) {
+      const underway = takesUnderway.get(callId);
+      if (underway !== undefined) underway.givenUp = true;
       const record = deps.records?.get(callId);
       if (record === undefined) return;
       note(record.chatId, `Call switched to ${toName}`);

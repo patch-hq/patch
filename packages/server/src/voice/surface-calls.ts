@@ -60,8 +60,14 @@ export class SurfaceCalls {
   }
 
   /** `POST /api/voice/direct/end`. */
-  endDirect(surfaceId: string, chatId: string): void {
+  endDirect(surfaceId: string, chatId: string, callId?: string): void {
     this.direct.delete(SurfaceCalls.key(surfaceId, chatId));
+    // A call that has moved is still kept under the chat it started on.
+    for (const [key, held] of this.direct) {
+      if (callId !== undefined && held.surfaceId === surfaceId && held.callId === callId) {
+        this.direct.delete(key);
+      }
+    }
     this.changed(surfaceId);
   }
 
