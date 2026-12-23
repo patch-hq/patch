@@ -57,6 +57,7 @@ describe('open check (browser)', () => {
       credential: 'jwt',
       launch: () => chromium.launch(),
       timeoutMs: 3000,
+      retryDelayMs: 1,
     });
     expect(results[0].ok).toBe(true);
     expect(results[1].ok).toBe(false);
@@ -71,8 +72,30 @@ describe('open check (browser)', () => {
       credential: 'jwt',
       launch: () => chromium.launch(),
       timeoutMs: 2000,
+      retryDelayMs: 1,
     });
     expect(r.ok).toBe(false);
+  });
+
+  it('an entrance that times out once just after a restart, then loads, passes', async () => {
+    let hits = 0;
+    const slow = await serve((_q, res) => {
+      if (hits++ === 0) {
+        // Never answers: the first load hits the page timeout.
+        setTimeout(() => res.destroy(), 3000).unref();
+        return;
+      }
+      html(res, page(`document.getElementById('root').append(document.createElement('main'))`));
+    });
+    const [r] = await checkEntrances({
+      urls: [slow.url],
+      credential: 'jwt',
+      launch: () => chromium.launch(),
+      timeoutMs: 1000,
+      retryDelayMs: 1,
+    });
+    expect(r.ok).toBe(true);
+    expect(hits).toBe(2);
   });
 
   it('the script signs in locally, loads the entrance, exits 0 when it mounts and 1 when blank', async () => {
@@ -119,5 +142,5 @@ describe('open check (browser)', () => {
     const bad = await run();
     expect(bad.code, bad.out).toBe(1);
     expect(bad.out).toMatch(/BLANK/);
-  }, 60_000);
+  }, 120_000);
 });
