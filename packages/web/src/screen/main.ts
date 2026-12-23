@@ -13,7 +13,7 @@ import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { DeviceControlOutbound } from '@patch/wire/device-control';
 import type { DeviceControlInbound } from '@patch/wire/device-control';
-import { callElapsedMs } from '@patch/wire/audio';
+import { callElapsedMs, ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
 import type { GlanceCard, ScreenPage } from '@patch/wire';
 import {
   SNOOZE_SECONDS,
@@ -55,7 +55,13 @@ import { OneWayCall } from './oneWay.js';
 import { pageDocument, savedState } from './pageState.js';
 import { startRecording } from '../lib/voiceRecorder.js';
 import { getActiveWs } from '../api/ws.js';
-import { formatDuration, listedRows, useChatStore, type ChatRow } from '@patch/client';
+import {
+  formatDuration,
+  listedRows,
+  requirePreferences,
+  useChatStore,
+  type ChatRow,
+} from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
@@ -175,6 +181,8 @@ document.body.append(mainEl, boxEl, bubblesEl, dismissFull, statusEl);
 
 let socket: WebSocket | null = null;
 let token = '';
+/** This screen's surface id, from its token; set before anything can be pressed. */
+let screenId = '';
 
 function send(frame: DeviceControlInbound): void {
   if (native) {
@@ -279,10 +287,15 @@ function endOneWay(): void {
 
 function beginOneWay(chatId: string): void {
   if (oneWay || dictating || useVoiceStore.getState().call) return;
+  // The server refuses these words too; this says why before the microphone opens.
+  if (!requirePreferences().voiceTrustedDevices.includes(screenId)) {
+    showStatus(ONE_WAY_UNTRUSTED);
+    return;
+  }
   const call = new OneWayCall({
     record: () => startRecording(),
     dictate: (hooks, rec) => startDictation(chatId, hooks, rec),
-    send: (text) => sendDictation(chatId, text),
+    send: (text) => sendDictation(chatId, text, { spoken: true }),
     changed: render,
     ended: (error) => {
       oneWay = null;
@@ -1010,6 +1023,7 @@ function start(stored: string | null): void {
   let deviceId: string;
   try {
     deviceId = deviceIdOf(token);
+    screenId = deviceId;
   } catch (e) {
     localStorage.removeItem(TOKEN_KEY);
     setup(`This screen's token is not valid: ${(e as Error).message}`);

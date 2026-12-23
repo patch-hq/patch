@@ -2,12 +2,13 @@
 
 import { relativeTime, usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
-import { useState } from 'react';
+import { useState, Fragment } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 
 import { useUiStore } from '../../stores/uiStore.js';
 import { AddDevice } from '../../components/AddDevice.js';
+import { VoiceTrustRow } from './VoiceTrust.js';
 import { LinkDeviceQr } from '../../components/LinkDeviceQr.js';
 import { Disclosure, Group, Note, OnlineDot, Row } from './ui.js';
 
@@ -222,7 +223,10 @@ export function ScreensGroup(): JSX.Element {
       ) : (
         <>
           {screens.map((d) => (
-            <DeviceRow key={d.surfaceId} device={d} onRevoke={revoke} />
+            <Fragment key={d.surfaceId}>
+              <DeviceRow device={d} onRevoke={revoke} />
+              <VoiceTrustRow surfaceId={d.surfaceId} />
+            </Fragment>
           ))}
           {addButton ? <Row title="Add another">{addButton}</Row> : null}
         </>

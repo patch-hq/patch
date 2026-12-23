@@ -11,10 +11,21 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Logger } from 'pino';
-import type { ChatInputSource } from '@patch/wire';
+import type { ChatInputSource, SpeakerStamp } from '@patch/wire';
 import { ChatStateMap } from './chatState.js';
 import type { SdkPermissionMode } from './chatState.js';
 import type { MetaStore, NewChatMeta } from './meta.js';
+
+/**
+ * Who spoke, inside a voice turn's tag, so the agent knows. Empty on a person's own device. A name
+ * cannot close the tag: its brackets are dropped.
+ */
+export function speakerTag(speaker: SpeakerStamp | undefined): string {
+  if (speaker === undefined) return '';
+  const who = speaker.name?.replace(/[[\]•\n]/g, '') ?? 'not identified';
+  const how = speaker.by === 'trusted-device' ? 'trusted device' : speaker.role;
+  return ` • speaker: ${who}, ${how}`;
+}
 
 /**
  * Derive the per-turn `voicePrefix` tag for an inbound `chat.input` that
@@ -36,10 +47,10 @@ import type { MetaStore, NewChatMeta } from './meta.js';
  */
 export function voicePrefixForSource(source: ChatInputSource | undefined): string | undefined {
   if (source?.kind === 'voice-device') {
-    return `[voice • device:${source.deviceId}] `;
+    return `[voice • device:${source.deviceId}${speakerTag(source.speaker)}] `;
   }
   if (source?.kind === 'voice-app') {
-    return `[voice • ${source.surfaceKind}] `;
+    return `[voice • ${source.surfaceKind}${speakerTag(source.speaker)}] `;
   }
   return undefined;
 }
