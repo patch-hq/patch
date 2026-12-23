@@ -65,7 +65,7 @@ test.describe('sidebar brand-row overflow', () => {
     const sidebar = page.getByTestId('sidebar');
     await expect(sidebar).toBeVisible();
 
-    // The dev badge is present here (the harness IS the vite dev server), which
+    // The dev badge is present here (the harness is a development build), which
     // is exactly the condition that used to push the cluster out of the box.
     await expect(page.getByTestId('dev-source-badge')).toBeVisible();
 
