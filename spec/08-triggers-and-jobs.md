@@ -232,7 +232,7 @@ Anything that ends or changes a subscription without the chat asking is said to 
 
 Optional JSONata expression applied to the trigger payload. Returns truthy → action fires. Returns falsy → action skipped (logged as `filter rejected`, not a run).
 
-A filter is evaluated on its own thread, one at a time, bounded to 500 ms and 64 MB. One that runs past either is stopped and is a filter error saying which; so is one that arrives while 1000 are already waiting.
+A filter is evaluated in its own process, one at a time, bounded to 500 ms and a 256 MB heap. One that runs past either is stopped and is a filter error saying which; so is one that arrives while 1000 are already waiting.
 
 ```json
 "filter": "payload.action = 'closed' and payload.pull_request.merged = true and payload.pull_request.base.ref = 'main'"

@@ -708,11 +708,8 @@ describe('registerHost (QR pairing flow)', () => {
       if (url.includes('/register/start')) {
         return jsonResponse(200, { nonce: 'nonce-xyz', expiresAt: Date.now() + 60_000 });
       }
-      // The host now posts complete itself; the SERVER mints the daemonKey.
+      // The SERVER mints the daemonKey and answers the request that redeemed the code.
       if (url.includes('/register/complete')) {
-        return jsonResponse(200, { ok: true });
-      }
-      if (url.includes('/register/await')) {
         return jsonResponse(200, { daemonKey: 'signed.jwt.token' });
       }
       throw new Error(`unexpected url ${url}`);
@@ -732,7 +729,7 @@ describe('registerHost (QR pairing flow)', () => {
     expect(result.hostId).toBe('daemon-ulid');
     expect(calls[0]).toContain('/api/auth/daemon/register/start');
     expect(calls[1]).toContain('/api/auth/daemon/register/complete');
-    expect(calls[2]).toContain('/api/auth/daemon/register/await?nonce=nonce-xyz');
+    expect(calls).toHaveLength(2);
 
     // The caller persists the key; confirm it lands atomically with mode 0600.
     writeDaemonKey(home, result.daemonKey);
@@ -740,7 +737,7 @@ describe('registerHost (QR pairing flow)', () => {
     expect(statSync(hostKeyPath(home)).mode & 0o777).toBe(0o600);
   });
 
-  it('with a prePairedNonce (surface-initiated add-daemon QR) skips register/start and awaits directly', async () => {
+  it('with a prePairedNonce (surface-initiated add-daemon QR) skips register/start and completes directly', async () => {
     const calls: string[] = [];
     let qrRendered = false;
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
@@ -750,9 +747,6 @@ describe('registerHost (QR pairing flow)', () => {
         throw new Error('register/start must NOT be called when a surface issued the nonce');
       }
       if (url.includes('/register/complete')) {
-        return jsonResponse(200, { ok: true });
-      }
-      if (url.includes('/register/await')) {
         return jsonResponse(200, { daemonKey: 'surface.signed.jwt' });
       }
       throw new Error(`unexpected url ${url}`);
@@ -772,44 +766,12 @@ describe('registerHost (QR pairing flow)', () => {
     });
 
     expect(result.daemonKey).toBe('surface.signed.jwt');
-    // It went straight to complete+await against the surface-issued nonce; no
+    // It went straight to complete against the surface-issued nonce; no
     // start, no terminal QR render (the surface already showed the QR).
     expect(calls.every((u) => !u.includes('/register/start'))).toBe(true);
     expect(calls[0]).toContain('/api/auth/daemon/register/complete');
-    expect(calls[1]).toContain('/api/auth/daemon/register/await?nonce=surface-nonce-1');
+    expect(calls).toHaveLength(1);
     expect(qrRendered).toBe(false);
-  });
-
-  it('re-issues start with a fresh QR after a 408 await timeout', async () => {
-    let awaitCalls = 0;
-    let startCalls = 0;
-    const renderedNonces: string[] = [];
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('/register/start')) {
-        startCalls += 1;
-        return jsonResponse(200, { nonce: `nonce-${startCalls}`, expiresAt: 0 });
-      }
-      if (url.includes('/register/complete')) {
-        return jsonResponse(200, { ok: true });
-      }
-      // first await times out (408), second succeeds.
-      awaitCalls += 1;
-      if (awaitCalls === 1) return jsonResponse(408, null);
-      return jsonResponse(200, { daemonKey: 'jwt-2' });
-    });
-
-    const result = await registerHost({
-      serverUrl: 'http://server:3000',
-      patchHome: home,
-      logger: silent,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
-      renderQr: (nonce) => renderedNonces.push(nonce),
-    });
-
-    expect(result.daemonKey).toBe('jwt-2');
-    expect(startCalls).toBe(2);
-    expect(renderedNonces).toEqual(['nonce-1', 'nonce-2']);
   });
 
   it('retries (does NOT crash) when register/start returns 400 before the server is bootstrapped', async () => {
@@ -929,7 +891,6 @@ describe('registerHost (QR pairing flow)', () => {
         if (startCalls === 1) return jsonResponse(200, { nonce: 'n' }); // missing expiresAt
         return jsonResponse(200, { nonce: 'n2', expiresAt: Date.now() + 60_000 });
       }
-      if (url.includes('/register/complete')) return jsonResponse(200, { ok: true });
       return jsonResponse(200, { daemonKey: 'jwt-malformed-start-recovery' });
     });
     const result = await registerHost({
@@ -954,7 +915,6 @@ describe('registerHost (QR pairing flow)', () => {
       if (url.includes('/register/complete')) {
         completeCalls += 1;
         if (completeCalls === 1) return jsonResponse(409, { error: 'nonce already used' });
-        return jsonResponse(200, { ok: true });
       }
       return jsonResponse(200, { daemonKey: 'jwt-complete-recovery' });
     });
@@ -970,17 +930,15 @@ describe('registerHost (QR pairing flow)', () => {
     expect(completeCalls).toBe(2);
   });
 
-  it('retries (transient) when register/await responds non-408 non-ok (e.g. 500)', async () => {
-    let awaitCalls = 0;
+  it('retries (transient) when register/complete answers without a daemonKey', async () => {
+    let completeCalls = 0;
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/register/start')) {
         return jsonResponse(200, { nonce: 'n', expiresAt: Date.now() + 60_000 });
       }
-      if (url.includes('/register/complete')) return jsonResponse(200, { ok: true });
-      awaitCalls += 1;
-      if (awaitCalls === 1) return jsonResponse(500, { error: 'server hiccup' });
-      return jsonResponse(200, { daemonKey: 'jwt-await-500-recovery' });
+      completeCalls += 1;
+      return jsonResponse(200, { daemonKey: completeCalls === 1 ? '' : 'jwt-second' });
     });
     const result = await registerHost({
       serverUrl: 'http://server:3000',
@@ -990,43 +948,18 @@ describe('registerHost (QR pairing flow)', () => {
       renderQr: () => undefined,
       delay: async () => undefined,
     });
-    expect(result.daemonKey).toBe('jwt-await-500-recovery');
-    expect(awaitCalls).toBe(2);
+    expect(result.daemonKey).toBe('jwt-second');
+    expect(completeCalls).toBe(2);
   });
 
-  it('retries (transient) when register/await responds 200 with a malformed/empty daemonKey', async () => {
-    let awaitCalls = 0;
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('/register/start')) {
-        return jsonResponse(200, { nonce: 'n', expiresAt: Date.now() + 60_000 });
-      }
-      if (url.includes('/register/complete')) return jsonResponse(200, { ok: true });
-      awaitCalls += 1;
-      if (awaitCalls === 1) return jsonResponse(200, { daemonKey: '' }); // empty -> malformed
-      return jsonResponse(200, { daemonKey: 'jwt-malformed-await-recovery' });
-    });
-    const result = await registerHost({
-      serverUrl: 'http://server:3000',
-      patchHome: home,
-      logger: silent,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
-      renderQr: () => undefined,
-      delay: async () => undefined,
-    });
-    expect(result.daemonKey).toBe('jwt-malformed-await-recovery');
-    expect(awaitCalls).toBe(2);
-  });
-
-  it('passes a real (non-aborted) AbortSignal through to registerAwait on a full successful round trip', async () => {
+  it('passes a real (non-aborted) AbortSignal through to register/complete on a full successful round trip', async () => {
     const controller = new AbortController();
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/register/start')) {
         return jsonResponse(200, { nonce: 'n', expiresAt: Date.now() + 60_000 });
       }
-      if (url.includes('/register/complete')) return jsonResponse(200, { ok: true });
-      // The await call must have been made WITH the signal wired through.
+      // The complete call must have been made WITH the signal wired through.
       expect(init?.signal).toBe(controller.signal);
       return jsonResponse(200, { daemonKey: 'jwt-with-signal' });
     });
@@ -1050,7 +983,6 @@ describe('registerHost (QR pairing flow)', () => {
         if (startCalls === 1) return jsonResponse(400, { error: 'not ready' });
         return jsonResponse(200, { nonce: 'n', expiresAt: Date.now() + 60_000 });
       }
-      if (url.includes('/register/complete')) return jsonResponse(200, { ok: true });
       return jsonResponse(200, { daemonKey: 'jwt-empty-schedule' });
     });
     const delays: number[] = [];
@@ -1078,7 +1010,6 @@ describe('registerHost (QR pairing flow)', () => {
         if (url.includes('/register/start')) {
           return jsonResponse(200, { nonce: 'nonce-default-qr', expiresAt: Date.now() + 60_000 });
         }
-        if (url.includes('/register/complete')) return jsonResponse(200, { ok: true });
         return jsonResponse(200, { daemonKey: 'jwt-default-qr' });
       });
       const result = await registerHost({
@@ -1126,7 +1057,6 @@ describe('registerHost (QR pairing flow)', () => {
         if (startCalls === 1) return jsonResponse(400, { error: 'not ready yet' });
         return jsonResponse(200, { nonce: 'n', expiresAt: Date.now() + 60_000 });
       }
-      if (url.includes('/register/complete')) return jsonResponse(200, { ok: true });
       return jsonResponse(200, { daemonKey: 'jwt-real-delay' });
     });
     const result = await registerHost({

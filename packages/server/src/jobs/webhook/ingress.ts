@@ -240,28 +240,34 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
       done(null, (body as Buffer).toString('utf8'));
     });
 
-    const rateLimit = ingressRateLimit({ logger: deps.logger });
+    /** The address a request names, or null: a malformed id names no file. */
+    const addressOf = (id: string) => (ADDRESS_ID_REGEX.test(id) ? deps.jobs.getAddress(id) : null);
+    const rateLimit = ingressRateLimit({
+      logger: deps.logger,
+      isAddress: (id) => addressOf(id) !== null,
+    });
 
     scope.route<{ Params: { addressId: string } }>({
       method: ['GET', 'HEAD', 'POST'],
       url: '/api/webhooks/:addressId',
       bodyLimit: WEBHOOK_BODY_LIMIT,
       config: { rateLimit },
-      handler: async (req, reply) => {
-        const addressId = req.params.addressId;
-        // Refuse a malformed id before any filesystem touch: it names a file.
+      // After the rate limit and before the body: nothing is read for an address that does not exist.
+      preParsing: async (req, reply) => {
+        const { addressId } = req.params;
+        if (addressOf(addressId)) return;
         if (!ADDRESS_ID_REGEX.test(addressId)) {
           return reply.code(400).send({ error: 'invalid address' });
         }
-        const address = deps.jobs.getAddress(addressId);
-        if (!address) {
-          // Nothing is written for an unknown id: an anonymous caller must not grow the data dir.
-          deps.logger.warn(
-            { addressId, ip: req.peer.address },
-            'webhook: refused, no such address',
-          );
-          return reply.code(404).send({ error: 'address not found' });
-        }
+        // Nothing is written for an unknown id: an anonymous caller must not grow the data dir.
+        deps.logger.warn({ addressId, ip: req.peer.address }, 'webhook: refused, no such address');
+        return reply.code(404).send({ error: 'address not found' });
+      },
+      handler: async (req, reply) => {
+        const addressId = req.params.addressId;
+        const address = addressOf(addressId);
+        // Removed while its body was arriving.
+        if (!address) return reply.code(404).send({ error: 'address not found' });
         const jobs: HookJob[] = [
           ...deps.jobs.jobsOnAddress(addressId),
           ...(address.groups ?? []).flatMap((g) => deps.jobs.jobsOnGroup(g)),
