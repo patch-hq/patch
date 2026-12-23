@@ -73,7 +73,9 @@ ticked; logs start unticked. The server collects every item
 (`GET /api/problem-report` lists them, `POST /api/problem-report/log` collects
 one), using the same pull as `patch logs pull`. Each log is scrubbed: fields
 that carry names or content (hostname, chat name, text, prompt, folder and the
-like) are dropped; chat, call and other ids become short pseudonyms salted per
+like) are dropped, as are keys that are not field names; a line that is not
+JSON goes only if it is a timestamped desktop `ui.log` line or a stack frame,
+otherwise only an error's name stays; chat, call and other ids become short pseudonyms salted per
 report, so one call can still be followed across files but not linked to
 another report; the account's own host and device names, local hostnames, any
 hostname under the domain of the server's public address, paths

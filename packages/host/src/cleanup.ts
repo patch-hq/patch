@@ -8,14 +8,11 @@
 // is safe. A git error, an unreadable directory or an unexpected output means
 // "leave it and log it", never "assume clean".
 
-import { execFile } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { promisify } from 'node:util';
 import type { Logger } from 'pino';
 import { isInsideGitWorkTree } from './git-presence.js';
-
-const execFileAsync = promisify(execFile);
+import { gitOutput } from './safeGit.js';
 
 export const DAY_MS = 86_400_000;
 
@@ -26,13 +23,8 @@ export function cutoffMs(now: number, periodDays: number): number {
   return now - periodDays * DAY_MS;
 }
 
-async function git(cwd: string, args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync('git', args, { cwd, maxBuffer: 64 * 1024 * 1024 });
-  return stdout;
-}
-
 export interface AgentWorktree {
-  /** The repo's main work tree, from which `git worktree remove` is run. */
+  /** The repo's main work tree. */
   repo: string;
   path: string;
 }
@@ -47,11 +39,11 @@ export async function listAgentWorktrees(folder: string): Promise<AgentWorktree[
   // all raises the system install dialog.
   if (!isInsideGitWorkTree(folder)) throw new Error('not a git work tree');
   const common = (
-    await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+    await gitOutput(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
   ).trim();
   const repo = resolve(common, '..');
-  await git(repo, ['worktree', 'prune']);
-  const out = await git(repo, ['worktree', 'list', '--porcelain']);
+  await gitOutput(repo, ['worktree', 'prune']);
+  const out = await gitOutput(repo, ['worktree', 'list', '--porcelain']);
   const found: AgentWorktree[] = [];
   let first = true;
   for (const line of out.split('\n')) {
@@ -68,7 +60,9 @@ export async function listAgentWorktrees(folder: string): Promise<AgentWorktree[
 
 /** Newest mtime among the worktree's own git bookkeeping and its directory. */
 async function lastActivityMs(wt: AgentWorktree): Promise<number> {
-  const gitDir = (await git(wt.path, ['rev-parse', '--path-format=absolute', '--git-dir'])).trim();
+  const gitDir = (
+    await gitOutput(wt.path, ['rev-parse', '--path-format=absolute', '--git-dir'])
+  ).trim();
   let newest = statSync(wt.path).mtimeMs;
   for (const f of ['HEAD', 'index', 'logs/HEAD']) {
     try {
@@ -82,12 +76,14 @@ async function lastActivityMs(wt: AgentWorktree): Promise<number> {
 
 /** True when the worktree has uncommitted changes (untracked files included). */
 async function isDirty(path: string): Promise<boolean> {
-  return (await git(path, ['status', '--porcelain', '--untracked-files=all'])).trim() !== '';
+  return (await gitOutput(path, ['status', '--porcelain', '--untracked-files=all'])).trim() !== '';
 }
 
 /** True when HEAD holds any commit that no remote-tracking ref contains. */
 async function hasUnpushed(path: string): Promise<boolean> {
-  return (await git(path, ['rev-list', '-n', '1', 'HEAD', '--not', '--remotes'])).trim() !== '';
+  return (
+    (await gitOutput(path, ['rev-list', '-n', '1', 'HEAD', '--not', '--remotes'])).trim() !== ''
+  );
 }
 
 export interface WorktreeSweepResult {
@@ -141,7 +137,8 @@ export async function sweepAgentWorktrees(opts: {
         } else if (await hasUnpushed(wt.path)) {
           result.kept.push({ path: wt.path, reason: 'unpushed commits' });
         } else {
-          await git(wt.repo, ['worktree', 'remove', wt.path]);
+          // From inside it, so the filters switched off are the ones its own config defines.
+          await gitOutput(wt.path, ['worktree', 'remove', wt.path]);
           result.removed.push(wt.path);
           opts.logger.info({ path: wt.path }, 'cleanup: removed stale worktree');
         }
