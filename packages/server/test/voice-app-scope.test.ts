@@ -414,7 +414,7 @@ describe('voice-app scope', () => {
           type: 'call.record',
           record: record({ message: 'private reason to call' } as never),
         });
-        await hostLink.emit({ type: 'host.online', hostId: 'd1' });
+        built.connections.sendToAll({ type: 'host.online', hostId: 'd1' });
         await v.settle();
         expect(v.types()).not.toContain('composer_draft.list');
         expect(v.types()).not.toContain('tasks.state');
