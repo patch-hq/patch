@@ -218,6 +218,33 @@ describe('outbox', () => {
     expect(w.sent).toHaveLength(2);
   });
 
+  it('a turn in flight is not held, and a returning host does not send it again', async () => {
+    const w = world();
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'hi'));
+    await settle();
+    expect(w.sent).toHaveLength(1);
+    expect(box.stats(true).waiting).toBe(0);
+    box.hostReturned(() => true);
+    expect(w.sent).toHaveLength(1);
+    expect(box.get('c1', id)!.attempts).toBe(1);
+  });
+
+  it('a turn the host could not take yet is held until that host returns, without using up an attempt', async () => {
+    const w = world();
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'hi'));
+    await settle();
+    box.tryLater('c1');
+    expect(box.stats(true).waiting).toBe(1);
+    expect(box.get('c1', id)!.attempts).toBe(0);
+    box.hostReturned((lane) => lane === 'other');
+    expect(w.sent).toHaveLength(1);
+    box.hostReturned((lane) => lane === 'c1');
+    expect(w.sent).toHaveLength(2);
+    expect(box.stats(true).waiting).toBe(0);
+  });
+
   it('a send failure holds the next turn, and sending again resends in order', async () => {
     const w = world({ sendAttempts: 1 });
     const box = w.make();

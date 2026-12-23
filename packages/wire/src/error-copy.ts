@@ -131,6 +131,7 @@ const TITLES = {
   hostRefused: 'Host refused',
   badRequest: 'Request not valid',
   hostNotFound: 'Host not found',
+  hostUnnamed: 'Host has no name',
   versionMismatch: 'Versions out of step',
   serverTooOld: 'Server out of date',
   notSignedIn: 'Not signed in',

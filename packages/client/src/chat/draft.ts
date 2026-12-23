@@ -1,5 +1,5 @@
 import type { ChatBranch, WireEvent } from '@patch/wire';
-import { emptyRow } from './rows.js';
+import { newRow } from './rows.js';
 import type { ChatRow, PendingPermission, ProviderContextEntry } from './row.js';
 import type { ChatEventEntry, RunningChat, ToolRunSummary } from './types.js';
 
@@ -88,12 +88,22 @@ export function ledgerAdd(d: Draft, key: keyof Ledger, id: string): void {
   set.add(id);
 }
 
-export function ensureRow(d: Draft, chatId: string, folder = ''): ChatRow {
-  return (d.chats[chatId] ??= emptyRow(chatId, folder));
+/**
+ * The chat's row, created only from a frame that names its host. A frame for a chat with no row and no host
+ * (an older server's) leaves the row to the chat list; the transcript still folds.
+ */
+export function ensureRow(
+  d: Draft,
+  chatId: string,
+  host?: { hostId?: string; folder?: string },
+): ChatRow | undefined {
+  const held = d.chats[chatId];
+  if (held || host?.hostId === undefined) return held;
+  return (d.chats[chatId] = newRow(chatId, host.hostId, host.folder ?? ''));
 }
 
-/** Advance the chat's seq cursor and fold `patch` into its row. */
-export function bump(d: Draft, chatId: string, seq: number, patch: Partial<ChatRow> = {}): ChatRow {
-  const row = ensureRow(d, chatId);
-  return (d.chats[chatId] = { ...row, ...patch, lastSeq: Math.max(row.lastSeq, seq) });
+/** Advance the chat's seq cursor and fold `patch` into its row, if the chat has one. */
+export function bump(d: Draft, chatId: string, seq: number, patch: Partial<ChatRow> = {}): void {
+  const row = d.chats[chatId];
+  if (row) d.chats[chatId] = { ...row, ...patch, lastSeq: Math.max(row.lastSeq, seq) };
 }

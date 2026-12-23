@@ -12,7 +12,7 @@ import { whenConfigured } from '../platform.js';
 import { chatPlatform, savedList } from './persistence.js';
 import { createDraft, emptyLedger, ledgerAdd, type Ledger, type QueueRefusal } from './draft.js';
 import { reduceEvents } from './reduce.js';
-import { emptyRow, mergeSnapshotRow, sameRow, type RowInput } from './rows.js';
+import { newRow, mergeSnapshotRow, sameRow, type RowInput } from './rows.js';
 import { resetChatWindows } from './window.js';
 import type { ChatRow, PendingPermission, ProviderContextEntry } from './row.js';
 import type { ChatEventEntry, RunningChat, ToolRunSummary } from './types.js';
@@ -70,8 +70,8 @@ export interface ChatState extends OptimisticActions, PermissionActions, History
   applyEvents(events: readonly WireEvent[]): ReadonlyMap<string, number>;
   /** The chat is on screen: keep its transcript in memory. */
   show(chatId: string): void;
-  /** The surface is about to show a chat that may have no row yet: hold its transcript, and seed the row if there is none. */
-  ensureChat(chatId: string, folder: string): void;
+  /** Hold a row the server has not listed yet (a new chat's spawn); a row already held is not replaced. */
+  adoptRow(row: ChatRow): void;
   /** Optimistic local update of a row; the caller sends and reverts on failure. */
   patchRow(chatId: string, patch: Partial<ChatRow>): void;
   /** Clearing the reminder clears its cadence too. */
@@ -210,8 +210,9 @@ export const useChatStore = create<ChatState>((set, get) => {
       commitRows(
         Object.fromEntries(
           saved
-            .filter((r) => held[r.chatId] === undefined)
-            .map((r) => [r.chatId, { ...emptyRow(r.chatId, r.folder), ...r }]),
+            // A copy saved before rows always named their host has none to show.
+            .filter((r) => held[r.chatId] === undefined && r.hostId)
+            .map((r) => [r.chatId, { ...newRow(r.chatId, r.hostId, r.folder), ...r }]),
         ),
       );
     },
@@ -290,10 +291,8 @@ export const useChatStore = create<ChatState>((set, get) => {
       set({ timelines: settle(get().timelines) });
     },
 
-    ensureChat(chatId, folder) {
-      get().show(chatId);
-      if (get().chats[chatId]) return;
-      commitRows({ [chatId]: emptyRow(chatId, folder) });
+    adoptRow(row) {
+      if (!get().chats[row.chatId]) commitRows({ [row.chatId]: row });
     },
 
     patchRow(chatId, patch) {

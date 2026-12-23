@@ -7,8 +7,9 @@
 
 import { useMemo } from 'react';
 import { create } from 'zustand';
-import type { AuthOkHost, HostAccountEvent, HostInfoEvent } from '@patch/wire';
+import { errorCopy, type AuthOkHost, type HostAccountEvent, type HostInfoEvent } from '@patch/wire';
 import type { LinkState, LinkStatus } from '../connection/connection.js';
+import { platform } from '../platform.js';
 
 /** The link, or `unauthenticated`: the server refused this surface's credential for good. */
 export type ConnectionState = LinkState | 'unauthenticated';
@@ -58,13 +59,20 @@ export interface HostPresence {
   offlineAt?: number | null;
 }
 
-/** The name a host goes by on screen: its own report, else the registered name, else its id. */
+/**
+ * The one lookup of the name a host goes by on screen: its own report, else the registered name.
+ * Null while the hosts list has not named it; a consumer then shows nothing in its place, never the id.
+ */
 export function hostNameOf(
   p: { host?: { hostName: string } | null; registeredName?: string | null } | undefined,
-  hostId: string,
-): string {
-  return p?.host?.hostName ?? p?.registeredName ?? hostId;
+): string | null {
+  const name = p?.host?.hostName ?? p?.registeredName ?? null;
+  return name === '' ? null : name;
 }
+
+/** `hostId`'s name, or null until the hosts list has it. */
+export const useHostName = (hostId: string): string | null =>
+  usePresenceStore((s) => hostNameOf(s.hosts[hostId]));
 
 /** Whether any host is up; `unknown` until the greeting lands, and again while the link is down. */
 export type HostLinkState = 'unknown' | 'online' | 'offline';
@@ -74,11 +82,17 @@ export function hostLinkState(s: { hostsSeeded: boolean; hostOnline: boolean }):
   return s.hostOnline ? 'online' : 'offline';
 }
 
-/** Every known host's on-screen name, by host id. */
+/** Every named host's on-screen name, by host id; a host the list has not named is absent. */
 export function useHostNames(): Record<string, string> {
   const hosts = usePresenceStore((s) => s.hosts);
   return useMemo(
-    () => Object.fromEntries(Object.entries(hosts).map(([id, h]) => [id, hostNameOf(h, id)])),
+    () =>
+      Object.fromEntries(
+        Object.entries(hosts).flatMap(([id, h]) => {
+          const name = hostNameOf(h);
+          return name === null ? [] : [[id, name]];
+        }),
+      ),
     [hosts],
   );
 }
@@ -280,6 +294,12 @@ export const usePresenceStore = create<PresenceState>((set) => ({
     for (const h of list) {
       const accounts: Record<string, HostAccount> = {};
       for (const a of h.accounts) accounts[a.backendId] = { ...a, seq: 1 };
+      // A registered host always has a name; an empty one is the server's fault and is said, not covered over.
+      if (h.host?.hostName === '' || h.registeredName === '') {
+        platform().toast.error(errorCopy.title('hostUnnamed'), {
+          detail: `Host ${h.hostId} reports an empty name.`,
+        });
+      }
       hosts[h.hostId] = {
         hostId: h.hostId,
         online: h.online,

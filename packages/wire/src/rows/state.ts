@@ -357,7 +357,6 @@ export function cutToWindow(
   const { held } = state;
   for (const e of dropped) {
     held.byKey.delete(e.key);
-    held.errors.delete(e.key);
     if (e.callId) held.results.delete(e.callId);
   }
   const live = state.live.filter((e) => !gone.has(e));

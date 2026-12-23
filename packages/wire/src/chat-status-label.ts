@@ -23,6 +23,14 @@ export const STATUS_LINE_WORDS = {
   cantReach: 'Can’t reach Patch',
 } as const;
 
+/** The one line under an unsent message (spec/12 § Host-offline UX): what it waits for. */
+export const DELIVERY_WORDS = {
+  link: 'Sends when you’re back online',
+  updating: 'Sends after the update',
+} as const;
+
+export const deliveryHostWords = (hostName: string): string => `Sends when ${hostName} is back`;
+
 /** The second half of the host-offline line, `formattedClock` being the host's last-seen time as the surface writes a clock. */
 export const lastSeenPhrase = (formattedClock: string): string => `Last seen ${formattedClock}`;
 

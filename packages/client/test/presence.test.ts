@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AuthOkHost, HostInfoEvent } from '@patch/wire';
+import { errorCopy, type AuthOkHost, type HostInfoEvent } from '@patch/wire';
 import {
   catalogueHostId,
   defaultHostId,
@@ -19,6 +19,7 @@ import {
 } from '../src/index.js';
 import { linkProven, linkSuspect } from '../src/rest/hold.js';
 import { harness, authOk } from './connection/support.js';
+import { toasts } from './memory.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -143,19 +144,23 @@ describe('the host roster', () => {
     expect(presence().hosts['a']?.folders).toEqual({ roots: ['/r'], recent: ['/x'] });
   });
 
-  it('names a host by its report, else its registered name, else its id', () => {
-    expect(hostNameOf({ host: { hostName: 'Mac' } as never, registeredName: 'Old' }, 'h')).toBe(
-      'Mac',
-    );
-    expect(hostNameOf({ host: null, registeredName: 'Mac' }, 'h')).toBe('Mac');
-    expect(hostNameOf({ host: null, registeredName: null }, 'h')).toBe('h');
-    expect(hostNameOf(undefined, 'h')).toBe('h');
+  it('names a host by its report, else its registered name, and by nothing else', () => {
+    expect(hostNameOf({ host: { hostName: 'Mac' } as never, registeredName: 'Old' })).toBe('Mac');
+    expect(hostNameOf({ host: null, registeredName: 'Mac' })).toBe('Mac');
+    expect(hostNameOf({ host: null, registeredName: null })).toBeNull();
+    expect(hostNameOf(undefined)).toBeNull();
     presence().setHosts([host('a', false, { registeredName: 'Alpha' })]);
     let names: Record<string, string> = {};
     act(() => {
       create(createElement(() => ((names = useHostNames()), null)));
     });
     expect(names).toEqual({ a: 'Alpha' });
+  });
+
+  it('says so, loudly, when the server lists a host with an empty name', () => {
+    presence().setHosts([host('a', false, { registeredName: '' })]);
+    expect(toasts.errors.at(-1)!.title).toEqual(errorCopy.title('hostUnnamed'));
+    expect(hostNameOf(presence().hosts['a'])).toBeNull();
   });
 
   it('makes a row for a host it hears of before the greeting named it', () => {

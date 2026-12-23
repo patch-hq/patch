@@ -535,11 +535,9 @@ export const ProviderError = z
 export type ProviderError = z.infer<typeof ProviderError>;
 
 /**
- * Chat error codes that are a connection notice rather than the outcome of a
- * turn. `daemon_unavailable` is invented by the server when the host link drops
- * (spec/04 § Activity) and is emitted out-of-band; a surface says "Host
- * connection lost" and drops it when the host is online again. Keep this list
- * to codes that resolve themselves: a real turn failure here would be erased.
+ * Chat error codes that mean "try later" rather than the outcome of a turn: the
+ * request is held and sent again, and the status line says why. A transcript
+ * never draws one. Keep this list to codes that resolve themselves.
  */
 export const TRANSIENT_CHAT_ERROR_CODES: readonly ChatErrorCode[] = ['daemon_unavailable'];
 

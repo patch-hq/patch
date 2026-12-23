@@ -9,6 +9,7 @@ import {
   type QueueEntry,
   type QueueStats,
 } from '@patch/outbox';
+import { useLink } from '../lib/link.js';
 import { foldChats } from './fold.js';
 
 const subscribe = (onChange: () => void): (() => void) => outbox.subscribe(onChange);
@@ -18,13 +19,14 @@ const version = (): number => outbox.snapshotVersion();
 export const useOutboxVersion = (): number => useSyncExternalStore(subscribe, version);
 
 /**
- * How many changes and turns are still going out, how many are not sent, and the moment the next hour
+ * How many changes and turns are held because they cannot go now, how many are not sent, and the moment the next hour
  * ends. It re-reads at that moment, once, so a change turns to not sent on screen without a poll.
  */
 export function useQueueStats(): QueueStats {
   const v = useOutboxVersion();
   const [expired, setExpired] = useState(0);
-  const stats = useMemo(() => outbox.stats(), [v, expired]);
+  const linkUp = useLink() === 'up';
+  const stats = useMemo(() => outbox.stats(linkUp), [v, expired, linkUp]);
   useEffect(() => {
     if (stats.nextExpiry === null) return;
     const timer = setTimeout(
