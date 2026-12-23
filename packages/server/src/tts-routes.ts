@@ -9,6 +9,7 @@
 // NO FALLBACK: an offline host is a 503, a timeout a 504, an engine that is not
 // ready a 503, any other failure a 502. Never an empty clip.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { TTS_CLIP_MAX_CHARS, type WireEvent } from '@patch/wire';
@@ -19,6 +20,7 @@ import { authed } from './http/authed.js';
 import { serveContent } from './http/content.js';
 
 export interface TtsRoutesDeps {
+  refuseAway: RefuseAway;
   logger: Logger;
   roster: Roster;
   hostLink: HostLink;
@@ -75,9 +77,7 @@ export function registerTtsRoutes(app: FastifyInstance, deps: TtsRoutesDeps): vo
         }
         const hostId = chat.hostId;
         if (!deps.hostLink.isOnline(hostId)) {
-          return reply
-            .code(503)
-            .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+          return reply.code(503).send(deps.refuseAway(hostId));
         }
         const requestId = deps.idGenerator();
         const result = await new Promise<Response | 'timeout'>((resolve) => {

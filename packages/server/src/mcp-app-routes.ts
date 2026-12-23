@@ -8,6 +8,7 @@
 // `patch.mcp_app.request` to that host. NO FALLBACK: an offline host is a 503,
 // a timeout a 504, and every host refusal keeps its own status.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
@@ -17,6 +18,7 @@ import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { authed } from './http/authed.js';
 
 export interface McpAppRoutesDeps {
+  refuseAway: RefuseAway;
   logger: Logger;
   registry: Registry;
   hostLink: HostLink;
@@ -69,9 +71,7 @@ export function registerMcpAppRoutes(app: FastifyInstance, deps: McpAppRoutesDep
         const unknownHost = checkRegisteredHost(deps.registry, hostId);
         if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
         if (!deps.hostLink.isOnline(hostId)) {
-          return reply
-            .code(503)
-            .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+          return reply.code(503).send(deps.refuseAway(hostId));
         }
         const b = req.body ?? {};
         const args = b.arguments;

@@ -302,6 +302,7 @@ export function buildJobsArea(
   const hookRunner = new HookRunner({
     hooks,
     hostLink,
+    refuseAway: core.refuseAway,
     logger: log.child({ component: 'hook-runner' }),
     idGenerator,
   });

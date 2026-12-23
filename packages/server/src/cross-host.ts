@@ -17,6 +17,7 @@
 // an error naming the problem, returned to the CALLING host so the tool call
 // resolves inside the turn rather than hanging.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import type { HostLink } from './host-link.js';
@@ -52,6 +53,7 @@ export interface CrossHostBridgeDeps {
   experimentalScreens?: () => boolean;
   /** Whether Settings → Agent → Let agents control chats is on. */
   agentsControlChats: () => boolean;
+  refuseAway: RefuseAway;
 }
 
 export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
@@ -67,6 +69,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     tv,
     experimentalScreens,
     agentsControlChats,
+    refuseAway,
   } = deps;
 
   const unrelay = registerChatActionRelay({
@@ -75,6 +78,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     chatState,
     registry,
     agentsControlChats,
+    refuseAway,
   });
 
   /**
