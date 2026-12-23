@@ -163,6 +163,19 @@ describe('the host roster', () => {
     expect(hostNameOf(presence().hosts['a'])).toBeNull();
   });
 
+  it('leaves a host with an empty name out of the names, and says so for either source of the name', () => {
+    presence().setHosts([
+      host('a', false, { registeredName: 'Alpha' }),
+      host('b', false, { host: { hostName: '' } as never }),
+    ]);
+    expect(toasts.errors.at(-1)!.title).toEqual(errorCopy.title('hostUnnamed'));
+    let names: Record<string, string> = {};
+    act(() => {
+      create(createElement(() => ((names = useHostNames()), null)));
+    });
+    expect(names).toEqual({ a: 'Alpha' });
+  });
+
   it('makes a row for a host it hears of before the greeting named it', () => {
     presence().setHostAccount({
       type: 'host.account',

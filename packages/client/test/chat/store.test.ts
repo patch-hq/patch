@@ -233,6 +233,19 @@ describe('chatStore reducer', () => {
     expect(row?.chatStatus?.state).toBe('running');
   });
 
+  it('makes a row from a chat.state that names its host, with no folder until the chat list gives one', () => {
+    useChatStore.getState().applyEvent({
+      type: 'chat.state',
+      permissionMode: 'default' as const,
+      chatId: 'c_named',
+      hostId: 'd1',
+      chatStatus: { state: 'running', since: 0 },
+      lastUpdated: 5,
+      lastActivityAt: 5,
+    });
+    expect(useChatStore.getState().chats['c_named']).toMatchObject({ hostId: 'd1', folder: '' });
+  });
+
   it("addLocalMessage makes no row of its own: a new chat's row is its spawn, and chat.spawned reconciles it", () => {
     const s = useChatStore.getState();
     s.addLocalMessage('c_new', 'first turn', 'lid-new');

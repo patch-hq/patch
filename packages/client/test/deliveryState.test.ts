@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { QueueEntry } from '@patch/outbox';
 import {
   deliveryStateOf,
@@ -131,6 +131,21 @@ describe('useDeliveryState', () => {
   });
   afterEach(async () => {
     for (const e of outbox.turns()) outbox.discard(e.chatId, e.localId);
+  });
+
+  it('reads a chat with no row and no timeline as delivered, naming no host', () => {
+    let state!: ReturnType<typeof useDeliveryState>;
+    let root!: ReturnType<typeof create>;
+    act(() => {
+      root = create(
+        createElement(() => {
+          state = useDeliveryState('unknown', 'nothing');
+          return null;
+        }),
+      );
+    });
+    expect(state.phase).toBe('delivered');
+    act(() => root.unmount());
   });
 
   it('follows the chat host being away, with the host named by the one lookup', async () => {
