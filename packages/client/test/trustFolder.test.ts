@@ -74,4 +74,10 @@ describe('untrustChatFolder', () => {
     state(true, 11);
     await done;
   });
+
+  it('shows a refusal from the server', async () => {
+    vi.spyOn(api, 'untrustChatFolder').mockRejectedValue(new Error('offline'));
+    await untrustChatFolder('c1');
+    expect(toasts.errors).toHaveLength(1);
+  });
 });
