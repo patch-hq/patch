@@ -22,9 +22,9 @@ export function isRestrictedSource(source: ChatInputSource | undefined): boolean
 
 /** Only Claude Code is known to run a folder without the folder's own settings. */
 export function requireRepoConfigKeptOut(model: string | undefined): void {
-  const provider = providerForModel(model);
-  if (provider === 'claude') return;
+  const provider = providerDescriptor(providerForModel(model));
+  if (provider.runsWithoutFolderSettings) return;
   throw new Error(
-    `${providerDescriptor(provider).label} cannot run a folder without the folder's own settings, so outside content cannot start a chat there. Give the job full access to allow it.`,
+    `${provider.label} cannot run a folder without the folder's own settings, so outside content cannot start a chat there. Give the job full access to allow it.`,
   );
 }
