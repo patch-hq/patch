@@ -7920,10 +7920,9 @@ export const PatchJobsResponseEvent = z
     /** When `ok`, `result` carries the operation's return value (Job, Job[], or null). */
     ok: z.boolean(),
     result: z.unknown().optional(),
-    /** When !ok, `error.code` is one of `not_found` | `invalid_input` | `internal`. */
     error: z
       .object({
-        code: z.enum(['not_found', 'invalid_input', 'internal', 'offline']),
+        code: openEnum(['not_found', 'invalid_input', 'internal', 'offline']),
         message: z.string(),
       })
       .strict()
@@ -7982,7 +7981,7 @@ export const PatchWebhooksResponseEvent = z
     result: z.unknown().optional(),
     error: z
       .object({
-        code: z.enum(['not_found', 'invalid_input', 'forbidden', 'conflict', 'internal']),
+        code: openEnum(['not_found', 'invalid_input', 'forbidden', 'conflict', 'internal']),
         message: z.string(),
       })
       .strict()

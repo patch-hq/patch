@@ -12,8 +12,9 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
-import { authed } from '../http/authed.js';
-import { knownChat } from './shared.js';
+import { senderOf } from '../caller/caller.js';
+import { called } from '../http/authed.js';
+import { chatToChange } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 interface Relay<B> {
@@ -29,7 +30,7 @@ interface Relay<B> {
 function relay<B = undefined>(app: FastifyInstance, deps: ChatRoutesDeps, spec: Relay<B>): void {
   app.post(
     spec.path,
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+    called<{ Params: { id: string } }>(async (req, reply, caller) => {
       let body = undefined as B;
       if (spec.body) {
         const parsed = spec.body.safeParse(req.body);
@@ -43,11 +44,11 @@ function relay<B = undefined>(app: FastifyInstance, deps: ChatRoutesDeps, spec: 
         }
         body = parsed.data;
       }
-      const row = await knownChat(deps, reply, req.params.id);
+      const row = await chatToChange(deps, req, reply, caller, req.params.id);
       if (!row) return reply;
       const refusal = spec.refuse?.(row, body);
       if (refusal) return reply.code(refusal.status).send(refusal.body);
-      deps.hostLink.send(auth.surfaceId, spec.frame(req.params.id, body));
+      deps.hostLink.send(senderOf(caller), spec.frame(req.params.id, body));
       return reply.code(200).send({ ok: true });
     }),
   );
