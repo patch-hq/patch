@@ -3446,7 +3446,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     key: 'experimentalPhoneControl',
     label: 'Phone control',
-    description: 'Lets a chat control the linked phone (media keys, podcast links, APK install).',
+    description: 'Lets a chat press the linked phone’s media keys.',
   },
   {
     key: 'experimentalDictation',
@@ -11030,17 +11030,22 @@ export type VoiceResultEvent = z.infer<typeof VoiceResultEvent>;
 // ---------------------------------------------------------------------------
 // phone.control — host → server → every connected phone (experimental).
 
-/** What a chat can ask the linked phone to do. */
+/** What a chat can ask the linked phone to do: press a media key. */
+export const PhoneMediaCommand = z
+  .object({
+    kind: z.literal('media'),
+    action: z.enum(['play', 'pause', 'toggle', 'next', 'previous', 'stop']),
+  })
+  .strict();
+
+/**
+ * The command as it travels. `podcast` and `install` are what older hosts still
+ * send: they stay readable so such a host keeps its link, and the server
+ * refuses them.
+ */
 export const PhoneCommand = z.discriminatedUnion('kind', [
-  z
-    .object({
-      kind: z.literal('media'),
-      action: z.enum(['play', 'pause', 'toggle', 'next', 'previous', 'stop']),
-    })
-    .strict(),
-  /** Open a podcast or episode link in whatever app on the phone handles it. */
+  PhoneMediaCommand,
   z.object({ kind: z.literal('podcast'), url: z.string().url().max(2048) }).strict(),
-  /** Download an APK and hand it to Android's installer (the user still confirms). */
   z
     .object({
       kind: z.literal('install'),

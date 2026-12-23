@@ -78,15 +78,6 @@ export function routeLink(url: string): LinkDecision {
     : { kind: 'screen', route };
 }
 
-/** The http(s) page `url` names. Throws the refusal for any other link. */
-export function browserPage(url: string): string {
-  const decision = routeLink(url);
-  if (decision.kind === 'browser') return decision.url;
-  throw new Error(
-    decision.kind === 'refused' ? decision.reason : `Expected a web page, not ${url}`,
-  );
-}
-
 const CHAT_LINK = /^(?:patch:\/\/|\/)chats\/(.+)$/;
 
 /** The in-app route for a markdown link to another chat (`/chats/<id>` or `patch://chats/<id>`), else null. */
