@@ -13,6 +13,7 @@ import { StrictMode, useEffect } from 'react';
 import { isLogged } from '@patch/wire/rows';
 import type { JSX } from 'react';
 import { createRoot } from 'react-dom/client';
+import { markUnsavedFiles } from './files/unsavedMarks.js';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Sidebar } from './components/Sidebar.js';
@@ -4611,6 +4612,7 @@ const initialRoute = params.get('route') ?? `/chats/${chatId}`;
 // address bar: the harness's own URL carries its fixtures.
 if (!isBarePath(new URL(initialRoute, 'http://patch.local').pathname)) {
   useLayoutStore.getState().load(loadLayout(localStorage));
+  markUnsavedFiles();
   openPath(initialRoute);
   saveLayout(localStorage, useLayoutStore.getState());
   persistOnChange();

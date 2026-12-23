@@ -23,18 +23,23 @@ function ChangedRow({
   const chat = useChatStore((s) => s.chats[chatId]?.name ?? null);
   const slash = path.lastIndexOf('/');
   return (
-    <div className="fx-chg" data-testid="changed-row" onClick={() => openFile(hostId, path)}>
+    <button
+      type="button"
+      className="fx-chg"
+      data-testid="changed-row"
+      onClick={() => openFile(hostId, path)}
+    >
       <FileText size={14} aria-hidden />
-      <div>
-        <div className="nm">
+      <span>
+        <span className="nm">
           {path.slice(slash + 1)}
           {state === 'editing' ? <span className="fx-live" /> : null}
-        </div>
-        <div className="sub">
+        </span>
+        <span className="sub">
           {state === 'editing' ? 'editing now' : relativeTime(at)} · {deriveChatTitle(chat)}
-        </div>
-      </div>
-    </div>
+        </span>
+      </span>
+    </button>
   );
 }
 

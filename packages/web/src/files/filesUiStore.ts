@@ -3,6 +3,7 @@
 
 import { useNavStore } from '@patch/client';
 import { create } from 'zustand';
+import { useUiStore } from '../stores/uiStore.js';
 
 const KEY = 'patch.files.ui.v1';
 
@@ -40,7 +41,7 @@ interface FilesUiState extends Persisted {
   toggleMode(): void;
   toggleSection(section: 'favouritesOpen' | 'recentEditsOpen'): void;
   setHost(hostId: string): void;
-  /** Show Files, rooted at `path` on `hostId`. */
+  /** Show Files, rooted at `path` on `hostId`, opening the sidebar if it is shut. */
   showFolder(hostId: string, path: string): void;
   setQuickOpen(open: boolean): void;
 }
@@ -61,6 +62,7 @@ export const useFilesUiStore = create<FilesUiState>((set, get) => {
     showFolder(hostId, path) {
       useNavStore.getState().setLocation(hostId, path);
       save({ mode: 'files', hostId });
+      useUiStore.getState().setSidebarCollapsed(false);
     },
     setQuickOpen: (quickOpen) => set({ quickOpen }),
   };
