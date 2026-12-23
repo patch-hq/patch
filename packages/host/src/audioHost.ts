@@ -128,6 +128,7 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     onCallEnded: (info) => chatVoice.callEnded(info),
     providerLimits: deps.providerLimits,
     onCallRefused: (info) => chatVoice.callRefused(info),
+    onCallArrived: (info) => chatVoice.callArrived(info),
     onCallRestored: (chatId) => daemon.voice.recordCallNote(chatId, CALL_HOST_BACK_LINE),
   });
   deps.lifecycle.own('audio server', 'edges', () => server.close());

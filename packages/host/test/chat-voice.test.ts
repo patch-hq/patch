@@ -21,6 +21,8 @@ import type { SessionInit } from '../src/audio/session.js';
 import { createChatLookup, type ChatEntry } from '../src/audio/chatLookup.js';
 import { costDirectCall, ZERO_TOKENS, type RealCharge } from '../src/audio/voiceCost.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
+import { CallRegistry } from '../src/calls/callRegistry.js';
+import { RemoteRelayError } from '../src/remote-relay.js';
 import { withSessions } from './support/sessions.js';
 import { defaultRelay } from './helpers/defaultRelay.js';
 
@@ -33,7 +35,7 @@ function setup(
     callOpen?: (callId: string) => boolean;
     callFromPreviousRun?: (callId: string) => boolean;
     directCallOn?: (chatId: string) => string | undefined;
-    switchDirectCall?: (callId: string, chatId: string) => void;
+    callRefusal?: () => string | null;
     endDirectCall?: (callId: string) => void;
     endOpenCall?: (chatId: string, goodbye?: string) => Promise<boolean>;
   } = {},
@@ -120,7 +122,60 @@ function setup(
     ({ chatId }: { callerChatId: string; chatId: string; localId: string }) =>
       new Promise<string>((resolve, reject) => replies.set(chatId, { resolve, reject })),
   );
+  const calls = new CallRegistry({
+    store: { load: () => [], save: () => undefined },
+    logger: silent,
+    lines: { close: () => undefined, has: () => true, unspoken: () => '' },
+    emit: () => undefined,
+  });
+  /** Put an open call on a chat; an agent call carries `sessionId`, a direct one has none here. */
+  const openCall = (callId: string, chatId: string, sessionId: string | null): void => {
+    const surface = { surfaceId: 'web', surfaceKind: 'web' };
+    const kind = sessionId === null ? 'direct' : 'agent';
+    calls.take(
+      {
+        callId,
+        kind,
+        chatId,
+        state: 'connecting',
+        ...surface,
+        sessionId: null,
+        startedAt: 1,
+        rev: 1,
+      },
+      chatId,
+    );
+    if (sessionId !== null) calls.dial({ callId, sessionId, chatId, ...surface });
+  };
+  const nameOf = (chatId: string): string =>
+    listing.find((c) => c.chatId === chatId)?.name ?? chatId;
+  // The server's part of a move: it finds the call, and asks the target chat's host to take it.
+  const switchCall = vi.fn(
+    async (req: { fromChatId: string; targetChatId: string; message?: string }) => {
+      const record = calls.snapshot().find((r) => r.chatId === req.fromChatId);
+      if (record === undefined) return {};
+      if (!daemon.chatState.has(req.targetChatId)) {
+        throw new RemoteRelayError(
+          'host_not_registered',
+          'laptop is offline, so the call stays where it is.',
+        );
+      }
+      await glue.takeCall({
+        type: 'call.take',
+        requestId: 'r',
+        record,
+        chatId: req.targetChatId,
+        fromName: nameOf(req.fromChatId),
+        toName: nameOf(req.targetChatId),
+        ...(req.message !== undefined ? { message: req.message } : {}),
+      });
+      return { callId: record.callId };
+    },
+  );
   const glue = createChatVoice({
+    switchCall,
+    records: calls,
+    callOfSession: (id) => calls.snapshot().find((r) => r.sessionId === id)?.callId,
     replies: createVoiceReplyBridge(),
     relayInstructions: () => relay,
     daemon,
@@ -171,6 +226,9 @@ function setup(
     deliver,
     awaitReply,
     replies,
+    calls,
+    openCall,
+    switchCall,
   };
 }
 
@@ -212,6 +270,11 @@ const messages = (events: WireEvent[]) =>
   events.filter(
     (e): e is Extract<WireEvent, { type: 'chat.message' }> => e.type === 'chat.message',
   );
+
+const messagesOn = (events: WireEvent[], chatId: string): string[] =>
+  messages(events)
+    .filter((m) => m.chatId === chatId)
+    .map((m) => m.content);
 
 let relay = defaultRelay();
 
@@ -580,7 +643,7 @@ describe('chat voice glue', () => {
   });
 
   it('switch chat: moves the call to a chat on this host, with that chat as it stands', async () => {
-    const { daemon, folder, glue, listing, retargeted } = setup();
+    const { daemon, folder, glue, listing, retargeted, calls, openCall, byId } = setup();
     const chatA = await daemon.spawner.spawn({ folder });
     const chatB = await daemon.spawner.spawn({ folder });
     listing.push(
@@ -588,12 +651,19 @@ describe('chat voice glue', () => {
       { chatId: chatB, name: 'Garden', folder, status: 'active' },
       { chatId: 'elsewhere', name: 'Laptop work', folder: '/x', status: 'active' },
     );
+    openCall('call-1', chatA, 'sess-1');
+    const { session, pushed } = fakeSession(chatA);
+    byId.set('sess-1', session);
     const moved = await glue.link.switchChat('sess-1', chatA, 'garden');
     expect(moved).toMatchObject({ ok: true, chatId: chatB, name: 'Garden' });
+    // The context comes as the tool's answer, so it is not pushed as well.
+    expect((moved as { context: string }).context).not.toBe('');
+    expect(pushed).toEqual([]);
+    expect(calls.get('call-1')).toMatchObject({ chatId: chatB, sessionId: 'sess-1' });
     expect(retargeted).toEqual([['sess-1', chatB]]);
     expect(await glue.link.switchChat('sess-1', chatB, 'laptop')).toEqual({
       ok: false,
-      message: '"Laptop work" is on another computer, so the call cannot move there.',
+      message: 'laptop is offline, so the call stays where it is.',
     });
     expect(await glue.link.switchChat('sess-1', chatB, 'nothing like it')).toMatchObject({
       ok: false,
@@ -602,7 +672,7 @@ describe('chat voice glue', () => {
   });
 
   it("move call: a chat's agent moves the open call and the voice agent is told where it is", async () => {
-    const { daemon, folder, glue, listing, retargeted, byId } = setup();
+    const { daemon, folder, glue, listing, retargeted, byId, openCall } = setup();
     const chatA = await daemon.spawner.spawn({ folder });
     const chatB = await daemon.spawner.spawn({ folder });
     listing.push(
@@ -628,6 +698,7 @@ describe('chat voice glue', () => {
     expect(await glue.moveCall(chatA, 'garden')).toEqual({ open: false });
     const { session, pushed } = fakeSession(chatA);
     byId.set('sess-1', session);
+    openCall('call-1', chatA, 'sess-1');
     const moved = await glue.moveCall(chatA, 'garden');
     expect(moved).toMatchObject({
       open: true,
@@ -639,11 +710,7 @@ describe('chat voice glue', () => {
   });
 
   it("move call: both chats get a call line and the arriving chat is told, with the note as the user's own words", async () => {
-    const direct = new Map<string, string>();
-    const { daemon, folder, glue, listing, events } = setup({
-      directCallOn: (chatId: string) => direct.get(chatId),
-      switchDirectCall: () => undefined,
-    });
+    const { daemon, folder, glue, listing, events, openCall } = setup();
     const chatA = await daemon.spawner.spawn({ folder });
     const chatB = await daemon.spawner.spawn({ folder });
     const entry = (chatId: string, name: string): ChatEntry => ({
@@ -656,7 +723,7 @@ describe('chat voice glue', () => {
       job: false,
     });
     listing.push(entry(chatA, 'Shopping'), entry(chatB, 'Garden'));
-    direct.set(chatA, 'call-1');
+    openCall('call-1', chatA, null);
     const messages = (chatId: string) =>
       events.filter((e) => e.type === 'chat.message' && e.chatId === chatId) as Array<{
         role: string;
@@ -664,7 +731,7 @@ describe('chat voice glue', () => {
       }>;
     await glue.moveCall(chatA, 'garden', 'the curtains are done');
     expect(messages(chatA).map((m) => m.content)).toContain('[call] Call switched to Garden');
-    expect(messages(chatB).map((m) => m.content)).toContain(`[call] Call switched from ${chatA}`);
+    expect(messages(chatB).map((m) => m.content)).toContain('[call] Call switched from Shopping');
     await vi.waitFor(() =>
       expect(
         messages(chatB).some(
@@ -673,13 +740,11 @@ describe('chat voice glue', () => {
       ).toBe(true),
     );
     // Without a note no turn starts: the arriving chat only gets the line, which its agent is owed.
-    direct.delete(chatA);
-    direct.set(chatB, 'call-1');
     await glue.moveCall(chatB, 'shopping');
     await new Promise((r) => setTimeout(r, 50));
     expect(messages(chatA).some((m) => m.content.includes('switched here'))).toBe(false);
-    expect(messages(chatA).map((m) => m.content)).toContain(`[call] Call switched from ${chatB}`);
-    expect(daemon.voice.consume(chatA)).toContain(`Call switched from ${chatB}`);
+    expect(messages(chatA).map((m) => m.content)).toContain('[call] Call switched from Garden');
+    expect(daemon.voice.consume(chatA)).toContain('Call switched from Garden');
     // The chat that sent the note had no such line owed.
     expect(daemon.voice.consume(chatB)).not.toContain('Call switched');
   });
@@ -700,12 +765,7 @@ describe('chat voice glue', () => {
   });
 
   it('move call: a direct call, which has no session here, moves by its record', async () => {
-    const switched: Array<[string, string]> = [];
-    const direct = new Map<string, string>();
-    const { daemon, folder, glue, listing, retargeted } = setup({
-      directCallOn: (chatId: string) => direct.get(chatId),
-      switchDirectCall: (callId: string, chatId: string) => switched.push([callId, chatId]),
-    });
+    const { daemon, folder, glue, listing, retargeted, calls, openCall, switchCall } = setup();
     const chatA = await daemon.spawner.spawn({ folder });
     const chatB = await daemon.spawner.spawn({ folder });
     listing.push(
@@ -729,19 +789,101 @@ describe('chat voice glue', () => {
       },
     );
     expect(await glue.moveCall(chatA, 'garden')).toEqual({ open: false });
-    direct.set(chatA, 'call-1');
+    openCall('call-1', chatA, null);
     expect(await glue.moveCall(chatA, 'garden')).toMatchObject({
       open: true,
       outcome: { ok: true, chatId: chatB, name: 'Garden' },
     });
-    expect(switched).toEqual([['call-1', chatB]]);
+    expect(calls.get('call-1')).toMatchObject({ chatId: chatB });
     expect(retargeted).toEqual([]);
     // A name that fits nothing is refused with the reason, and the record is left alone.
     expect(await glue.moveCall(chatA, 'nothing like it')).toMatchObject({
       open: true,
       outcome: { ok: false },
     });
-    expect(switched).toHaveLength(1);
+    expect(switchCall).toHaveBeenCalledTimes(2);
+  });
+
+  it('move call: a call from another host is taken up here, and one that left is let go', async () => {
+    const { daemon, folder, glue, events, calls, openCall, byId } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    const lines = () =>
+      messagesOn(events, chatId).filter((m) => m.startsWith('[call]') || m.startsWith('Call'));
+    const record: CallRecord = {
+      callId: 'call-9',
+      kind: 'agent',
+      chatId: 'far-chat',
+      state: 'live',
+      surfaceId: 'phone',
+      surfaceKind: 'mobile',
+      sessionId: 'far-session',
+      startedAt: 1,
+      rev: 7,
+    };
+    const take = (over: Partial<Parameters<typeof glue.takeCall>[0]> = {}) =>
+      glue.takeCall({
+        type: 'call.take',
+        requestId: 'r',
+        record,
+        chatId,
+        fromName: 'Far away',
+        toName: 'Garden',
+        ...over,
+      });
+    // It waits for its device to dial a session here: the far host's session means nothing on this one.
+    expect(await take()).toMatchObject({
+      callId: 'call-9',
+      chatId,
+      state: 'connecting',
+      sessionId: null,
+      surfaceId: 'phone',
+      rev: 8,
+    });
+    expect(lines()).toEqual(['[call] Call switched from Far away']);
+    // The session that opens is the same call going on, not a new one.
+    glue.callStarted(init(chatId), 'call-9');
+    expect(lines()).toHaveLength(1);
+    const { session, pushed } = fakeSession(chatId);
+    byId.set('sess-9', session);
+    glue.callArrived({ sessionId: 'sess-9', chatId });
+    expect(pushed[0]!.text).toContain('The call is now on the chat');
+
+    glue.releaseCall('call-9', 'Third chat');
+    expect(calls.get('call-9')).toBeUndefined();
+    expect(lines().at(-1)).toBe('[call] Call switched to Third chat');
+    // Told twice, it has nothing left to do.
+    glue.releaseCall('call-9', 'Third chat');
+    expect(lines()).toHaveLength(2);
+
+    // Refused with nothing changed: a chat that is not here, and a chat already on a call.
+    await expect(take({ chatId: 'nowhere' })).rejects.toThrow('not here any more');
+    openCall('call-2', chatId, null);
+    await expect(take()).rejects.toThrow('on a call already');
+    expect(lines()).toHaveLength(2);
+  });
+
+  it('move call: a voice agent call this host cannot run is refused before anything changes', async () => {
+    const { daemon, folder, glue, calls } = setup({
+      callRefusal: () => 'Add an ElevenLabs key first.',
+    });
+    const chatId = await daemon.spawner.spawn({ folder });
+    const record: CallRecord = {
+      callId: 'call-9',
+      kind: 'agent',
+      chatId: 'far-chat',
+      state: 'live',
+      surfaceId: 'phone',
+      surfaceKind: 'mobile',
+      sessionId: 'far-session',
+      startedAt: 1,
+      rev: 7,
+    };
+    const req = { type: 'call.take', requestId: 'r', chatId, fromName: 'A', toName: 'B' } as const;
+    await expect(glue.takeCall({ ...req, record })).rejects.toThrow('Add an ElevenLabs key first.');
+    expect(calls.snapshot()).toEqual([]);
+    // A direct call's voice is on its device, which needs nothing of this host.
+    const direct = { ...record, kind: 'direct' as const, sessionId: null };
+    expect(await glue.takeCall({ ...req, record: direct })).toMatchObject({ state: 'live' });
   });
 
   it('move call: a refused move tells the voice agent nothing', async () => {

@@ -7,7 +7,7 @@ import { ChatNotFoundError, FolderNotFoundError, NoModelCatalogueError } from '.
 import type { Daemon } from '../chatRunner.js';
 import { expandHome } from '../expandHome.js';
 import { createChatCommands } from '../link/chatCommands.js';
-import { linkFailure, parseCli, refuse, relayFailure } from './errors.js';
+import { Refusal, linkFailure, parseCli, refuse, relayFailure } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import {
   SpawnBody,
@@ -128,6 +128,28 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     }
   };
 
+  /** A command on a chat: run here when the chat is this host's, else through the server to the host that has it. */
+  const onOwner = <T>(
+    id: string,
+    action: string,
+    body: unknown,
+    here: () => T | Promise<T>,
+  ): Promise<T> =>
+    onChat(async () => {
+      if (chats.find(id) !== undefined) return await here();
+      const ans = await deps
+        .serverApi({
+          method: 'POST',
+          path: `/api/chats/${encodeURIComponent(id)}/${action}`,
+          ...(body !== undefined && body !== null ? { body } : {}),
+        })
+        .catch((err: unknown) => {
+          throw linkFailure(err, 500);
+        });
+      if (ans.status >= 400) throw new Refusal(ans.status, ans.body as Refusal['body']);
+      return ans.body as T;
+    });
+
   /** `patch stop`: the server routes it to the owning host, so a chat here and a chat elsewhere stop the same way. */
   const stopThroughServer = async (chatId: string, notFoundCode: string): Promise<void> => {
     try {
@@ -146,12 +168,18 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     }),
   );
 
-  kit.cliRoute(app, chatResumeNow, ({ params }) =>
-    onChat(() => ({ ok: true, resumed: chats.resumeNow(params.id) })),
+  kit.cliRoute(app, chatResumeNow, ({ params, req }) =>
+    onOwner(params.id, 'resume-now', req.body, () => ({
+      ok: true,
+      resumed: chats.resumeNow(params.id),
+    })),
   );
 
-  kit.cliRoute(app, chatContinueTurn, ({ params }) =>
-    onChat(async () => ({ ok: true, continued: await chats.continueTurn(params.id) })),
+  kit.cliRoute(app, chatContinueTurn, ({ params, req }) =>
+    onOwner(params.id, 'continue-turn', req.body, async () => ({
+      ok: true,
+      continued: await chats.continueTurn(params.id),
+    })),
   );
 
   // The server says what an archive cancelled (a wake, watches, a running turn), so every
@@ -175,7 +203,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   // A refused change (unknown model, no catalogue) is a 400 with the host's code and leaves
   // the chat on the model it had.
   kit.cliRoute(app, chatModel, ({ params: { id }, req }) =>
-    onChat(async () => {
+    onOwner(id, 'model', req.body, async () => {
       const model = (req.body as { model?: unknown } | undefined)?.model;
       if (typeof model !== 'string' || model.length === 0) throw refuse(400, 'model is required');
       try {
@@ -192,7 +220,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   );
 
   kit.cliRoute(app, chatDisable, ({ params: { id }, req }) =>
-    onChat(async () => {
+    onOwner(id, 'disable', req.body, async () => {
       await chats.disable(id, (req.body as { disabled?: boolean } | undefined)?.disabled ?? true);
       return { ok: true };
     }),
@@ -200,7 +228,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
 
   // A past timestamp is a 400; the caller is never given "now".
   kit.cliRoute(app, chatSnooze, ({ params: { id }, req }) =>
-    onChat(async () => {
+    onOwner(id, 'snooze', req.body, async () => {
       const snoozedUntil = (req.body as { snoozedUntil?: number | null } | undefined)?.snoozedUntil;
       if (snoozedUntil === undefined) {
         throw refuse(400, 'snoozedUntil is required (number ms epoch or null)');

@@ -278,6 +278,45 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
     }
   });
 
+  it('puts every chat command for a chat on another host to the server, and answers as it does', async () => {
+    const { daemon, jobs } = setup();
+    const asked: Array<{ path: string; body: unknown }> = [];
+    const serverApi = async (c: { path: string; body?: unknown }) => {
+      asked.push({ path: c.path, body: c.body });
+      return c.path.endsWith('/disable')
+        ? { status: 403, body: { error: 'not a special thread' } }
+        : { status: 200, body: { ok: true } };
+    };
+    const app = await buildControl(
+      testControlDeps({ daemon, jobs, localKey: LOCAL_KEY, serverApi }),
+    );
+    const post = (action: string, payload?: object) =>
+      app.inject({
+        method: 'POST',
+        url: `/chats/far-chat/${action}`,
+        headers: AUTH,
+        ...(payload ? { payload } : {}),
+      });
+    try {
+      expect((await post('resume-now')).json()).toEqual({ ok: true });
+      expect((await post('continue-turn')).statusCode).toBe(200);
+      expect((await post('model', { model: 'opus' })).statusCode).toBe(200);
+      expect((await post('snooze', { snoozedUntil: null })).statusCode).toBe(200);
+      const refused = await post('disable', { disabled: true });
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).toEqual({ error: 'not a special thread' });
+      expect(asked).toEqual([
+        { path: '/api/chats/far-chat/resume-now', body: undefined },
+        { path: '/api/chats/far-chat/continue-turn', body: undefined },
+        { path: '/api/chats/far-chat/model', body: { model: 'opus' } },
+        { path: '/api/chats/far-chat/snooze', body: { snoozedUntil: null } },
+        { path: '/api/chats/far-chat/disable', body: { disabled: true } },
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('404s archiving an unknown chat', async () => {
     const { daemon, jobs } = setup();
     const app = await buildControl(

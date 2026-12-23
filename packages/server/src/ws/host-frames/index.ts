@@ -7,6 +7,7 @@ import type { ChatHistory } from '../history.js';
 import type { HostPresence } from '../host-presence.js';
 import type { HostReports } from '../host-reports.js';
 import type { CallRelay } from '../call-relay.js';
+import type { CallSwitcher } from '../call-switch.js';
 import type { TerminalRoutes } from '../terminal-routes.js';
 import { fanOut, type FanOutDeps } from './fan-out.js';
 import { NEVER_RELAYED } from './never-relayed.js';
@@ -30,6 +31,7 @@ export interface HostFramesDeps extends FanOutDeps {
   ingest?: Pick<HostIngest, 'record'>;
   presence: Pick<HostPresence, 'heardFrom' | 'recordReturn' | 'restarting'>;
   calls: Pick<CallRelay, 'fromHost'>;
+  callSwitcher: Pick<CallSwitcher, 'fromHost'>;
   reports: Pick<HostReports, 'noteHost' | 'noteFolders' | 'noteAccount'>;
   terminals: Pick<TerminalRoutes, 'closeSession' | 'takeSearch'>;
   history: Pick<ChatHistory, 'noteRunning' | 'noteDelta' | 'noteRecorded' | 'divert'>;
@@ -51,7 +53,23 @@ export class HostFrames {
       else calls.fromHost(from, event);
       return 'consumed';
     };
+    const callMoves = (event: WireEvent, from: string | null): 'consumed' => {
+      if (from === null) {
+        logger.error({ type: event.type }, 'a call event arrived without a sending host; dropped');
+      } else {
+        deps.callSwitcher
+          .fromHost(event, from)
+          .catch((err: Error) =>
+            logger.error({ err: err.message, type: event.type, from }, 'calls: a move failed'),
+          );
+      }
+      return 'consumed';
+    };
     this.intake = {
+      'patch.call_switch': callMoves,
+      'call.take.response': callMoves,
+      'patch.call_action': callMoves,
+      'patch.call_action.response': callMoves,
       'call.record': (event, from) => relayCalls(event, from),
       'call.set': (event, from) => relayCalls(event, from),
       'host.chat_facts': (event) => {

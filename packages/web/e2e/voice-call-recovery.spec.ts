@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { fakeMicScript } from './support/fakeMic.js';
 
 // Real-browser e2e for a dropped call coming back (spec/07 § A dropped call
@@ -58,26 +58,24 @@ const BOOT = `
       setTimeout(() => this.frame({ type: 'audio.state', sessionId: f.sessionId, state: 'listening' }), 20);
       let seq = 0;
       // The first session's line goes dead after three heartbeats, then closes.
-      const beats = session === 0 ? 3 : Infinity;
-      if (session === 0) setTimeout(() => this.close(), 1200);
+      const beats = session === 0 && !window.__holdLine ? 3 : Infinity;
+      if (session === 0 && !window.__holdLine) setTimeout(() => this.close(), 1200);
       this.timer = setInterval(() => {
         if (seq >= beats) return;
         this.frame({ type: 'audio.heartbeat', sessionId: f.sessionId, n: seq, rttMs: 12 });
         seq++;
       }, 200);
     }
-    close() {
+    close(code, reason) {
       clearInterval(this.timer);
       this.readyState = 3;
-      this.dispatchEvent(new CloseEvent('close'));
+      this.dispatchEvent(new CloseEvent('close', { reason: reason ?? '' }));
     }
   };
 `;
 
-test('a call whose socket drops says Lost contact, resumes, and sends the log once back', async ({
-  page,
-}) => {
-  test.setTimeout(60_000);
+/** The harness with a fake host behind the audio socket. */
+async function openHarness(page: Page): Promise<void> {
   await page.addInitScript(BOOT);
   await page.route('**/api/auth/me', (r) =>
     r.fulfill({
@@ -103,6 +101,13 @@ test('a call whose socket drops says Lost contact, resumes, and sends the log on
     });
   });
   await page.goto('/app/dev-harness.html?chat=thread_manager&ws=fake&shell=1');
+}
+
+test('a call whose socket drops says Lost contact, resumes, and sends the log once back', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await openHarness(page);
   await page.getByTestId('call-btn').click();
   const bar = page.getByTestId('voice-bar');
   await expect(bar).toHaveAttribute('data-state', 'live');
@@ -172,4 +177,69 @@ test('a call whose socket drops says Lost contact, resumes, and sends the log on
     }),
     expect.objectContaining({ kind: 'reconnected', sessionId: 'sess_2', attempts: 1 }),
   ]);
+});
+
+test('a call that moves to a chat on another host dials it there at once, and never says it was lost', async ({
+  page,
+}) => {
+  await page.addInitScript('window.__holdLine = true;');
+  await openHarness(page);
+  await page.getByTestId('call-btn').click();
+  const bar = page.getByTestId('voice-bar');
+  await expect(bar).toHaveAttribute('data-state', 'live');
+  await page.evaluate(() => {
+    const states: string[] = [];
+    (window as unknown as { __states: string[] }).__states = states;
+    const el = document.querySelector('[data-testid="voice-bar"]')!;
+    new MutationObserver(() => states.push(el.getAttribute('data-state') ?? '')).observe(el, {
+      attributes: true,
+      attributeFilter: ['data-state'],
+    });
+  });
+
+  // The server's record of the call on its new chat, then the old host letting go of its session.
+  const callId = await page.evaluate(() => {
+    const w = window as unknown as {
+      __voiceStore: {
+        getState(): {
+          calls: { calls: Record<string, Record<string, unknown>> };
+          applyCallRecord(record: unknown, surfaceId: unknown): void;
+        };
+      };
+      __audioSockets: Array<{
+        sent: Array<{ type: string }>;
+        close(code: number, reason: string): void;
+      }>;
+    };
+    const store = w.__voiceStore.getState();
+    const record = Object.values(store.calls.calls)[0]!;
+    store.applyCallRecord(
+      {
+        ...record,
+        chatId: 'chat_forked',
+        state: 'connecting',
+        sessionId: null,
+        rev: (record['rev'] as number) + 1,
+      },
+      record['surfaceId'],
+    );
+    w.__audioSockets.find((s) => s.sent[0]?.type === 'audio.session_start')!.close(1000, 'moved');
+    return record['callId'] as string;
+  });
+
+  const starts = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as { __audioSockets: Array<{ sent: Array<Record<string, unknown>> }> }
+      ).__audioSockets
+        .map((s) => s.sent[0])
+        .filter((f) => f?.['type'] === 'audio.session_start'),
+    );
+  // Well inside the second a dropped line waits before it redials.
+  await expect.poll(async () => (await starts()).length, { timeout: 900 }).toBe(2);
+  expect((await starts())[1]).toMatchObject({ callId, chatId: 'chat_forked' });
+  await expect(bar).toHaveAttribute('data-state', 'live');
+  expect(
+    await page.evaluate(() => (window as unknown as { __states: string[] }).__states),
+  ).not.toContain('reconnecting');
 });

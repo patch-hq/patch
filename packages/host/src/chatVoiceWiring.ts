@@ -45,10 +45,11 @@ export interface ChatVoiceWiringDeps {
   callFromPreviousRun: (callId: string) => boolean;
   /** The direct call whose line is open on a chat, by its call id. */
   directCallOn: (chatId: string) => string | undefined;
-  /** Put a direct call's record on another chat (`patch_switch_call`). */
   /** End a direct call's record (`patch_end_call`). */
   endDirectCall: (callId: string) => void;
-  switchDirectCall: (callId: string, chatId: string) => void;
+  /** Ask the server to move a call to a chat on any host. */
+  switchCall: NonNullable<VoiceDeps['switchCall']>;
+  callRecords: NonNullable<VoiceDeps['records']>;
   replies: VoiceDeps['replies'];
   voiceLedger: VoiceDeps['ledger'];
   providerKeys: { get(id: string): string | undefined };
@@ -156,7 +157,10 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     endDirectCall: deps.endDirectCall,
     endOpenCall: (chatId, goodbye) =>
       deps.audioServer()?.endOpenCall(chatId, goodbye) ?? Promise.resolve(false),
-    switchDirectCall: deps.switchDirectCall,
+    switchCall: deps.switchCall,
+    records: deps.callRecords,
+    callOfSession: (sessionId) => deps.audioServer()?.callOfSession(sessionId),
+    callRefusal: () => deps.audioServer()?.callRefusal() ?? null,
     sessionById: (sessionId) => deps.audioServer()?.sessionById(sessionId),
     openCallIdsOn: (chatId) => deps.audioServer()?.openCallIdsOn(chatId) ?? [],
     lookup,

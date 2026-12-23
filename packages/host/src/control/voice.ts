@@ -11,10 +11,12 @@ import {
   report,
 } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
-import { Refusal, linkFailure, refuse } from './errors.js';
+import type { CrossChatDeps } from './crossChat.js';
+import { Refusal, linkFailure, refuse, relayFailure } from './errors.js';
 import type { RouteKit } from './kit.js';
 import type { MoveCallOutcome } from '../audio/chatVoice.js';
 import { ClipSourceError, loadClip } from '../audio/clipSource.js';
+import { RemoteRelayError } from '../remote-relay.js';
 import type { ClipOutcome } from '../audio/server.js';
 
 export interface VoiceDeps {
@@ -24,14 +26,16 @@ export interface VoiceDeps {
   experimentalPhoneControl: () => boolean;
   /** Agents can call you (Settings → Voice calls), from the last settings snapshot. Off: `patch_call` rings nothing and says so. */
   agentsCanCall: () => boolean;
-  /** Speak a `patch_call` message into an app voice call that is already open, returning false when none is (spec/07 § Agent-initiated voice). */
-  interruptOpenCall: (text: string) => boolean;
+  /** Speak a `patch_call` message into an app voice call that is already open, on whichever host, returning false when none is (spec/07 § Agent-initiated voice). */
+  interruptOpenCall: (chatId: string, text: string) => Promise<boolean>;
   /** Backs `patch_end_call`: hang up the open app call on a chat. */
   endOpenCall: (chatId: string, goodbye?: string) => Promise<boolean>;
   /** Backs `patch_play_audio`: play 24 kHz mono PCM into the open app call on a chat once its voice has spoken what is queued. */
   playCallClip: (chatId: string, pcm24: Int16Array) => Promise<ClipOutcome>;
   /** Backs `patch_switch_call`: move the open app call on a chat to another chat. */
   switchOpenCall: (fromChatId: string, chat: string, message?: string) => Promise<MoveCallOutcome>;
+  /** Every chat on the account, for ringing on behalf of one that is not here. */
+  listAccountChats: CrossChatDeps['listAccountChats'];
   /** One REST call to the server over the link: `patch_report` keeps its report there. */
   serverApi: ServerApiRpc;
 }
@@ -158,7 +162,12 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   kit.route(app, placeCall, async ({ body: { callerChatId, chatId, message } }) => {
     const targetChatId = chatId ?? callerChatId;
     limit(`call:${callerChatId}`);
-    chatOrRefuse(targetChatId);
+    if (daemon.chatState.get(targetChatId) === undefined) {
+      const all = await deps.listAccountChats(callerChatId, 'all').catch((err: unknown) => {
+        throw relayFailure(err);
+      });
+      if (!all.some((c) => c.chatId === targetChatId)) chatOrRefuse(targetChatId);
+    }
     if (!deps.agentsCanCall()) {
       return {
         ok: true,
@@ -171,7 +180,11 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     // user is already on would be the wrong doorbell, and it is the only way a quiet hands-free
     // session ever speaks.
     const spokenIntoOpenCall =
-      message !== undefined && message.trim() !== '' ? deps.interruptOpenCall(message) : false;
+      message !== undefined && message.trim() !== ''
+        ? await deps.interruptOpenCall(targetChatId, message).catch((err: unknown) => {
+            throw relayFailure(err);
+          })
+        : false;
     if (!spokenIntoOpenCall) {
       emitWire({
         type: 'patch.call',
@@ -186,7 +199,9 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     const targetChatId = chatId ?? callerChatId;
     return {
       ok: true,
-      ended: await deps.endOpenCall(targetChatId, message),
+      ended: await deps.endOpenCall(targetChatId, message).catch((err: unknown) => {
+        throw err instanceof RemoteRelayError ? relayFailure(err) : err;
+      }),
     };
   });
 

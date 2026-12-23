@@ -11,6 +11,10 @@ export const NEVER_RELAYED: ReadonlySet<WireEvent['type']> = new Set([
   'patch.artifact.publish_response',
   'patch.pad.request',
   'patch.pad.response',
+  'call.take.response',
+  'patch.call_switch',
+  'patch.call_action',
+  'patch.call_action.response',
   'patch.accounts.request',
   'patch.accounts.response',
   // A chat's webhook tools: secrets ride on the reply, and only the asking host may read it.

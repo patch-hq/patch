@@ -15,6 +15,14 @@ import {
   CallRecordEvent,
   CallSetEvent,
   CallSurfaceGoneEvent,
+  CallTakeEvent,
+  CallTakeResponseEvent,
+  CallReleaseEvent,
+  CallRefusedEvent,
+  PatchCallSwitchEvent,
+  PatchCallSwitchResponseEvent,
+  PatchCallActionEvent,
+  PatchCallActionResponseEvent,
 } from './call-model.js';
 import { z } from 'zod';
 import {
@@ -4294,6 +4302,8 @@ export const HostInfoEvent = z
     update: HostUpdateStatus.optional(),
     /** The server's verdict on this host's version, stamped by the server on every relay and replay; a host never sends it. */
     compat: CompatVerdict.optional(),
+    /** This host can take a call from another host and let one go (spec/07 § Switching a call's chat). */
+    callMoves: z.boolean().optional(),
     /** The PATH chats run with: resolving, resolved, or why it could not be read. */
     userEnv: UserEnvState.optional(),
     /** Whether the agent sandbox works on this host. */
@@ -11363,6 +11373,14 @@ export const WireEvent = z.discriminatedUnion('type', [
   CallCommandEvent,
   CallAckEvent,
   CallSurfaceGoneEvent,
+  CallTakeEvent,
+  CallTakeResponseEvent,
+  CallReleaseEvent,
+  CallRefusedEvent,
+  PatchCallSwitchEvent,
+  PatchCallSwitchResponseEvent,
+  PatchCallActionEvent,
+  PatchCallActionResponseEvent,
   FoldersListEvent,
   FoldersUpdatedEvent,
   // Composer drafts (spec/14 § Composer — server-owned)
@@ -11723,6 +11741,14 @@ export const EVENT_SCHEMAS = {
   'call.command': CallCommandEvent,
   'call.ack': CallAckEvent,
   'call.surface_gone': CallSurfaceGoneEvent,
+  'call.take': CallTakeEvent,
+  'call.take.response': CallTakeResponseEvent,
+  'call.release': CallReleaseEvent,
+  'call.refused': CallRefusedEvent,
+  'patch.call_switch': PatchCallSwitchEvent,
+  'patch.call_switch.response': PatchCallSwitchResponseEvent,
+  'patch.call_action': PatchCallActionEvent,
+  'patch.call_action.response': PatchCallActionResponseEvent,
   'folders.list': FoldersListEvent,
   'folders.updated': FoldersUpdatedEvent,
   'composer_draft.set': ComposerDraftSetEvent,

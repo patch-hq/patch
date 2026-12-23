@@ -452,7 +452,7 @@ Switching a call's chat is the same as the user opening that chat in Patch while
 - A voice agent call: on the same host, the voice agent is given the new chat's start context (§ Keeping voice and text as one conversation) as a push, and its session carries on. On another host, a new voice session opens there from the new chat's start context, so there is a short pause; what was said before the move stays in the old chat.
 - A direct call: the server moves the call's record to the new chat, and the device holding the line follows the record, sending the user's words to the new chat and reading out its replies from the chat's last message on, whether or not the device holds the chat's transcript yet; nothing said before the call arrived is read.
 
-The call bar and the announced call (§ A call can move between devices) name the new chat. An answer still pending from the old chat arrives as before, labelled with its chat, and lands in the old chat's record.
+The call bar and the announced call (§ A call can move between devices) name the new chat. An answer still pending from the old chat lands in the old chat's record, and arrives on the call as before, labelled with its chat, while the voice session is the same one. When a voice agent call has gone to another host its old session is over, so the answer reaches the user as one that lands after hang-up does (§ Answers after hang-up).
 
 **The server moves the call.** Any chat on the account is a switch target, and no agent, voice or surface needs to know which host a chat is on. There is one mechanism, for a chat on the same host as for one on another (`03-wire-protocol.md` § Cross-chat tools):
 
@@ -464,9 +464,9 @@ The call bar and the announced call (§ A call can move between devices) name th
 
 When both chats are on one host, steps 3 and 4 are one step there and the live session is kept.
 
-The call's record is kept by the host running the call, and the server decides which host that is. From the moment the target host has taken the call, the server ignores anything the old host says about it. An old host that was cut off before it could let go is told again when it reconnects, so a call is never on two hosts. A host that predates this is refused as needing an update, never half-moved.
+The call's record is kept by the host running the call, and the server decides which host that is. From the moment the target host has taken the call, the server ignores anything the old host says about it. An old host that was cut off before it could let go is told again when it reconnects, so a call is never on two hosts. A host that predates this is refused as needing an update, never half-moved. A voice device's call has no record and its audio runs to its own host, so it moves only between chats there, and says so when asked for another.
 
-**Ending, playing into and ringing a call** go the same way: `patch_end_call`, `patch_play_audio` and `patch_call` given another chat's id act on that chat wherever it is.
+**Ending, playing into and ringing a call** go the same way: `patch_end_call`, `patch_play_audio` and `patch_call` given another chat's id act on that chat wherever it is, and a `patch_call` message is spoken into the voice agent call the user is on, whichever host runs it.
 
 **Both chats are told.** The host writes a call line into the chat the call left (`Call switched to <chat>`) and one into the chat it arrived in (`Call switched from <chat>`) (§ Call lines). A switch costs the arriving chat's agent no turn: the line it arrived with is also owed to that agent, and rides with its next turn as one line of the exchanges it has not seen (as spoken exchanges do, § Keeping voice and text as one conversation), so the agent knows the call is on it when it next works.
 
