@@ -5,6 +5,7 @@ import { CLAUDE_BACKEND_ID, type HostAccountEvent, type RateLimitWindow } from '
 import type { LedgerEntry } from './ledger.js';
 import { refusalField } from './refusalReport.js';
 import type { AccountUsageTracker } from '../accountUsage.js';
+import { organizationOf } from './claudeHeld.js';
 
 type Usage = {
   session?: RateLimitWindow;
@@ -46,7 +47,7 @@ export function buildClaudeReport(c: {
     hostId: c.hostId,
     backendId: CLAUDE_BACKEND_ID,
     connected: c.connected,
-    accountEmail: activeAccount?.credential?.email ?? null,
+    accountEmail: activeAccount?.held?.email ?? activeAccount?.credential?.email ?? null,
     ...(activeUsage ? { usage: activeUsage } : {}),
     accounts: store.accounts.map((a) => {
       const refusal = refusalField(c.spent.find((e) => e.accountId === a.id));
@@ -67,11 +68,9 @@ export function buildClaudeReport(c: {
       return {
         id: a.id,
         label: a.label,
-        connected: a.id === activeId ? c.connected : a.credential !== null,
-        accountEmail: a.credential?.email ?? null,
-        ...(a.credential?.organizationId !== undefined
-          ? { organizationId: a.credential.organizationId }
-          : {}),
+        connected: a.id === activeId ? c.connected : a.credential !== null || a.held !== undefined,
+        accountEmail: a.held?.email ?? a.credential?.email ?? null,
+        ...(organizationOf(a) !== undefined ? { organizationId: organizationOf(a)! } : {}),
         ...(usage ? { usage } : {}),
         ...refusal,
       };

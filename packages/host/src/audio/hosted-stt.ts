@@ -19,7 +19,7 @@ import { keyMissingGap, refusalMessage, type DictationEngine } from '@patch/wire
 const keyRefusal = (engine: 'deepgram' | 'elevenlabs'): string =>
   refusalMessage(keyMissingGap({ feature: 'dictation', engine }, engine));
 import { pcm16ToWav, type WhisperBackend } from './whisper.js';
-import { readKey, type KeySource } from './keySource.js';
+import { hasKey, readKey, type KeySource } from './keySource.js';
 import { ElevenLabsScribeBackend } from './elevenlabs-stt.js';
 
 export const DEEPGRAM_MODEL = 'nova-3';
@@ -64,7 +64,7 @@ export class DeepgramTranscribeBackend implements WhisperBackend {
   }
 
   async transcribeClip(audio: Buffer, format: 'm4a' | 'wav'): Promise<string> {
-    const apiKey = readKey(this.opts.apiKey);
+    const apiKey = await readKey(this.opts.apiKey);
     if (apiKey === undefined) {
       throw new HostedSttError(
         'deepgram',
@@ -160,10 +160,10 @@ export function createDictationTranscribers(opts: {
   return {
     local: opts.local,
     get elevenlabs(): WhisperBackend | undefined {
-      return readKey(opts.elevenlabsApiKey) !== undefined ? elevenlabs : undefined;
+      return hasKey(opts.elevenlabsApiKey) ? elevenlabs : undefined;
     },
     get deepgram(): WhisperBackend | undefined {
-      return readKey(opts.deepgramApiKey) !== undefined ? deepgram : undefined;
+      return hasKey(opts.deepgramApiKey) ? deepgram : undefined;
     },
   };
 }

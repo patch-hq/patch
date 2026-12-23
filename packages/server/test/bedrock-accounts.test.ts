@@ -87,6 +87,7 @@ describe('Bedrock accounts in the shared settings', () => {
           );
         }
       },
+      hostProtocol: () => 20,
       onlineHostIds: () => online,
       broadcast: () => undefined,
       validateClaude: async () => ({ kind: 'ok', organizationId: 'org-1' }),

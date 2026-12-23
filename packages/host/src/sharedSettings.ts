@@ -7,7 +7,6 @@
 
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -47,13 +46,4 @@ export async function readCodexAuth(
   } catch {
     return undefined;
   }
-}
-
-/** Write a Codex login where a file-store Codex reads it. */
-export function writeCodexAuth(home: string, authJson: string): void {
-  mkdirSync(home, { recursive: true, mode: 0o700 });
-  const file = join(home, 'auth.json');
-  const tmp = `${file}.tmp.${process.pid}`;
-  writeFileSync(tmp, authJson, { mode: 0o600 });
-  renameSync(tmp, file);
 }

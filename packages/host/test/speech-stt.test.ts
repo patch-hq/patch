@@ -25,7 +25,7 @@ function deps(
     deps: {
       config: { patchHome: '/nowhere', audio: { whisperBackend: speechBackend } },
       components: { describe: () => [], runtimeDir: (id: string) => `/rt/${id}` },
-      providerKeys: { get: () => 'key', has: () => true },
+      providerKeys: { has: () => true, source: () => 'key' },
       voice: { isArtifact: false, installed: () => true, loc: () => ({}) },
       hostState: { get: () => state, update: (p: object) => Object.assign(state, p) },
       settings: { voiceConfig: choice, meetingTranscriptionModel: '' },

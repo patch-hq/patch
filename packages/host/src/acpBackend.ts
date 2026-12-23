@@ -114,7 +114,7 @@ export class AcpBackend implements Pick<SdkBackend, 'openChatSession'> {
     return AcpSession.start(opts, {
       agent,
       command,
-      env: this.registry.env(agent, opts.accountId),
+      env: await this.registry.env(agent, opts.accountId),
       clientVersion: this.clientVersion,
       mcpServers: acpMcpServers(opts, agent.label),
       priorSessionId: prior?.nativeId,

@@ -31,7 +31,6 @@ export function codexProvider(o: {
       if (isEndpointModel(model)) return { ok: true, accessToken: '' };
       const kind = kindOf(model);
       const scope = `codex:${kind}`;
-      await codexAccounts.ensureConnected(kind);
       if (o.state.directory.held(scope).length === 0) {
         return { ok: false, reason: noAccounts(model) };
       }

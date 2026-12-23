@@ -54,8 +54,8 @@ export async function createStt(deps: SttDeps): Promise<Stt> {
     dictation = createDictationTranscribers({
       logger: logger.child({ component: 'hosted-stt' }),
       local: next,
-      deepgramApiKey: () => deps.providerKeys.get('deepgram'),
-      elevenlabsApiKey: () => deps.providerKeys.get('elevenlabs'),
+      deepgramApiKey: deps.providerKeys.source('deepgram'),
+      elevenlabsApiKey: deps.providerKeys.source('elevenlabs'),
     });
   };
   install(sttEngineFor(engineId).build(deps));

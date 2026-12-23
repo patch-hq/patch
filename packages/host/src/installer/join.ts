@@ -1,5 +1,5 @@
 // Joining a machine to an account with one command (spec/10 § Host
-// registration, spec/11 § Host installation): `install --join <code>`.
+// registration, spec/11 § Host installation): `PATCH_JOIN_CODE=<code> ./install`.
 //
 // The code is what a linked surface minted: either a bare single-use nonce (the
 // server has a public address, which the bootstrap script already passed as
@@ -12,7 +12,7 @@
 // command can show it too.
 
 import { createServer } from 'node:net';
-import { RelayClient, type WebSocketCtor } from '@patch/relay';
+import { RelayClient, RelayConnection, type WebSocketCtor } from '@patch/relay';
 import { parsePairingUri } from '@patch/wire';
 import WebSocket from 'ws';
 
@@ -35,7 +35,7 @@ export type JoinStage = 'connected' | 'download' | 'start' | 'done' | 'failed';
 export function parseJoinCode(value: string): JoinCode {
   const v = value.trim();
   if (v.length === 0)
-    throw new Error('--join needs the code from the Add a computer or server command');
+    throw new Error('PATCH_JOIN_CODE needs the code from the Add a computer or server command');
   if (!v.startsWith('patch-pair://')) return { nonce: v };
   const p = parsePairingUri(v);
   return {
@@ -71,11 +71,15 @@ export async function relayFetch(
   connect: (relay: JoinRelay) => Promise<RelayClient> = (r) =>
     RelayClient.connect(r, { WebSocket: WebSocket as unknown as WebSocketCtor }),
 ): Promise<RelayFetch> {
-  const client = await connect(relay);
+  // An install outlasts a session the server or the network ends, so a request
+  // after one has ended dials again. The first dial is made here, to say now
+  // whether the server can be reached at all.
+  const connection = new RelayConnection(() => connect(relay));
+  await connection.session();
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
     const body = init?.body;
-    const res = await client.fetch(`${url.pathname}${url.search}`, {
+    const res = await connection.fetch(`${url.pathname}${url.search}`, {
       method: init?.method ?? 'GET',
       headers: Object.entries((init?.headers ?? {}) as Record<string, string>),
       ...(typeof body === 'string' ? { body } : {}),
@@ -87,7 +91,7 @@ export async function relayFetch(
       headers: res.headers,
     });
   }) as typeof fetch;
-  return { fetchImpl, close: () => client.close() };
+  return { fetchImpl, close: () => connection.close() };
 }
 
 export interface Reporter {

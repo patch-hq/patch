@@ -3,11 +3,11 @@
 // from its run log the first time it fires in a process (which is also how a
 // restart remembers them) and kept after that, at most `budget` of them.
 
+import { FIRE_BUDGET_WINDOW_MS } from '../edge/limits.js';
 import { FIRE_BUDGET_REACHED } from './alerts.js';
 import { JOB_LOG_MAX_LIMIT, type JobLogs } from './logs.js';
 import { DEFAULT_FIRE_BUDGET, type Job } from './types.js';
 
-const WINDOW_MS = 3_600_000;
 /** The run rows that each stand for one fire that started; a fire writes at most one of them. */
 const STARTED = new Set(['ok', 'dispatch-error', 'slot-timeout', 'gate-held', 'gate-error']);
 
@@ -26,7 +26,7 @@ export class FireBudget {
     const budget = job.fireBudget ?? DEFAULT_FIRE_BUDGET;
     const starts = this.of(job.id, now);
     // Saving the job, which switching it back on does, starts its hour again.
-    const since = Math.max(now - WINDOW_MS, job.updatedAt);
+    const since = Math.max(now - FIRE_BUDGET_WINDOW_MS, job.updatedAt);
     const stale = starts.findIndex((ts) => ts >= since);
     starts.splice(0, stale === -1 ? starts.length : stale);
     if (starts.length >= budget)
@@ -40,7 +40,7 @@ export class FireBudget {
     if (known) return known;
     // A job is tracked only while it has a start in the last hour.
     for (const [id, tracked] of this.starts) {
-      if ((tracked.at(-1) ?? 0) < now - WINDOW_MS) this.starts.delete(id);
+      if ((tracked.at(-1) ?? 0) < now - FIRE_BUDGET_WINDOW_MS) this.starts.delete(id);
     }
     const starts = this.logs
       .readRuns(jobId, JOB_LOG_MAX_LIMIT)

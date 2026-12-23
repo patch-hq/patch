@@ -8,6 +8,8 @@
 // and keeps one timer, for the nearest end time.
 
 import type { Logger } from 'pino';
+import { DEFAULT_FIRE_BUDGET } from '@patch/wire/jobs';
+import { FIRE_BUDGET_WINDOW_MS } from '../../edge/limits.js';
 import { FireDir } from '../fire-dir.js';
 
 export interface Subscription {
@@ -21,6 +23,8 @@ export interface Subscription {
   line: string;
   expiresAt?: number;
   createdAt: number;
+  /** When each request delivered in the last hour arrived, counted against the fire budget. */
+  starts?: number[];
 }
 
 export type ChatStatus = 'active' | 'archived' | 'errored' | 'deleted';
@@ -80,6 +84,20 @@ export class SubscriptionStore {
     this.files.remove(`${id}.json`);
     this.arm();
     return true;
+  }
+
+  /**
+   * Count a request that is about to be delivered against the fire budget, and
+   * say whether it may be. The count is on the record, so a restart keeps it.
+   */
+  spend(id: string): 'ok' | 'over' | 'gone' {
+    const sub = this.cache.get(id);
+    if (!sub) return 'gone';
+    const now = this.o.nowMs();
+    const starts = (sub.starts ?? []).filter((ts) => ts > now - FIRE_BUDGET_WINDOW_MS);
+    if (starts.length >= DEFAULT_FIRE_BUDGET) return 'over';
+    this.put({ ...sub, starts: [...starts, now] });
+    return 'ok';
   }
 
   /** Ends what its time has ended. */

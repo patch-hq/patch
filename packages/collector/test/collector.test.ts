@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { DURATION_BUCKETS, emptyBuckets, type TelemetryBatch } from '@patch/wire';
+import { countedAddress } from '../src/address.js';
 import { createCollector } from '../src/server.js';
 import { TotalsStore } from '../src/store.js';
+import { BATCHES_PER_ADDRESS_PER_MINUTE, MAX_KEYS_PER_DAY, OTHER_KEY } from '../src/limits.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -93,6 +95,46 @@ describe('collector', () => {
     const { dir, store } = setup();
     writeFileSync(join(dir, '2026-12-16.json'), '{broken');
     expect(() => store.record(batch())).toThrow(/unreadable/);
+  });
+
+  it('bounds what a caller can make it store', async () => {
+    const { dir, store } = setup();
+    expect(await post(store, batch({ day: '2031-01-01' }))).toBe(422);
+    expect(await post(store, batch({ crashes: 1e308 }))).toBe(422);
+    expect(readdirSync(dir)).toEqual([]);
+    for (let i = 0; i < MAX_KEYS_PER_DAY + 5; i++) store.record(batch({ appVersion: `v${i}` }));
+    const [day] = store.days();
+    expect(Object.keys(day!.byVersion)).toHaveLength(MAX_KEYS_PER_DAY + 1);
+    expect(day!.byVersion[OTHER_KEY]).toBe(5);
+  });
+
+  it('counts an IPv6 /64 as one caller', () => {
+    expect(countedAddress('2001:db8:1:2::1')).toBe(
+      countedAddress('2001:0db8:1:2:ffff:ffff:ffff:9'),
+    );
+    expect(countedAddress('2001:db8:1:3::1')).not.toBe(countedAddress('2001:db8:1:2::1'));
+    expect(countedAddress('::ffff:203.0.113.9')).toBe('203.0.113.9');
+  });
+
+  it('refuses one address past its batches for the minute, and takes it again after', async () => {
+    const { store } = setup();
+    let time = 0;
+    const server = createCollector(store, { now: () => time });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    const send = async (): Promise<number> =>
+      (
+        await fetch(`http://127.0.0.1:${port}/v1/batch`, {
+          method: 'POST',
+          body: JSON.stringify(batch()),
+        })
+      ).status;
+    for (let i = 0; i < BATCHES_PER_ADDRESS_PER_MINUTE; i++) expect(await send()).toBe(204);
+    expect(await send()).toBe(429);
+    time += 60_000;
+    expect(await send()).toBe(204);
+    server.closeAllConnections();
+    server.close();
   });
 
   it('has a bucket for every duration the client can report', () => {

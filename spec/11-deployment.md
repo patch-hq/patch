@@ -164,7 +164,7 @@ and `patch-server pair` follows `PATCH_SOCKET`.
 
 ## Server on a Mac
 
-On a Mac the server is its own launchd service, like the host (`02-host.md`
+On a Mac the server is its own launchd service, run by the Node the app carries (§ Desktop app hardening), like the host (`02-host.md`
 § Desktop app and the local host). Choosing "This computer" in the desktop
 app's first run (`05-surfaces.md` § Desktop first run) installs the server
 release the app carries into an install home laid out as in § Server
@@ -255,7 +255,7 @@ the host's own environment by running the installer with it set
 (`PATCH_ALLOW_PLAIN_HTTP_SERVER=1 ./install`), which writes it into the service
 unit. Nothing the server sends can set it.
 
-The command that adds a machine is `curl -fsSL <install.sh> | sh -s -- --join <code>`
+The command that adds a machine is `curl -fsSL <install.sh> | PATCH_JOIN_CODE='<code>' sh`
 (`10-auth.md` § Host registration). The server is its only source. With a
 public address, `<install.sh>` is the server's own `/api/daemon/install.sh` and
 the build comes from the server. Without one (a server run by the desktop app is
@@ -494,6 +494,22 @@ The desktop app's This computer does not download a host: it runs the installer
 in the host build the app carries, which the app's own code signature covers.
 No script from the server is run.
 
+Downloads of other people's software that happen after installing are fixed the
+same way, in `packages/auth/src/pins.json`: one versioned URL, size and sha256
+each, shipped inside the signed build that downloads them and checked by the
+same verify step. That covers uv, the speech models on a host and in the desktop
+app, spaCy's English model and Codex. The list is never read from the place a
+download comes from, and a new version of any of them is a change to the list.
+Python packages come from each sidecar's `uv.lock`, with the tools that compile
+a source-only one from its `build-requirements.txt`, both by hash. The vendored
+Node, Silero and Smart Turn files are pinned in `scripts/fetch-vendor.mjs`.
+
+Claude Code is the exception. Where a computer has none, the host runs
+Anthropic's installer (`https://claude.ai/install.sh`), and Claude Code then
+updates itself. The script is unversioned and changes whenever Anthropic changes
+it, and the binary it fetches is checked against a manifest from the same
+origin, so neither is pinned by this project.
+
 The signature is made in one place, the `sign` job of `release.yml`. It is the
 only job that can write to the repository and the only one given the keys. It
 installs no dependencies and runs one script, `scripts/sign-release.mjs`,
@@ -513,6 +529,11 @@ A stable release is the dev release's files published again
 (`scripts/promote.mjs`), so its `release.json` and signature are the same
 bytes and still verify. The fixed-name copies it adds for the website are not
 in the manifest, and servers do not mirror them.
+
+The APKs are built under a key made for the run and thrown away; the sign job
+puts the Android release key's signature on them and refuses to publish one whose
+certificate is not `release/android-certificate.sha256`, the certificate installed
+apps have.
 
 ## Desktop web bundle
 
@@ -605,8 +626,8 @@ stable code.
 - Built and signed in CI. The release workflow runs
   `expo export` for android (with this
   commit's version stamps, checked present in the bundle), then an Expo Updates
-  manifest naming every file by its URL on the GitHub release, signed with
-  `PATCH_UPDATE_SIGNING_KEY`. The bundle and its assets become release files
+  manifest naming every file by its URL on the GitHub release. The release's
+  sign job signs it with `PATCH_UPDATE_SIGNING_KEY`. The bundle and its assets become release files
   (`mobile-update-<md5>.<ext>`) beside `mobile-update.json`, the signed manifest.
   Promoting a release re-publishes the same files, so the signature still holds.
 - Served by the server. The release mirror copies `mobile-update.json` (and not
@@ -758,14 +779,18 @@ than the one the server runs. A publisher that omits `release` asserts nothing.
 
 ## Desktop code signing
 
-The shell is signed with the project's signing identity rather than an Apple
-Developer ID. Signing is what makes the update path work: the updater refuses to
-apply an update to an adhoc-signed app, and it requires only that an update carry
-the same certificate. Notarisation stays off, and builds are installed by direct
-copy so nothing is quarantined. A publish refuses to proceed when the identity is
-missing or the built bundle is adhoc.
+The Mac app is signed with the project's Apple Developer ID and notarised. Signing is what makes the update path work: the updater refuses to apply an update to an adhoc-signed app, and it requires that an update carry the same signer. The app is signed without `disable-library-validation`, so everything it loads must carry the same Team ID, and a signature without one (a self-signed certificate) is refused by the build. A publish refuses to proceed when the identity is missing or the built bundle is adhoc.
 
 Certificate setup and the failure modes around it are in `docs/desktop-packaging.md`.
+
+## Desktop app hardening
+
+A person gives the app their microphone, camera and Accessibility permissions, so no other program may run its own code as the app.
+
+- The app is built on a supported Electron major (one of the latest three stable ones). The build asks the registry which those are and fails on an older one, or if it cannot ask.
+- Electron fuses: `RunAsNode`, `NODE_OPTIONS` and the Node inspect arguments are off; embedded asar integrity validation and only-load-from-asar are on. The build reads the fuses back from the packaged app and fails on any that differs.
+- Because the app cannot be run as Node, it carries its own Node (a pinned nodejs.org build, checked against its published checksum) in its resources. That Node runs this computer's server, and on a Mac is signed with its own entitlements, without the microphone or camera.
+- The Mac app needs macOS 13 or later. The update feed says so, so an older Mac is not offered an app it cannot start.
 
 ## Backup
 

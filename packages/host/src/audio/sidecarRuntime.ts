@@ -15,8 +15,9 @@
 // what it printed. A component is never recorded installed on a runtime that
 // cannot start.
 
-import { existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { PINS, downloadPinned, type PinnedDownload } from '@patch/auth';
 
 /** How a command is run. Injected so tests provision nothing. */
 export interface RunCommand {
@@ -42,7 +43,9 @@ export interface ProvisionSidecarOptions {
    * G2P wants spaCy's English model, published as a URL, not a package name.
    * Installed after the sync, into the same venv.
    */
-  extraWheels?: string[];
+  extraWheels?: PinnedDownload[];
+  /** Injected for tests; defaults to global fetch. */
+  fetchImpl?: typeof fetch;
 }
 
 export class SidecarRuntimeError extends Error {
@@ -51,6 +54,9 @@ export class SidecarRuntimeError extends Error {
     this.name = 'SidecarRuntimeError';
   }
 }
+
+/** The hashed build tools a sidecar with a source-only dependency ships beside its lock. */
+const BUILD_REQUIREMENTS = 'build-requirements.txt';
 
 /** The interpreter a venv exposes, if it has one built yet. */
 export function venvPython(venvDir: string): string | undefined {
@@ -100,11 +106,37 @@ export async function provisionSidecarRuntime(opts: ProvisionSidecarOptions): Pr
   };
 
   opts.onProgress?.('building the Python runtime (this is the slow part)');
-  const sync = await opts.run(uv, ['sync', '--no-dev'], { cwd: opts.sourceDir, env });
-  if (sync.code !== 0) {
-    throw new SidecarRuntimeError(
-      `uv sync failed in ${opts.sourceDir} (exit ${sync.code}): ${(sync.stderr || sync.stdout).trim()}`,
-    );
+  const step = async (what: string, args: string[]): Promise<void> => {
+    const res = await opts.run(uv, args, { cwd: opts.sourceDir, env });
+    if (res.code !== 0) {
+      throw new SidecarRuntimeError(
+        `${what} failed in ${opts.sourceDir} (exit ${res.code}): ${(res.stderr || res.stdout).trim()}`,
+      );
+    }
+  };
+  const interpreter = join(opts.venvDir, 'bin', 'python');
+
+  // Every package comes from a list this build ships with its hashes: uv.lock for the
+  // runtime, build-requirements.txt for what compiles a source-only package. A sidecar
+  // with no such list may compile nothing, so uv never fetches a build tool of its own.
+  // `--no-install-project`: the sidecar's source is run from PYTHONPATH (sidecar.ts).
+  const sync = ['sync', '--frozen', '--no-dev', '--no-install-project'];
+  if (existsSync(join(opts.sourceDir, BUILD_REQUIREMENTS))) {
+    await step('uv venv', ['venv', '--allow-existing', opts.venvDir]);
+    await step('uv pip install (build tools)', [
+      'pip',
+      'install',
+      '--python',
+      interpreter,
+      '--require-hashes',
+      '--only-binary',
+      ':all:',
+      '-r',
+      BUILD_REQUIREMENTS,
+    ]);
+    await step('uv sync', [...sync, '--inexact', '--no-build-isolation']);
+  } else {
+    await step('uv sync', [...sync, '--no-build']);
   }
 
   const built = venvPython(opts.venvDir);
@@ -116,21 +148,17 @@ export async function provisionSidecarRuntime(opts: ProvisionSidecarOptions): Pr
   }
 
   for (const wheel of opts.extraWheels ?? []) {
-    opts.onProgress?.(`installing ${wheel.split('/').pop() ?? wheel}`);
+    const name = basename(new URL(wheel.url).pathname);
+    opts.onProgress?.(`installing ${name}`);
+    const file = join(opts.venvDir, name);
+    await downloadPinned(wheel, file, opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {});
     // `--python` names the environment explicitly. `uv pip` is not a project
     // command and does NOT read `UV_PROJECT_ENVIRONMENT`, so without this it
     // looked for a venv in the current directory, found none, and failed with
     // "No virtual environment found" — after the multi-minute sync had already
-    // built the right one.
-    const add = await opts.run(uv, ['pip', 'install', '--python', built, wheel], {
-      cwd: opts.sourceDir,
-      env,
-    });
-    if (add.code !== 0) {
-      throw new SidecarRuntimeError(
-        `uv pip install ${wheel} failed (exit ${add.code}): ${(add.stderr || add.stdout).trim()}`,
-      );
-    }
+    // built the right one. `--no-deps`: anything it needs is in uv.lock.
+    await step(`uv pip install ${name}`, ['pip', 'install', '--python', built, '--no-deps', file]);
+    rmSync(file);
   }
 
   // Only now is the runtime complete. The stamp is what a later run reads, so a
@@ -147,17 +175,34 @@ export interface ResolveUvOptions {
   installDir: string;
   run: RunCommand;
   onProgress?: (note: string) => void;
+  /** Injected for tests; defaults to global fetch. */
+  fetchImpl?: typeof fetch;
+  /** The pinned uv build to install; a test supplies its own. */
+  pin?: PinnedDownload;
   /** Injected for tests. Defaults to `existsSync`. */
   exists?: (path: string) => boolean;
+}
+
+/** The uv this build pins for the machine it runs on. */
+function uvPin(): PinnedDownload {
+  const target = `${process.platform}-${process.arch}`;
+  const pin = (PINS.uv.targets as Record<string, PinnedDownload>)[target];
+  if (pin === undefined) {
+    throw new SidecarRuntimeError(
+      `this build pins no uv for ${target}. Install uv on this host ` +
+        '(https://docs.astral.sh/uv/) and install the component again.',
+    );
+  }
+  return pin;
 }
 
 /**
  * Find `uv`, installing it for this host if the host hasn't got one.
  *
  * Voice is meant to install itself when the user asks for it, so "you need to
- * install uv first" is not an acceptable outcome of pressing Install. The
- * installer is Astral's own, pinned to this host's patch home — it touches
- * nothing outside it and no shell profile.
+ * install uv first" is not an acceptable outcome of pressing Install. What is
+ * installed is the pinned release archive, checked before it is unpacked, into
+ * this host's patch home — it touches nothing outside it and no shell profile.
  */
 export async function resolveUv(opts: ResolveUvOptions): Promise<string> {
   const exists = opts.exists ?? existsSync;
@@ -168,24 +213,21 @@ export async function resolveUv(opts: ResolveUvOptions): Promise<string> {
   if (exists(installed)) return installed;
 
   opts.onProgress?.('installing uv (the Python package manager the sidecar needs)');
-  const result = await opts.run('sh', ['-c', 'curl -LsSf https://astral.sh/uv/install.sh | sh'], {
-    env: {
-      ...process.env,
-      // Land it in the patch home and leave the user's shell alone.
-      UV_INSTALL_DIR: opts.installDir,
-      UV_NO_MODIFY_PATH: '1',
-    },
-  });
-  if (result.code !== 0) {
-    throw new SidecarRuntimeError(
-      `could not install uv (exit ${result.code}): ${(result.stderr || result.stdout).trim()}. ` +
-        'Install uv on this host (https://docs.astral.sh/uv/) and install the component again.',
-    );
-  }
-  if (!exists(installed)) {
-    throw new SidecarRuntimeError(
-      `the uv installer reported success but there is no uv at ${installed}.`,
-    );
+  const pin = opts.pin ?? uvPin();
+  mkdirSync(opts.installDir, { recursive: true });
+  const work = mkdtempSync(join(opts.installDir, '.uv-'));
+  try {
+    const archive = join(work, 'uv.tar.gz');
+    await downloadPinned(pin, archive, opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {});
+    const result = await opts.run('tar', ['-xzf', archive, '-C', work, '--strip-components=1'], {});
+    if (result.code !== 0) {
+      throw new SidecarRuntimeError(
+        `could not unpack uv (exit ${result.code}): ${(result.stderr || result.stdout).trim()}`,
+      );
+    }
+    renameSync(join(work, 'uv'), installed);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
   }
   return installed;
 }

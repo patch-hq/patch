@@ -22,12 +22,12 @@ export function installerLog(message: string): void {
   appendFileSync(logPath, `${new Date().toISOString()} [installer ${process.pid}] ${message}\n`);
 }
 
-/** Redact the one secret an installer's command line can carry. */
+/** A code is refused on the command line, but one typed there anyway stays out of the log. */
 export function redactArgs(argv: readonly string[]): string {
   const out: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     out.push(argv[i]!);
-    if (argv[i] === '--code') {
+    if (argv[i] === '--code' || argv[i] === '--join') {
       if (i + 1 < argv.length) out.push('<redacted>');
       i += 1;
     }
