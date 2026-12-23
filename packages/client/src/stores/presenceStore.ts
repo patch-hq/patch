@@ -9,7 +9,11 @@ import { useMemo } from 'react';
 import { create } from 'zustand';
 import { errorCopy, type AuthOkHost, type HostAccountEvent, type HostInfoEvent } from '@patch/wire';
 import type { LinkState, LinkStatus } from '../connection/connection.js';
+import { createSignal } from '../connection/signal.js';
 import { platform } from '../platform.js';
+
+/** The device had no network and now has one. */
+export const internetReturned = createSignal<void>();
 
 /** The link, or `unauthenticated`: the server refused this surface's credential for good. */
 export type ConnectionState = LinkState | 'unauthenticated';
@@ -255,7 +259,7 @@ function blankHost(hostId: string): HostPresence {
 const anyOnline = (hosts: Record<string, HostPresence>): boolean =>
   Object.values(hosts).some((h) => h.online);
 
-export const usePresenceStore = create<PresenceState>((set) => ({
+export const usePresenceStore = create<PresenceState>((set, get) => ({
   connection: 'connecting',
   authRejected: null,
   hosts: {},
@@ -270,7 +274,9 @@ export const usePresenceStore = create<PresenceState>((set) => ({
   nextRetryAt: null,
   hasInternet: true,
   setHasInternet(on) {
+    const returned = on && !get().hasInternet;
     set({ hasInternet: on });
+    if (returned) internetReturned.emit();
   },
   updateNeeded: null,
   setUpdateNeeded(u) {

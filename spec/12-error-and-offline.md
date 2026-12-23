@@ -82,7 +82,7 @@ A turn ends in one of four ways: finished (the provider's own record says so), f
 - `turn_stopped` is no longer sent: a process that ends is carried on, never failed. Surfaces still draw it for turns recorded before.
 - A host that states no `provider` (`sdk_error` alone) is shown as "The turn failed", with its message under Details.
 
-Each surface draws a failure with one component (web and phone), the same words from `turnFailureView` in `@patch/wire`. The newest failure of an idle chat carries Continue and Retry; an older one, or one an attempt kept, is the quiet line. A `daemon_unavailable` error is a connection notice, not a failure: surfaces show "Host connection lost" and drop it when the host is online again.
+Each surface draws a failure with one component (web and phone), the same words from `turnFailureView` in `@patch/wire`. The newest failure of an idle chat carries Continue and Retry; an older one, or one an attempt kept, is the quiet line. A `daemon_unavailable` error is not a failure and draws nothing in the record: the status line says what is wrong with the host (§ Offline).
 
 ### Continue
 
@@ -189,12 +189,12 @@ A host dials out to the server, so this fires whenever that link breaks: the hos
 
 Having no network, or a poor one, is a normal state, not an error. The work of an AI chat happens on another machine, so a person keeps working and the AI gets it later.
 
-- One status line, at the bottom of the chat view, says which fact holds; the one function that decides it reads the link state and the open chat's status, so every surface says the same words and nothing else repeats them: no banner, no composer placeholder, no toast. Its states, in order of precedence:
-  - Offline: the device has no internet (the OS's answer).
+- One status line, across the top of the window, says which fact holds; the one function that decides it reads the link state and the open chat's status, so every surface says the same words and nothing else repeats them: no banner, no composer placeholder, no toast. Its states, in order of precedence:
+  - Offline: the link is down and the device has no internet (the OS's answer). A link that still answers is never offline, whatever the OS says.
   - Updating: the server announced a restart and the link is down, or the open chat's host is updating (§ Chat status). Server and host restarts are the same word, with no version and no time estimate; the user is never asked to tell them apart.
-  - Can’t reach Patch: only once a dial has failed since the link was last up. A redial still in flight, as on resuming from the background, shows nothing.
+  - Can’t reach Patch: only once a dial has failed since the link was last up. A redial still in flight, as on resuming from the background, shows nothing, and a dial that failed while the device had no internet does not count: when the network returns the device dials at once and starts clean.
   - `<host> is offline. Last seen 16:41`: the open chat's host is offline. This is the only line that names a host.
-    Link states win over the chat's host state, because what the device knows about hosts is stale while the link is down. The right side of the line reads `N waiting to send` from the outbox.
+    Link states win over the chat's host state, because what the device knows about hosts is stale while the link is down. The right side of the line reads `N waiting to send` from the outbox: what the device still holds, not what the server holds for an away host.
 - Connected means the server has greeted the device. A socket that opens and is dropped before the greeting is not a connection; the restart notice stays up through repeated redials until the greeting arrives or the restart window ends, so the line does not flicker.
 - No grace-period banners, no escalation for how long the server has been gone, no takeover, no toast caused by having no network. A slow or intermittent link shows nothing: requests simply hold.
 - A search while the link is down holds like any request and says "Searches when you’re back online"; a search the server answers with an error says "Search failed", never a status code.
