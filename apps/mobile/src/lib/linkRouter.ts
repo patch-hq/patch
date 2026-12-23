@@ -4,6 +4,7 @@
 // may act on. A link can open a screen but never act: the screens below are the
 // only ones a link reaches, and none of them does anything until it is touched.
 //
+//   patch:///                      → the app's start (what a launcher open hands over)
 //   patch://home                   → the Chats tab
 //   patch://chats?view=unread      → the Chats tab on its Unread view
 //   patch://chats/<id>             → that chat
@@ -43,6 +44,8 @@ function screenOf(url: string): string | null {
   const [head, arg] = [parsed.hostname ?? '', ...(parsed.path ?? '').split('/')].filter(Boolean);
   const query = parsed.queryParams ?? {};
   switch (head) {
+    case undefined:
+      return '/';
     case 'home':
       return '/(tabs)/chats';
     case 'new-chat':
