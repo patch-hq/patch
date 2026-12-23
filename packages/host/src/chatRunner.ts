@@ -265,6 +265,7 @@ export class Daemon implements ChatContext {
       allChatIds: () => this.startup.liveChatIds(),
       onPersisted: (chatId) => this.liveChats.add(chatId),
       onChange: (chatId, o) => this.running.changed(chatId, o),
+      confine: (chatId, command, cwd) => this.watches.confine(chatId, command, cwd),
       now: () => this.opts.now(),
       logger: this.opts.logger,
       checkIn: () => this.watches.checkIn,

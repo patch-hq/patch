@@ -39,7 +39,6 @@ export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
     userData: string;
     home: string;
     resources: string;
-    execPath: string;
     relayUrl: string;
     label: string;
     deviceId: string;

@@ -15,7 +15,7 @@
 // that fails to connect on the host's own end is refused the same way,
 // carried back as `patch.audio_relay.error`.
 
-import { allowFrames } from './edge/index.js';
+import { allowFrames, signedIn } from './edge/index.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import WebSocket from 'ws';
@@ -311,6 +311,7 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
       }
       // The session id is this socket's credential, and it named a live session.
       allowFrames(socket, 'audio');
+      signedIn(req.peer);
       const speech = deps.takeSpeech?.(sessionId);
       const speakFrame =
         speech === undefined

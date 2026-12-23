@@ -6,6 +6,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createServer } = require('node:http');
 const { _electron } = require('../../web/node_modules/@playwright/test');
+const { inspectableCopy } = require('./inspectable-copy.cjs');
 
 test(
   'a second desktop process preserves the first profile and raises its window',
@@ -17,7 +18,9 @@ test(
     const profile = mkdtempSync(path.join(tmpdir(), 'patch-instance-test-'));
     const server = createServer((_req, res) => res.end('<html><body>Profile test</body></html>'));
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const executablePath = process.env.PATCH_TEST_DESKTOP_BINARY || require('electron');
+    const executablePath = process.env.PATCH_TEST_DESKTOP_BINARY
+      ? await inspectableCopy(process.env.PATCH_TEST_DESKTOP_BINARY)
+      : require('electron');
     const entry = path.join(profile, 'entry.cjs');
     writeFileSync(
       entry,
@@ -30,7 +33,6 @@ test(
       ...process.env,
       PATCH_DESKTOP_SERVER_URL: `http://127.0.0.1:${server.address().port}/app/`,
     };
-    delete env.ELECTRON_RUN_AS_NODE;
     let first, second;
     try {
       first = await _electron.launch({ executablePath, args, env });

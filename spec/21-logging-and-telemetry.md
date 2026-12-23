@@ -127,4 +127,9 @@ Never sent: chat text, transcripts, audio, names, device or Bluetooth device
 names, emails, hostnames, stored IPs, exact timestamps, account ids.
 
 The collector is in this repo, keeps 90 days and stores aggregates only. The
-Privacy screen lists every field above.
+Privacy screen lists every field above. Anyone can reach it, so it bounds what a
+caller can make it hold: connections and how long one may take, batches a minute
+(per address and in all), impossible counts and days still to come (refused),
+new installs a day (refused past the number), and the versions, platforms and
+engines a day names (further ones add up as `other`). The numbers are in
+`packages/collector/src/limits.ts`.

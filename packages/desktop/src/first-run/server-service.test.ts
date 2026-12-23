@@ -53,11 +53,11 @@ process.on('SIGTERM', () => process.exit(0));`,
   return dir;
 }
 
-const node = { execPath: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } };
+const nodePath = process.execPath;
 
 test('the agent runs the launcher from the install home and comes back whenever it stops', () => {
   const plist = serverPlist(
-    { home: '/h/server', node, port: 21000, relayUrl: 'wss://r', appId: 'dev.test.app' },
+    { home: '/h/server', nodePath, port: 21000, relayUrl: 'wss://r', appId: 'dev.test.app' },
     '/Users/a',
   );
   assert.match(plist, new RegExp(`<key>Label</key><string>${SERVER_SERVICE_LABEL}</string>`));
@@ -224,7 +224,6 @@ function launchdStandIn(
           stdio: 'ignore',
           env: {
             PATH: process.env['PATH'] ?? '/usr/bin:/bin',
-            ELECTRON_RUN_AS_NODE: '1',
             PATCH_SERVER_HOME: home,
             PATCH_NODE: process.execPath,
             PORT: String(port),
@@ -247,7 +246,7 @@ test("the service starts from the home's own copy of the release and stop() leav
       releaseDir: release(root),
       home,
       port,
-      node,
+      nodePath,
       userHome: root,
       appId: 'dev.test.app',
       service: svc,
@@ -291,7 +290,7 @@ test('a restart waits for launchd to finish unloading before it bootstraps', asy
 });
 
 test('the launch shim runs the launcher and passes its exit code through', () => {
-  const plist = serverPlist({ home: '/h', node, port: 1, appId: 'a' }, '/u');
+  const plist = serverPlist({ home: '/h', nodePath, port: 1, appId: 'a' }, '/u');
   const shim = /<string>(const c=[^<]*)<\/string>/
     .exec(plist)?.[1]
     ?.replace(/&gt;/g, '>')
@@ -300,8 +299,6 @@ test('the launch shim runs the launcher and passes its exit code through', () =>
   const root = scratch();
   const script = join(root, 'l.sh');
   writeFileSync(script, 'exit 7\n');
-  const r = spawnSync(process.execPath, ['-e', shim, script], {
-    env: { ELECTRON_RUN_AS_NODE: '1' },
-  });
+  const r = spawnSync(process.execPath, ['-e', shim, script], { env: {} });
   assert.equal(r.status, 7);
 });

@@ -1,8 +1,10 @@
 // Stage what the packaged app carries so "On this computer" can run a Patch server
 // and a host with nothing installed and nothing downloaded (spec/05 § Desktop first
 // run): the server release, and the host build for the platform being packaged
-// (darwin-arm64 for the Mac app, linux-x64 for the AppImage). electron-builder
-// copies build/staged/{server,host} into the app's resources.
+// (darwin-arm64 for the Mac app, linux-x64 for the AppImage), and the pinned Node
+// that runs that server, since the app's own binary cannot be used as one (the
+// RunAsNode fuse is off, scripts/electron-policy.cjs). electron-builder copies
+// build/staged/{server,host,node} into the app's resources.
 //
 // NO FALLBACK: an app packaged without either would ship a first-run choice that
 // cannot be honoured, so a missing host build or a failed server build stops
@@ -10,11 +12,20 @@
 //
 //   node scripts/stage-resources.cjs [--target=linux-x64]   (default: this machine)
 //
-// Exported for the test: stage({ repoRoot, desktopDir, buildServer, target }).
+// Exported for the test: stage({ repoRoot, desktopDir, nodeDir, buildServer, target }).
 
-const { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync } = require('node:fs');
+const {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 /** The host target the app is packaged for, as the host builds name it (`darwin-arm64`). */
 function targetFor(platform = process.platform, arch = process.arch) {
@@ -31,7 +42,8 @@ const wanted = (name, target = 'darwin-arm64') =>
  * them so it can run anywhere. The app runs on one, so the others are ~90 MB of
  * dead weight. Anything that is not an os-arch build (the wasm fallback) stays.
  */
-const SHARP_PLATFORM = /^(?:@img\+)?sharp-(?:libvips-)?((?:darwin|linux|linuxmusl|win32)-[a-z0-9]+)$/;
+const SHARP_PLATFORM =
+  /^(?:@img\+)?sharp-(?:libvips-)?((?:darwin|linux|linuxmusl|win32)-[a-z0-9]+)$/;
 
 /** Remove the sharp builds for platforms other than `target`; returns how many. */
 function pruneNativeModules(serverDir, target) {
@@ -68,7 +80,7 @@ function lstatExists(p) {
   }
 }
 
-function stage({ repoRoot, desktopDir, buildServer, target = targetFor() }) {
+function stage({ repoRoot, desktopDir, nodeDir, buildServer, target = targetFor() }) {
   const staged = path.join(desktopDir, 'build', 'staged');
   rmSync(staged, { recursive: true, force: true });
   mkdirSync(staged, { recursive: true });
@@ -95,8 +107,15 @@ function stage({ repoRoot, desktopDir, buildServer, target = targetFor() }) {
     throw new Error(`${hostOut} has no install.sh (the host installer build-host.mjs puts there).`);
   }
   if (carried === 0) {
-    throw new Error(`${hostOut} has no ${target} host build; the app would have no host to install.`);
+    throw new Error(
+      `${hostOut} has no ${target} host build; the app would have no host to install.`,
+    );
   }
+
+  // Just the binary and its licence: no npm, no headers.
+  mkdirSync(path.join(staged, 'node', 'bin'), { recursive: true });
+  cpSync(path.join(nodeDir, 'bin', 'node'), path.join(staged, 'node', 'bin', 'node'));
+  cpSync(path.join(nodeDir, 'LICENSE'), path.join(staged, 'node', 'LICENSE'));
 
   const release = buildServer(path.join(staged, 'server-build'));
   cpSync(release, path.join(staged, 'server'), { recursive: true, verbatimSymlinks: true });
@@ -107,23 +126,40 @@ function stage({ repoRoot, desktopDir, buildServer, target = targetFor() }) {
 
 function buildServerRelease(out) {
   const repoRoot = path.resolve(__dirname, '..', '..', '..');
-  execFileSync('node', [path.join(repoRoot, 'scripts', 'build-server.mjs'), `--out=${out}`, '--no-tarball'], {
-    cwd: repoRoot,
-    stdio: 'inherit',
-  });
+  execFileSync(
+    'node',
+    [path.join(repoRoot, 'scripts', 'build-server.mjs'), `--out=${out}`, '--no-tarball'],
+    {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    },
+  );
   const dirs = readdirSync(out).filter((n) => n.startsWith('patch-server-'));
-  if (dirs.length !== 1) throw new Error(`expected one patch-server-* release in ${out}, found ${dirs.length}`);
+  if (dirs.length !== 1)
+    throw new Error(`expected one patch-server-* release in ${out}, found ${dirs.length}`);
   return path.join(out, dirs[0]);
 }
 
 module.exports = { stage, wanted, pruneNativeModules, targetFor };
 
-if (require.main === module) {
+async function main() {
   const desktopDir = path.resolve(__dirname, '..');
   const repoRoot = path.resolve(desktopDir, '..', '..');
   const flag = process.argv.find((a) => a.startsWith('--target='));
   const target = flag ? flag.slice('--target='.length) : targetFor();
-  console.log(
-    `[stage] ${target}: staged into ${stage({ repoRoot, desktopDir, buildServer: buildServerRelease, target })}`,
+  const { fetchNode, NODE_PIN } = await import(
+    pathToFileURL(path.join(repoRoot, 'scripts', 'fetch-vendor.mjs')).href
   );
+  const vendor = path.join(desktopDir, 'build', 'vendor');
+  await fetchNode(vendor, target);
+  const nodeDir = path.join(vendor, 'node', `node-v${NODE_PIN}-${target}`);
+  const staged = stage({ repoRoot, desktopDir, nodeDir, buildServer: buildServerRelease, target });
+  console.log(`[stage] ${target}: staged into ${staged}`);
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(`[stage] ${err.message}`);
+    process.exit(1);
+  });
 }

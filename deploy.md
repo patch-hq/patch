@@ -150,6 +150,7 @@ systemctl --user restart patch-server
 ```
 
 A release from before the sealed secrets store (`data/server-secrets.json`)
-cannot be rolled back to once a later release has been kept and restarted: the
+cannot be rolled back to once a later release has started again after sealing
+(and, where the Linux installer runs the service, passed its open check): the
 plain secrets it reads are gone by then, and it fails at start on the missing
 account key.
