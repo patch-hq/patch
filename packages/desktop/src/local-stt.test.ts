@@ -2,10 +2,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalDictation, type LiveEvent, type LocalDictationEvent } from './local-stt';
+import { PINS, downloadPinned } from '@patch/auth';
+import type { PinnedDownloads } from './first-run-api';
+import { KOKORO_MODEL } from './local-tts';
 import { LocalSttController } from './local-stt-controller';
 import {
   LOCAL_STT_MODELS,
@@ -131,6 +135,29 @@ test('the controller runs one dictation and finishes it', async () => {
   await assert.rejects(c.finish(), /no local dictation is running/);
 });
 
+/** @patch/auth's real checked download, with pins describing the fake archive a test serves. */
+const pinnedTo = (body: string): PinnedDownloads => ({
+  downloadPinned,
+  PINS: {
+    sherpa: Object.fromEntries(
+      LOCAL_STT_MODELS.map((m) => [
+        m.pin,
+        {
+          url: PINS.sherpa[m.pin].url,
+          bytes: body.length,
+          sha256: createHash('sha256').update(body).digest('hex'),
+        },
+      ]),
+    ) as PinnedDownloads['PINS']['sherpa'],
+  },
+});
+
+test('every model names a pinned archive, at the size the prompt quotes', () => {
+  for (const m of [...LOCAL_STT_MODELS, KOKORO_MODEL]) {
+    assert.equal(m.bytes, PINS.sherpa[m.pin].bytes, m.pin);
+  }
+});
+
 test('download fetches only missing models, unpacks and moves them into place', async () => {
   const dir = modelsDirWith(true);
   const missing = LOCAL_STT_MODELS[0]!;
@@ -140,6 +167,7 @@ test('download fetches only missing models, unpacks and moves them into place', 
   const urls: string[] = [];
   const progress: number[] = [];
   await downloadLocalSttModels(dir, (p) => progress.push(p.received), {
+    pinned: pinnedTo('archive-bytes'),
     fetchImpl: (async (url: string) => {
       urls.push(url);
       return new Response('archive-bytes');
@@ -149,16 +177,33 @@ test('download fetches only missing models, unpacks and moves them into place', 
       for (const f of missing.files) writeFileSync(join(into, missing.dir, f), '');
     },
   });
-  assert.deepEqual(urls, [missing.url]);
+  assert.deepEqual(urls, [PINS.sherpa[missing.pin].url]);
   assert.equal(localSttStatus(dir).installed, true);
   assert.equal(existsSync(join(dir, `.download-${missing.dir}`)), false);
   assert.equal(progress.at(-1), missing.bytes);
+});
+
+test('an archive that is not the pinned one is never unpacked', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'patch-models-'));
+  let unpacked = false;
+  await assert.rejects(
+    downloadLocalSttModels(dir, () => undefined, {
+      pinned: { PINS, downloadPinned },
+      fetchImpl: (async () => new Response('tampered')) as never,
+      extract: async () => {
+        unpacked = true;
+      },
+    }),
+    /does not match the pin/,
+  );
+  assert.equal(unpacked, false);
 });
 
 test('a download that unpacks incomplete leaves nothing that looks installed', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'patch-models-'));
   await assert.rejects(
     downloadLocalSttModels(dir, () => undefined, {
+      pinned: pinnedTo('x'),
       fetchImpl: (async () => new Response('x')) as never,
       extract: async (_a, into) => {
         mkdirSync(join(into, LOCAL_STT_MODELS[0]!.dir));

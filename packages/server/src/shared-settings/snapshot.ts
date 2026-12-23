@@ -1,5 +1,7 @@
 import { hostSecrets } from '../provider-refresh.js';
+import { claudeEnvHeld, heldCredentials, heldMcpServers, splitClaudeEnv } from './held.js';
 import {
+  EMPTY_SHARED_SECRETS,
   PROVIDER_KEY_MIN_LENGTH,
   PROVIDER_KEYS,
   type HostSettingsState,
@@ -22,6 +24,9 @@ import { type SettingsStore } from './store.js';
 function withoutSpendIds({ spendIds: _forHost, ...bedrock }: ClaudeBedrock): ClaudeBedrock {
   return bedrock;
 }
+
+/** The first protocol on which a host asks for each credential as it uses it. */
+const HELD_PROTOCOL = 21;
 
 export class Snapshots {
   private readonly changeListeners = new Set<() => void>();
@@ -261,11 +266,32 @@ export class Snapshots {
       ),
     };
     const elsewhere = sharedSecrets.claude.filter((a) => !forHost.claude.includes(a));
-    return {
-      type: 'settings.snapshot',
+    const header = {
+      type: 'settings.snapshot' as const,
       hostId,
       version: this.store.version,
       settings: this.store.current(),
+      ...(elsewhere.length > 0
+        ? { claudeHeldElsewhere: elsewhere.map((a) => ({ id: a.id, label: a.label })) }
+        : {}),
+    };
+    if (this.store.heldHosts.has(hostId)) {
+      const claude = splitClaudeEnv(header.settings.claudeSettingsJson);
+      return {
+        ...header,
+        settings: {
+          ...header.settings,
+          claudeSettingsJson: claude.text,
+          harnessMcpServers: heldMcpServers(header.settings.harnessMcpServers, sharedSecrets),
+        },
+        secrets: EMPTY_SHARED_SECRETS,
+        held: { ...heldCredentials(forHost), ...claudeEnvHeld(claude.env) },
+      };
+    }
+    // A host below protocol 21 has no way to ask for one credential, so it is
+    // still sent them all. This goes when MIN_HOST_PROTOCOL reaches 21.
+    return {
+      ...header,
       secrets: hostSecrets(forHost, (account) => {
         this.store.renewalErrors.set(
           account.id,
@@ -276,9 +302,6 @@ export class Snapshots {
           'shared settings: ChatGPT account has malformed authJson and was left out of the snapshot',
         );
       }),
-      ...(elsewhere.length > 0
-        ? { claudeHeldElsewhere: elsewhere.map((a) => ({ id: a.id, label: a.label })) }
-        : {}),
     };
   }
 
@@ -291,8 +314,25 @@ export class Snapshots {
     this.broadcastChanged();
   }
 
+  /** Remember a host that has spoken protocol 21: it is never sent credentials again. */
+  private noteProtocol(hostId: string): void {
+    const protocol = this.store.opts.hostProtocol(hostId);
+    if (protocol === undefined) return;
+    if (protocol >= HELD_PROTOCOL) {
+      if (this.store.heldHosts.has(hostId)) return;
+      this.store.heldHosts.add(hostId);
+      this.store.persist({ secrets: false });
+    } else if (this.store.heldHosts.has(hostId)) {
+      this.store.opts.logger?.error(
+        { hostId, protocol },
+        'a host that has spoken protocol 21 now claims an older one; it is not sent credentials',
+      );
+    }
+  }
+
   /** A host connected: send it the snapshot. */
   hostOnline(hostId: string): void {
+    this.noteProtocol(hostId);
     if (!this.store.syncing) return;
     this.store.opts.sendToHost(hostId, this.snapshotFor(hostId));
   }

@@ -11,11 +11,10 @@ import type { HttpMcpServerConfig } from '@patch/wire';
 import {
   connectMcpClient,
   forgetMcpRejections,
-  setMcpOAuthCredentials,
   setMcpRejectionListener,
   setMcpRejectionStore,
-  setMcpTokens,
 } from '../src/mcpClient.js';
+import { setMcpOAuthCredentials, setMcpTokens } from './helpers/mcpCredentials.js';
 
 let server: Server;
 let requests: number;

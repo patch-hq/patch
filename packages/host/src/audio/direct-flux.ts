@@ -5,6 +5,7 @@
 // own end-of-turn event ends the user's turn; nothing here decides one. A failure
 // is answered with its reason and never by another engine.
 
+import { readKey, type KeySource } from './keySource.js';
 import type { Logger } from 'pino';
 import WebSocket from 'ws';
 import type {
@@ -26,7 +27,7 @@ const CONNECT_TIMEOUT_MS = 10_000;
 
 export interface DirectFluxDeps {
   /** The account's Deepgram key on this host, read per stream. */
-  key: () => string | undefined;
+  key: () => KeySource;
   callOn?: (chatId: string) => string | undefined;
   /** The WebSocket to Flux (tests). */
   connect?: (url: string, headers: Record<string, string>) => FluxSocket;
@@ -69,6 +70,8 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>();
+/** Streams whose key is still being asked for, with the audio already sent to them. */
+const opening = new Map<string, PatchVoiceDirectFluxAudioEvent[]>();
 
 const num = (v: unknown): number | undefined => {
   const n = typeof v === 'string' ? Number(v) : typeof v === 'number' ? v : NaN;
@@ -112,16 +115,34 @@ export function fluxTurnEvent(
 /** A Deepgram `Error` code that trying again cannot fix: the key, the account, the request itself. */
 const FINAL_CODES = /AUTH|FORBIDDEN|PAYMENT|CREDIT|BALANCE|INVALID|BAD_REQUEST|UNSUPPORTED/i;
 
-export function handleFluxOpen(
+export async function handleFluxOpen(
   event: PatchVoiceDirectFluxOpenEvent,
   deps: DirectFluxDeps,
   sender: (e: WireEvent) => void,
-): void {
+): Promise<void> {
   const { requestId, chatId, model } = event;
   const sendEvent = (e: FluxEvent): void =>
     sender({ type: 'patch.voice.direct_flux_event', requestId, event: e });
-  const key = deps.key();
-  if (key === undefined || key === '') {
+  opening.set(requestId, []);
+  let key: string | undefined;
+  try {
+    key = await readKey(deps.key());
+  } catch (err) {
+    opening.delete(requestId);
+    sender({
+      type: 'patch.voice.direct_flux_closed',
+      requestId,
+      ok: false,
+      retryable: true,
+      error: { code: 'internal', message: (err as Error).message },
+    });
+    return;
+  }
+  const early = opening.get(requestId);
+  // Closed by the device while the key was on its way.
+  if (!early) return;
+  opening.delete(requestId);
+  if (key === undefined) {
     sender({
       type: 'patch.voice.direct_flux_closed',
       requestId,
@@ -167,6 +188,7 @@ export function handleFluxOpen(
     ),
   };
   sessions.set(requestId, s);
+  for (const frame of early) handleFluxAudio(frame, deps, sender);
   const audioSeconds = (): number => s.samples / SAMPLE_RATE;
   const cost = (): number | null => directSttUsd('deepgram-flux', model, audioSeconds());
 
@@ -275,6 +297,11 @@ export function handleFluxAudio(
   deps: Pick<DirectFluxDeps, 'logger'>,
   sender: (e: WireEvent) => void,
 ): void {
+  const early = opening.get(event.requestId);
+  if (early) {
+    early.push(event);
+    return;
+  }
   const s = sessions.get(event.requestId);
   if (!s || s.over) return;
   if (event.seq !== s.nextSeq) {
@@ -302,6 +329,7 @@ export function handleFluxAudio(
 
 /** The device hung up, muted or paused: Flux is told to finish and the stream is closed. */
 export function handleFluxClose(event: PatchVoiceDirectFluxCloseEvent): void {
+  if (opening.delete(event.requestId)) return;
   const s = sessions.get(event.requestId);
   if (!s) return;
   s.closedByDevice = true;

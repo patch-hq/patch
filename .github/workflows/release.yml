@@ -13,10 +13,12 @@
 # Runs only in the project's public repository (every job is guarded below):
 # Actions minutes are free for public repositories.
 #
-# Only the `sign` job can write to the repository, and only it sees the two
-# keys a release is signed with. It installs nothing and runs one script that
-# imports nothing (scripts/sign-release.mjs), so no build dependency can read a
-# key or publish a file (spec/11 § Release verification).
+# Only the `sign` job can write to the repository, and only it sees the release,
+# artifact, phone-update and Android keys. It installs nothing and runs one
+# script that imports only Node's own modules (scripts/sign-release.mjs) and the
+# runner's own apksigner, so no build dependency can read those keys or publish
+# a file (spec/11 § Release verification). The `mac` job still signs inside its
+# own build.
 #
 # Secrets:
 #   PATCH_RELEASE_SIGNING_KEY        the project release key: signs release.json, which every
@@ -243,22 +245,20 @@ jobs:
             sleep 15
           done
           exit 1
-      - name: Release signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.PATCH_ANDROID_KEYSTORE_B64 }}
-          CREDENTIALS_JSON: ${{ secrets.PATCH_ANDROID_CREDENTIALS_JSON }}
+      # Gradle will not build a release unsigned, and this job runs dependency
+      # code, so it signs with a key made here and thrown away. The sign job
+      # replaces the signature with the release key's.
+      - name: A signing key for this build alone
         run: |
           set -euo pipefail
-          # Every install is signed with this one key; a build signed with any
-          # other is refused by the phone, so a missing key stops here.
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$CREDENTIALS_JSON" ]; then
-            echo "PATCH_ANDROID_KEYSTORE_B64 and PATCH_ANDROID_CREDENTIALS_JSON must both be set" >&2
-            exit 1
-          fi
           umask 077
           mkdir -p "$HOME/.patch-mobile-credentials"
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.patch-mobile-credentials/patch-upload.keystore"
-          printf '%s' "$CREDENTIALS_JSON" > "$HOME/.patch-mobile-credentials/credentials.json"
+          cd "$HOME/.patch-mobile-credentials"
+          pw=$(openssl rand -hex 16)
+          keytool -genkeypair -keystore patch-upload.keystore -storetype PKCS12 -storepass "$pw" -keypass "$pw" \
+            -alias build -keyalg RSA -keysize 2048 -validity 30 -dname CN=build-only
+          printf '{"android":{"keystore":{"keystorePassword":"%s","keyAlias":"build","keyPassword":"%s"}}}' \
+            "$pw" "$pw" > credentials.json
       - name: Build the release APKs
         id: build
         run: |
@@ -342,20 +342,20 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-tv-${{ runner.os }}-${{ hashFiles('apps/tv/**/*.gradle.kts', 'apps/tv/gradle/wrapper/gradle-wrapper.properties') }}-${{ steps.day.outputs.day }}
           restore-keys: gradle-tv-${{ runner.os }}-
-      - name: Release signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.PATCH_ANDROID_KEYSTORE_B64 }}
-          CREDENTIALS_JSON: ${{ secrets.PATCH_ANDROID_CREDENTIALS_JSON }}
+      # Gradle will not build a release unsigned, and this job runs dependency
+      # code, so it signs with a key made here and thrown away. The sign job
+      # replaces the signature with the release key's.
+      - name: A signing key for this build alone
         run: |
           set -euo pipefail
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$CREDENTIALS_JSON" ]; then
-            echo "PATCH_ANDROID_KEYSTORE_B64 and PATCH_ANDROID_CREDENTIALS_JSON must both be set" >&2
-            exit 1
-          fi
           umask 077
           mkdir -p "$HOME/.patch-mobile-credentials"
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.patch-mobile-credentials/patch-upload.keystore"
-          printf '%s' "$CREDENTIALS_JSON" > "$HOME/.patch-mobile-credentials/credentials.json"
+          cd "$HOME/.patch-mobile-credentials"
+          pw=$(openssl rand -hex 16)
+          keytool -genkeypair -keystore patch-upload.keystore -storetype PKCS12 -storepass "$pw" -keypass "$pw" \
+            -alias build -keyalg RSA -keysize 2048 -validity 30 -dname CN=build-only
+          printf '{"android":{"keystore":{"keystorePassword":"%s","keyAlias":"build","keyPassword":"%s"}}}' \
+            "$pw" "$pw" > credentials.json
       - name: Build the TV APK
         run: |
           set -euo pipefail
@@ -519,6 +519,14 @@ jobs:
           APP=packages/desktop/release/mac-arm64/Patch.app
           codesign --verify --deep --strict "$APP"
           codesign -dv "$APP" 2>&1 | grep -q 'Identifier=dev.patchhq.app'
+          # The app no longer disables library validation, so every native addon it (and its
+          # server's Node) loads must carry the same Team ID: load each one to prove it.
+          NODE="$APP/Contents/Resources/node/bin/node"
+          codesign --verify --strict "$NODE"
+          find "$APP/Contents/Resources" -name '*.node' -type f -print0 | while IFS= read -r -d '' addon; do
+            echo "loading $addon"
+            "$NODE" -e 'process.dlopen({ exports: {} }, require("node:path").resolve(process.argv[1]))' "$addon"
+          done
           # Notarised and stapled: Gatekeeper accepts it as a download.
           ASSESS=$(spctl --assess --type execute -vv "$APP" 2>&1)
           echo "$ASSESS"
@@ -785,9 +793,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build the phone's workspace dependencies
         run: pnpm turbo build --filter='@patch/mobile^...' --output-logs=errors-only
-      - name: Build and sign the update
-        env:
-          PATCH_UPDATE_SIGNING_KEY: ${{ secrets.PATCH_UPDATE_SIGNING_KEY }}
+      - name: Build the update
         run: |
           set -euo pipefail
           read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
@@ -908,6 +914,7 @@ jobs:
           sparse-checkout: |
             /scripts/sign-release.mjs
             /release/
+            /apps/mobile/certs/
             /package.json
       # As scripts/version.mjs counts it. A build job runs dependency code, so
       # the version it reports is only compared with this one, never signed.
@@ -941,16 +948,61 @@ jobs:
             cp -a "$dir". assets/
           done
           ls assets | grep -E '^[0-9]+-.*\.png$' && { echo "a first-run screenshot is in the release files" >&2; exit 1; } || true
+      # Before the manifest is made: it names the apps as they are published.
+      - name: Sign the Android apps with the release key
+        env:
+          KEYSTORE_B64: ${{ secrets.PATCH_ANDROID_KEYSTORE_B64 }}
+          CREDENTIALS_JSON: ${{ secrets.PATCH_ANDROID_CREDENTIALS_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$CREDENTIALS_JSON" ]; then
+            echo "PATCH_ANDROID_KEYSTORE_B64 and PATCH_ANDROID_CREDENTIALS_JSON must both be set" >&2
+            exit 1
+          fi
+          shopt -s nullglob
+          apks=(assets/*.apk)
+          if [ "${#apks[@]}" != 3 ]; then
+            echo "expected the phone, voice and TV apps, found: ${apks[*]}" >&2
+            exit 1
+          fi
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/android.XXXXXX")
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$keys/upload.keystore"
+          field() { printf '%s' "$CREDENTIALS_JSON" | jq -re ".android.keystore.$1"; }
+          STORE_PASS=$(field keystorePassword)
+          KEY_PASS=$(field keyPassword)
+          alias=$(field keyAlias)
+          export STORE_PASS KEY_PASS
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          expected=$(cat release/android-certificate.sha256)
+          for apk in "${apks[@]}"; do
+            "$apksigner" sign --ks "$keys/upload.keystore" --ks-key-alias "$alias" \
+              --ks-pass env:STORE_PASS --key-pass env:KEY_PASS \
+              --v1-signing-enabled false --v2-signing-enabled true \
+              --v3-signing-enabled false --v4-signing-enabled false "$apk"
+            # An app signed by any other certificate installs over nothing.
+            # How the signer is labelled differs between build-tools versions; a
+            # second certificate would make this two lines, which never matches.
+            report=$("$apksigner" verify --print-certs "$apk")
+            got=$(sed -n 's/^.*certificate SHA-256 digest: //p' <<<"$report" | sort -u)
+            if [ "$got" != "$expected" ]; then
+              echo "$report" >&2
+              echo "$apk is signed by certificate '$got', not the one installed apps have ($expected)" >&2
+              exit 1
+            fi
+          done
       - name: Sign the release
         env:
           RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}
           ARTIFACT_KEY: ${{ secrets.PATCH_ARTIFACT_SIGNING_KEY }}
+          UPDATE_KEY: ${{ secrets.PATCH_UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
           # Both or nothing: release.json for every current updater, and the
           # per-tarball signatures for hosts that predate it.
-          if [ -z "$RELEASE_KEY" ] || [ -z "$ARTIFACT_KEY" ]; then
-            echo "PATCH_RELEASE_SIGNING_KEY and PATCH_ARTIFACT_SIGNING_KEY must both be set: a release missing either signature is not published" >&2
+          if [ -z "$RELEASE_KEY" ] || [ -z "$ARTIFACT_KEY" ] || [ -z "$UPDATE_KEY" ]; then
+            echo "PATCH_RELEASE_SIGNING_KEY, PATCH_ARTIFACT_SIGNING_KEY and PATCH_UPDATE_SIGNING_KEY must all be set: a release missing a signature is not published" >&2
             exit 1
           fi
           umask 077
@@ -958,9 +1010,11 @@ jobs:
           trap 'rm -rf "$keys"' EXIT
           printf '%s\n' "$RELEASE_KEY" > "$keys/release.key"
           printf '%s' "$ARTIFACT_KEY" > "$keys/artifact.key"
-          unset RELEASE_KEY ARTIFACT_KEY
+          printf '%s\n' "$UPDATE_KEY" > "$keys/update.key"
+          unset RELEASE_KEY ARTIFACT_KEY UPDATE_KEY
           PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
           PATCH_ARTIFACT_SIGNING_KEY="$keys/artifact.key" \
+          PATCH_UPDATE_SIGNING_KEY="$keys/update.key" \
           node scripts/sign-release.mjs assets --version "$VERSION" --git-sha "$RELEASE_SHA" \
             ${{ inputs.rehearsal && '--rehearsal' || '' }}
       - name: Verify the signature and every file against the committed key
@@ -983,7 +1037,7 @@ jobs:
               exit 1
             fi
           done
-          for f in patch-server.tar.gz install.sh install-host.sh web-bundle.json; do
+          for f in patch-server.tar.gz install.sh install-host.sh web-bundle.json mobile-update.json; do
             if [ -z "$(signed "$f")" ]; then
               echo "release.json does not name $f" >&2
               exit 1

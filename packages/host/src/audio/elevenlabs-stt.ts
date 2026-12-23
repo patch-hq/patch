@@ -131,7 +131,13 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
   }
 
   start(): void {
-    const key = readKey(this.deps.apiKey);
+    void this.connect().catch((err: Error) => this.fail(err.message));
+  }
+
+  private async connect(): Promise<void> {
+    const key = await readKey(this.deps.apiKey);
+    // Closed while the key was on its way.
+    if (this.closed || this.failed) return;
     if (key === undefined) {
       this.fail('The account has no ElevenLabs key. Set it in Settings → Connected services.');
       return;
@@ -489,7 +495,7 @@ export class ElevenLabsScribeBackend implements WhisperBackend {
   }
 
   async transcribeClip(audio: Buffer, format: 'm4a' | 'wav'): Promise<string> {
-    const apiKey = readKey(this.opts.apiKey);
+    const apiKey = await readKey(this.opts.apiKey);
     if (apiKey === undefined) {
       throw new ScribeError(
         'The account has no ElevenLabs key. Set it in Settings → Connected services.',
@@ -526,7 +532,7 @@ export class ElevenLabsScribeBackend implements WhisperBackend {
    * Speaker ids are Scribe's own, per request (see `ScribeVoiceMap`).
    */
   async transcribeDiarised(wav: Buffer): Promise<ScribeSpeakerRun[]> {
-    const apiKey = readKey(this.opts.apiKey);
+    const apiKey = await readKey(this.opts.apiKey);
     if (apiKey === undefined) {
       throw new ScribeError(
         'The account has no ElevenLabs key. Set it in Settings → Connected services.',

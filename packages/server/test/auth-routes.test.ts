@@ -13,11 +13,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   generateUserKeypair,
+  signHostRegistration,
   mintSurfaceCredential,
   InMemoryPairingNonceStore,
   type PairingNonceStore,
   type UserKeypair,
 } from '@patch/auth';
+import { registerCallerAuthority } from '../src/caller/authority.js';
 import { buildAll, type BuildOptions } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
@@ -61,6 +63,16 @@ async function surfaceBearer(
  */
 function daemonPublicKey(seedByte: number): string {
   return generateUserKeypair(() => new Uint8Array(32).fill(seedByte)).publicKey;
+}
+
+/** What a host posts to `register/complete`: its key, and its signature over the whole of it. */
+function hostBody(
+  claim: { nonce: string; hostId: string; label: string },
+  seedByte: number,
+): Record<string, string> {
+  const key = generateUserKeypair(() => new Uint8Array(32).fill(seedByte));
+  const registration = { ...claim, publicKey: key.publicKey };
+  return { ...registration, signature: signHostRegistration(registration, key.privateKey) };
 }
 
 function overrideRegistry(real: Registry, overrides: Partial<Registry>): Registry {
@@ -273,7 +285,7 @@ describe('auth REST routes', () => {
         url: '/api/auth/me',
         headers: { authorization: `Bearer ${speaker}` },
       });
-      expect(no.statusCode).toBe(401);
+      expect(no.statusCode).toBe(403);
       // Revoking the screen ends it.
       registry.revoke('scr-1');
       const gone = await app.inject({
@@ -1196,6 +1208,8 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
     const jwt = await surfaceBearer(user, 'srf-web');
 
     const app = Fastify();
+
+    registerCallerAuthority(app, registry);
     let terminateHostCalls = 0;
     registerAuthRoutes(app, {
       logger: app.log,
@@ -1234,6 +1248,8 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
     const jwt = await surfaceBearer(user, 'srf-web');
 
     const app = Fastify();
+
+    registerCallerAuthority(app, registry);
     // No terminateSurface / terminateHost in deps at all.
     registerAuthRoutes(app, { logger: app.log, registry, presence: new PresenceTracker() });
     try {
@@ -1258,6 +1274,8 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
     const jwt = await surfaceBearer(user, 'srf-web');
 
     const app = Fastify();
+
+    registerCallerAuthority(app, registry);
     // No hostLink in deps at all.
     registerAuthRoutes(app, { logger: app.log, registry, presence: new PresenceTracker() });
     try {
@@ -1322,7 +1340,7 @@ describe('host registration REST routes: edge cases (current flow)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: { nonce: 'x', hostId: 'd1', label: 'l', publicKey: daemonPublicKey(19) },
+        payload: hostBody({ nonce: 'x', hostId: 'd1', label: 'l' }, 19),
       });
       expect(res.statusCode).toBe(400);
       expect((res.json() as { error: string }).error).toBe('no account bootstrapped');
@@ -1339,7 +1357,7 @@ describe('host registration REST routes: edge cases (current flow)', () => {
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
         // Missing required `label`.
-        payload: { nonce: 'x', hostId: 'd1', publicKey: daemonPublicKey(19) },
+        payload: { nonce: 'x', hostId: 'd1', publicKey: daemonPublicKey(19), signature: 'x' },
       });
       expect(res.statusCode).toBe(400);
       expect((res.json() as { error: string }).error).toBe('invalid body');
@@ -1379,7 +1397,13 @@ describe('host registration REST routes: edge cases (current flow)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: { nonce, hostId: 'd1', label: 'l', publicKey: 'not-a-real-ed25519-key' },
+        payload: {
+          nonce,
+          hostId: 'd1',
+          label: 'l',
+          publicKey: 'not-a-real-ed25519-key',
+          signature: 'x',
+        },
       });
       expect(res.statusCode).toBe(400);
       expect((res.json() as { error: string }).error).toBe('invalid publicKey');
@@ -1407,7 +1431,7 @@ describe('host registration REST routes: edge cases (current flow)', () => {
       return app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: { nonce, hostId, label: hostId, publicKey: daemonPublicKey(21) },
+        payload: hostBody({ nonce, hostId, label: hostId }, 21),
       });
     }
     try {
@@ -1440,14 +1464,14 @@ describe('host registration REST routes: edge cases (current flow)', () => {
       const first = await app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: { nonce, hostId: 'host-1', label: 'm1', publicKey: daemonPublicKey(29) },
+        payload: hostBody({ nonce, hostId: 'host-1', label: 'm1' }, 29),
       });
       expect(first.statusCode).toBe(200);
 
       const second = await app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: { nonce, hostId: 'host-2', label: 'm2', publicKey: daemonPublicKey(30) },
+        payload: hostBody({ nonce, hostId: 'host-2', label: 'm2' }, 30),
       });
       expect(second.statusCode).toBe(400);
       expect(second.json()).toMatchObject({ error: 'code already used', code: 'nonce_used' });
@@ -1465,12 +1489,7 @@ describe('host registration REST routes: edge cases (current flow)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: {
-          nonce: 'never-issued',
-          hostId: 'd1',
-          label: 'l',
-          publicKey: daemonPublicKey(22),
-        },
+        payload: hostBody({ nonce: 'never-issued', hostId: 'd1', label: 'l' }, 22),
       });
       expect(res.statusCode).toBe(400);
       // The installer surfaces this verbatim, so it names the cause in the
@@ -1502,7 +1521,7 @@ describe('host registration REST routes: edge cases (current flow)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: { nonce, hostId: 'd1', label: 'l', publicKey: daemonPublicKey(23) },
+        payload: hostBody({ nonce, hostId: 'd1', label: 'l' }, 23),
       });
       expect(res.statusCode).toBe(400);
       expect(res.json()).toMatchObject({ error: 'code expired', code: 'nonce_expired' });
@@ -1525,7 +1544,7 @@ describe('host registration REST routes: edge cases (current flow)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: { nonce, hostId: 'd1', label: 'l', publicKey: daemonPublicKey(24) },
+        payload: hostBody({ nonce, hostId: 'd1', label: 'l' }, 24),
       });
       expect(res.statusCode).toBe(500);
       expect(res.json()).toEqual({ error: 'internal' });
@@ -1560,7 +1579,7 @@ describe('host registration REST routes: edge cases (current flow)', () => {
       const failed = await app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: { nonce, hostId: 'd1', label: 'l', publicKey: daemonPublicKey(25) },
+        payload: hostBody({ nonce, hostId: 'd1', label: 'l' }, 25),
       });
       expect(failed.statusCode).toBe(500);
       expect(failed.json()).toEqual({ error: 'internal' });
@@ -1571,7 +1590,7 @@ describe('host registration REST routes: edge cases (current flow)', () => {
       const retry = await app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: { nonce, hostId: 'd1', label: 'l', publicKey: daemonPublicKey(25) },
+        payload: hostBody({ nonce, hostId: 'd1', label: 'l' }, 25),
       });
       expect(retry.statusCode).toBe(200);
       expect(registry.getDaemonKey('d1')?.hostId).toBe('d1');
@@ -1582,69 +1601,7 @@ describe('host registration REST routes: edge cases (current flow)', () => {
     }
   });
 
-  it('register/await: 400 when the nonce query param is missing', async () => {
-    const { registry } = await bootstrapWithSurface(126);
-    const { app } = await makeApp(registry);
-    try {
-      const res = await app.inject({ method: 'GET', url: '/api/auth/daemon/register/await' });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('nonce query param required');
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('register/await: 404 for a nonce that was never issued', async () => {
-    const { registry } = await bootstrapWithSurface(127);
-    const { app } = await makeApp(registry);
-    try {
-      const res = await app.inject({
-        method: 'GET',
-        url: '/api/auth/daemon/register/await?nonce=never-issued',
-      });
-      expect(res.statusCode).toBe(404);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('register/await: long-polls, then resolves once register/complete relays the daemonKey', async () => {
-    const { registry, jwt } = await bootstrapWithSurface(128);
-    const { app } = await makeApp(registry);
-    try {
-      const startRes = await app.inject({
-        method: 'POST',
-        url: '/api/auth/daemon/pair/start',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      const { nonce } = startRes.json() as { nonce: string };
-
-      // Start the long-poll but don't await it yet — it must park an awaiter
-      // (the entry has no daemonKey yet).
-      const awaitPromise = app.inject({
-        method: 'GET',
-        url: `/api/auth/daemon/register/await?nonce=${encodeURIComponent(nonce)}`,
-      });
-      // Give the GET handler a tick to reach its addAwaiter() call before we
-      // relay the credential.
-      await new Promise((resolve) => setTimeout(resolve, 20));
-
-      const completeRes = await app.inject({
-        method: 'POST',
-        url: '/api/auth/daemon/register/complete',
-        payload: { nonce, hostId: 'd1', label: 'l', publicKey: daemonPublicKey(28) },
-      });
-      expect(completeRes.statusCode).toBe(200);
-
-      const awaitRes = await awaitPromise;
-      expect(awaitRes.statusCode).toBe(200);
-      expect((awaitRes.json() as { daemonKey: string }).daemonKey.length).toBeGreaterThan(0);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it("register/await stops handing out a redeemed code's credential once its window is over, and the slot is later forgotten", async () => {
+  it('a code that has been used hands its key to nobody afterwards', async () => {
     const { registry, jwt } = await bootstrapWithSurface(131);
     const start = 1_700_000_000_000;
     let clock = start;
@@ -1655,18 +1612,13 @@ describe('host registration REST routes: edge cases (current flow)', () => {
       nowMs: () => clock,
     });
     const app = built.app;
-    const awaitKey = () =>
-      app.inject({
-        method: 'GET',
-        url: `/api/auth/daemon/register/await?nonce=${encodeURIComponent(nonce)}`,
-      });
+    let nonce = '';
     const completeAs = (hostId: string, seed: number) =>
       app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: { nonce, hostId, label: 'l', publicKey: daemonPublicKey(seed) },
+        payload: hostBody({ nonce, hostId, label: 'l' }, seed),
       });
-    let nonce = '';
     try {
       const startRes = await app.inject({
         method: 'POST',
@@ -1674,39 +1626,32 @@ describe('host registration REST routes: edge cases (current flow)', () => {
         headers: { authorization: `Bearer ${jwt}` },
       });
       nonce = (startRes.json() as { nonce: string }).nonce;
-      // Redeemed at the last moment: the host still gets to collect its key.
-      clock = start + 5 * 60 * 1000 - 1;
-      expect((await completeAs('m1', 31)).statusCode).toBe(200);
-      clock = start + 5 * 60 * 1000 + 1_000;
-      expect((await awaitKey()).statusCode).toBe(200);
+      const first = await completeAs('m1', 31);
+      expect(first.statusCode).toBe(200);
+      expect(Object.keys(first.json())).toEqual(['daemonKey']);
 
-      // Its own window over, the credential is no longer handed out, while a
-      // second host trying the code is still told it was used.
-      clock = start + 10 * 60 * 1000;
-      const late = await awaitKey();
-      expect(late.statusCode).toBe(410);
-      expect(late.json()).not.toHaveProperty('daemonKey');
-      expect((await completeAs('m2', 32)).json()).toMatchObject({ code: 'nonce_used' });
+      // There is nowhere to collect the key from with the code alone.
+      const collect = await app.inject({
+        method: 'GET',
+        url: `/api/auth/daemon/register/await?nonce=${encodeURIComponent(nonce)}`,
+      });
+      expect(collect.statusCode).toBe(404);
+      expect(collect.body).not.toContain('daemonKey');
+      const again = await completeAs('m1b', 31);
+      expect(again.json()).toMatchObject({ code: 'nonce_used' });
+      expect(again.json()).not.toHaveProperty('daemonKey');
 
       // Long after, the slot is gone altogether.
       clock = start + 2 * 60 * 60 * 1000;
-      expect((await awaitKey()).statusCode).toBe(404);
       expect((await completeAs('m2', 32)).json()).toMatchObject({ code: 'nonce_unknown' });
     } finally {
       await app.close();
     }
   });
 
-  it('register/await: times out with 408 when complete never arrives', async () => {
-    const { registry, jwt } = await bootstrapWithSurface(129);
-    let clock = 0;
-    const built = await buildAll({
-      logger: false,
-      registry,
-      hostLink: new InProcessHostLink(),
-      nowMs: () => clock,
-    });
-    const app = built.app;
+  it('register/complete needs the host’s own signature, and a bad one spends nothing', async () => {
+    const { registry, jwt } = await bootstrapWithSurface(132);
+    const { app } = await makeApp(registry);
     try {
       const startRes = await app.inject({
         method: 'POST',
@@ -1714,16 +1659,29 @@ describe('host registration REST routes: edge cases (current flow)', () => {
         headers: { authorization: `Bearer ${jwt}` },
       });
       const { nonce } = startRes.json() as { nonce: string };
-      clock = 10 * 60 * 1000; // past the 5-min TTL → waitMs computes to 0
-      const res = await app.inject({
-        method: 'GET',
-        url: `/api/auth/daemon/register/await?nonce=${encodeURIComponent(nonce)}`,
-      });
-      expect(res.statusCode).toBe(408);
+      const post = (payload: object) =>
+        app.inject({ method: 'POST', url: '/api/auth/daemon/register/complete', payload });
+      const claim = { nonce, hostId: 'd1', label: 'l' };
+
+      const { signature, ...unsigned } = hostBody(claim, 33);
+      expect((await post(unsigned)).json()).toMatchObject({ code: 'installer_outdated' });
+      // Another machine's signature, or a signature over something else.
+      const other = hostBody(claim, 34);
+      for (const bad of [
+        { ...unsigned, signature: other['signature'] },
+        { ...unsigned, signature, hostId: 'd2' },
+      ]) {
+        const res = await post(bad);
+        expect(res.statusCode).toBe(400);
+        expect(res.json()).toMatchObject({ code: 'bad_signature' });
+        expect(res.json()).not.toHaveProperty('daemonKey');
+      }
+      expect(registry.registeredHostIds()).toEqual([]);
+      expect((await post({ ...unsigned, signature })).statusCode).toBe(200);
     } finally {
       await app.close();
     }
-  }, 8_000);
+  });
 });
 
 // spec/14 `/settings` "add-daemon QR": the already-linked web surface mints the
@@ -1784,35 +1742,6 @@ describe('surface-initiated add-daemon pairing (G4-9)', () => {
     }
   });
 
-  it('register/await hands the new host its key and nothing else', async () => {
-    const user = generateUserKeypair(() => new Uint8Array(32).fill(94));
-    const registry = Registry.load(dir);
-    bootstrap(registry, user);
-    registry.upsertSurface({ surfaceId: 'srf-web', surfaceKind: 'web', label: 'b', issuedAt: 1 });
-    const { app } = await makeApp(registry);
-    try {
-      const startRes = await app.inject({
-        method: 'POST',
-        url: '/api/auth/daemon/pair/start',
-        headers: { authorization: `Bearer ${await surfaceBearer(user, 'srf-web')}` },
-      });
-      const { nonce } = startRes.json() as { nonce: string };
-      await app.inject({
-        method: 'POST',
-        url: '/api/auth/daemon/register/complete',
-        payload: { nonce, hostId: 'mac', label: 'mac', publicKey: daemonPublicKey(95) },
-      });
-      const awaitRes = await app.inject({
-        method: 'GET',
-        url: `/api/auth/daemon/register/await?nonce=${encodeURIComponent(nonce)}`,
-      });
-      expect(awaitRes.statusCode).toBe(200);
-      expect(Object.keys(awaitRes.json())).toEqual(['daemonKey']);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('the host completes against a surface-issued nonce, claiming its own hostId', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(92));
     const registry = Registry.load(dir);
@@ -1836,23 +1765,12 @@ describe('surface-initiated add-daemon pairing (G4-9)', () => {
       const completeRes = await app.inject({
         method: 'POST',
         url: '/api/auth/daemon/register/complete',
-        payload: {
-          nonce,
-          hostId: 'hetzner-daemon',
-          label: 'hetzner',
-          publicKey: daemonPublicKey(93),
-        },
+        payload: hostBody({ nonce, hostId: 'hetzner-daemon', label: 'hetzner' }, 93),
       });
       expect(completeRes.statusCode).toBe(200);
       expect(registry.getDaemonKey('hetzner-daemon')?.hostId).toBe('hetzner-daemon');
       expect(registry.getDaemonKey('hetzner-daemon')?.publicKey).toBe(daemonPublicKey(93));
-
-      const awaitRes = await app.inject({
-        method: 'GET',
-        url: `/api/auth/daemon/register/await?nonce=${encodeURIComponent(nonce)}`,
-      });
-      expect(awaitRes.statusCode).toBe(200);
-      expect((awaitRes.json() as { daemonKey: string }).daemonKey.length).toBeGreaterThan(0);
+      expect((completeRes.json() as { daemonKey: string }).daemonKey.length).toBeGreaterThan(0);
     } finally {
       await app.close();
     }

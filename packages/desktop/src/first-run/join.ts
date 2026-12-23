@@ -4,6 +4,13 @@
 // address, or a relay with the loopback port its bridge will listen on.
 
 import { generateUserKeypair } from '@patch/auth';
+import {
+  beginTypedCode,
+  openTypedCode,
+  proveTypedCode,
+  sealTypedCode,
+  type TypedCodeServer,
+} from '@patch/auth/typed-code';
 import { lookupPairSlot, RelayClient, type WebSocketCtor } from '@patch/relay';
 import { parsePairingUri, parseShortCode } from '@patch/wire';
 import WebSocket from 'ws';
@@ -131,87 +138,214 @@ export async function joinServer(input: string, opts: JoinOptions): Promise<Join
   return { connection, credential: answer.credential };
 }
 
+/** Servers one typed code is tried against, at most: what the relay lists under a slot is not ours. */
+export const MAX_CANDIDATES = 8;
+
+const CODE_GONE = 'That code has expired or been used. Make a new one on your other device.';
+
+/** A way to send requests to one server the directory named. */
+interface Channel {
+  post(path: string, body: unknown): Promise<{ status: number; answer: unknown }>;
+  close(): void;
+}
+
+/** A server that may be the one showing the code. */
+interface Candidate {
+  /** What the exchange is bound to: what this computer connects to, not what anyone claims. */
+  identity: TypedCodeServer;
+  open(): Promise<Channel>;
+  connection(): Promise<Connection>;
+}
+
+function directCandidate(server: string): Candidate {
+  return {
+    identity: { server },
+    open: async () => ({
+      post: async (path, body) => {
+        try {
+          const res = await fetch(`${server}${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          return { status: res.status, answer: (await res.json()) as unknown };
+        } catch (e) {
+          throw unreachable(server, e);
+        }
+      },
+      close: () => {},
+    }),
+    connection: async () => ({ mode: 'remote', server }),
+  };
+}
+
+function relayCandidate(
+  relay: { url: string; channel: string; serverKey: string },
+  bridgePort: () => Promise<number>,
+): Candidate {
+  return {
+    identity: { serverKey: relay.serverKey },
+    open: async () => {
+      const client = await RelayClient.connect(relay, {
+        WebSocket: WebSocket as unknown as WebSocketCtor,
+      }).catch((e: unknown) => {
+        throw unreachable('the relay', e);
+      });
+      return {
+        post: async (path, body) => {
+          const res = await client.fetch(path, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          return {
+            status: res.status,
+            answer: JSON.parse(new TextDecoder().decode(res.body)) as unknown,
+          };
+        },
+        close: () => client.close(),
+      };
+    },
+    connection: async () => ({ mode: 'relay', relay, port: await bridgePort() }),
+  };
+}
+
+/** Why no server took the code, the most useful reason first. */
+interface Misses {
+  wrong?: boolean;
+  gone?: boolean;
+  old?: boolean;
+  other?: SetupFailure;
+}
+
+function missed({ wrong, gone, old, other }: Misses): SetupFailure {
+  if (wrong) return new SetupFailure('That code is not right. Check it and try again.');
+  if (gone) return new SetupFailure(CODE_GONE);
+  if (old) {
+    return new SetupFailure('Update Patch on your other device, then make a new code.');
+  }
+  return other ?? new SetupFailure('That code did not work. Make a new one on your other device.');
+}
+
 /**
- * "Add to my Patch" with the six characters another device showed (spec/10 §
- * Surface linking). The relay says which servers hold the first three; the last
- * three travel only inside the encrypted session to each of them, so the relay
- * never sees what proves possession. Servers other than the right one just say
- * the code is not theirs.
+ * "Add to my Patch" with the code another device showed (spec/10 § Short pairing
+ * code). The relay says which servers hold its first three characters. With each
+ * in turn this runs a key exchange that proves both ends have the whole code
+ * without either sending it; a server that cannot show it has the code is sent
+ * nothing more. The device's key and the credential that answers it travel
+ * sealed with the exchange's session key.
  */
 export async function joinWithCode(
   typed: string,
   opts: JoinOptions & { relayUrl: string },
 ): Promise<Joined> {
-  const code = parseShortCode(typed);
-  const { servers, direct } = await lookupPairSlot(opts.relayUrl, code.slot).catch((e: unknown) => {
-    throw unreachable('the relay', e);
-  });
-  if (servers.length === 0 && direct.length === 0) {
+  const parsed = parseShortCode(typed);
+  const code = `${parsed.slot}${parsed.secret}`;
+  const { servers, direct } = await lookupPairSlot(opts.relayUrl, parsed.slot).catch(
+    (e: unknown) => {
+      throw unreachable('the relay', e);
+    },
+  );
+  const relayUrl = opts.relayUrl.replace(/\/+$/, '');
+  const candidates = [
+    ...[...new Set(direct.map((d) => d.server))].map(directCandidate),
+    ...servers.map((s) => relayCandidate({ url: relayUrl, ...s }, opts.bridgePort ?? freePort)),
+  ].slice(0, MAX_CANDIDATES);
+  if (candidates.length === 0) {
     throw new SetupFailure(
       'No Patch is showing that code. Check it, or make a new one on your other device.',
     );
   }
-  const device = generateUserKeypair();
-  const body = JSON.stringify({
-    code: `${code.slot}${code.secret}`,
-    devicePublicKey: device.publicKey,
+  const device = {
+    devicePublicKey: generateUserKeypair().publicKey,
     clientType: 'surface-desktop',
     deviceId: opts.deviceId,
     label: opts.label,
-  });
-  let refused: SetupFailure | null = null;
-  // A wrong secret is worth saying; "not mine" from a server sharing the slot is not.
-  const note = (status: number, answer: PairCompleteBody): void => {
-    if (status === 400 || refused === null) refused = refusal(status, answer);
   };
-  // A server with a public address takes the typed code straight over HTTPS: the
-  // secret half goes to that server, never to the relay that named it.
-  for (const { server } of direct) {
-    let res: Response;
-    try {
-      res = await fetch(`${server}/api/auth/pair/code`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body,
-      });
-    } catch (e) {
-      refused ??= unreachable(server, e);
-      continue;
-    }
-    const answer = (await res.json()) as PairCompleteBody;
-    if (res.status === 200) {
-      if (!answer.credential)
-        throw new Error('The other Patch accepted the code but sent no credential');
-      return { connection: { mode: 'remote', server }, credential: answer.credential };
-    }
-    note(res.status, answer);
+  const misses: Misses = {};
+  for (const candidate of candidates) {
+    const joined = await tryCandidate(candidate, { slot: parsed.slot, code, device }, misses);
+    if (joined) return joined;
   }
-  for (const server of servers) {
-    const relay = { url: opts.relayUrl.replace(/\/+$/, ''), ...server };
-    const client = await RelayClient.connect(relay, {
-      WebSocket: WebSocket as unknown as WebSocketCtor,
-    }).catch((e: unknown) => {
-      throw unreachable('the relay', e);
-    });
+  throw missed(misses);
+}
+
+/**
+ * One server. Null when it is not the one showing the code, with why in `misses`.
+ * Once it has proved it is, anything that goes wrong is thrown: no other server
+ * can be the right one.
+ */
+async function tryCandidate(
+  candidate: Candidate,
+  { slot, code, device }: { slot: string; code: string; device: unknown },
+  misses: Misses,
+): Promise<Joined | null> {
+  let channel: Channel | undefined;
+  try {
+    let proved: { proof: string; sessionKey: string };
+    let attempt: string;
     try {
-      const res = await client.fetch('/api/auth/pair/code', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body,
+      channel = await candidate.open();
+      const begun = await beginTypedCode(code);
+      const res = await channel.post('/api/auth/pair/code/start', {
+        slot,
+        request: begun.request,
       });
-      const answer = JSON.parse(new TextDecoder().decode(res.body)) as PairCompleteBody;
-      if (res.status === 200) {
-        if (!answer.credential)
-          throw new Error('The other Patch accepted the code but sent no credential');
-        return {
-          connection: { mode: 'relay', relay, port: await (opts.bridgePort ?? freePort)() },
-          credential: answer.credential,
-        };
+      if (res.status === 404) misses.old = true;
+      else if (res.status === 410) misses.gone = true;
+      else if (res.status !== 200) {
+        misses.other ??= refusal(res.status, res.answer as PairCompleteBody);
       }
-      note(res.status, answer);
-    } finally {
-      client.close();
+      if (res.status !== 200) return null;
+      const answer = res.answer as { attempt: string; response: string };
+      const done = await proveTypedCode(
+        begun.state,
+        code,
+        { slot, server: candidate.identity },
+        answer.response,
+      );
+      if (!done) {
+        misses.wrong = true;
+        return null;
+      }
+      proved = done;
+      attempt = answer.attempt;
+    } catch (e) {
+      // A server that is not there or talks nonsense may not be ours: try the next.
+      misses.other ??=
+        e instanceof SetupFailure
+          ? e
+          : new SetupFailure(
+              'That code did not work. Make a new one on your other device.',
+              e instanceof Error ? e.message : String(e),
+              { cause: e },
+            );
+      return null;
     }
+    const res = await channel.post('/api/auth/pair/code/finish', {
+      attempt,
+      proof: proved.proof,
+      sealed: sealTypedCode(proved.sessionKey, 'device', device),
+    });
+    if (res.status !== 200) throw refusal(res.status, res.answer as PairCompleteBody);
+    let opened: PairCompleteBody;
+    try {
+      opened = openTypedCode(
+        proved.sessionKey,
+        'server',
+        (res.answer as { sealed: string }).sealed,
+      ) as PairCompleteBody;
+    } catch (e) {
+      throw new SetupFailure(
+        'Couldn’t join: the answer was altered on the way. Make a new code and try again.',
+        e instanceof Error ? e.message : String(e),
+        { cause: e },
+      );
+    }
+    if (!opened.credential)
+      throw new Error('The other Patch accepted the code but sent no credential');
+    return { connection: await candidate.connection(), credential: opened.credential };
+  } finally {
+    channel?.close();
   }
-  throw refused ?? new SetupFailure('That code did not work. Make a new one on your other device.');
 }
