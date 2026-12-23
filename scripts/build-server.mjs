@@ -63,11 +63,9 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
   // them depends on, taken from their package.json files, so a new one is never
   // left out (a hand-kept list missed @patch/editor and failed every release).
   log('release → building the packages the SPA and the server depend on');
-  sh(
-    'pnpm',
-    ['--filter-prod', '@patch/web^...', '--filter-prod', '@patch/server^...', 'build'],
-    { cwd: root },
-  );
+  sh('pnpm', ['--filter-prod', '@patch/web^...', '--filter-prod', '@patch/server^...', 'build'], {
+    cwd: root,
+  });
   // Every surface's direct call runs Smart Turn and Silero VAD on the device, from
   // the copies the SPA serves (spec/07 § Direct calls). Pinned and checksummed; present is kept.
   log('release → fetching the Smart Turn and Silero VAD models for the SPA');
@@ -147,6 +145,17 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
     ]) {
       rmSync(join(dir, 'server', f), { recursive: true, force: true });
     }
+    // The pairing-code exchange is WebAssembly: load it from what was just
+    // deployed, so a release that cannot fails here and not on someone's box.
+    sh(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        "await (await import('@patch/auth/typed-code')).loadTypedCode()",
+      ],
+      { cwd: join(dir, 'server') },
+    );
     server = {
       version: info.version,
       gitSha: info.gitSha,
