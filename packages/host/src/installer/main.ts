@@ -1,4 +1,4 @@
-// The installer's process boundary: `--join` (a code that names where the server is, and
+// The installer's process boundary: `PATCH_JOIN_CODE` (a code that names where the server is, and
 // reports progress to the surface that showed the command), the terminal, the run log, and
 // the exit status. What the installer does is in install.ts.
 
@@ -17,27 +17,28 @@ import type { InstallerContext, InstallerIo, InstallResult } from './types.js';
 
 export type { InstallerContext, InstallerIo, InstallResult } from './types.js';
 
+const JOIN_ENV = 'PATCH_JOIN_CODE';
+
 /**
- * Run the installer. A `--join` run first turns its code into an ordinary
- * `--code` run: against the server's own address, or, for a server with none,
+ * Run the installer. A `PATCH_JOIN_CODE` run first turns its code into an ordinary
+ * pairing run: against the server's own address, or, for a server with none,
  * against a loopback address the relay session stands behind. It then reports
  * its stages to the surface that showed the command.
  */
 export async function runInstaller(ctx: InstallerContext): Promise<InstallResult> {
-  const joinAt = ctx.argv.indexOf('--join');
-  if (joinAt === -1) return runInstallerCore(ctx);
+  const { [JOIN_ENV]: joinCode, ...env } = ctx.env;
+  if (joinCode === undefined) return runInstallerCore(ctx);
   const { io } = ctx;
-  const rest = ctx.argv.filter((_, i) => i !== joinAt && i !== joinAt + 1);
   let code;
   try {
-    code = parseJoinCode(ctx.argv[joinAt + 1] ?? '');
+    code = parseJoinCode(joinCode);
   } catch (err) {
     io.err(`patch install: ${(err as Error).message}`);
     return { code: 64 };
   }
-  const named = rest.indexOf('--server');
-  const serverArg = named === -1 ? ctx.env['PATCH_SERVER_URL'] : rest[named + 1];
-  const withoutServer = rest.filter((_, i) => i !== named && i !== named + 1);
+  const named = ctx.argv.indexOf('--server');
+  const serverArg = named === -1 ? env['PATCH_SERVER_URL'] : ctx.argv[named + 1];
+  const withoutServer = ctx.argv.filter((_, i) => named === -1 || (i !== named && i !== named + 1));
 
   let fetchImpl = ctx.fetchImpl ?? fetch;
   let serverUrl: string;
@@ -46,7 +47,7 @@ export async function runInstaller(ctx: InstallerContext): Promise<InstallResult
   const dialled = code.relay?.url ?? code.server ?? serverArg;
   if (dialled !== undefined && dialled.length > 0) {
     try {
-      vetServerAddress(dialled, ctx.env);
+      vetServerAddress(dialled, env);
     } catch (err) {
       if (!(err instanceof ServerAddressRefused)) throw err;
       io.err(`patch install: ${err.message}`);
@@ -74,7 +75,7 @@ export async function runInstaller(ctx: InstallerContext): Promise<InstallResult
     const direct = code.server ?? serverArg;
     if (direct === undefined || direct.length === 0) {
       io.err(
-        'patch install: --join needs --server <url>, or a code that names where the server is.',
+        'patch install: PATCH_JOIN_CODE needs --server <url>, or a code that names where the server is.',
       );
       return { code: 64 };
     }
@@ -106,12 +107,13 @@ export async function runInstaller(ctx: InstallerContext): Promise<InstallResult
       ...ctx,
       io: loud,
       fetchImpl,
-      argv: [...withoutServer, '--server', serverUrl, '--code', code.nonce, '--non-interactive'],
+      argv: [...withoutServer, '--server', serverUrl, '--non-interactive'],
+      env: { ...env, PATCH_PAIRING_CODE: code.nonce },
       ...(relay ? { relay } : {}),
       onStage: (stage, extra) => void report(stage, extra),
     });
     if (result.code === 0) {
-      const id = loadOrCreateHostIdentity(join(ctx.env['HOME'] ?? '', '.patch')).hostId;
+      const id = loadOrCreateHostIdentity(join(env['HOME'] ?? '', '.patch')).hostId;
       await report('done', { hostId: id });
     } else {
       await report('failed', {
@@ -182,10 +184,14 @@ export async function installerMain(): Promise<number> {
   holdAwakeWhile(process.pid, {
     logger: { error: (_o: unknown, m?: string) => installerLog(m ?? 'sleep hold failed') },
   });
+  // Taken out of this process's environment, so nothing the installer starts inherits it.
+  const env = { ...process.env };
+  delete process.env[JOIN_ENV];
+  delete process.env['PATCH_PAIRING_CODE'];
   try {
     const result = await runInstaller({
       artifactDir,
-      env: process.env,
+      env,
       argv: process.argv.slice(2),
       io,
       platform: process.platform,

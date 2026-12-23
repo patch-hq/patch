@@ -70,6 +70,16 @@ export interface ChatState {
   isHostAway(hostId: string): boolean;
   /** The host's full chat list has been seen, so an unknown chat is not on it. */
   hasSynced(hostId: string): boolean;
+  /**
+   * A spawn has been sent for this chat. The chat's row is made for `jobId` when it lands, and with `owesFirstTurn`
+   * it reads running until the host's facts show that turn, never idle. Cleared when the host refuses it.
+   */
+  expectSpawn(chatId: string, spawn: { jobId: string | null; owesFirstTurn: boolean }): void;
+  /** The chat's host refused something with `chat_not_found`: it does not hold the chat, until it next speaks of it. */
+  hostLacks(chatId: string, hostId: string): void;
+  lostOnHost(chatId: string): boolean;
+  /** A host's complete chat facts have been applied: every status it changes is told before this. */
+  onHostSynced(listener: (hostId: string) => void): () => void;
   /** Where status reads the queue, the accounts and the hosts; set once those exist. */
   connect(look: Partial<StatusLookups>, readMarks?: ReadMarkLookup): void;
   /** What the status of a chat is read from. */

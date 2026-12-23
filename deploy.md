@@ -9,7 +9,8 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    its diff can reach (all of them if it touches anything outside the packages
    but docs), and is merged, rebased onto main, as soon as that is green.
    There is no merge queue. Every push to `main` runs the whole gate: every
-   package and the browser layer in four shards. Main's runs queue, and only
+   package, plus the slow layers no PR waits on: the browser layer in four
+   shards and the desktop app's first run on a Mac. Main's runs queue, and only
    the newest waiting push is kept, so one run covers everything merged while
    the last one ran; a commit skipped that way is superseded and not released.
    A red main stops releases, not merges, until a fix lands.
@@ -112,16 +113,16 @@ updates.
 The server runs from an installed **release**, never from a git checkout.
 Everything live is in `~/.patch-server`:
 
-| Path                  | What                                                           |
-| --------------------- | -------------------------------------------------------------- |
-| `versions/<release>/` | the current release and the two before it, for a hand rollback |
-| `current`             | → the running release; the unit runs `current/patch-server`    |
-| `data/`               | the server's state, including `release-channel`                |
-| `downloads/`          | the update channel: host artifacts, APK, desktop feed          |
-| `updates/`            | the release the server last unpacked to install                |
-| `server.env`          | config + secrets (the unit's `EnvironmentFile`)                |
-| `keys/`               | the keys that lock `data/`, on a machine with no key store     |
-| `logs/server.log`     | the server's output                                            |
+| Path                  | What                                                             |
+| --------------------- | ---------------------------------------------------------------- |
+| `versions/<release>/` | the current release and the two before it, for a hand rollback   |
+| `current`             | → the running release; the unit runs `current/patch-server`      |
+| `data/`               | the server's state, including `release-channel`                  |
+| `downloads/`          | the update channel: host artifacts, APK, desktop feed            |
+| `updates/`            | the release the server last unpacked to install                  |
+| `server.env`          | config + secrets (the unit's `EnvironmentFile`)                  |
+| `keys/`               | the keys that lock `data/`, on a machine with no key store       |
+| `logs/server.log`     | the server's output; `.1` and `.2` are earlier, rotated at 20 MB |
 
 The port is held by a `patch-server.socket` unit, not by the server: a release
 restarts only `patch-server.service`, and requests that arrive meanwhile wait in
@@ -149,6 +150,7 @@ systemctl --user restart patch-server
 ```
 
 A release from before the sealed secrets store (`data/server-secrets.json`)
-cannot be rolled back to once a later release has been kept and restarted: the
+cannot be rolled back to once a later release has started again after sealing
+(and, where the Linux installer runs the service, passed its open check): the
 plain secrets it reads are gone by then, and it fails at start on the missing
 account key.

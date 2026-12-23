@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { build, buildAll, SCREEN_PAGE_CSP } from '../src/app.js';
+import { createServer } from '../src/http/create-server.js';
 import { APP_CSP, cspHeader } from '@patch/wire/app-csp';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -123,14 +124,11 @@ describe('app.ts — unified error envelope (setErrorHandler safety net)', () =>
   });
 
   async function buildWithTestRoutes(): Promise<Awaited<ReturnType<typeof build>>> {
-    const registry = Registry.load(dir);
-    const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
-    // Synthetic throwing routes registered on the SAME already-built app
-    // instance — this exercises app.ts's globally-registered setErrorHandler
-    // (a genuine cross-cutting concern) without depending on any one
-    // production route happening to leave an error uncaught. Every real
-    // route already handles its own typed errors (per the comment in
-    // app.ts), so this is the only way to drive the safety net honestly.
+    // Synthetic throwing routes on the bare server, which is where the error
+    // envelope is registered: every real route handles its own typed errors,
+    // so this is the only way to drive the safety net honestly. The full
+    // server takes no route without an entry in caller/routes.ts.
+    const { app } = await createServer({ logger: false });
     const { AccountConflictError } = await import('../src/registry.js');
     const { FilterError } = await import('../src/jobs/filter.js');
     const { InvalidJobIdError } = await import('../src/jobs/logs.js');
@@ -608,7 +606,7 @@ describe('app.ts — /api/daemon/healthz auth edge cases', () => {
   it('401s for a revoked surface JWT', async () => {
     const registry = Registry.load(dir);
     const jwt = await authFor(registry);
-    registry.revoke('srf-web-1');
+    registry.revokeSurface('srf-web-1');
     const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
     try {
       const res = await app.inject({

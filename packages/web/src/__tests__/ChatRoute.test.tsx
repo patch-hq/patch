@@ -1160,7 +1160,7 @@ describe('ChatRoute regression', () => {
   // spec/04 § History — blobs. Replay sends tool output as a REFERENCE, never
   // a body: tool output is 85-99% of a long chat's bytes and these rows draw
   // collapsed. These cover what the surface does with a reference.
-  it('renders a blob-backed image from its URL, with its box reserved before it loads', () => {
+  it('renders a blob-backed image from its URL, with its box reserved before it loads', async () => {
     const sha = 'a'.repeat(64);
     seedChat('c-tool-image-blob', [
       {
@@ -1188,14 +1188,18 @@ describe('ChatRoute regression', () => {
     renderChat('c-tool-image-blob');
     fireEvent.click(screen.getByTestId('tool-result-summary'));
     const img = screen.getByTestId('tool-field-image').querySelector('img');
-    expect(img?.getAttribute('src')).toBe(`/api/chats/c-tool-image-blob/blob/${sha}?w=960`);
+    await waitFor(() =>
+      expect(img?.getAttribute('src')).toBe(
+        `/api/chats/c-tool-image-blob/blob/${sha}?link=test&w=960`,
+      ),
+    );
     // The real pixel size, so nothing below the picture moves when it lands.
     expect(img?.getAttribute('width')).toBe('390');
     expect(img?.getAttribute('height')).toBe('844');
     expect(img?.getAttribute('loading')).toBe('lazy');
   });
 
-  it('offers the original image as a download from the viewer, at its stored resolution', () => {
+  it('offers the original image as a download from the viewer, at its stored resolution', async () => {
     const sha = 'c'.repeat(64);
     seedChat('c-tool-image-download', [
       {
@@ -1223,7 +1227,11 @@ describe('ChatRoute regression', () => {
     fireEvent.click(screen.getByTestId('tool-result-summary'));
     fireEvent.click(screen.getByTestId('tool-field-image'));
     const link = screen.getByTestId('lightbox-download') as HTMLAnchorElement;
-    expect(link.getAttribute('href')).toBe(`/api/chats/c-tool-image-download/blob/${sha}`);
+    await waitFor(() =>
+      expect(link.getAttribute('href')).toBe(
+        `/api/chats/c-tool-image-download/blob/${sha}?link=test`,
+      ),
+    );
     expect(link.getAttribute('download')).toBe('image.png');
     expect(link.getAttribute('aria-label')).toBe('Download original image');
   });
@@ -1249,7 +1257,10 @@ describe('ChatRoute regression', () => {
     expect(fetchMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId('tool-result-summary'));
-    expect(fetchMock).toHaveBeenCalledWith(`/api/chats/c-tool-blob-body/blob/${sha}`);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/chats/c-tool-blob-body/blob/${sha}`,
+      expect.objectContaining({ method: 'GET' }),
+    );
     // The preview and the cost are shown while it is in flight, not a blank.
     expect(screen.getByTestId('tool-blob')).toHaveTextContent('the first part of it');
     expect(screen.getByTestId('tool-blob-load')).toHaveTextContent('2.1 MB');
@@ -1261,7 +1272,7 @@ describe('ChatRoute regression', () => {
     const sha = 'c'.repeat(64);
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue({ ok: false, status: 503, text: async () => 'host_offline' }),
+      vi.fn(async () => new Response('boom', { status: 500 })),
     );
     seedChat('c-tool-blob-fail', [
       {
@@ -1275,7 +1286,7 @@ describe('ChatRoute regression', () => {
     fireEvent.click(screen.getByTestId('tool-result-summary'));
     fireEvent.click(screen.getByTestId('tool-blob-load'));
     const err = await screen.findByTestId('tool-blob-error');
-    expect(err).toHaveTextContent('503');
+    expect(err).toHaveTextContent('500');
     // And it offers to try again rather than silently settling for the preview.
     expect(screen.getByTestId('tool-blob-load')).toHaveTextContent('Retry');
     vi.unstubAllGlobals();
@@ -2879,7 +2890,7 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('msg-attachments')).toBeInTheDocument();
   });
 
-  it('a file (non-image) attachment renders as a link to the served copy', () => {
+  it('a file (non-image) attachment renders as a link to the served copy', async () => {
     seedChat('c-file-att', [
       {
         seq: 0,
@@ -2891,7 +2902,9 @@ describe('ChatRoute regression', () => {
     ]);
     renderChat('c-file-att');
     const link = screen.getByTestId('msg-attachment-file');
-    expect(link).toHaveAttribute('href', '/api/chats/c-file-att/attachment/att2');
+    await waitFor(() =>
+      expect(link).toHaveAttribute('href', '/api/chats/c-file-att/attachment/att2?link=test'),
+    );
     expect(link).toHaveTextContent('notes.txt');
   });
 
@@ -3133,7 +3146,7 @@ describe('ChatRoute regression', () => {
   // spec/14 § Viewing files — view_file exists to SHOW a file, so the row is
   // the file, not a disclosure that has to be opened first. A page has no
   // lightbox equivalent, so it stays a sandboxed iframe with an expand control.
-  it('renders a view_file html result inline as a sandboxed frame', () => {
+  it('renders a view_file html result inline as a sandboxed frame', async () => {
     seedChat('c-view-file', [
       {
         seq: 1,
@@ -3165,8 +3178,9 @@ describe('ChatRoute regression', () => {
     renderChat('c-view-file');
     const card = screen.getByTestId('view-file');
     expect(card.getAttribute('data-kind')).toBe('html');
-    const frame = screen.getByTestId('view-file-frame');
-    expect(frame.getAttribute('src')).toBe('/api/chats/c-view-file/artifact/abc123');
+    const frame = await screen.findByTestId('view-file-frame');
+    // A page saves its own state, so it is framed with the link that may write.
+    expect(frame.getAttribute('src')).toBe('/api/chats/c-view-file/artifact/abc123?link=write');
     // Sandboxed WITHOUT allow-same-origin: agent-named content can never reach
     // the SPA's stored credential.
     expect(frame.getAttribute('sandbox')).toBe(
@@ -3178,7 +3192,7 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('view-file').getAttribute('data-expanded')).toBe('true');
   });
 
-  it('renders a view_file audio result as an inline audio player', () => {
+  it('renders a view_file audio result as an inline audio player', async () => {
     seedChat('c-view-audio', [
       {
         seq: 1,
@@ -3211,12 +3225,14 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('view-file').getAttribute('data-kind')).toBe('audio');
     const player = screen.getByTestId('view-file-audio');
     expect(player.tagName).toBe('AUDIO');
-    expect(player.getAttribute('src')).toBe('/api/chats/c-view-audio/artifact/aud123');
+    await waitFor(() =>
+      expect(player.getAttribute('src')).toBe('/api/chats/c-view-audio/artifact/aud123?link=test'),
+    );
     expect(player.hasAttribute('controls')).toBe(true);
     expect(screen.getByTestId('view-file-download').getAttribute('download')).toBe('clip.mp3');
   });
 
-  it('renders a view_file video result as an inline player', () => {
+  it('renders a view_file video result as an inline player', async () => {
     seedChat('c-view-video', [
       {
         seq: 1,
@@ -3247,12 +3263,12 @@ describe('ChatRoute regression', () => {
     ]);
     renderChat('c-view-video');
     expect(screen.getByTestId('view-file').getAttribute('data-kind')).toBe('video');
-    const video = screen.getByTestId('view-file-video');
-    expect(video.getAttribute('src')).toBe('/api/chats/c-view-video/artifact/abc123');
+    const video = await screen.findByTestId('view-file-video');
+    expect(video.getAttribute('src')).toBe('/api/chats/c-view-video/artifact/abc123?link=test');
     expect(video.hasAttribute('controls')).toBe(true);
   });
 
-  it('pauses a video and restores its position when the chat is left and reopened', () => {
+  it('pauses a video and restores its position when the chat is left and reopened', async () => {
     const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
     const msgs = [
       {
@@ -3286,7 +3302,7 @@ describe('ChatRoute regression', () => {
     ];
     seedChat('c-vpos', msgs as Parameters<typeof seedChat>[1]);
     const first = renderChat('c-vpos');
-    const v1 = screen.getByTestId('view-file-video') as HTMLVideoElement;
+    const v1 = (await screen.findByTestId('view-file-video')) as HTMLVideoElement;
     v1.currentTime = 42;
     first.unmount();
     expect(pause).toHaveBeenCalled();
@@ -3329,14 +3345,14 @@ describe('ChatRoute regression', () => {
     ]);
   }
 
-  it('shows a file card with an inline preview, and no open buttons outside the desktop app', () => {
+  it('shows a file card with an inline preview, and no open buttons outside the desktop app', async () => {
     seedFileCard('c-file-prev', {
       previewUrl: '/api/chats/c-file-prev/artifact/bbb',
       absPath: '/home/u/chat/minutes.docx',
     });
     renderChat('c-file-prev');
-    const frame = screen.getByTestId('view-file-preview');
-    expect(frame.getAttribute('src')).toBe('/api/chats/c-file-prev/artifact/bbb');
+    const frame = await screen.findByTestId('view-file-preview');
+    expect(frame.getAttribute('src')).toBe('/api/chats/c-file-prev/artifact/bbb?link=test');
     expect(screen.getByTestId('view-file-download')).toBeInTheDocument();
     expect(screen.queryByTestId('view-file-open-file')).not.toBeInTheDocument();
     expect(screen.queryByTestId('view-file-open-folder')).not.toBeInTheDocument();
@@ -3348,6 +3364,15 @@ describe('ChatRoute regression', () => {
     seedFileCard('c-file-out', { absPath: '/tmp/spec.md', name: 'spec.md' });
     renderChat('c-file-out');
     expect(screen.queryByTestId('view-file-open-tab')).not.toBeInTheDocument();
+  });
+
+  it('shows why the server refused a link, and gives the element no address', async () => {
+    const { mediaApi } = await import('../../../client/dist/rest/endpoints/media.js');
+    vi.mocked(mediaApi.mediaLinks).mockRejectedValue(new Error('no such file'));
+    seedFileCard('c-file-refused', {});
+    renderChat('c-file-refused');
+    expect(await screen.findByTestId('file-link-error')).toHaveTextContent('no such file');
+    expect(screen.getByTestId('view-file-download').hasAttribute('href')).toBe(false);
   });
 
   it('says why there is no preview', () => {
@@ -3518,11 +3543,11 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('link-file-name').textContent).toBe('plan.xlsx');
   });
 
-  it('shows an inline preview frame on a link_file card when the ack has previewUrl', () => {
+  it('shows an inline preview frame on a link_file card when the ack has previewUrl', async () => {
     seedLinkCard('c-link-preview', { previewUrl: '/api/chats/c/artifact/a' });
     renderChat('c-link-preview');
-    expect(screen.getByTestId('link-file-preview').getAttribute('src')).toBe(
-      '/api/chats/c/artifact/a',
+    expect((await screen.findByTestId('link-file-preview')).getAttribute('src')).toBe(
+      '/api/chats/c/artifact/a?link=test',
     );
     expect(screen.getByTestId('link-file-preview-toggle')).toBeInTheDocument();
   });
@@ -3589,7 +3614,7 @@ describe('ChatRoute regression', () => {
 
   // spec/14 § Viewing files — a PDF is never framed: a browser's PDF viewer
   // does not run in a sandboxed frame, and no frame goes without one.
-  it('renders a view_file pdf result as a card that opens it in a tab of its own', () => {
+  it('renders a view_file pdf result as a card that opens it in a tab of its own', async () => {
     seedChat('c-view-file-pdf', [
       {
         seq: 1,
@@ -3624,7 +3649,11 @@ describe('ChatRoute regression', () => {
     expect(card.querySelector('iframe')).toBeNull();
     expect(card).toHaveTextContent('invoice.pdf');
     const open = screen.getByTestId('view-file-open');
-    expect(open.getAttribute('href')).toBe('/api/chats/c-view-file-pdf/artifact/abc123');
+    await waitFor(() =>
+      expect(open.getAttribute('href')).toBe(
+        '/api/chats/c-view-file-pdf/artifact/abc123?link=test',
+      ),
+    );
     expect(open.getAttribute('target')).toBe('_blank');
     expect(screen.queryByTestId('view-file-expand')).not.toBeInTheDocument();
   });
@@ -3632,7 +3661,7 @@ describe('ChatRoute regression', () => {
   // spec/14 § Viewing files — an image `view_file` result renders as an actual
   // picture, click-to-open in the same full-screen lightbox as any other
   // inline image, not a sandboxed iframe.
-  it('renders a view_file image result as a picture that opens the lightbox', () => {
+  it('renders a view_file image result as a picture that opens the lightbox', async () => {
     seedChat('c-view-file-img', [
       {
         seq: 1,
@@ -3669,15 +3698,17 @@ describe('ChatRoute regression', () => {
     expect(screen.queryByTestId('view-file-frame')).not.toBeInTheDocument();
     expect(screen.queryByTestId('view-file-expand')).not.toBeInTheDocument();
     const picture = screen.getByTestId('view-file-image');
-    expect(picture.querySelector('img')?.getAttribute('src')).toBe(
-      '/api/chats/c-view-file-img/artifact/abc123?w=960',
+    await waitFor(() =>
+      expect(picture.querySelector('img')?.getAttribute('src')).toBe(
+        '/api/chats/c-view-file-img/artifact/abc123?link=test&w=960',
+      ),
     );
     expect(screen.queryByTestId('image-lightbox')).not.toBeInTheDocument();
     fireEvent.click(picture);
     const lightbox = screen.getByTestId('image-lightbox');
     expect(lightbox).toBeInTheDocument();
     expect(lightbox.querySelector('img')?.getAttribute('src')).toBe(
-      '/api/chats/c-view-file-img/artifact/abc123',
+      '/api/chats/c-view-file-img/artifact/abc123?link=test',
     );
   });
 
@@ -3723,7 +3754,7 @@ describe('ChatRoute regression', () => {
   // view_file almost always lands beside other tool calls. Folded into a run it
   // renders as a line of text and the picture is only mounted if the reader
   // expands it — which is the whole point of the tool, lost.
-  it('keeps a view_file out of a collapsed tool run, next to other calls', () => {
+  it('keeps a view_file out of a collapsed tool run, next to other calls', async () => {
     seedChat('c-view-grouped', [
       { seq: 1, kind: 'tool_call', tool: 'Bash', callId: 'b1', toolArgs: { command: 'ls' } },
       {
@@ -3777,8 +3808,10 @@ describe('ChatRoute regression', () => {
     renderChat('c-view-grouped');
     // Shown without anything being expanded first.
     const picture = screen.getByTestId('view-file-image');
-    expect(picture.querySelector('img')?.getAttribute('src')).toBe(
-      '/api/chats/c-view-grouped/artifact/abc123?w=960',
+    await waitFor(() =>
+      expect(picture.querySelector('img')?.getAttribute('src')).toBe(
+        '/api/chats/c-view-grouped/artifact/abc123?link=test&w=960',
+      ),
     );
     // And it is not inside a run's collapsed detail.
     for (const group of screen.queryAllByTestId('tool-group')) {
@@ -3796,7 +3829,7 @@ describe('ChatRoute regression', () => {
   // was reported broken in production: a `.html` one-pager viewed alongside a
   // `Bash` call. The envelope-shaped batch this test used to feed passed
   // throughout, which is exactly why the regression stayed invisible.
-  it('renders a view_file batched with other calls, results arriving after them all', () => {
+  it('renders a view_file batched with other calls, results arriving after them all', async () => {
     seedChat('c-view-batch', [
       { seq: 1, kind: 'tool_call', tool: 'Bash', callId: 'b1', toolArgs: { command: 'ls' } },
       {
@@ -3848,8 +3881,9 @@ describe('ChatRoute regression', () => {
       },
     ]);
     renderChat('c-view-batch');
-    const frame = screen.getByTestId('view-file-frame');
-    expect(frame.getAttribute('src')).toBe('/api/chats/c-view-batch/artifact/abc123');
+    const frame = await screen.findByTestId('view-file-frame');
+    // A page saves its own state, so it is framed with the link that may write.
+    expect(frame.getAttribute('src')).toBe('/api/chats/c-view-batch/artifact/abc123?link=write');
     expect(screen.getByTestId('view-file').getAttribute('data-kind')).toBe('html');
     for (const group of screen.queryAllByTestId('tool-group')) {
       expect(group.contains(frame)).toBe(false);
@@ -3863,7 +3897,7 @@ describe('ChatRoute regression', () => {
   // block's own `content` on `ChatToolResultEvent.result`, so a surface gets
   // the content-block array with no `{ content }` wrapper around it. Every
   // other test here feeds the envelope, which is why this regressed unseen.
-  it('renders view_file when the result is the bare content-block array', () => {
+  it('renders view_file when the result is the bare content-block array', async () => {
     seedChat('c-view-bare', [
       {
         seq: 1,
@@ -3895,8 +3929,10 @@ describe('ChatRoute regression', () => {
     renderChat('c-view-bare');
     const card = screen.getByTestId('view-file');
     expect(card.getAttribute('data-kind')).toBe('image');
-    expect(screen.getByTestId('view-file-image').querySelector('img')?.getAttribute('src')).toBe(
-      '/api/chats/c-view-bare/artifact/17f6de?w=960',
+    await waitFor(() =>
+      expect(screen.getByTestId('view-file-image').querySelector('img')?.getAttribute('src')).toBe(
+        '/api/chats/c-view-bare/artifact/17f6de?link=test&w=960',
+      ),
     );
     // It replaces the tool row rather than sitting beside it.
     expect(screen.queryByTestId('tool-call-summary')).not.toBeInTheDocument();
@@ -4546,7 +4582,6 @@ describe('ChatRoute regression', () => {
       summarise('c-ai-err', ['k1', 'k2'], { summary: null, error: long });
       const marker = screen.getByTestId('tool-group-summary-failed');
       expect(marker.getAttribute('role')).toBe('img');
-      expect(marker.getAttribute('data-tooltip-full')).not.toBeNull();
       expect(marker.className).toContain('tool-summary-failed');
       expect(marker.innerHTML).toContain('circle-alert');
     });

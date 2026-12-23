@@ -168,13 +168,15 @@ export function resolveCommand(command: string, pathEnv: string): string | undef
 }
 
 export interface AcpRegistryOptions {
-  /** A shared provider key's value, read at the moment it is used. */
-  providerKey(id: ProviderKeyId): string | undefined;
+  /** A shared provider key's value, asked for as an agent is started. */
+  providerKey(id: ProviderKeyId): Promise<string | undefined>;
   /**
-   * The API key of one of the agent's ACP accounts, as the server last sent
-   * them: `accountId`'s, or with none named the account a turn would run on now.
+   * The API key of one of the agent's ACP accounts: `accountId`'s, or with none
+   * named the account a turn would run on now.
    */
-  accountKey?(agentId: string, accountId?: string): string | undefined;
+  accountKey?(agentId: string, accountId?: string): Promise<string | undefined>;
+  /** Changes when a key an agent is started with does; says nothing about it. */
+  keyRev?(agentId: string, providerKey?: ProviderKeyId): string;
   /** The environment agents are started with. */
   baseEnv(): Record<string, string | undefined>;
   /** Where probes run; nothing of the user's is ever opened by one. */
@@ -227,16 +229,19 @@ export class AcpRegistry {
    * account's key (the turn's own account, else the one a turn would run on)
    * wins over a provider key mapped to the same variable.
    */
-  env(agent: AcpAgentConfig, accountId?: string): Record<string, string | undefined> {
+  async env(
+    agent: AcpAgentConfig,
+    accountId?: string,
+  ): Promise<Record<string, string | undefined>> {
     const env = { ...this.o.baseEnv() };
     for (const [name, key] of Object.entries(agent.keys ?? {})) {
       // A provider a newer build added: this host has no key of that kind to give.
       // The agent then runs without it and says so itself, as with any key not set.
-      const value = ProviderKeyId.isKnown(key) ? this.o.providerKey(key) : undefined;
+      const value = ProviderKeyId.isKnown(key) ? await this.o.providerKey(key) : undefined;
       if (value !== undefined) env[name] = value;
     }
     const account =
-      agent.apiKeyEnv !== undefined ? this.o.accountKey?.(agent.id, accountId) : undefined;
+      agent.apiKeyEnv !== undefined ? await this.o.accountKey?.(agent.id, accountId) : undefined;
     if (account !== undefined) env[agent.apiKeyEnv!] = account;
     return env;
   }
@@ -244,9 +249,9 @@ export class AcpRegistry {
   /** Changes whenever what a probe would see changes: the entry or its keys. */
   probeKey(agent: AcpAgentConfig): string {
     const keys = Object.values(agent.keys ?? {}).map((k) =>
-      ProviderKeyId.isKnown(k) ? (this.o.providerKey(k) ?? '') : `unknown:${k}`,
+      ProviderKeyId.isKnown(k) ? (this.o.keyRev?.(agent.id, k) ?? '') : `unknown:${k}`,
     );
-    keys.push(this.o.accountKey?.(agent.id) ?? '');
+    keys.push(this.o.keyRev?.(agent.id) ?? '');
     return createHash('sha256')
       .update(JSON.stringify([agent, keys, this.command(agent) ?? null]))
       .digest('hex');
@@ -365,7 +370,7 @@ export class AcpRegistry {
       command,
       args: agent.args,
       cwd: this.o.scratchDir,
-      env: this.env(agent),
+      env: await this.env(agent),
     });
     const conn = new AcpConnection((line) => proc.write(line), {
       onNotification: () => undefined,

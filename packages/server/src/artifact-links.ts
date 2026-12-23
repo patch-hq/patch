@@ -5,16 +5,17 @@
 //   - `?link=`: a link from `links.ts`. A signed-in browser that opened the bare
 //     address is given one that may also save the page's state; "anyone with the
 //     link" sharing gives one that may only read.
-//   - `?sig=`: what the chat card carries, signed over (chat, artifact).
-// The bare address carries neither, so it needs sign-in.
+//   - `?sig=`: permanent, signed over (chat, artifact); what a chat card carries
+//     and what opens only while `oldFileAddresses()`.
+// The bare address carries neither, so it needs sign-in: a surface asks for a
+// link with its credential before it loads one.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { verifySurfaceCredential } from '@patch/auth';
 import { createLinks, type LinkRefusal, type LinkScope } from './links.js';
-import type { Registry } from './registry.js';
+import { oldFileAddresses } from './media-links.js';
 import type { SealedStore } from './sealed-store.js';
 import { ARTIFACT_LINK_SECRET } from './server-secrets.js';
 
@@ -55,15 +56,19 @@ export function artifactPath(chatId: string, artifactId: string): string {
 }
 
 export interface ArtifactLinks {
-  /** The in-app link handed back at publish. */
+  /** The address a publish hands back, for the chat card. */
   appUrl(chatId: string, artifactId: string): string;
-  hasBearer(req: FastifyRequest): Promise<boolean | 'invalid'>;
-  /** What the request may do: a bearer and the in-app link may write, a link has its own scope. */
+  /** The address with a read link on it, for a surface's image, video or download. */
+  readUrl(chatId: string, artifactId: string, expiresAt: number): string;
+  /**
+   * What the request may do: a signed-in caller and the in-app link may write, a link has its
+   * own scope. A credential that is presented must be good: a link does not rescue it.
+   */
   access(
     req: FastifyRequest<{ Querystring: LinkQuery }>,
     chatId: string,
     artifactId: string,
-  ): Promise<ArtifactAccess>;
+  ): ArtifactAccess;
   /** The `?link=` a `?share=<token>` address stands for, if this request holds the stored token. */
   movedShare(
     req: FastifyRequest<{ Querystring: LinkQuery }>,
@@ -77,11 +82,7 @@ export interface ArtifactLinks {
   ): void;
 }
 
-export function createArtifactLinks(
-  artifactsDir: string,
-  registry: Registry,
-  secret: Buffer,
-): ArtifactLinks {
+export function createArtifactLinks(artifactsDir: string, secret: Buffer): ArtifactLinks {
   const links = createLinks(secret);
   const same = (a: string, b: string): boolean => {
     // Lengths in BYTES: `timingSafeEqual` throws on unequal buffers, and 64
@@ -135,29 +136,16 @@ export function createArtifactLinks(
       ? null
       : linkUrl(chatId, artifactId, 'read', state.exp, state.rev);
 
-  async function hasBearer(req: FastifyRequest): Promise<boolean | 'invalid'> {
-    const header = req.headers.authorization;
-    if (!header) return false;
-    const account = registry.getAccount();
-    if (!account || !header.startsWith('Bearer ')) return 'invalid';
-    try {
-      const claims = await verifySurfaceCredential(header.slice('Bearer '.length).trim(), {
-        userPublicKey: account.userPublicKey,
-      });
-      return registry.isRevoked(claims.surface_id) ? 'invalid' : true;
-    } catch {
-      return 'invalid';
-    }
-  }
-
-  async function access(
+  function access(
     req: FastifyRequest<{ Querystring: LinkQuery }>,
     chatId: string,
     artifactId: string,
-  ): Promise<ArtifactAccess> {
-    const bearer = await hasBearer(req);
-    if (bearer === true) return { scope: 'write' };
-    if (bearer !== false) return { refused: 'unauthenticated' };
+  ): ArtifactAccess {
+    if (req.headers.authorization !== undefined) {
+      return req.caller.scopes.includes('account')
+        ? { scope: 'write' }
+        : { refused: 'unauthenticated' };
+    }
     const { sig, link } = req.query;
     if (typeof link === 'string') {
       const verdict = links.check(
@@ -169,9 +157,11 @@ export function createArtifactLinks(
       if ('scope' in verdict) return verdict;
       return { refused: verdict.refused === 'invalid' ? 'unauthenticated' : verdict.refused };
     }
-    return typeof sig === 'string' && same(sig, appSig(chatId, artifactId))
-      ? { scope: 'write' }
-      : { refused: 'unauthenticated' };
+    if (!oldFileAddresses() || typeof sig !== 'string' || !same(sig, appSig(chatId, artifactId))) {
+      return { refused: 'unauthenticated' };
+    }
+    // Turning sharing off ends the `?sig=` address too: the counter has moved.
+    return readShare(chatId, artifactId).rev === 0 ? { scope: 'write' } : { refused: 'revoked' };
   }
 
   function movedShare(
@@ -191,15 +181,8 @@ export function createArtifactLinks(
     exists: (chatId: string, artifactId: string) => boolean,
   ): void {
     type Req = FastifyRequest<{ Params: { chatId: string; artifactId: string } }>;
-    /** Signed-in caller and a real artifact, or the reply already sent. */
-    const guard = async (
-      req: Req,
-      reply: { code: (n: number) => { send: (b: unknown) => unknown } },
-    ) => {
-      if ((await hasBearer(req)) !== true) {
-        reply.code(401).send({ error: 'unauthenticated' });
-        return false;
-      }
+    /** A real artifact, or the reply already sent. */
+    const guard = (req: Req, reply: { code: (n: number) => { send: (b: unknown) => unknown } }) => {
       if (!exists(req.params.chatId, req.params.artifactId)) {
         reply.code(404).send({ error: 'artifact not found' });
         return false;
@@ -210,7 +193,7 @@ export function createArtifactLinks(
     app.post<{ Params: { chatId: string; artifactId: string } }>(
       '/api/chats/:chatId/artifact/:artifactId/view',
       async (req, reply) => {
-        if (!(await guard(req, reply))) return reply;
+        if (!guard(req, reply)) return reply;
         const { chatId, artifactId } = req.params;
         const { rev } = readShare(chatId, artifactId);
         return reply.send({
@@ -221,13 +204,13 @@ export function createArtifactLinks(
 
     const sharePath = '/api/chats/:chatId/artifact/:artifactId/share';
     app.get<{ Params: { chatId: string; artifactId: string } }>(sharePath, async (req, reply) => {
-      if (!(await guard(req, reply))) return reply;
+      if (!guard(req, reply)) return reply;
       const { chatId, artifactId } = req.params;
       return reply.send({ url: shareUrl(chatId, artifactId, readShare(chatId, artifactId)) });
     });
     // Turning sharing on again keeps a link already handed out, for as long as it has left.
     app.put<{ Params: { chatId: string; artifactId: string } }>(sharePath, async (req, reply) => {
-      if (!(await guard(req, reply))) return reply;
+      if (!guard(req, reply)) return reply;
       const { chatId, artifactId } = req.params;
       let state = readShare(chatId, artifactId);
       if (shareUrl(chatId, artifactId, state) === null) {
@@ -240,7 +223,7 @@ export function createArtifactLinks(
     app.delete<{ Params: { chatId: string; artifactId: string } }>(
       sharePath,
       async (req, reply) => {
-        if (!(await guard(req, reply))) return reply;
+        if (!guard(req, reply)) return reply;
         writeShare(req.params.chatId, req.params.artifactId, { rev: Date.now(), exp: null });
         return reply.send({ url: null });
       },
@@ -249,8 +232,11 @@ export function createArtifactLinks(
 
   return {
     appUrl: (chatId, artifactId) =>
-      `${artifactPath(chatId, artifactId)}?sig=${appSig(chatId, artifactId)}`,
-    hasBearer,
+      oldFileAddresses()
+        ? `${artifactPath(chatId, artifactId)}?sig=${appSig(chatId, artifactId)}`
+        : artifactPath(chatId, artifactId),
+    readUrl: (chatId, artifactId, expiresAt) =>
+      linkUrl(chatId, artifactId, 'read', expiresAt, readShare(chatId, artifactId).rev),
     access,
     movedShare,
     registerRoutes,

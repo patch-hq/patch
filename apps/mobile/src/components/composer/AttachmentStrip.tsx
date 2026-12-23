@@ -1,9 +1,9 @@
 import React from 'react';
-import { Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { FileText, Pencil, X } from 'lucide-react-native';
-import { apiUrl } from '../../config';
 import { radii, space, textMin, useTheme } from '../../lib/theme';
 import { ImageAnnotatorModal } from '../ImageAnnotatorModal';
+import { ServedImage } from '../chat/timeline/FileCards';
 import { ZoomableImageViewer } from '../chat/timeline/ZoomableImageViewer';
 import type { Attachments } from './useAttachments';
 
@@ -46,14 +46,13 @@ export function AttachmentStrip({
                 <Pressable
                   testID="composer-attachment-view"
                   onPress={() => {
-                    const src = (a.previewUrl ?? a.url)!;
-                    att.setViewing({ url: src.startsWith('/') ? apiUrl(src) : src, name: a.name });
+                    att.setViewing({ url: (a.previewUrl ?? a.url)!, name: a.name });
                   }}
                   accessibilityRole="imagebutton"
                   accessibilityLabel={`View ${a.name}`}
                 >
-                  <Image
-                    source={{ uri: a.previewUrl ?? a.url }}
+                  <ServedImage
+                    url={(a.previewUrl ?? a.url)!}
                     style={{ width: 36, height: 36, borderRadius: 4 }}
                   />
                 </Pressable>

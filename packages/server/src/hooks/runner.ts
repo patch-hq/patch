@@ -51,7 +51,12 @@ export class HookRunner {
   private readonly nowMs: () => number;
   private readonly pending = new Map<
     string,
-    { hookId: string; startedAt: number; resolve: (ev: HookCheckResultEvent) => void }
+    {
+      hookId: string;
+      hostId: string;
+      startedAt: number;
+      resolve: (ev: HookCheckResultEvent) => void;
+    }
   >();
 
   constructor(opts: HookRunnerOptions) {
@@ -60,16 +65,28 @@ export class HookRunner {
     this.logger = opts.logger;
     this.idGenerator = opts.idGenerator ?? ((): string => Math.random().toString(36).slice(2));
     this.nowMs = opts.nowMs ?? ((): number => Date.now());
-    this.hostLink.onEvent((event: WireEvent) => {
+    this.hostLink.onEvent((event: WireEvent, fromHostId) => {
       if (event.type === 'hook.check_result') {
         const waiter = this.pending.get(event.requestId);
         if (!waiter) return;
+        if (waiter.hostId !== fromHostId) {
+          this.logger.error(
+            {
+              requestId: event.requestId,
+              hookId: waiter.hookId,
+              fromHostId,
+              sentTo: waiter.hostId,
+            },
+            'hook: check result from a host the check was not sent to; dropped',
+          );
+          return;
+        }
         this.pending.delete(event.requestId);
         waiter.resolve(event);
         return;
       }
-      if (event.type === 'hook.agent_response_check_request') {
-        void this.handleAgentResponseCheckRequest(event);
+      if (event.type === 'hook.agent_response_check_request' && fromHostId !== null) {
+        void this.handleAgentResponseCheckRequest(event, fromHostId);
       }
     });
   }
@@ -77,26 +94,27 @@ export class HookRunner {
   /**
    * spec/20-hooks.md § On the agent's response — the host kicks this off
    * once a turn settles (it has the reply text and tool summary without a
-   * round trip); this resolves matching hooks and dispatches each to THAT
-   * SAME host via the ordinary `hook.check_request`/`hook.check_result`
+   * round trip); this resolves matching hooks and dispatches each to the host
+   * that sent the request (`hostId`, from its socket) via the ordinary `hook.check_request`/`hook.check_result`
    * pair, then reports every result back in one `hook.agent_response_outcome`
    * — the host, not the server, decides what a result means for the chat.
    */
   private async handleAgentResponseCheckRequest(
     event: HookAgentResponseCheckRequestEvent,
+    hostId: string,
   ): Promise<void> {
     try {
       const results = await this.checkAgentResponse({
         message: event.reply,
         chatId: event.chatId,
         folder: event.folder,
-        hostId: event.hostId,
+        hostId,
         specialThread: event.specialThread,
         toolCallsSummary: event.toolCallsSummary,
       });
-      this.hostLink.sendTo(event.hostId, HOOK_CHECK_SURFACE_ID, {
+      this.hostLink.sendTo(hostId, HOOK_CHECK_SURFACE_ID, {
         type: 'hook.agent_response_outcome',
-        hostId: event.hostId,
+        hostId,
         chatId: event.chatId,
         checkId: event.checkId,
         results,
@@ -187,6 +205,7 @@ export class HookRunner {
       }, hook.timeoutMs);
       this.pending.set(requestId, {
         hookId: hook.id,
+        hostId: ctx.hostId,
         startedAt,
         resolve: (ev) => {
           clearTimeout(timer);

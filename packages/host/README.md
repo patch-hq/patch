@@ -5,11 +5,11 @@ sessions for one user on one host machine. It maintains live `chat_state`,
 streams SDK output as `@patch/wire` events, and exposes three control
 surfaces:
 
-| Surface             | Bind                                                                                                | Auth                                                                           | Used by                      |
-| ------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------- |
-| Loopback HTTP (UDS) | `~/.patch/host.sock`                                                                                | `Bearer <PATCH_HOST_LOCAL_KEY>` (same-host CLI)                                | `patch list` / `patch stop`  |
-| Healthz (TCP)       | `:3001/healthz`                                                                                     | none — public to the local network only                                        | docker compose healthcheck   |
-| Audio WSS (TCP)     | `ws://127.0.0.1:3003/audio/<sessionId>`, loopback only; the server reaches it through the host link | one-shot voice token (account-key signature, 5-min expiry, JTI replay-guarded) | the host's own tunnel bridge |
+| Surface             | Bind                                                                                         | Auth                                                                           | Used by                      |
+| ------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------- |
+| Loopback HTTP (UDS) | `~/.patch/host.sock`                                                                         | `Bearer <PATCH_HOST_LOCAL_KEY>` (same-host CLI)                                | `patch list` / `patch stop`  |
+| Healthz (TCP)       | `:3001/healthz`                                                                              | none — public to the local network only                                        | docker compose healthcheck   |
+| Audio WSS (UDS)     | `~/.patch/run/audio.sock`, `/audio/<sessionId>`; the server reaches it through the host link | one-shot voice token (account-key signature, 5-min expiry, JTI replay-guarded) | the host's own tunnel bridge |
 
 See `spec/02-host.md` and `spec/03-wire-protocol.md` for the protocol
 contract; the audio WSS frame catalogue lives in `@patch/wire/audio` (see
@@ -64,11 +64,11 @@ install.sh                              the curl | sh bootstrap
 Two routes, both running the same installer:
 
 ```sh
-# 1. one shell command on any host with a shell
-curl -fsSL https://<server>/api/daemon/install.sh | sh -s -- --code <pairing code>
+# 1. one shell command on any host with a shell (copy it from Add a computer or server)
+curl -fsSL https://<server>/api/daemon/install.sh | PATCH_JOIN_CODE='<code>' sh
 
 # 2. from an unpacked artifact (what a surface runs)
-./install --non-interactive --code <pairing code> --server <url>
+PATCH_PAIRING_CODE=<pairing code> ./install --non-interactive --server <url>
 ```
 
 The pairing code comes from an already-linked surface (Settings → Hosts → Add
@@ -114,7 +114,6 @@ surface ──── WSS /audio/<sessionId> ────▶ patch host
 
 | Var                            | Purpose                                                                                                                                                                                                                         | Default   |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| `PATCH_DAEMON_AUDIO_PORT`      | TCP port for the audio WSS                                                                                                                                                                                                      | `3003`    |
 | `PARAKEET_STREAMING_MODEL_DIR` | Enables the `On this host` dictation engine: the extracted `sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8` dir (~105 MB), loaded at boot. Needs `PARAKEET_MODEL_DIR` too, for the accurate per-phrase read | _unset_   |
 | `PARAKEET_MODEL_DIR`           | Required when the speech setting is `parakeet`: the extracted `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` dir (~650 MB; needs `ffmpeg` for m4a clips)                                                                          | _unset_   |
 | `WHISPER_LOCAL_SIDECAR_URL`    | faster-whisper Python sidecar WS URL (when backend=local)                                                                                                                                                                       | _unset_   |

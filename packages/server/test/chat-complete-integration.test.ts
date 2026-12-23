@@ -214,7 +214,7 @@ describe('chat completion — real server, real desktop socket', () => {
       ts: 0,
     };
     // The host reports facts; the server decides the chat ran and finished.
-    const facts = createHostFacts();
+    const facts = createHostFacts('d1');
     const emit = (e: WireEvent): void => facts(e).forEach((f) => link.emit(f));
     emit({ ...base, activity: 'running', seq: 2, name: 'bed planner' } as WireEvent);
     emit({

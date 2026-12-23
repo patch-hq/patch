@@ -17,7 +17,12 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Logger } from 'pino';
 import type { McpServerConfig, McpServerTools, ToolGroup } from '@patch/wire';
-import { connectMcpClient, McpCredentialError, mcpConnectionKey } from '../mcpClient.js';
+import {
+  connectMcpClient,
+  McpCredentialError,
+  McpNeedsAuthError,
+  mcpConnectionKey,
+} from '../mcpClient.js';
 import { voiceMcpServers } from '../mcpServers.js';
 import type { VoiceToolSpec } from './voiceAgent.js';
 
@@ -73,16 +78,24 @@ export function mcpFailureText(spec: McpServerConfig, err: unknown): string {
   const code = (err as { code?: unknown } | null)?.code;
   if (err instanceof McpCredentialError) return err.settingsText;
   if ('command' in spec) {
+    // The command actually run: `spec` may be the stand-in for one of the account's servers.
+    const command = (err as { path?: string } | null)?.path ?? spec.command;
     if (code === 'ENOENT' || /\bENOENT\b|not found/i.test(message)) {
-      return `Can't start: ${spec.command} isn't installed`;
+      return `Can't start: ${command} isn't installed`;
     }
-    if (code === 'EACCES') return `Can't start: ${spec.command} isn't allowed to run`;
+    if (code === 'EACCES') return `Can't start: ${command} isn't allowed to run`;
     if (/time(d)? ?out/i.test(message)) return "Can't start: it didn't answer in time";
     return "Can't start: it stopped straight away";
   }
   if (/time(d)? ?out/i.test(message)) return "Can't connect: it didn't answer in time";
-  if (/\b(401|403)\b|unauthori[sz]ed|forbidden/i.test(message)) return 'Needs sign-in';
   return "Can't connect to it";
+}
+
+/** What Settings shows for a server that could not be read: that it needs a sign-in, or why not. */
+export function failedReading(spec: McpServerConfig, err: unknown): McpServerTools {
+  return err instanceof McpNeedsAuthError
+    ? { needsAuth: true }
+    : { error: mcpFailureText(spec, err) };
 }
 
 export class VoiceToolbox {
@@ -173,7 +186,7 @@ export class VoiceToolbox {
         { server: spec.name, err: String(err) },
         'voice: could not read server',
       );
-      out = { error: mcpFailureText(spec, err) };
+      out = failedReading(spec, err);
     }
     this.deps.onListed?.({ [spec.name]: out });
     return out;
@@ -229,7 +242,7 @@ export class VoiceToolbox {
         } catch (err) {
           const why = (err as Error).message || String(err);
           this.deps.logger.warn({ server: s.name, err: why }, 'voice: MCP server unavailable');
-          this.deps.onListed?.({ [s.name]: { error: mcpFailureText(s, err) } });
+          this.deps.onListed?.({ [s.name]: failedReading(s, err) });
           problems.push(`${s.name} tools are not available on this call: ${why}`);
           return { s, tools: [] as ListedTool[] };
         } finally {

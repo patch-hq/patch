@@ -18,9 +18,11 @@ import {
   mcpListProblem,
   parseEnvLines,
   splitCommandLine,
-} from '../routes/settings/McpGroups.js';
+} from '../routes/settings/mcp/commandLine.js';
 import { reportHost } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';
+import type { ClaudeMcpEntry, WireEvent } from '@patch/wire';
+import type { Connection } from '@patch/client';
 import { api } from '../api/rest.js';
 import { sharedState } from './sharedHelpers.js';
 import { makeFetch, renderSettings, resetSettingsState } from './settingsHarness.js';
@@ -86,10 +88,9 @@ describe('Settings → Tools', () => {
     expect(rows).toEqual(['mcp-server-playwright', 'mcp-server-chrome-devtools']);
     expect(screen.getByTestId('mcp-server-patch')).toHaveTextContent('Patch tools');
     expect(screen.getByTestId('mcp-server-patch')).toHaveTextContent('Built-in MCP server');
-    expect(list).toHaveTextContent('MCP servers');
+    expect(list).toHaveTextContent('Patch MCP servers');
     expect(list).not.toHaveTextContent('mac');
     expect(screen.queryByTestId('settings-host-switch')).toBeNull();
-    expect(screen.queryByTestId('mcp-problems')).toBeNull();
     expect(screen.getByTestId('mcp-add')).toHaveTextContent('Add MCP server');
     expect(screen.getByTestId('mcp-server-playwright')).toHaveTextContent(
       'npx @playwright/mcp --headless',
@@ -485,7 +486,6 @@ describe('Settings → Tools: a host with a problem', () => {
     expect(screen.getByTestId('mcp-server-playwright-problem')).toHaveTextContent(
       /^Refused its token. Open it and paste a new one$/,
     );
-    expect(screen.queryByTestId('mcp-problems')).toBeNull();
   });
 
   it('shows no problem while every host runs everything', async () => {
@@ -516,23 +516,14 @@ describe('Settings → Tools: Claude config and OAuth sign-in', () => {
     });
   };
 
-  it('lists the entries in Claude’s config a host could not load, naming the host and why', async () => {
-    reportServers([PLAYWRIGHT]);
-    reportHost('d1', {
-      hostName: 'mac',
-      unsupportedMcpEntries: [{ name: 'legacy', reason: 'SSE transport is not supported' }],
-    });
+  it('offers sign-in for a remote server only once a host was refused and nothing is held', async () => {
+    reportServers([REMOTE]);
+    setSignedIn(undefined);
+    reportHost('d1', { hostName: 'mac', mcpTools: { granola: { tools: [] } } });
     await openPage();
-    const row = screen.getByTestId('mcp-claude-skipped-legacy');
-    expect(row).toHaveTextContent('mac');
-    expect(row).toHaveTextContent('SSE transport is not supported');
-  });
-
-  it('shows no such list when nothing was skipped', async () => {
-    reportServers([PLAYWRIGHT]);
-    reportHost('d1', { hostName: 'mac', unsupportedMcpEntries: [] });
-    await openPage();
-    expect(screen.queryByTestId('mcp-problems')).toBeNull();
+    expect(screen.queryByTestId('mcp-signin')).toBeNull();
+    reportHost('d1', { hostName: 'mac', mcpTools: { granola: { needsAuth: true } } });
+    expect(await screen.findByTestId('mcp-signin')).toBeInTheDocument();
   });
 
   it('offers sign-in for a remote server without a token secret, and opens the browser page', async () => {
@@ -550,6 +541,7 @@ describe('Settings → Tools: Claude config and OAuth sign-in', () => {
     );
     reportServers([REMOTE, PLAYWRIGHT]);
     setSignedIn(undefined);
+    reportHost('d1', { hostName: 'mac', mcpTools: { granola: { needsAuth: true } } });
     await openPage();
     expect(
       within(screen.getByTestId('mcp-server-playwright')).queryByTestId('mcp-signin'),
@@ -584,5 +576,127 @@ describe('Settings → Tools: Claude config and OAuth sign-in', () => {
     });
     await openPage();
     expect(screen.queryByTestId('mcp-signin')).toBeNull();
+  });
+});
+
+describe('Settings → Tools: Claude Code servers', () => {
+  const NOTES: ClaudeMcpEntry = {
+    name: 'notes',
+    origin: { file: 'project', folder: '/work/app' },
+    server: { command: 'npx', args: ['notes-mcp'], env: {} },
+    on: true,
+  };
+  const BRIDGED: ClaudeMcpEntry = {
+    name: 'wiki',
+    origin: { file: 'claude' },
+    server: { command: 'npx', args: ['-y', 'mcp-remote', 'https://wiki.example.com/mcp'], env: {} },
+    remoteUrl: 'https://wiki.example.com/mcp',
+    on: true,
+  };
+  const LEGACY: ClaudeMcpEntry = {
+    name: 'legacy',
+    origin: { file: 'settings' },
+    server: { url: 'https://old.example.com/sse' },
+    remoteUrl: 'https://old.example.com/sse',
+    on: true,
+    problem: 'SSE transport is not supported (use Streamable HTTP)',
+  };
+  const sent = (): WireEvent[] => {
+    const out: WireEvent[] = [];
+    const push = (e: WireEvent): number => out.push(e);
+    setActiveWs({ send: push, safeSend: push } as unknown as Connection);
+    return out;
+  };
+
+  it('is a group per host that has any, named for the host, with state, scope and address on each row', async () => {
+    reportHost('d1', {
+      hostName: 'mac',
+      claudeMcp: [NOTES, LEGACY],
+      mcpTools: { notes: { tools: [{ name: 'a', description: '' }] } },
+    });
+    reportHost('d2', { hostName: 'laptop', claudeMcp: [] });
+    await openPage();
+    const group = screen.getByTestId('mcp-claude-d1');
+    expect(group).toHaveTextContent('Claude Code · mac');
+    expect(screen.queryByTestId('mcp-claude-d2')).toBeNull();
+    const row = screen.getByTestId('mcp-claude-d1-notes');
+    expect(row).toHaveTextContent('1 tool');
+    expect(row).toHaveTextContent('Project app');
+    expect(row).toHaveTextContent('npx notes-mcp');
+    expect(row).toHaveTextContent('–');
+    expect(screen.getByTestId('mcp-claude-d1-legacy')).toHaveTextContent('SSE transport');
+    expect(screen.getByTestId('mcp-claude-d1-legacy')).toHaveTextContent('User');
+    expect((screen.getByTestId('mcp-claude-d1-legacy-enabled') as HTMLInputElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it('switches a server on that host, by name, without touching Claude’s files', async () => {
+    const frames = sent();
+    reportHost('d1', { hostName: 'mac', claudeMcp: [NOTES] });
+    await openPage();
+    fireEvent.click(screen.getByTestId('mcp-claude-d1-notes-enabled'));
+    expect(frames).toEqual([
+      { type: 'host.settings', hostId: 'd1', claudeMcpSet: { name: 'notes', on: false } },
+    ]);
+  });
+
+  it('a remote server waiting for sign-in shows it, with its switch off and not switchable', async () => {
+    reportHost('d1', {
+      hostName: 'mac',
+      claudeMcp: [BRIDGED],
+      mcpTools: { wiki: { needsAuth: true } },
+    });
+    await openPage();
+    const row = screen.getByTestId('mcp-claude-d1-wiki');
+    expect(row).toHaveTextContent('Needs sign-in');
+    expect(within(row).getByTestId('mcp-signin')).toBeInTheDocument();
+    const toggle = screen.getByTestId('mcp-claude-d1-wiki-enabled') as HTMLInputElement;
+    expect([toggle.checked, toggle.disabled]).toEqual([false, true]);
+  });
+
+  it('signing in lifts it: the switch is on and can be turned off', async () => {
+    reportHost('d1', {
+      hostName: 'mac',
+      claudeMcp: [BRIDGED],
+      mcpTools: { wiki: { needsAuth: true } },
+    });
+    usePreferencesStore.setState({
+      shared: { secrets: { mcpOAuth: [{ url: BRIDGED.remoteUrl }] } } as unknown as NonNullable<
+        ReturnType<typeof usePreferencesStore.getState>['shared']
+      >,
+    });
+    await openPage();
+    const toggle = screen.getByTestId('mcp-claude-d1-wiki-enabled') as HTMLInputElement;
+    expect([toggle.checked, toggle.disabled]).toEqual([true, false]);
+  });
+
+  it('saves an edit to that host in the scope the server came from, and removes after asking', async () => {
+    const frames = sent();
+    reportHost('d1', { hostName: 'mac', claudeMcp: [NOTES] });
+    await openPage();
+    fireEvent.click(within(screen.getByTestId('mcp-claude-d1-notes')).getByText('notes'));
+    expect((screen.getByTestId('mcp-editor-name') as HTMLInputElement).disabled).toBe(true);
+    fill('mcp-editor-command', 'node notes.js');
+    fireEvent.click(screen.getByTestId('mcp-editor-save'));
+    expect(frames).toEqual([
+      {
+        type: 'host.claude_mcp_save',
+        hostId: 'd1',
+        name: 'notes',
+        origin: { file: 'project', folder: '/work/app' },
+        server: { command: 'node', args: ['notes.js'], env: {} },
+      },
+    ]);
+    fireEvent.click(within(screen.getByTestId('mcp-claude-d1-notes')).getByText('notes'));
+    fireEvent.click(screen.getByTestId('mcp-editor-remove'));
+    fireEvent.click(await screen.findByTestId('confirm-ok'));
+    await waitFor(() => expect(frames).toHaveLength(2));
+    expect(frames[1]).toEqual({
+      type: 'host.claude_mcp_remove',
+      hostId: 'd1',
+      name: 'notes',
+      origin: { file: 'project', folder: '/work/app' },
+    });
   });
 });

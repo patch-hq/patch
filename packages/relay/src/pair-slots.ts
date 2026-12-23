@@ -14,8 +14,15 @@ import { utf8Encode } from './utf8.js';
 export const PAIR_SLOT_RE = /^[2-9A-HJKMNP-Z]{3}$/;
 /** The longest a slot may be held: a code lives five minutes, with slack for clocks. */
 export const PAIR_SLOT_MAX_MS = 10 * 60 * 1000;
-/** Servers listed under one slot at once; a device tries each with the secret half. */
+/** Servers listed under one slot at once; a device tries each in turn. */
 export const PAIR_SLOT_MAX_SERVERS = 8;
+
+/** The slot has as many servers as it lists: a code in another slot can still be held. */
+export class PairSlotFullError extends Error {
+  constructor() {
+    super('The relay would not hold the pairing code (HTTP 409)');
+  }
+}
 
 export interface PairSlotClaim {
   /** The server's Ed25519 public key, base64url. */
@@ -169,14 +176,14 @@ export function heldFromClaim(c: PairSlotClaim): HeldSlot {
 export class PairSlotDirectory {
   private readonly slots = new Map<string, Map<string, HeldSlot>>();
 
-  claim(c: PairSlotClaim, nowMs: number): void {
+  /** `false` when the slot is full: a claim already held is never pushed out by a new one. */
+  claim(c: PairSlotClaim, nowMs: number): boolean {
     const channel = channelFor(fromBase64Url(c.publicKey));
     const held = this.live(c.slot, nowMs);
-    held.delete(channel);
-    // A full slot drops its oldest claim: codes are short-lived and a newer one is the one being typed.
-    while (held.size >= PAIR_SLOT_MAX_SERVERS) held.delete(held.keys().next().value as string);
+    if (!held.has(channel) && held.size >= PAIR_SLOT_MAX_SERVERS) return false;
     held.set(channel, heldFromClaim(c));
     this.slots.set(c.slot, held);
+    return true;
   }
 
   lookup(slot: string, nowMs: number): PairSlotAnswer {
@@ -221,6 +228,7 @@ export async function claimPairSlot(
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(signPairSlot(identity, slot, expiresAt, server)),
   });
+  if (res.status === 409) throw new PairSlotFullError();
   if (res.status !== 204) {
     throw new Error(`The relay would not hold the pairing code (HTTP ${res.status})`);
   }

@@ -1,11 +1,13 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { SharedMcpPool } from '../src/sharedMcp.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { resolveChild } from '../src/bootResolve.js';
+import { localSocketPath } from '../src/localSocket.js';
+import { SharedMcpPool, type SharedMcpEntry, type SharedMcpOptions } from '../src/sharedMcp.js';
 import { buildSdkEnv } from '../src/providers/claude/env.js';
 import { type SdkRunOptions } from '../src/sdkBackend.js';
 import { codexMcpServers } from '../src/codexBackend.js';
@@ -13,11 +15,31 @@ import { codexMcpServers } from '../src/codexBackend.js';
 const fixture = fileURLToPath(new URL('./fixtures/echo-mcp-server.mjs', import.meta.url));
 const spec = { name: 'echo', command: process.execPath, args: [fixture], env: {} };
 
-async function connect(url: string): Promise<Client> {
+/** Connects as an agent does: by running the stdio command the pool hands out. */
+async function connect({ command, args }: SharedMcpEntry): Promise<Client> {
   const c = new Client({ name: 't', version: '1' });
-  await c.connect(new StreamableHTTPClientTransport(new URL(url)));
+  try {
+    await c.connect(new StdioClientTransport({ command, args }));
+  } catch (err) {
+    await c.close();
+    throw err;
+  }
   return c;
 }
+
+const proxy = resolveChild('mcp-pool-proxy');
+let home: string;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'mcp-'));
+});
+
+const newPool = (opts: Partial<SharedMcpOptions> = {}): SharedMcpPool =>
+  new SharedMcpPool({
+    socketPath: localSocketPath(home, 'mcp'),
+    proxy,
+    log: () => undefined,
+    ...opts,
+  });
 
 async function pid(c: Client): Promise<string> {
   const r = (await c.callTool({ name: 'pid', arguments: {} })) as {
@@ -30,16 +52,17 @@ let pool: SharedMcpPool | undefined;
 afterEach(async () => {
   await pool?.close();
   pool = undefined;
+  rmSync(home, { recursive: true, force: true });
 });
 
 describe('SharedMcpPool', () => {
   it('serves many chats from one child process', async () => {
-    pool = new SharedMcpPool({ log: () => undefined });
+    pool = newPool();
     await pool.listen();
-    const url = pool.urlFor(spec);
+    const url = pool.entryFor(spec);
     expect(pool.runningCount()).toBe(0); // nothing starts until a chat connects
     const a = await connect(url);
-    const b = await connect(pool.urlFor(spec));
+    const b = await connect(pool.entryFor(spec));
     expect((await a.listTools()).tools.map((t) => t.name)).toEqual(['pid']);
     const pa = await pid(a);
     const pb = await pid(b);
@@ -51,10 +74,10 @@ describe('SharedMcpPool', () => {
   });
 
   it('runs a server with different env as a separate child', async () => {
-    pool = new SharedMcpPool({ log: () => undefined });
+    pool = newPool();
     await pool.listen();
-    const a = await connect(pool.urlFor(spec));
-    const b = await connect(pool.urlFor({ ...spec, env: { X: '1' } }));
+    const a = await connect(pool.entryFor(spec));
+    const b = await connect(pool.entryFor({ ...spec, env: { X: '1' } }));
     expect(await pid(a)).not.toBe(await pid(b));
     expect(pool.runningCount()).toBe(2);
     await a.close();
@@ -62,17 +85,17 @@ describe('SharedMcpPool', () => {
   });
 
   it('fails loudly when the child cannot start', async () => {
-    pool = new SharedMcpPool({ log: () => undefined });
+    pool = newPool();
     await pool.listen();
     const bad = { name: 'bad', command: '/nonexistent/mcp', args: [], env: {} };
-    await expect(connect(pool.urlFor(bad))).rejects.toThrow();
+    await expect(connect(pool.entryFor(bad))).rejects.toThrow();
     expect(pool.runningCount()).toBe(0);
   });
 
   it('restarts the child after it has gone idle', async () => {
-    pool = new SharedMcpPool({ idleMs: 0, log: () => undefined });
+    pool = newPool({ idleMs: 0 });
     await pool.listen();
-    const a = await connect(pool.urlFor(spec));
+    const a = await connect(pool.entryFor(spec));
     const first = await pid(a);
     // The server counts a request in flight until its response socket closes,
     // which can land just after the client has the reply; the periodic sweep
@@ -89,12 +112,16 @@ describe('SharedMcpPool', () => {
     await a.close();
   });
 
-  it('refuses a request without the pool token', async () => {
-    pool = new SharedMcpPool({ log: () => undefined });
+  it('is reached only through a socket in a folder its owner alone can open', async () => {
+    pool = newPool();
     await pool.listen();
-    const url = pool.urlFor(spec).replace(/\/mcp\/[0-9a-f]+\//, '/mcp/deadbeef/');
-    const res = await fetch(url, { method: 'POST', body: '{}' });
-    expect(res.status).toBe(404);
+    const entry = pool.entryFor(spec);
+    const socket = localSocketPath(home, 'mcp');
+    expect(entry.args).toContain(socket);
+    expect(entry.args.join(' ')).not.toMatch(/https?:|127\.0\.0\.1/);
+    expect(statSync(socket).isSocket()).toBe(true);
+    expect(statSync(socket).mode & 0o777).toBe(0o600);
+    expect(statSync(join(home, 'run')).mode & 0o777).toBe(0o700);
   });
 });
 
@@ -120,42 +147,37 @@ describe('a server that does not start', () => {
     }
   };
 
+  // Twenty forwarder processes start at once: more than the default timeout on a busy runner.
   it('is started once for every folder and chat asking, stopped, and not retried until due', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'shared-mcp-'));
     const out = join(dir, 'starts');
-    const stateFile = join(dir, 'shared-mcp.json');
     const onFailed = vi.fn();
     const opts = {
-      stateFile,
       startTimeoutMs: 2_000,
       retryMs: 60_000,
       onFailed,
-      log: () => undefined,
     };
     try {
-      pool = new SharedMcpPool(opts);
-      await pool.listen();
+      const shared = (pool = newPool(opts));
+      await shared.listen();
       // Asked at once, as chats in several folders do when the host starts.
-      await Promise.all([
-        expect(connect(pool.urlFor(silent(out), dir))).rejects.toThrow(),
-        expect(connect(pool.urlFor(silent(out), tmpdir()))).rejects.toThrow(),
-      ]);
-      await expect(connect(pool.urlFor(silent(out), dir))).rejects.toThrow();
+      const folders = Array.from({ length: 5 }, (_, i) => join(dir, `folder-${i}`));
+      for (const folder of folders) mkdirSync(folder);
+      await Promise.all(
+        folders.flatMap((folder) =>
+          Array.from({ length: 4 }, () =>
+            expect(connect(shared.entryFor(silent(out), folder))).rejects.toThrow(),
+          ),
+        ),
+      );
+      await expect(connect(pool.entryFor(silent(out), dir))).rejects.toThrow();
       expect(starts(out)).toHaveLength(1);
       await vi.waitFor(() => expect(alive(starts(out)[0]!)).toBe(false), { timeout: 5_000 });
       expect(onFailed).toHaveBeenCalledOnce();
-
-      // A restart (a self-update) does not start it again either.
-      const url = pool.urlFor(silent(out), dir);
-      await pool.close();
-      pool = new SharedMcpPool(opts);
-      await pool.listen();
-      await expect(connect(url)).rejects.toThrow();
-      expect(starts(out)).toHaveLength(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   it(
     'is tried again once its wait is over, and waits twice as long after failing again',
@@ -165,20 +187,15 @@ describe('a server that does not start', () => {
       const out = join(dir, 'starts');
       const onFailed = vi.fn();
       try {
-        pool = new SharedMcpPool({
-          startTimeoutMs: 2_000,
-          retryMs: 2_500,
-          onFailed,
-          log: () => undefined,
-        });
+        pool = newPool({ startTimeoutMs: 2_000, retryMs: 2_500, onFailed });
         await pool.listen();
-        const url = pool.urlFor(silent(out));
-        await expect(connect(url)).rejects.toThrow();
+        const entry = pool.entryFor(silent(out));
+        await expect(connect(entry)).rejects.toThrow();
         await new Promise((r) => setTimeout(r, 2_600));
-        await expect(connect(url)).rejects.toThrow();
+        await expect(connect(entry)).rejects.toThrow();
         expect(starts(out)).toHaveLength(2);
         await new Promise((r) => setTimeout(r, 2_600));
-        await expect(connect(url)).rejects.toThrow('not tried again until');
+        await expect(connect(entry)).rejects.toThrow('not tried again until');
         expect(starts(out)).toHaveLength(2);
         expect(onFailed).toHaveBeenCalledOnce();
       } finally {
@@ -189,22 +206,21 @@ describe('a server that does not start', () => {
 });
 
 describe('a host restart', () => {
-  it('leaves a chat connected: same URL, no new session', async () => {
+  it('leaves a chat connected: same forwarder, no new session', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'shared-mcp-'));
     const stateFile = join(dir, 'shared-mcp.json');
     try {
-      pool = new SharedMcpPool({ stateFile, log: () => undefined });
+      pool = newPool({ stateFile });
       await pool.listen();
-      const url = pool.urlFor(spec);
-      const chat = await connect(url);
+      const chat = await connect(pool.entryFor(spec));
       expect(await pid(chat)).toBeTruthy();
       expect(statSync(stateFile).mode & 0o777).toBe(0o600);
       await pool.close();
       // A real restart takes longer than the client needs to notice its pooled socket closed.
       await new Promise((r) => setTimeout(r, 100));
 
-      // The new host never calls urlFor: the chat only has the URL it already held.
-      pool = new SharedMcpPool({ stateFile, log: () => undefined });
+      // The new host never calls entryFor: the chat only has the forwarder it already started.
+      pool = newPool({ stateFile });
       await pool.listen();
       expect((await chat.listTools()).tools.map((t) => t.name)).toEqual(['pid']);
       expect(await pid(chat)).toBeTruthy();
@@ -220,10 +236,10 @@ describe('a host restart', () => {
     writeFileSync(stateFile, '{not json');
     const log = vi.fn();
     try {
-      pool = new SharedMcpPool({ stateFile, log });
+      pool = newPool({ stateFile, log });
       expect(log).toHaveBeenCalledWith(expect.stringContaining('unreadable'));
       await pool.listen();
-      const c = await connect(pool.urlFor(spec));
+      const c = await connect(pool.entryFor(spec));
       expect(await pid(c)).toBeTruthy();
       await c.close();
     } finally {
@@ -233,23 +249,19 @@ describe('a host restart', () => {
 });
 
 describe('shared entries reach the backends', () => {
+  const entry = { name: 'echo', command: 'node', args: ['proxy.js', '/s.sock', 'id'], env: {} };
   const base = {
     oauthAccessToken: 'tok',
     mcpServer: { command: 'node', args: [], env: {} },
-    extraMcpServers: [{ name: 'echo', url: 'http://127.0.0.1:1/mcp/t/i' }],
+    extraMcpServers: [entry],
   } as unknown as SdkRunOptions;
+  const stdio = { command: entry.command, args: entry.args, env: {} };
 
-  it('Claude gets an http server', () => {
-    expect(buildSdkEnv(base).mcpServers?.['echo']).toEqual({
-      type: 'http',
-      url: 'http://127.0.0.1:1/mcp/t/i',
-    });
+  it('Claude gets a stdio server', () => {
+    expect(buildSdkEnv(base).mcpServers?.['echo']).toMatchObject(stdio);
   });
 
-  it('Codex gets a url server', () => {
-    expect(codexMcpServers(base)?.['echo']).toEqual({
-      url: 'http://127.0.0.1:1/mcp/t/i',
-      enabled: true,
-    });
+  it('Codex gets a stdio server', () => {
+    expect(codexMcpServers(base)?.['echo']).toEqual({ ...stdio, enabled: true });
   });
 });

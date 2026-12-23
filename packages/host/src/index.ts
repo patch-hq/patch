@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { socketWsUrl } from './localSocket.js';
 import { ServerApiClient } from './accountsClient.js';
 import { createDarkWake } from './darkWake.js';
-import { discoverClaudeMcpServers } from './claudeConfigMcp.js';
 import { relayBridgeEnv, startRelayBridgeFromEnv } from './relayBridge.js';
+import { addBridgeKeyToFetch, bridgeHeaders } from '@patch/wire/bridge-key';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
@@ -61,12 +62,14 @@ import { installShutdown } from './hostShutdown.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createMemorySync, withMemorySync } from './memorySync.js';
+import { ClaudeAccountEnv, withAccountEnv } from './claudeAccountEnv.js';
 import { createHostSettings } from './hostSettings.js';
 import { hostPromptSource, prompts } from './promptStore.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { mcpAppServers } from './mcpServers.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
 import { ProviderKeyStore } from './providerKeys.js';
+import { CredentialBroker } from './credentialBroker.js';
 import { claudeHomeFromProjectsRoot } from './claudeSettings.js';
 import { fileURLToPath } from 'node:url';
 import type { AudioServerHandle } from './audio/server.js';
@@ -82,6 +85,8 @@ export async function main(testHooks?: MainTestHooks): Promise<void> {
   // A host whose server is reachable only through a relay dials a loopback
   // listener that carries it there; it has to be up before anything dials.
   await startRelayBridgeFromEnv(process.env);
+  // The server address may also be another process's bridge (a host the desktop app installed).
+  addBridgeKeyToFetch(patchHomeFrom(process.env));
   const config = loadConfig({
     speechBackend: new HostStateStore(patchHomeFrom(process.env)).get().speechBackend,
   });
@@ -148,6 +153,15 @@ async function startHost(
     send: (event) => link.send(event),
     isLinkOnline: () => greeting.online,
   };
+  // Every credential this host uses is asked for over the link (spec/10 § Credentials on a host).
+  const broker = new CredentialBroker({
+    hostId: selfHostId,
+    send: port.send,
+    isOnline: port.isLinkOnline,
+    logger,
+  });
+  providerKeys.attach((id, use) => broker.get('providerKey', id, use));
+  lifecycle.own('credential asks', 'work', () => broker.close());
   const memories = createMemorySync({
     hostId: selfHostId,
     logger,
@@ -163,7 +177,11 @@ async function startHost(
     emit,
   });
   const { oauth, rawSdkBackend, claudeAccounts, accountState } = booted;
-  const sdkBackend = withMemorySync(booted.sdkBackend, memories, logger);
+  const claudeAccountEnv = new ClaudeAccountEnv();
+  const sdkBackend = withAccountEnv(
+    withMemorySync(booted.sdkBackend, memories, logger),
+    claudeAccountEnv,
+  );
   /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
   const persistedHostState = hostStateStore.get();
@@ -178,6 +196,7 @@ async function startHost(
     lifecycle,
     settings,
     providerKeys,
+    broker,
     claudeAccounts,
     state: accountState,
     sdkBackend,
@@ -232,6 +251,7 @@ async function startHost(
   const harness = createHarness({
     logger,
     settings,
+    hostState: hostStateStore,
     daemon: () => daemon,
     announce: () => emit(describeHost()),
     rejectionsPath: join(config.patchHome, 'mcp-rejections.json'),
@@ -246,11 +266,12 @@ async function startHost(
       }),
   });
   lifecycle.own('voice MCP clients', 'edges', () => harness.close());
+  lifecycle.own('Claude config watcher', 'edges', harness.claudeMcp.watch());
   // MCP Apps: the servers a chat's agent sees are the ones its UI may talk to.
   const mcpApps = new McpApps({
     logger,
     serversFor: (folder) =>
-      mcpAppServers(discoverClaudeMcpServers(folder), settings.harnessMcpServers),
+      mcpAppServers(harness.claudeMcp.activeFor(folder), settings.harnessMcpServers),
     folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
     connect: mcpAppConnector(logger),
   });
@@ -334,7 +355,7 @@ async function startHost(
   // This host's half of the cross-host audio relay: a session tunnelled over the link to the local audio WSS.
   const audioRelayBridge = new AudioRelayBridge({
     logger: logger.child({ component: 'audio-relay-bridge' }),
-    localAudioUrl: `ws://127.0.0.1:${config.audio.port}`,
+    localAudioUrl: socketWsUrl(config.audio.socketPath),
     sender: emit,
   });
   lifecycle.own('audio relay bridge', 'work', () => audioRelayBridge.dispose());
@@ -358,8 +379,6 @@ async function startHost(
     logger,
     lifecycle,
     settings,
-    claudeAccounts,
-    codexAccounts,
     releaseMemory: () => daemon.sessionTurns.releaseMemory(),
     ...port,
   });
@@ -387,6 +406,7 @@ async function startHost(
   });
   const link = createServerLink({
     url: () => endpoint.ws(),
+    dialHeaders: (url) => bridgeHeaders(url, config.patchHome),
     daemonKey,
     outbox: hostOutbox,
     inbox: new InboxCursor(join(config.patchHome, 'inbox.json')),
@@ -420,6 +440,7 @@ async function startHost(
     },
     onAuthed: (send, greeting_) => {
       greeting.onAuthed(send, greeting_);
+      broker.connected();
       selfUpdate.serverRunning(greeting_.serverVersion);
       selfUpdate.checkNow();
       // The network is back for the server, so likely for the providers too.
@@ -510,6 +531,7 @@ async function startHost(
     config,
     logger,
     settings,
+    harness,
     hostState: hostStateStore,
     metaStore,
     accountService,
@@ -610,6 +632,7 @@ async function startHost(
     hostId: selfHostId,
     folderRegistry,
     hostStateStore,
+    claudeMcp: harness.claudeMcp,
     logger,
   });
   const specialThreads = createSpecialThreadsHost({
@@ -623,6 +646,7 @@ async function startHost(
   });
 
   const snapshot = createSnapshotHost({
+    claudeAccountEnv,
     hostId: selfHostId,
     logger,
     patchHome: config.patchHome,
@@ -630,6 +654,7 @@ async function startHost(
     settings,
     hostStateStore,
     providerKeys,
+    broker,
     acpAccounts,
     acpRegistry,
     claudeAccounts,
@@ -719,6 +744,8 @@ async function startHost(
     serverAsk,
     sessions,
     snapshot,
+    broker,
+    adoptUsage: (accountId, reading) => claudeAccounts.usage.adopt(accountId, reading),
     audioRelayBridge,
     serverApiClient,
     meetings,

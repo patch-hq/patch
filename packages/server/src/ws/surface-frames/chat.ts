@@ -234,10 +234,11 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       deps.serverQueue?.dropMachine(event.chatId);
       return relayChatRequest(event, conn);
     },
-    // Builds before the per-command cancel was removed still send it; a type with no entry closes the socket.
+    // Builds before the per-command cancel was removed still send it.
     'chat.tool_cancel_request': () => {},
     // Who sent a message is the server relay's to state, from a host's own connection.
     'patch.send_to': ({ source: _source, ...event }, conn) => relayChatRequest(event, conn),
+    'patch.spawn': ({ source: _source, ...event }, conn) => relayChatRequest(event, conn),
     ...rows(CHAT_REQUEST_TYPES, relayChatRequest),
   };
 }
@@ -274,9 +275,13 @@ const CHAT_REQUEST_TYPES = [
   'chat.running_stop',
   'chat.handoff_recover_request',
   'chat.account_request',
+  'chat.effort_request',
   'patch.peek.request',
-  'patch.spawn',
   'ack',
 ] as const;
 
-type ChatRequestType = (typeof CHAT_REQUEST_TYPES)[number] | 'chat.stop_request' | 'patch.send_to';
+type ChatRequestType =
+  | (typeof CHAT_REQUEST_TYPES)[number]
+  | 'chat.stop_request'
+  | 'patch.send_to'
+  | 'patch.spawn';

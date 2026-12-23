@@ -1,10 +1,10 @@
 // ArtifactViewer — full-screen in-app view of a published artifact (spec/15 §
 // Artifacts). Mobile has no desktop web panel to dock into, so the in-app view
 // IS where every artifact opens. A
-// sandboxed WebView loads the artifact's served URL; Open in browser hands
-// the same URL to the OS browser for anyone who wants it there instead.
+// sandboxed WebView loads the artifact with a link on it (lib/servedFile.ts);
+// Open in browser hands it to the OS browser for anyone who wants it there.
 //
-// Wiring: call `openArtifactViewer(url, title)` from the transcript card or
+// Wiring: call `openArtifactViewer(path, title)` from the transcript card or
 // the artifact bar's chip, and mount `<ArtifactViewerHost />` once on the
 // chat-detail screen (the same store + Host split as MessageActions.tsx, so
 // both triggers share one modal instance).
@@ -27,13 +27,30 @@ import { ExternalLink, Share2, X } from 'lucide-react-native';
 import { ArtifactSharePanel } from './ArtifactSharePanel';
 import type { ArtifactKey } from '../lib/pads';
 import { space, typography, useTheme } from '../lib/theme';
-import { isRelayed, useLocalUri } from '../lib/servedFile';
+import { pageLink } from '@patch/client';
+import { errorCopy } from '@patch/wire';
+import { absoluteUrl, isRelayed, servedUrl, useLocalUri, usePageUri } from '../lib/servedFile';
+import { useUiStore } from '../stores/uiStore';
 import { artifactAddress, useArtifactViewerStore } from '../stores/artifactViewerStore';
 import { Spinner } from './ui/Spinner';
 
-/** Open the full-screen artifact viewer for the artifact served at `url`. */
-export function openArtifactViewer(url: string, title: string, key?: ArtifactKey): void {
-  useArtifactViewerStore.getState().open(url, title, key);
+/** Open the full-screen artifact viewer for the file at the server path `url`. */
+export function openArtifactViewer(
+  url: string,
+  title: string,
+  key?: ArtifactKey,
+  page?: boolean,
+): void {
+  useArtifactViewerStore.getState().open(url, title, key, page);
+}
+
+/** Hand the file at `address` to the OS, with a link on it; `page` as in the viewer. */
+export function openOutside(address: string, page = false): void {
+  const url =
+    page && address.startsWith('/') ? pageLink(address).then(absoluteUrl) : servedUrl(address);
+  url
+    .then((u) => Linking.openURL(u))
+    .catch((e: Error) => useUiStore.getState().pushError(errorCopy.failed('open'), { detail: e }));
 }
 
 /**
@@ -42,8 +59,8 @@ export function openArtifactViewer(url: string, title: string, key?: ArtifactKey
  * a server that is only there through the tunnel).
  */
 export function openServed(url: string, title: string): void {
-  if (isRelayed()) openArtifactViewer(url, title);
-  else void Linking.openURL(url);
+  if (isRelayed()) openArtifactViewer(url, title, undefined, false);
+  else openOutside(url);
 }
 
 /** Test seam: back to closed. */
@@ -58,7 +75,9 @@ export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactE
   const artifact = useArtifactViewerStore((s) => s.artifact);
   const close = useArtifactViewerStore((s) => s.close);
   const rev = useArtifactViewerStore((s) => s.rev);
-  const { uri: shown, error } = useLocalUri(artifact?.url ?? null, rev);
+  const page = usePageUri(artifact?.page ? artifact.url : null, rev);
+  const file = useLocalUri(artifact && !artifact.page ? artifact.url : null, rev);
+  const { uri: shown, error } = artifact?.page ? page : file;
   const [sharing, setSharing] = useState(false);
   const [shared, setShared] = useState(false);
   const key = artifact?.key;
@@ -68,7 +87,10 @@ export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactE
   }, [key?.chatId, key?.artifactId]);
   if (artifact === null) return null;
   // A published artifact opens outside the app at the address that needs sign-in.
-  const browserUrl = key ? artifactAddress(artifact.url) : artifact.url;
+  const openInBrowser = (): void => {
+    if (key) void Linking.openURL(absoluteUrl(artifactAddress(artifact.url)));
+    else openOutside(artifact.url, artifact.page);
+  };
 
   return (
     <Modal testID="artifact-viewer" visible animationType="slide" onRequestClose={close}>
@@ -116,7 +138,7 @@ export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactE
           {isRelayed() ? null : (
             <Pressable
               testID="artifact-viewer-open-browser"
-              onPress={() => void Linking.openURL(browserUrl)}
+              onPress={openInBrowser}
               accessibilityRole="button"
               accessibilityLabel="Open in browser"
               hitSlop={space.sm}

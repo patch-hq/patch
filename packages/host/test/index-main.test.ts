@@ -263,6 +263,39 @@ interface FakeServer {
 }
 
 /**
+ * A settings snapshot as the server sends it to this host. The tests write the
+ * credentials the account has under `secrets`; the server keeps them, tells the
+ * host only that they exist, and hands one over when asked (spec/10).
+ */
+function asServer(event: WireEvent, credentials: Map<string, string>): WireEvent {
+  if (event.type !== 'settings.snapshot') return event;
+  const { claude, providerKeys } = event.secrets;
+  credentials.clear();
+  for (const a of claude) {
+    if (a.credential) credentials.set(`claude:${a.id}`, a.credential.accessToken);
+  }
+  for (const [id, value] of Object.entries(providerKeys)) {
+    credentials.set(`providerKey:${id}`, value as string);
+  }
+  return {
+    ...event,
+    secrets: { claude: [], codex: [], providerKeys: {} },
+    held: {
+      claude: claude.map(({ credential, ...a }) => ({
+        ...a,
+        connected: credential !== null,
+        apiKey: false,
+        ...(credential?.email ? { email: credential.email } : {}),
+        ...(credential?.organizationId ? { organizationId: credential.organizationId } : {}),
+        ...(credential ? { rev: credential.accessToken } : {}),
+      })),
+      codex: [],
+      providerKeys: Object.entries(providerKeys).map(([id, rev]) => ({ id, rev: rev as string })),
+    },
+  };
+}
+
+/**
  * Fake patch-server `/ws` peer: decodes every frame through the real
  * `@patch/wire` codec (so this only accepts genuinely wire-valid frames — same
  * as the real server) and lets the test control exactly when a hello gets its
@@ -291,6 +324,8 @@ async function startFakeServer(): Promise<FakeServer> {
     res.writeHead(404);
     res.end();
   });
+  // What this server holds, by `kind:id`: the host is told only that it is there.
+  const credentials = new Map<string, string>();
   const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
   await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
   const port = (httpServer.address() as AddressInfo).port;
@@ -313,6 +348,16 @@ async function startFakeServer(): Promise<FakeServer> {
         event = decode(JSON.stringify(event.event));
       }
       received.push(event);
+      if (event.type === 'credential.request') {
+        const value = credentials.get(`${event.kind}:${event.id}`);
+        ws.send(
+          encode({
+            type: 'credential.response',
+            requestId: event.requestId,
+            ...(value === undefined ? { error: 'The account has none' } : { value }),
+          }),
+        );
+      }
       // Auto-ack jobs RPCs so RemoteJobsStore.list()/etc (which awaits a real
       // patch.jobs.response) doesn't hang for its full timeout in tests that
       // just want to prove the request went out.
@@ -346,7 +391,7 @@ async function startFakeServer(): Promise<FakeServer> {
     port,
     url: `ws://127.0.0.1:${port}/ws`,
     received,
-    send: (event) => current?.send(encode(event)),
+    send: (event) => current?.send(encode(asServer(event, credentials))),
     waitForHello: () =>
       sawHello ? Promise.resolve() : new Promise<void>((resolve) => helloResolvers.push(resolve)),
     authNow: (serverVersion?: string) => {
@@ -437,7 +482,7 @@ interface Boot {
   fakeServer: FakeServer;
   home: string;
   localKey: string;
-  audioPort: number;
+  audioSocket: string;
   healthzPort: number;
   /** A voice token signed by the account key whose public half is in this host's host.key. */
   voiceToken(claims: Omit<MintVoiceTokenOptions, 'privateKey'>): Promise<string>;
@@ -577,7 +622,6 @@ async function bootMain(
   const fakeServer = await startFakeServer();
   if (opts.release) fakeServer.serveRelease(opts.release);
   const healthzPort = await freePort();
-  const audioPort = await freePort();
 
   // Pre-write a valid (genuinely EdDSA-signed) host.key so boot skips the
   // QR-registration flow by default — individual tests override this.
@@ -604,7 +648,6 @@ async function bootMain(
     PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
     SDK_BACKEND: 'mock',
     PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
-    PATCH_DAEMON_AUDIO_PORT: String(audioPort),
     KOKORO_BACKEND: 'mock',
     VAD_BACKEND: 'mock',
     PATCH_VOICE_MAX_SESSIONS: '4',
@@ -672,7 +715,7 @@ async function bootMain(
     fakeServer,
     home,
     localKey,
-    audioPort,
+    audioSocket: join(home, 'run', 'audio.sock'),
     healthzPort,
     voiceToken: async (claims: Omit<MintVoiceTokenOptions, 'privateKey'>): Promise<string> =>
       (await mintVoiceToken({ privateKey: user.privateKey, ...claims })).token,
@@ -1253,7 +1296,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       const { chatId } = spawnRes.json() as { chatId: string };
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/dev-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/dev-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1375,7 +1418,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       const { chatId } = spawnRes.json() as { chatId: string };
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/call-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/call-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1459,7 +1502,7 @@ describe('src/index.ts main() — full host boot', () => {
       const chatA = await spawn();
       const chatB = await spawn();
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/stay-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/stay-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1534,7 +1577,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       expect(boot.ready.daemon.chatState.loaded(chatId)).toBeUndefined();
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/disk-only-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/disk-only-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1594,7 +1637,7 @@ describe('src/index.ts main() — full host boot', () => {
         payload: { folder: makeFolder(), model: 'claude-opus-5' },
       });
       const { chatId } = spawnRes.json() as { chatId: string };
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/perm-call-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/perm-call-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1653,7 +1696,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       const { chatId } = spawnRes.json() as { chatId: string };
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/mobile-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/mobile-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1897,7 +1940,6 @@ describe('src/index.ts main() — full host boot', () => {
     const hostCwd = mkdtempSync(join(tmpdir(), 'patch-badkey-cwd-'));
     const fakeServer = await startFakeServer();
     const healthzPort = await freePort();
-    const audioPort = await freePort();
     const previousCwd = process.cwd();
     const savedEnv: Record<string, string | undefined> = {};
     const setEnv = (env: Record<string, string>): void => {
@@ -1922,7 +1964,6 @@ describe('src/index.ts main() — full host boot', () => {
       PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
       SDK_BACKEND: 'mock',
       PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
-      PATCH_DAEMON_AUDIO_PORT: String(audioPort),
       KOKORO_BACKEND: 'mock',
       VAD_BACKEND: 'mock',
       PATCH_VOICE_MAX_SESSIONS: '4',
@@ -1969,7 +2010,6 @@ describe('src/index.ts main() — full host boot', () => {
     const healthzPort = (holder.address() as AddressInfo).port;
     const liveSocket = createServer();
     await new Promise<void>((r) => liveSocket.listen(socketPath, () => r()));
-    const audioPort = await freePort();
     const previousCwd = process.cwd();
     const env: Record<string, string> = {
       PATCH_HOME: home,
@@ -1980,7 +2020,6 @@ describe('src/index.ts main() — full host boot', () => {
       PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
       SDK_BACKEND: 'mock',
       PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
-      PATCH_DAEMON_AUDIO_PORT: String(audioPort),
       KOKORO_BACKEND: 'mock',
       VAD_BACKEND: 'mock',
       CLAUDE_OAUTH_NO_KEYCHAIN: '1',
@@ -2430,6 +2469,68 @@ describe('src/index.ts main() — full host boot', () => {
       );
     } finally {
       await boot.cleanup();
+    }
+  });
+
+  // spec/02 § Claude Code's MCP servers: reported, switched and edited per host.
+  it("reports Claude Code's MCP servers, switches one off, and edits and removes one in Claude's config", async () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'patch-claude-cfg-'));
+    const file = join(configDir, '.claude.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ keep: 1, mcpServers: { notes: { command: 'node', args: [], env: {} } } }),
+    );
+    const boot = await bootMain({ CLAUDE_CONFIG_DIR: configDir });
+    const entry = (e: WireEvent): { on: boolean; server?: unknown } | undefined =>
+      e.type === 'host.host' ? e.claudeMcp.find((x) => x.name === 'notes') : undefined;
+    try {
+      await boot.fakeServer.waitForHello();
+      boot.fakeServer.authNow();
+      await boot.fakeServer.waitForFrame((e) => entry(e)?.on === true);
+
+      boot.fakeServer.send({
+        type: 'host.settings',
+        hostId: 'd1',
+        claudeMcpSet: { name: 'notes', on: false },
+      });
+      await boot.fakeServer.waitForFrame((e) => entry(e)?.on === false);
+
+      boot.fakeServer.send({
+        type: 'host.claude_mcp_save',
+        hostId: 'd1',
+        name: 'notes',
+        origin: { file: 'claude' },
+        server: { url: 'https://example.com/mcp' },
+      });
+      await boot.fakeServer.waitForFrame(
+        (e) => JSON.stringify(entry(e)?.server) === '{"url":"https://example.com/mcp"}',
+      );
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({
+        keep: 1,
+        mcpServers: { notes: { type: 'http', url: 'https://example.com/mcp' } },
+      });
+
+      boot.fakeServer.send({
+        type: 'host.claude_mcp_remove',
+        hostId: 'd1',
+        name: 'missing',
+        origin: { file: 'claude' },
+      });
+      await boot.fakeServer.waitForFrame(
+        (e) => e.type === 'chat.error' && e.error.code === 'claude_mcp_failed',
+      );
+
+      boot.fakeServer.send({
+        type: 'host.claude_mcp_remove',
+        hostId: 'd1',
+        name: 'notes',
+        origin: { file: 'claude' },
+      });
+      await boot.fakeServer.waitForFrame((e) => e.type === 'host.host' && e.claudeMcp.length === 0);
+      expect(JSON.parse(readFileSync(file, 'utf8')).mcpServers).toEqual({});
+    } finally {
+      await boot.cleanup();
+      rmSync(configDir, { recursive: true, force: true });
     }
   });
 
@@ -3989,7 +4090,7 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
         payload: { folder, model: 'claude-opus-5' },
       });
       const { chatId } = spawnRes.json() as { chatId: string };
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/dict-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/dict-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -4045,7 +4146,7 @@ describe('src/index.ts main() — provider keys set from Settings (spec/02 § Pr
     sessionId: string,
     chatId: string,
   ): Promise<{ first: AudioEvent; close: () => void }> {
-    const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/${sessionId}`);
+    const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/${sessionId}`);
     await new Promise<void>((resolve, reject) => {
       ws.once('open', () => resolve());
       ws.once('error', reject);

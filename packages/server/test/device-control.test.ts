@@ -15,6 +15,7 @@ import {
   verifyVoiceToken,
 } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
+import { registerCallerAuthority } from '../src/caller/authority.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
@@ -60,13 +61,22 @@ describe('voice device control on the server', () => {
         : [],
     );
 
-  const deviceJwt = (surfaceId: string): Promise<string> =>
-    mintSurfaceCredential({
+  // A credential counts only for a surface the server has a record of.
+  const record = (surfaceId: string, surfaceKind: 'web' | 'voice-device'): void => {
+    if (registry.getSurface(surfaceId)) return;
+    const label = surfaceKind === 'web' ? 'browser' : 'kitchen';
+    registry.upsertSurface({ surfaceId, surfaceKind, label, issuedAt: 1 });
+  };
+
+  const deviceJwt = (surfaceId: string): Promise<string> => {
+    record(surfaceId, 'voice-device');
+    return mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId,
       surfaceKind: 'voice-device',
       label: 'kitchen',
     });
+  };
 
   const connect = (jwt: string): { ws: WebSocket; log: Log } => {
     const ws = new WebSocket(`${url}/device/control`, {
@@ -95,6 +105,8 @@ describe('voice device control on the server', () => {
     user = generateUserKeypair();
     registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    record('srf-owner', 'web');
+    record('srf-admin', 'web');
     registry.setDaemonKey({
       hostId: HOST_ID,
       publicKey: user.publicKey,
@@ -289,6 +301,12 @@ describe('voice device control on the server', () => {
 
     // A screen (whose token otherwise reaches the account's API) cannot drive a
     // device's microphone; an answer nobody asked for is refused.
+    registry.upsertSurface({
+      surfaceId: 'srf-screen',
+      surfaceKind: 'screen',
+      label: 'hall',
+      issuedAt: 1,
+    });
     const screen = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-screen',
@@ -297,7 +315,7 @@ describe('voice device control on the server', () => {
     });
     const asScreen = await diag(screen, 'dev-kitchen', 'info');
     expect(asScreen.status).toBe(403);
-    expect((await diag(await deviceJwt('dev-other'), 'dev-kitchen', 'info')).status).toBe(401);
+    expect((await diag(await deviceJwt('dev-other'), 'dev-kitchen', 'info')).status).toBe(403);
     const anon = await fetch(`${http}/api/devices/dev-kitchen/diag`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -315,6 +333,12 @@ describe('voice device control on the server', () => {
 
   it('refuses a credential that is not a voice device', async () => {
     await start({ managerChat: true });
+    registry.upsertSurface({
+      surfaceId: 'srf-web',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const web = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-web',
@@ -334,7 +358,7 @@ describe('voice device control on the server', () => {
       label: 'gone',
       issuedAt: 1,
     });
-    registry.revoke('dev-gone');
+    registry.revokeSurface('dev-gone');
     const { log } = connect(await deviceJwt('dev-gone'));
     await log.waitFor(() => log.closeCode !== null);
     expect(log.closeCode).toBe(4401);
@@ -345,7 +369,7 @@ describe('voice device control on the server', () => {
   // failed while checking it says so (`auth error`), and the device dials again.
   it('says auth error, not a refusal, when the server fails checking the token', async () => {
     await start({ managerChat: true });
-    vi.spyOn(registry, 'isRevoked').mockImplementation(() => {
+    vi.spyOn(registry, 'surfaceCredentialRefusal').mockImplementation(() => {
       throw new Error('database is locked');
     });
     const { log } = connect(await deviceJwt('dev-kitchen'));
@@ -739,7 +763,7 @@ describe('voice device control on the server', () => {
     await start({ managerChat: true });
     const screen = await addScreen('Hall');
     screen.ws.close();
-    registry.revoke(screen.surfaceId);
+    registry.revokeSurface(screen.surfaceId);
     const again = new WebSocket(`${url}/device/control`, ['patch.device', screen.token]);
     const log = new Log(again);
     await log.waitFor(() => log.closeCode !== null);
@@ -863,6 +887,7 @@ describe('voice device control keepalive', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
     const app = Fastify({ logger: false });
+    registerCallerAuthority(app, registry);
     await app.register(websocketPlugin);
     registerDeviceControlRoute(app, {
       logger: { info: () => undefined, warn: () => undefined } as never,
@@ -875,6 +900,12 @@ describe('voice device control keepalive', () => {
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const port = (app.server.address() as AddressInfo).port;
+    registry.upsertSurface({
+      surfaceId: 'dev-silent',
+      surfaceKind: 'voice-device',
+      label: 'kitchen',
+      issuedAt: 1,
+    });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'dev-silent',

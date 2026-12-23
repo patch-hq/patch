@@ -46,6 +46,8 @@ object SelfUpdater {
     private fun install(context: Context, apk: File) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        // The address may be unencrypted: whatever comes back may only ever replace this app.
+        params.setAppPackageName(context.packageName)
         params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->

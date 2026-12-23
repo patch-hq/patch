@@ -20,7 +20,8 @@ const own = {
     }),
   signInState: (id: string, secret: string) =>
     request<{ state: 'pending' | 'approved' | 'denied' | 'expired' }>(
-      `/api/auth/signin/${encodeURIComponent(id)}/state?secret=${encodeURIComponent(secret)}`,
+      `/api/auth/signin/${encodeURIComponent(id)}/state`,
+      { headers: { 'x-signin-secret': secret } },
     ),
   /** The status `GET /api/auth/me` answers a credential not yet stored with: 200 if the server accepts it. */
   credentialStatus: async (credential: string): Promise<number> =>

@@ -32,7 +32,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     group: 'Setup',
     intro: 'Where your chats are kept.',
     sections: [
-      { entries: ['server-info', 'server-backups', 'server-move'] },
+      { entries: ['server-info', 'server-move'] },
       { title: 'Connection', entries: ['server-connection'] },
     ],
   },
@@ -68,7 +68,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     title: 'Tools (MCP)',
     group: 'Setup',
     intro: "Outside tools every chat gets on any host, beside Patch's own.",
-    sections: [{ entries: ['mcp-builtin', 'mcp-servers'] }],
+    sections: [{ entries: ['mcp-builtin', 'mcp-servers', 'mcp-claude'] }],
   },
   {
     id: 'notifications',

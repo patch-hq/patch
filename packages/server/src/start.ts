@@ -19,12 +19,13 @@ import { firmwareStateFile, startFirmwareWatch } from './voice-firmware-watch.js
 import { startReleaseMirror } from './release-mirror.js';
 import { githubTokenProblem } from './github-api.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
-import { createSelfUpdater, releaseKept } from './self-update.js';
+import { createSelfUpdater, openCheckPending } from './self-update.js';
 import { UpdateControl } from './update-control.js';
+import { startLogRotation } from './log-rotation.js';
 import { portInUseMessage } from './port-holder.js';
 import { activatedFd } from './socket-activation.js';
 import { decideBoot, readEnded } from './server-move/marker.js';
-import type { SealedStore } from './sealed-store.js';
+import { sealedKeyName, type SealedStore } from './sealed-store.js';
 import { INTERNAL_TOKEN, openServerSecrets, removePlainServerSecrets } from './server-secrets.js';
 import { defaultKeysDir, exportKeys, platformKeyStore } from './secrets-key/index.js';
 import { buildFrozen } from './server-move/frozen.js';
@@ -178,12 +179,14 @@ export class ServerNotStarted extends Error {
 }
 
 /**
- * The data folder's secrets as a start finds them: sealed, and rid of the plain
- * copies an older release needed once the installer has kept this one.
+ * The server's secrets, opened for a start. The plain copies an older release
+ * needs are removed only where an earlier process made the sealed file, so this
+ * one has proved its key can be had again, and no open check is pending.
  */
 export function openSecretsAtStart(dataDir: string, home: string | undefined): SealedStore {
+  const sealedBefore = sealedKeyName(dataDir) !== null;
   const secrets = openServerSecrets(dataDir);
-  if (home && releaseKept(home)) removePlainServerSecrets(dataDir, secrets);
+  if (sealedBefore && !(home && openCheckPending(home))) removePlainServerSecrets(dataDir, secrets);
   return secrets;
 }
 
@@ -202,6 +205,9 @@ export async function startServer(
   const secrets = openSecretsAtStart(config.dataDir, process.env.PATCH_SERVER_HOME);
   const relay = config.relayUrl ? new RelayService({ secrets, url: config.relayUrl }) : undefined;
   let stopFor: (code: number) => void = () => undefined;
+  // A move's route asks for the stop while it is still answering. Closing drops every
+  // connection, so the stop begins on the next turn of the loop, after that answer is written.
+  const stopAfterAnswering = (code: number): void => void setImmediate(() => stopFor(code));
   const moves = new MoveService({
     dataDir: config.dataDir,
     ...(relay && config.relayUrl
@@ -226,9 +232,9 @@ export async function startServer(
       ),
     previous: readEnded(config.dataDir),
     lifecycle: {
-      freeze: () => stopFor(EXIT_RESTART),
-      resume: () => stopFor(EXIT_RESTART),
-      release: () => stopFor(0),
+      freeze: () => stopAfterAnswering(EXIT_RESTART),
+      resume: () => stopAfterAnswering(EXIT_RESTART),
+      release: () => stopAfterAnswering(0),
     },
   });
   if (boot.kind === 'frozen') {
@@ -308,6 +314,7 @@ export async function startServer(
   // releases it mirrors (self-update.ts).
   const downloadsDir = process.env.PATCH_DOWNLOADS_DIR ?? '/app/downloads';
   const home = process.env.PATCH_SERVER_HOME;
+  if (home) startLogRotation(home, app.log);
   const running = process.env.PATCH_VERSION;
   // Release checks go to api.github.com, which allows 60 requests an hour without a token.
   const noToken = githubTokenProblem();

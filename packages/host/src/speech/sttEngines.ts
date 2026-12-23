@@ -1,5 +1,6 @@
 // The speech-to-text engines a host can run, keyed by `speechBackend` in host.json.
 
+import { localSocketPath } from '../localSocket.js';
 import { join, resolve } from 'node:path';
 import type { Logger } from 'pino';
 import type { SpeechToTextEngine, VoiceHostFacts } from '@patch/wire/audio';
@@ -26,7 +27,7 @@ import type { VoiceFiles } from './voiceFiles.js';
 export interface SttHost {
   config: Pick<HostConfig, 'patchHome' | 'audio'>;
   components: Pick<ComponentManager, 'describe' | 'runtimeDir'>;
-  providerKeys: Pick<ProviderKeyStore, 'get' | 'has'>;
+  providerKeys: Pick<ProviderKeyStore, 'source' | 'has'>;
   voice: VoiceFiles;
   logger: Logger;
   /** Read per request: the account's speech-to-text confidence cut-offs. */
@@ -69,6 +70,7 @@ const whisperOfComponent = (host: SttHost): WhisperBackend => {
     backend: 'local',
     logger: host.logger,
     localModelPath: join(host.config.patchHome, 'components', 'whisper'),
+    localSidecarSocket: localSocketPath(host.config.patchHome, 'whisper'),
     localSidecarCwd: spawn.cwd,
     localSidecarEnv: spawn.env,
     uvPath: spawn.uvPath,
@@ -78,13 +80,13 @@ const whisperOfComponent = (host: SttHost): WhisperBackend => {
 const scribe = (host: SttHost): ElevenLabsScribeBackend =>
   new ElevenLabsScribeBackend({
     logger: host.logger,
-    apiKey: () => host.providerKeys.get('elevenlabs'),
+    apiKey: host.providerKeys.source('elevenlabs'),
   });
 
 const deepgram = (host: SttHost): DeepgramTranscribeBackend =>
   new DeepgramTranscribeBackend({
     logger: host.logger,
-    apiKey: () => host.providerKeys.get('deepgram'),
+    apiKey: host.providerKeys.source('deepgram'),
   });
 
 function buildProduct(id: Exclude<HostSpeechBackend, 'mock'>, host: SttHost): WhisperBackend {
@@ -101,7 +103,7 @@ function buildProduct(id: Exclude<HostSpeechBackend, 'mock'>, host: SttHost): Wh
   return createWhisper({
     backend: id,
     logger: host.logger,
-    groqApiKey: () => host.providerKeys.get('groq'),
+    groqApiKey: host.providerKeys.source('groq'),
     noSpeechThreshold: () => host.settings.sttNoSpeechThreshold,
     logprobThreshold: () => host.settings.sttLogprobThreshold,
     ...(audio.parakeetModelDir !== undefined ? { parakeetModelDir: audio.parakeetModelDir } : {}),
@@ -112,6 +114,7 @@ function buildProduct(id: Exclude<HostSpeechBackend, 'mock'>, host: SttHost): Wh
     ...(audio.whisperModelPath !== undefined ? { localModelPath: audio.whisperModelPath } : {}),
     ...(id === 'local' && audio.whisperLocalSidecarUrl === undefined
       ? {
+          localSidecarSocket: localSocketPath(host.config.patchHome, 'whisper'),
           localSidecarCwd:
             process.env['WHISPER_SIDECAR_CWD'] ??
             resolve(programDir, '..', '..', 'whisper-sidecar'),
@@ -147,7 +150,7 @@ function resolveProduct(
           createWhisper({
             backend: 'groq',
             logger: host.logger,
-            groqApiKey: () => host.providerKeys.get('groq'),
+            groqApiKey: host.providerKeys.source('groq'),
             noSpeechThreshold: () => host.settings.sttNoSpeechThreshold,
             logprobThreshold: () => host.settings.sttLogprobThreshold,
           }),

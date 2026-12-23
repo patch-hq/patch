@@ -21,7 +21,9 @@ import {
   ManagerHomeRow,
   ManagerSessionRow,
 } from './ManagerRows.js';
-import { McpBuiltinGroup, McpServersGroup } from './McpGroups.js';
+import { ClaudeMcpGroups } from './mcp/ClaudeMcpGroups.js';
+import { McpBuiltinGroup } from './mcp/McpBuiltinGroup.js';
+import { McpServersGroup } from './mcp/McpServersGroup.js';
 import { MemoryBrowser } from './MemoriesRows.js';
 import { MeetingEngineKeysRow, MeetingNamesRow } from './MeetingsRows.js';
 import { ModelEndpoints } from './ModelEndpoints.js';
@@ -37,7 +39,7 @@ import { ProviderAccounts, AcpAgents } from './ProvidersRows.js';
 import { ClaudeSettingsEditor, ProviderOwnSettings } from './ProviderSettingsGroups.js';
 import { ReportProblemGroups } from './ReportProblemGroups.js';
 import { ConnectionRows } from './ConnectionRows.js';
-import { ServerBackupsRows, ServerInfoRows, ServerMoveRow } from './ServerRows.js';
+import { ServerInfoRows, ServerMoveRow } from './ServerRows.js';
 import { ProviderKeysRows } from './ServicesRows.js';
 import { ShortcutsGroups } from './ShortcutsGroups.js';
 import { SpeakersRows } from './SpeakersRows.js';
@@ -58,7 +60,6 @@ export const CUSTOM_ROWS = {
   'acp-agents': { group: AcpAgents },
 
   'server-info': ServerInfoRows,
-  'server-backups': ServerBackupsRows,
   'server-move': { group: ServerMoveRow },
   'server-connection': ConnectionRows,
 
@@ -75,6 +76,7 @@ export const CUSTOM_ROWS = {
 
   'mcp-builtin': { group: McpBuiltinGroup },
   'mcp-servers': { group: McpServersGroup },
+  'mcp-claude': { group: ClaudeMcpGroups },
 
   'notifications-master': NotificationsMasterRow,
   'notifications-devices': NotificationsDevicesRows,

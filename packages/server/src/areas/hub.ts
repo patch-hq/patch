@@ -226,7 +226,12 @@ export function buildHubArea(
     logger: log,
     now,
   });
-  hostLink.onEvent((event, from) => void orphans.heard(event, from));
+  hostLink.onEvent((event, from) => {
+    void orphans.heard(event, from);
+    if (event.type === 'chat.error' && event.error.code === 'chat_not_found' && from !== null) {
+      chatState.hostLacks(event.chatId, from);
+    }
+  });
   core.hostInbox.onPersonChange((hostId, event) => {
     orphans.requested(hostId, event);
     const { chatId } = event as { chatId: string };
@@ -296,11 +301,13 @@ export function buildHubArea(
     link: hostLink,
     app,
     registry,
+    internalCallers: core.internalCallers,
     logger: log.child({ component: 'api-rpc-bridge' }),
   });
   const detachEventsBridge = attachEventsRpcBridge({
     link: hostLink,
     onBroadcast: (tap) => connections.onBroadcast(tap),
+    chatHost: (chatId) => chatState.held(chatId)?.hostId ?? null,
     logger: log.child({ component: 'events-rpc-bridge' }),
   });
   app.addHook('onClose', async () => {

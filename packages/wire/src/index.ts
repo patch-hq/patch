@@ -17,12 +17,13 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * credentials and states its protocol on `auth.ok` and `auth.expired`; a job's fire carries
  * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`; a subagent is an
  * ordinary chat that names its parent (`subagentOf`); the server states who sent a message a
- * person did not type (`chat.input.source` kind `chat`, `fromApp`). A peer below the minimum is
+ * person did not type (`chat.input.source` kind `chat`, `fromApp`); a host holds no credential
+ * and asks the server for each one as it uses it (`credential.request`). A peer below the minimum is
  * told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 20;
-export const MIN_HOST_PROTOCOL = 19;
-export const MIN_SERVER_PROTOCOL = 19;
+export const WIRE_PROTOCOL_VERSION = 21;
+export const MIN_HOST_PROTOCOL = 20;
+export const MIN_SERVER_PROTOCOL = 21;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. Below this the
  * server answers `CLOSE_CLIENT_TOO_OLD` and the surface updates itself.
@@ -30,7 +31,7 @@ export const MIN_SERVER_PROTOCOL = 19;
  * The wire compatibility contract (`compat/contract.json`, spec/03 § Compatibility
  * contract) is reset only when the lowest of the three minimums rises.
  */
-export const MIN_SURFACE_PROTOCOL = 19;
+export const MIN_SURFACE_PROTOCOL = 20;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types
@@ -146,18 +147,6 @@ export interface ServerInfo {
   machine: string;
   dataDir: string;
   dataBytes?: number;
-  backup?: BackupStatus;
-}
-
-/** Where scheduled backups go and how the last ones fared (Settings → Server). */
-export interface BackupStatus {
-  enabled: boolean;
-  directory: string;
-  /** The backups sit inside the data folder, so they do not survive losing that disk. */
-  onDataDisk: boolean;
-  /** ISO instant of the last verified snapshot; absent before the first. */
-  lastSuccessAt?: string;
-  lastFailure?: { at: string; message: string };
 }
 
 export interface VersionReport {
@@ -532,6 +521,7 @@ export * from './autoJobs.js';
 export * from './history-ledger.js';
 export * from './webhook-marks.js';
 export * from './voice-app-allowed.js';
+export * from './needs-person.js';
 
 // Client view logic with no framework or platform in it.
 export * from './quote-lines.js';

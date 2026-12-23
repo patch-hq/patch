@@ -109,13 +109,15 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     expect(workflow).toMatch(/mac-first-run\) echo "not published/);
     const tests = read('.github/workflows/test.yml');
     // ...the cheap layers and the reachable unit suites on every PR, and the full
-    // gate on every push to main, behind one required check. There is no merge
-    // queue: PRs merge on their own check, and main's run gates the release.
+    // gate with the desktop first run on every push to main, behind one required
+    // check. There is no merge queue: PRs merge on their own check, and main's
+    // run gates the release.
     expect(tests).toMatch(/pull_request:/);
     expect(tests).toMatch(/^\s*push:\n\s*branches: \[main\]/m);
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --all/);
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --base/);
-    expect(tests).toMatch(/\n  tests:\n[\s\S]*?needs: \[plan, verify, tv\]/);
+    expect(tests).toMatch(/\n  tests:\n[\s\S]*?needs: \[plan, verify, tv, first-run\]/);
+    expect(tests).toMatch(/uses: \.\/\.github\/workflows\/desktop-first-run\.yml/);
     // Main's runs queue rather than cancel: each green one starts a release.
     expect(tests).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
     // The release starts from each green test run on main (workflow_run), so it
@@ -182,7 +184,7 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
   });
 
   it('fetch-models.sh is present/missing aware (has a --check mode)', () => {
-    const fetch = read('scripts/fetch-models.sh');
+    const fetch = read('scripts/fetch-models.sh') + read('scripts/fetch-models.mjs');
     expect(fetch).toMatch(/--check/);
     expect(fetch).toMatch(/kokoro/i);
     expect(fetch).toMatch(/medium\.en/);

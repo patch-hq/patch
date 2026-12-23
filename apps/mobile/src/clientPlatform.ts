@@ -33,6 +33,6 @@ configureClient({
   chats: {
     persistence: phoneChatPersistence,
     isShown: (chatId) => useActiveChatStore.getState().activeChatId === chatId,
-    artifactRepublished: (url) => refreshArtifactViewer(apiUrl(url)),
+    artifactRepublished: refreshArtifactViewer,
   },
 });

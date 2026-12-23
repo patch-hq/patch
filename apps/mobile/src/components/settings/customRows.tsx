@@ -23,7 +23,9 @@ import { IssueReporting } from './IssueReporting';
 import { HostAdd, HostsList } from './HostsSection';
 import { IdentityCloudflare, IdentityStatus } from './AgentIdentitySection';
 import { ManagerFinishedStatus, ManagerAuto, ManagerHome, ManagerSession } from './ManagerRows';
-import { McpBuiltin, McpServers } from './McpSection';
+import { ClaudeMcpGroups } from './mcp/ClaudeMcpGroups';
+import { McpBuiltin } from './mcp/McpBuiltin';
+import { McpServers } from './mcp/McpServers';
 import { MeetingEngineKeys } from './MeetingEngineKeys';
 import { MemoriesBrowser } from './MemoriesSection';
 import { ModelEndpoints } from './ModelEndpoints';
@@ -37,7 +39,7 @@ import { ProviderKeys } from './ProviderKeys';
 import { ProviderOwnSettings } from './ProviderOwnSettings';
 import { ReportProblem } from './ReportProblemSection';
 import { ScreensSection } from './devices/Screens';
-import { ServerBackups, ServerInfoRows } from './ServerSection';
+import { ServerInfoRows } from './ServerSection';
 import { TvSection } from './devices/Tv';
 import { TtsElevenLabsModel, TtsVoice } from './SpokenSpeech';
 import {
@@ -65,7 +67,6 @@ export const CUSTOM_ROWS: { [K in PhoneCustomId]: React.ComponentType } = {
   'model-endpoints': ModelEndpoints,
   'acp-agents': AcpAccounts,
   'server-info': ServerInfoRows,
-  'server-backups': ServerBackups,
   'hosts-list': HostsList,
   'host-add': HostAdd,
   'devices-list': DevicesList,
@@ -75,6 +76,7 @@ export const CUSTOM_ROWS: { [K in PhoneCustomId]: React.ComponentType } = {
   'provider-keys': ProviderKeys,
   'mcp-builtin': McpBuiltin,
   'mcp-servers': McpServers,
+  'mcp-claude': ClaudeMcpGroups,
   'notifications-master': NotificationsMaster,
   'notifications-devices': NotificationsDevices,
   'notifications-os-blocked': NotificationsBlocked,
@@ -129,6 +131,7 @@ export const OWN_CARD: ReadonlySet<PhoneCustomId> = new Set<PhoneCustomId>([
   'model-endpoints',
   'mcp-builtin',
   'mcp-servers',
+  'mcp-claude',
   'hooks-list',
   'computer-hosts',
   'memories-browser',

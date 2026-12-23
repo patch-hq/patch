@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PhoneCommand } from '@patch/wire';
+import { PhoneMediaCommand } from '@patch/wire';
 import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
@@ -32,11 +32,11 @@ export function registerReach(ctx: ToolCtx): void {
     'patch_phone',
     {
       _meta: {
-        blurb: 'Controls the linked phone (experimental): media keys, podcast links, APK installs.',
+        blurb: 'Controls the linked phone’s media keys (experimental).',
       },
       description:
-        "EXPERIMENTAL. Control the user's linked Android phone from this chat. command.kind 'media' with action play|pause|toggle|next|previous|stop drives whatever music or podcast app is playing; 'podcast' with a url opens that podcast or episode link in the app on the phone that handles it; 'install' with apkUrl and label downloads an APK and opens Android's installer (the user still taps Install). Needs Settings → Experimental features on and the Patch app connected on the phone. Delivery is not confirmed: if the phone is not connected the user is told in their notifications, not you.",
-      inputSchema: { command: PhoneCommand },
+        "EXPERIMENTAL. Control the user's linked Android phone from this chat. command.kind 'media' with action play|pause|toggle|next|previous|stop drives whatever music or podcast app is playing. Needs Settings → Experimental features on and the Patch app connected on the phone. Delivery is not confirmed: if the phone is not connected the user is told in their notifications, not you.",
+      inputSchema: { command: PhoneMediaCommand },
     },
     async ({ command }) => run(contract.phone, { body: { callerChatId: caller.chatId, command } }),
   );

@@ -12,7 +12,6 @@ export const SETUP_ENTRIES = {
   'acp-agents': custom({ label: 'ACP agents' }),
 
   'server-info': custom({ label: 'This server' }),
-  'server-backups': custom({ label: 'Backups' }),
   'server-connection': custom({ label: 'Connection', platforms: webAndDesktop }),
   // Moving the server means running a command on the target computer.
   'server-move': custom({ label: 'Move server', platforms: webAndDesktop }),
@@ -35,7 +34,8 @@ export const SETUP_ENTRIES = {
   'provider-keys': custom({ label: 'Keys' }),
 
   'mcp-builtin': custom({ label: 'Patch tools' }),
-  'mcp-servers': custom({ label: 'Servers' }),
+  'mcp-servers': custom({ label: 'Patch MCP servers' }),
+  'mcp-claude': custom({ label: 'Claude Code servers' }),
 
   'notifications-master': custom({ label: 'Notifications' }),
   'notifications-devices': custom({ label: 'Per device' }),

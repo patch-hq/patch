@@ -51,7 +51,7 @@ function stubs(root, home) {
     writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
     chmodSync(join(bin, name), 0o755);
   };
-  w('systemctl', 'exit 0');
+  w('systemctl', `echo "$*" >> "${join(root, 'systemctl.log')}"`);
   w(
     'curl',
     `sha=$(sed -n 's/.*"gitSha":"\\([^"]*\\)".*/\\1/p' "${home}/current/build-info.json")\nprintf '{"gitSha":"%s"}' "$sha"`,
@@ -115,4 +115,25 @@ test('a first install that does not open has nothing to roll back to and fails',
   const r = install(root, home, fakeRelease(root, '1.0.1', 1));
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /no previous release to put back/);
+});
+
+test('a unit that runs another home is left alone, and nothing is stopped or restarted', () => {
+  const { root, home } = setup();
+  const unitDir = join(root, 'config', 'systemd', 'user');
+  mkdirSync(unitDir, { recursive: true });
+  const unit = `[Service]\nEnvironment="PATCH_SERVER_HOME=${join(root, 'live')}"\n`;
+  writeFileSync(join(unitDir, 'patch-server.service'), unit);
+  const r = install(root, home, fakeRelease(root, '1.0.1', 0));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /refusing to replace it/);
+  assert.equal(readFileSync(join(unitDir, 'patch-server.service'), 'utf8'), unit);
+  assert.equal(existsSync(join(root, 'systemctl.log')), false);
+});
+
+test('a passed check is no longer pending; a failed one stays pending for the release put back', () => {
+  const { root, home } = setup();
+  assert.equal(install(root, home, fakeRelease(root, '1.0.1', 0)).status, 0);
+  assert.ok(!existsSync(join(home, 'open-check-pending')));
+  assert.notEqual(install(root, home, fakeRelease(root, '1.0.2', 1)).status, 0);
+  assert.equal(existsSync(join(home, 'open-check-pending')), process.platform !== 'darwin');
 });

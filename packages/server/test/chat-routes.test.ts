@@ -810,7 +810,7 @@ describe('chat REST routes', () => {
         chatId: 'c-one',
         artifactId: 'a-1',
         title: 'Page',
-        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+        url: '/api/chats/c-one/artifact/a-1',
         path: 'a.html',
         ref: { kind: 'artifact', chatId: 'c-one', artifactId: 'a-1' },
         updatedAt: 10,
@@ -826,7 +826,7 @@ describe('chat REST routes', () => {
       expect(found.statusCode).toBe(200);
       expect(found.json()).toMatchObject({
         artifactId: 'a-1',
-        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+        url: '/api/chats/c-one/artifact/a-1',
       });
       expect((await get('nope')).statusCode).toBe(404);
     } finally {
@@ -1141,7 +1141,7 @@ describe('chat REST routes', () => {
         if (ev.type === 'chat.spawn_request') {
           await hostLink.emit({
             type: 'chat.error',
-            chatId: ev.chatId ?? 'pending-spawn',
+            chatId: ev.chatId as string,
             error: { code: 'folder_not_found', message: `no such folder: ${ev.folder}` },
             seq: 0,
           });
@@ -1190,7 +1190,7 @@ describe('chat REST routes', () => {
           // never read a catalogue. The host refuses under the supplied id.
           await hostLink.emit({
             type: 'chat.error',
-            chatId: ev.chatId ?? 'pending-spawn',
+            chatId: ev.chatId as string,
             error: { code: 'no_model_catalogue', message: 'no last-used model on d1' },
             seq: -1,
           });
@@ -1222,46 +1222,6 @@ describe('chat REST routes', () => {
     }
   });
 
-  // An older host refuses BEFORE reading the chatId the server supplied and
-  // errors under its own `pending-spawn` placeholder. That is the id the
-  // fanned-out frame carries, so that is the row a surface drew — retract THAT
-  // one, not the id the server allocated (which no surface ever saw).
-  it('POST /api/chats retracts the pending-spawn placeholder when the host errors under it', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({
-      registry,
-      hostLink,
-      idGenerator: () => '01HSERVER00000000000000001',
-      spawnErrorWaitMs: 1_000,
-    });
-    try {
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = async (surfaceId, ev): Promise<void> => {
-        origSend(surfaceId, ev);
-        if (ev.type === 'chat.spawn_request') {
-          await hostLink.emit({
-            type: 'chat.error',
-            chatId: 'pending-spawn',
-            error: { code: 'folder_not_found', message: 'no such folder' },
-            seq: -1,
-          });
-        }
-      };
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { hostId: 'd1', folder: '/no/such/path' },
-      });
-      expect(res.statusCode).toBe(400);
-      const body = res.json() as { retractChatId?: string };
-      expect(body.retractChatId).toBe('pending-spawn');
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('POST /api/chats returns 202 quickly when host emits chat.spawned within window', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
@@ -1280,7 +1240,7 @@ describe('chat REST routes', () => {
           await hostLink.emit({
             type: 'chat.spawned',
             hostId: 'd1',
-            chatId: ev.chatId ?? 'pending-spawn',
+            chatId: ev.chatId as string,
             folder: ev.folder,
           });
         }
@@ -1468,7 +1428,7 @@ describe('chat REST routes', () => {
         chatId: 'thread_manager',
         folder: '/m',
       });
-      await hostLink.emit(turnStarted('thread_manager'));
+      await hostLink.emit(turnStarted('thread_manager', undefined, 'd1'));
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/thread_manager/rotate',
@@ -2795,44 +2755,6 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/chats resolves a chat.error keyed on the pending-spawn placeholder id', async () => {
-    // Covers the branch where the host's chat.error carries the literal
-    // 'pending-spawn' chatId (rather than echoing the server-allocated id) —
-    // the server falls back to its single most-recent pendingPlaceholder.
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({
-      registry,
-      hostLink,
-      idGenerator: () => '01HPLACEHOLDER0000000000001',
-      spawnErrorWaitMs: 1_000,
-    });
-    try {
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = async (surfaceId, ev): Promise<void> => {
-        origSend(surfaceId, ev);
-        if (ev.type === 'chat.spawn_request') {
-          await hostLink.emit({
-            type: 'chat.error',
-            chatId: 'pending-spawn',
-            error: { code: 'folder_not_found', message: 'no such folder' },
-            seq: 0,
-          });
-        }
-      };
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { hostId: 'd1', folder: '/no/such/path' },
-      });
-      expect(res.statusCode).toBe(400);
-      expect((res.json() as { error: string }).error).toBe('folder_not_found');
-    } finally {
-      await built.app.close();
-    }
-  });
-
   it('GET /api/chats/:id/history validates limit (valid, non-integer, out-of-range)', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
@@ -3675,7 +3597,7 @@ describe('chat REST routes', () => {
 
   it('requireAuth rejects a revoked surface', async () => {
     const { registry, jwt } = await bootstrap();
-    registry.revoke('srf-rest');
+    registry.revokeSurface('srf-rest');
     const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
     try {
       const res = await built.app.inject({
@@ -3757,24 +3679,18 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('ignores patch.chat_history.response / files.response / skills.response frames with an unmatched requestId', async () => {
+  it('ignores a patch.skills.response with an unmatched requestId', async () => {
     const { registry } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      await hostLink.emit({
-        type: 'patch.chat_history.response',
-        requestId: 'no-such-request-id',
-        ok: true,
-        events: [],
-      });
       await hostLink.emit({
         type: 'patch.skills.response',
         requestId: 'no-such-request-id',
         ok: true,
         skills: [],
       });
-      // Still alive and healthy after three unmatched frames.
+      // Still alive and healthy after the unmatched frame.
       const res = await built.app.inject({ method: 'GET', url: '/api/healthz' });
       expect(res.statusCode).toBe(200);
     } finally {

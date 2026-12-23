@@ -1,6 +1,5 @@
 export interface Args {
   code?: string;
-  join?: string;
   serverUrl?: string;
   hostName?: string;
   nonInteractive: boolean;
@@ -8,6 +7,10 @@ export interface Args {
   postOnly: boolean;
   help: boolean;
 }
+
+export const CODE_IN_ARGS =
+  'a pairing code is no longer taken on the command line, where other users of this machine can read it. ' +
+  'Copy a fresh command from Add a computer or server and run it as it is.';
 
 export function parseArgs(argv: string[], env: NodeJS.ProcessEnv): Args {
   const args: Args = { nonInteractive: false, postOnly: false, help: false };
@@ -19,8 +22,8 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv): Args {
       i += 1;
       return v;
     };
-    if (a === '--code') args.code = next();
-    else if (a === '--join') args.join = next();
+    // A code in an argument is readable by every user of the machine.
+    if (a === '--code' || a === '--join') throw new Error(CODE_IN_ARGS);
     else if (a === '--server') args.serverUrl = next();
     else if (a === '--host-name') args.hostName = next();
     else if (a === '--non-interactive') args.nonInteractive = true;
@@ -28,7 +31,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv): Args {
     else if (a === '--help' || a === '-h') args.help = true;
     else throw new Error(`unknown option: ${a}`);
   }
-  if (args.code === undefined && env['PATCH_PAIRING_CODE']) args.code = env['PATCH_PAIRING_CODE'];
+  if (env['PATCH_PAIRING_CODE']) args.code = env['PATCH_PAIRING_CODE'];
   if (args.serverUrl === undefined && env['PATCH_SERVER_URL'])
     args.serverUrl = env['PATCH_SERVER_URL'];
   if (args.hostName === undefined && env['PATCH_HOST_NAME']) args.hostName = env['PATCH_HOST_NAME'];
@@ -37,15 +40,16 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv): Args {
 
 export const USAGE = `patch host installer
 
-  ./install --server <url> [--code <pairing code>]
+  ./install --server <url>
   ./install --post-only
 
   --server <url>            the patch server this host reports to
-  --code <code>             the pairing code from a linked surface's Add host
-  --join <code>             the code in an Add a computer or server command (same as --code,
-                            and it reports progress; a relayed server is reached through its relay)
   --host-name <name>        what to call this host (default: the computer's own name)
   --non-interactive         never prompt; used when a surface runs the install
   --post-only               re-run the steps after an update (skill, CLI, sandbox, cleanup)
   -h, --help                this
+
+  PATCH_JOIN_CODE           the code in an Add a computer or server command (reports progress; a
+                            relayed server is reached through its relay)
+  PATCH_PAIRING_CODE        a pairing code, without the progress report; asked for when neither is set
 `;

@@ -4090,7 +4090,7 @@ usePresenceStore.getState().setHosts([
       questionExpiry: true,
       questionExpirySeconds: 60,
       harnessMemoryEnabled: true,
-      unsupportedMcpEntries: [],
+      claudeMcp: [],
       keepAwakeOnAc: false,
       mcpTools: {},
       voiceUsage: {
@@ -4219,6 +4219,31 @@ else if (params.get('counts') !== 'route') {
         headers: { 'content-type': 'application/json' },
       }),
     );
+  }) as typeof window.fetch;
+}
+
+// The harness is its own server for links to files (spec/01 § Links): the path
+// marked `?link=`, which a spec's `page.route` still answers.
+{
+  const prevFetch = window.fetch.bind(window);
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const path = new URL(url, window.location.origin).pathname;
+    const json = (body: unknown): Promise<Response> =>
+      Promise.resolve(
+        new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }),
+      );
+    if (init?.method === 'POST' && path === '/api/media/links') {
+      const { paths } = JSON.parse(String(init.body)) as { paths: string[] };
+      return json({
+        links: Object.fromEntries(paths.map((p) => [p, `${p}?link=harness`])),
+        expiresAt: Date.now() + 24 * 3_600_000,
+      });
+    }
+    if (init?.method === 'POST' && /^\/api\/chats\/[^/]+\/artifact\/[^/]+\/view$/.test(path)) {
+      return json({ url: `${path.slice(0, -'/view'.length)}?link=harness-write` });
+    }
+    return prevFetch(input, init);
   }) as typeof window.fetch;
 }
 

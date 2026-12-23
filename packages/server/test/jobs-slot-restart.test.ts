@@ -20,7 +20,6 @@ import { JobLogs } from '../src/jobs/logs.js';
 import { JobDispatcher } from '../src/jobs/dispatcher.js';
 import type { Job } from '../src/jobs/types.js';
 import { createHostFacts } from './support/turn-facts.js';
-import { turnPhase } from '../src/chat-status.js';
 
 const logger = pino({ level: 'debug' });
 const JOB_ID = 'j_00000000000000000000000012';
@@ -60,6 +59,25 @@ const state = (chatId: string, activity: string, over: Record<string, unknown> =
 /** What a host reports for a chat that took its first message and has been idle since a while after the slot began. */
 const finishedReport = (chatId: string): WireEvent =>
   state(chatId, 'idle', { preview: 'go', lastUpdated: Date.now() + 60_000 });
+/** A host attaching: it names the chats it is working on, so every other chat of its is at rest. */
+const snapshot = (working: string[] = []): WireEvent =>
+  ({
+    type: 'host.chat_facts',
+    hostId: 'd1',
+    complete: true,
+    chats: working.map((chatId) => ({
+      chatId,
+      turns: [{ turnId: 't1', startedAt: 1, endedAt: null }],
+      requests: [],
+      pending: 0,
+      owed: null,
+      retrying: null,
+      declaredQuestion: false,
+      toolSince: null,
+      failed: null,
+      accountId: null,
+    })),
+  }) as unknown as WireEvent;
 const foldersList = (): WireEvent =>
   ({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] }) as WireEvent;
 
@@ -73,13 +91,13 @@ describe('a job slot across a server restart', () => {
   let dbPath: string;
   const open: Database[] = [];
   /** The host reports facts (a turn started, a turn ended); the server decides. */
-  let hostFacts = createHostFacts();
+  let hostFacts = createHostFacts('d1');
   const emitHost = async (link: InProcessHostLink, e: WireEvent): Promise<void> => {
     for (const f of hostFacts(e)) await link.emit(f);
   };
 
   beforeEach(() => {
-    hostFacts = createHostFacts();
+    hostFacts = createHostFacts('d1');
     dir = mkdtempSync(join(tmpdir(), 'patch-slotrestart-'));
     dbPath = join(dir, 'patch.db');
   });
@@ -103,18 +121,24 @@ describe('a job slot across a server restart', () => {
     const chats = new LiveChatState({
       roster: new Roster(db),
       logger,
-      jobChatLinks: { get: () => JOB_ID },
     });
     link.setEventGate((e) => chats.gate(e));
     link.onEvent((e) => void chats.observe(e));
     const dispatcher = new JobDispatcher({
+      timeZone: () => 'UTC',
       dataDir: dir,
       logs: new JobLogs(dir),
       hostLink: link,
       logger,
       idGenerator: seqIds(),
       chatsReady: async (ids) => void (await Promise.all(ids.map((id) => chats.open(id)))),
-      chatPhase: (chatId) => turnPhase(chats.held(chatId)?.chatStatus) ?? null,
+      chatStatus: {
+        onStatus: (l) => chats.onStatus(l),
+        onHostSynced: (l) => chats.onHostSynced(l),
+        status: (chatId) => chats.held(chatId)?.chatStatus,
+        expectSpawn: (chatId, spawn) => chats.expectSpawn(chatId, spawn),
+        jobOf: (chatId) => chats.held(chatId)?.jobId ?? null,
+      },
     });
     const settle = async (): Promise<void> => {
       await chats.settled();
@@ -137,16 +161,16 @@ describe('a job slot across a server restart', () => {
     // A chat that has only been announced reports idle, before its first turn.
     if (lastKnown !== 'never-ran') await emitHost(p.link, state(chatId, 'running'));
     await p.settle();
-    // What the roster last knew. The dispatcher goes down before it sees the
-    // chat finish, which is how a slot is left behind for a chat that is done.
-    if (lastKnown !== 'running' && lastKnown !== 'never-ran') {
-      for (const f of hostFacts(state(chatId, lastKnown))) await p.chats.observe(f);
-    }
-    await p.settle();
     // A dispatcher acts once on startup, a tick after it is built. Let that happen
     // before this process "stops", or it would run against the next one's files.
     await Promise.resolve();
     p.dispatcher.close();
+    // What the roster last knew. The dispatcher is down before the chat finishes,
+    // which is how a slot is left behind for a chat that is done.
+    if (lastKnown !== 'running' && lastKnown !== 'never-ran') {
+      for (const f of hostFacts(state(chatId, lastKnown))) await p.chats.observe(f);
+    }
+    await p.chats.settled();
     await p.db.close();
     open.length = 0;
     return chatId;
@@ -158,7 +182,8 @@ describe('a job slot across a server restart', () => {
     expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
 
     p.link.setStatus('offline');
-    p.link.setStatus('online'); // the host comes back: slots are checked against what the server knew
+    p.link.setStatus('online');
+    await p.link.emit(snapshot()); // the host is back and working on nothing
     await p.settle();
 
     expect(spawnRequests(p.link)).toHaveLength(1); // the waiting fire went out
@@ -171,6 +196,7 @@ describe('a job slot across a server restart', () => {
     const p = await boot();
     p.link.setStatus('offline');
     p.link.setStatus('online');
+    await p.link.emit(snapshot());
     await p.settle();
     expect(spawnRequests(p.link)).toHaveLength(1);
     p.dispatcher.close();
@@ -181,6 +207,7 @@ describe('a job slot across a server restart', () => {
     const p = await boot();
     p.link.setStatus('offline');
     p.link.setStatus('online');
+    await p.link.emit(snapshot([chatId]));
     await p.settle();
     expect(spawnRequests(p.link)).toHaveLength(0);
     expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
@@ -200,6 +227,7 @@ describe('a job slot across a server restart', () => {
     p.link.setStatus('offline');
     p.link.setStatus('online');
     await p.settle();
+    await p.link.emit(snapshot());
     await emitHost(p.link, foldersList()); // the host reports, and does not mention that chat
     await p.settle();
     await Promise.resolve();
@@ -221,6 +249,7 @@ describe('a job slot across a server restart', () => {
     await emitHost(p.link, spawned(chatId));
     await emitHost(p.link, finishedReport(chatId));
     await emitHost(p.link, foldersList());
+    await p.link.emit(snapshot());
     await p.settle();
     await Promise.resolve();
 
@@ -239,6 +268,7 @@ describe('a job slot across a server restart', () => {
     await emitHost(p.link, spawned(chatId));
     await emitHost(p.link, state(chatId, 'running'));
     await emitHost(p.link, foldersList());
+    await p.link.emit(snapshot([chatId]));
     await p.settle();
     await Promise.resolve();
     expect(spawnRequests(p.link)).toHaveLength(0);

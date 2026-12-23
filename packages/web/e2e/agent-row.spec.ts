@@ -10,7 +10,9 @@ const blocks = (page: Page) => page.getByTestId('agent-block');
 test.describe('the agent row', () => {
   test.use({ viewport: { width: 1400, height: 900 } });
 
-  test('sits above the composer in its column, waiting agents first', async ({ page }) => {
+  test('sits below the transcript, above the composer in its column, waiting agents first', async ({
+    page,
+  }) => {
     await page.goto(URL);
     await expect(blocks(page)).toHaveCount(3);
     expect(
@@ -18,6 +20,8 @@ test.describe('the agent row', () => {
     ).toEqual(['waiting', 'working', 'paused']);
     const row = (await page.getByTestId('agent-row').boundingBox())!;
     const composer = (await page.locator('.composer').boundingBox())!;
+    const stream = (await page.getByTestId('chat-stream').boundingBox())!;
+    expect(row.y).toBeGreaterThanOrEqual(stream.y + stream.height - 1);
     expect(row.y + row.height).toBeLessThanOrEqual(composer.y + 1);
     expect(row.height).toBeLessThan(44);
     expect(row.width).toBeLessThanOrEqual(780);

@@ -10,6 +10,8 @@ export interface SpawnChatOptions {
   prompt?: string;
   /** What sent the prompt when a person did not: a job's spawn. */
   source?: ChatInputSource;
+  /** `machine` when the prompt is not the person's and there is no `source` to say whose it is. */
+  origin?: 'machine';
   /**
    * Server-allocated chatId (ULID per spec/04). When omitted, the host
    * generates one. Production traffic over WS always supplies it; the unit

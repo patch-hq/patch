@@ -35,7 +35,12 @@ import type { Timer } from '@patch/wire';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
 import { authed } from './http/authed.js';
-import { allowFrames, CLOSE_PRE_SIGN_IN_OVERFLOW, PRE_SIGN_IN_FRAMES } from './edge/index.js';
+import {
+  allowFrames,
+  CLOSE_PRE_SIGN_IN_OVERFLOW,
+  PRE_SIGN_IN_FRAMES,
+  signedIn,
+} from './edge/index.js';
 
 /** A TV is a screen too: it is shown the same pages, cards and timers. */
 const isScreenKind = (kind: DeviceSurfaceKind): boolean => kind === 'screen' || kind === 'tv';
@@ -81,7 +86,7 @@ export interface DeviceControlDeps {
   chatState: Pick<ChatState, 'open'>;
   mintVoice: MintVoice;
   isHostOnline: (hostId: string) => boolean;
-  recordSessionHost: (sessionId: string, hostId: string) => void;
+  recordSessionHost: (sessionId: string, hostId: string, surfaceId: string) => void;
   /** The chat a wake-word conversation goes to. Defaults to the Manager. */
   targetChatId?: () => string;
   /** The follow-up window sent with each session. */
@@ -249,7 +254,7 @@ export function registerDeviceControlRoute(
     if (!isDeviceSurfaceKind(claims.surface_kind)) {
       throw new DeviceRefused(`${claims.surface_kind} is not a device`);
     }
-    if (deps.registry.isRevoked(claims.surface_id)) throw new DeviceRefused('device revoked');
+    if (deps.registry.surfaceCredentialRefusal(claims)) throw new DeviceRefused('device revoked');
     return {
       deviceId: claims.surface_id,
       label: claims.label,
@@ -280,7 +285,7 @@ export function registerDeviceControlRoute(
       chatId,
       nowMs: now(),
     });
-    deps.recordSessionHost(sessionId, chat.hostId);
+    deps.recordSessionHost(sessionId, chat.hostId, deviceId);
     if (opts.speak !== undefined) deps.queueSpeech?.(sessionId, opts.speak);
     send(socket, {
       type: 'session_start',
@@ -351,6 +356,7 @@ export function registerDeviceControlRoute(
       .then(
         ({ deviceId, label, accountId, kind }) => {
           allowFrames(socket, 'device');
+          signedIn(req.peer);
           let helloed = false;
           const handle = (data: Buffer): void => {
             let frame;
@@ -453,6 +459,14 @@ export function registerDeviceControlRoute(
                   send(socket, { type: 'error', message: `no page ${frame.pageId}` });
                 }
                 return;
+              case 'screen_state':
+                if (
+                  !isScreenKind(kind) ||
+                  !deps.screens?.saveState(deviceId, frame.pageId, frame.state)
+                ) {
+                  send(socket, { type: 'error', message: `no page ${frame.pageId}` });
+                }
+                return;
               case 'card_dismissed':
                 if (!isScreenKind(kind) || !deps.screens?.dismissCard(frame.cardId)) {
                   send(socket, { type: 'error', message: `no card ${frame.cardId}` });
@@ -503,10 +517,11 @@ export function registerDeviceControlRoute(
     socket.on('error', () => undefined);
   });
 
-  // A revoked token cuts the device off within a minute, even mid-connection.
+  // Removing a device disconnects it at once; this catches a revocation made any other way.
   const sweep = setInterval(() => {
     for (const [deviceId, entry] of live) {
-      if (deps.registry.isRevoked(deviceId)) entry.socket.close(CLOSE_UNAUTHORISED, 'revoked');
+      if (deps.registry.isSurfaceRevoked(deviceId))
+        entry.socket.close(CLOSE_UNAUTHORISED, 'revoked');
     }
   }, 60_000);
   sweep.unref();

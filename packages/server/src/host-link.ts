@@ -24,7 +24,9 @@ import { meantByHost, readableByHost } from './host-protocol-19.js';
 
 import {
   encode,
+  hostIdNamesSender,
   isInboxEvent,
+  sentBy,
   WIRE_PROTOCOL_VERSION,
   type ChatForkRequestEvent,
   type ChatInputEvent,
@@ -70,6 +72,8 @@ export interface HostLink {
   onlineHostIds(): string[];
   /** Is this host's link live? */
   isOnline(hostId: string): boolean;
+  /** The wire protocol an online host said in its hello. */
+  protocolOf(hostId: string): number | undefined;
   /**
    * Send an event to ONE named host. An inbox event (`isInboxEvent`) is written
    * to the server's disk first and throws if that fails; any other event is sent
@@ -171,6 +175,15 @@ export function fanOut(
       ? null
       : Promise.all(waiting).then((verdicts) => verdicts.includes('refused'));
   return { refused, pending };
+}
+
+/** Why a frame is not this host's to send (`EVENT_DIRECTIONS`), or null when it is. */
+export function whyNotFromHost(event: WireEvent, hostId: string): string | null {
+  if (!sentBy('host', event.type)) return `a host may not send ${event.type}`;
+  const named = (event as { hostId?: unknown }).hostId;
+  if (typeof named === 'string' && named !== hostId && hostIdNamesSender(event.type))
+    return `it names another host, ${named}`;
+  return null;
 }
 
 export interface InboundHostLinkOptions {
@@ -285,6 +298,11 @@ export class InboundHostLink implements HostLink {
     return this.hosts.get(hostId)?.status === 'online';
   }
 
+  protocolOf(hostId: string): number | undefined {
+    const link = this.hosts.get(hostId);
+    return link?.status === 'online' ? link.protocol : undefined;
+  }
+
   /**
    * Bind an authenticated host socket for ONE host. Frames arriving on it
    * feed `onEvent`; socket close detaches that host only. What the inbox owes
@@ -361,6 +379,11 @@ export class InboundHostLink implements HostLink {
     hostId: string,
   ): Promise<{ why: string | null; done: Promise<boolean> | null }> {
     const meant = meantByHost(event, this.linkFor(hostId).protocol);
+    const misdirected = whyNotFromHost(meant, hostId);
+    if (misdirected !== null) {
+      this.opts.logger.error({ hostId, type: meant.type, why: misdirected }, 'host frame refused');
+      return { why: misdirected, done: null };
+    }
     const gated = this.eventGate ? await this.eventGate(meant, hostId) : meant;
     await this.opts.ingest.prepare(gated);
     // A chat's entries are recorded only from the host its row names; no row yet means this host is first to announce it.

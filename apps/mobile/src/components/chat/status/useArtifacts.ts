@@ -10,7 +10,6 @@ import {
   type ArtifactRef,
   type ServerArtifact,
 } from '@patch/wire';
-import { apiUrl } from '../../../config';
 import { api } from '../../../api/rest';
 import { useChatStore } from '@patch/client';
 import { artifactKey, openArtifactTarget } from '../../../lib/pads';
@@ -45,7 +44,6 @@ export function useOpenArtifact(): (a: ArtifactRef) => void {
       a.url,
       a.title,
       { pushRoute: (r) => router.push(r as Href), viewer: openArtifactViewer },
-      apiUrl,
       artifactKey(a.ref),
     );
 }

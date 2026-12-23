@@ -3,16 +3,36 @@ import { type SettingsStore } from './store.js';
 import { addCodexAccount } from './accounts.js';
 import { type Snapshots } from './snapshot.js';
 import { type Bedrock } from './bedrock.js';
+import { type Grants } from './grant.js';
+import { type UsageProbe } from './usage-probe.js';
 
 export class HostEvents {
   constructor(
     private readonly store: SettingsStore,
     private readonly snapshots: Snapshots,
     private readonly bedrock: Bedrock,
+    private readonly grants: Grants,
+    private readonly probe: UsageProbe,
   ) {}
 
-  handleHostEvent(event: WireEvent): void {
+  /** `fromHostId` is the socket the frame came in on; a request for a credential needs it. */
+  handleHostEvent(event: WireEvent, fromHostId: string | null = null): void {
     switch (event.type) {
+      case 'credential.request':
+        if (fromHostId === null) {
+          this.store.opts.logger?.error(
+            { requestId: event.requestId },
+            'a credential was asked for by no host; dropped',
+          );
+          return;
+        }
+        void this.grants.answer(fromHostId, event).then((reply) => {
+          this.store.opts.sendToHost(fromHostId, reply);
+        });
+        return;
+      case 'credential.usage_probe':
+        void this.probe.refresh(event.accountId);
+        return;
       case 'settings.applied':
         this.snapshots.applied.set(event.hostId, {
           version: event.version,

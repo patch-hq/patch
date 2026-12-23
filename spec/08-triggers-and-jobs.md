@@ -117,7 +117,7 @@ Each address keeps the last request it accepted and the last it turned away (`<d
 
 #### Addresses
 
-An address is its own object, owned by the account: `name`, `preset` (the sender; it only pre-fills the check), `secret`, `check`, `handshake` and its URL `/api/webhooks/<id>`. It works for any sender. Any number of jobs listen on one (`GET /api/addresses`, `GET`/`PATCH /api/addresses/:id`; a change applies to every job on it). A create or patch body names an address (`{ type: "webhook", address }`) or sends the settings of a new one (`{ type: "webhook", addressName?, check, secret?, handshake?, preset? }`), which the server creates for the job; older clients send only the second form.
+An address is its own object, owned by the account: `name`, `preset` (the sender; it only pre-fills the check), `secret`, `check`, `handshake` and its URL `/api/webhooks/<id>`. It works for any sender. Any number of jobs listen on one (`GET /api/addresses`, `GET`/`PATCH /api/addresses/:id`; a change applies to every job on it). A create or patch body names an address (`{ type: "webhook", address }`) or sends the settings of a new one (`{ type: "webhook", addressName?, check, secret?, handshake?, preset? }`), which the server creates for the job; older clients send only the second form. An address's `secret` and `previousSecret` are not kept in its file: they are locked in the account folder's `webhook-secrets.json` under the account's secrets key, so they move with the account and a copy of the folder holds none. A file from a release that kept them in plain has them locked at the next start, and the plain copy goes at a later start that read the locked one back (and, on a Linux service install, once the installer's open check has passed). When they cannot be read, a request to a signed address is answered 503 `secrets_unreadable`, never accepted unchecked.
 
 One delivery fans out: every enabled job on the address whose own filter passes fires, so one request may fire several jobs. An address with no check can have only one job (a second is refused, as is removing the check from an address several jobs use). A request that fails the address's check is `401` and is written to the address's last-rejected file; an unknown address is `404`. Deleting a job keeps its address while other jobs use it; an address a job created for itself (the second body form) goes with its last job. An address made on its own, in Jobs → Webhooks or by `patch_webhook_create`, is `standalone` and stays until it is deleted. An address with no enabled job still takes requests: it checks and logs them and answers `200` with an empty `results`, because chats and the log read it too. Addresses are created and edited in the job editor, in Jobs → Webhooks, and by the webhook tools.
 
@@ -192,6 +192,10 @@ The chat sets one up with `patch_watch_webhook` (`06-threads-manager-speakers.md
 
 A subscription is how a chat waits for a webhook it does not own: a chat watch on an existing address or group, with no end time. It is a job with `ownerChatId`, a `webhook` trigger naming an address or a group, a filter, and a `message` action into the chat with the payload. Its `name` is the one line the chat gives for what it is waiting for ("Delivery updates from Royal Mail, Evri, DPD and Amazon"), shown on the chat's Subscribed row and on each request it delivers. It ends when the chat unsubscribes, or is archived or deleted. `patch_subscribe`, `patch_subscription_update`, `patch_subscriptions` and `patch_unsubscribe` manage the calling chat's own (§ Webhook tools).
 
+A delivery is a `chat.input` to the chat's host, sent through the server's message queue (`04-chats-and-folders.md` § Message queueing): the queue holds it while the host is away, delivers it in order and keeps it until the host acknowledges it. A subscription has no buffer, cap or resend of its own.
+
+A subscription or watch is held to the fire budget a job has by default (§ Fire budget): 120 requests delivered in a rolling hour, counted on its record so a restart keeps it; filtered-out requests do not count. The request that would pass it is not delivered: the subscription ends, its chat is told once in words that begin `fire budget reached`, and the request log shows `budget-reached`.
+
 A delivery shows in the chat as an inbound row from the webhook, marked Automatic, with the subscription's line as its summary; the payload is shown only when the row is opened.
 
 The delivery says what it is, so no surface reads the message's text to find out. The dispatcher puts `webhook: { sender, line }` on the `job` source of the `chat.input` for a subscription, or a `patch_watch_webhook` watch, delivering a request (`sender` is the webhook that took it, `line` the subscription's line or the watch's name); every such request carries `webhook: { id, name }` beside its payload, so a subscription on one webhook names the sender as a group's does. The host writes the turn as a `trigger` line with source `job` (as before) and a `webhook: { sender, line }` field. It keeps `jobTrigger`, so the message is still a job fire. The row reads "<Sender> webhook", Automatic, summary the line, and opens to the payload. The row is the same after the chat unsubscribes.
@@ -218,7 +222,7 @@ Anything that ends or changes a subscription without the chat asking is said to 
 
 Optional JSONata expression applied to the trigger payload. Returns truthy → action fires. Returns falsy → action skipped (logged as `filter rejected`, not a run).
 
-A filter is evaluated on its own thread, one at a time, bounded to 500 ms and 64 MB. One that runs past either is stopped and is a filter error saying which; so is one that arrives while 1000 are already waiting.
+A filter is evaluated in its own process, one at a time, bounded to 500 ms and a 256 MB heap. One that runs past either is stopped and is a filter error saying which; so is one that arrives while 1000 are already waiting.
 
 ```json
 "filter": "payload.action = 'closed' and payload.pull_request.merged = true and payload.pull_request.base.ref = 'main'"
@@ -335,16 +339,25 @@ into a chat running on a different model first switches it (`04-chats-and-folder
 § Model) so its turn runs on the job's stored model: editing the model reaches the
 chats the job already owns, not only the next one it creates.
 
-A `spawn` action may also store a `permissionMode`, one of the modes in
-`02-host.md` § Permission mode, stamped onto the chat it spawns. Without one the
-fire spawns under `auto` rather than the host default: a job's mode is decided by
+A `spawn` or `continue` action may also store a `permissionMode`, one of the modes in
+`02-host.md` § Permission mode, stamped onto the chat it creates. Without one the
+chat is created under `auto` rather than the host default: a job's mode is decided by
 the job, not by whichever host it lands on, so raising a host's default to a
 blocking mode for the person sitting at it cannot silently stall every unattended
 job running there.
 
-Firing at an offline host writes the action to that host's pending queue, flushed
-when the host reconnects and bounded as in `12-error-and-offline.md` § Cron fires
-while a host is down. The run log names the host and shows the run as pending.
+Firing at an offline host keeps the fire in `<dataDir>/fires/`, waiting on that host and
+released when it reconnects, bounded as in `12-error-and-offline.md` § Cron fires while a
+host is down. The run log names the host and shows the run as pending.
+
+What a fire sends is decided when it is sent, from what is true then. A `continue` fire
+messages its chat if the server's chat list has it, or a spawn of it is already on its
+way, and otherwise creates it; one whose host has not yet reported its chats waits for
+the report. A host that does not answer within twenty seconds (a window that does not run
+while the host is away) leaves a `dispatch-error` row; the fire is not sent again, since
+the host's inbox already delivers what it was sent until the host acknowledges it. A
+`continue` fire into a chat the host no longer has, which the server's list still shows,
+fails the same way, and is not decided again.
 
 Two axes: where (`spawn` a new chat, `message` an existing one, or `continue` a persistent one) and what (run a `skill`, a `prompt`, or a `skill` driven by a `prompt`). Every combination is valid; the only rule is that an action carries at least one of `skill` / `prompt`.
 
@@ -382,7 +395,7 @@ host fails the fire and says so; it is never run somewhere else instead. The com
 outlives a host restart: the restarted host picks it up and reports its result, and one
 that died with the machine is reported as interrupted rather than lost or re-run
 (`02-host.md` § Host restarts). The server keeps each `script` fire under
-`<dataDir>/exec-fires/` until its result arrives, so a result that comes after the
+`<dataDir>/fires/` until its result arrives, so a result that comes after the
 server stopped waiting (the host was down past the window) or after a server restart
 is still recorded against the fire (§ Logs). A fire no host has answered in 30 days
 is given up on.
@@ -524,7 +537,7 @@ The web job editor does not show the prompt by default. A collapsed "Advanced" a
 
 - **`parallel`** — every fire runs the moment it arrives. Nothing is gated.
 - **`queue`** — fires wait their turn, `concurrency` (default 1) at a time, on the machinery in § Concurrency. With a `key` — a mustache template naming the fire's subject, slugged exactly as a `continue` key is — the limit applies per subject rather than to the job: two subjects run side by side, two fires for one subject run one after the other. A key that renders empty is refused as a `dispatch-error`; it never falls back to the job-wide queue, which would serialise unrelated subjects behind each other. `GET /api/jobs/:id` and `/queue` count across all subjects.
-- **`append`** — every fire is delivered into one durable chat (the `continue` action's chat, per key if the action has one), so context accumulates. Only valid with a `continue` action. The chat starts afresh — the next fire moves to a new chat `jobchat-<jobId>[-<key>]-g<n>`, leaving the old one untouched — when it has been idle for `idleTimeoutMs` (measured from the last fire), has existed for `resetAfterMs` (measured from its first fire), or has been sent `resetAfterMessages` fires. Every limit is optional; with none, the chat is never reset. `followActivity: true` adds a further reset that follows the chat itself: while the chat is mid-turn (running or waiting for the user) a fire is appended to it however long it has been going; once it has finished, the next fire starts a fresh chat. It suits events that arrive at unrelated intervals, where an idle timeout either splits a long run or appends to a finished one. An idle chat counts as finished only 30 seconds after the fire it last received (a chat reports idle before its first turn begins). The other limits still apply alongside it. The generation, start time, last fire and fire count live under `/data/append` and survive a restart; an unreadable record fails the fire rather than guessing a generation.
+- **`append`** — every fire is delivered into one durable chat (the `continue` action's chat, per key if the action has one), so context accumulates. Only valid with a `continue` action. The chat starts afresh — the next fire moves to a new chat `jobchat-<jobId>[-<key>]-g<n>`, leaving the old one untouched — when it has been idle for `idleTimeoutMs` (measured from the last fire), has existed for `resetAfterMs` (measured from its first fire), or has been sent `resetAfterMessages` fires. Every limit is optional; with none, the chat is never reset. `followActivity: true` adds a further reset that follows the chat itself: while the chat is mid-turn (running or waiting for the user) a fire is appended to it however long it has been going; once it has finished, the next fire starts a fresh chat. It suits events that arrive at unrelated intervals, where an idle timeout either splits a long run or appends to a finished one. A chat whose status the server does not hold is never counted as finished. The other limits still apply alongside it. The generation, start time, last fire and fire count live under `/data/append` and survive a restart; an unreadable record fails the fire rather than guessing a generation.
 
 The older `concurrency` field is `queue` without a key. A job may carry one or the other: setting both is refused at write time, as is `append` on an action that is not `continue`. `null` on a patch removes `queueing`.
 
@@ -538,17 +551,17 @@ On a `continue` action with a `key`, a bare `concurrency` applies per subject, e
 
 The limit counts CHATS a job has working, not messages it has sent. A fire that delivers into a chat this job already has in flight — a keyed `continue` whose subject is already being worked on — therefore skips the gate and takes no second slot: it opens no new chat, it appends to one already counted. Queueing it would be actively wrong, since the update would then wait for the very run it is meant to correct to finish first.
 
-A fire is in flight from the moment it is sent to its host until the chat it landed in genuinely finishes. The server decides every chat's status (`12-error-and-offline.md` § Chat status), so this needs nothing from the job itself. Because a chat is idle before its first turn begins, a slot is only released once that chat has been seen running since the slot was taken and then becomes idle or failed. Every other status keeps the slot: a chat paused until a reset or waiting for sign-in still owes the same fire, so a later timed fire cannot start beside it, and host restarting, host offline and interrupted say nothing about whether the work is done. A chat that holds its slot past the bound — whether it died without reporting idle or is simply still working — is stopped (`chat.stop_request`) and its slot released, recorded as `slot-timeout` on the job's runs, so a lost or runaway chat delays the queue rather than wedging it. The bound is the job's `timeoutMinutes` (whole minutes, at least 1; `null` on a patch restores the default), default 240 (4 hours); it applies to jobs that hold slots, i.e. those with a limit.
+A fire is in flight from the moment it is sent to its host until the chat it landed in genuinely finishes. The server decides every chat's status (`12-error-and-offline.md` § Chat status), so this needs nothing from the job itself. A chat spawned with a first turn reads running from the moment its spawn is sent until the host shows that turn, so it is never idle before it has run; the slot is released when the chat's status becomes idle or failed. Every other status keeps the slot: a chat paused until a reset or waiting for sign-in still owes the same fire, so a later timed fire cannot start beside it, and host restarting, host offline and interrupted say nothing about whether the work is done. A chat that holds its slot past the bound — whether it died without reporting idle or is simply still working — is stopped (`chat.stop_request`) and its slot released, recorded as `slot-timeout` on the job's runs, so a lost or runaway chat delays the queue rather than wedging it. The bound is the job's `timeoutMinutes` (whole minutes, at least 1; `null` on a patch restores the default), default 240 (4 hours); it applies to jobs that hold slots, i.e. those with a limit.
 
-The queue is FIFO and per job. When an in-flight fire finishes, the oldest queued fire dispatches. The queue, the slots and whether each slot's chat has been seen running are server-owned state under `/data`, as are the chat statuses that release them, so a server restart changes nothing: fires queued before it still run after it, and a chat that finished while the server was down releases its slot when its host's outbox reports the turn's end (`01-server.md` § Host outbox). A slot whose chat the server has no record of keeps it: an unknown chat is not evidence of a free slot, and treating it as one dispatches a second fire on top of a running one. Such a slot is only given back through the bounded wait below.
+The queue is FIFO and per job. When an in-flight fire finishes, the oldest queued fire dispatches. The queue, the slots and whether each slot's chat has been seen running are server-owned state under `/data`, as are the chat statuses that release them, so a server restart changes nothing: fires queued before it still run after it, and a slot held across a restart is decided once, when its host has reported its chats: a chat that finished while the server was down gives it back then. A slot whose chat the server has no record of keeps it: an unknown chat is not evidence of a free slot, and treating it as one dispatches a second fire on top of a running one. Such a slot is only given back through the bounded wait below.
 
 The bounded wait is measured from when the slot was taken, not from when the server last started. A slot cannot be extended indefinitely by restarting underneath it: a chat that has held one past the bound releases it on the next boot, recorded as `slot-timeout` exactly as it would be in a long-lived process.
 
-Removing a job's limit releases the fires already queued under it, in order, at the job's next fire: with no limit there is no slot release left to drain them.
+Removing a job's limit releases the fires already queued under it, in order, as soon as the job is saved: with no limit there is no slot release left to drain them.
 
 The queue is unbounded — a fire waits, it is never refused. This is the opposite of the host-offline buffer, which is capped and drops its oldest entry when full (`12-error-and-offline.md` § Cron fires while a host is down). One queue exists because a host cannot be reached and discards the stalest work, so a cap bounds how much can pile up behind an outage; this one exists because the job asked to run its work one at a time, where the stalest work is exactly what must not be lost — so it has no cap to lose it against. Depth here is a signal to look at (via `GET /api/jobs/:id`), not a limit to enforce.
 
-`GET /api/jobs/:id` reports the job's current in-flight and queued counts, and `GET /api/jobs/:id/queue` lists what those counts are counting: the fires in flight, oldest first, and the fires waiting, in the order they will be released. Each carries when it started or queued, its trigger, its action type, the host it is addressed to and the chat it landed in or will land in.
+`GET /api/jobs/:id` reports the job's current in-flight and queued counts, and `GET /api/jobs/:id/queue` lists what those counts are counting: the fires in flight, oldest first, and the fires waiting, in the order they will be released, the first 200 of them with `queuedTotal` saying how many wait. Each carries when it started or queued, its trigger, its action type, the host it is addressed to and the chat it landed in or will land in.
 
 ## Fire budget
 
@@ -562,7 +575,7 @@ Saving the job starts its hour again, so switching it back on is enough to resum
 
 A job may set `window: { start, end, timezone, days? }`: the hours it may START a fire. Optional `days` is a non-empty list of unique ISO weekdays (1 = Monday … 7 = Sunday) the window opens on; absent means every day. A wrapping window belongs to the day it opens on, so `22:00`–`06:00` with Friday ticked also covers early Saturday. Fires outside the days are held until the window next opens, exactly like fires outside the hours. `start` and `end` are 24-hour wall-clock `HH:MM` in the IANA `timezone` (required — a window with no stated zone would mean the server's); `start` is inclusive, `end` exclusive, and an `end` earlier than `start` wraps midnight (`22:00`–`06:00`). `start` equal to `end` is refused. Absent means the job fires whenever it is triggered. `PATCH` with `window: null` removes it.
 
-A fire that arrives outside the window is **held**, not dropped: it is written to `<dataDir>/held/`, a `queued` run is logged, and `dispatch` answers `queued`. The window is checked before the gate, so a held fire costs one file. The server looks at the clock once a minute and dispatches every held fire whose window is open, oldest first, as if it had just arrived. Held fires survive a restart. If the window is removed meanwhile the fire is released at the next check; if the job was deleted or disabled meanwhile the fire is dropped with an error log. A manual run ignores the window — a person asked for it now. The window only governs when a fire starts; a chat already running is not stopped when the window closes.
+A fire that arrives outside the window is **held**, not dropped: it is written to `<dataDir>/fires/` as a held fire, a `queued` run is logged, and `dispatch` answers `queued`. The window is checked before the gate, so a held fire costs one file. The server looks at the clock once a minute and dispatches every held fire whose window is open, oldest first, as if it had just arrived. Held fires survive a restart. If the window is removed meanwhile the fire is released at the next check; if the job was deleted or disabled meanwhile the fire is dropped with an error log. A manual run ignores the window — a person asked for it now. The window only governs when a fire starts; a chat already running is not stopped when the window closes.
 
 ## One-off jobs
 
@@ -635,7 +648,7 @@ A run that ends `dispatch-error`, or `gate-error` (a gate FAULT), raises one ale
 ## CRUD
 
 - Web UI (`/jobs`) — primary inspect/manage surface. Data-forward: raw JSONata and payload examples visible (see `14-design-web.md` § Jobs view).
-- Agents — every chat has `patch_job_create / patch_job_list / patch_job_update / patch_job_delete` (`06-threads-manager-speakers.md` § Cross-chat toolset), and in practice Manager is where "schedule a weekly newsletter" or "remind me about the bins every Tuesday" lands. Most jobs will be created this way.
+- Agents — every chat has `patch_job_create / patch_job_list / patch_job_update / patch_job_delete` (`06-threads-manager-speakers.md` § Cross-chat toolset). An agent lists every job and creates or changes only jobs that run on its own host (`10-auth.md` § Callers), and in practice Manager is where "schedule a weekly newsletter" or "remind me about the bins every Tuesday" lands. Most jobs will be created this way.
 - CLI — the `patch jobs` family (`17-cli.md` § Commands).
 - Direct file edit — server watches `/data/jobs/`. Useful for version-controlling job definitions in a git repo.
 
@@ -650,7 +663,7 @@ Simultaneous edits: last-write-wins. The user is the only writer, just from diff
 5. If filter and gate passed: server resolves templates. If the job is at its concurrency limit the fire is queued here and steps 6-8 wait for a slot (§ Concurrency); otherwise it dispatches the action to the host it names.
 6. That host executes (spawns chat or messages an existing one).
 7. The server writes the run to `runs.jsonl` (success or failure), filling the chatId and the outcome from the events that host emits back through it — `chat.spawned` for a fire that landed, the host's own error (`folder_not_found` and the like) for one that did not. A gated fire's row also carries what its gate said, so the fire stays one row. No host writes to the server's logs; a host reports and the server records.
-8. If the action's host is offline, the server buffers the action in `/data/pending/<hostId>/` and flushes when that host reconnects (see `12-error-and-offline.md`).
+8. If the action's host is offline, the server keeps the fire in `/data/fires/` and releases it when that host reconnects (see `12-error-and-offline.md`).
 
 Webhook checks are data (§ Webhook), so a new sender needs a preset, not new server code. Cross-job orchestration is done by a chat calling `patch_spawn` itself.
 

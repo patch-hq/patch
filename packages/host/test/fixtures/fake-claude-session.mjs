@@ -207,9 +207,11 @@ createInterface({ input: process.stdin })
           },
         });
       } else {
+        // A session given MCP servers is asked how they are doing: the real CLI always sends a list.
+        const response = sub === 'mcp_status' ? { mcpServers: [] } : {};
         say({
           type: 'control_response',
-          response: { subtype: 'success', request_id: m.request_id, response: {} },
+          response: { subtype: 'success', request_id: m.request_id, response },
         });
       }
     } else if (m.type === 'user') {

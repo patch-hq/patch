@@ -71,8 +71,8 @@ pnpm --filter @patch/web build         # → dist/
 ## Audio WSS
 
 Voice sessions hit the host's audio WSS via the URL returned by
-`POST /api/voice/token` (group 13). The server proxies `/api/voice/audio/*`
-through to the host at `:3003`, so the SPA composes the URL using the
+`POST /api/voice/token` (group 13). The server relays `/audio/<sessionId>` to
+the host over its link, so the SPA composes the URL using the
 same origin and only needs to swap `http(s):` for `ws(s):`.
 
 ## Keyboard shortcuts (global)

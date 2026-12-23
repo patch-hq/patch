@@ -22,14 +22,17 @@ import {
   DECISION_NOTHING_TO_ADD,
   decisionAnswerProblem,
   decisionLabels,
+  offerAccepted,
   type DecisionAction,
   type DecisionView,
 } from '@patch/wire';
+import { acceptOffer } from '@patch/client';
 import { api } from '../api/rest.js';
 import { Markdown } from './Markdown.js';
 import { ImageLightbox } from './ImageLightbox.js';
 import { OpenableLink } from './OpenableLink.js';
 import { serverUrl } from '../lib/serverOrigin.js';
+import { ServerFile } from './ServerFile.js';
 import { isPlainEnter, isSubmitChord } from '../lib/submitChord.js';
 import { TodoItems } from './TodoItems.js';
 
@@ -180,6 +183,7 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
       setErrors((e) => ({ ...e, [card.id]: message }));
     };
     try {
+      if (offerAccepted(card, action)) await acceptOffer(card.offer!);
       await api.settleDecision(chatId, card.id, action);
     } catch (err) {
       restore(err instanceof Error ? err.message : String(err));
@@ -595,7 +599,9 @@ function DecisionCard({
                 aria-label={`Open image ${i + 1}: ${img.name}`}
                 onClick={() => setLightbox(i)}
               >
-                <img src={serverUrl(img.url)} alt={img.name} />
+                <ServerFile address={img.url}>
+                  {(src) => <img src={src} alt={img.name} />}
+                </ServerFile>
               </button>
             ))}
           </div>
@@ -746,7 +752,7 @@ function DecisionCard({
       </div>
       {lightbox !== null && card.images?.[lightbox] ? (
         <ImageLightbox
-          url={serverUrl(card.images[lightbox].url)}
+          url={card.images[lightbox].url}
           alt={card.images[lightbox].name}
           onClose={() => setLightbox(null)}
           gallery={{

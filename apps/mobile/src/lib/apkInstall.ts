@@ -124,7 +124,7 @@ export async function stageApk(url: string, version: string): Promise<void> {
       content: {
         title: `${appName()} ${version} is ready to install`,
         body: 'Tap to install',
-        data: { kind: 'app-update', deepLink: url },
+        data: { kind: 'app-update' },
       },
       trigger: null,
     });

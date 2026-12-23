@@ -373,3 +373,12 @@ describe('resolveNotificationAction — reports (spec/09 § patch_report)', () =
     expect(r.action).toEqual({ type: 'chat', route: '/chats/chat_abc' });
   });
 });
+
+describe('a push chat id that is not one path segment', () => {
+  it.each(['..', '../hosts/h1/terminal?command=id', '..\\hosts\\h1', 'c1?command=id', 'c1%2F..'])(
+    'opens nothing: %s',
+    (chatId) => {
+      expect(resolveNotificationAction({ chatId }, { title: 't', body: 'b' }).action).toBeNull();
+    },
+  );
+});

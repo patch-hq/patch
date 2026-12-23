@@ -1,0 +1,146 @@
+// spec/02 § Background work — a watch runs under the same permission decision
+// and the same sandbox as a shell command in its chat, or not at all.
+
+import { describe, it, expect } from 'vitest';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { Daemon } from '../src/chatRunner.js';
+import { createMetaStore } from '../src/meta.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { buildCanUseTool, watchAskHooks, WATCH_TOOL } from '../src/providers/claude/permissions.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
+import { WatchRefusedError, watchLaunch, type WatchChat } from '../src/watchConfinement.js';
+import { withSessions } from './support/sessions.js';
+
+const temp = (): string => realpathSync(mkdtempSync(join(tmpdir(), 'patch-confine-')));
+
+function chat(over: Partial<WatchChat> = {}): WatchChat {
+  return {
+    sandbox: 'refused-when-on',
+    mode: 'default',
+    folder: '/work',
+    claudeSettings: () => [],
+    codex: () => ({ executable: '/opt/codex', home: '/opt/empty' }),
+    ...over,
+  };
+}
+
+describe('watchLaunch', () => {
+  it('refuses a plan-mode chat, whichever agent it runs', () => {
+    for (const sandbox of ['refused-when-on', 'codex', 'none'] as const) {
+      expect(() => watchLaunch(chat({ sandbox, mode: 'plan' }), 'ls', '/work')).toThrow(
+        WatchRefusedError,
+      );
+    }
+  });
+
+  it('puts a Codex chat that is not on bypass inside the Codex sandbox on its folder', () => {
+    const run = watchLaunch(chat({ sandbox: 'codex' }), 'make test', '/work/sub');
+    expect(run.argv.slice(0, 9)).toEqual([
+      'env',
+      'CODEX_HOME=/opt/empty',
+      '/opt/codex',
+      'sandbox',
+      '-P',
+      ':workspace',
+      '-C',
+      '/work',
+      '--',
+    ]);
+    expect(run.argv.slice(-2)).toEqual(['/work/sub', 'make test']);
+  });
+
+  it('runs a Codex bypass chat plainly', () => {
+    const run = watchLaunch(chat({ sandbox: 'codex', mode: 'bypassPermissions' }), 'ls', '/work');
+    expect(run.argv).toEqual(['sh', '-c', 'ls']);
+  });
+
+  it('refuses a Claude chat whose settings turn the sandbox on, even on bypass', () => {
+    const file = join(temp(), 'settings.json');
+    writeFileSync(file, JSON.stringify({ sandbox: { enabled: true } }));
+    expect(() =>
+      watchLaunch(chat({ mode: 'bypassPermissions', claudeSettings: () => [file] }), 'ls', '/work'),
+    ).toThrow(/sandbox is on/);
+  });
+
+  it('lets the higher-precedence settings file turn the sandbox off', () => {
+    const dir = temp();
+    const [local, user] = [join(dir, 'local.json'), join(dir, 'user.json')];
+    writeFileSync(local, JSON.stringify({ sandbox: { enabled: false } }));
+    writeFileSync(user, JSON.stringify({ sandbox: { enabled: true } }));
+    const run = watchLaunch(chat({ claudeSettings: () => [local, user] }), 'ls', '/work');
+    expect(run.argv).toEqual(['sh', '-c', 'ls']);
+  });
+
+  it('refuses when a settings file cannot be read as JSON', () => {
+    const file = join(temp(), 'settings.json');
+    writeFileSync(file, '{');
+    expect(() => watchLaunch(chat({ claudeSettings: () => [file] }), 'ls', '/work')).toThrow(
+      /unreadable/,
+    );
+  });
+});
+
+describe('a watch on the host', () => {
+  it('is refused in a plan-mode chat, and leaves nothing running', async () => {
+    const folder = temp();
+    mkdirSync(folder, { recursive: true });
+    const sdk = createMockSdkBackend();
+    sdk.enqueue([{ type: 'result', sessionId: 'sess-A' }]);
+    const daemon = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(temp()),
+      sdkBackend: withSessions(sdk),
+      ...withAvailability(fakeAccountService()),
+      emit: () => {},
+      logger: pino({ level: 'silent' }),
+      now: () => Date.now(),
+      generateChatId: () => 'chat-1',
+    });
+    await daemon.spawner.spawn({ folder, prompt: 'plan it', permissionMode: 'plan' });
+    const mark = join(folder, 'ran');
+
+    expect(() =>
+      daemon.watches.start('chat-1', {
+        command: `touch ${mark}`,
+        description: 'writes',
+        timeoutSec: 60,
+      }),
+    ).toThrow(/plan mode/);
+    expect(daemon.watches.list('chat-1')).toEqual([]);
+    expect(readdirSync(folder)).toEqual([]);
+  });
+});
+
+describe('the Claude permission card for a watch', () => {
+  const signal = new AbortController().signal;
+
+  it('is forced over allow rules in the modes that ask, and only there', async () => {
+    const ask = async (mode: 'default' | 'bypassPermissions' | 'auto') =>
+      watchAskHooks(() => mode)[0]!.hooks[0]!({} as never, undefined, { signal });
+    expect(await ask('default')).toMatchObject({
+      hookSpecificOutput: { permissionDecision: 'ask' },
+    });
+    expect(await ask('bypassPermissions')).toEqual({});
+    expect(await ask('auto')).toEqual({});
+  });
+
+  it('is a Bash card showing the command, and approval leaves the tool input alone', async () => {
+    const asked: unknown[] = [];
+    const canUse = buildCanUseTool(
+      async (req) => {
+        asked.push(req);
+        return { approve: true, sessionAllow: true };
+      },
+      () => 'default',
+    );
+    const input = { command: 'curl example.com', description: 'poll' };
+
+    const result = await canUse(WATCH_TOOL, input, { signal } as never);
+
+    expect(asked[0]).toMatchObject({ tool: 'Bash', args: { command: 'curl example.com' } });
+    expect(result).toEqual({ behavior: 'allow', updatedInput: input });
+  });
+});

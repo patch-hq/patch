@@ -411,7 +411,7 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
     chatId: string,
   ): Promise<void> => {
     await h.hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/work' });
-    await h.hostLink.emit(turnStarted(chatId));
+    await h.hostLink.emit(turnStarted(chatId, undefined, 'd1'));
     await h.hostLink.emit({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
@@ -494,7 +494,7 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
       expect(states.map((s) => s.chatStatus?.state)).toEqual(['host_offline']);
       // The host comes back and speaks for the chat: its turn is still open.
       h.hostLink.setStatus('online');
-      await h.hostLink.emit(turnStarted('chat-g'));
+      await h.hostLink.emit(turnStarted('chat-g', undefined, 'd1'));
       await new Promise((r) => setTimeout(r, 30));
       expect(states.at(-1)?.chatStatus?.state).toBe('running');
       await c.close();

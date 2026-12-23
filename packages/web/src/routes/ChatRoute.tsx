@@ -299,56 +299,58 @@ function ChatPane({
             </section>
           </PendingApprovalCountContext.Provider>
         </BlobChatIdContext.Provider>
-        <TaskBar key={`tasks-${row.chatId}`} row={row} />
-        {composerBlocked ? (
-          <>
-            <ChatHostBanner row={row} />
-            <div className="composer-readonly" data-testid="composer-readonly">
-              Disabled. Re-enable from the header to use it again.
-            </div>
-          </>
-        ) : (
-          // Keyed so one chat's typed-but-unsent text never leaks into another on a chat switch.
-          <>
-            {hookBlock ? (
-              <HookBlockCard
-                results={hookBlock.results.filter(
-                  (r) => r.status !== 'ok' || r.decision === 'block',
-                )}
-                onUseSuggestion={handleHookUseSuggestion}
-                onEdit={handleHookEdit}
-                onSendAnyway={handleHookSendAnyway}
-              />
-            ) : null}
-            <ChatDecisionCards chatId={chatId} decisions={row.decisions} />
-            <ChatHostBanner row={row} />
-            <AgentRow agents={status.agents} />
-            <Composer
-              key={chatId}
-              chatId={chatId}
-              showCall={false}
-              onScheduleSend={async (message, at) => {
-                await api.setLoop(chatId, { message, at });
-              }}
-              onAddToTodo={handleAddToTodo}
-              {...(turnEdit
-                ? { editingTurn: { text: turnEdit.text, n: turnEdit.n, onCancel: endTurnEdit } }
-                : {})}
-              // Opening a chat puts the cursor in the composer; the key above re-runs the mount effect on every navigation.
-              autoFocus
-              onSend={handleSend}
-              checking={hookChecking}
-              {...(meetingShown
-                ? { placeholder: 'Ask about the meeting…' }
-                : (row.decisions?.length ?? 0) > 0
-                  ? { placeholder: 'Answer, or say what to change' }
+        <div className="chat-foot">
+          <TaskBar key={`tasks-${row.chatId}`} row={row} />
+          {composerBlocked ? (
+            <>
+              <ChatHostBanner row={row} />
+              <div className="composer-readonly" data-testid="composer-readonly">
+                Disabled. Re-enable from the header to use it again.
+              </div>
+            </>
+          ) : (
+            // Keyed so one chat's typed-but-unsent text never leaks into another on a chat switch.
+            <>
+              {hookBlock ? (
+                <HookBlockCard
+                  results={hookBlock.results.filter(
+                    (r) => r.status !== 'ok' || r.decision === 'block',
+                  )}
+                  onUseSuggestion={handleHookUseSuggestion}
+                  onEdit={handleHookEdit}
+                  onSendAnyway={handleHookSendAnyway}
+                />
+              ) : null}
+              <ChatDecisionCards chatId={chatId} decisions={row.decisions} />
+              <ChatHostBanner row={row} />
+              <AgentRow agents={status.agents} />
+              <Composer
+                key={chatId}
+                chatId={chatId}
+                showCall={false}
+                onScheduleSend={async (message, at) => {
+                  await api.setLoop(chatId, { message, at });
+                }}
+                onAddToTodo={handleAddToTodo}
+                {...(turnEdit
+                  ? { editingTurn: { text: turnEdit.text, n: turnEdit.n, onCancel: endTurnEdit } }
                   : {})}
-              {...(modelHasCapability(row.model, 'interrupt')
-                ? { onStop: () => void handleStop() }
-                : {})}
-            />
-          </>
-        )}
+                // Opening a chat puts the cursor in the composer; the key above re-runs the mount effect on every navigation.
+                autoFocus
+                onSend={handleSend}
+                checking={hookChecking}
+                {...(meetingShown
+                  ? { placeholder: 'Ask about the meeting…' }
+                  : (row.decisions?.length ?? 0) > 0
+                    ? { placeholder: 'Answer, or say what to change' }
+                    : {})}
+                {...(modelHasCapability(row.model, 'interrupt')
+                  ? { onStop: () => void handleStop() }
+                  : {})}
+              />
+            </>
+          )}
+        </div>
       </MeetingLayout>
     </main>
   );

@@ -156,7 +156,7 @@ export interface HostOptions {
   sdkBackendKind?: 'real' | 'mock';
   /**
    * MCP servers the user's own agent config already names for a chat's folder
-   * (the host wires in Claude Code's, `claudeConfigMcp.ts`), merged into
+   * (the host wires in Claude Code's, `claudeMcp/`), merged into
    * `extraMcpServers` ahead of the host's own Settings → MCP list. Absent means
    * none, so a suite's result never depends on the ambient config of whatever
    * host runs it.
@@ -164,8 +164,8 @@ export interface HostOptions {
   discoverMcpServers?: (folder: string) => McpServerConfig[];
   /**
    * Shares each MCP server across chats instead of starting one per chat
-   * (`sharedMcp.ts`). Defaults to a pool on a real backend; absent on a mock
-   * one, where chats get the plain stdio entries.
+   * (`sharedMcp.ts`). Absent on a mock backend, where chats get the plain
+   * stdio entries.
    */
   sharedMcp?: SharedMcpPool;
   /**

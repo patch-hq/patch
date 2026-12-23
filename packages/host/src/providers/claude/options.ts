@@ -20,10 +20,12 @@ import { AnswerTool, SdkRunOptions } from '../../sdkBackend.js';
 
 import { ProcessExit } from './limits.js';
 import { buildSdkEnv, sdkFlagSettings } from './env.js';
+import { MCP_CONFIG_FILE, splitMcpConfig, tempMcpConfig } from './mcpConfigFile.js';
 import {
   buildCanUseTool,
   confineReadsHooks,
   detachRefusalHooks,
+  watchAskHooks,
   disallowedToolsFor,
   type LiveRun,
 } from './permissions.js';
@@ -34,6 +36,8 @@ import {
 // → `assistant_delta` envelopes → live `chat.message_delta` fan-out.
 export const SHARED_OPTS = {
   includePartialMessages: true as const,
+  // Claude Code adds no MCP server of its own: a chat has Patch's `patch` server and the servers Settings shows (spec/02 § MCP server).
+  strictMcpConfig: true as const,
 };
 
 /**
@@ -201,6 +205,7 @@ export function forkOptsFor(opts: SdkRunOptions): Record<string, unknown> {
 export function agentHooks(
   reload: () => Promise<void>,
   sup: McpSupervisor | undefined,
+  currentMode: () => NonNullable<SdkRunOptions['permissionMode']>,
   confineReadsTo?: string,
 ): { hooks: { PreToolUse: HookCallbackMatcher[]; PostToolBatch: HookCallbackMatcher[] } } {
   const supervised = sup === undefined ? undefined : supervisorHooks(sup);
@@ -208,6 +213,7 @@ export function agentHooks(
     hooks: {
       PreToolUse: [
         ...detachRefusalHooks(),
+        ...watchAskHooks(currentMode),
         ...(confineReadsTo !== undefined ? confineReadsHooks(confineReadsTo) : []),
         ...(supervised?.PreToolUse ?? []),
       ],
@@ -349,6 +355,9 @@ export async function claudeQueryOptions(
 ): Promise<Options> {
   const { env, mcpServers } = ctx.built;
   const answer = await answerToolOptions(opts.answerTool);
+  const mcp = mcpServers === undefined ? undefined : splitMcpConfig(mcpServers);
+  const temp = mcp?.secret && !ctx.durable ? tempMcpConfig(mcp.secret) : undefined;
+  const mcpFile = mcp?.secret ? (temp?.file ?? ctx.durable!.keep(MCP_CONFIG_FILE, mcp.secret)) : '';
   return {
     cwd: opts.cwd,
     abortController: opts.abortController,
@@ -362,8 +371,12 @@ export async function claudeQueryOptions(
       ? { canUseTool: buildCanUseTool(opts.onPermissionRequest, () => ctx.live.mode) }
       : {}),
     ...SHARED_OPTS,
-    ...hostOpts(opts, ctx.durable, undefined, ctx.onExit),
-    ...agentHooks(ctx.reloadSkills, ctx.sup, opts.confineReadsTo),
+    ...hostOpts(opts, ctx.durable, undefined, (exit) => {
+      temp?.remove();
+      ctx.onExit(exit);
+    }),
+    ...(mcpFile ? { extraArgs: { 'mcp-config': mcpFile } } : {}),
+    ...agentHooks(ctx.reloadSkills, ctx.sup, () => ctx.live.mode, opts.confineReadsTo),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     ...(opts.maxTurns !== undefined ? { maxTurns: opts.maxTurns } : {}),
     disallowedTools: disallowedToolsFor(opts),
@@ -374,8 +387,8 @@ export async function claudeQueryOptions(
     ...(opts.settingSources !== undefined ? { settingSources: opts.settingSources } : {}),
     ...inferenceProfileOptions(opts),
     ...answer,
-    ...(mcpServers !== undefined || answer.mcpServers !== undefined
-      ? { mcpServers: { ...mcpServers, ...answer.mcpServers } }
+    ...(mcp !== undefined || answer.mcpServers !== undefined
+      ? { mcpServers: { ...mcp?.inline, ...answer.mcpServers } }
       : {}),
   };
 }

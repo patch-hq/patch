@@ -41,6 +41,12 @@ describe('pad editor in a browser', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-test',
@@ -141,6 +147,30 @@ describe('pad editor in a browser', () => {
     expect(Math.round(after.width)).toBe(Math.round(box.width));
     expect(Math.round(after.height)).toBe(Math.round(box.height));
     expect((await pending(frameUrl)).map((c) => c.kind)).toEqual([]);
+    await ctx.close();
+  });
+
+  it('phone: a double-tap on text is finished inside the design, so the keyboard can rise', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ ...pw.devices['Pixel 7'] });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    const design = page.frameLocator('#frame');
+    await design.locator('#t').waitFor();
+    const box = (await design.locator('#t').boundingBox())!;
+    const at = [box.x + 10, box.y + box.height / 2] as const;
+    await page.touchscreen.tap(...at);
+    await page.touchscreen.tap(...at);
+    await expect.poll(() => design.locator('#t').getAttribute('contenteditable')).not.toBe(null);
+    // Android shows the keyboard only for a focus made under the document's own tap.
+    const tapped = await design
+      .locator('#t')
+      .evaluate(
+        () =>
+          (navigator as unknown as { userActivation: { hasBeenActive: boolean } }).userActivation
+            .hasBeenActive,
+      );
+    expect(tapped).toBe(true);
     await ctx.close();
   });
 
