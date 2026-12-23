@@ -155,6 +155,7 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "GET /api/webhook-access",
   "PUT /api/webhook-access "x"",
   "GET /api/webhook-subscriptions",
+  "PUT /api/jobs/x/outside-access {"full":"x"}",
   "DELETE /api/webhook-subscriptions/x",
   "GET /api/webhook-subscriptions/x",
   "POST /api/webhook-subscriptions/x/x",
