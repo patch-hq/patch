@@ -4,7 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -25,6 +25,7 @@ import { RelayService } from '../src/relay-service.js';
 import { RELAY_KEY, openServerSecrets } from '../src/server-secrets.js';
 
 let dir: string;
+let downloads: string;
 let relay: RelayServerHandle;
 let service: RelayService;
 let close: () => Promise<void>;
@@ -45,9 +46,9 @@ beforeEach(async () => {
   delete process.env['PATCH_PUBLIC_URL'];
   delete process.env['PATCH_SERVER_URL'];
   dir = mkdtempSync(join(tmpdir(), 'patch-relay-svc-'));
-  // A published host build, which a join command is only given for.
-  const downloads = join(dir, 'downloads');
-  mkdirSync(downloads);
+  // A published host build, which a join command is only given for. Outside the
+  // data folder, which holds nothing but the account layout.
+  downloads = mkdtempSync(join(tmpdir(), 'patch-relay-downloads-'));
   writeFileSync(
     join(downloads, 'host-latest.json'),
     JSON.stringify({ version: '1.2.3', artifacts: [] }),
@@ -82,6 +83,7 @@ afterEach(async () => {
   await close();
   await relay.close();
   rmSync(dir, { recursive: true, force: true });
+  rmSync(downloads, { recursive: true, force: true });
 });
 
 const device = () => {
