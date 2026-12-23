@@ -1175,32 +1175,88 @@ First use (design/screen-first-use). The card is one line, `Screen control on
 Accessibility`), a short note, and the buttons. Once approved, a call that is
 `blocked` by a macOS permission does not fail at once: the host shows the
 system's own prompt for it, once, and the call waits up to 10 minutes while the
-host asks again every 2 seconds, reporting the action as `Waiting for
-<permission>` so Stop cancels it. A Screen Recording grant reaches only a
+host asks again every 2 seconds, with the session's `waitingFor` naming it so Stop cancels it. A Screen Recording grant reaches only a
 freshly started helper, so the host restarts it while waiting. The card shows
 `Waiting for <host>` with Open again (opens the pane) and Cancel (Stop), then
 `Ready` once the grant lands and the agent carries on. Screen Recording is asked
 for only when a call first needs pixels. Past 10 minutes the call fails
 `screen_blocked`.
 
-The person comes first. The host watches for real input from the computer's own
-mouse and keyboard (not its own synthetic events). Input during an agent action
-stops that action, and the call fails with `user_was_driving`; the next call
-goes through the mode again, so under Ask when in use it now asks. Stop
-(below) fails the in-flight call with `screen_stopped`, whose message tells the
-agent not to retry unless the user asks.
+The session. A computer has one screen, so it has at most one screen session:
+the chat using it, when it began, the action it last took, and who has control
+(`driver`: `agent` or `user`). The host's `ScreenSession` is the only owner of
+that state; the banner, the chat bar, the phone and Settings all show it and
+none works it out for itself.
 
-Watching and stopping. The Computer use status (`06-threads-manager-speakers.md`
-§ Screen tools) carries, per host: whether an action is running, its plain-language label
-("Pressing Load unpacked"), since when, and the chat it belongs to. The chat
-shows a bar while it is using the screen — the host's name, the action, the
-elapsed time, Watch (the agent's latest screenshot, or the latest accessibility
-summary at `controls` reach) and Stop. Settings → Computer use shows the same
-`Patch is using <host> right now` banner with `Stop now`.
+- It begins with a chat's first gated `patch_screen_*` call and covers the time
+  between calls. `patch_screen_status` does not begin one.
+- It ends when the chat comes to rest, when Stop is pressed, when the host is
+  set to Disabled, or 2 minutes after the last screen call finished while the
+  agent has control.
+- Another chat's call waits for the session to end, in order, up to 10 minutes,
+  then fails `screen_busy` naming the chat that has it.
+- While a call waits on a system permission the session carries it as
+  `waitingFor`.
+
+The person comes first. Any input from this computer's own mouse or keyboard
+during a session, between actions included, takes control (`driver: 'user'`), as
+does Take over in the chat or on the phone.
+
+- An action in progress stops at once, releasing any button or key it holds,
+  and fails `user_was_driving`. With none in progress, the chat's next call
+  fails with it. So the agent is told once, straight away.
+- Every later call waits until the person hands back. The first one after that
+  goes ahead if it only reads (`_look`, `_screenshot`); one that acts fails
+  `user_was_driving`, because the refs and coordinates it was chosen from may be
+  out of date. A call that waits 10 minutes fails `user_driving`, telling the
+  agent to say it is waiting and end its turn.
+- Hand back is always the person's own choice, from the banner, the chat or the
+  phone; nothing hands back on a timer. Input that carries on from pressing Hand
+  back does not take over again: taking over re-arms once the mouse and keyboard
+  have been still for 1 second.
+- Taking over spends the chat's approval, so under Ask when in use and Always
+  ask the next call asks again after the hand back.
+
+Stop ends the session. An action or wait in progress fails `screen_stopped`,
+and every `patch_screen_*` call of that chat but `_status` fails the same way
+until a person next sends that chat a message; a message from an agent, a job or
+a wake does not lift it. Stop from the banner or the chat affects that chat's
+screen use only. Stop in Settings → Computer use is host-wide: the session and
+every agent browser.
+
+On the computer. While a session is open the computer itself says so
+(design/screen-takeover), over every app, full-screen ones included, on every
+display, and whether or not the Patch app is open:
+
+- The agent has control: a border in the accent colour round each display, and
+  at the top of the main one a banner, `Patch is using this Mac`, the chat's
+  name, `Move the mouse to take over` and Stop. There is no Take over button
+  here: reaching for it already takes over.
+- The person has control: a thin neutral border, and `You have control`, `Hand
+back` and Stop, with Stop in the place it had.
+
+The border passes every click through. The banner never takes focus, and moves
+to the bottom of the display while the agent acts at a point beneath it. Neither
+appears in the agent's screenshots, and the agent's own synthetic events cannot
+press the buttons. The banner is drawn by the process that posts the input, so
+one cannot run without the other; if it cannot be drawn, the action fails rather
+than going ahead unseen. Linux has no banner: the chat, the phone and input at
+the computer work the same there.
+
+Telling a person from the agent. On macOS the helper listens to the input stream
+and reads which process each event came from: any event it did not post itself
+is a person's. Linux reports only when input last happened, so its driver
+compares that with its own last event before each post and at the start of each
+call.
+
+Watching. `chat.state` carries the session of the chat that has it (`screen`,
+`03-wire-protocol.md`), so a surface that joins late shows it without asking.
+Settings → Computer use reads the same session through the Computer use status
+(`06-threads-manager-speakers.md` § Screen tools).
 
 Platform helpers. On macOS a small signed native helper, `patch-screen`, ships
 inside the host's app bundle (so it shares the bundle's privacy grants) and
-does the accessibility, capture and input work. On Linux the host talks to
+does the accessibility, capture and input work, and draws the banner. On Linux the host talks to
 AT-SPI and the portal over D-Bus itself, and on X11 uses XTEST through
 `xdotool` and captures with the X server directly; a missing system package
 fails the tool naming the package to install, with no fallback.
