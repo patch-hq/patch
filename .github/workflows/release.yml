@@ -522,7 +522,11 @@ jobs:
           # 65536 fd limit ran out (EMFILE) once the bundle grew. Lift the kernel ceiling first so
           # the ulimit takes, and print what applied. No fallback: if this fails the run says so.
           sudo sysctl -w kern.maxfiles=1048576 kern.maxfilesperproc=1048000
-          ulimit -n 1000000
+          # A self-hosted runner's launchd hard limit can sit below 1000000 and refuses a higher
+          # soft limit, so take the most the runner allows.
+          hard="$(ulimit -Hn)"
+          if [ "$hard" = unlimited ] || [ "$hard" -gt 1000000 ]; then hard=1000000; fi
+          ulimit -n "$hard"
           echo "fd limit for signing: $(ulimit -n)"
           # electron-builder wants the name without its "Developer ID Application: " prefix.
           export CSC_NAME="${IDENTITY#Developer ID Application: }" APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8"
