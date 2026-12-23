@@ -81,7 +81,10 @@ describe('/internal/hosts', () => {
     const { app } = await setup(() => ({ status: 500, body: {} }));
     const res = await app.inject({ method: 'GET', url: '/internal/hosts', headers: AUTH });
     expect(res.statusCode).toBe(500);
-    expect(res.json()).toMatchObject({ error: 'server_refused' });
+    expect(res.json()).toEqual({
+      error: 'server_refused',
+      message: 'GET /api/hosts: server answered 500',
+    });
   });
 });
 

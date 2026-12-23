@@ -4,7 +4,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
-import { authed } from '../http/authed.js';
+import { replyForbidden } from '../caller/authority.js';
+import { namesAnotherHost, senderOf } from '../caller/caller.js';
+import { authed, called } from '../http/authed.js';
 import { respond, type HostCalls } from './host-call.js';
 import type { ChatRoutesDeps } from './index.js';
 
@@ -61,15 +63,16 @@ export function registerCatalogRoutes(
 
   app.get(
     '/api/models',
-    authed(deps.registry, async (req, reply, auth) => {
+    called(async (req, reply, caller) => {
       const q = HostQuery.safeParse(req.query);
       if (!q.success) {
         return reply.code(400).send({ error: 'invalid query', issues: q.error.issues });
       }
       const { hostId } = q.data;
+      if (namesAnotherHost(caller, hostId)) return replyForbidden(req, reply);
       const unknownHost = checkRegisteredHost(deps.registry, hostId);
       if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
-      const result = await requestModels(calls, auth.surfaceId, hostId);
+      const result = await requestModels(calls, senderOf(caller), hostId);
       if (result === 'timeout') return reply.code(504).send({ error: 'daemon_timeout' });
       // A host whose second credential expired still offers the first backend's models: both lists go back and the
       // picker shows the error against the failing backend. Only a host where nothing resolved is an error.
@@ -90,16 +93,17 @@ export function registerCatalogRoutes(
 
   app.get(
     '/api/hosts/backends',
-    authed(deps.registry, async (req, reply, auth) => {
+    called(async (req, reply, caller) => {
       const q = HostQuery.safeParse(req.query);
       if (!q.success) {
         return reply.code(400).send({ error: 'invalid query', issues: q.error.issues });
       }
       const { hostId } = q.data;
+      if (namesAnotherHost(caller, hostId)) return replyForbidden(req, reply);
       const unknownHost = checkRegisteredHost(deps.registry, hostId);
       if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       const result = await calls.call(
-        auth.surfaceId,
+        senderOf(caller),
         'patch.backends.response',
         MODELS_TIMEOUT_MS,
         (requestId) => ({
