@@ -1,6 +1,7 @@
 import {
   encode,
   isHostAddressedSurfaceEvent,
+  sentBy,
   CLOSE_MALFORMED_FRAME,
   VOICE_APP_FORBIDDEN,
   voiceAppMaySend,
@@ -25,7 +26,7 @@ export type SurfaceFramesDeps = SurfaceFrameDeps &
   HostFrameDeps &
   CallFrameDeps & { registry: Pick<Registry, 'isRegisteredHost' | 'registeredHostIds'> };
 
-/** What a surface sends, by frame type. A type with no entry is refused and its socket closed. */
+/** The handler of each frame type a surface may send (`EVENT_DIRECTIONS`). */
 export function surfaceFrameTable(deps: SurfaceFramesDeps): FrameTable {
   return {
     ...surfaceFrames(deps),
@@ -115,12 +116,13 @@ export class SurfaceFrames {
       return;
     }
 
-    const handler = this.handlers.get(event.type);
-    if (!handler) {
+    if (!sentBy('surface', event.type)) {
       slog.warn({ type: event.type }, 'rejecting surface→server frame of disallowed type');
       serverClose(conn.socket, CLOSE_MALFORMED_FRAME, 'frame type not valid surface→server');
       return;
     }
+    const handler = this.handlers.get(event.type);
+    if (!handler) throw new Error(`no handler for surface frame type ${event.type}`);
     void Promise.resolve(handler(event as never, conn, slog)).catch((err: unknown) =>
       slog.error({ err, type: event.type }, 'ws: handling a surface frame failed'),
     );

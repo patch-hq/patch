@@ -197,10 +197,10 @@ describe('InboundHostLink', () => {
     });
     const fs = fakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
-    const frame = encode({ type: 'host.online', hostId: 'd1' } as WireEvent);
+    const frame = encode({ type: 'host.restarting', hostId: 'd1', reason: 'restart' } as WireEvent);
     expect(() => fs.emit('message', Buffer.from(frame))).not.toThrow();
     await waitFor(() => received.length === 1, 1000);
-    expect(received.map((e) => e.type)).toContain('host.online');
+    expect(received.map((e) => e.type)).toContain('host.restarting');
     // The in-process stand-in behaves the same.
     const inproc = new InProcessHostLink();
     const seen: WireEvent[] = [];
@@ -211,7 +211,7 @@ describe('InboundHostLink', () => {
       seen.push(e);
     });
     expect(() => inproc.injectHostEvent({ type: 'host.online', hostId: 'd1' })).not.toThrow();
-    await inproc.emit({ type: 'host.online', hostId: 'd1' });
+    await inproc.emit({ type: 'host.restarting', hostId: 'd1', reason: 'restart' });
     expect(seen).toHaveLength(2);
   });
 
@@ -238,9 +238,11 @@ describe('InboundHostLink', () => {
     sockets.push(client);
     link.attach(server, 'd1', EPOCH);
 
-    client.send(encode({ type: 'host.online', hostId: 'd1' } satisfies WireEvent));
+    client.send(
+      encode({ type: 'host.restarting', hostId: 'd1', reason: 'restart' } satisfies WireEvent),
+    );
     await waitFor(() => received.length === 1, 1000);
-    expect(received[0]?.type).toBe('host.online');
+    expect(received[0]?.type).toBe('host.restarting');
   });
 
   it('takes an outbox frame as the event it carries, then acknowledges its position', async () => {
@@ -827,7 +829,10 @@ describe('InboundHostLink', () => {
       received.push(e);
     });
     // Stale 'message' on the now-detached first socket must be ignored.
-    first.emit('message', encode({ type: 'host.online', hostId: 'd1' } satisfies WireEvent));
+    first.emit(
+      'message',
+      encode({ type: 'host.restarting', hostId: 'd1', reason: 'restart' } satisfies WireEvent),
+    );
     expect(received).toHaveLength(0);
   });
 
@@ -840,14 +845,14 @@ describe('InboundHostLink', () => {
       received.push(e);
     });
     const full = Buffer.from(
-      encode({ type: 'host.online', hostId: 'd1' } satisfies WireEvent),
+      encode({ type: 'host.restarting', hostId: 'd1', reason: 'restart' } satisfies WireEvent),
       'utf8',
     );
     const mid = Math.floor(full.length / 2);
     fs.emit('message', [full.subarray(0, mid), full.subarray(mid)]);
     await waitFor(() => received.length === 1, 1000);
     expect(received).toHaveLength(1);
-    expect(received[0]?.type).toBe('host.online');
+    expect(received[0]?.type).toBe('host.restarting');
   });
 
   it('logs but does not throw on a socket error event (close follows separately)', () => {
