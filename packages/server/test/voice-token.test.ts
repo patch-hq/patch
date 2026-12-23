@@ -53,6 +53,12 @@ describe('POST /api/voice/token', () => {
       label: 'browser',
       issuedAt: 1,
     });
+    registry.upsertSurface({
+      surfaceId: 'srf-device-1',
+      surfaceKind: 'voice-device',
+      label: 'kitchen',
+      issuedAt: 1,
+    });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({
       logger: false,
@@ -308,7 +314,7 @@ describe('POST /api/voice/token', () => {
 
   it('rejects a revoked surface with 401', async () => {
     const { built, credential, registry } = await makeApp();
-    registry.revoke('srf-web-1');
+    registry.revokeSurface('srf-web-1');
     try {
       const res = await built.app.inject({
         method: 'POST',

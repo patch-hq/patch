@@ -56,7 +56,7 @@ describe('host-addressing gate', () => {
       expect(registry.registeredHostIds()).toEqual([REGISTERED]);
       expect(registry.isRegisteredHost(REGISTERED)).toBe(true);
       expect(registry.isRegisteredHost(UNREGISTERED)).toBe(false);
-      registry.revoke(REGISTERED);
+      registry.revokeHost(REGISTERED);
       // A revoked host is no longer addressable — a frame naming it must be
       // refused exactly like one naming a host that never existed.
       expect(registry.registeredHostIds()).toEqual([]);

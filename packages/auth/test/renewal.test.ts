@@ -46,7 +46,7 @@ function renew(
     signature: sign(device.privateKey, credential, NOW),
     userPublicKey: account.publicKey,
     userPrivateKey: account.privateKey,
-    isRevoked: () => false,
+    refused: () => false,
     now: NOW,
     ...over,
   });
@@ -102,7 +102,7 @@ describe('renewSurfaceCredential', () => {
 
   it('refuses a revoked surface', async () => {
     const old = await expired({ pubkey: device.publicKey });
-    expect(await renew(old, { isRevoked: () => true })).toEqual({ ok: false, reason: 'revoked' });
+    expect(await renew(old, { refused: () => true })).toEqual({ ok: false, reason: 'revoked' });
   });
 
   it('refuses a credential signed by another account', async () => {
@@ -182,7 +182,7 @@ describe('bindDeviceKey', () => {
       signature: sign(device.privateKey, result.credential, later),
       userPublicKey: account.publicKey,
       userPrivateKey: account.privateKey,
-      isRevoked: () => false,
+      refused: () => false,
       now: later,
     });
     expect(renewed.ok).toBe(true);

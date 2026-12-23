@@ -287,7 +287,7 @@ describe('auth REST routes', () => {
       });
       expect(no.statusCode).toBe(403);
       // Revoking the screen ends it.
-      registry.revoke('scr-1');
+      registry.revokeSurface('scr-1');
       const gone = await app.inject({
         method: 'GET',
         url: '/api/auth/me',
@@ -321,7 +321,7 @@ describe('auth REST routes', () => {
       label: 'old Mac',
       issuedAt: 3,
     });
-    registry.revoke('srf-old');
+    registry.revokeSurface('srf-old');
     registry.registerPushToken({
       surfaceId: 'srf-mob',
       accountId: registry.getAccount()!.accountId,
@@ -578,7 +578,7 @@ describe('auth REST routes', () => {
         payload: { id: 'srf-target' },
       });
       expect(noAuth.statusCode).toBe(401);
-      expect(registry.isRevoked('srf-target')).toBe(false);
+      expect(registry.isSurfaceRevoked('srf-target')).toBe(false);
 
       const jwt = await surfaceBearer(user, 'srf-revoker');
       const ok = await app.inject({
@@ -588,7 +588,7 @@ describe('auth REST routes', () => {
         payload: { id: 'srf-target' },
       });
       expect(ok.statusCode).toBe(200);
-      expect(registry.isRevoked('srf-target')).toBe(true);
+      expect(registry.isSurfaceRevoked('srf-target')).toBe(true);
 
       const missing = await app.inject({
         method: 'POST',
@@ -743,7 +743,7 @@ describe('auth REST routes', () => {
       label: 'browser',
       issuedAt: 1,
     });
-    registry.revoke('srf-revoked');
+    registry.revokeSurface('srf-revoked');
     const jwt = await surfaceBearer(user, 'srf-revoked');
     const { app } = await makeApp(registry);
     try {
@@ -986,19 +986,17 @@ describe('auth REST routes', () => {
         payload: { id: 'daemon-1' },
       });
       expect(res.statusCode).toBe(200);
-      expect(registry.isRevoked('daemon-1')).toBe(true);
+      expect(registry.isHostRevoked('daemon-1')).toBe(true);
     } finally {
       await app.close();
     }
   });
 
-  it('GET /api/auth/me falls back to the JWT claims when the surface is not yet in the registry', async () => {
+  it('GET /api/auth/me refuses a signed credential whose surface has no record', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(112));
     const registry = Registry.load(dir);
     bootstrap(registry, user);
-    // Mint a credential for a surfaceId that was never upserted into the
-    // registry (simulates a freshly-paired surface racing the mirror).
-    const jwt = await surfaceBearer(user, 'srf-not-yet-registered', 'desktop', 'new mac');
+    const jwt = await surfaceBearer(user, 'srf-not-registered', 'desktop', 'new mac');
     const { app } = await makeApp(registry);
     try {
       const res = await app.inject({
@@ -1006,16 +1004,7 @@ describe('auth REST routes', () => {
         url: '/api/auth/me',
         headers: { authorization: `Bearer ${jwt}` },
       });
-      expect(res.statusCode).toBe(200);
-      const body = res.json() as {
-        surface: { surfaceId: string; surfaceKind: string; label: string };
-      };
-      expect(body.surface).toEqual({
-        surfaceId: 'srf-not-yet-registered',
-        surfaceKind: 'desktop',
-        label: 'new mac',
-        issuedAt: expect.any(Number),
-      });
+      expect(res.statusCode).toBe(401);
     } finally {
       await app.close();
     }
@@ -1260,7 +1249,7 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
         payload: { id: 'srf-target' },
       });
       expect(res.statusCode).toBe(200);
-      expect(registry.isRevoked('srf-target')).toBe(true);
+      expect(registry.isSurfaceRevoked('srf-target')).toBe(true);
     } finally {
       await app.close();
     }
@@ -1737,6 +1726,31 @@ describe('surface-initiated add-daemon pairing (G4-9)', () => {
       const { nonce, expiresAt } = res.json() as { nonce: string; expiresAt: number };
       expect(nonce.length).toBeGreaterThan(8);
       expect(expiresAt).toBeGreaterThan(Date.now());
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('a host cannot register under an id a surface holds', async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(96));
+    const registry = Registry.load(dir);
+    bootstrap(registry, user);
+    registry.upsertSurface({ surfaceId: 'srf-web', surfaceKind: 'web', label: 'b', issuedAt: 1 });
+    const { app } = await makeApp(registry);
+    try {
+      const startRes = await app.inject({
+        method: 'POST',
+        url: '/api/auth/daemon/pair/start',
+        headers: { authorization: `Bearer ${await surfaceBearer(user, 'srf-web')}` },
+      });
+      const { nonce } = startRes.json() as { nonce: string };
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/auth/daemon/register/complete',
+        payload: hostBody({ nonce, hostId: 'srf-web', label: 'mac' }, 97),
+      });
+      expect(res.statusCode).toBe(409);
+      expect(registry.getDaemonKey('srf-web')).toBeNull();
     } finally {
       await app.close();
     }

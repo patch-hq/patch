@@ -4,7 +4,7 @@
 // atomically via temp + rename. fsync before rename so a crash mid-write
 // doesn't leave partial data.
 //
-// Implements `RevocationStoreInterface` from @patch/auth so the server's
+// Holds what `@patch/auth` checks credentials against, so the server's
 // auth gate can plug straight in.
 
 import {
@@ -18,15 +18,11 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { writeJsonDurable } from './account-data.js';
 import { isLocalSurfaceId } from './local-admin.js';
 import type { SealedStore } from './sealed-store.js';
 import { ACCOUNT_SIGNING_KEY, openServerSecrets } from './server-secrets.js';
-import {
-  generateUserKeypair,
-  SURFACE_KINDS,
-  type RevocationStoreInterface,
-  type UserKeypair,
-} from '@patch/auth';
+import { generateUserKeypair, SURFACE_KINDS, type UserKeypair } from '@patch/auth';
 import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
 
 const SurfaceRecord = z
@@ -53,6 +49,42 @@ const SurfaceRecord = z
   })
   .strict();
 export type SurfaceRecord = z.infer<typeof SurfaceRecord>;
+
+/** How long after its issue a credential may bind a key to a surface that has none on record. */
+export const KEY_BINDING_WINDOW_SECONDS = 24 * 60 * 60;
+
+/** How long after the upgrade sign-ins from before it may still bind their key. */
+export const KEY_BINDING_GRACE_SECONDS = 30 * 24 * 60 * 60;
+
+/**
+ * Which of a surface's sign-ins still count, and the key it proved, are kept in
+ * their own files, not the registry: an older server reads the registry
+ * strictly, and an installer may roll back to one. The grace file holds when the
+ * grace ends, and its presence says the credentials file must be there too.
+ */
+export const KEY_BINDING_GRACE_FILE = 'key-binding-grace';
+export const SURFACE_CREDENTIALS_FILE = 'surface-credentials.json';
+
+const SurfaceCredentials = z
+  .object({
+    /**
+     * Unix seconds of the device's latest pairing. A credential issued before it
+     * belongs to an earlier pairing and is dead. Absent on a surface paired
+     * before this was kept: every credential of it stands until it pairs again.
+     */
+    credentialsFrom: z.number().int().optional(),
+    /**
+     * The device key this surface has proved it holds (by renewing, or by binding
+     * it). Once set, no other key renews or binds it until it pairs again.
+     */
+    devicePublicKey: z.string().min(1).optional(),
+  })
+  .strict();
+export type SurfaceCredentials = z.infer<typeof SurfaceCredentials>;
+
+const SurfaceCredentialsFile = z
+  .object({ version: z.literal(1), surfaces: z.record(z.string(), SurfaceCredentials) })
+  .strict();
 
 /** How long a registered host may go without ever reporting in before it is removed. */
 export const UNREPORTED_HOST_TTL_MS = 24 * 60 * 60 * 1000;
@@ -184,13 +216,15 @@ const EMPTY: RegistryFile = {
   daemonKeys: [],
 };
 
-export class Registry implements RevocationStoreInterface {
+export class Registry {
   private state: RegistryFile;
   private readonly path: string;
   /** Original `dataDir` arg from `load()` — used by other server subsystems
    * (e.g. the jobs store) that share the same data directory. */
   readonly dataDir: string;
   private accountPrivateKey: string | null;
+  private keyBindingGraceUntil = 0;
+  private credentials = new Map<string, SurfaceCredentials>();
 
   private constructor(
     path: string,
@@ -209,6 +243,7 @@ export class Registry implements RevocationStoreInterface {
     if (!existsSync(path)) {
       const r = new Registry(path, dataDir, structuredClone(EMPTY), secrets);
       r.flush();
+      r.openSurfaceCredentials(Math.floor(Date.now() / 1000));
       return r;
     }
     const raw = readFileSync(path, 'utf8');
@@ -217,7 +252,49 @@ export class Registry implements RevocationStoreInterface {
     const parsed = RegistryFile.parse(kept);
     const registry = new Registry(path, dataDir, parsed, secrets);
     registry.mergeDuplicateSurfaces();
+    registry.openSurfaceCredentials(Math.floor(Date.now() / 1000));
     return registry;
+  }
+
+  /**
+   * The first start with these files writes them: a server that already has
+   * sign-ins gives them the grace to bind their key, a new one has none to give.
+   * From then on a credentials file that is missing or unreadable stops the
+   * server, since starting without it would let ended sign-ins work again.
+   */
+  private openSurfaceCredentials(nowSec: number): void {
+    const graceFile = join(this.dataDir, KEY_BINDING_GRACE_FILE);
+    const file = join(this.dataDir, SURFACE_CREDENTIALS_FILE);
+    if (!existsSync(graceFile)) {
+      // Credentials first: stopped between the two, the next start is still the first.
+      if (!existsSync(file)) writeJsonDurable(file, { version: 1, surfaces: {} });
+      const until = this.state.surfaces.length > 0 ? nowSec + KEY_BINDING_GRACE_SECONDS : 0;
+      writeJsonDurable(graceFile, until);
+    }
+    const until = Number(readFileSync(graceFile, 'utf8'));
+    if (!Number.isInteger(until)) throw new Error(`${graceFile} does not hold a time`);
+    this.keyBindingGraceUntil = until;
+    if (!existsSync(file)) {
+      throw new Error(
+        `${file} is missing: it says which sign-ins still count. Restore it from a backup of the data folder.`,
+      );
+    }
+    const { surfaces } = SurfaceCredentialsFile.parse(JSON.parse(readFileSync(file, 'utf8')));
+    this.credentials = new Map(Object.entries(surfaces));
+  }
+
+  /** Written before it takes effect, so a write that fails changes nothing. */
+  private setSurfaceCredentials(surfaceId: string, held: SurfaceCredentials): void {
+    const next = new Map(this.credentials).set(surfaceId, held);
+    writeJsonDurable(join(this.dataDir, SURFACE_CREDENTIALS_FILE), {
+      version: 1,
+      surfaces: Object.fromEntries(next),
+    });
+    this.credentials = next;
+  }
+
+  getSurfaceCredentials(surfaceId: string): SurfaceCredentials | undefined {
+    return this.credentials.get(surfaceId);
   }
 
   /** Atomic write: temp + fsync + rename. */
@@ -429,6 +506,73 @@ export class Registry implements RevocationStoreInterface {
     return record;
   }
 
+  /**
+   * A device has just paired or signed in (`issuedAt` is its new credential's).
+   * On a row it already had, every credential from before is dead and the key
+   * it proved is forgotten. `devicePublicKey` is the new pairing's, passed only
+   * by a client that keeps it: no other key then binds this surface.
+   */
+  pairSurface(
+    input: Parameters<Registry['upsertSurface']>[0] & { devicePublicKey?: string },
+  ): SurfaceRecord {
+    const { devicePublicKey, ...surface } = input;
+    // Before the row: stopped between the two, the older sign-ins are already dead.
+    this.setSurfaceCredentials(surface.surfaceId, {
+      credentialsFrom: surface.issuedAt,
+      ...(devicePublicKey !== undefined ? { devicePublicKey } : {}),
+    });
+    return this.upsertSurface(surface);
+  }
+
+  /**
+   * Why the server does not stand behind a correctly signed surface credential,
+   * or null when it does: it must be the credential of a row that exists, is
+   * not revoked, and has not been paired again since it was issued.
+   */
+  surfaceCredentialRefusal(claims: {
+    surface_id: string;
+    iat: number;
+  }): 'unknown' | 'revoked' | 'superseded' | null {
+    const row = this.getSurface(claims.surface_id);
+    if (!row) return 'unknown';
+    if (row.revoked === true) return 'revoked';
+    const from = this.getSurfaceCredentials(claims.surface_id)?.credentialsFrom;
+    if (from !== undefined && claims.iat < from) return 'superseded';
+    return null;
+  }
+
+  /** Whether `publicKey` may renew this surface: it has proved no other. */
+  surfaceKeyAllows(surfaceId: string, publicKey: string): boolean {
+    const proved = this.getSurfaceCredentials(surfaceId)?.devicePublicKey;
+    return proved === undefined || proved === publicKey;
+  }
+
+  /**
+   * Whether a live credential may bind `publicKey`. The key on record always
+   * may. A surface with none takes one only from a fresh credential (or during
+   * the upgrade's grace), so an old copy of a credential cannot make itself
+   * renewable with a key of its own.
+   */
+  surfaceBindAllows(
+    claims: { surfaceId: string; issuedAt: number },
+    publicKey: string,
+    nowSec: number,
+  ): boolean {
+    if (!this.getSurface(claims.surfaceId)) return false;
+    const proved = this.getSurfaceCredentials(claims.surfaceId)?.devicePublicKey;
+    if (proved !== undefined) return proved === publicKey;
+    return (
+      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS || nowSec < this.keyBindingGraceUntil
+    );
+  }
+
+  /** The surface has proved it holds `publicKey` (the caller checked `surfaceKeyAllows`). */
+  recordSurfaceKey(surfaceId: string, publicKey: string): void {
+    const held = this.getSurfaceCredentials(surfaceId);
+    if (!this.getSurface(surfaceId) || held?.devicePublicKey === publicKey) return;
+    this.setSurfaceCredentials(surfaceId, { ...held, devicePublicKey: publicKey });
+  }
+
   // --- host keys (one record per registered host) ---
 
   /** The record for one host, or null if that host is not registered. */
@@ -601,44 +745,37 @@ export class Registry implements RevocationStoreInterface {
     this.flush();
   }
 
-  // --- revocation (RevocationStoreInterface) ---
+  // --- revocation ---
+  // Surfaces and hosts are named separately: an id is only ever looked up among
+  // the kind the caller means, so a host cannot stand in front of a surface.
 
-  revoke(id: string): void {
-    if (!id || typeof id !== 'string') {
-      throw new Error('Registry.revoke: id required');
-    }
-    const idx = this.state.surfaces.findIndex((s) => s.surfaceId === id);
-    if (idx >= 0) {
-      const surface = this.state.surfaces[idx];
-      // idx >= 0 comes straight from findIndex on this same array with no
-      // intervening await, so surfaces[idx] is always defined here —
-      // unreachable via the public API; defensive-only against a future
-      // refactor that adds concurrency to this method.
-      /* v8 ignore next */
-      if (!surface) throw new Error('Registry.revoke: lost surface mid-update');
-      this.state.surfaces[idx] = { ...surface, revoked: true };
-      this.removePushTokenForSurface(id);
-      this.flush();
-      return;
-    }
-    const dIdx = this.state.daemonKeys.findIndex((d) => d.hostId === id);
-    if (dIdx >= 0) {
-      const rec = this.state.daemonKeys[dIdx] as DaemonKeyRecord;
-      this.state.daemonKeys[dIdx] = { ...rec, revoked: true };
-      this.flush();
-      return;
-    }
-    throw new Error(`Registry.revoke: no surface or host with id=${id}`);
+  /** Returns false when there is no such surface. */
+  revokeSurface(surfaceId: string): boolean {
+    const idx = this.state.surfaces.findIndex((s) => s.surfaceId === surfaceId);
+    const surface = this.state.surfaces[idx];
+    if (!surface) return false;
+    this.state.surfaces[idx] = { ...surface, revoked: true };
+    this.removePushTokenForSurface(surfaceId);
+    this.flush();
+    return true;
   }
 
-  isRevoked(id: string): boolean {
-    const surface = this.state.surfaces.find((s) => s.surfaceId === id);
-    if (surface) return surface.revoked === true;
-    const daemon = this.state.daemonKeys.find((d) => d.hostId === id);
-    if (daemon) return daemon.revoked === true;
-    // Unknown id: not revoked, but also not authoritative — caller should
-    // pair this with a "do we know this id at all?" check via getSurface.
-    return false;
+  /** Returns false when there is no such host. */
+  revokeHost(hostId: string): boolean {
+    const idx = this.state.daemonKeys.findIndex((d) => d.hostId === hostId);
+    const rec = this.state.daemonKeys[idx];
+    if (!rec) return false;
+    this.state.daemonKeys[idx] = { ...rec, revoked: true };
+    this.flush();
+    return true;
+  }
+
+  isSurfaceRevoked(surfaceId: string): boolean {
+    return this.getSurface(surfaceId)?.revoked === true;
+  }
+
+  isHostRevoked(hostId: string): boolean {
+    return this.state.daemonKeys.find((d) => d.hostId === hostId)?.revoked === true;
   }
 
   // --- Expo push tokens (group 11) ---

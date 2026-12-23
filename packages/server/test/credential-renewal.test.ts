@@ -89,7 +89,7 @@ describe('POST /api/auth/renew', () => {
   });
 
   it('refuses a revoked surface', async () => {
-    registry.revoke('phone-1');
+    registry.revokeSurface('phone-1');
     const res = await post(proof(credential));
     expect(res.statusCode).toBe(403);
     expect(res.json()).toEqual({ error: 'revoked' });
@@ -184,8 +184,52 @@ describe('POST /api/auth/device-key', () => {
     expect((await inject('/api/auth/device-key', keyProof(live))).statusCode).toBe(401);
   });
 
+  it('refuses a second key once the surface has proved one', async () => {
+    expect((await inject('/api/auth/device-key', keyProof(live), live)).statusCode).toBe(200);
+    const other = generateUserKeypair(() => new Uint8Array(32).fill(43));
+    const otherKey = createPrivateKey({
+      key: { kty: 'OKP', crv: 'Ed25519', d: other.privateKey, x: other.publicKey },
+      format: 'jwk',
+    });
+    const at = Math.floor(Date.now() / 1000);
+    const res = await inject(
+      '/api/auth/device-key',
+      {
+        publicKey: other.publicKey,
+        at,
+        signature: b64url(
+          sign(null, Buffer.from(deviceKeyProofMessage(live, other.publicKey, at)), otherKey),
+        ),
+      },
+      live,
+    );
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: 'this credential cannot bind a new device key' });
+  });
+
+  it('a credential from before the device paired again is refused', async () => {
+    registry.pairSurface({
+      surfaceId: 'phone-1',
+      surfaceKind: 'mobile',
+      label: 'Pixel',
+      issuedAt: Math.floor(Date.now() / 1000),
+      deviceId: 'android-1',
+    });
+    expect((await inject('/api/auth/device-key', keyProof(live), live)).statusCode).toBe(401);
+  });
+
+  it('a correctly signed credential for a surface the registry never held is refused', async () => {
+    const stray = await mintSurfaceCredential({
+      userPrivateKey: account.privateKey,
+      surfaceId: 'never-registered',
+      surfaceKind: 'web',
+      label: 'x',
+    });
+    expect((await inject('/api/auth/device-key', keyProof(stray), stray)).statusCode).toBe(401);
+  });
+
   it('refuses a revoked surface', async () => {
-    registry.revoke('phone-1');
+    registry.revokeSurface('phone-1');
     expect((await inject('/api/auth/device-key', keyProof(live), live)).statusCode).toBe(401);
   });
 
@@ -218,6 +262,12 @@ describe('401 for an expired credential', () => {
       const registry = Registry.load(dir);
       registry.bootstrapAccount({ keypair: account });
       const now = Math.floor(Date.now() / 1000);
+      registry.upsertSurface({
+        surfaceId: 'web-1',
+        surfaceKind: 'web',
+        label: 'Chrome',
+        issuedAt: 1,
+      });
       const expired = await mintSurfaceCredential({
         userPrivateKey: account.privateKey,
         surfaceId: 'web-1',

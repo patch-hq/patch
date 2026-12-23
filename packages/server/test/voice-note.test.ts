@@ -438,7 +438,7 @@ describe('POST /api/voice/note', () => {
 
   it('rejects a revoked surface', async () => {
     const { built, jwt, registry } = await makeApp();
-    registry.revoke('srf-mobile-1');
+    registry.revokeSurface('srf-mobile-1');
     try {
       const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
       const res = await built.app.inject({
