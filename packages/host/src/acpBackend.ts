@@ -115,7 +115,7 @@ export class AcpBackend implements Pick<SdkBackend, 'openChatSession'> {
       agent,
       command,
       env: {
-        ...this.registry.env(agent, opts.accountId),
+        ...(await this.registry.env(agent, opts.accountId)),
         ...(opts.chatToken !== undefined ? { PATCH_CHAT_TOKEN: opts.chatToken } : {}),
       },
       clientVersion: this.clientVersion,

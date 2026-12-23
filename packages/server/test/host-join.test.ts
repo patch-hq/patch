@@ -63,13 +63,15 @@ describe('Add a computer or server', () => {
     const auth = { authorization: `Bearer ${jwt}` };
     return {
       app: built.app,
+      auth,
       start: () =>
         built.app.inject({ method: 'POST', url: '/api/auth/daemon/join/start', headers: auth }),
       status: (code: string) =>
         built.app.inject({
-          method: 'GET',
-          url: `/api/auth/daemon/join/status?code=${encodeURIComponent(code)}`,
+          method: 'POST',
+          url: '/api/auth/daemon/join/status',
           headers: auth,
+          payload: { code },
         }),
       progress: (body: unknown) =>
         built.app.inject({
@@ -90,7 +92,7 @@ describe('Add a computer or server', () => {
       const body = res.json();
       expect(body.via).toBe('public');
       expect(body.command).toBe(
-        `curl -fsSL https://patch.example/api/daemon/install.sh | sh -s -- --join ${body.code}`,
+        `curl -fsSL https://patch.example/api/daemon/install.sh | PATCH_JOIN_CODE='${body.code}' sh`,
       );
       expect(body.expiresAt - Date.now()).toBeGreaterThan(14 * 60 * 1000);
       expect(body.expiresAt - Date.now()).toBeLessThanOrEqual(15 * 60 * 1000);
@@ -105,7 +107,7 @@ describe('Add a computer or server', () => {
     try {
       const body = (await t.start()).json();
       expect(body.via).toBe('relay');
-      const m = /^curl -fsSL (\S+) \| sh -s -- --join '([^']+)'$/.exec(body.command);
+      const m = /^curl -fsSL (\S+) \| PATCH_JOIN_CODE='([^']+)' sh$/.exec(body.command);
       expect(m).not.toBeNull();
       expect(m![1]).toBe(
         'https://github.com/patch-hq/patch/releases/download/dev-1.2.3/install-host.sh',
@@ -124,7 +126,7 @@ describe('Add a computer or server', () => {
     const t = await boot(true);
     try {
       const body = (await t.start()).json();
-      const m = /^curl -fsSL (\S+) \| sh -s -- --join '([^']+)'$/.exec(body.command);
+      const m = /^curl -fsSL (\S+) \| PATCH_JOIN_CODE='([^']+)' sh$/.exec(body.command);
       expect(m![1]).toBe(
         'https://github.com/patch-hq/patch/releases/download/v2.0.1/install-host.sh',
       );
@@ -204,13 +206,41 @@ describe('Add a computer or server', () => {
         (await t.app.inject({ method: 'POST', url: '/api/auth/daemon/join/start' })).statusCode,
       ).toBe(401);
       expect(
-        (await t.app.inject({ method: 'GET', url: '/api/auth/daemon/join/status?code=x' }))
-          .statusCode,
+        (
+          await t.app.inject({
+            method: 'POST',
+            url: '/api/auth/daemon/join/status',
+            payload: { code: 'x' },
+          })
+        ).statusCode,
       ).toBe(401);
       const { code } = (await t.start()).json();
       expect((await t.progress({ code, stage: 'connected' })).statusCode).toBe(200);
       // A code that was never issued opens nothing.
       expect((await t.progress({ code: 'nope', stage: 'connected' })).statusCode).toBe(404);
+    } finally {
+      await t.app.close();
+    }
+  });
+
+  it('takes the code in a body, and tells a surface that puts it in the URL to update', async () => {
+    publish();
+    const t = await boot(true);
+    try {
+      const { code } = (await t.start()).json();
+      const old = await t.app.inject({
+        method: 'GET',
+        url: `/api/auth/daemon/join/status?code=${encodeURIComponent(code)}`,
+        headers: t.auth,
+      });
+      expect(old.statusCode).toBe(426);
+      expect(old.json().message).toContain('Update Patch');
+      const none = await t.app.inject({
+        method: 'POST',
+        url: '/api/auth/daemon/join/status',
+        headers: t.auth,
+      });
+      expect(none.statusCode).toBe(400);
     } finally {
       await t.app.close();
     }

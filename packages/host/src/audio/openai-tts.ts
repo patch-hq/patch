@@ -10,7 +10,7 @@ import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import { OPENAI_TTS_VOICES } from '@patch/wire/audio';
 import type { TtsVoice } from '@patch/wire';
-import { readKey, type KeySource } from './keySource.js';
+import { hasKey, readKey, type KeySource } from './keySource.js';
 import {
   bodyBytes,
   synthesisFromBytes,
@@ -61,7 +61,7 @@ export class OpenAiTtsBackend implements TtsBackend {
   }
 
   isReady(): boolean {
-    return readKey(this.opts.apiKey) !== undefined;
+    return hasKey(this.opts.apiKey);
   }
 
   async close(): Promise<void> {}
@@ -72,7 +72,7 @@ export class OpenAiTtsBackend implements TtsBackend {
   }
 
   async synthesize(text: string, voice?: string, _opts?: SynthOptions): Promise<TtsSynthesis> {
-    const key = readKey(this.opts.apiKey);
+    const key = await readKey(this.opts.apiKey);
     if (key === undefined) {
       throw new OpenAiTtsError(
         'OpenAI is selected for speech but the account has no OpenAI key. Set it in Settings → Connected services.',

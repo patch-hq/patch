@@ -264,6 +264,39 @@ interface FakeServer {
 }
 
 /**
+ * A settings snapshot as the server sends it to this host. The tests write the
+ * credentials the account has under `secrets`; the server keeps them, tells the
+ * host only that they exist, and hands one over when asked (spec/10).
+ */
+function asServer(event: WireEvent, credentials: Map<string, string>): WireEvent {
+  if (event.type !== 'settings.snapshot') return event;
+  const { claude, providerKeys } = event.secrets;
+  credentials.clear();
+  for (const a of claude) {
+    if (a.credential) credentials.set(`claude:${a.id}`, a.credential.accessToken);
+  }
+  for (const [id, value] of Object.entries(providerKeys)) {
+    credentials.set(`providerKey:${id}`, value as string);
+  }
+  return {
+    ...event,
+    secrets: { claude: [], codex: [], providerKeys: {} },
+    held: {
+      claude: claude.map(({ credential, ...a }) => ({
+        ...a,
+        connected: credential !== null,
+        apiKey: false,
+        ...(credential?.email ? { email: credential.email } : {}),
+        ...(credential?.organizationId ? { organizationId: credential.organizationId } : {}),
+        ...(credential ? { rev: credential.accessToken } : {}),
+      })),
+      codex: [],
+      providerKeys: Object.entries(providerKeys).map(([id, rev]) => ({ id, rev: rev as string })),
+    },
+  };
+}
+
+/**
  * Fake patch-server `/ws` peer: decodes every frame through the real
  * `@patch/wire` codec (so this only accepts genuinely wire-valid frames — same
  * as the real server) and lets the test control exactly when a hello gets its
@@ -292,6 +325,8 @@ async function startFakeServer(): Promise<FakeServer> {
     res.writeHead(404);
     res.end();
   });
+  // What this server holds, by `kind:id`: the host is told only that it is there.
+  const credentials = new Map<string, string>();
   const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
   await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()));
   const port = (httpServer.address() as AddressInfo).port;
@@ -314,6 +349,16 @@ async function startFakeServer(): Promise<FakeServer> {
         event = decode(JSON.stringify(event.event));
       }
       received.push(event);
+      if (event.type === 'credential.request') {
+        const value = credentials.get(`${event.kind}:${event.id}`);
+        ws.send(
+          encode({
+            type: 'credential.response',
+            requestId: event.requestId,
+            ...(value === undefined ? { error: 'The account has none' } : { value }),
+          }),
+        );
+      }
       // Auto-ack jobs RPCs so RemoteJobsStore.list()/etc (which awaits a real
       // patch.jobs.response) doesn't hang for its full timeout in tests that
       // just want to prove the request went out.
@@ -347,7 +392,7 @@ async function startFakeServer(): Promise<FakeServer> {
     port,
     url: `ws://127.0.0.1:${port}/ws`,
     received,
-    send: (event) => current?.send(encode(event)),
+    send: (event) => current?.send(encode(asServer(event, credentials))),
     waitForHello: () =>
       sawHello ? Promise.resolve() : new Promise<void>((resolve) => helloResolvers.push(resolve)),
     authNow: (serverVersion?: string) => {

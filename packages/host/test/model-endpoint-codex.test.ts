@@ -48,13 +48,14 @@ function setup(executable: string, baseUrl = 'http://127.0.0.1:11434/v1') {
     executable,
     onChange: () => {},
   });
-  const endpoints = new ModelEndpointRegistry();
+  // The server holds the key: the host is told only that there is one, and asks.
+  const endpoints = new ModelEndpointRegistry(fetch, async () => 'sk-endpoint-key-1234');
   endpoints.apply(
     [
       { id: 'ollama', label: 'Ollama', api: 'openai', baseUrl },
       { id: 'router', label: 'Router', api: 'anthropic', baseUrl: 'http://127.0.0.1:4000' },
     ],
-    { ollama: 'sk-endpoint-key-1234' },
+    { ollama: 'rev-1' },
   );
   const history = new CodexSessions(join(root, 'history'));
   const backend = new CodexBackend(accounts, history, endpoints);
@@ -286,12 +287,10 @@ describe('the endpoint catalogue', () => {
       reply: () => ({ text: '' }),
     });
     try {
-      const registry = new ModelEndpointRegistry();
+      const registry = new ModelEndpointRegistry(fetch, async () => 'sk-endpoint-key-1234');
       registry.apply(
         [{ id: 'ollama', label: 'Ollama', api: 'openai', baseUrl: `${endpoint.baseUrl}/` }],
-        {
-          ollama: 'sk-endpoint-key-1234',
-        },
+        { ollama: 'rev-1' },
       );
       expect(await registry.models(registry.list()[0]!)).toEqual([
         { id: 'openai/endpoint/ollama/qwen3:8b', label: 'qwen3:8b · Ollama (ChatGPT)' },
@@ -318,7 +317,7 @@ describe('the endpoint catalogue', () => {
     expect(await registry.models(registry.list()[0]!)).toEqual([
       { id: 'claude/endpoint/or/a/b', label: 'a/b · OpenRouter (Claude Code)' },
     ]);
-    expect(registry.claudeLaunch('claude/endpoint/or/a/b')).toEqual({
+    expect(await registry.claudeLaunch('claude/endpoint/or/a/b')).toEqual({
       model: 'a/b',
       baseUrl: 'https://x/api',
     });

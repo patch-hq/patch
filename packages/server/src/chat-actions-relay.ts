@@ -73,6 +73,11 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     message: `no such chat: ${chatId}`,
   });
 
+  const notYours = (chatId: string): Refusal => ({
+    code: 'forbidden',
+    message: `chat ${chatId} is not on the computer that asked to send from it. Nothing was sent.`,
+  });
+
   const removed = (hostId: string, subject: string): Refusal | undefined =>
     registry.isRegisteredHost(hostId)
       ? undefined
@@ -127,10 +132,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     // nothing the host wrote says so.
     const sender = await chatState.open(event.sourceChatId);
     if (sender?.hostId !== fromHostId) {
-      refuse({
-        code: 'forbidden',
-        message: `chat ${event.sourceChatId} is not on the computer that asked to send from it. Nothing was sent.`,
-      });
+      refuse(notYours(event.sourceChatId));
       return;
     }
     const source = {
@@ -218,10 +220,16 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
   };
 
   const spawn = async (event: PatchSpawnEvent, fromHostId: string): Promise<void> => {
+    // `sourceChatId` is `cli` for a spawn no chat asked for, which names no sender.
+    const sender = await chatState.open(event.sourceChatId);
     const refusal =
+      (sender !== undefined && sender.hostId !== fromHostId
+        ? notYours(event.sourceChatId)
+        : undefined) ??
       (event.hostId !== fromHostId && !gate.switchOn()
         ? switchOff('patch_spawn on another computer')
-        : undefined) ?? reach(event.hostId, `computer ${event.hostId}`);
+        : undefined) ??
+      reach(event.hostId, `computer ${event.hostId}`);
     if (refusal) {
       logger.warn(
         { from: fromHostId, target: event.hostId, code: refusal.code },
@@ -238,7 +246,14 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       });
       return;
     }
-    forward(event, fromHostId, event.hostId);
+    const { source: _claimed, ...asked } = event;
+    forward(
+      sender === undefined
+        ? asked
+        : { ...asked, source: { kind: 'chat', chatId: event.sourceChatId, title: sender.name } },
+      fromHostId,
+      event.hostId,
+    );
   };
 
   /** An owning host's answer, on its way back to the host whose agent is waiting inside the tool call. */

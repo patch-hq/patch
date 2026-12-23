@@ -55,13 +55,19 @@ export class ChatSpawner {
       void this.host.intake
         .sendInput(
           req.source === undefined
-            ? { chatId, message: req.prompt, localId }
+            ? {
+                chatId,
+                message: req.prompt,
+                localId,
+                ...(req.origin !== undefined ? { origin: req.origin } : {}),
+              }
             : chatInputToSendOptions({
                 type: 'chat.input',
                 chatId,
                 message: req.prompt,
                 localId,
                 source: req.source,
+                ...(req.origin !== undefined ? { origin: req.origin } : {}),
               }),
         )
         .catch((err: unknown) =>

@@ -7,21 +7,19 @@
 // error naming what is missing; nothing falls back to the host's engine.
 
 import { spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-
-const RELEASES = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models';
+import { loadFirstRun, type PinnedDownloads, type SherpaPin } from './first-run-api';
 
 /** A model this app downloads on demand into its own models folder. */
 export interface LocalModel {
   /** Folder name, inside the models directory, once unpacked. */
   dir: string;
-  url: string;
+  /** Which archive in @patch/auth's pins.json it is unpacked from. */
+  pin: SherpaPin;
   /** What a model folder must hold to be loaded. */
   files: readonly string[];
-  /** Download size, for the prompt that offers it. */
+  /** Download size, for the prompt that offers it; the pin's. */
   bytes: number;
 }
 
@@ -35,16 +33,16 @@ const FILES = ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'to
 export const LOCAL_STT_MODELS: readonly LocalSttModel[] = [
   {
     dir: 'sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8',
-    url: `${RELEASES}/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8.tar.bz2`,
-    files: FILES,
+    pin: 'parakeetLive',
     bytes: 105_913_204,
+    files: FILES,
     role: 'live',
   },
   {
     dir: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
-    url: `${RELEASES}/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2`,
+    pin: 'parakeetAccurate',
+    bytes: 488_251_891,
     files: FILES,
-    bytes: 487_211_443,
     role: 'accurate',
   },
 ];
@@ -92,6 +90,8 @@ export interface DownloadProgress {
 
 export interface DownloadDeps {
   fetchImpl?: typeof fetch;
+  /** The pins and the checked download; a test describes its own archives. */
+  pinned?: PinnedDownloads;
   /** Unpack a `.tar.bz2` into a directory. */
   extract?: (archive: string, into: string) => Promise<void>;
 }
@@ -135,6 +135,7 @@ export async function downloadModels(
   deps: DownloadDeps = {},
 ): Promise<void> {
   const fetchImpl = deps.fetchImpl ?? fetch;
+  const pinned = deps.pinned ?? loadFirstRun();
   const extract = deps.extract ?? extractTarBz2;
   mkdirSync(modelsDir, { recursive: true });
   const todo = models.filter((m) => m.files.some((f) => !existsSync(join(modelsDir, m.dir, f))));
@@ -145,20 +146,16 @@ export async function downloadModels(
     rmSync(scratch, { recursive: true, force: true });
     mkdirSync(scratch, { recursive: true });
     try {
-      const res = await fetchImpl(m.url);
-      if (!res.ok || !res.body) throw new Error(`GET ${m.url} → HTTP ${res.status}`);
       const archive = join(scratch, 'model.tar.bz2');
-      let received = 0;
-      const body = Readable.fromWeb(res.body as never);
-      body.on('data', (c: Buffer) => {
-        received += c.length;
-        onProgress({ received: done + received, total });
+      const pin = pinned.PINS.sherpa[m.pin];
+      await pinned.downloadPinned(pin, archive, {
+        fetchImpl,
+        onBytes: (received) => onProgress({ received: done + received, total }),
       });
-      await pipeline(body, createWriteStream(archive));
       await extract(archive, scratch);
       const unpacked = join(scratch, m.dir);
       const gone = m.files.filter((f) => !existsSync(join(unpacked, f)));
-      if (gone.length > 0) throw new Error(`${m.url} did not hold ${gone.join(', ')}`);
+      if (gone.length > 0) throw new Error(`${pin.url} did not hold ${gone.join(', ')}`);
       rmSync(join(modelsDir, m.dir), { recursive: true, force: true });
       renameSync(unpacked, join(modelsDir, m.dir));
       done += m.bytes;

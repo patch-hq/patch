@@ -48,7 +48,7 @@ describe('Codex fork', () => {
         thread: { id: 'child', path: '/codex/child.jsonl' },
       });
       const accounts: any = {
-        clientFor: async (id: string) => ({ accountId: id }),
+        chosen: (id: string) => id,
         processClient: async () => server,
         releaseClient: async (c: FakeAppServer) => c.close(),
       };
