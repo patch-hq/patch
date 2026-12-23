@@ -164,7 +164,7 @@ and `patch-server pair` follows `PATCH_SOCKET`.
 
 ## Server on a Mac
 
-On a Mac the server is its own launchd service, like the host (`02-host.md`
+On a Mac the server is its own launchd service, run by the Node the app carries (§ Desktop app hardening), like the host (`02-host.md`
 § Desktop app and the local host). Choosing "This computer" in the desktop
 app's first run (`05-surfaces.md` § Desktop first run) installs the server
 release the app carries into an install home laid out as in § Server
@@ -779,14 +779,18 @@ than the one the server runs. A publisher that omits `release` asserts nothing.
 
 ## Desktop code signing
 
-The shell is signed with the project's signing identity rather than an Apple
-Developer ID. Signing is what makes the update path work: the updater refuses to
-apply an update to an adhoc-signed app, and it requires only that an update carry
-the same certificate. Notarisation stays off, and builds are installed by direct
-copy so nothing is quarantined. A publish refuses to proceed when the identity is
-missing or the built bundle is adhoc.
+The Mac app is signed with the project's Apple Developer ID and notarised. Signing is what makes the update path work: the updater refuses to apply an update to an adhoc-signed app, and it requires that an update carry the same signer. The app is signed without `disable-library-validation`, so everything it loads must carry the same Team ID, and a signature without one (a self-signed certificate) is refused by the build. A publish refuses to proceed when the identity is missing or the built bundle is adhoc.
 
 Certificate setup and the failure modes around it are in `docs/desktop-packaging.md`.
+
+## Desktop app hardening
+
+A person gives the app their microphone, camera and Accessibility permissions, so no other program may run its own code as the app.
+
+- The app is built on a supported Electron major (one of the latest three stable ones). The build asks the registry which those are and fails on an older one, or if it cannot ask.
+- Electron fuses: `RunAsNode`, `NODE_OPTIONS` and the Node inspect arguments are off; embedded asar integrity validation and only-load-from-asar are on. The build reads the fuses back from the packaged app and fails on any that differs.
+- Because the app cannot be run as Node, it carries its own Node (a pinned nodejs.org build, checked against its published checksum) in its resources. That Node runs this computer's server, and on a Mac is signed with its own entitlements, without the microphone or camera.
+- The Mac app needs macOS 13 or later. The update feed says so, so an older Mac is not offered an app it cannot start.
 
 ## Backup
 

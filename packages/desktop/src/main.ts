@@ -38,6 +38,7 @@ import {
   Notification,
   Tray,
   clipboard,
+  ClipboardItem,
   globalShortcut,
   ipcMain,
   nativeImage,
@@ -412,7 +413,10 @@ function attachWindowLinkPolicy(win: BrowserWindow): void {
       const template = buildContextMenuTemplate(params, {
         openExternal: (url) => void shell.openExternal(url),
         openInPatch: (url) => openWebTab(win, url),
-        writeText: (text) => clipboard.writeText(text),
+        writeText: (text) =>
+          void clipboard
+            .writeText(text)
+            .catch((err: unknown) => console.error('[patch] could not copy:', err)),
         copyImageAt: (x, y) => win.webContents.copyImageAt(x, y),
       });
       Menu.buildFromTemplate(template).popup({ window: win });
@@ -1678,7 +1682,8 @@ function registerIpc(): void {
     if (!(png instanceof Uint8Array)) throw new Error('copy-image: expected PNG bytes');
     const img = nativeImage.createFromBuffer(Buffer.from(png));
     if (img.isEmpty()) throw new Error('copy-image: bytes are not a decodable image');
-    clipboard.writeImage(img);
+    const data = new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' });
+    return clipboard.write([new ClipboardItem({ 'image/png': data })]);
   });
   // A view_file card's "open file" / "open folder": the host reported where the
   // file sits on disk, and this runs on the host the host runs on. The
@@ -2180,7 +2185,6 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       userData,
       home: app.getPath('home'),
       resources: process.resourcesPath,
-      execPath: process.execPath,
       relayUrl: process.env['PATCH_RELAY_URL'] ?? DEFAULT_RELAY_URL,
       label: machineName(),
       deviceId: machineId(),
