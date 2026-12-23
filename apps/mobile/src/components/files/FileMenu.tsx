@@ -1,6 +1,6 @@
 // A file's ⋯ menu: favourite, rename and delete, the last two asking for what it needs (spec/15 § Files).
 
-import { api, moveFavourites, parentOf, setFavourite, useFavourites } from '@patch/client';
+import { api, pathMoved, parentOf, setFavourite, useFavourites } from '@patch/client';
 import React from 'react';
 import { Text } from 'react-native';
 import { MoreHorizontal } from 'lucide-react-native';
@@ -71,7 +71,7 @@ export function FileMenu({
           onSubmit={async (name) => {
             const to = childPath(parentOf(path), name);
             await api.hostFileRename(hostId, path, to);
-            void moveFavourites(hostId, path, to).catch(favouritesFailed);
+            void pathMoved(hostId, path, to).catch(favouritesFailed);
             onRenamed(to);
           }}
         />
@@ -93,7 +93,7 @@ export function FileMenu({
 
                   .then(
                     () => {
-                      void moveFavourites(hostId, path, null).catch(favouritesFailed);
+                      void pathMoved(hostId, path, null).catch(favouritesFailed);
                       onDeleted();
                     },
                     (err: unknown) => setError(err instanceof Error ? err.message : String(err)),

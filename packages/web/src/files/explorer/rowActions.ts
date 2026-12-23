@@ -1,7 +1,7 @@
 import {
   api,
   isUnder,
-  moveFavourites,
+  pathMoved,
   parentOf,
   setFavourite,
   useFilesStore,
@@ -32,7 +32,7 @@ export const markFavourite = (
   attempt(errorCopy.title('favouritesNotSaved'), () => setFavourite(hostId, path, kind, on));
 
 const favouritesFollow = (hostId: string, from: string, to: string | null): Promise<void> =>
-  attempt(errorCopy.title('favouritesNotSaved'), () => moveFavourites(hostId, from, to));
+  attempt(errorCopy.title('favouritesNotSaved'), () => pathMoved(hostId, from, to));
 
 /** Ask for a name and make a file in `folder`; the new file opens. */
 export async function newFile(hostId: string, folder: string): Promise<void> {
