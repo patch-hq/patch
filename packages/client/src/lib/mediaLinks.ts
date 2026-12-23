@@ -41,9 +41,11 @@ function withQuery(link: string, query: URLSearchParams): string {
 
 async function flush(): Promise<void> {
   const batch = queue.splice(0, BATCH);
+  // Sent before the next batch is taken, so batches go in the order they were asked for.
+  const request = mediaApi.mediaLinks(batch.map((q) => q.path));
   if (queue.length > 0) void flush();
   try {
-    const { links, expiresAt } = await mediaApi.mediaLinks(batch.map((q) => q.path));
+    const { links, expiresAt } = await request;
     for (const q of batch) {
       const link = links[q.path];
       if (link === undefined) q.failed(new Error(`the server gave no link for ${q.path}`));

@@ -132,6 +132,8 @@ describe('fetching a server file', () => {
     await expect(captureDocument()).rejects.toThrow(
       `could not inline ${file}: attachment not found`,
     );
+    // Written past React, so no cleanup takes it away.
+    document.body.innerHTML = '';
   });
 });
 
