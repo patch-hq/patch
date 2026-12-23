@@ -24,7 +24,6 @@ HOME_DIR="$DATA_DIR/home"
 CLI_HOME="$DATA_DIR/cli-home"
 SERVER_PORT=3100
 DAEMON_HEALTHZ_PORT=3111
-DAEMON_AUDIO_PORT=3113
 PID_FILE="$DATA_DIR/.pids"
 SERVER_LOG="/tmp/patch-cli-sandbox-server.log"
 HOST_LOG="/tmp/patch-cli-sandbox-daemon.log"
@@ -91,7 +90,6 @@ up() {
     PATCH_SERVER_URL="http://127.0.0.1:$SERVER_PORT" \
     PATCH_HOST_LOCAL_KEY=dev-local-key \
     PATCH_DAEMON_HEALTHZ_PORT="$DAEMON_HEALTHZ_PORT" \
-    PATCH_DAEMON_AUDIO_PORT="$DAEMON_AUDIO_PORT" \
     PATCH_MOCK_TURN_DELAY_MS=1500 \
     SDK_BACKEND=mock KOKORO_BACKEND=mock \
     nohup pnpm --filter @patch/host dev > "$HOST_LOG" 2>&1 &

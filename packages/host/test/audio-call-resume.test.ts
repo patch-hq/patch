@@ -22,6 +22,7 @@ import {
   type AudioEvent,
 } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -77,7 +78,7 @@ interface Device {
   closed: boolean;
 }
 
-let server: (AudioServerHandle & { port: number }) | undefined;
+let server: (AudioServerHandle & { port: string }) | undefined;
 let geminis: FakeGemini[] = [];
 let calls = makeCalls();
 let ended: string[] = [];
@@ -117,12 +118,12 @@ async function start(restored?: CallRecord[]): Promise<void> {
     }),
   );
   calls.attach(handle);
-  server = Object.assign(handle, { port: handle.address().port });
+  server = Object.assign(handle, { port: AUDIO_SOCKET });
 }
 
 /** Dial as the phone does; `resumes` names the session a redial wants back. */
 async function dial(sessionId: string, resumes?: string, callId?: string): Promise<Device> {
-  const ws = new WebSocket(`ws://127.0.0.1:${server!.port}/audio/${sessionId}`);
+  const ws = new WebSocket(`ws+unix:${server!.port}:/audio/${sessionId}`);
   const device: Device = { ws, frames: [], closed: false };
   ws.on('message', (data, isBinary) => {
     if (!isBinary) device.frames.push(decodeAudio(data.toString()));
@@ -216,7 +217,7 @@ describe('a dropped call is held and resumed', () => {
     expect(ended).toEqual(['s1']);
     expect(calls.records.at(-1)).toMatchObject({ state: 'ended', endReason: 'line_lost' });
 
-    const ws = new WebSocket(`ws://127.0.0.1:${server!.port}/audio/s2`);
+    const ws = new WebSocket(`ws+unix:${server!.port}:/audio/s2`);
     let reason: string | null = null;
     ws.on('close', (_code, r) => {
       reason = r.toString();

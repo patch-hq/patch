@@ -89,12 +89,17 @@ export class SessionRunner implements LiveTurn {
   }
 
   /** Start a runner and the agent under it. */
-  start(spec: RunnerSpawnSpec, handlers: SessionRunnerHandlers): void {
+  start(
+    spec: RunnerSpawnSpec,
+    handlers: SessionRunnerHandlers,
+    files?: Record<string, string>,
+  ): void {
     this.handlers = handlers;
     this.started = true;
     const child = this.link.launch({
       harness: this.name,
       spec,
+      files,
       onFail: (message) => this.end(undefined, message),
     });
     registerLiveTurn(this);

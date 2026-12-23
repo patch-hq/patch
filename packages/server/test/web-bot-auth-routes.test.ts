@@ -199,6 +199,12 @@ describe('Web Bot Auth public routes', () => {
     const registry = Registry.load(dir);
     const user = generateUserKeypair(() => new Uint8Array(32).fill(21));
     registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'web-identity-test',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const credential = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'web-identity-test',

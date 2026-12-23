@@ -177,7 +177,7 @@ describe('folder routes + relay', () => {
       });
       expect(garbage.statusCode).toBe(401);
 
-      registry.revoke('srf-folders');
+      registry.revokeSurface('srf-folders');
       const revoked = await built.app.inject({
         method: 'GET',
         url: '/api/folders',

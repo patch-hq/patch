@@ -8,12 +8,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RelayConnection, type WebSocketCtor } from '@patch/relay';
-import { startBridge, type Bridge } from '@patch/relay/bridge';
+import type { Bridge } from '@patch/relay/bridge';
 import { ServerEndpointRelay } from '@patch/wire';
 import { writeDurably } from '@patch/wire/server-move-files';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import { freePort } from '../installer/join.js';
+import { startKeyedBridge } from '../keyedBridge.js';
 import { ServerAddressRefused, vetServerAddress, type ServerAddress } from '../serverAddress.js';
 
 const FILE = 'server-endpoint.json';
@@ -32,11 +33,11 @@ export interface EndpointOptions {
   startBridge?: (relay: ServerEndpointRelay, port: number) => Promise<Bridge>;
 }
 
-function bridgeTo(relay: ServerEndpointRelay, port: number): Promise<Bridge> {
+function bridgeTo(patchHome: string, relay: ServerEndpointRelay, port: number): Promise<Bridge> {
   const connection = RelayConnection.to(relay, {
     WebSocket: WebSocket as unknown as WebSocketCtor,
   });
-  return startBridge({ connect: () => connection.session(), port });
+  return startKeyedBridge({ patchHome, port, connect: () => connection.session() });
 }
 
 export class ServerEndpoint {
@@ -84,7 +85,7 @@ export class ServerEndpoint {
 
   private async dial(relay: ServerEndpointRelay, port: number): Promise<void> {
     vetServerAddress(relay.url, this.o.env);
-    await (this.o.startBridge ?? bridgeTo)(relay, port);
+    await (this.o.startBridge ?? ((r, p) => bridgeTo(this.o.patchHome, r, p)))(relay, port);
     this.address = {
       http: vetServerAddress(`http://127.0.0.1:${port}`, this.o.env),
       ws: vetServerAddress(`ws://127.0.0.1:${port}/ws`, this.o.env),

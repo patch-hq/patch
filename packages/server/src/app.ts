@@ -258,6 +258,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
     settings,
     devices,
+    voice,
     notifications,
     downloadsDir: downloads.dir,
     rehome,

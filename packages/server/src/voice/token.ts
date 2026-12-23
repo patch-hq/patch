@@ -6,6 +6,8 @@ import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { MintVoiceTokenOptions, VoiceTokenClaims } from '@patch/auth';
 import { authed } from '../http/authed.js';
+import { replyForbidden } from '../caller/authority.js';
+import { isVoiceOnly } from '../caller/caller.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import { z } from 'zod';
@@ -38,7 +40,7 @@ export interface VoiceTokenRouteOpts {
    * which a surface reaching only the server otherwise has no way to name
    * (spec/07 § Voice is a per-host capability).
    */
-  recordSessionHost: (sessionId: string, hostId: string) => void;
+  recordSessionHost: (sessionId: string, hostId: string, surfaceId: string) => void;
   /** A session was minted for this surface on this chat, so it holds a call there until the host says so. */
   noteSession?: (surfaceId: string, chatId: string) => void;
   /** Test hook: deterministic clock. */
@@ -111,10 +113,12 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       }
       // A voice agent setup for one session is a narrower thing than the account's
       // voice setting, so whoever may change that setting may ask for it: a person's
-      // surface. A device's credential is held by its host.
+      // surface. A device's credential is held by its host, and a voice-only app
+      // only makes calls.
       if (parsed.data.agent && caller.kind === 'device') {
         return reply.code(403).send(needsPerson('choose the voice agent for a session'));
       }
+      if (parsed.data.agent && isVoiceOnly(caller)) return replyForbidden(req, reply);
       const sessionId = opts.sessionIdFactory
         ? opts.sessionIdFactory()
         : randomBytes(12).toString('hex');
@@ -137,7 +141,7 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       // The chat's own host, so `/audio/:sessionId` (audio-relay.ts) knows where
       // to send this session — a surface reaching only the server has no other
       // way to name it (spec/07 § Voice is a per-host capability).
-      opts.recordSessionHost(sessionId, chat.hostId);
+      opts.recordSessionHost(sessionId, chat.hostId, identity.surfaceId);
       opts.noteSession?.(identity.surfaceId, parsed.data.chatId);
       opts.logger.info(
         {

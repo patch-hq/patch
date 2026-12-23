@@ -308,6 +308,7 @@ export function buildHubArea(
   const detachEventsBridge = attachEventsRpcBridge({
     link: hostLink,
     onBroadcast: (tap) => connections.onBroadcast(tap),
+    chatHost: (chatId) => chatState.held(chatId)?.hostId ?? null,
     logger: log.child({ component: 'events-rpc-bridge' }),
   });
   app.addHook('onClose', async () => {

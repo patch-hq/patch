@@ -121,7 +121,7 @@ describe('DELETE /api/hosts/:hostId', () => {
       // Its live link is closed…
       await hostClosed;
       // …its credential is revoked, and every roster has forgotten it.
-      expect(s.registry.isRevoked('host-b')).toBe(true);
+      expect(s.registry.isHostRevoked('host-b')).toBe(true);
       expect(s.registry.registeredHostIds()).toEqual(['host-a']);
       expect(await s.hostIds()).toEqual(['host-a']);
 
@@ -293,7 +293,7 @@ describe('POST /api/auth/revoke of one host', () => {
       });
       expect(res.statusCode).toBe(409);
       expect(res.json()).toMatchObject({ error: 'manager_home', hostId: 'host-a' });
-      expect(s.registry.isRevoked('host-a')).toBe(false);
+      expect(s.registry.isHostRevoked('host-a')).toBe(false);
     } finally {
       await s.built.app.close();
     }

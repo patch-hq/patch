@@ -1,4 +1,3 @@
-import type { AddressInfo } from 'node:net';
 import type { SpeakerStamp } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { CallRegistry } from '../calls/callRegistry.js';
@@ -36,7 +35,8 @@ import type { EngineCosting } from './voiceCost.js';
 import type { WhisperBackend } from './whisper.js';
 
 export interface AudioServerOptions {
-  port: number;
+  /** The Unix socket it listens on (`localSocketPath`); only this host's relay bridge dials it. */
+  socketPath: string;
   logger: Logger;
   /** The account public key voice tokens are verified against. */
   accountPublicKey: string;
@@ -164,7 +164,6 @@ export interface AudioServerOptions {
 export type ClipOutcome = 'played' | 'cut_off' | 'no_call';
 
 export interface AudioServerHandle {
-  address(): AddressInfo;
   /** Number of active authenticated voice sessions. */
   activeCount(): number;
   /** True iff a phone-side `voice-call` session is active; device sessions are excluded. */

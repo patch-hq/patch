@@ -868,7 +868,7 @@ describe('Push register REST routes', () => {
       label: 'web',
       issuedAt: 1,
     });
-    registry.revoke('srf-revoked');
+    registry.revokeSurface('srf-revoked');
     const jwt = await mintSurfaceCredential({
       userPrivateKey: ACCOUNT.privateKey,
       surfaceId: 'srf-revoked',

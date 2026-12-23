@@ -621,7 +621,10 @@ export class AgentBrowser {
         buildContextMenuTemplate(params, {
           openExternal: (u) => void shell.openExternal(u),
           openInPatch: (u) => void wc.loadURL(u),
-          writeText: (text) => clipboard.writeText(text),
+          writeText: (text) =>
+            void clipboard
+              .writeText(text)
+              .catch((err: unknown) => this.opts.log('agent browser: could not copy', err)),
           copyImageAt: (x, y) => wc.copyImageAt(x, y),
         }),
       ).popup();
