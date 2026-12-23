@@ -669,6 +669,8 @@ export function timerView(p: TimerProps): View {
     root,
     tick(now) {
       rn.textContent = formatDuration(leftMs(t, now, p.skewMs), 'clock');
+      // Hours, minutes and seconds are smaller, to stay inside the ring.
+      rn.classList.toggle('hours', rn.textContent.split(':').length > 2);
       fg.setAttribute('stroke-dasharray', `${RING * fractionLeft(t, now, p.skewMs)} ${RING}`);
     },
   };
