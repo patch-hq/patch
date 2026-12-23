@@ -59,7 +59,10 @@ async function fakeRelease() {
   const unpacked = join(dir, 'build', `patch-host-${TARGET}`);
   mkdirSync(assets);
   mkdirSync(unpacked, { recursive: true });
-  writeFileSync(join(unpacked, 'install'), '#!/bin/sh\necho "the host installer ran: $*"\n');
+  writeFileSync(
+    join(unpacked, 'install'),
+    '#!/bin/sh\necho "the host installer ran: $*; code $PATCH_JOIN_CODE"\n',
+  );
   chmodSync(join(unpacked, 'install'), 0o755);
   const tarball = join(assets, TARBALL);
   assert.equal(
@@ -80,7 +83,10 @@ async function fakeRelease() {
 }
 
 /** Run the installer against `release.dir` served on a loopback port, as a server would serve it. */
-async function install(release, { script = release.script, path = process.env.PATH } = {}) {
+async function install(
+  release,
+  { script = release.script, path = process.env.PATH, args = [] } = {},
+) {
   const server = createServer((req, res) => {
     const file = join(release.dir, decodeURIComponent(new URL(req.url, 'http://x').pathname));
     if (!file.startsWith(release.dir) || !existsSync(file)) return void res.writeHead(404).end();
@@ -90,8 +96,8 @@ async function install(release, { script = release.script, path = process.env.PA
   try {
     const child = spawn(
       '/bin/sh',
-      [script, '--server', `http://127.0.0.1:${server.address().port}`, '--join', 'code'],
-      { env: { PATH: path, HOME: release.dir } },
+      [script, '--server', `http://127.0.0.1:${server.address().port}`, ...args],
+      { env: { PATH: path, HOME: release.dir, PATCH_JOIN_CODE: 'code' } },
     );
     const r = { stdout: '', stderr: '' };
     child.stdout.on('data', (d) => (r.stdout += d));
@@ -110,8 +116,24 @@ test('a release the trusted key signed is installed', { skip: SKIP }, async () =
   const r = await install(await fakeRelease());
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /signature and digest verified/);
-  assert.match(r.stdout, /the host installer ran: --server http:\/\/127\.0\.0\.1:\d+ .*--join code/);
+  // The code reaches the installer in its environment, never as an argument.
+  assert.match(
+    r.stdout,
+    /the host installer ran: --server http:\/\/127\.0\.0\.1:\d+ .*; code code/,
+  );
+  assert.doesNotMatch(r.stdout, /--join/);
 });
+
+test(
+  'a code given as an argument is refused before anything is fetched',
+  { skip: SKIP },
+  async () => {
+    const r = await install(await fakeRelease(), { args: ['--join', 'code'] });
+    assert.equal(r.status, 64);
+    assert.match(r.stderr, /Copy a fresh command/);
+    assert.doesNotMatch(r.stdout, /patch install: this host is/);
+  },
+);
 
 test(
   'a release signed by any other key is refused: the shipped script does not trust the throwaway',

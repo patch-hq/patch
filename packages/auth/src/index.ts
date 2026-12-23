@@ -32,6 +32,12 @@ export {
 } from './daemon-key.js';
 
 export {
+  signHostRegistration,
+  verifyHostRegistration,
+  type HostRegistration,
+} from './host-registration.js';
+
+export {
   mintVoiceToken,
   verifyVoiceToken,
   VoiceTokenError,
