@@ -179,6 +179,8 @@ home=~/.patch-server
 patch-server channel off                       # or the next check installs the newer release again
 systemctl --user stop patch-server
 grep -l '"restricted": *true' "$home"/data/accounts/*/subscriptions/*.json   # lists them; delete each one
+mv "$home/downloads" "$home/downloads.newer"   # or phones and apps update to the newer build again
+mkdir "$home/downloads"
 ls "$home/versions"                            # the previous release is the other folder
 ln -sfn "$home/versions/<previous>" "$home/current"
 systemctl --user restart patch-server
@@ -197,16 +199,25 @@ as the server, as the user the host runs as:
 ```sh
 v=<previous version> t=<linux-x64|linux-arm64|darwin-arm64>
 cd "$(mktemp -d)"
-curl -fsSLO "https://github.com/patch-hq/patch/releases/download/<tag>/patch-host-$v-$t.tar.gz"
+base="https://github.com/patch-hq/patch/releases/download/<tag>"
+curl -fsSLO "$base/patch-host-$v-$t.tar.gz" -O "$base/host-latest-$t.json"
+sha=$(grep -m1 '"sha256"' "host-latest-$t.json" | cut -d'"' -f4)
+echo "$sha  patch-host-$v-$t.tar.gz" | sha256sum -c   # on a Mac: shasum -a 256 -c. Stop if it fails
 tar -xzf "patch-host-$v-$t.tar.gz"
 ./patch-host-$v-$t/install                     # keeps the server address and pairing
 ```
 
-Do not press Update in Settings, and do not add computers, while the server is
-back: `downloads/` still holds the newer builds. A phone or desktop app that says
-the server is too old needs the previous app installed; Android only installs an
-older APK after uninstalling the newer one. To go forward again, run
-`patch-server channel <stable|dev>`.
+Do not press Update in Settings, and add computers only with the steps above,
+while the server is back. A desktop app that says the server is too old needs the
+previous app installed.
+
+**The phone does not stay back on its own.** It updates over the air from the
+server, so once the server has moved forward the phone runs a build that refuses
+an older server. Installing the previous APK over it is not enough, because the
+downloaded update stays in the app's storage: uninstall Patch (or clear its
+storage), install the previous release's APK and pair it again.
+
+To go forward again, run `patch-server channel <stable|dev>`.
 
 ### One computer back, server not
 

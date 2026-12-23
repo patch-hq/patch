@@ -212,6 +212,14 @@ describe('a release that seals, from install to kept', () => {
     expect(OldRegistry.safeParse(registryJson()).success).toBe(true);
   });
 
+  it('gives a secret it makes itself a plain copy, so an earlier release does not make another', () => {
+    oldFolder();
+    rmSync(join(dir, 'local-admin.token'));
+    const made = openServerSecrets(dir).getOrCreate(LOCAL_ADMIN_TOKEN, () => 'c'.repeat(64));
+    expect(readFileSync(join(dir, 'local-admin.token'), 'utf8')).toBe(made);
+    expect(openServerSecrets(dir).get(LOCAL_ADMIN_TOKEN)).toBe(made);
+  });
+
   it('refuses, naming the secret, when a plain copy changed since it was sealed', () => {
     oldFolder();
     openServerSecrets(dir);

@@ -634,6 +634,9 @@ async function main() {
   for (const file of ['local-admin.token', 'internal.token', 'relay.key']) {
     if (!before.files.has(file)) throw new Error(`the old server wrote no data/${file}`);
   }
+  if (![...before.files.keys()].some((file) => file.endsWith('.link-secret'))) {
+    throw new Error('the old server wrote no artifact .link-secret');
+  }
   if (!before.accountKey) throw new Error('the old server wrote no account userPrivateKey');
 
   console.log('2. the new server opens it, restarts twice and writes to it');
