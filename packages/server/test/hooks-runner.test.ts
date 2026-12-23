@@ -126,6 +126,30 @@ describe('HookRunner', () => {
     expect(blocking?.analysis).toBe('looks dangerous');
   });
 
+  it('takes a result only from the host the check was sent to', async () => {
+    const link = new InProcessHostLink();
+    const runner = new HookRunner({
+      hooks: new FakeHooksStore([hook('hook_a')]),
+      hostLink: link,
+      logger: silentLogger,
+    });
+    const checkPromise = runner.check(ctx);
+    await vi_waitForSentCount(link, 1);
+    const req = link.sent[0]!.event as { requestId: string; hookId: string };
+    const result = (decision: 'pass' | 'block') =>
+      ({
+        type: 'hook.check_result',
+        requestId: req.requestId,
+        hookId: req.hookId,
+        status: 'ok',
+        decision,
+        durationMs: 1,
+      }) as const;
+    await link.emit(result('pass'), 'd2');
+    await link.emit(result('block'), ctx.hostId);
+    expect((await checkPromise).decision).toBe('block');
+  });
+
   it('a hook that never answers times out and the aggregate advises, never blocks', async () => {
     const link = new InProcessHostLink();
     const hooks = new FakeHooksStore([hook('hook_a', { timeoutMs: 20 })]);
@@ -266,6 +290,28 @@ describe('HookRunner — hook.agent_response_check_request handling', () => {
         durationMs: 1,
       },
     ]);
+  });
+
+  it('drops a request that names a host other than the one that sent it', async () => {
+    const link = new InProcessHostLink();
+    const hooks = new FakeHooksStore([hook('hook_ar', { when: 'agent_response' })]);
+    new HookRunner({ hooks, hostLink: link, logger: silentLogger });
+    link.addOnlineHost('d2');
+
+    await link.emit(
+      {
+        type: 'hook.agent_response_check_request',
+        hostId: 'd1',
+        chatId: 'c_abc',
+        checkId: 'arc_1',
+        folder: '/work',
+        specialThread: false,
+        reply: 'done',
+        toolCallsSummary: 'Ran 0 commands',
+      },
+      'd2',
+    );
+    expect(link.sent).toHaveLength(0);
   });
 });
 

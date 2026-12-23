@@ -83,6 +83,7 @@ function openLive(): { r: ReactTestRenderer; sessionId: string } {
   fromHost({ type: 'patch.terminal.ready', sessionId, cwd: '/srv', pty: true });
   return { r, sessionId };
 }
+import { terminalRoute } from '../src/lib/hostTerminal';
 
 describe('Host terminal', () => {
   beforeEach(() => {
@@ -126,8 +127,8 @@ describe('Host terminal', () => {
     expect(__injected).toContain('window.__patch.focus();true;');
   });
 
-  it('a `command` param is typed into the shell once, as soon as it is live', () => {
-    __setLocalSearchParams({ hostId: 'd1', folder: '/srv', command: "tail -f '/x/t1.output'" });
+  it('a command the app put behind the route is typed once, as soon as the shell is live', () => {
+    __setLocalSearchParams(terminalRoute('d1', '/srv', "tail -f '/x/t1.output'").params);
     const r = render();
     fromPage(r, { type: 'ready', cols: 48, rows: 20 });
     expect(inputs()).toEqual([]);

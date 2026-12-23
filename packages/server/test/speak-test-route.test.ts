@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { registerCallerAuthority } from '../src/caller/authority.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -46,6 +47,7 @@ async function setup(): Promise<{
     },
   };
   const app = Fastify();
+  registerCallerAuthority(app, registry);
   registerNotificationRoutes(app, {
     logger: pino({ level: 'silent' }),
     registry,

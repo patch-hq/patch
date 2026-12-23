@@ -15,6 +15,7 @@ import {
   verifyVoiceToken,
 } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
+import { registerCallerAuthority } from '../src/caller/authority.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
@@ -297,7 +298,7 @@ describe('voice device control on the server', () => {
     });
     const asScreen = await diag(screen, 'dev-kitchen', 'info');
     expect(asScreen.status).toBe(403);
-    expect((await diag(await deviceJwt('dev-other'), 'dev-kitchen', 'info')).status).toBe(401);
+    expect((await diag(await deviceJwt('dev-other'), 'dev-kitchen', 'info')).status).toBe(403);
     const anon = await fetch(`${http}/api/devices/dev-kitchen/diag`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -863,6 +864,7 @@ describe('voice device control keepalive', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
     const app = Fastify({ logger: false });
+    registerCallerAuthority(app, registry);
     await app.register(websocketPlugin);
     registerDeviceControlRoute(app, {
       logger: { info: () => undefined, warn: () => undefined } as never,

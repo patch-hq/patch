@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import { voiceAppChatRow, type WireEvent } from '@patch/wire';
-import { authed } from '../http/authed.js';
+import { SPECIAL_THREAD_IDS, voiceAppChatRow, type WireEvent } from '@patch/wire';
+import { replyForbidden } from '../caller/authority.js';
+import { isHostSide, isVoiceOnly } from '../caller/caller.js';
+import { authed, called } from '../http/authed.js';
 import { knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
@@ -35,11 +37,15 @@ export function registerDetailRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
 
   app.get(
     '/api/chats/:id',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+    called<{ Params: { id: string } }>(async (req, reply, caller) => {
+      // Of single chats, a host reads the Manager's row and no other.
+      if (isHostSide(caller) && req.params.id !== SPECIAL_THREAD_IDS.manager) {
+        return replyForbidden(req, reply);
+      }
       const row = await knownChat(deps, reply, req.params.id);
       if (!row) return reply;
       // A voice-only app is shown what its chat list draws and no more (spec/07).
-      if (auth.surfaceKind === 'voice-app') return reply.code(200).send(voiceAppChatRow(row));
+      if (isVoiceOnly(caller)) return reply.code(200).send(voiceAppChatRow(row));
       return reply.code(200).send(deps.chatState.withReadSeq(row));
     }),
   );
