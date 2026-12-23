@@ -1,14 +1,9 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  api,
-  clearMediaLinks,
-  mediaLink,
-  pageLink,
-  peekMediaLink,
-  useMediaLink,
-} from '../src/index.js';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { clearMediaLinks, mediaLink, pageLink, peekMediaLink, useMediaLink } from '../src/index.js';
+// The object the resolver calls; `api` is a copy of it, so a stub there is never reached.
+import { mediaApi } from '../src/rest/endpoints/media.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -17,12 +12,12 @@ const FILE = '/api/chats/c/attachment/a';
 const OTHER = '/api/new-chat-drafts/d/attachment/b';
 const PAGE = '/api/chats/c/artifact/p';
 
-let ask: ReturnType<typeof vi.spyOn<typeof api, 'mediaLinks'>>;
+let ask: MockInstance<typeof mediaApi.mediaLinks>;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   clearMediaLinks();
-  ask = vi.spyOn(api, 'mediaLinks').mockImplementation((paths) =>
+  ask = vi.spyOn(mediaApi, 'mediaLinks').mockImplementation((paths) =>
     Promise.resolve({
       links: Object.fromEntries(paths.map((p) => [p, `${p}?link=L`])),
       expiresAt: Date.now() + 12 * HOUR,
@@ -79,7 +74,7 @@ describe('mediaLink', () => {
 
 describe('pageLink', () => {
   it('asks for a view link for an artifact, and a read link for any other file', async () => {
-    const view = vi.spyOn(api, 'viewArtifact').mockResolvedValue({ url: `${PAGE}?link=w` });
+    const view = vi.spyOn(mediaApi, 'viewArtifact').mockResolvedValue({ url: `${PAGE}?link=w` });
     expect(await pageLink(`${PAGE}?sig=old`)).toBe(`${PAGE}?link=w`);
     expect(view.mock.calls).toEqual([['c', 'p']]);
     expect(await pageLink(FILE)).toBe(`${FILE}?link=L`);

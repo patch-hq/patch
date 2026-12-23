@@ -63,6 +63,8 @@ vi.mock('../../../client/dist/rest/endpoints/media.js', () => ({
   mediaApi: { mediaLinks: vi.fn(), viewArtifact: vi.fn() },
 }));
 beforeEach(async () => {
+  // A link kept from the test before would be there at the first render.
+  (await import('@patch/client')).clearMediaLinks();
   const { mediaApi } = await import('../../../client/dist/rest/endpoints/media.js');
   vi.mocked(mediaApi.mediaLinks)
     .mockReset()

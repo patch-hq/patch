@@ -157,9 +157,11 @@ export function createArtifactLinks(artifactsDir: string, secret: Buffer): Artif
       if ('scope' in verdict) return verdict;
       return { refused: verdict.refused === 'invalid' ? 'unauthenticated' : verdict.refused };
     }
-    return oldFileAddresses() && typeof sig === 'string' && same(sig, appSig(chatId, artifactId))
-      ? { scope: 'write' }
-      : { refused: 'unauthenticated' };
+    if (!oldFileAddresses() || typeof sig !== 'string' || !same(sig, appSig(chatId, artifactId))) {
+      return { refused: 'unauthenticated' };
+    }
+    // Turning sharing off ends the `?sig=` address too: the counter has moved.
+    return readShare(chatId, artifactId).rev === 0 ? { scope: 'write' } : { refused: 'revoked' };
   }
 
   function movedShare(

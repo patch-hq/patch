@@ -222,7 +222,7 @@ describe('sign-in by approval', () => {
         await app.inject({
           method: 'POST',
           url: '/api/auth/signin/request',
-          payload: { clientType: 'surface-cli', label: 'cli' },
+          payload: { clientType: 'surface-cli', deviceId: 'device-cli', label: 'cli' },
         })
       ).json() as { id: string; secret: string };
       const state = `/api/auth/signin/${id}/state`;

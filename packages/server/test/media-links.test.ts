@@ -47,16 +47,17 @@ describe('media links', () => {
 
     const hostLink = new InProcessHostLink();
     const send = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
-      send(surfaceId, event);
+    hostLink.send = (surfaceId: string, event: WireEvent): boolean => {
+      const sent = send(surfaceId, event);
       if (event.type === 'patch.attachment.store_request') {
-        await hostLink.emit({
+        void hostLink.emit({
           type: 'patch.attachment.store_response',
           requestId: event.requestId,
           ok: true,
           path: `/tmp/${event.id}`,
         });
       }
+      return sent;
     };
     built = await buildAll({ logger: false, registry, hostLink });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
@@ -137,9 +138,10 @@ describe('media links', () => {
       const [url] = await mint(path);
       expect(url!.startsWith(`${path}?link=r.`)).toBe(true);
       expect((await get(url!)).statusCode).toBe(200);
+      // A draft's file is only served whole; the link still opens it with a width asked.
       const thumb = await get(`${url}&w=480`);
       expect(thumb.statusCode).toBe(200);
-      expect((await sharp(thumb.rawPayload).metadata()).width).toBe(480);
+      expect((await sharp(thumb.rawPayload).metadata()).width).toBe(path === chatFile ? 480 : 1000);
     }
   });
 
@@ -154,11 +156,13 @@ describe('media links', () => {
 
   it('keeps one address within a window, then expires', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(100 * MEDIA_LINK_WINDOW_MS);
+    // The next window, so the credential made for this test is still good.
+    const start = (Math.floor(Date.now() / MEDIA_LINK_WINDOW_MS) + 1) * MEDIA_LINK_WINDOW_MS;
+    vi.setSystemTime(start);
     const [url] = await mint(chatFile);
-    vi.setSystemTime(101 * MEDIA_LINK_WINDOW_MS - 1);
+    vi.setSystemTime(start + MEDIA_LINK_WINDOW_MS - 1);
     expect(await mint(chatFile)).toEqual([url]);
-    vi.setSystemTime(102 * MEDIA_LINK_WINDOW_MS);
+    vi.setSystemTime(start + 2 * MEDIA_LINK_WINDOW_MS);
     const late = await get(url!);
     expect(late.statusCode).toBe(401);
     expect(late.json()).toEqual({ error: 'credential expired' });

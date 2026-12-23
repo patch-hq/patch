@@ -38,16 +38,17 @@ describe('files while a surface below protocol 21 may connect', () => {
 
     const hostLink = new InProcessHostLink();
     const send = hostLink.send.bind(hostLink);
-    hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
-      send(surfaceId, event);
+    hostLink.send = (surfaceId: string, event: WireEvent): boolean => {
+      const sent = send(surfaceId, event);
       if (event.type === 'patch.attachment.store_request') {
-        await hostLink.emit({
+        void hostLink.emit({
           type: 'patch.attachment.store_response',
           requestId: event.requestId,
           ok: true,
           path: `/tmp/${event.id}`,
         });
       }
+      return sent;
     };
     built = { ...(await buildAll({ logger: false, registry, hostLink })), hostLink };
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
@@ -120,5 +121,28 @@ describe('files while a surface below protocol 21 may connect', () => {
     });
     expect(write.statusCode).toBe(204);
     expect((await get(`${ARTIFACT}?sig=${'0'.repeat(64)}`)).statusCode).toBe(401);
+  });
+
+  it('ends the `?sig=` address once sharing has been turned off for that artifact', async () => {
+    const published = built.hostLink.sent.find(
+      (s) => s.event.type === 'patch.artifact.publish_response',
+    )!.event as Extract<WireEvent, { type: 'patch.artifact.publish_response' }>;
+    const url = published.url!;
+    const off = await built.app.inject({
+      method: 'DELETE',
+      url: `${ARTIFACT}/share`,
+      headers: auth,
+    });
+    expect(off.statusCode).toBe(200);
+    const page = await get(url);
+    expect(page.statusCode).toBe(401);
+    expect(page.json()).toEqual({ error: 'link_revoked' });
+    const write = await built.app.inject({
+      method: 'PUT',
+      url: url.replace('?', '/storage?'),
+      headers: { 'content-type': 'application/json' },
+      payload: '{}',
+    });
+    expect(write.statusCode).toBe(401);
   });
 });

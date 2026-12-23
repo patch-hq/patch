@@ -15,7 +15,6 @@ const file = '/api/chats/c1/attachment/a1';
 afterEach(() => {
   vi.unstubAllGlobals();
   delete (window as unknown as { patch?: unknown }).patch;
-  document.body.innerHTML = '';
 });
 
 function Page({ address }: { address: string | null }) {
