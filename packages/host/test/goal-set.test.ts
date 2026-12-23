@@ -7,7 +7,7 @@ import {
   migrateGoalSet,
   renderGoal,
   settleSet,
-  type StoredGoalSet,
+  StoredGoalSet,
 } from '../src/chat/goalSet.js';
 
 const goal = (id: string, title = id, ...items: string[]) => ({
@@ -163,5 +163,14 @@ describe('a set kept before goals were titles', () => {
   it('leaves a set already in the new shape alone', () => {
     const fresh = { goalSet: applyGoalInput(null, input(goal('a')), 1) };
     expect(migrateGoalSet(fresh)).toEqual(fresh);
+  });
+
+  it('drops the card id a judge-posted ask left on a saved set, which the schema no longer holds', () => {
+    const saved = { goalSet: { ...applyGoalInput(null, input(goal('a')), 1), askId: 'card-1' } };
+    expect(StoredGoalSet.safeParse(saved.goalSet).success).toBe(false);
+    const migrated = migrateGoalSet(saved) as { goalSet: StoredGoalSet };
+    expect(StoredGoalSet.parse(migrated.goalSet)).toEqual(
+      applyGoalInput(null, input(goal('a')), 1),
+    );
   });
 });

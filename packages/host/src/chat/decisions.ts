@@ -57,6 +57,16 @@ export function hasOpenDecisions(s: Pick<ChatState, 'decisions'>): boolean {
   return s.decisions.some((d) => d.status === 'open');
 }
 
+/** The open cards as the agent is told of them: id and title, and for a todo the items still to do. */
+export function openCardsText(s: Pick<ChatState, 'decisions'>): string {
+  return openDecisions(s)
+    .map((d) => {
+      const left = (d.items ?? []).filter((i) => i.state === 'open').map((i) => i.text);
+      return `${d.id}: ${d.title}${left.length > 0 ? ` (items left: ${JSON.stringify(left)})` : ''}`;
+    })
+    .join('; ');
+}
+
 /** What surfaces get on `chat.state`: the open cards, without host bookkeeping. */
 export function decisionViews(s: Pick<ChatState, 'decisions'>): DecisionView[] {
   return openDecisions(s).map(({ status: _s, settledAt: _t, answer: _a, items, ...view }) => ({
@@ -88,17 +98,6 @@ export class ChatDecisions {
   private switchOn: OfferSwitch | null = null;
 
   constructor(private readonly host: ChatDecisionsHost) {}
-
-  /** Whether the chat has a card still waiting on the user, other than `except`. */
-  hasOpenCard(chatId: string, except?: string): boolean {
-    return openDecisions(this.host.chatState.require(chatId)).some((d) => d.id !== except);
-  }
-
-  /** Take back a card Patch itself posted, with no line in the transcript; one already settled is left. */
-  retract(chatId: string, id: string): void {
-    const state = this.host.chatState.require(chatId);
-    if (openDecisions(state).some((d) => d.id === id)) this.mark(chatId, state, id, 'withdrawn');
-  }
 
   /** A question declared before questions were cards becomes the same thing as one, so it keeps asking after the upgrade. */
   adoptDeclaredQuestion(chatId: string): void {
@@ -224,7 +223,7 @@ export class ChatDecisions {
       this.commit(chatId, state, this.withItems(state, card.id, items));
       turn = formatTickTurn(card.title, item.text, left(items));
     } else {
-      turn = formatTodoReplyTurn(card, left(card.items!), action.note!);
+      turn = formatTodoReplyTurn(card, action.note!);
     }
     try {
       await this.host.intake.sendInput({
