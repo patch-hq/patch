@@ -74,6 +74,13 @@ describe('activeFilters', () => {
       { key: 'archivedAt', label: 'Archived', value: '1 Nov – 9 Dec' },
     ]);
   });
+
+  it('leaves a host that is not named out of its chip', () => {
+    const q: ChatQuery = { section: 'all', filters: { hostIds: ['h1', 'h2'] } };
+    expect(activeFilters(q, NOW, (_k, id) => (id === 'h1' ? 'Mac' : null))).toEqual([
+      { key: 'hostIds', label: 'Host', value: 'Mac' },
+    ]);
+  });
 });
 
 describe('automation filter', () => {

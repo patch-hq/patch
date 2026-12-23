@@ -95,7 +95,7 @@ function componentOption(
   afterInstall?: () => Promise<void>,
 ): SetupOption {
   const c = host?.host?.components.find((x) => x.id === componentId);
-  const name = host ? hostLabel(host) : 'a host';
+  const name = (host && hostLabel(host)) ?? 'a host';
   return {
     id: componentId,
     title: title(name),

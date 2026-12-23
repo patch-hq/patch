@@ -6,6 +6,7 @@ import {
   type ConnectionPlatform,
   type CredentialPlatform,
   type LinkHooks,
+  type LinkStatus,
 } from '../../src/index.js';
 import { FakeSocket } from '../../src/testing/fakeSocket.js';
 import { memory, platformBase } from '../memory.js';
@@ -32,6 +33,8 @@ export interface Harness {
   /** Dial and open the socket. */
   opened: () => FakeSocket;
   states: string[];
+  /** Every published link, whole. */
+  links: LinkStatus[];
 }
 
 export function harness(
@@ -79,10 +82,9 @@ export function harness(
   });
   const hooks = {
     started: vi.fn(),
-    state: vi.fn(),
+    link: vi.fn(),
     opened: vi.fn(),
     closed: vi.fn(),
-    restarting: vi.fn(),
     retryAt: vi.fn(),
     proven: vi.fn(),
     authenticated: vi.fn(),
@@ -92,7 +94,13 @@ export function harness(
   };
   conn.onLink(hooks);
   const states: string[] = [];
-  conn.onLink({ state: (s) => states.push(s) });
+  const links: LinkStatus[] = [];
+  conn.onLink({
+    link: (l) => {
+      links.push(l);
+      if (states.at(-1) !== l.state) states.push(l.state);
+    },
+  });
   const opened = (): FakeSocket => {
     conn.connect();
     const socket = FakeSocket.last;
@@ -106,6 +114,7 @@ export function harness(
     credential,
     hooks,
     states,
+    links,
     socket: () => FakeSocket.last,
     opened,
     greeted: (extra) => {

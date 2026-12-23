@@ -33,6 +33,4 @@ export type ChatEventEntry = FlatEntry & {
   hookAdvise?: { hookId: string; hookName: string; analysis?: string }[];
   /** Local copies of the files the turn was sent with, so it shows before any upload lands. */
   localAttachments?: LocalAttachment[];
-  /** A pre-send hook check is running: the turn is stored but not yet sent. */
-  held?: boolean;
 };

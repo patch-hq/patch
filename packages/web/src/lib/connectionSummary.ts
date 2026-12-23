@@ -38,7 +38,7 @@ export function connectionSummary(
       ? ['Hosts: none registered']
       : list.map(
           (h) =>
-            `Host ${h.registeredName ?? hostLabel(h)}: ${h.online ? 'online' : 'offline'}${lastSeen(h)}`,
+            `Host${hostLabel(h) === null ? '' : ` ${hostLabel(h)}`}: ${h.online ? 'online' : 'offline'}${lastSeen(h)}`,
         )),
   ].join('\n');
 }

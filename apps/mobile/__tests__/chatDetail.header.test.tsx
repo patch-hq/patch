@@ -25,13 +25,12 @@ import {
   actSync,
   textOf,
 } from './testUtils/render';
-import { rowFromServer, useChatStore, usePresenceStore } from '@patch/client';
+import { newRow, rowFromServer, useChatStore, usePresenceStore } from '@patch/client';
 import { useReadAloud } from '../src/lib/readAloud';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { __pressBack } from './stubs/react-native';
 import { openSheet } from './testUtils/status';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
-import { toastText } from './helpers/errorTitle';
 import { goalSetFixture } from './testUtils/goalSet';
 import { mockClientApi } from './testUtils/mockClientApi';
 import { resetOutbox } from './testUtils/outbox';
@@ -303,14 +302,14 @@ describe('chat-detail header', () => {
     expect(style.paddingTop ?? 0).toBe(0);
   });
 
-  it('a brand-new chat (ensureChat, pre-chat.spawned) renders its real folder + title, not the row-less fallback', async () => {
+  it('a brand-new chat (adopted from its spawn, pre-chat.spawned) renders its real folder + title, not the row-less fallback', async () => {
     // End-to-end half of the "New chat locked up on mobile" fix. The new-chat
     // flow seeds the row before navigating, so by the time this screen mounts
     // the chat is known even though the host has not spawned it yet: the
     // crumb is the chosen folder's name rather than "—", and the title is the folder
     // basename rather than the generic "Chat" (spec/15 § Chat detail — the
     // title falls back to the folder basename before the AI name lands).
-    useChatStore.getState().ensureChat('c_new', '/home/tom/work');
+    useChatStore.getState().adoptRow(newRow('c_new', 'h1', '/home/tom/work'));
     __setLocalSearchParams({ chatId: 'c_new' });
     useActiveChatStore.getState().setActiveChat('c_new');
     const r = renderRN(<ChatDetailScreen />);
@@ -330,7 +329,7 @@ describe('chat-detail header', () => {
     // host that refuses the spawn emits chat.error, which is deliberately
     // NOT detail-gated on the server, so it arrives whether or not the replay
     // subscription landed — and it renders as the red `turn-error` alert row.
-    useChatStore.getState().ensureChat('c_new', '/home/tom/work');
+    useChatStore.getState().adoptRow(newRow('c_new', 'h1', '/home/tom/work'));
     useChatStore.getState().applyEvent({
       type: 'chat.error',
       chatId: 'c_new',
@@ -771,19 +770,6 @@ describe('chat-detail — kebab menu', () => {
       pathname: '/new-chat',
       params: { hostId: 'd1', folder: '/home/tom/project' },
     });
-  });
-
-  it('New chat on a chat whose host is not known yet says so rather than guessing', async () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    tapItem(r.root, 'New chat');
-    await Promise.resolve();
-    expect(apiMocks.createChat).not.toHaveBeenCalled();
-    const { useUiStore } = await import('../src/stores/uiStore');
-    expect(toastText(useUiStore.getState().errors.at(-1)!)).toMatch(/host not found/i);
   });
 
   it('Archive archives through the same API the list uses and navigates back', async () => {

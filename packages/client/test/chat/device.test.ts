@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import {
+  newRow,
   CHAT_WINDOW,
   CHAT_WINDOW_SLACK,
   holdChat,
@@ -279,7 +280,7 @@ describe('reading events about chats the roster does not hold', () => {
   });
 
   it('drops the row an invalid-session error names when the account never listed it', () => {
-    store().ensureChat('p', '/f');
+    store().adoptRow(newRow('p', 'h', '/f'));
     expect(store().chats['p']).toBeDefined();
     store().applyEvent({
       type: 'chat.error',

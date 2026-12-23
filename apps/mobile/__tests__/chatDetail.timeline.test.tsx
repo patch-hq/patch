@@ -6,7 +6,7 @@
 
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   renderRN,
   actSync,
@@ -26,6 +26,7 @@ import { __getOpenedUrls, __resetOpenedUrls } from './stubs/expo-linking';
 import { __lastCopied, __resetClipboard, __setFail } from './stubs/expo-clipboard';
 import { __resetMessageActions } from '../src/components/MessageActions';
 import { useUiStore } from '../src/stores/uiStore';
+import { reportHost } from './testUtils/settingsFixtures';
 
 const { uploadAttachmentSpy } = vi.hoisted(() => ({ uploadAttachmentSpy: vi.fn() }));
 vi.mock('../src/api/rest', () => ({
@@ -75,6 +76,7 @@ beforeEach(async () => {
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
+      hostId: 'h1',
       name: 'My Chat',
       folder: '~/project',
       chatStatus: { state: 'idle', since: 0 },
@@ -548,67 +550,89 @@ describe('copying message text (spec/15 § Chat detail — Copying message text)
   });
 });
 
-describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
-  it('shows "Sending…" while pending and the host is online', () => {
-    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
-    const r = renderRN(<ChatDetailScreen />);
-    expect(findHost(r.root, byTestId('delivery-pending'))).toBeDefined();
-    expect(hasText(r.root, 'Sending…')).toBe(true);
-    const icon = findHost(r.root, byTestId('delivery-pending-icon'));
-    expect(findHost(icon, (i) => i.type === 'Icon').props['name']).toBe('Clock');
-  });
-
-  it('still draws the clock beside "Waiting" when the server says the host is away', () => {
+describe('delivery status (spec/12 § Host-offline UX)', () => {
+  const held = (over: Record<string, unknown> = {}) =>
+    vi.spyOn(outbox, 'get').mockReturnValue({
+      kind: 'turn',
+      chatId: 'c1',
+      localId: 'L1',
+      text: 'hi',
+      files: [],
+      disabledTools: [],
+      promoted: true,
+      at: Date.now() * 1000,
+      attempts: 0,
+      ...over,
+    } as never);
+  const hostAway = (away: 'offline' | 'restarting'): void =>
     useChatStore.getState().applyEvent({
       type: 'chat.state',
       chatId: 'c1',
       permissionMode: 'bypassPermissions',
       lastUpdated: 9e12,
       chatStatus: {
-        state: 'host_offline',
-        away: 'offline',
+        state: away === 'offline' ? 'host_offline' : 'host_restarting',
+        away,
         awaySince: 1,
         hostName: 'Mac',
         since: 1,
       },
     } as never);
+
+  beforeEach(() => reportHost('h1', { hostName: 'Mac' }));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('says nothing under a message on its way with nothing to wait for', () => {
+    held();
     useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
+    expect(() => findHost(r.root, byTestId('delivery-pending'))).toThrow();
+  });
+
+  it('says one line, with a clock, when the host is offline', () => {
+    held();
+    hostAway('offline');
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
+    const r = renderRN(<ChatDetailScreen />);
+    expect(textOf(findHost(r.root, byTestId('delivery-pending')))).toBe('Sends when Mac is back');
     const icon = findHost(r.root, byTestId('delivery-pending-icon'));
     expect(findHost(icon, (i) => i.type === 'Icon').props['name']).toBe('Clock');
   });
 
-  it('ignores host presence: a presence-offline host with no away status still reads Sending…', () => {
+  it('says it sends after the update when the host is updating', () => {
+    held();
+    hostAway('restarting');
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
+    const r = renderRN(<ChatDetailScreen />);
+    expect(textOf(findHost(r.root, byTestId('delivery-pending')))).toBe('Sends after the update');
+  });
+
+  it('says it sends when back online while the link is down, whatever it knew of the host', () => {
+    held();
+    hostAway('offline');
+    usePresenceStore.getState().setConnection('offline');
+    usePresenceStore.setState({ hasInternet: false });
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
+    const r = renderRN(<ChatDetailScreen />);
+    expect(textOf(findHost(r.root, byTestId('delivery-pending')))).toBe(
+      'Sends when you’re back online',
+    );
+  });
+
+  it('ignores host presence: a presence-offline host with no away status says nothing', () => {
+    held();
     usePresenceStore.setState({ hostOnline: false, hostsSeeded: true });
     useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'Sending…')).toBe(true);
-  });
-
-  it('shows only "Waiting" while pending and the server says the host is away', () => {
-    useChatStore.getState().applyEvent({
-      type: 'chat.state',
-      chatId: 'c1',
-      permissionMode: 'bypassPermissions',
-      lastUpdated: 9e12,
-      chatStatus: {
-        state: 'host_offline',
-        away: 'offline',
-        awaySince: 1,
-        hostName: 'Mac',
-        since: 1,
-      },
-    } as never);
-    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
-    const r = renderRN(<ChatDetailScreen />);
-    expect(hasText(r.root, 'Waiting')).toBe(true);
+    expect(() => findHost(r.root, byTestId('delivery-pending'))).toThrow();
   });
 
   it('shows Not sent with its reason when the outbox refused it; Send again retries', async () => {
-    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
-    vi.spyOn(outbox, 'turn').mockReturnValue({
+    held({
+      attempts: 1,
       failure: { stage: 'send', message: 'too long', detail: 'raw_code: server words' },
-    } as never);
+    });
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(findHost(r.root, byTestId('delivery-not-sent')), 'Not sent: too long')).toBe(
       true,
@@ -623,12 +647,11 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
     const retrySpy = vi.spyOn(outbox, 'retry').mockImplementation(() => {});
     findHost(r.root, byTestId('delivery-retry')).props.onPress();
     expect(retrySpy).toHaveBeenCalledWith('c1', 'L1');
-    vi.restoreAllMocks();
   });
 
-  it('shows neither line once delivery clears', () => {
+  it('shows no line once the outbox no longer holds the message', () => {
+    hostAway('offline');
     useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
-    useChatStore.getState().clearDelivery('c1', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     expect(() => findHost(r.root, byTestId('delivery-pending'))).toThrow();
     expect(() => findHost(r.root, byTestId('delivery-retry'))).toThrow();

@@ -28,6 +28,7 @@ export function buildVoiceArea(
   // Every session routes through the server, to whichever host the token mint
   // recorded it for: a host only dials out and is never the target of an inbound connection.
   const audioCalls = registerAudioRelayRoute(app, {
+    refuseAway: core.refuseAway,
     logger: log.child({ component: 'audio-relay' }),
     router: devices.audioSessions,
     hostLink,
@@ -35,6 +36,7 @@ export function buildVoiceArea(
   });
 
   registerVoiceTokenRoute(app, {
+    refuseAway: core.refuseAway,
     logger: log.child({ component: 'voice-token' }),
     registry,
     roster: core.store.roster,
@@ -63,6 +65,7 @@ export function buildVoiceArea(
       : {}),
   });
   registerVoiceprintRoutes(app, {
+    refuseAway: core.refuseAway,
     logger: log.child({ component: 'voiceprint-routes' }),
     registry,
     hostLink,

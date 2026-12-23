@@ -117,6 +117,7 @@ describe('chat.state carries the records to every surface', () => {
       useChatStore.getState().applyEvent({
         type: 'chat.state',
         chatId: 'c1',
+        hostId: 'd1',
         chatStatus: { state: 'idle', since: 0 },
         permissionMode: 'auto',
         lastUpdated: 1,

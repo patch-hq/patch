@@ -3,6 +3,7 @@
 // ask each online host for its status, or tell one to stop. NO FALLBACK: a host
 // that does not answer is reported as such, never as "idle".
 
+import type { HostAwayRefusal, RefuseAway } from './host-away-refusal.js';
 import { randomUUID } from 'node:crypto';
 import type {
   PatchBrowserUseRequestEvent,
@@ -44,8 +45,8 @@ export interface BrowserUseReader {
 }
 
 export class HostOfflineError extends Error {
-  constructor(hostId: string) {
-    super(`host ${hostId} is offline`);
+  constructor(readonly refusal: HostAwayRefusal) {
+    super(refusal.message);
   }
 }
 
@@ -59,6 +60,7 @@ export class NoScreenControlError extends Error {
 export function createBrowserUseReader(deps: {
   hostLink: HostLink;
   hostName: (hostId: string) => string | undefined;
+  refuseAway: RefuseAway;
 }): BrowserUseReader {
   const { hostLink } = deps;
   const waiting = new Map<
@@ -116,7 +118,7 @@ export function createBrowserUseReader(deps: {
 
   /** Refuses a host that is offline or has not reported its Screen control. */
   const screenHost = async (hostId: string): Promise<void> => {
-    if (!hostLink.isOnline(hostId)) throw new HostOfflineError(hostId);
+    if (!hostLink.isOnline(hostId)) throw new HostOfflineError(deps.refuseAway(hostId));
     if (!screenHosts.has(hostId)) {
       await ask(hostId, { type: 'patch.browser_use.request', action: 'status' });
     }
@@ -140,7 +142,7 @@ export function createBrowserUseReader(deps: {
       );
     },
     async stop(hostId) {
-      if (!hostLink.isOnline(hostId)) throw new HostOfflineError(hostId);
+      if (!hostLink.isOnline(hostId)) throw new HostOfflineError(deps.refuseAway(hostId));
       return ask(hostId, { type: 'patch.browser_use.request', action: 'stop' });
     },
     async setScreenMode(hostId, mode) {

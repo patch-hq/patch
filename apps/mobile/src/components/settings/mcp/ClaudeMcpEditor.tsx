@@ -2,7 +2,7 @@
 // host's Claude Code config, in the scope the server came from; the row settles when the host
 // reports again.
 
-import { usePresenceStore } from '@patch/client';
+import { useHostName, usePresenceStore } from '@patch/client';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import { View } from 'react-native';
@@ -11,7 +11,7 @@ import { confirmDestructive } from '../../../lib/dialogs';
 import { applyMcpDraft, commandLine, envText } from '../../../lib/mcpServers';
 import { space } from '../../../lib/theme';
 import { SettingsSection } from '../../SettingsSection';
-import { NoticeRow, hostName } from '../hostText';
+import { NoticeRow } from '../hostText';
 import { sendToHost } from '../hostSend';
 import { SettingsPage } from '../SettingsPage';
 import { McpTargetFields } from './McpTargetFields';
@@ -30,6 +30,7 @@ export function ClaudeMcpEditor({
 }): React.ReactElement {
   const router = useRouter();
   const host = usePresenceStore((s) => s.hosts[hostId]);
+  const label = useHostName(hostId);
   const entry = host?.host?.claudeMcp.find(
     (e) => e.name === name && e.origin.file === file && e.origin.folder === folder,
   );
@@ -43,7 +44,7 @@ export function ClaudeMcpEditor({
   const [problem, setProblem] = React.useState<string | null>(null);
   const origin = { file, ...(folder !== undefined ? { folder } : {}) };
 
-  if (host === undefined || entry === undefined) {
+  if (host === undefined || entry === undefined || label === null) {
     return (
       <SettingsPage title={name} testID="settings-claude-mcp-editor">
         <SettingsSection>
@@ -52,7 +53,6 @@ export function ClaudeMcpEditor({
       </SettingsPage>
     );
   }
-  const label = hostName(host);
 
   const save = (): void => {
     const draft = applyMcpDraft([], null, {

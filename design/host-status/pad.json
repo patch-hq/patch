@@ -1,0 +1,24 @@
+{
+ "screens": [
+  {
+   "id": "patch-updating",
+   "name": "Updating",
+   "path": "index.html"
+  },
+  {
+   "id": "cant-reach",
+   "name": "Can\u2019t reach Patch",
+   "path": "cant-reach.html"
+  },
+  {
+   "id": "host-offline",
+   "name": "A host is offline",
+   "path": "host-offline.html"
+  },
+  {
+   "id": "before",
+   "name": "Before (today)",
+   "path": "before.html"
+  }
+ ]
+}

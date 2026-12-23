@@ -6,7 +6,7 @@ import { lastFailure } from './helpers/errorTitle';
 import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { formatReadAt, formatReset } from '../src/lib/usage';
-import { agoLabel, hostLabel, sendToHost } from '../src/components/settings/hostSend';
+import { agoLabel, sendToHost } from '../src/components/settings/hostSend';
 import { __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';
 
@@ -50,11 +50,11 @@ describe('sendToHost', () => {
     expect(lastFailure()?.message).toMatch(/no link to the server \(offline\)/);
   });
 
-  it('refuses an unknown host and names it by id', () => {
+  it('refuses an unknown host without writing its id as a name', () => {
     expect(sendToHost('ghost', { type: 'host.update', hostId: 'ghost' }, 'Update')).toBe(false);
-    expect(lastFailure()?.message).toBe('ghost is offline (last seen never), so nothing was sent.');
-    expect(hostLabel('ghost')).toBe('ghost');
-    expect(hostLabel('d1')).toBe('laptop');
+    expect(lastFailure()?.message).toBe(
+      'The host is offline (last seen never), so nothing was sent.',
+    );
   });
 
   it('labels a heartbeat age', () => {

@@ -163,3 +163,17 @@ describe('mostRecentPair — the seed a new job starts from', () => {
 // the natural-language translate path. Self-contained (own beforeEach) rather
 // than nested in the main describe above, since it needs the same host/chat
 // seeding but exercises a different trigger type end to end.
+
+describe('buildFolderGroups — host names', () => {
+  it('labels a named host and offers no host the list has not named', () => {
+    const groups = buildFolderGroups({
+      registry: [],
+      chats: [
+        { chatId: 'c1', folder: '/a/one', hostId: 'd1' },
+        { chatId: 'c2', folder: '/b/two', hostId: 'd2' },
+      ],
+      hostNames: { d1: 'alpha' },
+    });
+    expect(groups.map((g) => g.label)).toEqual(['alpha (d1)']);
+  });
+});

@@ -30,6 +30,7 @@ const host = (
       over.host === null
         ? null
         : {
+            hostId,
             hostName: hostId,
             voiceLocal: { whisper: false, parakeet: false, kokoro: over.kokoro ?? false },
             components: [{ id: 'kokoro', label: 'Kokoro', bytes: 340_000_000, state }],

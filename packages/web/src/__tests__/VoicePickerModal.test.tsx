@@ -16,6 +16,7 @@ const host = (hostId: string, state = 'not-installed', kokoro = false): HostPres
     hostId,
     online: true,
     host: {
+      hostId,
       hostName: hostId,
       voiceLocal: { whisper: false, parakeet: false, kokoro },
       components: [{ id: 'kokoro', label: 'Kokoro', bytes: 340_000_000, state }],

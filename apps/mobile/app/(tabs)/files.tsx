@@ -87,7 +87,7 @@ export default function FilesTab(): React.ReactElement {
         >
           <Server size={15} color={colors.ink2} />
           <Text style={{ ...typography.label, color: colors.ink }}>
-            {hostId ? hostNameOf(hosts[hostId], hostId) : 'No host'}
+            {hostId ? hostNameOf(hosts[hostId]) : 'No host'}
           </Text>
           <ChevronDown size={14} color={colors.ink3} />
         </Pressable>

@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { emptyRow, isListed, listedById, listedRows, useChatStore } from '../../src/index.js';
+import { newRow, isListed, listedById, listedRows, useChatStore } from '../../src/index.js';
 import { inboxQueue } from '../../src/lib/inboxQueue.js';
 
-const ordinary = { ...emptyRow('chat', '/f'), chatStatus: { state: 'idle' as const, since: 0 } };
-const subagent = { ...emptyRow('agent', '/f'), subagentOf: 'chat' };
+const ordinary = {
+  ...newRow('chat', 'h1', '/f'),
+  chatStatus: { state: 'idle' as const, since: 0 },
+};
+const subagent = { ...newRow('agent', 'h1', '/f'), subagentOf: 'chat' };
 
 beforeEach(() => useChatStore.getState()._reset());
 

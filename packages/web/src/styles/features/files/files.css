@@ -614,6 +614,10 @@
   padding: var(--space-xl);
   color: var(--danger);
 }
+.fx-unlisted {
+  padding: var(--space-lg);
+  color: var(--ink-3);
+}
 .fx-crumb {
   display: inline-flex;
   align-items: center;

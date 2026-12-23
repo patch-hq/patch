@@ -18,7 +18,7 @@ import {
   DEFAULT_JOB_SORT,
   type JobSort,
 } from '@patch/wire';
-import { type SnoozeTarget } from '@patch/client';
+import { isHostOffline, type SnoozeTarget } from '@patch/client';
 import { NO_JOB_FILTER, type JobFilter } from '../lib/jobFilter.js';
 import {
   loadOverrides,
@@ -643,6 +643,8 @@ export const useUiStore = create<UiState>((set, get) => ({
     if (resolve) resolve(result);
   },
   pushError(errorTitle, opts) {
+    // A host that is away is a state the status line and the surface that asked already show, never a toast.
+    if (isHostOffline(opts?.detail)) return;
     const message = errorTitle.text;
     const detail = errorDetailLine(
       opts?.detail instanceof Error ? opts.detail.message : opts?.detail,

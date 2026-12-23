@@ -3,7 +3,7 @@
 // case it shows when it was last seen. A phone with no internet has no diagnosis at all: the one Offline
 // line is the whole story and nothing is probed.
 
-import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
 
 export type NodeState =
   | { kind: 'reachable'; detail?: string }
@@ -12,7 +12,8 @@ export type NodeState =
 
 export interface ReachNode {
   id: string;
-  label: string;
+  /** Null for a host the hosts list has not named. */
+  label: string | null;
   state: NodeState;
 }
 
@@ -78,7 +79,7 @@ export function probeErrorFailure(e: unknown): Extract<ServerProbe, { ok: false 
 }
 
 function hostNode(id: string, host: HostPresence, serverUp: boolean): ReachNode {
-  const label = host.host?.hostName ?? host.registeredName ?? id;
+  const label = hostNameOf(host);
   if (!serverUp) return { id, label, state: { kind: 'cantCheck', lastSeenAt: host.lastSeenAt } };
   if (host.online) return { id, label, state: { kind: 'reachable' } };
   return {

@@ -25,7 +25,7 @@ import {
   pickFromAddMenu,
 } from './testUtils/render';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { outbox, useChatStore, usePresenceStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
@@ -676,7 +676,7 @@ describe('Composer — upload-on-send', () => {
     const entry = useChatStore.getState().timelines['c1']?.[0];
     expect(entry?.content).toBe('please send');
     expect(entry?.localAttachments?.map((a) => a.name)).toEqual(['pasted-image-0.png']);
-    expect(entry?.upload).toEqual({ done: 0, total: 1, failed: true });
+    expect(outbox.turn('c1', entry!.localId!)?.failure?.stage).toBe('upload');
   });
 
   it('the composer clears at once and stays usable while an upload is still in flight', async () => {

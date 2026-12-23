@@ -1631,24 +1631,6 @@ useChatStore.getState().hydrate([
     lastUpdated: 0,
     lastActivityAt: 0,
   },
-  // A row naming neither a host nor a folder — the shape chatStore's `emptyRow`
-  // seeds optimistically before `chat.spawned` lands. Drives the header-crumb
-  // e2e: with nothing known the crumb must draw nothing at all, rather than its
-  // separators and a placeholder (spec/14 § Chat panel header).
-  {
-    chatId: 'chat_no_folder',
-    hostId: '',
-    permissionMode: 'auto' as const,
-    name: 'no-folder-fixture',
-    folder: '',
-    chatStatus: { state: 'idle', since: 0 },
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    disabled: false,
-    lastUpdated: 0,
-    lastActivityAt: 0,
-  },
   ...GOAL_ROWS,
   // The agents of chat_status: ordinary chats, in no list, opened from the agent row.
   ...(new URLSearchParams(window.location.search).get('chat') === 'chat_status'
@@ -4931,7 +4913,7 @@ function Harness(): JSX.Element {
   // the DOM is byte-for-byte what it was, and no column measurement moves.
   const withChrome = (
     <>
-      <OfflineLine />
+      <OfflineLine chatId={chatId} />
       <UpdateBanner />
       {columns}
       <VoiceNoteOverlay />

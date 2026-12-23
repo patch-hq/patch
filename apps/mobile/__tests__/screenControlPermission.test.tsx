@@ -2,6 +2,7 @@
 // needs, Approve also turning Computer use on, the wait on the computer with Open again and
 // Cancel, then Ready.
 
+import { reportHost } from './testUtils/settingsFixtures';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -53,6 +54,7 @@ afterEach(() => {
 });
 
 function seed(entries: ChatEventEntry[], running: boolean): void {
+  reportHost('d1', { hostName: 'Mac' });
   useChatStore.setState((s) => ({
     chats: {
       ...s.chats,

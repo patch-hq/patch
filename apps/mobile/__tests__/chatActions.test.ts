@@ -148,9 +148,9 @@ describe('openNewChatHere', () => {
     expect(router.push).toHaveBeenCalledWith('/new-chat');
   });
 
-  it('a chat with no host yet says so instead of guessing one', () => {
+  it('a chat the phone holds no row for says so instead of guessing a host', () => {
     const router = { push: vi.fn() };
-    openNewChatHere(router, 'c1', { hostId: '', folder: '/p/one' } as ChatRow);
+    openNewChatHere(router, 'c1', undefined);
     expect(router.push).not.toHaveBeenCalled();
     expect(useUiStore.getState().errors).toHaveLength(1);
   });

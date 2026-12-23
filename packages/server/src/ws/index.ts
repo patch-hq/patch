@@ -1,3 +1,4 @@
+import { makeRefuseAway } from '../host-away-refusal.js';
 import type { Peer } from '../edge/index.js';
 import type WebSocket from 'ws';
 import type { SurfaceConnections } from '../areas/connections.js';
@@ -98,6 +99,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   const surfaceFrames = new SurfaceFrames({
     logger,
     registry,
+    refuseAway: makeRefuseAway(registry, chatState),
     presence,
     activity: deps.activity,
     speechEngines: deps.speechEngines,

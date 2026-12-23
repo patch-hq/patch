@@ -295,11 +295,11 @@ export function countRangeText(r: CountRange): string {
   return r.min !== undefined ? `${r.min}+` : `up to ${r.max as number}`;
 }
 
-/** The chips for a query's filters, in the table's order. `optionLabel` names a host, project or job id. */
+/** The chips for a query's filters, in the table's order. `optionLabel` names a host, project or job id; null (a host not yet named) leaves it out. */
 export function activeFilters(
   q: ChatQuery,
   now: number,
-  optionLabel: (key: FilterKey, id: string) => string = (k, id) =>
+  optionLabel: (key: FilterKey, id: string) => string | null = (k, id) =>
     FILTER_OPTIONS[k]?.find((o) => o.id === id)?.label ?? id,
 ): ActiveFilter[] {
   const f = q.filters;
@@ -315,7 +315,7 @@ export function activeFilters(
     else if (kind === 'flag') value = v === true ? 'Yes' : 'No';
     else {
       const ids = key === 'automation' ? automationTicks(v as Automation) : (v as string[]);
-      value = ids.map((id) => optionLabel(key, id)).join(', ');
+      value = ids.flatMap((id) => optionLabel(key, id) ?? []).join(', ');
     }
     out.push({ key, label, value });
   }

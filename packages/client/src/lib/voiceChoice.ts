@@ -13,12 +13,21 @@ import {
 import { hostCanSpeak, ttsVoiceChoices, type VoiceKeys } from '@patch/wire/audio';
 import { api } from '../rest/index.js';
 import type { AccountPreferences } from '../rest/endpoints/settings.js';
-import { hostNameOf, usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
+import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
 import { usePreference, usePreferencesStore } from '../stores/preferencesStore.js';
 import { saveSettings } from '../stores/settingsWrite.js';
 import { useAccountKeys } from './accountKeys.js';
 
 const KOKORO = 'kokoro';
+
+type HostReport = NonNullable<HostPresence['host']>;
+
+/** What each online host last said about itself. */
+function onlineReports(hosts: Record<string, HostPresence>): HostReport[] {
+  return Object.values(hosts).flatMap((h) => (h.online && h.host ? [h.host] : []));
+}
+
+const names = (at: HostReport[]): string => at.map((h) => h.hostName).join(', ');
 
 /** A computer Kokoro can be downloaded to. */
 export interface DownloadTarget {
@@ -68,31 +77,27 @@ export function voiceLine({ title, voices, voice, needs }: VoiceChoice): string 
 export function useSilentAlertsLine(): string | null {
   const ttsBackend = useVoiceEngine();
   const hosts = usePresenceStore((s) => s.hosts);
-  const silent = Object.values(hosts).filter(
-    (h) => h.online && h.host && !hostCanSpeak({ ...h.host, ttsBackend }),
-  );
+  const silent = onlineReports(hosts).filter((h) => !hostCanSpeak({ ...h, ttsBackend }));
   return silent.length === 0
     ? null
-    : `Not installed on ${silent.map((h) => hostNameOf(h, h.hostId)).join(', ')}, so alerts from chats there are silent.`;
+    : `Not installed on ${names(silent)}, so alerts from chats there are silent.`;
 }
 
 function sizeLabel(bytes: number): string {
   return `${Math.round(bytes / 1_000_000)} MB`;
 }
 
-function kokoro(hosts: HostPresence[]): Pick<VoiceChoice, 'needs' | 'hint'> {
-  const online = hosts.filter((h) => h.online);
-  const has = (state: string): HostPresence[] =>
-    online.filter((h) => h.host?.components.some((c) => c.id === KOKORO && c.state === state));
-  const names = (at: HostPresence[]): string => at.map((h) => hostNameOf(h, h.hostId)).join(', ');
-  const ready = online.filter((h) => h.host?.voiceLocal.kokoro);
+function kokoro(online: HostReport[]): Pick<VoiceChoice, 'needs' | 'hint'> {
+  const ready = online.filter((h) => h.voiceLocal.kokoro);
   if (ready.length > 0) {
     return {
       needs: { kind: 'nothing' },
       hint: () => `Free and private. Already on ${names(ready)}, which reads for every chat.`,
     };
   }
-  const downloading = has('downloading');
+  const downloading = online.filter((h) =>
+    h.components.some((c) => c.id === KOKORO && c.state === 'downloading'),
+  );
   if (downloading.length > 0) {
     return {
       needs: { kind: 'nothing' },
@@ -100,9 +105,9 @@ function kokoro(hosts: HostPresence[]): Pick<VoiceChoice, 'needs' | 'hint'> {
     };
   }
   const targets = online.flatMap((h) =>
-    (h.host?.components ?? [])
+    h.components
       .filter((c) => c.id === KOKORO)
-      .map((c) => ({ hostId: h.hostId, name: hostNameOf(h, h.hostId), bytes: c.bytes })),
+      .map((c) => ({ hostId: h.hostId, name: h.hostName, bytes: c.bytes })),
   );
   return {
     needs: { kind: 'download', targets },
@@ -148,7 +153,7 @@ export function voiceChoices(
       title: TTS_BACKEND_LABEL[engine],
       voices,
       voice: preferences[TTS_VOICE_SETTING[engine]] ?? voices[0]?.id,
-      ...(engine === KOKORO ? kokoro(all) : online(engine, keys)),
+      ...(engine === KOKORO ? kokoro(onlineReports(hosts)) : online(engine, keys)),
     };
   });
   const locked = (c: VoiceChoice): number => (c.needs.kind === 'key' ? 1 : 0);

@@ -4,7 +4,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderRN, actSync } from './testUtils/render';
 import { __emitAppStateChange } from './stubs/react-native';
-import { outbox, useChatStore } from '@patch/client';
+import { newRow, outbox, useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useMarkOpenChatRead } from '../src/lib/readMark';
 import { mockClientApi } from './testUtils/mockClientApi';
@@ -40,6 +40,7 @@ beforeEach(() => {
   });
   __emitAppStateChange('active');
   useChatStore.getState()._reset();
+  useChatStore.getState().adoptRow(newRow('c1', 'h1', '/w'));
 });
 
 describe('useMarkOpenChatRead', () => {

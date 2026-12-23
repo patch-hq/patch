@@ -17,6 +17,7 @@ import {
   markDictatedSend,
   outbox,
   useChatStore,
+  useDeliveryState,
   usePendingConfirm,
   usePresenceStore,
   useNow,
@@ -102,19 +103,21 @@ export function useSendPipeline({
     timeoutMs: SEND_CONFIRM_TIMEOUT_MS,
   });
   const pendingLocalId = pendingSend.pending ? pendingSend.shown('') : null;
+  const notSent = useDeliveryState(chatId, pendingLocalId ?? '').phase === 'notSent';
   React.useEffect(() => {
     if (pendingLocalId === null) return;
-    const ended = (): boolean =>
+    if (notSent) {
+      pendingSend.observed();
+      return;
+    }
+    const queued = (): boolean =>
       (useChatStore.getState().timelines[chatId] ?? []).some(
-        (e) =>
-          e.kind === 'message' &&
-          e.localId === pendingLocalId &&
-          (e.queued === true || e.deliveryFailed === true),
+        (e) => e.kind === 'message' && e.localId === pendingLocalId && e.queued === true,
       );
     return useChatStore.subscribe(() => {
-      if (ended()) pendingSend.observed();
+      if (queued()) pendingSend.observed();
     });
-  }, [chatId, pendingLocalId]);
+  }, [chatId, pendingLocalId, notSent]);
 
   /** The sent text leaves the box; anything typed on after it stays as the next message. */
   function clearSent(draftAtSend: string): void {

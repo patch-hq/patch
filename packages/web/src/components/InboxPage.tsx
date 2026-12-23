@@ -93,21 +93,15 @@ function Reply({
   onSent(): void;
 }): JSX.Element {
   const { chatId } = row;
-  const {
-    handleSend,
-    hookChecking,
-    hookBlock,
-    handleHookSendAnyway,
-    handleHookEdit,
-    handleHookUseSuggestion,
-  } = useSend({
-    chatId,
-    ws,
-    row,
-    turnEdit: null,
-    handleFork: () => Promise.resolve(false),
-    endTurnEdit: () => {},
-  });
+  const { handleSend, hookBlock, handleHookSendAnyway, handleHookEdit, handleHookUseSuggestion } =
+    useSend({
+      chatId,
+      ws,
+      row,
+      turnEdit: null,
+      handleFork: () => Promise.resolve(false),
+      endTurnEdit: () => {},
+    });
   return (
     <>
       {hookBlock ? (
@@ -125,7 +119,6 @@ function Reply({
         autoFocus={autoFocus}
         minimal
         placeholder="Reply"
-        checking={hookChecking}
         onSend={async (text, opts) => {
           // With no connection nothing can go: keep the card and the text.
           if (!ws) {

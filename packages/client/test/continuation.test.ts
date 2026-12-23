@@ -20,6 +20,14 @@ describe('continuationChange', () => {
     ).toBe('Opus 5.5 → Sonnet 5.5');
   });
 
+  it('says nothing about a move while a host has no name', () => {
+    expect(
+      continuationChange({ hostId: 'a', model: 'm' }, { hostId: 'b', model: 'n' }, (h) =>
+        h === 'a' ? 'A' : null,
+      ),
+    ).toBeNull();
+  });
+
   it('says nothing when nothing changed or a side is unknown', () => {
     expect(continuationChange({ hostId: 'a', model: 'm' }, { hostId: 'a', model: 'm' }, name)).toBe(
       null,

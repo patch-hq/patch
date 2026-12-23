@@ -1,6 +1,7 @@
 // HookRunner: matches hooks to a check, dispatches `hook.check_request` to
 // the chat's own host in parallel, times out, aggregates (spec/20-hooks.md).
 
+import { makeRefuseAway } from '../src/host-away-refusal.js';
 import { describe, it, expect } from 'vitest';
 import pino from 'pino';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -64,6 +65,8 @@ const ctx = {
   specialThread: false,
 };
 
+const refuseAway = makeRefuseAway({ hostLabel: (id) => id }, { hostAwayKind: () => 'offline' });
+
 describe('HookRunner', () => {
   it('returns pass with no results when nothing matches', async () => {
     const link = new InProcessHostLink();
@@ -71,6 +74,7 @@ describe('HookRunner', () => {
       hooks: new FakeHooksStore([]),
       hostLink: link,
       logger: silentLogger,
+      refuseAway,
     });
     const result = await runner.check(ctx);
     expect(result).toEqual({ decision: 'pass', results: [] });
@@ -79,7 +83,7 @@ describe('HookRunner', () => {
   it('dispatches matching hooks in parallel and aggregates pass', async () => {
     const link = new InProcessHostLink();
     const hooks = new FakeHooksStore([hook('hook_a'), hook('hook_b')]);
-    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger });
+    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger, refuseAway });
     const checkPromise = runner.check(ctx);
     // Both requests should have gone out before either resolves.
     await vi_waitForSentCount(link, 2);
@@ -104,7 +108,7 @@ describe('HookRunner', () => {
   it('a block from one hook wins the aggregate even when others pass', async () => {
     const link = new InProcessHostLink();
     const hooks = new FakeHooksStore([hook('hook_a'), hook('hook_b')]);
-    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger });
+    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger, refuseAway });
     const checkPromise = runner.check(ctx);
     await vi_waitForSentCount(link, 2);
     for (const sent of link.sent) {
@@ -129,7 +133,7 @@ describe('HookRunner', () => {
   it('a hook that never answers times out and the aggregate advises, never blocks', async () => {
     const link = new InProcessHostLink();
     const hooks = new FakeHooksStore([hook('hook_a', { timeoutMs: 20 })]);
-    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger });
+    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger, refuseAway });
     const result = await runner.check(ctx);
     expect(result.decision).toBe('advise');
     expect(result.results[0]?.status).toBe('timeout');
@@ -139,7 +143,7 @@ describe('HookRunner', () => {
     const link = new InProcessHostLink();
     link.setHostId(null);
     const hooks = new FakeHooksStore([hook('hook_a', { gate: { hosts: null } })]);
-    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger });
+    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger, refuseAway });
     const result = await runner.check(ctx);
     expect(result.decision).toBe('advise');
     expect(result.results[0]?.status).toBe('failed');
@@ -150,7 +154,7 @@ describe('HookRunner', () => {
   it('a hook whose gate does not match this chat is excluded', async () => {
     const link = new InProcessHostLink();
     const hooks = new FakeHooksStore([hook('hook_a', { gate: { chatIds: ['c_other'] } })]);
-    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger });
+    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger, refuseAway });
     const result = await runner.check(ctx);
     expect(result).toEqual({ decision: 'pass', results: [] });
   });
@@ -163,7 +167,7 @@ describe('HookRunner.checkAgentResponse', () => {
       hook('hook_um', { when: 'user_message' }),
       hook('hook_ar', { when: 'agent_response' }),
     ]);
-    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger });
+    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger, refuseAway });
     const checkPromise = runner.checkAgentResponse({
       ...ctx,
       message: 'the agent reply',
@@ -196,7 +200,7 @@ describe('HookRunner.checkAgentResponse', () => {
   it('does not aggregate — a failed hook is reported as failed, not forced to block', async () => {
     const link = new InProcessHostLink();
     const hooks = new FakeHooksStore([hook('hook_a', { when: 'agent_response', timeoutMs: 20 })]);
-    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger });
+    const runner = new HookRunner({ hooks, hostLink: link, logger: silentLogger, refuseAway });
     const results = await runner.checkAgentResponse(ctx);
     expect(results).toHaveLength(1);
     expect(results[0]?.status).toBe('timeout');
@@ -211,6 +215,7 @@ describe('HookRunner.checkAgentResponse', () => {
       hooks: new FakeHooksStore([hook('hook_um', { when: 'user_message' })]),
       hostLink: link,
       logger: silentLogger,
+      refuseAway,
     });
     const results = await runner.checkAgentResponse(ctx);
     expect(results).toEqual([]);
@@ -221,7 +226,7 @@ describe('HookRunner — hook.agent_response_check_request handling', () => {
   it('resolves matching hooks and reports the outcome back to the same host', async () => {
     const link = new InProcessHostLink();
     const hooks = new FakeHooksStore([hook('hook_ar', { when: 'agent_response' })]);
-    new HookRunner({ hooks, hostLink: link, logger: silentLogger });
+    new HookRunner({ hooks, hostLink: link, logger: silentLogger, refuseAway });
 
     await link.emit({
       type: 'hook.agent_response_check_request',

@@ -830,6 +830,36 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
+  it('message action: a chat only the roster holds is loaded before its host is chosen, so the fire goes to it or is held for it', async () => {
+    const run = async (online: boolean) => {
+      const link = new InProcessHostLink();
+      link.setHostId(online ? 'd1' : 'other');
+      const hosts = new Map<string, string>();
+      const disp = new TrackedJobDispatcher({
+        dataDir: dir,
+        logs: new JobLogs(dir),
+        hostLink: link,
+        timeZone: () => 'UTC',
+        logger: silentLogger,
+        idGenerator: () => 'fid',
+        chatsReady: async (ids) => {
+          await Promise.resolve();
+          for (const id of ids) hosts.set(id, 'd1');
+        },
+        chatHost: (chatId) => hosts.get(chatId) ?? null,
+      });
+      await disp.dispatch(
+        makeJob({ action: { type: 'message', chatId: 'c_cold', prompt: 'hi' } }),
+        {},
+        'cron',
+      );
+      disp.close();
+      return link.sent.filter((s) => s.event.type === 'chat.input');
+    };
+    expect(await run(true)).toHaveLength(1);
+    expect(await run(false)).toHaveLength(0);
+  });
+
   it('ensure action: a chat only the roster holds is read before the fire decides, so it is messaged and not re-spawned', async () => {
     const link = new InProcessHostLink();
     const id = 'jobchat-j_00000000000000000000000014';

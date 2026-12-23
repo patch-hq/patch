@@ -32,10 +32,10 @@ import {
   textOf,
 } from './testUtils/render';
 import {
-  outbox,
   getHostModels,
   loadLastNewChat,
   saveLastNewChat,
+  outbox,
   useChatStore,
   usePresenceStore,
   useTasksStore,
@@ -948,7 +948,10 @@ describe('NewChat — the first send creates the chat', () => {
     expect(useNewChatDraftStore.getState().drafts[draftId]).toBeUndefined();
     const entry = useChatStore.getState().timelines['chat_new']?.[0];
     expect(entry?.content).toBe('with a file');
-    expect(entry?.upload).toEqual({ done: 0, total: 1, failed: false });
+    // Where the upload stands is the outbox's: one file, none on the server yet, none failed.
+    const held = outbox.turn('chat_new', entry!.localId!);
+    expect(held?.files.map((f) => !!f.ref)).toEqual([false]);
+    expect(held?.failure).toBeUndefined();
     expect(submitSpy).not.toHaveBeenCalled();
 
     api.promoteNewChatDraftAttachments.mockResolvedValue({
@@ -982,7 +985,8 @@ describe('NewChat — the first send creates the chat', () => {
     const r = await renderReady();
     await send(r);
     expect(routerMock.replace).toHaveBeenCalledWith('/chats/chat_new?justCreated=1');
-    expect(useChatStore.getState().timelines['chat_new']?.[0]?.upload?.failed).toBe(true);
+    const failed = useChatStore.getState().timelines['chat_new']?.[0];
+    expect(outbox.turn('chat_new', failed!.localId!)?.failure?.stage).toBe('upload');
     expect(useUiStore.getState().errors.some((e) => toastText(e) === 'Upload failed: 413')).toBe(
       true,
     );
