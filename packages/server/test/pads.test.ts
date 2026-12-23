@@ -109,7 +109,7 @@ describe('pads', () => {
       // A wrong signature, and a path outside the pad, are refused.
       const bad = await built.app.inject({
         method: 'GET',
-        url: pad.frameUrl.replace(/.(?=.{6}\/$)/, (c) => (c === 'A' ? 'B' : 'A')),
+        url: pad.frameUrl.replace(/.\/$/, (m) => (m[0] === 'A' ? 'E/' : 'A/')),
       });
       expect(bad.statusCode).toBe(401);
       const esc = await built.app.inject({

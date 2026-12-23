@@ -34,12 +34,11 @@ export function buildArtifactsArea(
   registerArtifactRoutes(app, {
     logger: log.child({ component: 'artifacts' }),
     hostLink,
-    registry,
     artifactsDir,
     linkSecret,
   });
   const captures = new CaptureStore(join(accountDir, 'captures'));
-  registerCaptureRoutes(app, { registry, store: captures });
+  registerCaptureRoutes(app, { store: captures });
   const pads = registerPadRoutes(app, {
     captures,
     logger: log.child({ component: 'pads' }),
@@ -54,7 +53,6 @@ export function buildArtifactsArea(
   registerViewRoutes(app, {
     logger: log.child({ component: 'views' }),
     hostLink,
-    registry,
     roster: core.store.roster,
     idGenerator,
     viewsDir: process.env['PATCH_VIEWS_DIR'] ?? join(accountDir, 'views'),

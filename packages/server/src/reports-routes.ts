@@ -10,7 +10,7 @@ import type { Logger } from 'pino';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import type { Roster } from './roster.js';
-import { authed } from './http/authed.js';
+import { authed, called } from './http/authed.js';
 import { DONE_PAGE_DEFAULT, DONE_PAGE_MAX, ReportError, type ReportStore } from './reports.js';
 
 const BRIDGE_SURFACE_ID = 'reports-bridge';
@@ -40,26 +40,23 @@ export function registerReportRoutes(app: FastifyInstance, deps: ReportRoutesDep
 
   app.post(
     '/api/reports/agent',
-    authed<{ Body: { chatId?: unknown; title?: unknown; body?: unknown } }>(
-      deps.registry,
-      async (req, reply) => {
-        try {
-          const b = req.body ?? {};
-          if (typeof b.chatId !== 'string' || !b.chatId) {
-            throw new ReportError(400, 'chatId is required');
-          }
-          if (typeof b.title !== 'string') throw new ReportError(400, 'title is required');
-          if (typeof b.body !== 'string') throw new ReportError(400, 'body is required');
-          if (!(await deps.roster.get(b.chatId))) {
-            throw new ReportError(404, `no chat ${b.chatId}`);
-          }
-          const report = store.add({ chatId: b.chatId, title: b.title, body: b.body });
-          return { id: report.id };
-        } catch (err) {
-          return fail(reply, err);
+    called<{ Body: { chatId?: unknown; title?: unknown; body?: unknown } }>(async (req, reply) => {
+      try {
+        const b = req.body ?? {};
+        if (typeof b.chatId !== 'string' || !b.chatId) {
+          throw new ReportError(400, 'chatId is required');
         }
-      },
-    ),
+        if (typeof b.title !== 'string') throw new ReportError(400, 'title is required');
+        if (typeof b.body !== 'string') throw new ReportError(400, 'body is required');
+        if (!(await deps.roster.get(b.chatId))) {
+          throw new ReportError(404, `no chat ${b.chatId}`);
+        }
+        const report = store.add({ chatId: b.chatId, title: b.title, body: b.body });
+        return { id: report.id };
+      } catch (err) {
+        return fail(reply, err);
+      }
+    }),
   );
 
   app.get(

@@ -16,6 +16,8 @@
 // Kept as a standalone pure function so it is unit-testable without a React
 // Native renderer (the root layout calls it from useLastNotificationResponse).
 
+import { chatScreen } from './linkRouter';
+
 interface NotificationData {
   [key: string]: unknown;
 }
@@ -145,8 +147,8 @@ export function deepLinkMatchesText(url: string, text: NotificationText): boolea
 
 function chatAction(data: NotificationData): NotificationAction | null {
   const chatId = data['chatId'];
-  if (typeof chatId !== 'string' || chatId.length === 0) return null;
-  return { type: 'chat', route: `/chats/${chatId}` };
+  const route = typeof chatId === 'string' ? chatScreen(chatId) : null;
+  return route === null ? null : { type: 'chat', route };
 }
 
 /**

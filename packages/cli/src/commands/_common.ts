@@ -53,6 +53,13 @@ export function fail(opts: CommonOpts, err: unknown, exitCode = 1): never {
   process.exit(exitCode);
 }
 
+/** A refusal's own words: `error: message`, or whichever of the two its body carries. */
+function saidBy(body: unknown): string | undefined {
+  const { error, message } = (body ?? {}) as { error?: unknown; message?: unknown };
+  const parts = [error, message].filter((p): p is string => typeof p === 'string');
+  return parts.length > 0 ? parts.join(': ') : undefined;
+}
+
 export function errorMessage(err: unknown): string {
   if (
     err instanceof CredentialMissingError ||
@@ -63,38 +70,17 @@ export function errorMessage(err: unknown): string {
   ) {
     return err.message;
   }
-  if (err instanceof RestError) {
-    let bodyError: string | undefined;
-    let bodyMessage: string | undefined;
-    if (err.body && typeof err.body === 'object' && err.body !== null) {
-      const b = err.body as { error?: unknown; message?: unknown };
-      if (typeof b.error === 'string') bodyError = b.error;
-      if (typeof b.message === 'string') bodyMessage = b.message;
-    }
-    const combined =
-      bodyError && bodyMessage ? `${bodyError}: ${bodyMessage}` : (bodyError ?? bodyMessage);
-    if (err.status === 401) {
-      const detail = combined ?? 'unauthenticated';
+  if (err instanceof RestError || err instanceof UdsError) {
+    const said = saidBy(err.body);
+    if (err instanceof RestError && err.status === 401) {
+      const detail = said ?? 'unauthenticated';
       // Heuristic: server uses generic 'unauthenticated' for any 401. Try to
       // distinguish missing vs invalid bearer based on whether we sent one.
       const hadBearer = err.sentBearer === true;
       if (!hadBearer) return 'missing bearer (401) — no credential sent. Run `patch auth login`.';
       return `invalid bearer (401): ${detail}. Token may be revoked or for a different account; re-run \`patch auth login\`.`;
     }
-    if (combined) return combined;
-    return err.message;
-  }
-  if (err instanceof UdsError) {
-    if (
-      err.body &&
-      typeof err.body === 'object' &&
-      err.body !== null &&
-      'error' in err.body &&
-      typeof (err.body as { error: unknown }).error === 'string'
-    ) {
-      return String((err.body as { error: string }).error);
-    }
-    return err.message;
+    return said ?? err.message;
   }
   if (err instanceof Error) {
     // fetch failures: enrich with cause code if present.
