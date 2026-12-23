@@ -150,11 +150,32 @@ for (const [label, size] of [
       expect(last.y + last.height).toBeLessThan(card.y + card.height);
     });
 
-    test('a list longer than the chats kept in memory still loads every card', async ({ page }) => {
-      // The harness's own chats: dozens waiting, each answered by its fake server.
-      await openAll(page);
-      await expect.poll(() => page.getByTestId('inbox-card').count()).toBeGreaterThan(20);
-      await expect(page.getByText('Loading…')).toHaveCount(0);
+    test('a list longer than the chats kept in memory keeps every message', async ({ page }) => {
+      const list = Array.from({ length: 40 }, (_, i): [string, string, number] => [
+        `t_${i}`,
+        `chat ${i}`,
+        i + 1,
+      ]);
+      await seed(page, list);
+      await expect(page.getByTestId('inbox-card')).toHaveCount(40);
+      // Each chat's history arrives once its card has opened it.
+      await page.evaluate(
+        (ids) => {
+          const store = (
+            window as unknown as { __store: { getState(): { applyEvent(e: unknown): void } } }
+          ).__store;
+          for (const chatId of ids)
+            store.getState().applyEvent({
+              type: 'chat.message',
+              chatId,
+              seq: 6,
+              role: 'assistant',
+              content: `Answer from ${chatId}`,
+            });
+        },
+        list.map(([id]) => id),
+      );
+      await expect(page.getByText(/^Answer from t_/)).toHaveCount(40);
     });
 
     test('one at a time shows the oldest, and answering brings the next', async ({ page }) => {
