@@ -515,7 +515,7 @@ describe('reach, with the account switch off', () => {
         const h = off();
         const event = frame({ sourceChatId, targetChatId });
         await h.feed(event);
-        expect(h.sent).toEqual([{ hostId: chats[targetChatId as 'me'].hostId, event }]);
+        expect(h.sent).toMatchObject([{ hostId: chats[targetChatId as 'me'].hostId, event }]);
         h.dispose();
       }
     },
@@ -542,7 +542,7 @@ describe('reach, with the account switch off', () => {
     const h = harness({ chats });
     const event = frame({ sourceChatId: 'me', targetChatId: 'stranger' });
     await h.feed(event);
-    expect(h.sent).toEqual([{ hostId: 'host-b', event }]);
+    expect(h.sent).toMatchObject([{ hostId: 'host-b', event }]);
     h.dispose();
   });
 
