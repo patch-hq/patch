@@ -187,9 +187,7 @@ export function readLegacyFires(dataDir: string, logger: Logger): LegacyImport {
   });
   const read = <T>(name: string): T[] =>
     present.includes(name as (typeof DIRS)[number])
-      ? new FireDir<T>(join(dataDir, name), logger, `old ${name} record`, 'warn')
-          .list()
-          .map((r) => r.entry)
+      ? new FireDir<T>(join(dataDir, name), logger, `old ${name} record`).list().map((r) => r.entry)
       : [];
   const fires = new Map<string, Fire>();
   const scripts = new Map(read<OldScriptFire>('exec-fires').map((s) => [s.fireId, s]));
@@ -259,7 +257,6 @@ export function importWebhookOutbox(
     dir,
     logger,
     'old webhook delivery',
-    'warn',
   ).list();
   for (const { entry } of entries) {
     if (entry.hostId === null || !send(entry.hostId, entry.event)) {
