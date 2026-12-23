@@ -42,7 +42,17 @@ async function secondsLeft(ring: Locator): Promise<number> {
   return Number(await ring.getAttribute('data-seconds-left'));
 }
 
+// The page's clock stands still until a test moves it. The fixture's windows
+// start when the page loads, and a three-second one does not survive a slow load.
+let opened: number;
+const elapse = (page: Page, ms: number): Promise<void> => page.clock.setFixedTime(opened + ms);
+
 test.describe('the question countdown ring', () => {
+  test.beforeEach(async ({ page }) => {
+    opened = Date.now();
+    await page.clock.setFixedTime(opened);
+  });
+
   test('is drawn as a real ring in the card corner, not a collapsed nothing', async ({ page }) => {
     await page.goto(TIMER);
     const ring = ringFor(page, 'Which date library');
@@ -91,30 +101,24 @@ test.describe('the question countdown ring', () => {
     const ring = ringFor(page, 'Which date library');
     await expect(ring).toBeVisible();
 
-    // The fixture's deadline is a minute from page load, so allow for the
-    // second or so the load itself takes.
-    const opened = await secondsLeft(ring);
-    expect(opened).toBeGreaterThan(55);
-    expect(opened).toBeLessThanOrEqual(60);
-    expect(await remainingFraction(ring)).toBeGreaterThan(0.9);
+    expect(await secondsLeft(ring)).toBe(60);
+    expect(await remainingFraction(ring)).toBeGreaterThan(0.99);
 
     // Slowly going down — the arc is measurably shorter, not merely relabelled.
     const before = await remainingFraction(ring);
-    await expect.poll(() => secondsLeft(ring), { timeout: 5_000 }).toBeLessThan(opened - 1);
+    await elapse(page, 3_000);
+    await expect.poll(() => secondsLeft(ring)).toBe(57);
     expect(await remainingFraction(ring)).toBeLessThan(before);
   });
 
   test('names the time left for a screen reader, then names it as expired', async ({ page }) => {
-    // The page can take longer than the card's three seconds to load, so the test holds the clock.
-    const opened = Date.now();
-    await page.clock.setFixedTime(opened);
     await page.goto(TIMER);
     const short = ringFor(page, 'Ship it now?');
     await expect(short).toHaveAttribute('aria-label', /\d+ seconds? left to answer/);
 
-    // The three-second card runs out while we watch.
-    await page.clock.setFixedTime(opened + 4_000);
-    await expect(short).toHaveAttribute('data-expired', 'true', { timeout: 10_000 });
+    // The three-second card runs out.
+    await elapse(page, 4_000);
+    await expect(short).toHaveAttribute('data-expired', 'true');
     await expect(short).toHaveAttribute('aria-label', 'question expired');
     expect(await remainingFraction(short)).toBeLessThan(0.02);
 
@@ -126,9 +130,9 @@ test.describe('the question countdown ring', () => {
   test('a run-out card is NOT resolved by the surface — the host owns that', async ({ page }) => {
     await page.goto(TIMER);
     const card = page.locator('[data-testid="question-card"]').filter({ hasText: 'Ship it now?' });
-    await expect(card.getByTestId('question-countdown')).toHaveAttribute('data-expired', 'true', {
-      timeout: 10_000,
-    });
+    await expect(card.getByTestId('question-countdown')).toBeVisible();
+    await elapse(page, 4_000);
+    await expect(card.getByTestId('question-countdown')).toHaveAttribute('data-expired', 'true');
     // No invented outcome, and the options still take a click: the resolution
     // arrives over the wire or not at all.
     await expect(card.getByTestId('permission-outcome')).toHaveCount(0);
