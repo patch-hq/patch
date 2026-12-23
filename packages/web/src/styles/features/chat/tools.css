@@ -636,7 +636,7 @@ button.view-file-download {
   color: var(--text-muted);
 }
 .mcp-app-ask-text {
-  margin: 4px 0;
+  margin: var(--space-xs) 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
