@@ -27,7 +27,7 @@ import type { VoiceFiles } from './voiceFiles.js';
 export interface SttHost {
   config: Pick<HostConfig, 'patchHome' | 'audio'>;
   components: Pick<ComponentManager, 'describe' | 'runtimeDir'>;
-  providerKeys: Pick<ProviderKeyStore, 'get' | 'has'>;
+  providerKeys: Pick<ProviderKeyStore, 'source' | 'has'>;
   voice: VoiceFiles;
   logger: Logger;
   /** Read per request: the account's speech-to-text confidence cut-offs. */
@@ -80,13 +80,13 @@ const whisperOfComponent = (host: SttHost): WhisperBackend => {
 const scribe = (host: SttHost): ElevenLabsScribeBackend =>
   new ElevenLabsScribeBackend({
     logger: host.logger,
-    apiKey: () => host.providerKeys.get('elevenlabs'),
+    apiKey: host.providerKeys.source('elevenlabs'),
   });
 
 const deepgram = (host: SttHost): DeepgramTranscribeBackend =>
   new DeepgramTranscribeBackend({
     logger: host.logger,
-    apiKey: () => host.providerKeys.get('deepgram'),
+    apiKey: host.providerKeys.source('deepgram'),
   });
 
 function buildProduct(id: Exclude<HostSpeechBackend, 'mock'>, host: SttHost): WhisperBackend {
@@ -103,7 +103,7 @@ function buildProduct(id: Exclude<HostSpeechBackend, 'mock'>, host: SttHost): Wh
   return createWhisper({
     backend: id,
     logger: host.logger,
-    groqApiKey: () => host.providerKeys.get('groq'),
+    groqApiKey: host.providerKeys.source('groq'),
     noSpeechThreshold: () => host.settings.sttNoSpeechThreshold,
     logprobThreshold: () => host.settings.sttLogprobThreshold,
     ...(audio.parakeetModelDir !== undefined ? { parakeetModelDir: audio.parakeetModelDir } : {}),
@@ -150,7 +150,7 @@ function resolveProduct(
           createWhisper({
             backend: 'groq',
             logger: host.logger,
-            groqApiKey: () => host.providerKeys.get('groq'),
+            groqApiKey: host.providerKeys.source('groq'),
             noSpeechThreshold: () => host.settings.sttNoSpeechThreshold,
             logprobThreshold: () => host.settings.sttLogprobThreshold,
           }),

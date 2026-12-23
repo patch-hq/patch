@@ -495,6 +495,24 @@ describe('VoiceCatalogStore', () => {
   });
 });
 
+describe('VoiceCatalogStore, a key the server will not hand over', () => {
+  test('is reported as that provider’s error, not thrown', async () => {
+    const onError = vi.fn();
+    const store = new VoiceCatalogStore({
+      key: () => ({
+        has: () => true,
+        read: () => Promise.reject(new Error('The host is shutting down')),
+      }),
+      onChange: vi.fn(),
+      onError,
+      now: () => 42,
+    });
+    await store.refresh('gemini');
+    expect(store.entry('gemini')).toEqual({ error: 'The host is shutting down', at: 42 });
+    expect(onError).toHaveBeenCalledWith('gemini', 'The host is shutting down');
+  });
+});
+
 describe('voiceAgentChoiceRefusal', () => {
   const catalog = {
     at: 1,

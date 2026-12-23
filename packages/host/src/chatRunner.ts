@@ -1,6 +1,6 @@
 import { HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
 import { survivingTurn } from './durableTurn.js';
-import { mcpHttpHeaders } from './mcpClient.js';
+import { mcpHttpHeaders, resolveMcpSpec } from './mcpClient.js';
 // Host's session manager.
 //
 // Owns chat_state, the per-chat AbortControllers, the per-chat seq counter,
@@ -424,18 +424,23 @@ export class Daemon implements ChatContext {
     const pool = this.opts.sharedMcp;
     if (servers.length === 0) return [];
     if (pool) await pool.listen();
-    return servers.map((s): ExtraMcpServer => {
-      if ('url' in s) {
-        // A remote server is reached directly, with its account token read now.
-        const headers = mcpHttpHeaders(s);
-        return {
-          name: s.name,
-          url: s.url,
-          ...(Object.keys(headers).length > 0 ? { headers } : {}),
-        };
-      }
-      return pool ? pool.entryFor(s, folder) : s;
-    });
+    return Promise.all(
+      servers.map(async (given): Promise<ExtraMcpServer> => {
+        // The pool is handed the stand-in, which is all it writes down; it asks as it starts the server.
+        if ('command' in given && pool) return pool.entryFor(given, folder);
+        const s = await resolveMcpSpec(given);
+        if ('url' in s) {
+          // A remote server is reached directly, with its account token asked for now.
+          const headers = await mcpHttpHeaders(s);
+          return {
+            name: s.name,
+            url: s.url,
+            ...(Object.keys(headers).length > 0 ? { headers } : {}),
+          };
+        }
+        return s;
+      }),
+    );
   }
 
   shutdown(): void {

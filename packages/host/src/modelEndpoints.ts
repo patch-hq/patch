@@ -48,9 +48,19 @@ export interface CodexEndpointLaunch {
 
 export class ModelEndpointRegistry {
   private endpoints: ModelEndpoint[] = [];
+  /** Which endpoints have a key, and a mark that changes with it. Never a key. */
   private keys: Record<string, string> = {};
 
-  constructor(private readonly fetchImpl: typeof fetch = fetch) {}
+  constructor(
+    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly fetchKey?: (endpointId: string, purpose: string) => Promise<string>,
+  ) {}
+
+  private async key(endpointId: string, purpose: string): Promise<string | undefined> {
+    if (this.keys[endpointId] === undefined) return undefined;
+    if (!this.fetchKey) throw new ModelEndpointError('No way to ask for the endpoint key');
+    return this.fetchKey(endpointId, purpose);
+  }
 
   /** Replace everything from a settings snapshot. */
   apply(endpoints: readonly ModelEndpoint[] | undefined, keys?: Record<string, string>): void {
@@ -71,7 +81,7 @@ export class ModelEndpointRegistry {
   }
 
   /** The endpoint and model an endpoint model id names; throws for one that is not configured. */
-  resolve(modelId: string | undefined): ResolvedEndpointModel {
+  resolve(modelId: string | undefined): Omit<ResolvedEndpointModel, 'key'> {
     const ref = parseEndpointModel(modelId);
     if (!ref) throw new ModelEndpointError(`${modelId ?? 'No model'} is not on a model endpoint`);
     const endpoint = this.endpoints.find((e) => e.id === ref.endpointId && e.api === ref.api);
@@ -79,14 +89,15 @@ export class ModelEndpointRegistry {
       throw new ModelEndpointError(
         `This chat's model endpoint "${ref.endpointId}" is not set up. Add it again under Settings → Providers → Model endpoints, or start a new chat on another model.`,
       );
-    return { endpoint, model: ref.model, key: this.keys[endpoint.id] };
+    return { endpoint, model: ref.model };
   }
 
   /** The Codex launch for an OpenAI-compatible endpoint model. */
-  codexLaunch(modelId: string | undefined): CodexEndpointLaunch {
-    const { endpoint, model, key } = this.resolve(modelId);
+  async codexLaunch(modelId: string | undefined): Promise<CodexEndpointLaunch> {
+    const { endpoint, model } = this.resolve(modelId);
     if (endpoint.api !== 'openai')
       throw new ModelEndpointError(`${endpoint.label} is not an OpenAI-compatible endpoint`);
+    const key = await this.key(endpoint.id, 'model endpoint turn');
     const provider = `patch-${endpoint.id}`;
     return {
       model,
@@ -109,10 +120,13 @@ export class ModelEndpointRegistry {
   }
 
   /** The Claude Code environment for an Anthropic-compatible endpoint model. */
-  claudeLaunch(modelId: string | undefined): { model: string; baseUrl: string; key?: string } {
-    const { endpoint, model, key } = this.resolve(modelId);
+  async claudeLaunch(
+    modelId: string | undefined,
+  ): Promise<{ model: string; baseUrl: string; key?: string }> {
+    const { endpoint, model } = this.resolve(modelId);
     if (endpoint.api !== 'anthropic')
       throw new ModelEndpointError(`${endpoint.label} is not an Anthropic-compatible endpoint`);
+    const key = await this.key(endpoint.id, 'model endpoint turn');
     return { model, baseUrl: endpoint.baseUrl, ...(key !== undefined ? { key } : {}) };
   }
 
@@ -131,7 +145,7 @@ export class ModelEndpointRegistry {
   private async listed(endpoint: ModelEndpoint): Promise<string[]> {
     // An Anthropic base URL stops short of the version (Claude Code adds `/v1`), so its list is at `/v1/models`.
     const url = `${endpoint.baseUrl}${endpoint.api === 'anthropic' ? '/v1' : ''}/models`;
-    const key = this.keys[endpoint.id];
+    const key = await this.key(endpoint.id, 'models');
     let res: Response;
     try {
       res = await this.fetchImpl(url, {
