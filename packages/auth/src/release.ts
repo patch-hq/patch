@@ -128,17 +128,27 @@ export function verifyRelease(
   return m;
 }
 
+/** The one comparison of a download's digest with the digest this project signed for it. */
+function checkDigest(what: string, want: string, got: string, source: string): void {
+  if (want !== got) {
+    throw new ReleaseRefused(
+      `${what} does not match ${source} (sha256 ${got}, signed ${want}): refusing it`,
+    );
+  }
+}
+
 /** Refuse `name` unless its bytes hash to what the signed manifest says. */
 export function checkReleaseFile(manifest: ReleaseManifest, name: string, sha256Hex: string): void {
   const want = Object.hasOwn(manifest.files, name) ? manifest.files[name] : undefined;
   if (!want) {
     throw new ReleaseRefused(`release ${manifest.version} does not include ${name}: refusing it`);
   }
-  if (want.sha256 !== sha256Hex) {
-    throw new ReleaseRefused(
-      `${name} does not match release ${manifest.version} (sha256 ${sha256Hex}, signed ${want.sha256}): refusing it`,
-    );
-  }
+  checkDigest(name, want.sha256, sha256Hex, `release ${manifest.version}`);
+}
+
+/** Refuse a third-party download unless its bytes are the ones this build pins (pins.json). */
+export function checkPinned(pin: { url: string; sha256: string }, sha256Hex: string): void {
+  checkDigest(pin.url, pin.sha256, sha256Hex, 'the pin in this build');
 }
 
 /**

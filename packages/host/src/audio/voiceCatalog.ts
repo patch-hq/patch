@@ -556,16 +556,17 @@ export class VoiceCatalogStore {
   }
 
   async refresh(provider: CatalogProvider): Promise<void> {
-    const key = await readKey(this.opts.key(provider));
     const now = this.opts.now ?? Date.now;
-    if (key === undefined) {
-      if (this.entries[provider] !== undefined) {
-        delete this.entries[provider];
-        this.opts.onChange();
-      }
-      return;
-    }
     try {
+      // Inside the try: the key is asked of the server, and the server can say no.
+      const key = await readKey(this.opts.key(provider));
+      if (key === undefined) {
+        if (this.entries[provider] !== undefined) {
+          delete this.entries[provider];
+          this.opts.onChange();
+        }
+        return;
+      }
       const workspace = provider === 'anthropic' ? this.opts.anthropicWorkspace?.() : undefined;
       const read = await readVoiceCatalog(provider, key, {
         ...(workspace ? { anthropicWorkspaceId: workspace } : {}),

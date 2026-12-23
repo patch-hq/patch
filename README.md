@@ -94,7 +94,7 @@ apps/
   mobile/           Expo Android-only app
 deploy/backup.sh           Nightly restic backup of /data
 deploy/install-backup-cron.sh  Installs the restic cron on the box
-scripts/fetch-models.sh    Downloads Kokoro + faster-whisper models to ./models
+scripts/fetch-models.sh    Downloads the pinned voice models to ./models (build @patch/auth first)
 docker-compose.test.yml    Test stack (HTTP-only on :13000)
 Caddyfile                  Reverse proxy config for the TEST STACK ONLY. Prod
                            Caddy lives on the box at /etc/caddy/Caddyfile.

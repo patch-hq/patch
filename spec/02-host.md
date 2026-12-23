@@ -744,7 +744,8 @@ components), so a download started on a phone is visible on the desktop.
 
 Each host advertises the components it has. A surface disables an affordance
 whose component is missing and names what is needed. An interrupted download
-resumes, and a component counts as installed once its size and digest verify.
+resumes, and a component counts as installed once every file matches the size
+and sha256 this build pins for it (`11-deployment.md` § Release verification).
 
 Remote backends install nothing: with the speech engine set to Groq, STT is a cloud
 call.
