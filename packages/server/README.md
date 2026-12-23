@@ -122,11 +122,10 @@ once the WS hello gate hands it over; it presents the same `HostLink`
 interface (`send`/`onEvent`/`onStatus`/`status`/`close`) the rest of the server
 consumes, so surface fan-out is unchanged.
 
-Host registration is a QR flow over three REST endpoints —
-`POST /api/auth/daemon/register/start` → an already-linked surface signs a
-daemonKey → `POST /api/auth/daemon/register/complete` → the host long-polls
-`GET /api/auth/daemon/register/await?nonce=…` to collect the credential, then
-authenticates on `/ws` with it.
+A host registers with one request. A linked surface opens a single-use code
+(`POST /api/auth/daemon/join/start` or `pair/start`); the host posts it to
+`POST /api/auth/daemon/register/complete` with its public key and its signature,
+and the answer is its `daemonKey`, which it then authenticates on `/ws` with.
 
 The on-the-wire protocol is exactly `@patch/wire` events, encoded as JSON-text
 frames — same codec as the surface ↔ server link, no extra envelope. Server

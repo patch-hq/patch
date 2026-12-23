@@ -30,8 +30,8 @@ export interface VoiceTokenRouteOpts {
   mintVoice: MintVoice;
   /** Whether a host is connected — scopes a `draft:<hostId>` dictation preview (no chat yet). */
   isHostOnline: (hostId: string) => boolean;
-  /** The wire protocol the host speaks: what of a voice token it can read. */
-  hostProtocol: (hostId: string) => number;
+  /** The wire protocol the host speaks, while it is linked: what of a voice token it can read. */
+  hostProtocol: (hostId: string) => number | undefined;
   /**
    * Records which host this session belongs to, so the `/audio/:sessionId`
    * relay (`audio-relay.ts`) knows where to send it — the chat's OWN host,
@@ -51,6 +51,10 @@ export interface VoiceTokenRouteOpts {
 
 /** The first host protocol that reads a voice token's `shared` claim. */
 const SPEAKER_VERDICT_PROTOCOL = 21;
+
+/** A host not linked right now has not said what it reads: it is told, and an older one refuses the token. */
+const readsShared = (protocol: number | undefined): boolean =>
+  protocol === undefined || protocol >= SPEAKER_VERDICT_PROTOCOL;
 
 const MintRequestBody = z
   .object({
@@ -124,7 +128,7 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
         // A screen or a voice device is spoken into by whoever is near it, so the host is told to
         // judge who speaks. A host before protocol 21 refuses a claim it does not know, and judges
         // nobody.
-        ...(caller.kind === 'device' && opts.hostProtocol(chat.hostId) >= SPEAKER_VERDICT_PROTOCOL
+        ...(caller.kind === 'device' && readsShared(opts.hostProtocol(chat.hostId))
           ? { shared: true as const }
           : {}),
         nowMs: now,

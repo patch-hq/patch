@@ -3,14 +3,17 @@
 // that runs past its bounds, throws FilterError: the caller logs it and skips
 // the run, and never treats a bad filter as "pass".
 //
-// Evaluation runs on a worker thread (`./filter-worker.ts`), because a JSONata
-// expression can loop without ever yielding and would otherwise stop the whole
-// server. One kept thread takes one evaluation at a time; it is terminated and
-// replaced when an evaluation overruns its time or the thread its memory.
+// Evaluation runs in a child process (`./filter-process.ts`), because a JSONata
+// expression can loop without ever yielding or build without end: neither may
+// cost the server. One kept process takes one evaluation at a time; it is
+// killed and replaced when an evaluation overruns its time, and dies on its own
+// when one overruns its memory.
 
 import jsonata from 'jsonata';
-import type { Worker } from 'node:worker_threads';
-import { startWorker } from '../db/worker-start.js';
+import { fork, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export class FilterError extends Error {
   constructor(
@@ -24,10 +27,10 @@ export class FilterError extends Error {
 
 /** How long one evaluation may run. An ordinary filter takes well under a millisecond. */
 export const FILTER_EVALUATION_MS = 500;
-/** How many evaluations may wait for the thread; one past this is refused. */
+/** How many evaluations may wait for the process; one past this is refused. */
 export const FILTER_MAX_WAITING = 1000;
-/** The thread's memory: a filter that builds more than this is stopped. */
-const WORKER_LIMITS = { maxOldGenerationSizeMb: 64, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 };
+/** The process's heap, enough for the largest webhook body: a filter that builds more is stopped. */
+const FILTER_HEAP_MB = 256;
 
 export interface FilterRequest {
   expr: string;
@@ -78,8 +81,10 @@ interface Evaluation extends FilterRequest {
   reject: (err: FilterError) => void;
 }
 
+// A process of its own, not a thread: V8 running out of heap can abort the whole
+// process it happens in, so it must not happen in the server's.
 const waiting: Evaluation[] = [];
-let worker: Worker | null = null;
+let evaluator: ChildProcess | null = null;
 let ready = false;
 let running: { evaluation: Evaluation; deadline: NodeJS.Timeout } | null = null;
 
@@ -102,36 +107,24 @@ export function evaluateFilter(
   });
 }
 
-/** Hand the thread its next evaluation, starting the thread if there is none. */
+/** Hand the process its next evaluation, starting the process if there is none. */
 function next(): void {
   if (running !== null) return;
-  if (worker === null) {
+  if (evaluator === null) {
     if (waiting.length > 0) start();
     return;
   }
   if (!ready) return;
-  const current = worker;
+  const current = evaluator;
   const evaluation = waiting.shift();
-  // An idle thread does not keep the process running; one with work does.
+  // An idle evaluator does not keep the server running; one with work does.
   if (evaluation === undefined) {
-    current.unref();
+    hold(current, false);
     return;
   }
-  current.ref();
-  try {
-    current.postMessage({ expr: evaluation.expr, data: evaluation.data } satisfies FilterRequest);
-  } catch (err) {
-    evaluation.reject(
-      new FilterError(
-        `the filter's input could not be passed to the evaluator: ${String(err)}`,
-        err,
-      ),
-    );
-    next();
-    return;
-  }
+  hold(current, true);
   const deadline = setTimeout(() => {
-    // The thread is stuck inside the expression; only ending it frees it.
+    // The process is stuck inside the expression; only ending it frees it.
     stop(current);
     settle(
       new FilterError(
@@ -140,6 +133,36 @@ function next(): void {
     );
   }, FILTER_EVALUATION_MS);
   running = { evaluation, deadline };
+  const unsent = (err: unknown): void => {
+    if (running?.evaluation !== evaluation) return;
+    stop(current);
+    settle(
+      new FilterError(
+        `the filter's input could not be passed to the evaluator: ${String(err)}`,
+        err,
+      ),
+    );
+  };
+  try {
+    current.send(
+      { expr: evaluation.expr, data: evaluation.data } satisfies FilterRequest,
+      (err) => {
+        if (err) unsent(err);
+      },
+    );
+  } catch (err) {
+    unsent(err);
+  }
+}
+
+function hold(current: ChildProcess, busy: boolean): void {
+  if (busy) {
+    current.ref();
+    current.channel?.ref();
+  } else {
+    current.unref();
+    current.channel?.unref();
+  }
 }
 
 function settle(outcome: boolean | FilterError): void {
@@ -152,18 +175,34 @@ function settle(outcome: boolean | FilterError): void {
   next();
 }
 
-function stop(current: Worker): void {
-  if (worker !== current) return;
-  worker = null;
+function stop(current: ChildProcess): void {
+  if (evaluator !== current) return;
+  evaluator = null;
   ready = false;
-  void current.terminate();
+  current.kill('SIGKILL');
+}
+
+/** The evaluator's module: the built `.js` beside this file, or the `.ts` source through tsx. */
+function spawnEvaluator(): ChildProcess {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const built = join(here, 'filter-process.js');
+  const [module, args] = existsSync(built)
+    ? [built, []]
+    : [join(here, 'ts-child-boot.mjs'), [pathToFileURL(join(here, 'filter-process.ts')).href]];
+  return fork(module, args, {
+    execArgv: [`--max-old-space-size=${FILTER_HEAP_MB}`],
+    // It evaluates a stored expression: it is given none of the server's environment.
+    env: {},
+    serialization: 'advanced',
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+  });
 }
 
 function start(): void {
-  const current = startWorker('../jobs/filter-worker', {}, WORKER_LIMITS);
-  worker = current;
+  const current = spawnEvaluator();
+  evaluator = current;
   current.on('message', (message: FilterAnswer | 'ready') => {
-    if (worker !== current) return;
+    if (evaluator !== current) return;
     if (message === 'ready') {
       ready = true;
       next();
@@ -173,11 +212,11 @@ function start(): void {
       settle(new FilterError(message.error));
     }
   });
-  // A thread that dies takes the evaluation it was running with it; one that
+  // A process that dies takes the evaluation it was running with it; one that
   // never became ready cannot run any, so everything waiting is refused
-  // rather than starting thread after thread.
+  // rather than starting process after process.
   const died = (reason: string, cause?: unknown): void => {
-    if (worker !== current) return;
+    if (evaluator !== current) return;
     const started = ready;
     stop(current);
     if (started) {
@@ -188,13 +227,13 @@ function start(): void {
       evaluation.reject(new FilterError(`the filter evaluator could not start: ${reason}`, cause));
     }
   };
-  current.on('error', (err: Error & { code?: string }) =>
+  current.on('error', (err) => died(`the filter evaluator failed: ${err.message}`, err));
+  current.on('exit', (code, signal) =>
+    // V8 ends a process that is out of heap by aborting it.
     died(
-      err.code === 'ERR_WORKER_OUT_OF_MEMORY'
-        ? `the filter used more memory than it is allowed (${WORKER_LIMITS.maxOldGenerationSizeMb} MB) and was stopped`
-        : `the filter evaluator failed: ${err.message}`,
-      err,
+      signal === 'SIGABRT' || signal === 'SIGTRAP' || code === 134
+        ? `the filter used more memory than it is allowed (${FILTER_HEAP_MB} MB) and was stopped`
+        : `the filter evaluator stopped unexpectedly (${signal ?? `exit ${code}`})`,
     ),
   );
-  current.on('exit', (code) => died(`the filter evaluator stopped unexpectedly (exit ${code})`));
 }

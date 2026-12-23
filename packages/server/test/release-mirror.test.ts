@@ -208,7 +208,7 @@ describe('mirrorOnce', () => {
 
   it('serves the phone update manifest, but leaves the files it names on the release', async () => {
     const files = await signed('1.2.3', {
-      'mobile-update.json': '{"runtimeVersion":"0.1.6"}',
+      'mobile-update.json': '{"runtimeVersion":"0.1.6","manifest":"{}"}',
       'mobile-update-0123456789abcdef0123456789abcdef.bundle': 'JS',
     });
     await mirrorOnce(opts(github(published(files)).fetchImpl));

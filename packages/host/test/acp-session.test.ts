@@ -45,7 +45,7 @@ function setup(env: Record<string, string> = {}) {
   mkdirSync(state);
   const agentLog = join(root, 'agent.log');
   const registry = new AcpRegistry({
-    providerKey: () => undefined,
+    providerKey: async () => undefined,
     baseEnv: () => ({ ...process.env, FAKE_ACP_STATE: state, FAKE_ACP_LOG: agentLog, ...env }),
     scratchDir: join(root, 'scratch'),
     clientVersion: '1.0.0',

@@ -1,5 +1,5 @@
 // Joining a machine to an account with one command (spec/10 § Host
-// registration, spec/11 § Host installation): `install --join <code>`.
+// registration, spec/11 § Host installation): `PATCH_JOIN_CODE=<code> ./install`.
 //
 // The code is what a linked surface minted: either a bare single-use nonce (the
 // server has a public address, which the bootstrap script already passed as
@@ -35,7 +35,7 @@ export type JoinStage = 'connected' | 'download' | 'start' | 'done' | 'failed';
 export function parseJoinCode(value: string): JoinCode {
   const v = value.trim();
   if (v.length === 0)
-    throw new Error('--join needs the code from the Add a computer or server command');
+    throw new Error('PATCH_JOIN_CODE needs the code from the Add a computer or server command');
   if (!v.startsWith('patch-pair://')) return { nonce: v };
   const p = parsePairingUri(v);
   return {

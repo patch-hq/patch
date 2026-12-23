@@ -30,7 +30,7 @@ import { openElevenLabsAgent } from './elevenlabs-agent.js';
 import { openGeminiLive } from './gemini-live.js';
 import { HostDictationSession } from './host-dictation.js';
 import { makeHandsFree } from './handsFreeWiring.js';
-import { readKey, type KeySource } from './keySource.js';
+import { type KeySource, hasKey } from './keySource.js';
 import { isDirectSession, openOpenAIDirect } from './openai-direct.js';
 import { openOpenAIRealtime } from './openai-realtime.js';
 import type { AudioServerOptions } from './serverOptions.js';
@@ -109,10 +109,9 @@ export type Built =
     }
   | { kind: 'dictation'; dictation: DictationSession };
 
-const needKey = (source: KeySource | undefined, what: string): string => {
-  const key = readKey(source);
-  if (key === undefined) throw new Error(`audio server: ${what} has no key`);
-  return key;
+const needKey = (source: KeySource | undefined, what: string): KeySource => {
+  if (!hasKey(source)) throw new Error(`audio server: ${what} has no key`);
+  return source;
 };
 
 /** The session `plan` calls for, or why this host refuses it. */

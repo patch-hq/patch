@@ -100,6 +100,7 @@ describe('SharedSettingsService', () => {
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });
       },
+      hostProtocol: () => 20,
       onlineHostIds: () => online,
       broadcast: (e) => broadcasts.push(e),
       hostName: (id) => ({ d1: 'hetzner', d2: 'mac' })[id] ?? id,
@@ -643,6 +644,7 @@ describe('SharedSettingsService', () => {
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: (_hostId, event) => void sent.push(event.type),
+      hostProtocol: () => 20,
       onlineHostIds: () => online,
       broadcast: () => undefined,
       keyCheckFetch: providerAnswers(200),
@@ -661,6 +663,7 @@ describe('SharedSettingsService', () => {
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: () => undefined,
+      hostProtocol: () => 20,
       onlineHostIds: () => online,
       broadcast: () => undefined,
       keyCheckFetch: providerAnswers(200),
@@ -680,6 +683,7 @@ describe('SharedSettingsService', () => {
       sendToHost: (_hostId, event) => {
         if (event.type === 'settings.snapshot') snapshots.push(event.secrets);
       },
+      hostProtocol: () => 20,
       onlineHostIds: () => online,
       broadcast: () => undefined,
     });
@@ -1120,6 +1124,7 @@ describe('provider key rechecks', () => {
         dataDir: dir,
         keyStore: memoryKeyStore(dir),
         sendToHost: () => undefined,
+        hostProtocol: () => 20,
         onlineHostIds: () => [],
         broadcast: (e) =>
           broadcasts.push(

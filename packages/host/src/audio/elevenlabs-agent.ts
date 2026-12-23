@@ -23,6 +23,7 @@
 // it there when the user interrupts, then reports what was heard
 // (`agent_response_correction`). The chat's message waits for that and is cut to it.
 
+import { requireKey, type KeySource } from './keySource.js';
 import { ProviderLimitError, providerLimitFrom } from './providerLimits.js';
 import { isRecoverableClose } from './providerClose.js';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
@@ -95,7 +96,7 @@ export interface ElevenLabsAgentDeps extends CallDeps {
   /** The permanent agents this host's calls run on. */
   agents: ElevenLabsAgentRegistry;
   /** ELEVEN_LABS_API_KEY. The caller refuses to construct this without one. */
-  apiKey: string;
+  apiKey: KeySource;
   /** The agent's LLM, from the voice agent setup. */
   llm: string;
   /** An ElevenLabs voice id; absent uses the platform default voice. */
@@ -186,7 +187,7 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
     const prompt = this.host.instructions(startContext);
     this.host.log('prompt', { prompt });
     const api = {
-      apiKey: this.deps.apiKey,
+      apiKey: await requireKey(this.deps.apiKey, 'ElevenLabs'),
       ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
       ...(this.deps.apiBase ? { apiBase: this.deps.apiBase } : {}),
     };

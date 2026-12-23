@@ -147,6 +147,7 @@ describe('ThreadRotator against the real settings store', () => {
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: () => {},
+      hostProtocol: () => 20,
       onlineHostIds: () => [],
       broadcast: () => {},
       validateClaude: async () => ({ kind: 'valid' }),
