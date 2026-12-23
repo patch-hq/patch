@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { chatStatusLabel, hostBanner, isHostAway } from '../src/index.js';
+import {
+  chatStatusLabel,
+  hostBanner,
+  isHostAway,
+  lastSeenPhrase,
+  STATUS_LINE_WORDS,
+} from '../src/index.js';
 
 const clock = (ms: number) => `t${ms}`;
 
@@ -81,5 +87,16 @@ describe('host banner and lines', () => {
       )?.detail,
     ).toBe('Back in about a minute');
     expect(hostBanner({ state: 'idle', since: 0 }, clock)).toBeNull();
+  });
+});
+
+describe('status line words', () => {
+  it('is one fixed wording, with no version or estimate', () => {
+    expect(STATUS_LINE_WORDS).toEqual({
+      offline: 'Offline',
+      updating: 'Updating',
+      cantReach: 'Can’t reach Patch',
+    });
+    expect(lastSeenPhrase('16:41')).toBe('Last seen 16:41');
   });
 });

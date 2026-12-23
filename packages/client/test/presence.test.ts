@@ -217,17 +217,12 @@ describe('the link', () => {
     expect(hostLinkState(presence())).toBe('unknown');
     presence().noteWsClose({ code: 1006, reason: 'x', at: 1 });
     presence().noteWsClose({ code: 1006, reason: 'x', at: 2 });
-    expect(presence()).toMatchObject({ failedAttempts: 2, dialFailed: true, lastClose: { at: 2 } });
-    presence().setRestarting({ version: '1', at: 1 });
+    expect(presence()).toMatchObject({ failedAttempts: 2, lastClose: { at: 2 } });
     presence().setNextRetryAt(5);
     presence().noteWsOpen('ws://x');
-    expect(presence()).toMatchObject({
-      wsUrl: 'ws://x',
-      everConnected: true,
-      failedAttempts: 0,
-      restarting: null,
-      nextRetryAt: null,
-    });
+    expect(presence()).toMatchObject({ wsUrl: 'ws://x', everConnected: false, failedAttempts: 2 });
+    presence().noteGreeted();
+    expect(presence()).toMatchObject({ everConnected: true, failedAttempts: 0, nextRetryAt: null });
     presence().setUpdateNeeded('apk');
     presence().setAuthRejected('revoked');
     presence().setIdentity('acct', 'surf');

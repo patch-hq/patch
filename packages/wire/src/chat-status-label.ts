@@ -16,6 +16,16 @@ export function hostAwayPhrase(hostName: string, away: 'restarting' | 'offline')
   return `${hostName} is ${away}`;
 }
 
+/** The words of the one status line (spec/12 § Offline), shared by web and phone. */
+export const STATUS_LINE_WORDS = {
+  offline: 'Offline',
+  updating: 'Updating',
+  cantReach: 'Can’t reach Patch',
+} as const;
+
+/** The second half of the host-offline line, `formattedClock` being the host's last-seen time as the surface writes a clock. */
+export const lastSeenPhrase = (formattedClock: string): string => `Last seen ${formattedClock}`;
+
 /** The label for a status that needs one, or null for a status that reads as itself (idle, running). */
 export function chatStatusLabel(status: ChatStatusInfo | null | undefined): ChatStatusLabel | null {
   if (status?.state === 'queued_offline' && status.away !== 'restarting') {
