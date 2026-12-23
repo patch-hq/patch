@@ -8,7 +8,7 @@
 
 import type { CredentialRequestEvent, CredentialResponseEvent } from '@patch/wire';
 import { refreshOpenAI, tokenExpiry, validAuthJson } from '../provider-refresh.js';
-import { urlDigest } from './held.js';
+import { splitClaudeEnv, urlDigest } from './held.js';
 import { type SettingsStore } from './store.js';
 
 /** How often a host saying a token was refused makes the server renew it. */
@@ -84,6 +84,11 @@ export class Grants {
         const value = secrets.endpointKeys?.[request.id];
         if (!value) throw missing();
         return { value };
+      }
+      case 'claudeEnv': {
+        const { env } = splitClaudeEnv(this.store.current().claudeSettingsJson);
+        if (env === undefined) throw missing();
+        return { value: env };
       }
       case 'mcpServer': {
         const server = this.store.current().harnessMcpServers.find((s) => s.name === request.id);

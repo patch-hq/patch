@@ -1246,7 +1246,9 @@ installation), and two parts of it belong to the account, not to one host:
   its own `~/.claude/settings.json` when a snapshot arrives. It records which
   keys it has laid down (`claudeSettingsManagedKeys` in `host.json`), removes
   one that has left the shared text, and never touches a key the shared text
-  has not named, so a host's own keys survive.
+  has not named, so a host's own keys survive. The text a host gets has no `env`
+  block: Patch asks for that as it starts a run (`10-auth.md` § Credentials on
+  a host).
 - Memory entries: Claude Code's persistent-memory files, one per topic, under
   each project's `~/.claude/projects/<project>/memory/` with a `MEMORY.md`
   index. The server holds the account's memories (`memories.jsonl`, append-only,

@@ -12,6 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAccountState } from '../src/accounts/accountState.js';
 import { ClaudeAccounts } from '../src/accounts/claudeAccounts.js';
 import { CredentialBroker } from '../src/credentialBroker.js';
+import { ClaudeAccountEnv, withAccountEnv } from '../src/claudeAccountEnv.js';
+import { overlayClaudeSettings } from '../src/claudeSettingsOverlay.js';
+import type { SdkRunOptions } from '../src/sdkBackend.js';
 import { localSocketPath } from '../src/localSocket.js';
 import { SharedMcpPool } from '../src/sharedMcp.js';
 
@@ -117,5 +120,41 @@ describe('the account’s MCP servers on a host', () => {
     await pool.listen();
     expect(readFileSync(stateFile, 'utf8')).not.toContain('stored-secret');
     await pool.close();
+  });
+});
+
+describe('the shared settings’ env on a host', () => {
+  const settingsFile = () => JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
+
+  it('is removed from settings.json where Patch wrote it, and left where a person did', () => {
+    const shared = JSON.stringify({ env: { TOKEN: 'stored' }, model: 'm' });
+    const managed = overlayClaudeSettings(home, shared, []);
+    const after = overlayClaudeSettings(home, JSON.stringify({ model: 'm' }), managed);
+    expect(settingsFile()).toEqual({ model: 'm' });
+
+    writeFileSync(join(home, 'settings.json'), JSON.stringify({ env: { MINE: '1' } }));
+    overlayClaudeSettings(home, JSON.stringify({ model: 'm' }), after);
+    expect(settingsFile()).toEqual({ env: { MINE: '1' }, model: 'm' });
+  });
+
+  it('is asked for by a run that loads the user’s settings, and by no other', async () => {
+    const ran: SdkRunOptions[] = [];
+    const account = new ClaudeAccountEnv();
+    const backend = withAccountEnv(
+      {
+        run: (opts) => {
+          ran.push(opts);
+          return (async function* () {})();
+        },
+        openChatSession: async () => {
+          throw new Error('not used');
+        },
+      },
+      account,
+    );
+    account.set('1', async () => JSON.stringify({ TOKEN: 'asked' }));
+    for (const opts of [{}, { settingSources: [] }] as Partial<SdkRunOptions>[])
+      for await (const _ of backend.run(opts as SdkRunOptions)) void _;
+    expect(ran.map((o) => o.accountEnv)).toEqual([{ TOKEN: 'asked' }, undefined]);
   });
 });

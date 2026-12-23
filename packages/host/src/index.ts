@@ -62,6 +62,7 @@ import { installShutdown } from './hostShutdown.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createMemorySync, withMemorySync } from './memorySync.js';
+import { ClaudeAccountEnv, withAccountEnv } from './claudeAccountEnv.js';
 import { createHostSettings } from './hostSettings.js';
 import { hostPromptSource, prompts } from './promptStore.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
@@ -176,7 +177,11 @@ async function startHost(
     emit,
   });
   const { oauth, rawSdkBackend, claudeAccounts, accountState } = booted;
-  const sdkBackend = withMemorySync(booted.sdkBackend, memories, logger);
+  const claudeAccountEnv = new ClaudeAccountEnv();
+  const sdkBackend = withAccountEnv(
+    withMemorySync(booted.sdkBackend, memories, logger),
+    claudeAccountEnv,
+  );
   /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
   const persistedHostState = hostStateStore.get();
@@ -641,6 +646,7 @@ async function startHost(
   });
 
   const snapshot = createSnapshotHost({
+    claudeAccountEnv,
     hostId: selfHostId,
     logger,
     patchHome: config.patchHome,

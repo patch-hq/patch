@@ -35,6 +35,7 @@ import { runHostMigrations } from './hostMigrations.js';
 import { createSharedSettingsApplier } from './sharedSettingsTable.js';
 import { ProviderKeyStore } from './providerKeys.js';
 import { overlayClaudeSettings } from './claudeSettingsOverlay.js';
+import type { ClaudeAccountEnv } from './claudeAccountEnv.js';
 
 // Applying the account's settings snapshot (the table is sharedSettingsTable.ts).
 
@@ -44,6 +45,7 @@ export interface SnapshotHostDeps {
   patchHome: string;
   /** `~/.claude`, where Claude Code's settings.json lives. */
   claudeHome: string;
+  claudeAccountEnv: ClaudeAccountEnv;
   settings: HostSettings;
   hostStateStore: HostStateStore;
   providerKeys: ProviderKeyStore;
@@ -241,6 +243,12 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
       await part(`${provider.label} accounts`, () => applyAccounts(provider.accountsKey));
     }
     await part('Claude Code settings', () => {
+      // Before the overlay, so a run starting meanwhile still has it from one of the two.
+      d.claudeAccountEnv.set(
+        held.claudeEnv?.rev,
+        async () =>
+          (await d.broker.get('claudeEnv', 'claudeEnv', { purpose: 'claude settings env' })).value,
+      );
       const before = hostStateStore.get().claudeSettingsManagedKeys ?? [];
       const managed = overlayClaudeSettings(
         d.claudeHome,
