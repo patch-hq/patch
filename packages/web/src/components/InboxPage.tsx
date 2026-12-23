@@ -95,7 +95,6 @@ function Reply({
   const { chatId } = row;
   const {
     handleSend,
-    hookChecking,
     hookBlock,
     handleHookSendAnyway,
     handleHookEdit,
@@ -125,7 +124,6 @@ function Reply({
         autoFocus={autoFocus}
         minimal
         placeholder="Reply"
-        checking={hookChecking}
         onSend={async (text, opts) => {
           // With no connection nothing can go: keep the card and the text.
           if (!ws) {
