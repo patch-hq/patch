@@ -564,6 +564,11 @@ button.set-row-open:focus-visible {
   gap: var(--space-lg);
   align-items: center;
 }
+.set-row-ctrl > .set-inline {
+  /* Sign in sits level with the switches, not the labels above them. */
+  align-self: flex-end;
+  margin-right: 14px;
+}
 .mcp-switch {
   display: flex;
   flex-direction: column;

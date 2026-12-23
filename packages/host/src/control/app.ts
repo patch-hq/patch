@@ -66,7 +66,7 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   // chats, fires notifications and edits jobs with the host user's authority
   // (spec/10 § The authority of a turn). `/healthz` carries none and is what a
   // service manager probes.
-  app.decorateRequest('caller', undefined);
+  app.decorateRequest('controlCaller', undefined);
   app.addHook('onRequest', async (req, reply) => {
     if (req.url === '/healthz' || req.url.startsWith('/healthz?')) return;
     const header = req.headers.authorization;
@@ -89,7 +89,7 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
       );
       return reply.code(401).send({ error: reason });
     }
-    req.caller = caller;
+    req.controlCaller = caller;
   });
 
   registerChats(app, kit, deps);

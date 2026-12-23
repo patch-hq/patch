@@ -14,7 +14,7 @@ export type ControlCaller = { kind: 'host' } | { kind: 'chat'; chatId: string };
 declare module 'fastify' {
   interface FastifyRequest {
     /** Set by the control socket's auth hook on every route but `/healthz`. */
-    caller?: ControlCaller;
+    controlCaller?: ControlCaller;
   }
 }
 
@@ -50,8 +50,9 @@ export function callerFromBearer(
 }
 
 export function callerOf(req: FastifyRequest): ControlCaller {
-  if (!req.caller) throw new Error(`control: ${req.method} ${req.url} reached without a caller`);
-  return req.caller;
+  if (!req.controlCaller)
+    throw new Error(`control: ${req.method} ${req.url} reached without a caller`);
+  return req.controlCaller;
 }
 
 /** The calling chat's id, on a route that only a chat can call. */

@@ -137,7 +137,6 @@ export function ToolDisclosure({
           <span
             className="tool-summary-failed"
             data-testid="tool-group-summary-failed"
-            data-tooltip-full=""
             role="img"
             aria-label={`Summary failed: ${failedReason}`}
             title={`Summary failed: ${failedReason}`}

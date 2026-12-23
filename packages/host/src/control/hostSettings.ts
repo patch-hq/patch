@@ -1,8 +1,16 @@
 import type { FastifyInstance } from 'fastify';
-import type { HostAccountEvent, HostBackend, HostInfoEvent } from '@patch/wire';
+import type {
+  ClaudeMcpOrigin,
+  ClaudeMcpTarget,
+  HostAccountEvent,
+  HostBackend,
+  HostInfoEvent,
+} from '@patch/wire';
 import { probeFolderAccess } from '../folderAccess.js';
 import {
   backends,
+  claudeMcpRemove,
+  claudeMcpSave,
   componentInstall,
   componentRemove,
   folderAccess,
@@ -26,6 +34,10 @@ import type { RouteKit } from './kit.js';
 export interface HostControls {
   /** Same content as this host's `host.host` report. */
   describe: () => HostInfoEvent;
+  claudeMcp: {
+    save: (origin: ClaudeMcpOrigin, name: string, server: ClaudeMcpTarget) => Promise<void>;
+    remove: (origin: ClaudeMcpOrigin, name: string) => Promise<void>;
+  };
   folders: {
     snapshot: () => { roots: string[]; recent: string[] };
     add: (path: string) => void;
@@ -64,6 +76,14 @@ function refusing<T>(code: string, fn: () => T): T {
   }
 }
 
+async function refusingAsync<T>(code: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    throw refuse(400, code, err);
+  }
+}
+
 export function registerHostSettings(
   app: FastifyInstance,
   kit: RouteKit,
@@ -95,6 +115,16 @@ export function registerHostSettings(
     },
     hostOnly,
   );
+
+  kit.cliRoute(app, claudeMcpSave, async ({ body: { name, origin, server } }) => {
+    await refusingAsync('claude_mcp_failed', () => host.claudeMcp.save(origin, name, server));
+    return { ok: true };
+  });
+
+  kit.cliRoute(app, claudeMcpRemove, async ({ body: { name, origin } }) => {
+    await refusingAsync('claude_mcp_failed', () => host.claudeMcp.remove(origin, name));
+    return { ok: true };
+  });
 
   kit.cliRoute(app, backends, () => ({
     backends: host.backends.list(),

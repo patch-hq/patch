@@ -1,9 +1,10 @@
 // The `host.host` fields every host states; a test host adds the rest.
+import type { ClaudeMcpEntry } from '../../src/events.js';
 export const HOST_REQUIRED = {
   questionExpiry: true,
   questionExpirySeconds: 60,
   harnessMemoryEnabled: true,
-  unsupportedMcpEntries: [] as { name: string; reason: string }[],
+  claudeMcp: [] as ClaudeMcpEntry[],
   keepAwakeOnAc: false,
   mcpTools: {},
   voiceUsage: {

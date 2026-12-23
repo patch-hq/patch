@@ -41,10 +41,21 @@ describe('/internal/experimental', () => {
     expect(calls).toEqual([{ method: 'GET', path: '/api/settings/shared' }]);
   });
 
-  it('passes a server refusal on', async () => {
-    const { app } = await setup(() => ({ status: 403, body: { error: 'nope' } }));
+  it('a refusal the server worded reaches the tool in its words', async () => {
+    const refusal = { error: 'nope', message: 'not for you' };
+    const { app } = await setup(() => ({ status: 403, body: refusal }));
     const res = await app.inject({ method: 'GET', url: '/internal/experimental', headers: AUTH });
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toMatchObject({ error: 'settings_refused' });
+    expect(res.json()).toEqual(refusal);
+  });
+
+  it('a refusal the server did not word names the call and its status', async () => {
+    const { app } = await setup(() => ({ status: 500, body: '' }));
+    const res = await app.inject({ method: 'GET', url: '/internal/experimental', headers: AUTH });
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({
+      error: 'server_refused',
+      message: 'GET /api/settings/shared: server answered 500',
+    });
   });
 });

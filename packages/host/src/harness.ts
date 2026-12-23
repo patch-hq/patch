@@ -1,17 +1,34 @@
 // The MCP servers and tool groups this host wires into its chats and its voice, and the
 // harness config the daemon reads. The values live in HostSettings; this applies a change.
 
-import { groupsInUse, type McpServerTools } from '@patch/wire';
+import { groupsInUse, type McpServerConfig, type McpServerTools } from '@patch/wire';
 import type { Logger } from 'pino';
 import { VoiceToolbox } from './audio/voiceTools.js';
 import type { Daemon } from './chatRunner.js';
 import type { HostSettings } from './hostSettings.js';
-import { setMcpRejectionListener, setMcpRejectionStore } from './mcpClient.js';
-import { enabledMcpServers, voiceMcpServers } from './mcpServers.js';
+import { ClaudeMcp } from './claudeMcp/index.js';
+import { claudePaths, type ClaudePaths } from './claudeMcp/read.js';
+import type { FolderTrust } from './folderTrust.js';
+import type { HostStateStore } from './hostState.js';
+import {
+  mcpConnectionKey,
+  mcpCredentialHeld,
+  setMcpRejectionListener,
+  setMcpRejectionStore,
+} from './mcpClient.js';
+import { mapLimit, probeMcpTools } from './mcpProbe.js';
+import { enabledMcpServers } from './mcpServers.js';
+
+/** How many servers are read at once: each can start a child. */
+const PROBE_CONCURRENCY = 4;
 
 export interface HarnessDeps {
   logger: Logger;
   settings: HostSettings;
+  hostState: Pick<HostStateStore, 'get' | 'update'>;
+  folderTrust: Pick<FolderTrust, 'isTrusted'>;
+  /** Where Claude Code keeps its config; the environment's by default. */
+  claudePaths?: ClaudePaths;
   daemon: () => Pick<Daemon, 'setHarnessConfig'>;
   /** The host's description changed. */
   announce: () => void;
@@ -40,15 +57,52 @@ export function createHarness(deps: HarnessDeps) {
     },
   });
 
+  const claudeMcp = new ClaudeMcp({
+    paths: deps.claudePaths ?? claudePaths(),
+    logger,
+    trusted: (folder) => deps.folderTrust.isTrusted(folder),
+    off: () => deps.hostState.get().claudeMcpOff ?? [],
+    setOff: (names) => deps.hostState.update({ claudeMcpOff: names }),
+    patchNames: () => new Set(settings.harnessMcpServers.map((s) => s.name)),
+    readings: () => mcpTools,
+    announce: () => {
+      deps.announce();
+      void readOnce(false).then(deps.announce);
+    },
+  });
+
+  /** Servers Settings shows that the voice does not read: Claude Code's, and a remote one of Patch's waiting on a sign-in. */
+  const probed = new Map<string, McpServerTools>();
+  async function readOnce(all: boolean): Promise<void> {
+    const specs: McpServerConfig[] = [
+      ...claudeMcp.readable(),
+      ...settings.harnessMcpServers.filter(
+        (s) => !s.voice && 'url' in s && !mcpCredentialHeld(s.url),
+      ),
+    ];
+    const todo = specs.filter((s) => all || !probed.has(mcpConnectionKey(s)));
+    if (todo.length === 0) return;
+    await mapLimit(todo, PROBE_CONCURRENCY, async (s) => {
+      const reading = await probeMcpTools(s);
+      probed.set(mcpConnectionKey(s), reading);
+      mcpTools = { ...mcpTools, [s.name]: reading };
+    });
+  }
+
   return {
     toolbox,
+    claudeMcp,
     /** What each MCP server offered when last read, for Settings. */
     mcpTools: (): Record<string, McpServerTools> => mcpTools,
-    /** Read every server turned on for the voice again, and drop what is no longer read. */
+    /** Read every server again, and drop what is no longer listed. */
     async refreshMcpTools(): Promise<void> {
-      const live = new Set(voiceMcpServers(settings.harnessMcpServers).map((s) => s.name));
+      const live = new Set([
+        ...settings.harnessMcpServers.map((s) => s.name),
+        ...claudeMcp.entries().map((e) => e.name),
+      ]);
       mcpTools = Object.fromEntries(Object.entries(mcpTools).filter(([name]) => live.has(name)));
-      await toolbox.describeAll();
+      probed.clear();
+      await Promise.all([toolbox.describeAll(), readOnce(true)]);
       deps.announce();
     },
     /** Push the harness fields from the settings into the daemon; called after any of them changes. */

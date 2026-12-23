@@ -280,7 +280,7 @@ describe('frozen', () => {
     await restarted.begin();
     expect(restarted.record()).toMatchObject({ state: 'failed' });
     expect(() => restarted.freeze('move-1', 'target')).toThrow(MoveRefused);
-    restarted.end(null, 'cancelled', 'Cancelled.');
+    restarted.end('cancelled', 'Cancelled.');
     expect(readMarker(data)).toBeNull();
     void svc;
   });
@@ -340,7 +340,7 @@ describe('ending a move before the hand-over', () => {
   it('cancels while only asking: no marker, the record says so', async () => {
     const svc = make();
     await svc.start({ targetHostId: 'target' });
-    const ended = svc.end(null, 'cancelled', 'Cancelled.');
+    const ended = svc.end('cancelled', 'Cancelled.');
     expect(ended).toMatchObject({ state: 'cancelled', cancellable: false, reason: 'Cancelled.' });
     expect(readMarker(data)).toBeNull();
     expect(calls).toEqual([]);
@@ -349,7 +349,7 @@ describe('ending a move before the hand-over', () => {
 
   it('unfreezes in place when cancelled while frozen: marker gone, restart asked, reason kept', async () => {
     const { svc } = await frozen();
-    svc.end(null, 'cancelled', 'Cancelled.');
+    svc.end('cancelled', 'Cancelled.');
     expect(readMarker(data)).toBeNull();
     expect(calls).toEqual(['freeze', 'resume']);
     const afterRestart = new MoveService({
@@ -363,9 +363,11 @@ describe('ending a move before the hand-over', () => {
     expect(afterRestart.record()).toMatchObject({ state: 'cancelled' });
   });
 
-  it('turns a failure the target reports into the reason on the screen', async () => {
+  it('turns a failure the target reports into the reason on the screen, and takes it from no other host', async () => {
     const { svc } = await frozen();
-    svc.end('move-1', 'failed', 'the disk is full');
+    expect(() => svc.abort('move-1', 'asleep', 'not mine to end')).toThrow(/not under way/);
+    expect(svc.record()).toMatchObject({ state: 'running' });
+    svc.abort('move-1', 'target', 'the disk is full');
     expect(svc.record()).toMatchObject({ state: 'failed', reason: 'the disk is full' });
     expect(svc.record()?.steps.find((s) => s.status === 'failed')?.step).toBe('copy');
   });
@@ -374,11 +376,11 @@ describe('ending a move before the hand-over', () => {
     const { svc, root } = await frozen();
     svc.keys('move-1', 'target');
     svc.commit('move-1', 'target', root);
-    expect(() => svc.end(null, 'cancelled', 'Cancelled.')).toThrow(/too late/);
+    expect(() => svc.end('cancelled', 'Cancelled.')).toThrow(/too late/);
     expect(readMarker(data)).toMatchObject({ state: 'handed-over' });
   });
 
   it('says there is nothing to cancel when no move runs', () => {
-    expect(() => make().end(null, 'cancelled', 'x')).toThrow(MoveRefused);
+    expect(() => make().end('cancelled', 'x')).toThrow(MoveRefused);
   });
 });

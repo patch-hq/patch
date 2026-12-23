@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { EXPERIMENTAL_FEATURES } from '@patch/wire';
 import { experimentalList } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
-import { linkFailure, refuse } from './errors.js';
+import { askServer } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 export interface ExperimentalDeps {
@@ -19,16 +19,8 @@ export function registerExperimental(
   deps: ExperimentalDeps,
 ): void {
   kit.route(app, experimentalList, async () => {
-    let ans;
-    try {
-      ans = await deps.serverApi({ method: 'GET', path: SETTINGS_PATH });
-    } catch (err) {
-      throw linkFailure(err, 502);
-    }
-    if (ans.status >= 400) {
-      throw refuse(ans.status, 'settings_refused', `server answered ${ans.status}`);
-    }
-    const settings = (ans.body as { settings: Record<string, unknown> }).settings;
+    const ans = await askServer(deps.serverApi, { method: 'GET', path: SETTINGS_PATH });
+    const settings = (ans as { settings: Record<string, unknown> }).settings;
     return {
       features: EXPERIMENTAL_FEATURES.map((f) => ({
         ...f,
