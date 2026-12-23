@@ -885,6 +885,23 @@ function syncBar(on: boolean, now: number): void {
   bar.view.tick?.(now);
 }
 
+/** Whether a finger is on the screen: the chat list is not drawn again under it, or a tap would be lost. */
+let touching = false;
+for (const [type, down] of [
+  ['touchstart', true],
+  ['touchend', false],
+  ['touchcancel', false],
+] as const) {
+  // After the tap's own click, which comes behind touchend.
+  addEventListener(type, () => (down ? (touching = true) : setTimeout(lifted, 50)), {
+    passive: true,
+  });
+}
+function lifted(): void {
+  touching = false;
+  render();
+}
+
 function render(): void {
   const now = Date.now();
   applyTheme(new Date(now), location.search);
@@ -892,9 +909,15 @@ function render(): void {
   const page = timers.kind === 'page' ? timers.active : null;
 
   const next = choose(now);
+  const chatsAgain = [shown, next].every((v) => v?.signature.startsWith('["chats"'));
+  if (shown && chatsAgain && touching) next.signature = shown.signature;
   if (!shown || shown.signature !== next.signature) {
     const view = next.build();
+    // The chat list is drawn again whenever any chat changes: it stays where the user scrolled it.
+    const at = mainEl.querySelector('.lst2')?.scrollTop ?? 0;
     mainEl.replaceChildren(view.root);
+    const list = mainEl.querySelector('.lst2');
+    if (list) list.scrollTop = at;
     shown = { signature: next.signature, view };
   } else next.sync?.(shown.view);
   shown.view.tick?.(now);
