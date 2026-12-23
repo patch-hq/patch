@@ -40,4 +40,6 @@ export const NEVER_RELAYED: ReadonlySet<WireEvent['type']> = new Set([
   'web_bot_auth.sign_response',
   // Consumed by the host-health tracker, which explains a host going offline.
   'host.health',
+  // Only phones carry it out, and only the notifications area may send it to them, after its checks.
+  'phone.control',
 ]);

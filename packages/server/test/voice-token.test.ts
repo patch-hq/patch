@@ -13,7 +13,7 @@ import {
   verifyVoiceToken,
   type SurfaceKind,
 } from '@patch/auth';
-import { needsPerson } from '@patch/wire';
+import { needsPerson, VOICE_APP_FORBIDDEN } from '@patch/wire';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -51,6 +51,12 @@ describe('POST /api/voice/token', () => {
       surfaceId: 'srf-web-1',
       surfaceKind: 'web',
       label: 'browser',
+      issuedAt: 1,
+    });
+    registry.upsertSurface({
+      surfaceId: 'srf-device-1',
+      surfaceKind: 'voice-device',
+      label: 'kitchen',
       issuedAt: 1,
     });
     const hostLink = new InProcessHostLink();
@@ -137,6 +143,12 @@ describe('POST /api/voice/token', () => {
       const res = await mintAs('voice-device');
       expect(res.statusCode).toBe(403);
       expect(res.json()).toEqual(needsPerson('choose the voice agent for a session'));
+    });
+
+    it('is refused for a voice-only app, which only makes calls', async () => {
+      const res = await mintAs('voice-app');
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toEqual(VOICE_APP_FORBIDDEN);
     });
   });
 
@@ -302,7 +314,7 @@ describe('POST /api/voice/token', () => {
 
   it('rejects a revoked surface with 401', async () => {
     const { built, credential, registry } = await makeApp();
-    registry.revoke('srf-web-1');
+    registry.revokeSurface('srf-web-1');
     try {
       const res = await built.app.inject({
         method: 'POST',

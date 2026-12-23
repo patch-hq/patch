@@ -21,6 +21,7 @@ import {
   type VoiceKeys,
 } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -51,10 +52,10 @@ function token(sessionId: string): Promise<string> {
 }
 
 async function deviceConversation(
-  port: number,
+  port: string,
   sessionId: string,
 ): Promise<{ events: AudioEvent[]; ws: WebSocket }> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+  const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
   const events: AudioEvent[] = [];
   ws.on('message', (d: Buffer, bin: boolean) => {
     if (!bin) events.push(decodeAudio(d));
@@ -90,7 +91,7 @@ describe('createSpeechToTextResolver', () => {
 // A host-speech conversation: a voice device answering directly because calls
 // are with the chat's agent (spec/07 § Host speech engines). Calls from the app are always voice agent calls.
 describe('audio server — speech to text setting on a host-speech conversation', () => {
-  let server: (AudioServerHandle & { port: number }) | undefined;
+  let server: (AudioServerHandle & { port: string }) | undefined;
   afterEach(async () => {
     if (server) await server.close();
     server = undefined;
@@ -101,7 +102,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
     resolve: ReturnType<typeof createSpeechToTextResolver>,
     voiceKeys: Partial<VoiceKeys> = {},
     local: { kokoro: boolean } = { kokoro: true },
-  ): Promise<number> {
+  ): Promise<string> {
     const handle = await startAudioServer(
       audioServerOptions(keys.publicKey, {
         makeTimeline: () => ({
@@ -127,7 +128,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
         }),
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     return server.port;
   }
 
@@ -171,7 +172,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
       }),
     );
     const sessionId = 'announce-no-stt';
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+    const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
     const events: AudioEvent[] = [];
     ws.on('message', (d: Buffer, bin: boolean) => {
       if (!bin) events.push(decodeAudio(d));
@@ -211,7 +212,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
       },
     );
     const sessionId = 'announce-no-tts';
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+    const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
     const events: AudioEvent[] = [];
     ws.on('message', (d: Buffer, bin: boolean) => {
       if (!bin) events.push(decodeAudio(d));

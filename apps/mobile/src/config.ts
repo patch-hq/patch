@@ -71,9 +71,8 @@ export function apiUrl(path: string): string {
 //
 // In production the host audio plane is reached SAME-ORIGIN through Caddy
 // (which proxies `/audio` to the host), so the default derives from the
-// current server URL. In local dev the audio plane is a DIRECT host port
-// (3013) that Caddy/the server do NOT proxy, so EXPO_PUBLIC_PATCH_AUDIO_URL can
-// point straight at it (e.g. http://localhost:3013 reached via adb-reverse).
+// current server URL. EXPO_PUBLIC_PATCH_AUDIO_URL points a dev build at
+// another origin's `/audio` instead.
 // NO FALLBACK on scheme: an unknown scheme throws rather than silently
 // producing a dead ws URL.
 function audioBase(): string {

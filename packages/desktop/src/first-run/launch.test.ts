@@ -48,6 +48,7 @@ function ui(choices: Array<Choice>) {
 
 const base = () => ({
   file: join(scratch, 'connection.json'),
+  patchHome: join(scratch, '.patch'),
   label: 'Test Mac',
   deviceId: 'machine-hash',
   relayUrl: 'ws://127.0.0.1:1',

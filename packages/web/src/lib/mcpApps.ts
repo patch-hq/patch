@@ -70,8 +70,11 @@ type Json = Record<string, unknown>;
 export interface McpAppHostApi {
   /** Run a tool on the app's own server. Rejects with the host's refusal. */
   callTool(name: string, args: Json | undefined): Promise<Json>;
-  /** Send the app's message into the chat, marked as the app's. */
-  sendMessage(text: string): void;
+  /**
+   * The app asks to send this into the chat, marked as the app's. Resolves true once the person
+   * has clicked to send it, false if it was not sent.
+   */
+  sendMessage(text: string): Promise<boolean>;
   /** Open a link outside the frame. */
   openLink(url: string): void;
   /** The frame asked for this height (px). */
@@ -192,8 +195,10 @@ export class McpAppBridge {
         ) {
           return this.fail(m.id, -32602, 'only a user text message is supported');
         }
-        this.api.sendMessage(content.text);
-        this.reply(m.id, {});
+        this.api.sendMessage(content.text).then((sent) => {
+          if (sent) this.reply(m.id, {});
+          else this.fail(m.id, -32000, 'the person did not send it');
+        });
         return;
       }
       case 'ui/open-link': {

@@ -3637,7 +3637,7 @@ describe('chat REST routes', () => {
 
   it('requireAuth rejects a revoked surface', async () => {
     const { registry, jwt } = await bootstrap();
-    registry.revoke('srf-rest');
+    registry.revokeSurface('srf-rest');
     const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
     try {
       const res = await built.app.inject({

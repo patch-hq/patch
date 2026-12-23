@@ -12,7 +12,6 @@ export const SETUP_ENTRIES = {
   'acp-agents': custom({ label: 'ACP agents' }),
 
   'server-info': custom({ label: 'This server' }),
-  'server-backups': custom({ label: 'Backups' }),
   'server-connection': custom({ label: 'Connection', platforms: webAndDesktop }),
   // Moving the server means running a command on the target computer.
   'server-move': custom({ label: 'Move server', platforms: webAndDesktop }),

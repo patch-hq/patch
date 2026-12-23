@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { join } from 'node:path';
 import type { Writable } from 'node:stream';
@@ -40,6 +40,8 @@ export interface RunnerLaunch {
   harness?: string | undefined;
   /** What the runner needs to start the agent; travels over its stdin, never a file. */
   spec: unknown;
+  /** Private files the agent reads from the runner's directory, by name. */
+  files?: Record<string, string> | undefined;
   /** Called with the reason when the runner could not be started or its stdin failed. */
   onFail(message: string): void;
 }
@@ -123,6 +125,8 @@ export class RunnerLink {
       controlContract: CONTROL_CONTRACT,
       startedAt: Date.now(),
     });
+    for (const [name, content] of Object.entries(launch.files ?? {}))
+      writeFileSync(join(this.dir, name), content, { mode: 0o600 });
     const logFd = openSync(join(this.dir, RUNNER_LOG), 'a');
     const command = inWorkSlice(this.req.config.runner.command, [
       ...this.req.config.runner.args,

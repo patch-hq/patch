@@ -8,7 +8,11 @@
 import * as ed from '@noble/ed25519';
 import { deviceKeyProofMessage, renewalProofMessage } from '@patch/wire';
 import { base64UrlToBytes } from './base64url.js';
-import { mintSurfaceCredential, verifySurfaceCredential } from './jwt.js';
+import {
+  mintSurfaceCredential,
+  verifySurfaceCredential,
+  type SurfaceCredentialClaims,
+} from './jwt.js';
 import { publicKeyBytes } from './identity.js';
 
 /** How far the proof's time may sit from the server's, either way. */
@@ -30,14 +34,14 @@ export interface RenewSurfaceCredentialOptions {
   signature: string;
   userPublicKey: string;
   userPrivateKey: string;
-  /** True when the surface is revoked or no longer known. */
-  isRevoked: (surfaceId: string) => boolean;
+  /** True when the server no longer stands behind this credential, or behind its key renewing it. */
+  refused: (claims: SurfaceCredentialClaims & { surface_pubkey: string }) => boolean;
   /** Unix seconds. */
   now: number;
 }
 
 export type RenewalResult =
-  | { ok: true; credential: string; surfaceId: string }
+  | { ok: true; credential: string; surfaceId: string; surfacePubkey: string }
   | { ok: false; reason: RenewalRefusal };
 
 export async function renewSurfaceCredential(
@@ -62,7 +66,10 @@ export async function renewSurfaceCredential(
   ) {
     return { ok: false, reason: 'bad proof' };
   }
-  if (opts.isRevoked(claims.surface_id)) return { ok: false, reason: 'revoked' };
+  const surfacePubkey = claims.surface_pubkey;
+  if (opts.refused({ ...claims, surface_pubkey: surfacePubkey })) {
+    return { ok: false, reason: 'revoked' };
+  }
   const credential = await mintSurfaceCredential({
     userPrivateKey: opts.userPrivateKey,
     surfaceId: claims.surface_id,
@@ -71,7 +78,7 @@ export async function renewSurfaceCredential(
     surfacePubkey: claims.surface_pubkey,
     now: opts.now,
   });
-  return { ok: true, credential, surfaceId: claims.surface_id };
+  return { ok: true, credential, surfaceId: claims.surface_id, surfacePubkey };
 }
 
 /** Whether `signature` (base64url) is `publicKey`'s Ed25519 signature of `message`. */

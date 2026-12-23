@@ -40,7 +40,7 @@ import {
   type BackendId,
   type SharedSettingsService,
 } from './shared-settings/index.js';
-import { isVoiceOnly } from './caller/caller.js';
+import { isHostSide, isVoiceOnly } from './caller/caller.js';
 import { authed, called } from './http/authed.js';
 
 export interface SettingsRoutesDeps {
@@ -177,8 +177,8 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         }
         throw e;
       }
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- dropping `type` from the broadcast event shape, not using it
-      const { type: _type, ...state } = shared.changedEvent();
+      const event = isHostSide(caller) ? shared.heldView() : shared.changedEvent();
+      const { type: _type, ...state } = event;
       // A voice-only app is shown the settings a call reads and no more (spec/07 § What its credential can do).
       if (isVoiceOnly(caller)) {
         return reply

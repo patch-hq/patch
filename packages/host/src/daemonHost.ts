@@ -8,7 +8,8 @@ import type { ChatVoice } from './audio/chatVoice.js';
 import type { createChatLookup } from './audio/chatLookup.js';
 import type { FolderTrust } from './folderTrust.js';
 import type { Harness } from './harness.js';
-import { resolveDurableTurns, resolveMcpServer } from './bootResolve.js';
+import { resolveChild, resolveDurableTurns, resolveMcpServer } from './bootResolve.js';
+import { localSocketPath } from './localSocket.js';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { Daemon } from './chatRunner.js';
@@ -92,6 +93,8 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     ...(config.sdkBackend === 'real'
       ? {
           sharedMcp: new SharedMcpPool({
+            socketPath: localSocketPath(config.patchHome, 'mcp'),
+            proxy: resolveChild('mcp-pool-proxy'),
             stateFile: join(config.patchHome, 'shared-mcp.json'),
             // Told once per run of failures, like a refused credential (`harness.ts`).
             onFailed: (_name, message) =>

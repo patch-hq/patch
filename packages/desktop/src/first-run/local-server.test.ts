@@ -36,7 +36,7 @@ function fakeRelease(root: string, gitSha = 'abc1234', server?: string): string 
       `const http = require('node:http');
 require('node:fs').writeFileSync(process.env.PATCH_DATA_DIR + '/env.json', JSON.stringify({
   port: process.env.PORT, host: process.env.HOST, relay: process.env.PATCH_RELAY_URL ?? null,
-  downloads: process.env.PATCH_DOWNLOADS_DIR, web: process.env.PATCH_WEB_DIST, asNode: process.env.ELECTRON_RUN_AS_NODE ?? null,
+  downloads: process.env.PATCH_DOWNLOADS_DIR, web: process.env.PATCH_WEB_DIST,
 }));
 http.createServer((req, res) => { res.setHeader('content-type','application/json'); res.end(JSON.stringify({ ok: true, version: '0.1.1', gitSha: ${JSON.stringify(gitSha)} })); }).listen(Number(process.env.PORT), process.env.HOST);
 process.on('SIGTERM', () => process.exit(0));`,
@@ -49,7 +49,7 @@ process.on('SIGTERM', () => process.exit(0));`,
 const scratch = () => realpathSync(mkdtempSync(join(tmpdir(), 'patch-local-')));
 const opts = (root: string, over: { releaseDir?: string } = {}) => ({
   home: join(root, 'server'),
-  node: { execPath: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } },
+  nodePath: process.execPath,
   ...over,
   releaseDir: over.releaseDir ?? fakeRelease(root),
 });
@@ -83,7 +83,6 @@ test('starts the release against its own home, on loopback, and answers on its p
       relay: 'wss://relay.example.com',
       downloads: join(root, 'server/downloads'),
       web: join(root, 'server-release/web'),
-      asNode: '1',
     });
     assert.ok(existsSync(join(root, 'server/logs/server.log')));
   } finally {

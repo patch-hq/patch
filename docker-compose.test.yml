@@ -111,7 +111,7 @@ services:
     environment:
       NODE_ENV: production
       # Group 13: voice infrastructure. This stack proves ONE thing — that the
-      # host's audio WSS at :3003 comes up and links to the server. It proves
+      # host's audio WSS comes up (on its Unix socket) and links to the server. It proves
       # nothing about transcription, speech or Claude, and must not be read as if
       # it did; those are exercised for real in the integration round against a
       # real-voice stack. The mocks below are what let the container come up
@@ -125,7 +125,6 @@ services:
       # mock-check:allow link-only stack; silero model is not in this image
       VAD_BACKEND: mock
       KOKORO_MODEL_PATH: /models/kokoro
-      PATCH_DAEMON_AUDIO_PORT: '3003'
       # mock-check:allow link-only stack; a real turn needs credentials this image has not got
       SDK_BACKEND: mock
       PATCH_BUILT_AT: 2026-01-01T00:00:00Z
@@ -153,7 +152,6 @@ services:
         condition: service_started
     expose:
       - '3001'
-      - '3003'
     tmpfs:
       - /root/.claude
       - /models

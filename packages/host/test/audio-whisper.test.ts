@@ -18,10 +18,12 @@ import {
   validateWhisperCredentials,
   UnsupportedClipFormatError,
 } from '../src/audio/whisper.js';
+import { socketWsServer, testSocketPath } from './helpers/audioSocket.js';
+
+const WHISPER_SOCKET = testSocketPath('whisper');
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('../src/audio/sidecarGuard.js', () => ({
-  reclaimPort: vi.fn(async () => undefined),
   killOnHostExit: vi.fn(),
   tailOutput: () => () => '',
   waitForSidecar: vi.fn(async () => undefined),
@@ -241,13 +243,18 @@ describe('createWhisper', () => {
   });
 
   test('local backend refuses a Settings model it cannot load, loudly', async () => {
-    const w = createWhisper({ backend: 'local', logger, localModelPath: '/tmp' });
+    const w = createWhisper({
+      backend: 'local',
+      localSidecarSocket: WHISPER_SOCKET,
+      logger,
+      localModelPath: '/tmp',
+    });
     w.useModel?.('/no/such/whisper-model');
     await expect(w.transcribe(new Int16Array(160))).rejects.toThrow(/does not exist/);
   });
 
   test('local backend lazy-fails when neither sidecar URL nor model path is set', async () => {
-    const w = createWhisper({ backend: 'local', logger });
+    const w = createWhisper({ backend: 'local', localSidecarSocket: WHISPER_SOCKET, logger });
     // With no URL the host would spawn the sidecar — but that needs a model
     // path. Absent both, transcribe() must fail loudly (NO FALLBACKS).
     await expect(w.transcribe(new Int16Array(160))).rejects.toThrow(/WHISPER_MODEL_PATH/);
@@ -367,7 +374,7 @@ describe('WhisperBackend.transcribeClip (voice-note upload)', () => {
   });
 
   test('local backend refuses an m4a clip with UnsupportedClipFormatError (DOCUMENTED LIMITATION)', async () => {
-    const w = createWhisper({ backend: 'local', logger, localSidecarUrl: 'ws://127.0.0.1:5018' });
+    const w = createWhisper({ backend: 'local', logger, localSidecarUrl: 'ws://127.0.0.1:1' });
     await expect(w.transcribeClip(Buffer.from('x'), 'm4a')).rejects.toBeInstanceOf(
       UnsupportedClipFormatError,
     );
@@ -609,19 +616,24 @@ describe('LocalWhisperBackend (spawned sidecar — host-owned process)', () => {
 
   test('a second transcribe() call reuses the already-spawned (not-yet-killed) process', async () => {
     const fakeProc = new FakeChildProcess();
-    vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
-    const server = await startWsServer(
-      (sock) => {
-        sock.on('message', (raw: Buffer, isBinary: boolean) => {
-          if (isBinary) return;
-          const msg = parseJson(raw);
-          sock.send(JSON.stringify({ requestId: msg.requestId, text: 'ok' }));
-        });
-      },
-      5018, // DEFAULT_WHISPER_PORT — resolvedUrl()'s no-localSidecarUrl branch.
-    );
+    let server: Awaited<ReturnType<typeof socketWsServer>> | undefined;
+    const listening: Promise<unknown>[] = [];
+    // The fake sidecar comes up when it is spawned: the host clears the socket before that.
+    vi.mocked(spawn).mockImplementation(() => {
+      listening.push(
+        socketWsServer(WHISPER_SOCKET, (sock) => {
+          sock.on('message', (raw: Buffer, isBinary: boolean) => {
+            if (isBinary) return;
+            const msg = parseJson(raw);
+            sock.send(JSON.stringify({ requestId: msg.requestId, text: 'ok' }));
+          });
+        }).then((up) => (server = up)),
+      );
+      return fakeProc as unknown as ChildProcess;
+    });
     const w = createWhisper({
       backend: 'local',
+      localSidecarSocket: WHISPER_SOCKET,
       logger,
       localModelPath: '/models/whisper',
       localSidecarCwd: '/opt/whisper-sidecar',
@@ -638,16 +650,17 @@ describe('LocalWhisperBackend (spawned sidecar — host-owned process)', () => {
         expect.objectContaining({
           env: expect.objectContaining({
             WHISPER_MODEL_PATH: '/models/whisper',
-            WHISPER_SIDECAR_HOST: '127.0.0.1',
-            WHISPER_SIDECAR_PORT: '5018',
+            WHISPER_SIDECAR_SOCKET: WHISPER_SOCKET,
+            PATCH_SIDECAR_EXIT_ON_STDIN_EOF: '1',
           }),
           cwd: '/opt/whisper-sidecar',
-          stdio: ['ignore', 'pipe', 'pipe'],
+          stdio: ['pipe', 'pipe', 'pipe'],
         }),
       );
     } finally {
       await w.close();
-      await server.close();
+      await Promise.all(listening);
+      await server?.close();
     }
   });
 
@@ -658,9 +671,14 @@ describe('LocalWhisperBackend (spawned sidecar — host-owned process)', () => {
       .mockReturnValueOnce(fakeProc1 as unknown as ChildProcess)
       .mockReturnValueOnce(fakeProc2 as unknown as ChildProcess);
     const log = fakeLogger();
-    const w = new LocalWhisperBackend({ backend: 'local', logger: log, localModelPath: '/m' });
+    const w = new LocalWhisperBackend({
+      backend: 'local',
+      localSidecarSocket: WHISPER_SOCKET,
+      logger: log,
+      localModelPath: '/m',
+    });
     try {
-      // transcribe() will try to connect to the real default port with
+      // transcribe() will try to connect to its socket with
       // nothing listening — fine, we only care about the spawn bookkeeping,
       // not the network round trip, in this test.
       void w.transcribe(new Int16Array([1])).catch(() => undefined);
@@ -681,7 +699,12 @@ describe('LocalWhisperBackend (spawned sidecar — host-owned process)', () => {
     const fakeProc = new FakeChildProcess();
     vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
     const log = fakeLogger();
-    const w = new LocalWhisperBackend({ backend: 'local', logger: log, localModelPath: '/m' });
+    const w = new LocalWhisperBackend({
+      backend: 'local',
+      localSidecarSocket: WHISPER_SOCKET,
+      logger: log,
+      localModelPath: '/m',
+    });
     try {
       void w.transcribe(new Int16Array([1])).catch(() => undefined);
       await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(1));
@@ -698,7 +721,12 @@ describe('LocalWhisperBackend (spawned sidecar — host-owned process)', () => {
   test('close() kills a live spawned process, but skips an already-killed one', async () => {
     const fakeProc = new FakeChildProcess();
     vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
-    const w = new LocalWhisperBackend({ backend: 'local', logger, localModelPath: '/m' });
+    const w = new LocalWhisperBackend({
+      backend: 'local',
+      localSidecarSocket: WHISPER_SOCKET,
+      logger,
+      localModelPath: '/m',
+    });
     void w.transcribe(new Int16Array([1])).catch(() => undefined);
     await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(1));
     await w.close();
@@ -725,7 +753,7 @@ describe('validateWhisperCredentials (group H1: eager startup abort)', () => {
     expect(() =>
       validateWhisperCredentials({
         whisperBackend: 'local',
-        whisperLocalSidecarUrl: 'ws://127.0.0.1:5018',
+        whisperLocalSidecarUrl: 'ws://127.0.0.1:1',
       }),
     ).not.toThrow();
   });

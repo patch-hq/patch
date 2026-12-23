@@ -118,13 +118,11 @@ function runsAsUserUnit(): boolean {
 }
 
 /**
- * Whether the installer finished with a release it will not roll back
- * (kept-release.json, written after its open check). Only a release that reads
- * the sealed store writes it, and a roll-back lands on the release before, so
- * from then on no build that needs the plain secrets starts on this home.
+ * Whether the installer's open check, the only thing that puts an older release
+ * back by itself, has yet to pass for the release it installed.
  */
-export function releaseKept(home: string): boolean {
-  return existsSync(join(home, 'kept-release.json'));
+export function openCheckPending(home: string): boolean {
+  return existsSync(join(home, 'open-check-pending'));
 }
 
 /**

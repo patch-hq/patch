@@ -315,19 +315,19 @@ describe('sign-in by approval', () => {
 describe('SignInRequestStore', () => {
   it('expires requests and caps how many wait', () => {
     const store = new SignInRequestStore();
-    const r = store.create('x', 'dev', CTX, 1000).request;
+    const r = store.create('x', 'dev', CTX, 'direct|a', 1000).request;
     expect(store.stateFor(r.id, r.secret, 1000 + SIGNIN_REQUEST_TTL_MS)).toBe('expired');
     expect(store.approve(r.id, 1000 + SIGNIN_REQUEST_TTL_MS)).toBeUndefined();
     const later = 1000 + SIGNIN_REQUEST_TTL_MS + 5000;
-    for (let i = 0; i < 5; i++) store.create('y', `dev${i}`, CTX, later);
-    expect(() => store.create('z', 'devz', CTX, later)).toThrow(/too many/);
+    for (let i = 0; i < 5; i++) store.create('y', `dev${i}`, CTX, 'direct|a', later);
+    expect(() => store.create('z', 'devz', CTX, 'direct|a', later)).toThrow(/too many/);
   });
 
   it('a new request from a device cancels its earlier pending ones', () => {
     const store = new SignInRequestStore();
-    const a = store.create('x', 'dev', CTX, 1000).request;
-    const b = store.create('x', 'other', CTX, 1000).request;
-    const c = store.create('x', 'dev', CTX, 2000);
+    const a = store.create('x', 'dev', CTX, 'direct|a', 1000).request;
+    const b = store.create('x', 'other', CTX, 'direct|a', 1000).request;
+    const c = store.create('x', 'dev', CTX, 'direct|a', 2000);
     expect(c.superseded).toEqual([a.id]);
     expect(store.stateFor(a.id, a.secret, 2000)).toBe('denied');
     expect(store.pending(2000).map((r) => r.id)).toEqual([b.id, c.request.id]);
@@ -388,7 +388,7 @@ describe('SignInRequestStore', () => {
 
   it('an approved request can be denied, and its code then stops working', () => {
     const store = new SignInRequestStore();
-    const r = store.create('x', 'dev', CTX, 1000).request;
+    const r = store.create('x', 'dev', CTX, 'direct|a', 1000).request;
     store.approve(r.id, 1000);
     expect(store.deny(r.id, 1000)?.state).toBe('denied');
     expect(store.stateFor(r.id, r.secret, 1000)).toBe('denied');

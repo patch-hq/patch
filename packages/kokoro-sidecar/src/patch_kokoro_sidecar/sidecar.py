@@ -1,7 +1,7 @@
 """Kokoro TTS WebSocket sidecar implementation.
 
 The synthesis engine is loaded lazily on the first request so the process can
-bind its WS port quickly; the model load (~a few seconds) does not block the
+bind its socket quickly; the model load (~a few seconds) does not block the
 listening socket. Model-path validation, however, is eager — a missing model
 directory aborts at construct time (NO SILENT FALLBACK, spec/07 § Python
 sidecar lifecycle).
@@ -13,6 +13,7 @@ import asyncio
 import json
 import logging
 import os
+import threading
 import struct
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -226,17 +227,25 @@ class KokoroSidecar:
                 json.dumps({"requestId": request_id, "end": True, "sampleRate": SAMPLE_RATE})
             )
 
-    async def serve(self, host: str, port: int) -> None:
+    async def serve(self, path: str) -> None:
         import websockets
 
-        logger.info("kokoro sidecar listening on ws://%s:%d", host, port)
-        # No keepalive pings: the only client is this host's own host over
-        # loopback, which already learns of a dead sidecar from the process
+        logger.info("kokoro sidecar listening on %s", path)
+        # No keepalive pings: the only client is this host's own process over
+        # a local socket, which already learns of a dead sidecar from the process
         # exiting. With pings on, a CPU-heavy synthesis on a busy host starved
         # the event loop past the 20 s ping timeout and websockets tore the
         # connection down mid-reply (1011 "keepalive ping timeout").
-        async with websockets.serve(self._handle, host, port, max_size=None, ping_interval=None):
+        async with websockets.unix_serve(self._handle, path, max_size=None, ping_interval=None):
+            os.chmod(path, 0o600)
             await asyncio.Future()
+
+
+def _exit_with_parent() -> None:
+    """The host holds the other end of stdin: end of file means it is gone, however it went."""
+    while os.read(0, 4096):
+        pass
+    os._exit(0)
 
 
 def main() -> None:
@@ -244,10 +253,14 @@ def main() -> None:
         level=os.environ.get("KOKORO_LOG_LEVEL", "INFO"),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
-    host = os.environ.get("KOKORO_SIDECAR_HOST", "127.0.0.1")
-    port = int(os.environ.get("KOKORO_SIDECAR_PORT", "5019"))
+    # A socket in the host's private run folder, never a port: another user could take one first.
+    path = os.environ.get("KOKORO_SIDECAR_SOCKET")
+    if not path:
+        raise RuntimeError("KOKORO_SIDECAR_SOCKET is not set: the sidecar listens on a Unix socket")
+    if os.environ.get("PATCH_SIDECAR_EXIT_ON_STDIN_EOF") == "1":
+        threading.Thread(target=_exit_with_parent, daemon=True).start()
     sidecar = KokoroSidecar(default_voice=DEFAULT_VOICE)
-    asyncio.run(sidecar.serve(host, port))
+    asyncio.run(sidecar.serve(path))
 
 
 # Re-export the PCM helper for unit tests.

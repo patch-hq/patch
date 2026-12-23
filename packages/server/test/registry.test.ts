@@ -128,16 +128,56 @@ describe('Registry', () => {
     const r = Registry.load(dir);
     r.bootstrapAccount({ keypair: KP_A });
     r.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'x', issuedAt: 1 });
-    expect(r.isRevoked('srf-1')).toBe(false);
-    r.revoke('srf-1');
-    expect(r.isRevoked('srf-1')).toBe(true);
+    expect(r.isSurfaceRevoked('srf-1')).toBe(false);
+    r.revokeSurface('srf-1');
+    expect(r.isSurfaceRevoked('srf-1')).toBe(true);
     // Persisted across reload.
-    expect(Registry.load(dir).isRevoked('srf-1')).toBe(true);
+    expect(Registry.load(dir).isSurfaceRevoked('srf-1')).toBe(true);
   });
 
-  it('revoke unknown id throws (NO FALLBACK)', () => {
+  it('revoking an id nobody holds changes nothing and says so', () => {
     const r = Registry.load(dir);
-    expect(() => r.revoke('does-not-exist')).toThrowError(/no surface or host/);
+    expect(r.revokeSurface('does-not-exist')).toBe(false);
+    expect(r.revokeHost('does-not-exist')).toBe(false);
+  });
+
+  it('a host and a surface of the same id are revoked separately', () => {
+    const r = Registry.load(dir);
+    r.upsertSurface({ surfaceId: 'same-id', surfaceKind: 'web', label: 'w', issuedAt: 1 });
+    r.setDaemonKey({ hostId: 'same-id', publicKey: 'k', issuedAt: 1 });
+    expect(r.revokeHost('same-id')).toBe(true);
+    expect(r.isHostRevoked('same-id')).toBe(true);
+    expect(r.isSurfaceRevoked('same-id')).toBe(false);
+  });
+
+  it('stands behind a credential only when it matches a live row', () => {
+    const r = Registry.load(dir);
+    expect(r.surfaceCredentialRefusal({ surface_id: 'never-paired', iat: 100 })).toBe('unknown');
+    r.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'w', issuedAt: 100 });
+    expect(r.surfaceCredentialRefusal({ surface_id: 'srf-1', iat: 50 })).toBeNull();
+    r.revokeSurface('srf-1');
+    expect(r.surfaceCredentialRefusal({ surface_id: 'srf-1', iat: 100 })).toBe('revoked');
+  });
+
+  it('pairing a device again ends the credentials of its earlier pairing', () => {
+    const r = Registry.load(dir);
+    r.pairSurface({ surfaceId: 'srf-1', surfaceKind: 'mobile', label: 'p', issuedAt: 100 });
+    r.recordSurfaceKey('srf-1', 'key-a');
+    r.pairSurface({ surfaceId: 'srf-1', surfaceKind: 'mobile', label: 'p', issuedAt: 200 });
+    const again = Registry.load(dir);
+    expect(again.surfaceCredentialRefusal({ surface_id: 'srf-1', iat: 100 })).toBe('superseded');
+    expect(again.surfaceCredentialRefusal({ surface_id: 'srf-1', iat: 200 })).toBeNull();
+    expect(again.surfaceKeyAllows('srf-1', 'key-b')).toBe(true);
+  });
+
+  it('a surface that has proved a key takes no other, and keeps it across a re-issue', () => {
+    const r = Registry.load(dir);
+    r.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'w', issuedAt: 100 });
+    expect(r.surfaceKeyAllows('srf-1', 'key-a')).toBe(true);
+    r.recordSurfaceKey('srf-1', 'key-a');
+    r.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'w', issuedAt: 150 });
+    expect(r.surfaceKeyAllows('srf-1', 'key-a')).toBe(true);
+    expect(r.surfaceKeyAllows('srf-1', 'key-b')).toBe(false);
   });
 
   it('hydration preserves an existing non-null account across reloads', () => {
@@ -172,12 +212,6 @@ describe('Registry', () => {
     });
   });
 
-  it('revoke requires a non-empty id (NO FALLBACK)', () => {
-    const r = Registry.load(dir);
-    expect(() => r.revoke('')).toThrowError(/id required/);
-    expect(() => r.revoke(undefined as unknown as string)).toThrowError(/id required/);
-  });
-
   it('a host key minted before the host was registered again is superseded, so an old key does not come back to life', () => {
     const r = Registry.load(dir);
     r.bootstrapAccount({ keypair: KP_A });
@@ -186,7 +220,7 @@ describe('Registry', () => {
     r.removeHost('daemon-1');
     r.setDaemonKey({ hostId: 'daemon-1', publicKey: KP_A.publicKey, issuedAt: 2000 });
     // Registered again: the key from the first registration (iat 1000) must not work.
-    expect(r.isRevoked('daemon-1')).toBe(false);
+    expect(r.isHostRevoked('daemon-1')).toBe(false);
     expect(r.isDaemonKeySuperseded('daemon-1', 1000)).toBe(true);
     expect(r.isDaemonKeySuperseded('daemon-1', 2000)).toBe(false);
     // A record written in milliseconds (mint-daemon-key) is read as seconds.
@@ -205,9 +239,9 @@ describe('Registry', () => {
     const r = Registry.load(dir);
     r.bootstrapAccount({ keypair: KP_A });
     r.setDaemonKey({ hostId: 'daemon-1', publicKey: KP_A.publicKey, issuedAt: 1 });
-    expect(r.isRevoked('daemon-1')).toBe(false);
-    r.revoke('daemon-1');
-    expect(r.isRevoked('daemon-1')).toBe(true);
+    expect(r.isHostRevoked('daemon-1')).toBe(false);
+    r.revokeHost('daemon-1');
+    expect(r.isHostRevoked('daemon-1')).toBe(true);
     // The registry holds a key PER HOST, so the record is read by id.
     expect(r.getDaemonKey('daemon-1')?.revoked).toBe(true);
   });
@@ -218,7 +252,7 @@ describe('Registry', () => {
     r.setDaemonKey({ hostId: 'daemon-1', publicKey: KP_A.publicKey, issuedAt: 1 });
     r.setDaemonKey({ hostId: 'daemon-2', publicKey: KP_A.publicKey, issuedAt: 1 });
     r.removeHost('daemon-2');
-    expect(r.isRevoked('daemon-2')).toBe(true);
+    expect(r.isHostRevoked('daemon-2')).toBe(true);
     expect(r.registeredHostIds()).toEqual(['daemon-1']);
     // Durable: a reload agrees.
     const reloaded = Registry.load(dir);
@@ -250,10 +284,10 @@ describe('Registry', () => {
     expect(reloaded.snapshot()).not.toHaveProperty('managerHostId');
   });
 
-  it('isRevoked returns false for a totally unknown id (not authoritative)', () => {
+  it('an id nobody holds is not revoked', () => {
     const r = Registry.load(dir);
     r.bootstrapAccount({ keypair: KP_A });
-    expect(r.isRevoked('nobody-knows-this-id')).toBe(false);
+    expect(r.isSurfaceRevoked('nobody-knows-this-id')).toBe(false);
   });
 
   it('registerPushToken updates an existing surface token in place (one per surface)', () => {
@@ -369,7 +403,7 @@ describe('Registry', () => {
       token: 'tok',
       registeredAt: 1,
     });
-    r.revoke('srf-1');
+    r.revokeSurface('srf-1');
     expect(Registry.load(dir).snapshot().pushTokens ?? []).toEqual([]);
   });
 
