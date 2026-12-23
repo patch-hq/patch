@@ -161,7 +161,7 @@ async function record(args: string[], dir: string, socket: string): Promise<Seen
           PATCH_HOME: dir,
           PATCH_SERVER_URL: 'http://127.0.0.1:1',
           PATCH_HOST_SOCKET: socket,
-          PATCH_CHAT_TOKEN: `chat.${CALLER}.mac`,
+          PATCH_CHAT_BEARER: `chat.${CALLER}.mac`,
         },
         stdio: 'ignore',
       },

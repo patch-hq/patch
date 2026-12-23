@@ -19,6 +19,7 @@ import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { padWriteUrl } from './helpers/pad-write-url.js';
 import { actAsPadSurface } from './helpers/pad-surface.js';
 
 const home = (title: string) =>
@@ -91,7 +92,8 @@ describe('pad editor in a browser', () => {
       const res = hit?.event as Extract<WireEvent, { type: 'patch.pad.response' }> | undefined;
       if (res) {
         expect(res.ok).toBe(true);
-        return `${base}${(res.result as { frameUrl: string }).frameUrl}`;
+        const { id } = res.result as { id: string };
+        return `${base}${await padWriteUrl(built.app, bearer, id)}`;
       }
       await new Promise((r) => setTimeout(r, 25));
     }

@@ -83,6 +83,7 @@ export const ROUTES = {
   'POST /api/chats/:id/goal': ['account'],
   'POST /api/chats/:id/todos': ['account'],
   'POST /api/chats/:id/rename': ['account', 'host'],
+  'POST /api/chats/:id/trust-folder': ['account'],
   'POST /api/chats/:id/reminder': ['account'],
   'POST /api/chats/:id/loop': ['account'],
   'POST /api/chats/:id/send-to': ['account'],

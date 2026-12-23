@@ -7,6 +7,7 @@
 // its provider's protocol; it tells the call what happened through the
 // `VoiceCall` it is given.
 
+import type { SpeakerStamp } from '@patch/wire';
 import type { AudioSessionMode, AudioVideoFrameEvent, VoiceHandoff } from '@patch/wire/audio';
 import { ChatLookupError } from './chatLookup.js';
 import { CallFailure } from './callFailure.js';
@@ -353,15 +354,20 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   // --- tools -------------------------------------------------------------------------
 
   /** The voice called a tool: Patch's own, a Manager call's quick tool, or an MCP server's. */
-  async callTool(name: string, args: Record<string, unknown>): Promise<ToolOutcome> {
+  async callTool(
+    name: string,
+    args: Record<string, unknown>,
+    /** Who the reply making this call was asked for, from an engine that asks for its replies. */
+    asked?: SpeakerStamp,
+  ): Promise<ToolOutcome> {
     // Decided here, not by the model: a tool call that arrives anyway never runs.
-    const refused = this.gate.refusal(name);
+    const refused = this.gate.refusal(name, asked);
     if (refused !== null) {
       this.log('tool refused for this speaker', { tool: name, args }, 'warn');
       return { result: refused, isError: true };
     }
     if (this.call.handles(name))
-      return { result: await this.call.runTool(name, args), isError: false };
+      return { result: await this.call.runTool(name, args, asked), isError: false };
     const manager = this.deps.manager;
     if (!manager || !MANAGER_QUICK_TOOL_NAMES.has(name)) {
       this.failure.report(

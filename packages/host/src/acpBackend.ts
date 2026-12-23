@@ -9,6 +9,7 @@
 
 import { parseAcpModel, type AcpAgentConfig } from '@patch/wire';
 import { AcpClosedError } from './acpConnection.js';
+import { loadsProject } from './folderTrust.js';
 import { isAuthError, type AcpRegistry } from './acpRegistry.js';
 import { AcpSession } from './providers/acp/AcpSession.js';
 import { TurnFailedError } from './providers/claude/limits.js';
@@ -103,6 +104,13 @@ export class AcpBackend implements Pick<SdkBackend, 'openChatSession'> {
         false,
         true,
       );
+    if (!loadsProject(opts.settingSources))
+      throw new TurnFailedError(
+        `${agent.label} loads a folder's own files and settings itself, so it does not start in ${opts.cwd}, which is not a trusted folder.`,
+        undefined,
+        false,
+        true,
+      );
     if (opts.fork) throw new Error(`${agent.label} cannot branch a chat`);
     const prior = decodeAcpSessionId(opts.resumeSessionId);
     if (opts.resumeSessionId && !prior)
@@ -116,7 +124,7 @@ export class AcpBackend implements Pick<SdkBackend, 'openChatSession'> {
       command,
       env: {
         ...(await this.registry.env(agent, opts.accountId)),
-        ...(opts.chatToken !== undefined ? { PATCH_CHAT_TOKEN: opts.chatToken } : {}),
+        ...(opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {}),
       },
       clientVersion: this.clientVersion,
       mcpServers: acpMcpServers(opts, agent.label),
@@ -201,7 +209,7 @@ export function acpMcpServers(
       // stdin, not in an argument list.
       env: env({
         ...opts.mcpServer.env,
-        ...(opts.chatToken !== undefined ? { PATCH_CHAT_TOKEN: opts.chatToken } : {}),
+        ...(opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {}),
       }),
     });
   }

@@ -3689,6 +3689,7 @@ function captureSender(): { sent: WireEvent[]; sender: (e: WireEvent) => void } 
 }
 
 describe('handleSkillsRequest', () => {
+  const trusting = { isTrusted: () => true };
   // The listing now includes the HOST's own skills (`~/.claude`), which apply
   // in every folder — so these cases must run against an empty home rather than
   // against whatever this developer happens to have installed.
@@ -3713,6 +3714,7 @@ describe('handleSkillsRequest', () => {
       },
       sender,
       silent,
+      trusting,
     );
     expect(sent[0]).toMatchObject({ ok: false, error: { code: 'folder_not_found' } });
   });
@@ -3724,6 +3726,7 @@ describe('handleSkillsRequest', () => {
       { type: 'patch.skills.request', requestId: 'r2', folder, hostId: 'd1' },
       sender,
       silent,
+      trusting,
     );
     expect(sent[0]).toMatchObject({ ok: true, skills: [] });
   });
@@ -3741,6 +3744,7 @@ describe('handleSkillsRequest', () => {
       { type: 'patch.skills.request', requestId: 'r3', folder, hostId: 'd1' },
       sender,
       silent,
+      trusting,
     );
     expect(sent[0]).toMatchObject({ ok: true, skills: ['alpha', 'zeta'] });
   });
@@ -3756,6 +3760,7 @@ describe('handleSkillsRequest', () => {
         { type: 'patch.skills.request', requestId: 'r4', folder, hostId: 'd1' },
         sender,
         silent,
+        trusting,
       );
       expect(sent[0]).toMatchObject({ ok: false, error: { code: 'internal' } });
     } finally {

@@ -28,6 +28,7 @@ export const IN_TRACK = `(:segs IS NULL OR EXISTS (
     AND (json_extract(t.value, '$.u') IS NULL OR events.seq <= json_extract(t.value, '$.u'))))`;
 
 const S = defineStatements('record.read', {
+  holdsBlob: 'SELECT 1 FROM events WHERE blob_sha = :sha AND chat_id = :chatId LIMIT 1',
   after: `SELECT seq, branch, body FROM events
     WHERE chat_id = :chatId AND seq > :after AND ${IN_TRACK} ORDER BY seq LIMIT :n`,
   before: `SELECT seq, branch, body FROM events
@@ -149,6 +150,8 @@ export interface PageAsk {
 }
 
 export const RECORD_READ = defineOps('record.read', {
+  holdsBlob: (tx, p: { chatId: string; sha: string }) => tx.get(S.holdsBlob, p) !== undefined,
+
   page: (tx, p: PageAsk) => {
     const base = { chatId: p.chatId, n: p.limit + 1, ...params(p.track) };
     const forward = p.after !== undefined;

@@ -57,7 +57,7 @@ export function wantedSpec(
     resumeSessionId:
       fork?.fromSessionId ?? host.branches.ownSessionOf(chatId, track) ?? liveSessionId,
     fork,
-    settingSources: undefined,
+    settingSources: host.folderTrust.settingSources(state.folder),
     effort: state.effort,
     agent: parseAcpModel(state.model)?.agentId,
     controlContract: CONTROL_CONTRACT,

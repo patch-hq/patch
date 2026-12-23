@@ -109,7 +109,8 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
           sender,
           logger,
         ),
-      'patch.skills.request': (event, sender) => void handleSkillsRequest(event, sender, logger),
+      'patch.skills.request': (event, sender) =>
+        void handleSkillsRequest(event, sender, logger, daemon.folderTrust),
       'patch.backends.request': (event, sender) =>
         sender({
           type: 'patch.backends.response',

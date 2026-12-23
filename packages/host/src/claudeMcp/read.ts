@@ -122,10 +122,14 @@ function entriesOf(
  * user's `settings.json`, the global config, each project of the global
  * config, then a project's `.mcp.json` for the names its trust list approved
  * (an entry no human approved is not one Claude's own process would run
- * unattended). A name that cannot be a server's name is added to `skipped`.
+ * unattended), and only in a folder the host trusts. A name that cannot be a server's name is added to `skipped`.
  * Throws {@link ClaudeConfigUnreadable} for a file that exists and is not JSON.
  */
-export function readClaudeMcp(paths: ClaudePaths, skipped: string[] = []): ClaudeMcpRead[] {
+export function readClaudeMcp(
+  paths: ClaudePaths,
+  trustedFolder: (folder: string) => boolean,
+  skipped: string[] = [],
+): ClaudeMcpRead[] {
   const settings = readConfigFile(paths.settings);
   const global = readConfigFile(paths.global);
   const out = [
@@ -141,6 +145,7 @@ export function readClaudeMcp(paths: ClaudePaths, skipped: string[] = []): Claud
     if (names.length > 0) trusted.push([folder, new Set(names)]);
   }
   for (const [folder, names] of trusted) {
+    if (!trustedFolder(folder)) continue;
     const mcpJson = readConfigFile(join(folder, '.mcp.json'));
     out.push(
       ...entriesOf(mcpJson?.['mcpServers'], { file: 'mcpjson', folder }, skipped).filter((e) =>

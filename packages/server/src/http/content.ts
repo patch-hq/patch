@@ -33,7 +33,8 @@ interface TypeRule {
 /** First match wins; the last row matches everything. */
 const TYPE_RULES: readonly TypeRule[] = [
   // Chrome blocks a directly opened media page's own fetch under an opaque origin.
-  { match: /^(video|audio)\//, sandbox: false, inline: true },
+  // Not a `+xml` type, which a browser may read as a scriptable document.
+  { match: /^(video|audio)\/(?!.*\+xml$)/, sandbox: false, inline: true },
   // The browser's PDF viewer does not start under the sandbox.
   { match: /^application\/pdf$/, sandbox: false, inline: true },
   // Includes SVG, which is a scriptable document when navigated to.

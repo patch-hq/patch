@@ -3,7 +3,7 @@
 // recognises speakers the reply waits until we know who spoke, because the
 // instructions and tools change with the speaker.
 
-import type { VoiceProfile } from '@patch/wire';
+import type { SpeakerStamp, VoiceProfile } from '@patch/wire';
 import { handoffSpeakerLine, MicTape, type SpeakerGate } from './deviceVoice.js';
 
 export class SpeakerRecognition {
@@ -40,9 +40,10 @@ export class SpeakerRecognition {
   }
 
   /** A hand-off from someone recognised says who asked. */
-  handoffRequest(request: string): string | null {
-    const speaker = this.who.speaker;
-    return this.gate && speaker !== null ? handoffSpeakerLine(speaker) + request : null;
+  handoffRequest(request: string, asked?: SpeakerStamp): string | null {
+    const speaker = this.who.judge(asked);
+    if (!this.gate || speaker?.name === undefined) return null;
+    return handoffSpeakerLine({ name: speaker.name, access: speaker.role }) + request;
   }
 
   /** The words of an utterance, as the chat shows them. */

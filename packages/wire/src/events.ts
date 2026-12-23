@@ -441,6 +441,8 @@ export const ChatErrorCode = openEnum([
   'folder_invalid',
   // spec/02 § Claude Code's MCP servers — a change to Claude Code's config was refused (no such server, a file that is not JSON, a file changed under the write).
   'claude_mcp_failed',
+  // spec/04 § Folder trust — a chat's folder could not be trusted; the message says why.
+  'folder_trust_failed',
   // spec/04 § Spawn — a spawn naming no model landed on a host that has
   // never read a model catalogue, so it has no last-used model to take. Said
   // out loud; NEVER silently defaulted to a hard-coded model id.
@@ -2209,6 +2211,12 @@ export const ChatStateEvent = z
     hidden: z.boolean().optional(),
     /** Folder the chat is pinned to. */
     folder: z.string().min(1).optional(),
+    /**
+     * The chat's folder is there and not trusted, so it runs without the
+     * folder's own settings, hooks, skills and instructions (spec/04 § Folder
+     * trust). ABSENT ⇒ unchanged; a host older than folder trust never sends it.
+     */
+    folderUntrusted: z.boolean().optional(),
     /**
      * ms epoch when the chat was last pinned. Drives sidebar ordering
      * (spec/04: most-recent-pinned at top). `null` for non-pinned chats;
@@ -6441,6 +6449,20 @@ export const ChatDecisionRequestEvent = z
   .merge(DecisionAction)
   .strict();
 export type ChatDecisionRequestEvent = z.infer<typeof ChatDecisionRequestEvent>;
+
+/**
+ * Surface → host: a person trusts the chat's folder (spec/04 § Folder trust).
+ * Sent over REST by a surface only, never accepted on a socket or from a host.
+ * The host names the folder from the chat, and answers with `chat.state`
+ * carrying `folderUntrusted: false`, or `chat.error` `folder_trust_failed`.
+ */
+export const ChatTrustFolderRequestEvent = z
+  .object({
+    type: z.literal('chat.trust_folder_request'),
+    chatId: z.string().min(1),
+  })
+  .strict();
+export type ChatTrustFolderRequestEvent = z.infer<typeof ChatTrustFolderRequestEvent>;
 
 /**
  * Surface → host rename (spec/04 § Name). Sets the chat's name to `name`; a
@@ -11708,6 +11730,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatTodosRequestEvent,
   ChatDecisionRequestEvent,
   ChatRenameRequestEvent,
+  ChatTrustFolderRequestEvent,
   ChatReminderRequestEvent,
   ChatLoopRequestEvent,
   ChatModelRequestEvent,
@@ -12070,6 +12093,7 @@ export const EVENT_SCHEMAS = {
   'chat.decision_request': ChatDecisionRequestEvent,
   'chat.rename_request': ChatRenameRequestEvent,
   'chat.reminder_request': ChatReminderRequestEvent,
+  'chat.trust_folder_request': ChatTrustFolderRequestEvent,
   'chat.loop_request': ChatLoopRequestEvent,
   'chat.model_request': ChatModelRequestEvent,
   'chat.handoff_recover_request': ChatHandoffRecoverRequestEvent,
@@ -12454,6 +12478,7 @@ export const EVENT_DIRECTIONS = {
   'chat.todos_request': SERVER_TO_HOST,
   'chat.decision_request': SERVER_TO_HOST,
   'chat.rename_request': SERVER_TO_HOST,
+  'chat.trust_folder_request': SERVER_TO_HOST,
   'chat.reminder_request': SERVER_TO_HOST,
   'chat.loop_request': SERVER_TO_HOST,
   'chat.model_request': SURFACE_TO_HOST,

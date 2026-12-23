@@ -15,6 +15,7 @@ export type IntakeHost = ChatPart<
   | 'chatEvents'
   | 'chatLog'
   | 'delegates'
+  | 'folderTrust'
   | 'goals'
   | 'hostFacts'
   | 'lifecycle'
@@ -180,6 +181,7 @@ export class Intake {
 
   private promptHost(req: SendInputOptions): PromptHost {
     return {
+      folderTrust: this.host.folderTrust,
       now: () => this.host.now(),
       rewrite: () => this.host.opts.preprocessInput?.(req),
       consumeSendBacks: (chatId) =>

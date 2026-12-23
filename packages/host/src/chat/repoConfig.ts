@@ -148,3 +148,14 @@ export function instructionsAbove(folder: string): string | undefined {
     .map((path) => `Contents of ${path}:\n\n${readFileSync(path, 'utf8')}`);
   return found.length > 0 ? found.join('\n\n') : undefined;
 }
+
+/** What a run without the folder's own settings is given back from it: nothing unless it is trusted. */
+export function carryFromFolder(
+  folder: string,
+  pluginDir: string,
+  trusted: boolean,
+): { repoPlugin: string; above: string | undefined } | undefined {
+  if (!trusted) return undefined;
+  writeRepoPlugin(folder, pluginDir);
+  return { repoPlugin: pluginDir, above: instructionsAbove(folder) };
+}

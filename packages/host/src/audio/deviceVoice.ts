@@ -155,10 +155,21 @@ export class SpeakerGate {
     return this.trusted ? this.role : 'guest';
   }
 
-  /** Why `tool` may not be run for whoever just spoke; null when it may. */
-  refusal(tool: string): string | null {
-    if (mayUseTool(this.acting, tool)) return null;
-    if (mayUseTool(this.role, tool)) return TOO_SHORT_TO_TELL;
+  /**
+   * Who a reply's tool call is judged as: whoever it was asked for, or whoever spoke last when
+   * they may do less. A call arrives after its reply was asked for, and someone else may have
+   * spoken meanwhile. Undefined on a person's own device.
+   */
+  judge(asked?: SpeakerStamp): SpeakerStamp | undefined {
+    const now = this.stamp();
+    return now && asked ? lowerStamp(asked, now) : now;
+  }
+
+  /** Why `tool` may not be run for this reply; null when it may. */
+  refusal(tool: string, asked?: SpeakerStamp): string | null {
+    if (mayUseTool(this.judge(asked)?.role ?? 'owner', tool)) return null;
+    if (mayUseTool(asked?.role ?? 'owner', tool) && mayUseTool(this.role, tool))
+      return TOO_SHORT_TO_TELL;
     return `${prompts.text('voice.speaker.handoff-refused')} ${SPEAKER_SETUP_HINT}`;
   }
 
@@ -222,8 +233,18 @@ export class SpeakerGate {
   }
 }
 
+const ACCESS_RANK: Record<VoiceProfileAccess, number> = { guest: 0, household: 1, owner: 2 };
+
+/** The one that may do less; `first` when they may do the same. */
+export function lowerStamp(first: SpeakerStamp, second: SpeakerStamp): SpeakerStamp {
+  return ACCESS_RANK[second.role] < ACCESS_RANK[first.role] ? second : first;
+}
+
 /** What a hand-off's request is prefixed with, so the agent knows who asked. */
-export function handoffSpeakerLine(profile: VoiceProfile, store: PromptStore = prompts): string {
+export function handoffSpeakerLine(
+  profile: Pick<VoiceProfile, 'name' | 'access'>,
+  store: PromptStore = prompts,
+): string {
   const role = store.text(
     profile.access === 'owner' ? 'voice.speaker.role-owner' : 'voice.speaker.role-household',
   );

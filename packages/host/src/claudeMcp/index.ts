@@ -24,6 +24,8 @@ import { writeClaudeMcp } from './write.js';
 export interface ClaudeMcpDeps {
   paths: ClaudePaths;
   logger: Logger;
+  /** Whether a folder's own `.mcp.json` may be read. */
+  trusted: (folder: string) => boolean;
   /** The names switched off on this host (persisted by the host). */
   off: () => readonly string[];
   setOff: (names: string[]) => void;
@@ -108,7 +110,7 @@ export class ClaudeMcp {
     const skipped: string[] = [];
     let next: ClaudeMcpRead[];
     try {
-      next = readClaudeMcp(this.deps.paths, skipped);
+      next = readClaudeMcp(this.deps.paths, this.deps.trusted, skipped);
     } catch (err) {
       if (!(err instanceof ClaudeConfigUnreadable)) throw err;
       this.deps.logger.warn({ path: err.path }, 'Claude config not read: not valid JSON');

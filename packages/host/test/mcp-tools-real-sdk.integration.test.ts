@@ -200,6 +200,8 @@ maybe(
         },
         chatToken: testChatToken,
       });
+      // Each one's CLAUDE.md is what steers its agent, and only a trusted folder's is loaded.
+      for (const folder of [callerFolder, targetFolder]) daemon.folderTrust.trust(folder);
       // emitWire mirrors production wiring (index.ts: `emitWire: emit`) so the
       // cross-chat tool audit events (patch.send_to / patch.spawn / patch.stop)
       // are observable, exactly as they are on the live host.

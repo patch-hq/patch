@@ -54,7 +54,7 @@ function makeDeps(overrides: Partial<Parameters<typeof mkScheduler>[0]> = {}) {
     },
     chatEnv: (chatId: string) => ({
       PATCH_CHAT_ID: chatId,
-      PATCH_CHAT_TOKEN: `chat.${chatId}.mac`,
+      PATCH_CHAT_BEARER: `chat.${chatId}.mac`,
     }),
     allChatIds: () => [...seenChatIds],
     confine: plainLaunch,
@@ -891,7 +891,7 @@ describe('WatchScheduler — timeout, progress and stall nudge', () => {
     const schedulerA = mkScheduler(depsA);
     const rec = schedulerA.start({
       chatId: 'c-env',
-      command: 'echo "$PATCH_CHAT_ID $PATCH_CHAT_TOKEN"; sleep 30',
+      command: 'echo "$PATCH_CHAT_ID $PATCH_CHAT_BEARER"; sleep 30',
       description: 'calls patch',
       timeoutSec: 600,
       cwd: depsA.home,
@@ -902,7 +902,7 @@ describe('WatchScheduler — timeout, progress and stall nudge', () => {
     const depsB = makeDeps({
       home: depsA.home,
       dirForChat: depsA.dirForChat,
-      chatEnv: (chatId: string) => ({ PATCH_CHAT_ID: chatId, PATCH_CHAT_TOKEN: 'after-reboot' }),
+      chatEnv: (chatId: string) => ({ PATCH_CHAT_ID: chatId, PATCH_CHAT_BEARER: 'after-reboot' }),
       allChatIds: () => ['c-env'],
       bootTime: () => Date.now() + 1000,
     });

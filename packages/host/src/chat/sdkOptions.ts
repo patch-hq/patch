@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { type HarnessId } from '@patch/wire';
 import { chatDirOf } from '../meta.js';
-import { instructionsAbove, writeRepoPlugin } from './repoConfig.js';
+import { carryFromFolder } from './repoConfig.js';
 import { requireRepoConfigKeptOut } from './restriction.js';
 import type { ChatState } from '../chatState.js';
 import { sdkCredential, type BedrockRun } from '../providers/claude/env.js';
@@ -20,6 +20,7 @@ interface PermissionAsk {
 }
 
 export type SdkOptionsHost = ChatPart<
+  | 'folderTrust'
   | 'permissions'
   | 'harnessConfig'
   | 'mcpServerFor'
@@ -79,12 +80,19 @@ export async function buildSdkOptions(
   const appended = host.appendedPromptFor(chatId);
   const keptOut = state.restricted === true;
   if (keptOut) requireRepoConfigKeptOut(state.model);
-  const above = keptOut ? instructionsAbove(state.folder) : undefined;
-  const repoPlugin = keptOut ? join(chatDirOf(host.metaStore, chatId), 'repo-plugin') : undefined;
-  if (repoPlugin !== undefined) writeRepoPlugin(state.folder, repoPlugin);
+  const settingSources = host.folderTrust.settingSources(state.folder);
+  const carried = keptOut
+    ? carryFromFolder(
+        state.folder,
+        join(chatDirOf(host.metaStore, chatId), 'repo-plugin'),
+        settingSources === undefined,
+      )
+    : undefined;
+  const above = carried?.above;
   const options: SdkRunOptions = {
     prompt: subject.prompt,
     cwd: state.folder,
+    ...(settingSources !== undefined ? { settingSources } : {}),
     chatId,
     ...(subject.track !== undefined ? { track: subject.track } : {}),
     resumeSessionId: i.resumeId,
@@ -125,7 +133,8 @@ export async function buildSdkOptions(
     ...(appended.length > 0 || above !== undefined
       ? { toolsPrompt: [joinAppended(appended), above].filter(Boolean).join('\n\n') }
       : {}),
-    ...(repoPlugin !== undefined ? { repoPlugin, settingSources: ['user' as const] } : {}),
+    ...(keptOut ? { settingSources: ['user' as const] } : {}),
+    ...(carried !== undefined ? { repoPlugin: carried.repoPlugin } : {}),
     ...(harness.skills !== undefined ? { skills: harness.skills } : {}),
     ...(harness.memoryEnabled !== undefined ? { memoryEnabled: harness.memoryEnabled } : {}),
     // A judge reads the record and nothing else: no tool of the user's own servers reaches it.

@@ -16,6 +16,8 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { handleSkillsRequest } from '../src/link/surfaceRequests.js';
 
+const trusting = { isTrusted: () => true };
+
 const silent = pino({ level: 'silent' });
 
 let home: string;
@@ -60,6 +62,7 @@ async function respond(): Promise<{
     { type: 'patch.skills.request', requestId: 'r', folder, hostId: 'd1' },
     (e) => sent.push(e),
     silent,
+    trusting,
   );
   const res = sent[0] as {
     ok: boolean;

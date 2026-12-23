@@ -49,7 +49,7 @@ describe('reading Claude Code config', () => {
       },
     });
     put(join(app, '.mcp.json'), { mcpServers: { trusted: stdio(), untrusted: stdio() } });
-    const read = readClaudeMcp(paths());
+    const read = readClaudeMcp(paths(), () => true);
     expect(read.map((e) => [e.name, e.origin])).toEqual([
       ['fromSettings', { file: 'settings' }],
       ['user', { file: 'claude' }],
@@ -69,7 +69,7 @@ describe('reading Claude Code config', () => {
         },
       },
     });
-    const [bridged, headed] = readClaudeMcp(paths());
+    const [bridged, headed] = readClaudeMcp(paths(), () => true);
     expect(bridged).toMatchObject({ remoteUrl: 'https://example.com/mcp' });
     expect(bridged!.problem).toBeUndefined();
     expect(headed!.problem).toBe('sends custom headers');
@@ -85,7 +85,7 @@ describe('reading Claude Code config', () => {
       },
     });
     const skipped: string[] = [];
-    const read = readClaudeMcp(paths(), skipped);
+    const read = readClaudeMcp(paths(), () => true, skipped);
     expect(read.map((e) => e.problem)).toEqual([
       'SSE transport is not supported (use Streamable HTTP)',
       'sends custom headers',
@@ -97,9 +97,9 @@ describe('reading Claude Code config', () => {
   it('reads the config directory CLAUDE_CONFIG_DIR names, as the CLI does', () => {
     const dir = join(home, 'cfg');
     put(join(dir, '.claude.json'), { mcpServers: { here: stdio() } });
-    expect(readClaudeMcp(claudePaths({ CLAUDE_CONFIG_DIR: dir }, home)).map((e) => e.name)).toEqual(
-      ['here'],
-    );
+    expect(
+      readClaudeMcp(claudePaths({ CLAUDE_CONFIG_DIR: dir }, home), () => true).map((e) => e.name),
+    ).toEqual(['here']);
   });
 });
 
@@ -177,11 +177,13 @@ describe('what a chat is handed', () => {
   let off: string[];
   let readings: Record<string, McpServerTools>;
   let patch: Set<string>;
+  let untrusted: Set<string>;
   const announce = vi.fn();
   const make = () =>
     new ClaudeMcp({
       paths: paths(),
       logger: pino({ level: 'silent' }),
+      trusted: (folder) => !untrusted.has(folder),
       off: () => off,
       setOff: (n) => (off = n),
       patchNames: () => patch,
@@ -192,7 +194,21 @@ describe('what a chat is handed', () => {
     off = [];
     readings = {};
     patch = new Set();
+    untrusted = new Set();
     announce.mockClear();
+  });
+
+  it('reads none of an untrusted folder’s .mcp.json until the folder is trusted', () => {
+    const app = join(home, 'app');
+    put(global(), { projects: { [app]: { enabledMcpjsonServers: ['mine'] } } });
+    put(join(app, '.mcp.json'), { mcpServers: { mine: stdio() } });
+    untrusted.add(app);
+    const claude = make();
+    expect(claude.entries()).toEqual([]);
+    expect(claude.readable()).toEqual([]);
+    expect(claude.activeFor(app)).toEqual([]);
+    untrusted.delete(app);
+    expect(claude.activeFor(app).map((s) => s.name)).toEqual(['mine']);
   });
 
   it('is the chat folder’s scopes, the later overriding the earlier, less what is off or unusable', () => {

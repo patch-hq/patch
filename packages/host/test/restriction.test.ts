@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { inert, instructionsAbove, writeRepoPlugin } from '../src/chat/repoConfig.js';
+import {
+  carryFromFolder,
+  inert,
+  instructionsAbove,
+  writeRepoPlugin,
+} from '../src/chat/repoConfig.js';
 import {
   isRestrictedSource,
   requireRepoConfigKeptOut,
@@ -74,6 +79,14 @@ describe('a folder kept out', () => {
     const text = instructionsAbove(join(dir, 'repo'));
     expect(text).toContain('ABOVE');
     expect(text).not.toContain('OWN');
+  });
+
+  it('carries nothing from a folder that is not trusted', () => {
+    put('CLAUDE.md', 'ABOVE');
+    const plugin = join(dir, 'plugin');
+    expect(carryFromFolder(join(dir, 'repo'), plugin, false)).toBeUndefined();
+    expect(() => readFileSync(join(plugin, '.claude-plugin', 'plugin.json'))).toThrow();
+    expect(carryFromFolder(join(dir, 'repo'), plugin, true)?.above).toContain('ABOVE');
   });
 
   it('leaves .mcp.json out even where the person once approved it', () => {

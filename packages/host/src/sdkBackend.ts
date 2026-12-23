@@ -11,6 +11,7 @@ import { type DurableTurnRequest } from './durableTurn.js';
 import { AGENT_SDK_PACKAGE } from './installPaths.js';
 import { McpSupervisor } from './mcpSupervisor.js';
 import { skillsReloader } from './projectSkills.js';
+import { projectFolder } from './folderTrust.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
 // SDK load (the package is still imported dynamically in the real backend).
 import type { Query, SettingSource } from '@anthropic-ai/claude-agent-sdk';
@@ -231,7 +232,7 @@ export interface SdkRunOptions {
   mcpServer?: { command: string; args: string[]; env: Record<string, string> };
   /**
    * The chat's control-socket token (`control/caller.ts`). It reaches the agent
-   * process as `PATCH_CHAT_TOKEN` in its environment and never in an argument
+   * process as `PATCH_CHAT_BEARER` in its environment and never in an argument
    * list, which other local users can read.
    */
   chatToken?: string | undefined;
@@ -480,7 +481,7 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   const startedMode = live.mode;
   // A skill added or edited mid-turn reaches this process at the next tool
   // boundary (a new process on the next turn reads them anyway).
-  const reloadSkills = skillsReloader(opts.cwd, () => q.reloadPlugins());
+  const reloadSkills = skillsReloader(projectFolder(opts), () => q.reloadPlugins());
   const q: Query = query({
     prompt: oneShotPrompt(opts),
     options: await claudeQueryOptions(opts, {
@@ -517,7 +518,7 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
       if (cost !== undefined) opts.onResultCost?.(cost);
       // A process that listed its skills before one was added would answer
       // "unknown command" for it; reload now, before the prompt is handled.
-      if (skillsMissingFromInit(msg, opts.cwd).length > 0) await q.reloadPlugins();
+      if (skillsMissingFromInit(msg, projectFolder(opts)).length > 0) await q.reloadPlugins();
       const mismatch = permissionModeMismatch(msg, startedMode);
       limitEvents.assertNotAnError(msg);
       if (mismatch !== undefined) yield permissionModeMismatchEnvelope(startedMode, mismatch);

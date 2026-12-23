@@ -9,6 +9,7 @@ import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { ClaudeRunner } from '../../durableTurn.js';
 import { McpSupervisor } from '../../mcpSupervisor.js';
 import { skillsReloader } from '../../projectSkills.js';
+import { projectFolder } from '../../folderTrust.js';
 import { turnKey } from '../../turnControl.js';
 import { loadSdk, type SdkEnvelope, type SdkRunOptions } from '../../sdkBackend.js';
 import type { LiveSettings, ProviderSession, SessionEvent, SessionMessage } from '../session.js';
@@ -98,7 +99,7 @@ export class ClaudeSession implements ProviderSession {
     const sup = built.mcpServers === undefined ? undefined : new McpSupervisor({});
     const live: LiveRun = { mode: opts.permissionMode ?? 'auto' };
     const session = new ClaudeSession(opts, durable, live, sup);
-    const reloadSkills = skillsReloader(opts.cwd, () => session.query.reloadPlugins());
+    const reloadSkills = skillsReloader(projectFolder(opts), () => session.query.reloadPlugins());
     const options = await claudeQueryOptions(opts, {
       built: { ...built, env: { ...built.env, [SESSION_STATE_ENV]: '1' } },
       settings,
@@ -244,7 +245,8 @@ export class ClaudeSession implements ProviderSession {
     const cost = this.costDelta(msg);
     if (plan.skip === -1) return;
     if (cost !== undefined) this.opts.onResultCost?.(cost);
-    if (skillsMissingFromInit(msg, this.opts.cwd).length > 0) void this.query.reloadPlugins();
+    if (skillsMissingFromInit(msg, projectFolder(this.opts)).length > 0)
+      void this.query.reloadPlugins();
     const mismatch = permissionModeMismatch(msg, this.opts.permissionMode ?? 'auto');
     if (mismatch !== undefined)
       envelopes.unshift(

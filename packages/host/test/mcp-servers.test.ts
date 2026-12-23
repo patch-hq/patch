@@ -49,7 +49,7 @@ describe('codexMcpServers', () => {
     });
     expect(Object.keys(servers!)).toEqual(['patch', 'playwright', 'mine']);
     expect(servers).toEqual({
-      patch: { ...patch, env_vars: ['PATCH_CHAT_TOKEN'], enabled: true },
+      patch: { ...patch, env_vars: ['PATCH_CHAT_BEARER'], enabled: true },
       playwright: { command: 'npx', args: ['@playwright/mcp@0.0.83'], env: {}, enabled: true },
       mine: { command: '/opt/m', args: [], env: { K: 'v' }, enabled: true },
     });
@@ -58,7 +58,7 @@ describe('codexMcpServers', () => {
   it('is patch alone with no extras, and nothing without a patch tools server', () => {
     // The token's name, never its value: Codex passes that variable of its own on to the server.
     expect(codexMcpServers({ mcpServer: patch })).toEqual({
-      patch: { ...patch, env_vars: ['PATCH_CHAT_TOKEN'], enabled: true },
+      patch: { ...patch, env_vars: ['PATCH_CHAT_BEARER'], enabled: true },
     });
     expect(
       codexMcpServers({ extraMcpServers: [{ name: 'mine', command: 'm', args: [], env: {} }] }),
@@ -77,7 +77,7 @@ describe('Codex tool exclusions', () => {
     expect(servers).toEqual({
       patch: {
         ...patch,
-        env_vars: ['PATCH_CHAT_TOKEN'],
+        env_vars: ['PATCH_CHAT_BEARER'],
         enabled: true,
         disabled_tools: ['patch_notify', 'patch_report'],
       },

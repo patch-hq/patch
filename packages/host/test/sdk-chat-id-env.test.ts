@@ -58,18 +58,18 @@ describe('the chat id reaches the chat’s own tools', () => {
 
   it('puts the chat token in the agent’s environment and nowhere in its MCP config', async () => {
     const options = await optionsFor('01CHAT', 'chat.01CHAT.mac');
-    expect((options.env as Record<string, string>).PATCH_CHAT_TOKEN).toBe('chat.01CHAT.mac');
+    expect((options.env as Record<string, string>).PATCH_CHAT_BEARER).toBe('chat.01CHAT.mac');
     expect(JSON.stringify(options.mcpServers)).not.toContain('chat.01CHAT.mac');
   });
 
-  it('does not leak a stale PATCH_CHAT_TOKEN into a run with no chat', async () => {
-    const prev = process.env.PATCH_CHAT_TOKEN;
-    process.env.PATCH_CHAT_TOKEN = 'from-elsewhere';
+  it('does not leak a stale PATCH_CHAT_BEARER into a run with no chat', async () => {
+    const prev = process.env.PATCH_CHAT_BEARER;
+    process.env.PATCH_CHAT_BEARER = 'from-elsewhere';
     try {
-      expect((await envFor(undefined)).PATCH_CHAT_TOKEN).toBeUndefined();
+      expect((await envFor(undefined)).PATCH_CHAT_BEARER).toBeUndefined();
     } finally {
-      if (prev === undefined) delete process.env.PATCH_CHAT_TOKEN;
-      else process.env.PATCH_CHAT_TOKEN = prev;
+      if (prev === undefined) delete process.env.PATCH_CHAT_BEARER;
+      else process.env.PATCH_CHAT_BEARER = prev;
     }
   });
 });
