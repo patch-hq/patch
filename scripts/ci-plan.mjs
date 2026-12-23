@@ -21,12 +21,16 @@
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-// The suites big enough to want a runner each; the rest share one.
-// server ~20 min, host ~12 min, web ~6 min, everything else together ~2 min (Dec 2026).
-const OWN_RUNNER = ['@patch/host', '@patch/server', '@patch/web'];
-// Suites still the slowest slice on one runner, split by vitest --shard, so no
-// PR slice runs much past the others' ~8 minutes.
-const UNIT_SHARDS = { '@patch/host': 2, '@patch/server': 4 };
+// The suites big enough to want runners of their own, and how many each is split over by vitest
+// --shard, so that every slice's tests take about four minutes; the rest share one runner.
+// `system`: the suite drives a real Chromium or the native keyring. Installing them takes a runner
+// half a minute, so only the suites that use them do.
+const OWN_RUNNERS = {
+  '@patch/host': { shards: 3, system: true },
+  '@patch/server': { shards: 3, system: true },
+  '@patch/web': { shards: 2, system: false },
+  '@patch/mobile': { shards: 1, system: false },
+};
 
 /** Root-level paths that cannot change a unit suite's result. */
 const DOC_ONLY = [/^spec\//, /^docs\//, /^design\//, /^[^/]+\.md$/];
@@ -38,15 +42,14 @@ export function forcesAll(changedFiles) {
   );
 }
 
-/** Split the packages to test into runner-sized groups: {name, packages}. */
+/** Split the packages to test into runner-sized groups: {name, packages, shards, system}. */
 export function buckets(packages) {
-  const out = [];
-  for (const p of OWN_RUNNER) {
-    if (packages.includes(p)) out.push({ name: p.replace('@patch/', ''), packages: p });
-  }
-  const rest = packages.filter((p) => !OWN_RUNNER.includes(p)).sort();
-  if (rest.length) out.push({ name: 'rest', packages: rest.join(',') });
-  return out;
+  const own = Object.keys(OWN_RUNNERS).filter((p) => packages.includes(p));
+  const rest = packages.filter((p) => !(p in OWN_RUNNERS)).sort();
+  return [
+    ...own.map((p) => ({ name: p.replace('@patch/', ''), packages: p, ...OWN_RUNNERS[p] })),
+    ...(rest.length ? [{ name: 'rest', packages: rest.join(','), shards: 1, system: false }] : []),
+  ];
 }
 
 // The browser layer on one runner took about an hour.
@@ -65,15 +68,14 @@ export function slices(packages, { browser }) {
     },
   ];
   for (const b of buckets(packages)) {
-    const n = UNIT_SHARDS[b.packages] ?? 1;
-    for (let i = 1; i <= n; i++) {
+    for (let i = 1; i <= b.shards; i++) {
       out.push({
-        name: n === 1 ? `unit ${b.name}` : `unit ${b.name} ${i}/${n}`,
+        name: b.shards === 1 ? `unit ${b.name}` : `unit ${b.name} ${i}/${b.shards}`,
         layers: 'unit',
         packages: b.packages,
         shard: '',
-        unitShard: n === 1 ? '' : `${i}/${n}`,
-        system: true,
+        unitShard: b.shards === 1 ? '' : `${i}/${b.shards}`,
+        system: b.system,
       });
     }
   }
