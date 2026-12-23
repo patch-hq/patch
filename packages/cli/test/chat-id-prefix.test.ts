@@ -11,7 +11,7 @@ const A = '01M3N32N9T7V75JCV7XHY9NRHM';
 const B = '01M3N32NAAAAAAAAAAAAAAAAAA';
 const C = '01M3N6CN87R4K73FD3PRWPN0RW';
 
-process.env['PATCH_CHAT_TOKEN'] = 'chat.caller-1.mac';
+process.env['PATCH_CHAT_BEARER'] = 'chat.caller-1.mac';
 
 function fake(
   kind: 'uds' | 'rest',

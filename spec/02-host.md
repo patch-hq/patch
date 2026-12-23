@@ -1546,7 +1546,7 @@ mcpServers: {
 
 The SDK launches that script as a child process for the duration of the query. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_HOST_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
 
-The MCP child calls as its chat. The host puts that chat's token in the agent process's environment as `PATCH_CHAT_TOKEN` (§ Control IPC), the MCP child presents it as a `Bearer` on each call, and the host reads the chat from the token. The child never sends a chat id of its own and is never given the local key. A child started without a token exits with an error.
+The MCP child calls as its chat. The host puts that chat's token in the agent process's environment as `PATCH_CHAT_BEARER` (§ Control IPC), the MCP child presents it as a `Bearer` on each call, and the host reads the chat from the token. The child never sends a chat id of its own and is never given the local key. A child started without a token exits with an error.
 
 The token never appears in a command line, which other local users can read. How it reaches the MCP child depends on the provider:
 

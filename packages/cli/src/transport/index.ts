@@ -2,7 +2,7 @@
 //
 // Auto-detects environment per spec/17-cli.md "Auth":
 //   - if PATCH_HOST_SOCKET (or default ~/.patch/host.sock) is reachable
-//     AND there is a bearer for it (a chat's PATCH_CHAT_TOKEN, or the host's
+//     AND there is a bearer for it (a chat's PATCH_CHAT_BEARER, or the host's
 //     local.key file), prefer UDS for daemon-local ops.
 //   - otherwise speak REST against the configured server URL with a JWT
 //     bearer.

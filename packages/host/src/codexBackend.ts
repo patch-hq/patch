@@ -61,7 +61,7 @@ export function codexMcpServers(
         patch: {
           ...opts.mcpServer,
           // Codex starts an MCP server with a short list of its own variables; this names one more to pass on.
-          env_vars: ['PATCH_CHAT_TOKEN'],
+          env_vars: ['PATCH_CHAT_BEARER'],
           enabled: true,
         },
       };
@@ -171,7 +171,7 @@ export class CodexBackend implements SdkBackend {
         ? opts.durableTurn?.accountId
         : await this.chosenAccount(opts);
     const chatEnv: Record<string, string> =
-      opts.chatToken !== undefined ? { PATCH_CHAT_TOKEN: opts.chatToken } : {};
+      opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {};
     const config = loadsProject(opts.settingSources) ? [] : codexUntrustedConfig(opts.cwd);
     const client =
       accountId === undefined

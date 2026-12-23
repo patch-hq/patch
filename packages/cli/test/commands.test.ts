@@ -1231,16 +1231,16 @@ test('activity --json: over the host socket it asks /internal/activity as the ca
       ...process.env,
       PATCH_HOME: dir,
       PATCH_HOST_SOCKET: sock,
-      PATCH_CHAT_TOKEN: 'chat.chat-1.mac',
+      PATCH_CHAT_BEARER: 'chat.chat-1.mac',
     };
     const r = await runCli(['activity', '--since', '1', '--until', '2', '--json'], env);
     assert.equal(r.code, 0, `stderr=${r.stderr}`);
     assert.match(seen, /^\/internal\/activity\?since=1&until=2$/);
-    delete env['PATCH_CHAT_TOKEN'];
+    delete env['PATCH_CHAT_BEARER'];
     writeFileSync(join(dir, 'local.key'), 'k');
     const bad = await runCli(['activity', '--since', '1', '--until', '2', '--json'], env);
     assert.notEqual(bad.code, 0);
-    assert.match(bad.stdout, /needs PATCH_CHAT_TOKEN/);
+    assert.match(bad.stdout, /needs PATCH_CHAT_BEARER/);
   } finally {
     await new Promise<void>((ok) => server.close(() => ok()));
     rmSync(dir, { recursive: true, force: true });
@@ -1285,7 +1285,7 @@ test('chats send-to over the host socket sends the calling chat so the host can 
       ...process.env,
       PATCH_HOME: dir,
       PATCH_HOST_SOCKET: sock,
-      PATCH_CHAT_TOKEN: 'chat.caller-1.mac',
+      PATCH_CHAT_BEARER: 'chat.caller-1.mac',
     };
     const r = await runCli(['chats', 'send-to', '01M6M96YR9EG5TZ6J8SPPSC50D', 'hi', '--json'], env);
     assert.equal(r.code, 0, `stderr=${r.stderr} stdout=${r.stdout}`);
@@ -1293,7 +1293,7 @@ test('chats send-to over the host socket sends the calling chat so the host can 
       chatId: '01M6M96YR9EG5TZ6J8SPPSC50D',
       message: 'hi',
     });
-    delete env['PATCH_CHAT_TOKEN'];
+    delete env['PATCH_CHAT_BEARER'];
     writeFileSync(join(dir, 'local.key'), 'k');
     const bad = await runCli(['chats', 'send-to', '01M6M96YR9EG5TZ6J8SPPSC50D', 'hi'], env);
     assert.notEqual(bad.code, 0);
@@ -1365,14 +1365,14 @@ test('chats list, threads list, list and doctor over the host socket read the se
   });
   await new Promise<void>((ok) => server.listen(sock, ok));
   try {
-    // A terminal, not a chat: no PATCH_CHAT_TOKEN, and none is needed.
+    // A terminal, not a chat: no PATCH_CHAT_BEARER, and none is needed.
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PATCH_HOME: dir,
       PATCH_HOST_SOCKET: sock,
     };
     writeFileSync(join(dir, 'local.key'), 'k');
-    delete env['PATCH_CHAT_TOKEN'];
+    delete env['PATCH_CHAT_BEARER'];
 
     const threads = await runCli(['threads', 'list'], env);
     assert.equal(threads.code, 0, `stderr=${threads.stderr}`);
@@ -1418,7 +1418,7 @@ test('chats list --json: over the host socket it works from a plain terminal, wi
       PATCH_HOST_SOCKET: sock,
     };
     writeFileSync(join(dir, 'local.key'), 'k');
-    delete env['PATCH_CHAT_TOKEN'];
+    delete env['PATCH_CHAT_BEARER'];
     const r = await runCli(['chats', 'list', '--json'], env);
     assert.equal(r.code, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
     assert.equal(seen.at(-1), '/internal/chats');

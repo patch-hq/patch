@@ -144,9 +144,9 @@ export interface ChatSummary {
 
 /** Refuses a call the host socket only takes from a chat, when the CLI is not running inside one. */
 export function requireCallerChat(cmd: string): void {
-  if (!process.env['PATCH_CHAT_TOKEN']) {
+  if (!process.env['PATCH_CHAT_BEARER']) {
     throw new Error(
-      `${cmd} over the host socket needs PATCH_CHAT_TOKEN (run it inside a chat), or sign in with patch auth login to use the server`,
+      `${cmd} over the host socket needs PATCH_CHAT_BEARER (run it inside a chat), or sign in with patch auth login to use the server`,
     );
   }
 }

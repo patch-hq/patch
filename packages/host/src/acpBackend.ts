@@ -124,7 +124,7 @@ export class AcpBackend implements Pick<SdkBackend, 'openChatSession'> {
       command,
       env: {
         ...this.registry.env(agent, opts.accountId),
-        ...(opts.chatToken !== undefined ? { PATCH_CHAT_TOKEN: opts.chatToken } : {}),
+        ...(opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {}),
       },
       clientVersion: this.clientVersion,
       mcpServers: acpMcpServers(opts, agent.label),
@@ -209,7 +209,7 @@ export function acpMcpServers(
       // stdin, not in an argument list.
       env: env({
         ...opts.mcpServer.env,
-        ...(opts.chatToken !== undefined ? { PATCH_CHAT_TOKEN: opts.chatToken } : {}),
+        ...(opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {}),
       }),
     });
   }

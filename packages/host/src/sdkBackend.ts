@@ -232,7 +232,7 @@ export interface SdkRunOptions {
   mcpServer?: { command: string; args: string[]; env: Record<string, string> };
   /**
    * The chat's control-socket token (`control/caller.ts`). It reaches the agent
-   * process as `PATCH_CHAT_TOKEN` in its environment and never in an argument
+   * process as `PATCH_CHAT_BEARER` in its environment and never in an argument
    * list, which other local users can read.
    */
   chatToken?: string | undefined;

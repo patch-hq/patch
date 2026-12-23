@@ -51,12 +51,12 @@ describe('udsRequest — raw UDS transport edge cases', () => {
 });
 
 describe('runPatchToolsServerStdio', () => {
-  const NAMES = ['PATCH_HOST_SOCKET', 'PATCH_CHAT_TOKEN'] as const;
+  const NAMES = ['PATCH_HOST_SOCKET', 'PATCH_CHAT_BEARER'] as const;
   const savedEnv = Object.fromEntries(NAMES.map((n) => [n, process.env[n]]));
 
   beforeEach(() => {
     process.env['PATCH_HOST_SOCKET'] = '/tmp/does-not-matter.sock';
-    process.env['PATCH_CHAT_TOKEN'] = testChatToken('some-chat');
+    process.env['PATCH_CHAT_BEARER'] = testChatToken('some-chat');
   });
   afterEach(() => {
     for (const n of NAMES) {
@@ -67,9 +67,9 @@ describe('runPatchToolsServerStdio', () => {
 
   // A child with no token was not started inside a chat's agent, and every
   // call it made would be refused. Failing here puts the reason where it is legible.
-  it('throws when PATCH_CHAT_TOKEN is missing (NO FALLBACK)', async () => {
-    delete process.env['PATCH_CHAT_TOKEN'];
-    await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_CHAT_TOKEN/);
+  it('throws when PATCH_CHAT_BEARER is missing (NO FALLBACK)', async () => {
+    delete process.env['PATCH_CHAT_BEARER'];
+    await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_CHAT_BEARER/);
   });
 
   it('throws when the host socket env is missing (NO FALLBACK)', async () => {

@@ -80,7 +80,7 @@ import { ChatLookupError } from './audio/chatLookup.js';
 
 export async function main(testHooks?: MainTestHooks): Promise<void> {
   // A host started from inside a chat must not pass that chat's identity to what it starts for others.
-  delete process.env['PATCH_CHAT_TOKEN'];
+  delete process.env['PATCH_CHAT_BEARER'];
   delete process.env['PATCH_CHAT_ID'];
   // A host whose server is reachable only through a relay dials a loopback
   // listener that carries it there; it has to be up before anything dials.

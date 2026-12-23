@@ -271,7 +271,7 @@ export class Daemon implements ChatContext {
         const token = this.chatTokenFor(chatId);
         return {
           PATCH_CHAT_ID: chatId,
-          ...(token !== undefined ? { PATCH_CHAT_TOKEN: token } : {}),
+          ...(token !== undefined ? { PATCH_CHAT_BEARER: token } : {}),
         };
       },
       onPersisted: (chatId) => this.liveChats.add(chatId),

@@ -17,7 +17,7 @@ const CONFIG_ENV = [
   'PATCH_CONFIG_DIR',
   'PATCH_SERVER_URL',
   'PATCH_HOST_SOCKET',
-  'PATCH_CHAT_TOKEN',
+  'PATCH_CHAT_BEARER',
 ] as const;
 
 function withTempPatchHome(fn: (dir: string) => void): void {
@@ -72,7 +72,7 @@ test('loadConfig: the host bearer is the local.key file, and inside a chat the c
     process.env.PATCH_SERVER_URL = 'https://x.example';
     writeFileSync(join(dir, 'local.key'), 'from-the-file\n');
     assert.equal(loadConfig().hostBearer, 'from-the-file');
-    process.env.PATCH_CHAT_TOKEN = 'chat.c1.mac';
+    process.env.PATCH_CHAT_BEARER = 'chat.c1.mac';
     assert.equal(loadConfig().hostBearer, 'chat.c1.mac');
   });
 });

@@ -51,7 +51,7 @@ async function withHostSocket(
   process.env.PATCH_HOME = dir; // no credential.jwt, no identity.key in here
   process.env.PATCH_HOST_SOCKET = socket;
   writeFileSync(join(dir, 'local.key'), 'host-key');
-  delete process.env.PATCH_CHAT_TOKEN;
+  delete process.env.PATCH_CHAT_BEARER;
   delete process.env.PATCH_CONFIG_DIR;
   try {
     await body({ seen });
