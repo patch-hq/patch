@@ -6,8 +6,7 @@ import { WEBHOOK_TOOL_TEXT as T } from './webhookToolText.js';
 
 /** The argument types here; the words for each are in `webhookToolText.ts`. */
 export function registerWebhooks(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
-  const chatId = caller.chatId;
+  const { server, run } = ctx;
   const words = (tool: keyof typeof T, p: string): string =>
     (T[tool].params as Record<string, string>)[p] as string;
   const str = (tool: keyof typeof T, p: string) => z.string().min(1).describe(words(tool, p));
@@ -23,7 +22,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
       description: T.patch_webhooks.description,
       inputSchema: { group: str('patch_webhooks', 'group').optional() },
     },
-    async (a) => run(contract.webhookList, { body: definedOnly({ chatId, ...a }) }),
+    async (a) => run(contract.webhookList, { body: definedOnly(a) }),
   );
   server.registerTool(
     'patch_webhook_get',
@@ -39,7 +38,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
     },
     async ({ webhook, show_secret }) =>
       run(contract.webhookGet, {
-        body: definedOnly({ chatId, webhook, showSecret: show_secret }),
+        body: definedOnly({ webhook, showSecret: show_secret }),
       }),
   );
   server.registerTool(
@@ -56,7 +55,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
         groups: strs('patch_webhook_create', 'groups').optional(),
       },
     },
-    async (a) => run(contract.webhookCreate, { body: definedOnly({ chatId, ...a }) }),
+    async (a) => run(contract.webhookCreate, { body: definedOnly(a) }),
   );
   server.registerTool(
     'patch_webhook_update',
@@ -74,7 +73,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
           .optional(),
       },
     },
-    async (a) => run(contract.webhookUpdate, { body: definedOnly({ chatId, ...a }) }),
+    async (a) => run(contract.webhookUpdate, { body: definedOnly(a) }),
   );
   server.registerTool(
     'patch_webhook_rotate_secret',
@@ -91,7 +90,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
     },
     async ({ webhook, keep_old_for }) =>
       run(contract.webhookRotate, {
-        body: definedOnly({ chatId, webhook, keepOldFor: keep_old_for }),
+        body: definedOnly({ webhook, keepOldFor: keep_old_for }),
       }),
   );
   server.registerTool(
@@ -101,7 +100,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
       description: T.patch_webhook_end_previous_secret.description,
       inputSchema: { webhook: str('patch_webhook_end_previous_secret', 'webhook') },
     },
-    async (a) => run(contract.webhookEndPrevious, { body: { chatId, ...a } }),
+    async (a) => run(contract.webhookEndPrevious, { body: a }),
   );
   server.registerTool(
     'patch_webhook_delete',
@@ -110,7 +109,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
       description: T.patch_webhook_delete.description,
       inputSchema: { webhook: str('patch_webhook_delete', 'webhook') },
     },
-    async (a) => run(contract.webhookDelete, { body: { chatId, ...a } }),
+    async (a) => run(contract.webhookDelete, { body: a }),
   );
 
   server.registerTool(
@@ -120,7 +119,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
       description: T.patch_webhook_groups.description,
       inputSchema: {},
     },
-    async () => run(contract.webhookGroups, { body: { chatId } }),
+    async () => run(contract.webhookGroups, { body: {} }),
   );
   server.registerTool(
     'patch_webhook_group_create',
@@ -132,7 +131,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
         webhooks: strs('patch_webhook_group_create', 'webhooks').optional(),
       },
     },
-    async (a) => run(contract.webhookGroupCreate, { body: definedOnly({ chatId, ...a }) }),
+    async (a) => run(contract.webhookGroupCreate, { body: definedOnly(a) }),
   );
   server.registerTool(
     'patch_webhook_group_rename',
@@ -144,7 +143,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
         name: str('patch_webhook_group_rename', 'name'),
       },
     },
-    async (a) => run(contract.webhookGroupRename, { body: { chatId, ...a } }),
+    async (a) => run(contract.webhookGroupRename, { body: a }),
   );
   server.registerTool(
     'patch_webhook_group_delete',
@@ -153,7 +152,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
       description: T.patch_webhook_group_delete.description,
       inputSchema: { group: str('patch_webhook_group_delete', 'group') },
     },
-    async (a) => run(contract.webhookGroupDelete, { body: { chatId, ...a } }),
+    async (a) => run(contract.webhookGroupDelete, { body: a }),
   );
   server.registerTool(
     'patch_webhook_group_add',
@@ -165,7 +164,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
         webhooks: strs('patch_webhook_group_add', 'webhooks'),
       },
     },
-    async (a) => run(contract.webhookGroupAdd, { body: { chatId, ...a } }),
+    async (a) => run(contract.webhookGroupAdd, { body: a }),
   );
   server.registerTool(
     'patch_webhook_group_remove',
@@ -177,7 +176,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
         webhooks: strs('patch_webhook_group_remove', 'webhooks'),
       },
     },
-    async (a) => run(contract.webhookGroupRemove, { body: { chatId, ...a } }),
+    async (a) => run(contract.webhookGroupRemove, { body: a }),
   );
 
   server.registerTool(
@@ -195,7 +194,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
         cursor: str('patch_webhook_requests', 'cursor').optional(),
       },
     },
-    async (a) => run(contract.webhookRequests, { body: definedOnly({ chatId, ...a }) }),
+    async (a) => run(contract.webhookRequests, { body: definedOnly(a) }),
   );
   server.registerTool(
     'patch_webhook_request',
@@ -204,7 +203,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
       description: T.patch_webhook_request.description,
       inputSchema: { id: str('patch_webhook_request', 'id') },
     },
-    async (a) => run(contract.webhookRequest, { body: { chatId, ...a } }),
+    async (a) => run(contract.webhookRequest, { body: a }),
   );
 
   server.registerTool(
@@ -219,7 +218,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
         description: str('patch_subscribe', 'description'),
       },
     },
-    async (a) => run(contract.webhookSubscribe, { body: definedOnly({ chatId, ...a }) }),
+    async (a) => run(contract.webhookSubscribe, { body: definedOnly(a) }),
   );
   server.registerTool(
     'patch_subscription_update',
@@ -232,7 +231,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
         description: str('patch_subscription_update', 'description').optional(),
       },
     },
-    async (a) => run(contract.webhookSubscriptionUpdate, { body: definedOnly({ chatId, ...a }) }),
+    async (a) => run(contract.webhookSubscriptionUpdate, { body: definedOnly(a) }),
   );
   server.registerTool(
     'patch_subscriptions',
@@ -241,7 +240,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
       description: T.patch_subscriptions.description,
       inputSchema: {},
     },
-    async () => run(contract.webhookSubscriptions, { body: { chatId } }),
+    async () => run(contract.webhookSubscriptions, { body: {} }),
   );
   server.registerTool(
     'patch_unsubscribe',
@@ -250,6 +249,6 @@ export function registerWebhooks(ctx: ToolCtx): void {
       description: T.patch_unsubscribe.description,
       inputSchema: { subscription: str('patch_unsubscribe', 'subscription') },
     },
-    async (a) => run(contract.webhookUnsubscribe, { body: { chatId, ...a } }),
+    async (a) => run(contract.webhookUnsubscribe, { body: a }),
   );
 }

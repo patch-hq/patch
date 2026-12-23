@@ -2,20 +2,16 @@ import { z } from 'zod';
 import { Job, JobCreateBody, JobPatchBody } from '../jobs.js';
 import { route } from './route.js';
 
-/** `chatId` is baked in by the MCP child, so a watch only ever belongs to the calling chat. */
+/** A watch only ever belongs to the calling chat. */
 const WebhookWatchBody = z
   .object({
-    chatId: z.string().min(1),
     filter: z.string().min(1).optional(),
     message: z.string().min(1).optional(),
     until: z.string().optional(),
     for: z.union([z.string(), z.number()]).optional(),
   })
   .strict();
-const WebhookWatchListQuery = z.object({ chatId: z.string().min(1) }).strict();
-const WebhookWatchCancelBody = z
-  .object({ chatId: z.string().min(1), id: z.string().min(1) })
-  .strict();
+const WebhookWatchCancelBody = z.object({ id: z.string().min(1) }).strict();
 
 export const webhookWatch = route({
   method: 'POST',
@@ -33,7 +29,6 @@ export const webhookWatch = route({
 export const webhookWatchList = route({
   method: 'GET',
   path: '/internal/webhook-watch',
-  query: WebhookWatchListQuery,
   result: z.object({ ok: z.boolean(), watches: z.array(z.unknown()) }),
 });
 

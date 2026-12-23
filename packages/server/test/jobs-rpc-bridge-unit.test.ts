@@ -57,7 +57,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
   });
 
   it('ignores non-"patch.jobs.request" events entirely (no response sent)', async () => {
-    await link.emit({ type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'x' });
+    await link.emit({ type: 'host.restarting', hostId: 'd1', reason: 'restart' });
     expect(link.sent).toHaveLength(0);
   });
 

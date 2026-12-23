@@ -9,6 +9,7 @@ import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, findAllHost, actSync } from './testUtils/render';
+import { serveLinks } from './testUtils/mediaLinks';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams } from './stubs/expo-router';
 import { __lastCopiedImage, __resetClipboard } from './stubs/expo-clipboard';
@@ -34,6 +35,7 @@ let ChatDetailScreen: React.ComponentType;
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  serveLinks();
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
@@ -250,16 +252,12 @@ describe('ZoomableImageViewer — PanResponder gesture', () => {
   it('the Copy image button puts the displayed image on the clipboard as an image', async () => {
     __resetClipboard();
     const bytes = new Uint8Array([137, 80, 78, 71]);
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ ok: true, arrayBuffer: async () => bytes.buffer })),
-    );
+    serveLinks(async () => ({ ok: true, arrayBuffer: async () => bytes.buffer }));
     const r = renderRN(<ChatDetailScreen />);
     openViewer(r.root);
     actSync(() => {
       findHost(r.root, (i) => i.props['accessibilityLabel'] === 'Copy image').props.onPress();
     });
     await vi.waitFor(() => expect(__lastCopiedImage()).toBe('iVBORw=='));
-    vi.unstubAllGlobals();
   });
 });

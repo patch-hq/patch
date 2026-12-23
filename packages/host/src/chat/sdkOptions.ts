@@ -23,6 +23,7 @@ export type SdkOptionsHost = ChatPart<
   | 'permissions'
   | 'harnessConfig'
   | 'mcpServerFor'
+  | 'chatTokenFor'
   | 'extraMcpServers'
   | 'disabledTools'
   | 'durableTurnFor'
@@ -70,6 +71,7 @@ export async function buildSdkOptions(
   const { chatId, fork } = subject;
   const { state, oauth, turnIds } = i;
   const mcpServer = host.mcpServerFor(chatId, state.model, subject.track);
+  const chatToken = host.chatTokenFor(chatId);
   const harness = host.harnessConfig;
   // A tool edit that cannot be applied stops the turn here, naming the prompt, rather than in the tool server.
   const toolEdits = prompts.editsWithPrefix('tool.', 'tools.');
@@ -95,6 +97,7 @@ export async function buildSdkOptions(
     ...sdkCredential(oauth),
     ...(oauth.accountId ? { accountId: oauth.accountId } : {}),
     ...(mcpServer ? { mcpServer } : {}),
+    ...(chatToken !== undefined ? { chatToken } : {}),
     ...(state.model !== undefined ? { model: state.model } : {}),
     ...(state.effort !== undefined ? { effort: state.effort } : {}),
     permissionMode: i.permissionMode,

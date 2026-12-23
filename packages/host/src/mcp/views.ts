@@ -4,10 +4,9 @@ import type { RouteInput } from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerViews(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
-  const viewCall = (body: Omit<RouteInput<typeof contract.view>['body'], 'callerChatId'>) =>
-    run(contract.view, { body: { ...body, callerChatId: caller.chatId } });
+  const viewCall = (body: RouteInput<typeof contract.view>['body']) => run(contract.view, { body });
 
   server.registerTool(
     'patch_view_set',

@@ -14,7 +14,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import type { ControlDeps } from '../src/control/deps.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -65,8 +65,8 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
     try {
       const res = await app.inject({
         method: 'GET',
-        url: '/internal/peek/chat-on-host-b?limit=10&callerChatId=mgr',
-        headers: { authorization: `Bearer ${LOCAL_KEY}` },
+        url: '/internal/peek/chat-on-host-b?limit=10',
+        headers: chatAuth('mgr'),
       });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual(serverResult);
@@ -96,8 +96,8 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
     try {
       const res = await app.inject({
         method: 'GET',
-        url: `/internal/peek/${chatId}?callerChatId=mgr`,
-        headers: { authorization: `Bearer ${LOCAL_KEY}` },
+        url: `/internal/peek/${chatId}`,
+        headers: chatAuth('mgr'),
       });
       expect(res.statusCode).toBe(200);
       expect(asked).toEqual([chatId]);
@@ -121,8 +121,8 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
     try {
       const res = await app.inject({
         method: 'GET',
-        url: '/internal/peek/chat-ghost?callerChatId=mgr',
-        headers: { authorization: `Bearer ${LOCAL_KEY}` },
+        url: '/internal/peek/chat-ghost',
+        headers: chatAuth('mgr'),
       });
       expect(res.statusCode).toBe(404);
       expect(res.json()).toMatchObject({ error: 'chat_not_found' });
@@ -146,8 +146,8 @@ describe('patch_peek — read from the server, whichever host owns the chat', ()
     try {
       const res = await app.inject({
         method: 'GET',
-        url: '/internal/peek/chat-on-host-b?callerChatId=mgr',
-        headers: { authorization: `Bearer ${LOCAL_KEY}` },
+        url: '/internal/peek/chat-on-host-b',
+        headers: chatAuth('mgr'),
       });
       expect(res.statusCode).toBe(502);
       expect(res.json().message).toContain('Patch server');
@@ -211,8 +211,8 @@ describe('patch_history — read from the server, whichever host owns the chat',
     try {
       const res = await app.inject({
         method: 'GET',
-        url: '/internal/history/chat-on-host-b?fromSeq=2&limit=20&callerChatId=mgr',
-        headers: { authorization: `Bearer ${LOCAL_KEY}` },
+        url: '/internal/history/chat-on-host-b?fromSeq=2&limit=20',
+        headers: chatAuth('mgr'),
       });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual(serverResult);
@@ -238,8 +238,8 @@ describe('patch_history — read from the server, whichever host owns the chat',
     try {
       const res = await app.inject({
         method: 'GET',
-        url: '/internal/history/c?limit=5000&callerChatId=mgr',
-        headers: { authorization: `Bearer ${LOCAL_KEY}` },
+        url: '/internal/history/c?limit=5000',
+        headers: chatAuth('mgr'),
       });
       expect(res.statusCode).toBe(200);
       expect(asked).toBe(200);
@@ -263,8 +263,8 @@ describe('patch_history — read from the server, whichever host owns the chat',
     try {
       const res = await app.inject({
         method: 'GET',
-        url: '/internal/history/chat-ghost?callerChatId=mgr',
-        headers: { authorization: `Bearer ${LOCAL_KEY}` },
+        url: '/internal/history/chat-ghost',
+        headers: chatAuth('mgr'),
       });
       expect(res.statusCode).toBe(404);
     } finally {
@@ -314,8 +314,8 @@ describe('patch_send_to — goes through the server', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: { authorization: `Bearer ${LOCAL_KEY}`, 'content-type': 'application/json' },
-        payload: { chatId: 'chat-on-host-b', message: 'hi', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { chatId: 'chat-on-host-b', message: 'hi' },
       });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ ok: true, queued: false });
@@ -348,8 +348,8 @@ describe('patch_send_to — goes through the server', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: { authorization: `Bearer ${LOCAL_KEY}`, 'content-type': 'application/json' },
-        payload: { chatId: 'chat-ghost', message: 'hi', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { chatId: 'chat-ghost', message: 'hi' },
       });
       expect(res.statusCode).toBe(404);
     } finally {
@@ -427,7 +427,7 @@ describe('patch_host_log — a host log, read by the server', () => {
       return await app.inject({
         method: 'GET',
         url,
-        headers: { authorization: `Bearer ${LOCAL_KEY}` },
+        headers: chatAuth('mgr'),
       });
     } finally {
       await app.close();
@@ -437,13 +437,10 @@ describe('patch_host_log — a host log, read by the server', () => {
   it('asks for the log of the host a chat is on, without naming a host', async () => {
     const asked: unknown[][] = [];
     const log = { hostId: 'h', path: '/p', lines: ['x'] };
-    const res = await get(
-      '/internal/host-log?chatId=c2&lines=10&callerChatId=mgr',
-      async (...a) => {
-        asked.push(a);
-        return log;
-      },
-    );
+    const res = await get('/internal/host-log?chatId=c2&lines=10', async (...a) => {
+      asked.push(a);
+      return log;
+    });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual(log);
     expect(asked).toEqual([['mgr', { chatId: 'c2' }, 10]]);
@@ -453,9 +450,7 @@ describe('patch_host_log — a host log, read by the server', () => {
     const never = async () => {
       throw new Error('not asked');
     };
-    expect((await get('/internal/host-log?callerChatId=mgr', never)).statusCode).toBe(400);
-    expect(
-      (await get('/internal/host-log?host=Mac&chatId=c2&callerChatId=mgr', never)).statusCode,
-    ).toBe(400);
+    expect((await get('/internal/host-log', never)).statusCode).toBe(400);
+    expect((await get('/internal/host-log?host=Mac&chatId=c2', never)).statusCode).toBe(400);
   });
 });

@@ -712,7 +712,7 @@ describe('dispatcher characterisation', () => {
           onChange: () => () => undefined,
         },
       });
-      const a = await rig.fire(job(), 1, 'webhook');
+      const a = await rig.fire(job(), 1, 'cron');
       await rig.emit(spawned(chatOf(a)));
       await rig.emit(refused(chatOf(a), 'provider_down'));
       await rig.emit(refused('someone-elses-chat', 'provider_down'));

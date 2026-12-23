@@ -10,7 +10,7 @@ import { buildControl } from '../../src/control/app.js';
 import { createMetaStore } from '../../src/meta.js';
 import { createMockSdkBackend } from '../../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../../src/testingAccountService.js';
-import { testControlDeps } from './controlDeps.js';
+import { chatAuth, testControlDeps } from './controlDeps.js';
 
 export const AUTH = { authorization: 'Bearer local-secret' };
 export const PNG_1X1 = Buffer.from(
@@ -50,8 +50,8 @@ export async function setup(over: { agentsCanCall?: () => boolean } = {}) {
     app.inject({
       method: 'POST',
       url: '/internal/decide',
-      headers: AUTH,
-      payload: { callerChatId: chatId, cards },
+      headers: chatAuth(chatId),
+      payload: { cards },
     });
   return { app, daemon, chatId, folder, events, wire, published, post, home };
 }

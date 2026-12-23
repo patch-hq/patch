@@ -114,6 +114,7 @@ const spec: SessionSpec = {
   fork: undefined,
   settingSources: undefined,
   effort: undefined,
+  controlContract: 2,
 };
 
 function observer(into: {

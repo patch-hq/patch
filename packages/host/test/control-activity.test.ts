@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -107,8 +107,8 @@ describe('GET /internal/activity', () => {
     try {
       const res = await app.inject({
         method: 'GET',
-        url: '/internal/activity?since=100&until=5000&messagesCursor=300&limit=10&callerChatId=caller-9',
-        headers: AUTH,
+        url: '/internal/activity?since=100&until=5000&messagesCursor=300&limit=10',
+        headers: chatAuth('caller-9'),
       });
       expect(res.statusCode).toBe(200);
       expect(calls).toEqual([
@@ -171,8 +171,8 @@ describe('GET /internal/activity', () => {
     try {
       const res = await app.inject({
         method: 'GET',
-        url: '/internal/activity?since=0&until=5000&includeSessions=true&sessionsCursor=700&callerChatId=c1',
-        headers: AUTH,
+        url: '/internal/activity?since=0&until=5000&includeSessions=true&sessionsCursor=700',
+        headers: chatAuth('c1'),
       });
       expect(res.statusCode).toBe(200);
       expect(calls).toEqual([{ includeSessions: true, sessionsCursor: 700 }]);
@@ -181,16 +181,16 @@ describe('GET /internal/activity', () => {
 
       const plain = await app.inject({
         method: 'GET',
-        url: '/internal/activity?since=0&until=5000&callerChatId=c1',
-        headers: AUTH,
+        url: '/internal/activity?since=0&until=5000',
+        headers: chatAuth('c1'),
       });
       expect(plain.statusCode).toBe(200);
       expect(calls[1]).toEqual({ includeSessions: undefined, sessionsCursor: undefined });
 
       const bad = await app.inject({
         method: 'GET',
-        url: '/internal/activity?since=0&until=5000&includeSessions=maybe&callerChatId=c1',
-        headers: AUTH,
+        url: '/internal/activity?since=0&until=5000&includeSessions=maybe',
+        headers: chatAuth('c1'),
       });
       expect(bad.statusCode).toBe(400);
     } finally {
@@ -213,8 +213,8 @@ describe('GET /internal/activity', () => {
     try {
       const res = await app.inject({
         method: 'GET',
-        url: '/internal/activity?since=0&until=1000&callerChatId=c1',
-        headers: AUTH,
+        url: '/internal/activity?since=0&until=1000',
+        headers: chatAuth('c1'),
       });
       expect(res.statusCode).toBe(502);
       expect(res.json()).toMatchObject({

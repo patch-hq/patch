@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { createContext, useState } from 'react';
 import { ImageLightbox, imageDownloadName } from '../../../components/ImageLightbox.js';
 import { thumbUrl } from '../../../lib/thumbUrl.js';
-import { serverUrl } from '../../../lib/serverOrigin.js';
+import { ServerFile } from '../../../components/ServerFile.js';
 
 // Which chat's transcript is being drawn, for building blob URLs.
 export const BlobChatIdContext = createContext<string | null>(null);
@@ -77,15 +77,19 @@ export function ToolImage({ src, width, height, mediaType }: ToolImageSource): J
         aria-label="View image"
         onClick={() => setOpen(true)}
       >
-        <img
-          className="tool-field-img"
-          src={serverUrl(thumbUrl(src))}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          {...(width !== undefined ? { width } : {})}
-          {...(height !== undefined ? { height } : {})}
-        />
+        <ServerFile address={thumbUrl(src)}>
+          {(thumb) => (
+            <img
+              className="tool-field-img"
+              src={thumb}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              {...(width !== undefined ? { width } : {})}
+              {...(height !== undefined ? { height } : {})}
+            />
+          )}
+        </ServerFile>
       </button>
       {open ? (
         <ImageLightbox

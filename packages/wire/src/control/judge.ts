@@ -1,15 +1,13 @@
 import { z } from 'zod';
 import { route } from './route.js';
 
-// What a goal's judge chat calls (spec/04 § Goals). `chatId` is the judge chat's own: the host finds
-// the working chat and the goal from it, so a call can only ever reach the chat it judges.
+// What a goal's judge chat calls (spec/04 § Goals). The host finds the working chat and the goal
+// from the calling judge chat, so a call can only ever reach the chat it judges.
 
-const judgeCaller = z.object({ chatId: z.string().min(1) });
+const JudgeSearchBody = z.object({ query: z.string().min(1) }).strict();
 
-const JudgeSearchBody = judgeCaller.extend({ query: z.string().min(1) }).strict();
-
-const JudgeReadBody = judgeCaller
-  .extend({
+const JudgeReadBody = z
+  .object({
     fromSeq: z.number().int().nonnegative(),
     limit: z.number().int().positive().optional(),
   })
@@ -34,6 +32,5 @@ export const judgeRead = route({
 export const judgeStatus = route({
   method: 'GET',
   path: '/internal/judge/status',
-  query: judgeCaller,
   result: answer,
 });

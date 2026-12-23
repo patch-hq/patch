@@ -12,9 +12,8 @@ if (process.argv.includes('--probe')) {
   // Probe: list tools and exit. No env vars required.
   const server = buildPatchToolsServer({
     hostSocketPath: '/dev/null',
-    chatId: 'probe',
-    // The probe never opens the socket, so the key is inert here.
-    localKey: 'probe',
+    // The probe never opens the socket, so the token is inert here.
+    chatToken: 'probe',
   });
   // McpServer exposes a private `_registeredTools` map; we walk via the
   // public `server.server` notification handlers? Simplest: emit the list

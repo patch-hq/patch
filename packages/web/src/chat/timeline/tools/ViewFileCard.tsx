@@ -10,7 +10,7 @@ import { CopyImageButton } from '../messageParts.js';
 import { ChatVideo } from './ChatVideo.js';
 import { OpenInFiles } from '../../../files/OpenInFiles.js';
 import { formatBytes } from './blobs.js';
-import { serverUrl } from '../../../lib/serverOrigin.js';
+import { FileError, ServerFile, useFileUrl, usePageUrl } from '../../../components/ServerFile.js';
 
 /** What `view_file` hands back: where the rendered page lives, and what it is. */
 interface ViewFileView {
@@ -95,6 +95,13 @@ export function ViewFileCard({
   // Set once open/reveal reports the path is gone: both buttons then stay disabled.
   const [fileGone, setFileGone] = useState(false);
   const isImage = view.kind === 'image';
+  // An HTML page saves its own state, so its link may write; every other file's only reads.
+  const isPage = view.kind === 'html';
+  const file = useFileUrl(isPage ? null : view.url);
+  const page = usePageUrl(isPage ? view.url : null);
+  const thumb = useFileUrl(isImage ? thumbUrl(view.url) : null);
+  const href = isPage ? page.url : file.url;
+  const linkError = <FileError error={file.error ?? page.error ?? thumb.error} />;
   const chatHostId = useChatStore((st) => st.chats[chatId]?.hostId ?? '');
   const bridge = getDesktopBridge();
   const localHostBridge = bridge?.localHost;
@@ -184,7 +191,7 @@ export function ViewFileCard({
           ) : null}
           <a
             className="view-file-download"
-            href={serverUrl(view.url)}
+            href={href}
             download={view.name}
             data-testid="view-file-download"
             aria-label={`Download ${view.name}`}
@@ -194,20 +201,27 @@ export function ViewFileCard({
           </a>
         </div>
         {openErrorBox}
+        {linkError}
         {view.previewError !== undefined ? (
           <div className="view-file-error" data-testid="view-file-preview-error" role="alert">
             No preview: {view.previewError}
           </div>
         ) : null}
         {view.previewUrl !== undefined ? (
-          <SandboxedFrame
-            className={`view-file-frame view-file-preview${expanded ? ' expanded' : ''}`}
-            data-testid="view-file-preview"
-            src={serverUrl(view.previewUrl)}
-            label={`Preview of ${view.name}`}
-            scripts={false}
-            loading="lazy"
-          />
+          <ServerFile address={view.previewUrl}>
+            {(src) =>
+              src === undefined ? null : (
+                <SandboxedFrame
+                  className={`view-file-frame view-file-preview${expanded ? ' expanded' : ''}`}
+                  data-testid="view-file-preview"
+                  src={src}
+                  label={`Preview of ${view.name}`}
+                  scripts={false}
+                  loading="lazy"
+                />
+              )
+            }
+          </ServerFile>
         ) : null}
         {view.previewUrl !== undefined ? (
           <button
@@ -231,7 +245,7 @@ export function ViewFileCard({
           {revealButton}
           <a
             className="view-file-download"
-            href={serverUrl(view.url)}
+            href={href}
             download={view.name}
             data-testid="view-file-download"
             aria-label={`Download ${view.name}`}
@@ -241,10 +255,11 @@ export function ViewFileCard({
           </a>
         </div>
         {openErrorBox}
+        {linkError}
         <audio
           className="view-file-audio-player"
           data-testid="view-file-audio"
-          src={serverUrl(view.url)}
+          src={href}
           controls
           preload="metadata"
         />
@@ -279,7 +294,7 @@ export function ViewFileCard({
         {revealButton}
         <a
           className="view-file-open"
-          href={serverUrl(view.url)}
+          href={href}
           target="_blank"
           rel="noreferrer"
           data-testid="view-file-open"
@@ -288,6 +303,7 @@ export function ViewFileCard({
         </a>
       </div>
       {openErrorBox}
+      {linkError}
       {isImage ? (
         <button
           type="button"
@@ -298,7 +314,7 @@ export function ViewFileCard({
         >
           <img
             className="view-file-img"
-            src={serverUrl(thumbUrl(view.url))}
+            src={thumb.url}
             alt={view.name}
             loading="lazy"
             decoding="async"
@@ -306,13 +322,13 @@ export function ViewFileCard({
             {...(view.height !== undefined ? { height: view.height } : {})}
           />
         </button>
-      ) : view.kind === 'video' ? (
-        <ChatVideo url={serverUrl(view.url)} />
-      ) : view.kind === 'pdf' ? null : (
+      ) : view.kind === 'pdf' || href === undefined ? null : view.kind === 'video' ? (
+        <ChatVideo url={href} file={view.url} />
+      ) : (
         <SandboxedFrame
           className="view-file-frame"
           data-testid="view-file-frame"
-          src={serverUrl(view.url)}
+          src={href}
           label={view.name}
           loading="lazy"
         />

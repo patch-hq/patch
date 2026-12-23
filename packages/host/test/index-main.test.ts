@@ -88,6 +88,7 @@ vi.mock('../src/registration.js', async (importOriginal) => {
 });
 import { registerHost } from '../src/registration.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
+import { chatToken } from '../src/control/caller.js';
 
 /**
  * The turn this test started has answered. A host sends no activity (the
@@ -482,6 +483,8 @@ interface Boot {
   fakeServer: FakeServer;
   home: string;
   localKey: string;
+  /** The headers of a control call made as `chatId`. */
+  chatAuth(chatId: string): { authorization: string };
   audioSocket: string;
   healthzPort: number;
   /** A voice token signed by the account key whose public half is in this host's host.key. */
@@ -710,11 +713,18 @@ async function bootMain(
   // The server has reconciled ownership with this host (`host.reconciled`): turns may start.
   ready.daemon.startup.resumeAfterReconciliation();
 
+  // A chat's token is derived from the secret the host keeps beside that key.
+  const chatTokenSecret = readFileSync(join(home, 'chat-token.secret'));
+  const chatAuth = (chatId: string) => ({
+    authorization: `Bearer ${chatToken(chatTokenSecret, chatId)}`,
+  });
+
   return {
     ready,
     fakeServer,
     home,
     localKey,
+    chatAuth,
     audioSocket: join(home, 'run', 'audio.sock'),
     healthzPort,
     voiceToken: async (claims: Omit<MintVoiceTokenOptions, 'privateKey'>): Promise<string> =>
@@ -1177,9 +1187,8 @@ describe('src/index.ts main() — full host boot', () => {
       const notifyPushRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { callerChatId: 'chat-main-1', channel: 'push', message: 'a push notify' },
+        headers: boot.chatAuth('chat-main-1'),
+        payload: { channel: 'push', message: 'a push notify' },
       });
       expect(notifyPushRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame((e) => e.type === 'notify' && e.channel === 'push');
@@ -1187,9 +1196,8 @@ describe('src/index.ts main() — full host boot', () => {
       const notifyRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { callerChatId: 'chat-main-1', channel: 'speakers', message: 'hello speakers' },
+        headers: boot.chatAuth('chat-main-1'),
+        payload: { channel: 'speakers', message: 'hello speakers' },
       });
       expect(notifyRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame((e) => e.type === 'notify' && e.channel === 'speakers');
@@ -1199,10 +1207,8 @@ describe('src/index.ts main() — full host boot', () => {
       const notifySpeakersRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        headers: { authorization: `Bearer ${boot.localKey}` },
+        headers: boot.chatAuth('chat-main-1'),
         payload: {
-          callerChatId: 'chat-main-1',
           channel: 'speakers',
           message: 'ring ring',
           deviceId: 'device-paired-1',
@@ -3344,11 +3350,16 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       // The roster update is an inbound WS frame: let it land before asking.
       await new Promise((r) => setTimeout(r, 150));
       const folder = makeFolder();
+      const mgr = await boot.ready.daemon.spawner.spawn({
+        folder,
+        model: 'claude-opus-5',
+        permissionMode: 'bypassPermissions',
+      });
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder, host: 'host-b', callerChatId: 'mgr', model: 'claude-opus-5' },
+        headers: boot.chatAuth(mgr),
+        payload: { folder, host: 'host-b', model: 'claude-opus-5' },
       });
       const req = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.spawn' && e.hostId === 'host-b',
@@ -3358,7 +3369,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       boot.fakeServer.send({
         type: 'patch.spawn.response',
         requestId: req.requestId!,
-        sourceChatId: 'mgr',
+        sourceChatId: mgr,
         hostId: 'host-b',
         folder,
         ok: true,
@@ -3381,11 +3392,16 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       // The roster update is an inbound WS frame: let it land before asking.
       await new Promise((r) => setTimeout(r, 150));
       const folder = makeFolder();
+      const mgr = await boot.ready.daemon.spawner.spawn({
+        folder,
+        model: 'claude-opus-5',
+        permissionMode: 'bypassPermissions',
+      });
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: boot.chatAuth(mgr),
+        payload: { folder, host: 'host-b' },
       });
       const req = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.spawn' && e.hostId === 'host-b',
@@ -3393,7 +3409,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       boot.fakeServer.send({
         type: 'patch.spawn.response',
         requestId: req.requestId!,
-        sourceChatId: 'mgr',
+        sourceChatId: mgr,
         hostId: 'host-b',
         folder,
         ok: false,
@@ -3410,7 +3426,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       boot.fakeServer.send({
         type: 'patch.spawn.response',
         requestId: req.requestId!,
-        sourceChatId: 'mgr',
+        sourceChatId: mgr,
         hostId: 'host-b',
         folder,
         ok: true,
@@ -3550,11 +3566,10 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: { authorization: `Bearer ${boot.localKey}` },
+        headers: boot.chatAuth('mgr'),
         payload: {
           chatId: 'chat-on-host-b',
           message: 'hi from here',
-          callerChatId: 'mgr',
         },
       });
       const req = (await boot.fakeServer.waitForFrame(
@@ -3588,11 +3603,10 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: { authorization: `Bearer ${boot.localKey}` },
+        headers: boot.chatAuth('mgr'),
         payload: {
           chatId: 'chat-on-host-b',
           message: 'hi from here',
-          callerChatId: 'mgr',
         },
       });
       const req = (await boot.fakeServer.waitForFrame(
@@ -4918,8 +4932,8 @@ describe('src/index.ts main() — cross-host patch_stop', () => {
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/stop/chat-on-host-b',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { callerChatId: 'mgr' },
+        headers: boot.chatAuth('mgr'),
+        payload: {},
       });
       const req = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.stop' && e.targetChatId === 'chat-on-host-b',

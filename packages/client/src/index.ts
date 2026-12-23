@@ -35,6 +35,7 @@ export * from './lib/modelSections.js';
 export * from './lib/questionCountdown.js';
 export * from './lib/hostUpdates.js';
 export * from './lib/snooze.js';
+export * from './lib/mediaLinks.js';
 export * from './lib/useChatLookup.js';
 export * from './lib/link.js';
 export * from './lib/padHost.js';

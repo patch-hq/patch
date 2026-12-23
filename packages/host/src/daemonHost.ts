@@ -19,7 +19,7 @@ import { providerForSessionId } from '@patch/wire';
 import { type SdkBackend } from './sdkBackend.js';
 import type { MeetingManager } from './meeting.js';
 import { ClaudeAccounts } from './accounts/claudeAccounts.js';
-import { localKeyPath } from './localKey.js';
+import { chatToken } from './control/caller.js';
 import { ModelCatalog } from './modelCatalog.js';
 import { HostStateStore } from './hostState.js';
 import { createAiJobs } from './aiJobs.js';
@@ -37,6 +37,7 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   hostId: string;
   config: HostConfig;
   logger: Logger;
+  chatTokenSecret: Buffer;
   settings: HostSettings;
   harness: Pick<Harness, 'claudeMcp'>;
   hostState: Pick<HostStateStore, 'get' | 'update'>;
@@ -70,6 +71,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     hostName: () => settings.hostName,
     defaultModel: () => settings.defaultModel,
     agentDefaultModel: () => settings.agentDefaultModel,
+    agentsControlChats: () => settings.agentsControlChats,
     folderAccount: (folder, model) =>
       folderAccountFor(
         settings.folderAccounts,
@@ -128,11 +130,9 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     mcpServer: {
       command: mcpBin.command,
       args: mcpBin.args,
-      env: {
-        PATCH_HOST_SOCKET: config.socketPath,
-        PATCH_HOST_LOCAL_KEY_FILE: localKeyPath(config.patchHome),
-      },
+      env: { PATCH_HOST_SOCKET: config.socketPath },
     },
+    chatToken: (chatId) => chatToken(d.chatTokenSecret, chatId),
     preprocessInput: (req) => {
       const meetingBlock = d.meetings()?.contextFor(req.chatId);
       if (meetingBlock !== undefined) {

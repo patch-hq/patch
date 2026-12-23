@@ -93,6 +93,7 @@ import {
   buildTodoFireNote,
 } from '../../src/todos.js';
 import { toolsPromptForCodex } from '../../src/toolsPrompt.js';
+import { testChatToken } from '../helpers/controlDeps.js';
 
 export type Goldens = Record<string, string>;
 
@@ -134,8 +135,7 @@ const SPEAKER_PROFILES: Record<'owner' | 'household' | 'guest', VoiceProfile> = 
 function toolGoldens(): Goldens {
   const server = buildPatchToolsServer({
     hostSocketPath: '/dev/null',
-    chatId: 'golden',
-    localKey: 'golden',
+    chatToken: testChatToken('golden'),
     browserTabsOpen: true,
   });
   const registered = (

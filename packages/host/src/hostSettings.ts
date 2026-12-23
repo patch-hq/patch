@@ -45,6 +45,7 @@ const KEPT = {
   experimentalComputerUse: 'live',
   experimentalScreens: 'live',
   agentsCanCall: 'live',
+  agentsControlChats: 'live',
   voiceConfig: 'live',
   callMode: 'live',
   voiceAgent: 'live',

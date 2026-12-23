@@ -6,7 +6,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
+import { agentsControlChatsOff } from '@patch/wire';
 import { registerChatActionRelay } from '../src/chat-actions-relay.js';
+import { reachGate } from '../src/reach-gate.js';
 import type { ChatState } from '../src/chat-state.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';
@@ -18,7 +20,16 @@ interface Sent {
 
 function harness(
   opts: {
-    chats?: Record<string, { hostId: string; status?: string; name?: string | null }>;
+    chats?: Record<
+      string,
+      {
+        hostId: string;
+        status?: string;
+        name?: string | null;
+        parentChatId?: string;
+        subagentOf?: string;
+      }
+    >;
     online?: string[];
     removed?: string[];
     agentsControlChats?: boolean;
@@ -58,7 +69,7 @@ function harness(
     hostLink,
     chatState,
     registry,
-    agentsControlChats: () => opts.agentsControlChats ?? true,
+    gate: reachGate(chatState, () => opts.agentsControlChats ?? true),
   });
   return {
     sent,
@@ -395,18 +406,6 @@ describe('patch.snooze', () => {
     h.dispose();
   });
 
-  it('is refused, and not forwarded, until the account lets agents control chats', async () => {
-    const h = harness({ agentsControlChats: false });
-    await h.feed(snoozeFrame());
-    expect(h.sent).toMatchObject([
-      {
-        hostId: 'host-a',
-        event: { type: 'patch.snooze.response', ok: false, error: { code: 'forbidden' } },
-      },
-    ]);
-    h.dispose();
-  });
-
   it('refuses an unknown chat and a chat whose host is offline', async () => {
     const h = harness({ online: ['host-a'] });
     await h.feed(snoozeFrame({ targetChatId: 'chat-ghost', requestId: 'r1' }));
@@ -520,5 +519,113 @@ describe('patch.spawn', () => {
     );
     expect((h.sent[1]!.event as { error: { message: string } }).error.message).toContain('host-b');
     h.dispose();
+  });
+});
+
+describe('reach, with the account switch off', () => {
+  const chats = {
+    parent: { hostId: 'host-b' },
+    me: { hostId: 'host-a', parentChatId: 'parent' },
+    child: { hostId: 'host-b', parentChatId: 'me' },
+    sub: { hostId: 'host-a', subagentOf: 'me' },
+    stranger: { hostId: 'host-b' },
+  };
+  const actions = [
+    ['patch_send_to', sendFrame],
+    ['patch_stop', stopFrame],
+    ['patch_snooze', snoozeFrame],
+  ] as const;
+  const off = () => harness({ chats, agentsControlChats: false });
+
+  it.each(actions)('%s is refused outside the lineage, naming the switch', async (tool, frame) => {
+    const h = off();
+    await h.feed(frame({ sourceChatId: 'me', targetChatId: 'stranger' }));
+    expect(h.sent).toMatchObject([
+      {
+        hostId: 'host-a',
+        event: { ok: false, error: { code: 'forbidden', message: agentsControlChatsOff(tool) } },
+      },
+    ]);
+    h.dispose();
+  });
+
+  it.each(actions)(
+    '%s reaches itself, its parent, its child and its subagent',
+    async (_, frame) => {
+      for (const [sourceChatId, targetChatId] of [
+        ['me', 'me'],
+        ['me', 'parent'],
+        ['me', 'child'],
+        ['me', 'sub'],
+        ['sub', 'me'],
+      ]) {
+        const h = off();
+        const event = frame({ sourceChatId, targetChatId });
+        await h.feed(event);
+        expect(h.sent).toMatchObject([{ hostId: chats[targetChatId as 'me'].hostId, event }]);
+        h.dispose();
+      }
+    },
+  );
+
+  it.each(actions)(
+    '%s reaches no further than one step: not its parent’s parent',
+    async (_, frame) => {
+      const h = off();
+      await h.feed(frame({ sourceChatId: 'child', targetChatId: 'parent' }));
+      expect(h.sent).toMatchObject([{ hostId: 'host-a', event: { ok: false } }]);
+      h.dispose();
+    },
+  );
+
+  it.each(actions)('%s from a host’s own command line stays on that host', async (_, frame) => {
+    const h = off();
+    await h.feed(frame({ sourceChatId: 'cli', targetChatId: 'stranger' }));
+    expect(h.sent).toMatchObject([{ hostId: 'host-a', event: { ok: false } }]);
+    h.dispose();
+  });
+
+  it.each(actions)('%s reaches any chat once the switch is on', async (_, frame) => {
+    const h = harness({ chats });
+    const event = frame({ sourceChatId: 'me', targetChatId: 'stranger' });
+    await h.feed(event);
+    expect(h.sent).toMatchObject([{ hostId: 'host-b', event }]);
+    h.dispose();
+  });
+
+  it('a chat starts a chat on its own computer, and not on another', async () => {
+    const h = off();
+    const own = spawnFrame({ sourceChatId: 'me', hostId: 'host-a' });
+    await h.feed(own);
+    expect(h.sent).toMatchObject([{ hostId: 'host-a', event: own }]);
+    h.sent.length = 0;
+    await h.feed(spawnFrame({ sourceChatId: 'me' }));
+    expect(h.sent).toMatchObject([
+      {
+        hostId: 'host-a',
+        event: {
+          type: 'patch.spawn.response',
+          ok: false,
+          error: {
+            code: 'forbidden',
+            message: agentsControlChatsOff('patch_spawn on another computer'),
+          },
+        },
+      },
+    ]);
+    h.dispose();
+  });
+
+  it('starts a chat on another computer only once the switch is on, the command line included', async () => {
+    const h = off();
+    await h.feed(spawnFrame({ sourceChatId: 'cli' }));
+    expect(h.sent).toMatchObject([{ hostId: 'host-a', event: { ok: false } }]);
+    h.dispose();
+    const on = harness({ chats });
+    await on.feed(spawnFrame({ sourceChatId: 'me' }));
+    expect(on.sent).toMatchObject([
+      { hostId: 'host-b', event: spawnFrame({ sourceChatId: 'me' }) },
+    ]);
+    on.dispose();
   });
 });

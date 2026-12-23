@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { toolSource } from '@patch/wire';
-import { type ChatEventEntry } from '@patch/client';
+import { requestResponse, type ChatEventEntry } from '@patch/client';
 import { toolCallSummary } from '@patch/wire/rows';
 import { ToolDisclosure } from '../../../components/ToolDisclosure.js';
 import { chatNameOf } from '../timelineShared.js';
@@ -14,7 +14,6 @@ import {
   imageDataUri,
   type ToolBlobRef,
 } from './blobs.js';
-import { serverUrl } from '../../../lib/serverOrigin.js';
 
 // Generic key/value formatting for a tool call's args or a tool result's payload.
 export function ToolFields({ value }: { value: unknown }): JSX.Element {
@@ -93,11 +92,8 @@ function ToolBlobBody({ blob }: { blob: ToolBlobRef }): JSX.Element {
   const load = useCallback((): void => {
     if (chatId === null) return;
     setState({ phase: 'loading' });
-    fetch(serverUrl(blobUrl(chatId, blob.$blob)))
-      .then(async (r) => {
-        if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
-        return r.json() as Promise<unknown>;
-      })
+    requestResponse(blobUrl(chatId, blob.$blob))
+      .then((r) => r.json() as Promise<unknown>)
       .then((value) => setState({ phase: 'done', value }))
       .catch((err: unknown) =>
         setState({ phase: 'failed', error: err instanceof Error ? err.message : String(err) }),

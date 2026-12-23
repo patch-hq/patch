@@ -112,7 +112,7 @@ export function registerDoctorCommand(program: Command): void {
           credential: existsSync(credentialFilePath()),
           serverUrl: config.serverUrl,
           hostSocket: config.hostSocket,
-          daemonLocalKey: config.daemonLocalKey !== null ? '<set>' : null,
+          hostBearer: config.hostBearer !== null ? '<set>' : null,
         };
 
         // --- server reachability ---
@@ -131,7 +131,7 @@ export function registerDoctorCommand(program: Command): void {
         // /api/daemon/healthz, which reflects the host-link state (503 when
         // the host is not connected).
         let hostOnline = false;
-        if (config.hostSocket !== null && config.daemonLocalKey !== null) {
+        if (config.hostSocket !== null && config.hostBearer !== null) {
           try {
             const t = buildTransport(config, { forceUds: true });
             await t.call(hostHealthz, {});
@@ -217,7 +217,7 @@ export function registerDoctorCommand(program: Command): void {
 
         // Chats the host could not load at all: their meta.json failed to
         // read or parse. Only the local socket reports them (this host only).
-        if (config.hostSocket !== null && config.daemonLocalKey !== null) {
+        if (config.hostSocket !== null && config.hostBearer !== null) {
           try {
             const t = buildTransport(config, { forceUds: true });
             checks['unreadableChats'] = (await t.call(chatsUnreadable, {})).unreadable;
@@ -232,7 +232,7 @@ export function registerDoctorCommand(program: Command): void {
         // Reads of ~/Documents etc. hang when the host lacks Full Disk Access,
         // which stalls every tool call that touches them. Only the host itself
         // can answer, so this is reported over the local socket only.
-        if (config.hostSocket !== null && config.daemonLocalKey !== null) {
+        if (config.hostSocket !== null && config.hostBearer !== null) {
           try {
             const t = buildTransport(config, { forceUds: true });
             checks['folderAccess'] = await t.call(folderAccess, {});
@@ -268,7 +268,7 @@ export function registerDoctorCommand(program: Command): void {
         // socket and link, so there is no separate credential to expire. Only a
         // host with no host needs (and checks) its own credential.
         try {
-          if (config.hostSocket !== null && config.daemonLocalKey !== null) {
+          if (config.hostSocket !== null && config.hostBearer !== null) {
             const t = buildTransport(config, { forceRest: true });
             checks['authMe'] = await t.get<unknown>('/api/auth/me');
             checks['authVia'] = 'host';

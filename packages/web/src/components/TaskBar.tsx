@@ -21,7 +21,7 @@ import { useTaskDraftStore } from '../stores/taskDraftStore.js';
 import { api } from '../api/rest.js';
 import { InlineEditText } from './InlineEditText.js';
 import { errorCopy } from '@patch/wire';
-import { serverUrl } from '../lib/serverOrigin.js';
+import { ServerFile } from './ServerFile.js';
 
 /** pending → in progress → done → pending, so one control covers the lifecycle. */
 const NEXT_STATUS: Record<TodoItem['status'], TodoItem['status']> = {
@@ -164,19 +164,23 @@ export function TaskBar({ row }: { row: ChatRow }): JSX.Element | null {
             {t.attachments && t.attachments.length > 0 ? (
               <span className="task-attachments" data-testid="task-attachments">
                 {t.attachments.map((a) => (
-                  <a
+                  <ServerFile
                     key={a.id}
-                    className="task-attachment"
-                    data-testid="task-attachment"
-                    href={serverUrl(
-                      `/api/chats/${encodeURIComponent(row.chatId)}/attachment/${encodeURIComponent(a.id)}`,
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
+                    address={`/api/chats/${encodeURIComponent(row.chatId)}/attachment/${encodeURIComponent(a.id)}`}
                   >
-                    <Paperclip size={12} aria-hidden />
-                    {a.name}
-                  </a>
+                    {(href) => (
+                      <a
+                        className="task-attachment"
+                        data-testid="task-attachment"
+                        href={href}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <Paperclip size={12} aria-hidden />
+                        {a.name}
+                      </a>
+                    )}
+                  </ServerFile>
                 ))}
               </span>
             ) : null}

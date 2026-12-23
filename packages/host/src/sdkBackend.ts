@@ -229,6 +229,12 @@ export interface SdkRunOptions {
   /** Resolved credit source for this turn. */
   accountId?: string;
   mcpServer?: { command: string; args: string[]; env: Record<string, string> };
+  /**
+   * The chat's control-socket token (`control/caller.ts`). It reaches the agent
+   * process as `PATCH_CHAT_TOKEN` in its environment and never in an argument
+   * list, which other local users can read.
+   */
+  chatToken?: string | undefined;
   /** SDK `options.model` override (CLI `--model` pass-through; spec/13). */
   model?: string | undefined;
   /**

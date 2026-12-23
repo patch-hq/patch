@@ -8,7 +8,7 @@
 // the real outcome.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -16,21 +16,21 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { RemoteSpawnError } from '../src/control/errors.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'local-secret';
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 const silent = pino({ level: 'silent' });
 
-function setup() {
+/** A host with the calling chat `mgr` on it, in `folder` and in the widest mode. */
+async function setup() {
   const home = mkdtempSync(join(tmpdir(), 'patch-xhost-'));
-  const folder = mkdtempSync(join(tmpdir(), 'patch-xhost-folder-'));
-  mkdirSync(folder, { recursive: true });
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-xhost-folder-')));
   const events: WireEvent[] = [];
+  let spawned = 0;
   const daemon = new Daemon({
     hostId: 'host-a',
     metaStore: createMetaStore(home),
@@ -39,13 +39,15 @@ function setup() {
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
+    generateChatId: () => (spawned++ === 0 ? 'mgr' : `chat-${spawned}`),
   });
+  await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
   return { daemon, jobs: new MemoryJobsStore({ now: () => 1_700_000_000_000 }), folder };
 }
 
 describe('/internal/spawn — cross-host', () => {
   it('returns the chat the TARGET host created, not a bare "remote"', async () => {
-    const { daemon, jobs, folder } = setup();
+    const { daemon, jobs, folder } = await setup();
     const calls: unknown[] = [];
     const app = await buildControl(
       testControlDeps({
@@ -62,8 +64,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr', prompt: 'go' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b', prompt: 'go' },
       });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ host: 'host-b', chatId: 'chat-on-b' });
@@ -79,7 +81,7 @@ describe('/internal/spawn — cross-host', () => {
   });
 
   it('passes the named model through', async () => {
-    const { daemon, jobs, folder } = setup();
+    const { daemon, jobs, folder } = await setup();
     const calls: Array<{ model?: string }> = [];
     const app = await buildControl(
       testControlDeps({
@@ -96,8 +98,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr', model: 'claude-opus-5' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b', model: 'claude-opus-5' },
       });
       expect(res.statusCode).toBe(200);
       expect(calls[0]?.model).toBe('claude-opus-5');
@@ -107,7 +109,7 @@ describe('/internal/spawn — cross-host', () => {
   });
 
   it('turns an unexpected relay failure into a 502, never a success', async () => {
-    const { daemon, jobs, folder } = setup();
+    const { daemon, jobs, folder } = await setup();
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
@@ -122,8 +124,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b' },
       });
       expect(res.statusCode).toBe(502);
       expect(res.json()).toMatchObject({ error: 'sdk_error', message: 'the link exploded' });
@@ -133,7 +135,7 @@ describe('/internal/spawn — cross-host', () => {
   });
 
   it('reports a non-Error rejection rather than swallowing it', async () => {
-    const { daemon, jobs, folder } = setup();
+    const { daemon, jobs, folder } = await setup();
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
@@ -149,8 +151,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b' },
       });
       expect(res.statusCode).toBe(502);
       expect(res.json().message).toBe('relay blew up with a string');
@@ -160,7 +162,7 @@ describe('/internal/spawn — cross-host', () => {
   });
 
   it('fails the tool call when the target REFUSED, naming the host and the reason', async () => {
-    const { daemon, jobs, folder } = setup();
+    const { daemon, jobs, folder } = await setup();
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
@@ -178,8 +180,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-logged-out', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-logged-out' },
       });
       expect(res.statusCode).toBe(409);
       expect(res.json().error).toBe('no_model_catalogue');
@@ -191,7 +193,7 @@ describe('/internal/spawn — cross-host', () => {
   });
 
   it('maps a target folder refusal to 404, so the agent fixes the folder not the model', async () => {
-    const { daemon, jobs, folder } = setup();
+    const { daemon, jobs, folder } = await setup();
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
@@ -209,8 +211,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b' },
       });
       expect(res.statusCode).toBe(404);
       expect(res.json().error).toBe('folder_not_found');
@@ -220,7 +222,7 @@ describe('/internal/spawn — cross-host', () => {
   });
 
   it('a TIMEOUT is a loud failure naming the host, never a silent success', async () => {
-    const { daemon, jobs, folder } = setup();
+    const { daemon, jobs, folder } = await setup();
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
@@ -238,8 +240,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b' },
       });
       expect(res.statusCode).toBe(502);
       expect(res.json().message).toContain('host-b');
@@ -250,7 +252,7 @@ describe('/internal/spawn — cross-host', () => {
   });
 
   it('an offline host is refused inside the turn, as the server says', async () => {
-    const { daemon, jobs, folder } = setup();
+    const { daemon, jobs, folder } = await setup();
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
@@ -265,8 +267,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b' },
       });
       expect(res.statusCode).toBe(409);
       expect(res.json().error).toBe('host_not_registered');
@@ -276,7 +278,7 @@ describe('/internal/spawn — cross-host', () => {
   });
 
   it("a spawn naming no host goes through the server to the caller's own host, goal and all", async () => {
-    const { daemon, jobs, folder } = setup();
+    const { daemon, jobs, folder } = await setup();
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
@@ -288,13 +290,11 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
+        headers: chatAuth('mgr'),
         payload: {
           folder,
-          callerChatId: 'mgr',
           name: 'Side job',
           goal: 'tests pass',
-          hidden: true,
         },
       });
       expect(res.statusCode).toBe(200);
@@ -303,7 +303,6 @@ describe('/internal/spawn — cross-host', () => {
       expect(daemon.chatState.get(chatId)).toMatchObject({
         name: 'Side job',
         goalSet: { goals: [{ title: 'tests pass' }] },
-        hidden: true,
         spawnedByChatId: 'mgr',
       });
     } finally {

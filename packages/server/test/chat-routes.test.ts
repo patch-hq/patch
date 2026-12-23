@@ -810,7 +810,7 @@ describe('chat REST routes', () => {
         chatId: 'c-one',
         artifactId: 'a-1',
         title: 'Page',
-        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+        url: '/api/chats/c-one/artifact/a-1',
         path: 'a.html',
         ref: { kind: 'artifact', chatId: 'c-one', artifactId: 'a-1' },
         updatedAt: 10,
@@ -826,7 +826,7 @@ describe('chat REST routes', () => {
       expect(found.statusCode).toBe(200);
       expect(found.json()).toMatchObject({
         artifactId: 'a-1',
-        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+        url: '/api/chats/c-one/artifact/a-1',
       });
       expect((await get('nope')).statusCode).toBe(404);
     } finally {
@@ -1428,7 +1428,7 @@ describe('chat REST routes', () => {
         chatId: 'thread_manager',
         folder: '/m',
       });
-      await hostLink.emit(turnStarted('thread_manager'));
+      await hostLink.emit(turnStarted('thread_manager', undefined, 'd1'));
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/thread_manager/rotate',
@@ -3679,24 +3679,18 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('ignores patch.chat_history.response / files.response / skills.response frames with an unmatched requestId', async () => {
+  it('ignores a patch.skills.response with an unmatched requestId', async () => {
     const { registry } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      await hostLink.emit({
-        type: 'patch.chat_history.response',
-        requestId: 'no-such-request-id',
-        ok: true,
-        events: [],
-      });
       await hostLink.emit({
         type: 'patch.skills.response',
         requestId: 'no-such-request-id',
         ok: true,
         skills: [],
       });
-      // Still alive and healthy after three unmatched frames.
+      // Still alive and healthy after the unmatched frame.
       const res = await built.app.inject({ method: 'GET', url: '/api/healthz' });
       expect(res.statusCode).toBe(200);
     } finally {

@@ -530,22 +530,6 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "params": []
     },
     {
-      "name": "patch_experimental_set",
-      "description": "Turn one experimental feature on or off for the user, account-wide, the same as its switch in Settings → Experimental features. Only change a switch the task needs, and tell the user you did. Returns the full list as patch_experimental_list does.",
-      "blurb": "Turns one experimental feature on or off for you, account-wide.",
-      "signature": "feature: string, enabled: boolean",
-      "params": [
-        {
-          "path": "feature",
-          "description": "The feature key from patch_experimental_list, e.g. experimentalViews."
-        },
-        {
-          "path": "enabled",
-          "description": "true to turn it on, false to turn it off."
-        }
-      ]
-    },
-    {
       "name": "patch_goal_get",
       "description": "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, needs_you), which goal is current, and the phase (working, waiting, check_failed, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).",
       "blurb": "Reads this chat's active goal + live progress, or its most recently finished one.",
@@ -757,9 +741,9 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_phone",
-      "description": "EXPERIMENTAL. Control the user's linked Android phone from this chat. command.kind 'media' with action play|pause|toggle|next|previous|stop drives whatever music or podcast app is playing; 'podcast' with a url opens that podcast or episode link in the app on the phone that handles it; 'install' with apkUrl and label downloads an APK and opens Android's installer (the user still taps Install). Needs Settings → Experimental features on and the Patch app connected on the phone. Delivery is not confirmed: if the phone is not connected the user is told in their notifications, not you.",
-      "blurb": "Controls the linked phone (experimental): media keys, podcast links, APK installs.",
-      "signature": "command: discriminatedunion",
+      "description": "EXPERIMENTAL. Control the user's linked Android phone from this chat. command.kind 'media' with action play|pause|toggle|next|previous|stop drives whatever music or podcast app is playing. Needs Settings → Experimental features on and the Patch app connected on the phone. Delivery is not confirmed: if the phone is not connected the user is told in their notifications, not you.",
+      "blurb": "Controls the linked phone’s media keys (experimental).",
+      "signature": "command: object",
       "params": []
     },
     {
@@ -984,7 +968,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_snooze",
-      "description": "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on the 'Let agents control chats' setting; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
+      "description": "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on the 'Let agents reach other chats, folders and computers' setting; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
       "blurb": "Snoozes or unsnoozes another chat, when you have allowed agents to control chats.",
       "signature": "chatId: string, until: string",
       "params": [

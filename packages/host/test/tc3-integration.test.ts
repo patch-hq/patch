@@ -17,7 +17,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, testChatToken } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { udsRequest } from '../src/mcp.js';
@@ -130,10 +130,10 @@ describe('TC3 [test-runner] notify wire emission over real UDS', () => {
     const chatId = await s.spawnChat(folder);
     try {
       await udsRequest(s.socketPath, {
-        localKey: LOCAL_KEY,
+        bearer: testChatToken(chatId),
         method: 'POST',
         path: '/internal/notify',
-        body: { channel: 'speakers', message: 'bus delayed', callerChatId: chatId },
+        body: { channel: 'speakers', message: 'bus delayed' },
       });
       const notify = s.upstream.find((e) => e.type === 'notify');
       expect(notify).toMatchObject({ type: 'notify', channel: 'speakers', message: 'bus delayed' });
@@ -148,10 +148,10 @@ describe('TC3 [test-runner] notify wire emission over real UDS', () => {
     try {
       await expect(
         udsRequest(s.socketPath, {
-          localKey: LOCAL_KEY,
+          bearer: testChatToken('does-not-exist'),
           method: 'POST',
           path: '/internal/notify',
-          body: { channel: 'push', message: 'x', callerChatId: 'does-not-exist' },
+          body: { channel: 'push', message: 'x' },
         }),
       ).rejects.toThrow(/404/);
     } finally {
@@ -167,10 +167,10 @@ describe('TC3 [test-runner] patch_call over real UDS', () => {
     const chatId = await s.spawnChat(folder);
     try {
       await udsRequest(s.socketPath, {
-        localKey: LOCAL_KEY,
+        bearer: testChatToken(chatId),
         method: 'POST',
         path: '/internal/call',
-        body: { callerChatId: chatId, message: 'need a decision' },
+        body: { message: 'need a decision' },
       });
       const call = s.upstream.find((e) => e.type === 'patch.call');
       expect(call).toMatchObject({ type: 'patch.call', chatId, message: 'need a decision' });

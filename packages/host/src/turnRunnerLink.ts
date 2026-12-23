@@ -6,6 +6,7 @@ import type { Writable } from 'node:stream';
 import { inWorkSlice } from './workSlice.js';
 import { isDetachingDurableTurns } from './liveTurns.js';
 import { OutReader } from './outReader.js';
+import { CONTROL_CONTRACT } from './session/spec.js';
 import {
   ATTACH_RUNNER_PROTOCOL,
   CONSUMED,
@@ -121,6 +122,7 @@ export class RunnerLink {
       localId: this.req.localId,
       ...(launch.harness !== undefined ? { harness: launch.harness } : {}),
       ...(this.req.accountId !== undefined ? { accountId: this.req.accountId } : {}),
+      controlContract: CONTROL_CONTRACT,
       startedAt: Date.now(),
     });
     for (const [name, content] of Object.entries(launch.files ?? {}))

@@ -82,6 +82,9 @@ import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError } from './audio/chatLookup.js';
 
 export async function main(testHooks?: MainTestHooks): Promise<void> {
+  // A host started from inside a chat must not pass that chat's identity to what it starts for others.
+  delete process.env['PATCH_CHAT_TOKEN'];
+  delete process.env['PATCH_CHAT_ID'];
   // A host whose server is reachable only through a relay dials a loopback
   // listener that carries it there; it has to be up before anything dials.
   await startRelayBridgeFromEnv(process.env);
@@ -136,8 +139,10 @@ async function startHost(
     env: process.env,
     relay: relayBridgeEnv(process.env),
   });
-  const { selfHostId, accountPublicKey, daemonKey, localKey } = await pairHost(config, logger, () =>
-    endpoint.http(),
+  const { selfHostId, accountPublicKey, daemonKey, localKey, chatTokenSecret } = await pairHost(
+    config,
+    logger,
+    () => endpoint.http(),
   );
   const serverMove = createServerMove({
     hostId: selfHostId,
@@ -533,6 +538,7 @@ async function startHost(
     hostId: selfHostId,
     config,
     logger,
+    chatTokenSecret,
     settings,
     harness,
     hostState: hostStateStore,
@@ -778,6 +784,7 @@ async function startHost(
     lifecycle,
     settings,
     localKey,
+    chatTokenSecret,
     serverRefusal: () => endpoint.refusal(),
     daemon,
     emit,

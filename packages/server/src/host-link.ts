@@ -24,7 +24,9 @@ import { needsRestrictingHost, RESTRICTING_PROTOCOL, withGrant } from './jobs/ou
 
 import {
   encode,
+  hostIdNamesSender,
   isInboxEvent,
+  sentBy,
   WIRE_PROTOCOL_VERSION,
   type ChatForkRequestEvent,
   type ChatInputEvent,
@@ -178,6 +180,15 @@ export function fanOut(
       ? null
       : Promise.all(waiting).then((verdicts) => verdicts.includes('refused'));
   return { refused, pending };
+}
+
+/** Why a frame is not this host's to send (`EVENT_DIRECTIONS`), or null when it is. */
+export function whyNotFromHost(event: WireEvent, hostId: string): string | null {
+  if (!sentBy('host', event.type)) return `a host may not send ${event.type}`;
+  const named = (event as { hostId?: unknown }).hostId;
+  if (typeof named === 'string' && named !== hostId && hostIdNamesSender(event.type))
+    return `it names another host, ${named}`;
+  return null;
 }
 
 export interface InboundHostLinkOptions {
@@ -372,6 +383,11 @@ export class InboundHostLink implements HostLink {
     event: WireEvent,
     hostId: string,
   ): Promise<{ why: string | null; done: Promise<boolean> | null }> {
+    const misdirected = whyNotFromHost(event, hostId);
+    if (misdirected !== null) {
+      this.opts.logger.error({ hostId, type: event.type, why: misdirected }, 'host frame refused');
+      return { why: misdirected, done: null };
+    }
     const gated = this.eventGate ? await this.eventGate(event, hostId) : event;
     await this.opts.ingest.prepare(gated);
     // A chat's entries are recorded only from the host its row names; no row yet means this host is first to announce it.

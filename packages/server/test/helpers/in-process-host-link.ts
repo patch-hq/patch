@@ -6,6 +6,7 @@ import { isInboxEvent, type WireEvent } from '@patch/wire';
 import type { HostInbox } from '../../src/host-inbox.js';
 import {
   fanOut,
+  whyNotFromHost,
   type HostEventGate,
   type HostEventHandler,
   type HostLink,
@@ -125,6 +126,8 @@ export class InProcessHostLink implements HostLink {
 
   emit(event: WireEvent, fromHostId?: string): Promise<void> {
     const from = fromHostId ?? this.attachedHostId;
+    const misdirected = from === null ? null : whyNotFromHost(event, from);
+    if (misdirected !== null) throw new Error(`the real link refuses this frame: ${misdirected}`);
     const done = this.frames.then(async () => {
       const gated = this.eventGate ? await this.eventGate(event, from) : event;
       const { pending } = fanOut(this.eventHandlers, gated, from, (err) =>

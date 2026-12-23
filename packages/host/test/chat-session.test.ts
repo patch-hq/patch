@@ -100,6 +100,7 @@ const baseSpec: SessionSpec = {
   fork: undefined,
   settingSources: undefined,
   effort: undefined,
+  controlContract: 2,
 };
 
 let harnesses = 0;
@@ -263,6 +264,7 @@ describe('spec hash', () => {
     fork: undefined,
     settingSources: ['user'],
     effort: 'low',
+    controlContract: 2,
   };
   it('is the same for the same spec whatever the order of its lists', () => {
     expect(specHash({ ...base, disabledTools: ['y', 'x'] })).toBe(specHash(base));

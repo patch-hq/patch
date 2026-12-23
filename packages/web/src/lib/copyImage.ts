@@ -2,8 +2,10 @@
 // clipboard only accepts image/png, so any other format is redrawn to a PNG
 // first. In the desktop shell the write goes through its native clipboard
 // (the async clipboard rejects image writes there). The URL is fetched (not
-// read off the <img>) so the auth the app's own requests carry applies. NO FALLBACK: every failure rejects.
+// read off the <img>); a server file is asked for with the surface's
+// credential. NO FALLBACK: every failure rejects.
 
+import { requestResponse } from '@patch/client';
 import { getDesktopBridge } from './desktopBridge.js';
 import { serverUrl } from '../lib/serverOrigin.js';
 
@@ -29,7 +31,7 @@ async function toPng(blob: Blob): Promise<Blob> {
 }
 
 export async function copyImageToClipboard(url: string): Promise<void> {
-  const res = await fetch(serverUrl(url));
+  const res = url.startsWith('/api/') ? await requestResponse(url) : await fetch(serverUrl(url));
   if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
   const png = await toPng(await res.blob());
   const bridge = getDesktopBridge();

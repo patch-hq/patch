@@ -182,9 +182,11 @@ export function buildNotificationsArea(
     const { chatId, command } = event;
     const refusal = !settings.current().experimentalPhoneControl
       ? 'Phone control is off'
-      : chatState.held(chatId)?.hostId !== fromHostId
-        ? 'the chat is not on that computer'
-        : null;
+      : command.kind !== 'media'
+        ? 'only media keys can be sent'
+        : chatState.held(chatId)?.hostId !== fromHostId
+          ? 'the chat is not on that computer'
+          : null;
     if (refusal !== null) {
       const once = `${fromHostId}\0${refusal}`;
       if (refusedPhoneControl.has(once)) return;

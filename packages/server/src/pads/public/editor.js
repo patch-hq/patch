@@ -55,7 +55,7 @@
   var awaitingHost = {};
   function hostSend(batch) {
     // No status: the batch stays queued and goes when a surface says it can send.
-    if (!hostSends) return Promise.reject(new Error('Sending needs the Patch app, up to date'));
+    if (!hostSends) return Promise.reject(new Error('Update Patch to send'));
     return new Promise(function (resolve, reject) {
       awaitingHost[batch] = { resolve: resolve, reject: reject };
       window.parent.postMessage({ type: 'pad:send', id: slug, batch: batch }, '*');
@@ -1194,8 +1194,7 @@
     var count = $('count');
     count.textContent = pending.length;
     count.classList.toggle('has', pending.length > 0);
-    $('send').disabled = pending.length === 0 || sending || !hostSends;
-    $('send').title = hostSends ? '' : 'Sending needs the Patch app, up to date';
+    $('send').disabled = pending.length === 0 || sending;
     var hist = $('history');
     hist.textContent = '';
     var batches = state.batches.slice().reverse();
@@ -1235,6 +1234,8 @@
     }, fail);
   }
   $('send').addEventListener('click', function () {
+    // An app too old to send for this page never says it can, so the press says why.
+    if (!hostSends) return toast('Update Patch to send', 5000);
     // Text still being typed into the design goes with this Send: the frame half is told to
     // finish it, and the press waits for it to say the text is in.
     if (!editingText) return send();

@@ -1,6 +1,7 @@
 // Agents: what new chats start with, how chats and jobs behave, goals, memory
 // and the Manager.
 
+import { AGENTS_CONTROL_CHATS_HINT, AGENTS_CONTROL_CHATS_LABEL } from '../../agentsControlChats.js';
 import { AUTO_JOB_LABEL } from '../../autoJobs.js';
 import { HANDS_FREE_FOLLOW_UP_CHOICES } from '../../audio.js';
 import {
@@ -39,8 +40,8 @@ export const AGENT_ENTRIES = {
   }),
   'agents-control-chats-toggle': toggle({
     path: 'agentsControlChats',
-    label: 'Let agents control chats',
-    hint: 'An agent can snooze another chat, for example when you ask the Manager to.',
+    label: AGENTS_CONTROL_CHATS_LABEL,
+    hint: AGENTS_CONTROL_CHATS_HINT,
   }),
   'watch-check-in-minutes': number({
     path: 'watchCheckInMinutes',

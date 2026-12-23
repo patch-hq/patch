@@ -496,7 +496,7 @@ describe('jobs E2E [running server]', () => {
       chatId: heldChat,
       folder: '/work',
     } as WireEvent);
-    await h.hostLink.emit(turnStarted(heldChat));
+    await h.hostLink.emit(turnStarted(heldChat, undefined, 'd1'));
     await h.hostLink.emit({
       type: 'chat.state',
       chatId: heldChat,
@@ -524,7 +524,7 @@ describe('jobs E2E [running server]', () => {
       lastUpdated: 2,
       permissionMode: 'bypassPermissions',
     } as WireEvent);
-    await h.hostLink.emit(turnEnded(heldChat));
+    await h.hostLink.emit(turnEnded(heldChat, 'completed', undefined, undefined, 'd1'));
     await h.hostLink.emit({
       type: 'chat.state',
       chatId: heldChat,

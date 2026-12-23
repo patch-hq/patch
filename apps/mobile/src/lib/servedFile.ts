@@ -1,13 +1,16 @@
 // Files the server serves, for the parts of the app that need a URL a native
-// component can open (an Image, a WebView, the OS). On a direct route that is
-// the server's own URL. On a relayed route (spec/10 § Relay) there is no such
+// component can open (an Image, a WebView, the OS). Callers pass the server's
+// bare path: a native component sends no credential, so what it is given carries
+// a link (spec/01 § Links). On a direct route that is the server's own URL with
+// the link on it. On a relayed route (spec/10 § Relay) there is no such
 // URL — the server is only reachable through the tunnel `fetch` carries — so the
 // file is fetched through it into the cache and the local file is what is shown.
 
 import React from 'react';
 import * as FileSystem from 'expo-file-system/legacy';
 import { toBase64Url } from '@patch/relay';
-import { getRoute } from '../config';
+import { mediaLink, pageLink, useMediaLink } from '@patch/client';
+import { apiUrl, getRoute } from '../config';
 
 /** True when this device reaches its server through a relay. */
 export function isRelayed(): boolean {
@@ -21,6 +24,27 @@ export function standardBase64(bytes: Uint8Array): string {
   return url.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (url.length % 4)) % 4);
 }
 
+/** A server path as an address; anything with a scheme (`file:`, `http:`) is one already. */
+export function absoluteUrl(address: string): string {
+  return address.startsWith('/') ? apiUrl(address) : address;
+}
+
+/** What names a file however it is linked: the address without its link, which changes. */
+function fileKey(address: string): string {
+  if (!address.startsWith('/')) return address;
+  const [path = '', query = ''] = address.split('?');
+  const rest = query
+    .split('&')
+    .filter((part) => part !== '' && !/^(link|sig)=/.test(part))
+    .join('&');
+  return apiUrl(rest === '' ? path : `${path}?${rest}`);
+}
+
+/** The URL that opens `address` now, with its read link when it is a server file. */
+export async function servedUrl(address: string): Promise<string> {
+  return address.startsWith('/') ? apiUrl(await mediaLink(address)) : address;
+}
+
 function cacheName(url: string): string {
   let h = 5381;
   for (let i = 0; i < url.length; i++) h = ((h << 5) + h + url.charCodeAt(i)) | 0;
@@ -29,19 +53,22 @@ function cacheName(url: string): string {
 }
 
 /**
- * A URL a native component can open for the file served at `url`: the same URL
- * on a direct route, a local copy fetched through the tunnel on a relayed one.
- * NO FALLBACK: a failed fetch rejects with the server's own status.
+ * A URL a native component can open for the file at `address`: the linked URL on
+ * a direct route, a local copy fetched through the tunnel on a relayed one. A
+ * copy already fetched needs no link, so it opens with no connection.
+ * NO FALLBACK: a failed link or fetch rejects with the server's own answer.
  */
-export function localUriFor(url: string): Promise<string> {
+export function localUriFor(address: string): Promise<string> {
   // A file already on the phone (a picked image not yet sent) needs no copy.
-  if (!isRelayed() || /^(file|content):/.test(url)) return Promise.resolve(url);
-  const existing = copies.get(url);
+  if (/^(file|content|data):/.test(address)) return Promise.resolve(address);
+  if (!isRelayed()) return servedUrl(address);
+  const key = fileKey(address);
+  const existing = copies.get(key);
   if (existing) return existing;
   const made = (async (): Promise<string> => {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
-    const path = `${FileSystem.cacheDirectory}${cacheName(url)}`;
+    const res = await fetch(await servedUrl(address));
+    if (!res.ok) throw new Error(`${key} returned HTTP ${res.status}`);
+    const path = `${FileSystem.cacheDirectory}${cacheName(key)}`;
     await FileSystem.writeAsStringAsync(
       path,
       standardBase64(new Uint8Array(await res.arrayBuffer())),
@@ -51,14 +78,14 @@ export function localUriFor(url: string): Promise<string> {
     );
     return path;
   })();
-  copies.set(url, made);
-  made.catch(() => copies.delete(url));
+  copies.set(key, made);
+  made.catch(() => copies.delete(key));
   return made;
 }
 
-/** Drop the fetched copy of `url` so the next open fetches it again. */
-export function forgetServed(url: string): void {
-  copies.delete(url);
+/** Drop the fetched copy of `address` so the next open fetches it again. */
+export function forgetServed(address: string): void {
+  copies.delete(fileKey(address));
 }
 
 /** Test seam: forget fetched copies. */
@@ -66,32 +93,55 @@ export function __resetServedFiles(): void {
   copies.clear();
 }
 
-/** `localUriFor` as state: null until it is ready, `error` if it failed. */
-export function useLocalUri(
-  url: string | null,
-  rev = 0,
-): { uri: string | null; error: string | null } {
-  const relayed = isRelayed();
-  const [state, setState] = React.useState<{
-    for: string | null;
-    uri: string | null;
-    error: string | null;
-  }>({
+interface Shown {
+  uri: string | null;
+  error: string | null;
+}
+
+/** What `load` resolves to for `key`, as state; nothing while `key` is null. */
+function useLoaded(key: string | null, load: () => Promise<string>): Shown {
+  const [state, setState] = React.useState<Shown & { for: string | null }>({
     for: null,
     uri: null,
     error: null,
   });
   React.useEffect(() => {
-    if (url === null || !relayed) return;
+    if (key === null) return;
     let live = true;
-    localUriFor(url).then(
-      (uri) => live && setState({ for: url, uri, error: null }),
-      (e: Error) => live && setState({ for: url, uri: null, error: e.message }),
+    load().then(
+      (uri) => live && setState({ for: key, uri, error: null }),
+      (e: Error) => live && setState({ for: key, uri: null, error: e.message }),
     );
     return () => {
       live = false;
+      // Opened again later, it is loaded again: a link held from last time may have stopped.
+      setState({ for: null, uri: null, error: null });
     };
-  }, [url, relayed, rev]);
-  if (!relayed) return { uri: url, error: null };
-  return state.for === url ? { uri: state.uri, error: state.error } : { uri: null, error: null };
+    // `load` is a new function each render; `key` names what it loads.
+  }, [key]);
+  return state.for === key ? { uri: state.uri, error: state.error } : { uri: null, error: null };
+}
+
+/** `localUriFor` as state: null until it is ready, `error` if it failed. */
+export function useLocalUri(address: string | null, rev = 0): Shown {
+  const relayed = isRelayed();
+  const link = useMediaLink(relayed ? null : address);
+  const copy = useLoaded(relayed && address !== null ? `${rev}#${address}` : null, () =>
+    localUriFor(address!),
+  );
+  if (relayed) return copy;
+  return { uri: link.url === null ? null : absoluteUrl(link.url), error: link.error };
+}
+
+/**
+ * `useLocalUri` for an artifact's HTML page: on a direct route its link may also
+ * save the page's state. A copy on a relayed route has no server to save to.
+ */
+export function usePageUri(address: string | null, rev = 0): Shown {
+  const linked = !isRelayed() && address !== null && address.startsWith('/');
+  const page = useLoaded(linked ? `${rev}#${address}` : null, async () =>
+    apiUrl(await pageLink(address!)),
+  );
+  const other = useLocalUri(linked ? null : address, rev);
+  return linked ? page : other;
 }

@@ -142,15 +142,13 @@ export interface ChatSummary {
   lastUpdated?: number;
 }
 
-/** The calling chat's id, which the host socket requires of the calls that act for a chat. */
-export function requireCallerChat(cmd: string): string {
-  const id = process.env['PATCH_CHAT_ID'];
-  if (!id) {
+/** Refuses a call the host socket only takes from a chat, when the CLI is not running inside one. */
+export function requireCallerChat(cmd: string): void {
+  if (!process.env['PATCH_CHAT_TOKEN']) {
     throw new Error(
-      `${cmd} over the host socket needs PATCH_CHAT_ID (run it inside a chat), or sign in with patch auth login to use the server`,
+      `${cmd} over the host socket needs PATCH_CHAT_TOKEN (run it inside a chat), or sign in with patch auth login to use the server`,
     );
   }
-  return id;
 }
 
 /**
@@ -168,12 +166,10 @@ export async function listAccountChats(
     throw new Error(`--archived must be 'only' or 'include' (got ${JSON.stringify(archived)})`);
   }
   if (t.kind === 'uds') {
-    // The host answers with or without a calling chat, so a plain terminal can list chats too.
-    const callerChatId = process.env['PATCH_CHAT_ID'];
     const scope = archived === undefined ? undefined : archived === 'only' ? 'archived' : 'all';
-    return (await t.call(listChats, {
-      query: { ...(scope ? { scope } : {}), ...(callerChatId ? { callerChatId } : {}) },
-    })) as { chats: ChatSummary[] };
+    return (await t.call(listChats, { query: scope ? { scope } : {} })) as {
+      chats: ChatSummary[];
+    };
   }
   return t.get<{ chats: ChatSummary[] }>(
     archived === undefined ? '/api/chats' : `/api/chats?archived=${archived}`,

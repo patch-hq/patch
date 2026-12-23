@@ -3,7 +3,7 @@ import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerBackground(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
   server.registerTool(
     'patch_watch',
@@ -65,7 +65,6 @@ export function registerBackground(ctx: ToolCtx): void {
     async ({ checkInMinutes, ...rest }) =>
       run(contract.watch, {
         body: definedOnly({
-          chatId: caller.chatId,
           ...rest,
           checkInSec: checkInMinutes === undefined ? undefined : checkInMinutes * 60,
         }),
@@ -82,7 +81,7 @@ export function registerBackground(ctx: ToolCtx): void {
         'Use to check on work started with patch_watch without reading its full output.',
       inputSchema: {},
     },
-    async () => run(contract.watchList, { query: { chatId: caller.chatId } }),
+    async () => run(contract.watchList, {}),
   );
 
   server.registerTool(
@@ -100,7 +99,7 @@ export function registerBackground(ctx: ToolCtx): void {
     async ({ taskId, tail }) =>
       run(contract.watchOutput, {
         params: { taskId },
-        query: definedOnly({ chatId: caller.chatId, tail: tail?.toString() }),
+        query: definedOnly({ tail: tail?.toString() }),
       }),
   );
 
@@ -113,11 +112,7 @@ export function registerBackground(ctx: ToolCtx): void {
         'already-ended task returns `stopped: false` rather than erroring.',
       inputSchema: { taskId: z.string().min(1).describe('The taskId returned by patch_watch.') },
     },
-    async ({ taskId }) =>
-      run(contract.watchStop, {
-        params: { taskId },
-        body: { chatId: caller.chatId },
-      }),
+    async ({ taskId }) => run(contract.watchStop, { params: { taskId } }),
   );
 
   server.registerTool(
@@ -169,7 +164,6 @@ export function registerBackground(ctx: ToolCtx): void {
       const toolUseId = extra._meta?.['claudecode/toolUseId'];
       return run(contract.delegateStart, {
         body: definedOnly({
-          chatId: caller.chatId,
           prompt,
           wait: background !== true,
           callId: typeof toolUseId === 'string' && toolUseId !== '' ? toolUseId : undefined,
@@ -192,7 +186,7 @@ export function registerBackground(ctx: ToolCtx): void {
         '(running, done, failed, stopped, paused) and what it is waiting on. Only your own children are listed.',
       inputSchema: {},
     },
-    async () => run(contract.delegateList, { query: { chatId: caller.chatId } }),
+    async () => run(contract.delegateList, {}),
   );
 
   server.registerTool(
@@ -214,7 +208,7 @@ export function registerBackground(ctx: ToolCtx): void {
     },
     async ({ id, message, wait }) =>
       run(contract.delegateSend, {
-        body: definedOnly({ chatId: caller.chatId, id, message, wait }),
+        body: definedOnly({ id, message, wait }),
       }),
   );
 
@@ -231,6 +225,6 @@ export function registerBackground(ctx: ToolCtx): void {
         'means it was not yours or had already settled.',
       inputSchema: { id: z.string().min(1).describe('The id patch_agent returned.') },
     },
-    async ({ id }) => run(contract.delegateStop, { body: { chatId: caller.chatId, id } }),
+    async ({ id }) => run(contract.delegateStop, { body: { id } }),
   );
 }

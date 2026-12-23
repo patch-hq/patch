@@ -135,7 +135,8 @@ describe('sign-in by approval', () => {
       expect((pending.json() as { requests: unknown[] }).requests).toEqual([]);
       const state = await app.inject({
         method: 'GET',
-        url: `/api/auth/signin/${req.id}/state?secret=${req.secret}`,
+        url: `/api/auth/signin/${req.id}/state`,
+        headers: { 'x-signin-secret': req.secret },
       });
       expect(state.statusCode).toBe(404);
     } finally {
@@ -165,7 +166,8 @@ describe('sign-in by approval', () => {
 
       const state1 = await app.inject({
         method: 'GET',
-        url: `/api/auth/signin/${id}/state?secret=${secret}`,
+        url: `/api/auth/signin/${id}/state`,
+        headers: { 'x-signin-secret': secret },
       });
       expect(state1.json()).toEqual({ state: 'pending' });
 
@@ -180,7 +182,8 @@ describe('sign-in by approval', () => {
 
       const state2 = await app.inject({
         method: 'GET',
-        url: `/api/auth/signin/${id}/state?secret=${secret}`,
+        url: `/api/auth/signin/${id}/state`,
+        headers: { 'x-signin-secret': secret },
       });
       expect(state2.json()).toEqual({ state: 'approved' });
 
@@ -206,6 +209,32 @@ describe('sign-in by approval', () => {
         payload: { secret, code },
       });
       expect(again.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
+  // A host's CLI below protocol 21 polls with the secret in the query.
+  it('takes the poll secret from the header, or the query from an older CLI', async () => {
+    const { app } = await setup();
+    try {
+      const { id, secret } = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/auth/signin/request',
+          payload: { clientType: 'surface-cli', deviceId: 'device-cli', label: 'cli' },
+        })
+      ).json() as { id: string; secret: string };
+      const state = `/api/auth/signin/${id}/state`;
+      const header = await app.inject({
+        method: 'GET',
+        url: state,
+        headers: { 'x-signin-secret': secret },
+      });
+      expect(header.json()).toEqual({ state: 'pending' });
+      const query = await app.inject({ method: 'GET', url: `${state}?secret=${secret}` });
+      expect(query.json()).toEqual({ state: 'pending' });
+      expect((await app.inject({ method: 'GET', url: state })).statusCode).toBe(404);
     } finally {
       await app.close();
     }
@@ -260,7 +289,8 @@ describe('sign-in by approval', () => {
       expect(deny.statusCode).toBe(200);
       const state = await app.inject({
         method: 'GET',
-        url: `/api/auth/signin/${id}/state?secret=${secret}`,
+        url: `/api/auth/signin/${id}/state`,
+        headers: { 'x-signin-secret': secret },
       });
       expect(state.json()).toEqual({ state: 'denied' });
     } finally {
@@ -280,7 +310,8 @@ describe('sign-in by approval', () => {
       ).json() as { id: string; secret: string };
       const bad = await app.inject({
         method: 'GET',
-        url: `/api/auth/signin/${id}/state?secret=nope`,
+        url: `/api/auth/signin/${id}/state`,
+        headers: { 'x-signin-secret': 'nope' },
       });
       expect(bad.statusCode).toBe(404);
 
