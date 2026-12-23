@@ -1,0 +1,5 @@
+{ "screens": [
+  { "id": "mac", "name": "Mac: agent driving", "path": "index.html" },
+  { "id": "mac-you", "name": "Mac: you took over", "path": "mac-you.html" },
+  { "id": "chat", "name": "Chat: agent driving", "path": "chat-driving.html" },
+  { "id": "chat-you", "name": "Chat: you took over", "path": "chat-you.html" } ] }

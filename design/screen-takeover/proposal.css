@@ -1,0 +1,19 @@
+.mac { margin: 0; height: 100vh; overflow: hidden; position: relative; }
+.mac > img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
+.ring { position: fixed; inset: 0; pointer-events: none; border: 4px solid var(--accent); box-shadow: inset 0 0 28px color-mix(in srgb, var(--accent) 45%, transparent); }
+.ring.you { border-color: var(--border-strong, #999); border-width: 2px; box-shadow: none; }
+.pill { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-radius: 999px; background: var(--bg-elevated); color: var(--text, inherit); box-shadow: 0 6px 28px rgb(0 0 0 / .28); font-size: 14px; white-space: nowrap; max-width: calc(100vw - 24px); box-sizing: border-box; }
+.pill > svg { flex: none; }
+.pill-text { display: flex; gap: 8px; min-width: 0; margin-right: 6px; }
+.pill-text span { overflow: hidden; text-overflow: ellipsis; opacity: .7; }
+.pill .chip { flex: none; font-size: 14px; }
+@media (max-width: 600px) { .pill-text span { display: none; } }
+@media (max-width: 760px) {
+  aside.sb, .sidebar-backdrop { display: none !important; }
+  .pill { padding-left: 10px; gap: 6px; }
+  .pill > svg { display: none; }
+}
+@media (max-width: 760px) {
+  .three-col::before, .three-col::after { display: none !important; }
+  .browser-bar-time { display: none; }
+}
