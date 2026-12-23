@@ -1,6 +1,6 @@
 // The Filter menu: each filter the view offers, with what it is set to; picking
 // one opens its editor in place (spec/14 § Lifecycle views).
-import { hostNameOf, usePresenceStore } from '@patch/client';
+import { useHostNames } from '@patch/client';
 import { useMemo, useState, type JSX } from 'react';
 import { useSidebarStore } from '../../stores/sidebarStore.js';
 import { ChevronLeft } from 'lucide-react';
@@ -36,12 +36,12 @@ function useJobOptions(): Option[] {
 }
 
 /** What a filter's chips and editor call a project, a host or a job. */
-export function useOptionLabels(): (key: FilterKey, id: string) => string {
-  const hosts = usePresenceStore((s) => s.hosts);
+export function useOptionLabels(): (key: FilterKey, id: string) => string | null {
+  const hostNames = useHostNames();
   const jobs = useJobOptions();
   return (key, id) => {
     if (key === 'folders') return folderName(id);
-    if (key === 'hostIds') return hostNameOf(hosts[id], id);
+    if (key === 'hostIds') return hostNames[id] ?? null;
     const options =
       key === 'automation' ? [...(FILTER_OPTIONS.automation ?? []), ...jobs] : FILTER_OPTIONS[key];
     return options?.find((o) => o.id === id)?.label ?? id;
@@ -50,7 +50,7 @@ export function useOptionLabels(): (key: FilterKey, id: string) => string {
 
 function useChoiceOptions(key: FilterKey): readonly Option[] {
   const roster = useSidebarStore((s) => s.folderRoster);
-  const hosts = usePresenceStore((s) => s.hosts);
+  const hostNames = useHostNames();
   const jobs = useJobOptions();
   return useMemo(() => {
     if (key === 'folders') {
@@ -59,10 +59,7 @@ function useChoiceOptions(key: FilterKey): readonly Option[] {
         .map((id) => ({ id, label: folderName(id) }));
     }
     if (key === 'hostIds') {
-      return Object.values(hosts).map((h) => ({
-        id: h.hostId,
-        label: hostNameOf(h, h.hostId),
-      }));
+      return Object.entries(hostNames).map(([id, label]) => ({ id, label }));
     }
     if (key === 'pinned') {
       return [
@@ -72,7 +69,7 @@ function useChoiceOptions(key: FilterKey): readonly Option[] {
     }
     if (key === 'automation') return [...(FILTER_OPTIONS.automation ?? []), ...jobs];
     return FILTER_OPTIONS[key] ?? [];
-  }, [key, roster, hosts, jobs]);
+  }, [key, roster, hostNames, jobs]);
 }
 
 const SINGLE: readonly FilterKey[] = ['pinned'];

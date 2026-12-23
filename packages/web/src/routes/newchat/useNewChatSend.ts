@@ -4,6 +4,7 @@ import { api, ApiError } from '../../api/rest.js';
 import type { SendOptions } from '../../components/composer/useSendPipeline.js';
 import {
   saveLastNewChat,
+  pendingChatRow,
   submitChange,
   usePresenceStore,
   useChatStore,
@@ -62,7 +63,6 @@ export function useNewChatSend({
 }: NewChatSendInput) {
   const { folder, folderOnOtherHost, folderOptions, pickerHostId } = choice;
   const { model, preferredAccountId } = modelChoice;
-  const ensureChat = useChatStore((s) => s.ensureChat);
   const removeDraft = useNewChatDraftStore((s) => s.remove);
   const pushError = useUiStore((s) => s.pushError);
   const chosenTask = useChosenTask(draftId);
@@ -127,14 +127,17 @@ export function useNewChatSend({
       // new one (spec/04 § Spawn). Sending the surface's idea of a default
       // instead is what overwrote a host's last-used model on every spawn.
       const chatId = crypto.randomUUID();
-      await submitChange('chat.spawn', {
+      const spawn = {
         chatId,
         hostId: pickerHostId,
         folder: trimmed,
         ...(model === null ? {} : { model }),
         ...(preferredAccountId !== null ? { preferredAccountId } : {}),
         ...(continuedFrom !== undefined ? { continuedFrom } : {}),
-      });
+      };
+      await submitChange('chat.spawn', spawn);
+      // The row this chat reads as until the server lists it, held so every surface that reads the store has one.
+      useChatStore.getState().adoptRow(pendingChatRow(spawn));
       // Created before anything is sent into it: if the user leaves it
       // empty, it goes (spec/14 § New chat drafts).
       markUnsentNewChat(chatId);
@@ -306,7 +309,6 @@ export function useNewChatSend({
       setSubmitting(false);
       return;
     }
-    ensureChat(chatId, folder.trim());
     const typed = useNewChatDraftStore.getState().drafts[draftId]?.text ?? '';
     useComposerDraftStore.getState().setDraft(chatId, typed);
     consumeDraftInto(chatId);
@@ -338,7 +340,6 @@ export function useNewChatSend({
       setSubmitting(false);
       return;
     }
-    ensureChat(chatId, folder.trim());
     // Whatever was typed here carries into the new chat's composer rather than
     // going with the draft.
     const typed = useNewChatDraftStore.getState().drafts[draftId]?.text ?? '';

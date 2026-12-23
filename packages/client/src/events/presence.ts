@@ -29,14 +29,15 @@ const presence = () => usePresenceStore.getState();
 export function registerPresenceEvents(conn: Connection): void {
   conn.listen(linkSuspect, () => conn.proveLink());
   conn.onLink({
-    state: (state) => presence().setConnection(state),
+    link: ({ state, updating, dialFailed }) =>
+      presence().setConnection(state, { updating, dialFailed }),
     opened: (url) => presence().noteWsOpen(url),
     closed: (info) => presence().noteWsClose(info),
-    restarting: (restart) => presence().setRestarting(restart),
     retryAt: (at) => presence().setNextRetryAt(at),
     proven: () => linkProven.emit(),
     // The greeting carries every registered host with its presence and cached reports, asleep ones included.
     authenticated: (ok) => {
+      presence().noteGreeted();
       presence().setIdentity(ok.accountId, ok.surfaceId);
       presence().setHosts(ok.hosts);
       hostsCopy().set(ok.hosts);

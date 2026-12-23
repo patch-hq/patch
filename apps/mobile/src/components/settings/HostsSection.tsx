@@ -13,7 +13,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { hostSubtitle } from '../../lib/hostLabels';
 import { AddHost } from './AddHost';
 import { HostDetails } from './HostDetails';
-import { NoticeRow, hostName, sortedHosts } from './hostText';
+import { NoticeRow, sortedHosts } from './hostText';
 import { Row } from '../ui/Row';
 import { Dot, SettingsButton } from './ui';
 
@@ -57,7 +57,7 @@ export function HostsList(): React.ReactElement {
         <NoticeRow testID="hosts-empty" text="No hosts yet" />
       ) : (
         rows.map((h) => (
-          <HostRow key={h.hostId} host={h} open={open.has(h.hostId)} onToggle={toggle} />
+          <HostRow key={h.host.hostId} {...h} open={open.has(h.host.hostId)} onToggle={toggle} />
         ))
       )}
     </>
@@ -66,10 +66,12 @@ export function HostsList(): React.ReactElement {
 
 function HostRow({
   host,
+  name,
   open,
   onToggle,
 }: {
   host: HostPresence;
+  name: string;
   open: boolean;
   onToggle: (hostId: string) => void;
 }): React.ReactElement {
@@ -78,15 +80,15 @@ function HostRow({
     <>
       <Row
         testID={`host-${host.hostId}`}
-        accessibilityLabel={hostName(host)}
+        accessibilityLabel={name}
         onPress={() => onToggle(host.hostId)}
         leading={linkDown ? undefined : <Dot on={host.online} />}
-        title={hostName(host)}
+        title={name}
         titleTestID={`host-${host.hostId}-name`}
         subtitle={hostSubtitle(host, linkDown)}
         subtitleTestID={`host-${host.hostId}-status`}
       />
-      {open ? <HostDetails host={host} /> : null}
+      {open ? <HostDetails host={host} name={name} /> : null}
     </>
   );
 }

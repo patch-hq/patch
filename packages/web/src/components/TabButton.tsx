@@ -11,7 +11,7 @@ import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
 import { chatIdOf } from '../model/select.js';
 import type { Ref, Tab } from '../model/types.js';
 import { chatWhere } from '../lib/chatWhere.js';
-import { hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, useHostName } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useActionGlyphs, shortcutTitle } from '../lib/shortcuts.js';
 import { isSpecialThread } from './chatActions.js';
@@ -57,7 +57,7 @@ function StoreTitle({ tabRef }: { tabRef: Ref }): JSX.Element {
 /** A chat's tab says in its tooltip where the chat runs. */
 function ChatTitle({ tabRef }: { tabRef: Ref & { kind: 'chat' } }): JSX.Element {
   const row = useChatRow(tabRef.chatId);
-  const host = usePresenceStore((s) => hostNameOf(s.hosts[row?.hostId ?? ''], row?.hostId ?? ''));
+  const host = useHostName(row?.hostId ?? '');
   const label = behaviour(tabRef).title(tabRef, { name: () => row?.name || undefined });
   const where = row ? chatWhere(row.folder, (host ?? '').trim(), isSpecialThread(row.chatId)) : '';
   return <Label text={label} hover={where === '' ? label : `${label}\n${where}`} />;

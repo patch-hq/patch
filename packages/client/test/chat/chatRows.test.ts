@@ -1,6 +1,6 @@
 import { goalSetOf } from '../../src/testing/index.js';
 import { describe, it, expect } from 'vitest';
-import { emptyRow, mergeRow, mergeSnapshotRow, type RowInput } from '../../src/index.js';
+import { newRow, mergeRow, mergeSnapshotRow, type RowInput } from '../../src/index.js';
 
 const incoming = (extra: Record<string, unknown> = {}): RowInput =>
   ({
@@ -21,7 +21,7 @@ const incoming = (extra: Record<string, unknown> = {}): RowInput =>
 describe('mergeRow', () => {
   it('keeps the known value for an omitted field and replaces it for null, [] and false', () => {
     const base = {
-      ...emptyRow('c1', '/p'),
+      ...newRow('c1', 'h1', '/p'),
       goalSet: goalSetOf('ship'),
       todos: [{ text: 'a', status: 'pending' as const }],
       hidden: true,
@@ -36,25 +36,25 @@ describe('mergeRow', () => {
 
 describe('mergeSnapshotRow', () => {
   it('never lets an omitted or null preview clobber a known one', () => {
-    const existing = { ...emptyRow('c1', '/p'), preview: 'hello' };
+    const existing = { ...newRow('c1', 'h1', '/p'), preview: 'hello' };
     expect(mergeSnapshotRow(existing, incoming()).preview).toBe('hello');
     expect(mergeSnapshotRow(existing, incoming({ preview: null })).preview).toBe('hello');
   });
 
   it('keeps the forward-only sort key', () => {
-    const existing = { ...emptyRow('c1', '/p'), lastUserActivity: 50 };
+    const existing = { ...newRow('c1', 'h1', '/p'), lastUserActivity: 50 };
     expect(mergeSnapshotRow(existing, incoming()).lastUserActivity).toBe(50);
   });
 
   it('takes the read mark as the server sent it, even when it falls', () => {
-    const existing = { ...emptyRow('c1', '/p'), readSeq: 9 };
+    const existing = { ...newRow('c1', 'h1', '/p'), readSeq: 9 };
     expect(mergeSnapshotRow(existing, incoming({ readSeq: 4 })).readSeq).toBe(4);
     expect(mergeSnapshotRow(undefined, incoming({ readSeq: -1 })).readSeq).toBe(-1);
   });
 
   it('drops a pending permission a newer snapshot says is no longer waited on, and keeps it otherwise', () => {
     const perm = { requestId: 'r1' } as never;
-    const existing = { ...emptyRow('c1', '/p'), lastUpdated: 10, pendingPermissions: [perm] };
+    const existing = { ...newRow('c1', 'h1', '/p'), lastUpdated: 10, pendingPermissions: [perm] };
     const running = { state: 'running' } as never;
     const waiting = { state: 'waiting_for_user' } as never;
     // Answered while this surface was away: the newer snapshot shows the chat running again.
@@ -75,7 +75,7 @@ describe('mergeSnapshotRow', () => {
 
   it('takes the cards of a newer snapshot, and never brings back one settled since an older one', () => {
     const card = { id: 'd1', kind: 'todo' as const, title: 'Needs you', createdAt: 1 };
-    const row = { ...emptyRow('c1', '/p'), lastUpdated: 10, decisions: [] };
+    const row = { ...newRow('c1', 'h1', '/p'), lastUpdated: 10, decisions: [] };
     expect(
       mergeSnapshotRow(row, incoming({ lastUpdated: 11, decisions: [card] })).decisions,
     ).toEqual([card]);

@@ -151,13 +151,13 @@ describe('Settings → Hosts', () => {
       hostOnline: false,
     });
     renderPage('hosts');
-    // Named by its id, never by a made-up label.
-    expect(screen.getByTestId('host-host-quiet-label')).toHaveTextContent('host-quiet');
+    // Nameless until the hosts list names it: nothing stands in for the name.
+    expect(screen.getByTestId('host-host-quiet-label')).toHaveTextContent(/^$/);
     expect(screen.getByTestId('host-host-quiet-status')).toHaveTextContent('awaiting first report');
     // Its detail says the same, and offers no controls it has nothing to back.
     openRow('host-quiet');
     expect(screen.getByTestId('host-host-quiet-unreported')).toHaveTextContent(
-      'host-quiet hasn’t reported yet',
+      'It hasn’t reported yet',
     );
     expect(screen.queryByTestId('host-host-quiet-name-input')).toBeNull();
   });

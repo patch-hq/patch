@@ -1,4 +1,4 @@
-import { hostNameOf, usePlacesStore, usePresenceStore, useNavStore } from '@patch/client';
+import { usePlacesStore, useHostName, usePresenceStore, useNavStore } from '@patch/client';
 import { Search, Server } from 'lucide-react';
 import type { JSX } from 'react';
 import { MenuButton } from '../../components/MenuButton.js';
@@ -53,7 +53,7 @@ export function FilesSidebar(): JSX.Element {
   const hostId = useExplorerHost();
   const root = useExplorerRoot(hostId);
   const hosts = usePresenceStore((s) => s.hosts);
-  const hostName = hostId ? hostNameOf(hosts[hostId], hostId) : 'No host';
+  const hostName = useHostName(hostId ?? '');
   const several = Object.keys(hosts).length > 1;
   return (
     <div className="fx-exp" data-testid="files-sidebar">

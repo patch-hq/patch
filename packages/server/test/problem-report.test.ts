@@ -1,6 +1,7 @@
 // Report a problem (spec/21 § Report a problem): what a report can include, and
 // each log collected windowed, scrubbed and capped, exactly as it is previewed.
 
+import { makeRefuseAway } from '../src/host-away-refusal.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { mkdtempSync } from 'node:fs';
@@ -194,6 +195,10 @@ async function setup(opts: { developerLogging: boolean; hostOnline?: boolean }) 
     hostLog: {
       registry: { isRegisteredHost: () => true, hostLabel: () => 'studio-host' } as never,
       hostLink: { isOnline: () => opts.hostOnline !== false },
+      refuseAway: makeRefuseAway(
+        { hostLabel: () => 'studio-host' },
+        { hostAwayKind: () => 'offline' },
+      ),
       hostFiles: {
         request: async (_h: string, _s: string, op: { op: string }) =>
           op.op === 'list'

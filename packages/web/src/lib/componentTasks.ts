@@ -8,7 +8,7 @@
 
 import { usePresenceStore, type HostPresence } from '@patch/client';
 import type { HostInfoEvent } from '@patch/wire';
-import { hostLabel } from '../routes/settings/hostScope.js';
+import { onHost } from '../routes/settings/hostScope.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { dismissAppTask, failAppTask, finishAppTask, startAppTask } from './appTasks.js';
 
@@ -56,7 +56,7 @@ export function syncComponentTasks(hosts: Record<string, HostPresence>): void {
         if (!running) {
           startAppTask({
             id,
-            label: `${NAME[c.id] ?? c.label} on ${hostLabel(host)}`,
+            label: `${NAME[c.id] ?? c.label}${onHost(host)}`,
             href: ready?.href ?? '/settings/hosts',
             doneMessage: ready?.message ?? `${c.label} is ready`,
           });

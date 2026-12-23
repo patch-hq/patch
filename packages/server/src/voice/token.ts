@@ -1,6 +1,7 @@
 // `POST /api/voice/token`: decides whether a surface may open a voice session
 // on a chat, and if so hands it the signed token the chat's host will verify.
 
+import type { RefuseAway } from '../host-away-refusal.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
@@ -28,6 +29,7 @@ export type MintVoice = (
 export const TEST_CREDENTIAL_LABEL_PREFIX = 'test-';
 
 export interface VoiceTokenRouteOpts {
+  refuseAway: RefuseAway;
   logger: Logger;
   registry: Registry;
   /**
@@ -133,11 +135,7 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       !opts.isHostOnline(draftHostId)
     ) {
       opts.logger.warn({ hostId: draftHostId }, 'voice-token: rejected mint, host offline');
-      return reply.code(503).send({
-        error: 'host_offline',
-        message: `${opts.registry.hostLabel(draftHostId)} is offline`,
-        hostId: draftHostId,
-      });
+      return reply.code(503).send(opts.refuseAway(draftHostId));
     }
     const chat =
       draftHostId !== null

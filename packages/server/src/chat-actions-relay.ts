@@ -6,6 +6,7 @@
 // The server owns the facts a caller cannot know: which host owns a chat, whether
 // it is archived, and whether its host is away. The owning host owns execution.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { Logger } from 'pino';
 import {
   type ChatErrorCode,
@@ -33,6 +34,7 @@ export interface ChatActionRelayDeps {
   registry: Registry;
   /** Whether the account lets an agent act on a chat other than its own (Settings → Agent). */
   agentsControlChats: () => boolean;
+  refuseAway: RefuseAway;
 }
 
 interface Route {
@@ -45,7 +47,7 @@ interface Route {
 type Refusal = { code: ChatErrorCode; message: string };
 
 export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
-  const { logger, hostLink, chatState, registry, agentsControlChats } = deps;
+  const { logger, hostLink, chatState, registry, agentsControlChats, refuseAway } = deps;
 
   /** requestId → who is waiting. Request ids are minted per tool by each host, with their own prefix. */
   const routes = new Map<string, Route>();
@@ -85,10 +87,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     removed(hostId, subject) ??
     (hostLink.isOnline(hostId)
       ? undefined
-      : {
-          code: 'host_not_registered',
-          message: `${subject} is offline`,
-        });
+      : { code: 'host_not_registered', message: refuseAway(hostId).message });
 
   const answer = (toHostId: string, frame: WireEvent): void => {
     hostLink.sendTo(toHostId, BRIDGE_SURFACE_ID, frame);

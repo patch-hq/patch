@@ -35,7 +35,7 @@ export function buildHostsArea(
   core: CoreArea,
   deps: { hub: WsHub; serverQueue: ServerQueue; downloadsDir: string },
 ): HostsArea {
-  const { log, registry, idGenerator, connections, hostLink } = core;
+  const { log, registry, idGenerator, connections, hostLink, refuseAway } = core;
   const { hub, serverQueue, downloadsDir } = deps;
 
   // A host whose record was made but which never reported in is not a host.
@@ -178,6 +178,7 @@ export function buildHostsArea(
   );
 
   registerHostControlRoutes(app, {
+    refuseAway,
     logger: log.child({ component: 'host-control-routes' }),
     registry,
     hostLink,
@@ -193,9 +194,7 @@ export function buildHostsArea(
         if (typeof hostId !== 'string' || hostId.length === 0) return hostIdRequired(reply);
         if (!registry.isRegisteredHost(hostId)) return unknownHost(reply, hostId);
         if (!hostLink.isOnline(hostId)) {
-          return reply
-            .code(503)
-            .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+          return reply.code(503).send(refuseAway(hostId));
         }
         const force = req.body?.force === true;
         hostLink.sendTo(hostId, auth.surfaceId, {
@@ -246,6 +245,7 @@ export function buildHostsArea(
     idGenerator,
   });
   const hostFiles = registerHostFilesRoutes(app, {
+    refuseAway,
     logger: log.child({ component: 'host-files-routes' }),
     registry,
     hostLink,
@@ -253,6 +253,7 @@ export function buildHostsArea(
   });
   // An agent reads a host's log, or the log of the host a chat is on, through the same reader as the CLI.
   const detachHostLog = attachHostLogRelay({
+    refuseAway,
     logger: log.child({ component: 'host-log' }),
     registry,
     hostLink,
@@ -261,6 +262,7 @@ export function buildHostsArea(
   });
   app.addHook('onClose', async () => detachHostLog());
   registerMcpAppRoutes(app, {
+    refuseAway,
     logger: log.child({ component: 'mcp-app-routes' }),
     registry,
     hostLink,

@@ -124,11 +124,15 @@ export class Outbox {
     return [...this.lanes.values()].flatMap((lane) => [...lane.values()]);
   }
 
-  /** What is waiting, what is not sent, and when the next hour ends. */
-  stats(): QueueStats {
+  /**
+   * What is held because it cannot go now (everything while the link is down, else what was parked), what is
+   * not sent, and when the next hour ends. An entry in flight for a moment is none of these.
+   */
+  stats(linkUp: boolean): QueueStats {
     return statsOf(
-      [...this.lanes.values()].flatMap((lane) => [...lane.values()]),
+      this.list(),
       this.now(),
+      (e) => !linkUp || this.parked.has(mapKey(laneOf(e), e.localId)),
     );
   }
 
@@ -236,16 +240,17 @@ export class Outbox {
     if (entry) this.settle(entry, true);
   }
 
-  /** The link is back: send each lane's head turn again, or only the lanes `only` accepts. The host dedups on localId. */
-  reconnected(only?: (lane: string) => boolean): void {
-    for (const key of [...this.parked]) {
-      const [lane] = key.split('\0') as [string];
-      if (only && !only(lane)) continue;
-      this.parked.delete(key);
-      this.pump(lane);
-    }
+  /** The host could not take the turn in flight now: it is held, hour still running, until its host returns or the link comes back. */
+  tryLater(lane: string): void {
+    const head = this.inFlight.get(lane);
+    const entry = head === undefined ? undefined : this.get(lane, head);
+    if (entry?.kind === 'turn') this.park(entry);
+  }
+
+  /** The server greeted us: everything held goes, and each lane's turn awaiting an answer is sent again, since the server's buffer is gone. The host dedups on localId. */
+  reconnected(): void {
+    this.hostReturned(() => true);
     for (const [lane, localId] of [...this.inFlight]) {
-      if (only && !only(lane)) continue;
       const entry = this.get(lane, localId);
       if (entry?.kind !== 'turn') continue;
       if (isExpired(entry, this.now())) {
@@ -255,6 +260,16 @@ export class Outbox {
       } else {
         this.transmit(entry);
       }
+    }
+  }
+
+  /** A host is back: only what is held for the lanes `only` accepts goes. What is in flight is not sent again. */
+  hostReturned(only: (lane: string) => boolean): void {
+    for (const key of [...this.parked]) {
+      const [lane] = key.split('\0') as [string];
+      if (!only(lane)) continue;
+      this.parked.delete(key);
+      this.pump(lane);
     }
   }
 
@@ -422,11 +437,11 @@ export class Outbox {
     if (next) this.sendChange(next);
   }
 
-  /** Not refused, only not taken: it waits, with its hour still running, for the next `reconnected`. */
-  private park(entry: ChangeEntry): void {
+  /** Not refused, only not taken: it waits, with its hour still running, for `hostReturned` or the next `reconnected`. */
+  private park(entry: QueueEntry): void {
     entry.attempts = 0;
-    this.parked.add(mapKey(entry.lane, entry.localId));
-    if (this.inFlight.get(entry.lane) === entry.localId) this.inFlight.delete(entry.lane);
+    this.parked.add(mapKey(laneOf(entry), entry.localId));
+    if (this.inFlight.get(laneOf(entry)) === entry.localId) this.inFlight.delete(laneOf(entry));
     this.emit({ type: 'upsert', entry });
   }
 

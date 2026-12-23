@@ -14,7 +14,7 @@ import {
   discardUnsentNewChats,
   markUnsentNewChat,
 } from '../lib/unsentNewChat.js';
-import { useChatStore, useComposerDraftStore } from '@patch/client';
+import { newRow, useChatStore, useComposerDraftStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { clearCalls, seedCall } from './helpers/calls.js';
@@ -22,7 +22,7 @@ import { clearCalls, seedCall } from './helpers/calls.js';
 const ID = 'chat_created_empty';
 
 function created(): void {
-  useChatStore.getState().ensureChat(ID, '/home/tom/projects/portfolio');
+  useChatStore.getState().adoptRow(newRow(ID, 'h1', '/home/tom/projects/portfolio'));
   markUnsentNewChat(ID);
 }
 
@@ -49,7 +49,7 @@ describe('unsentNewChat', () => {
     const store = fresh$.useChatStore;
     const freshDelete = vi.spyOn(fresh$.api, 'deleteChat').mockResolvedValue({ ok: true } as never);
     store.setState({ hydrated: false });
-    store.getState().ensureChat(ID, '/home/tom/projects/portfolio');
+    store.getState().adoptRow(fresh$.newRow(ID, 'h1', '/home/tom/projects/portfolio'));
 
     fresh.discardUnsentNewChats(new Set());
     expect(freshDelete).not.toHaveBeenCalled();
@@ -95,10 +95,10 @@ describe('unsentNewChat', () => {
 
   it('keeps a chat that has a message in it, and stops watching it', () => {
     created();
-    useChatStore.getState().addLocalMessage(ID, 'hello', 'l1', '/home/tom/projects/portfolio');
+    useChatStore.getState().addLocalMessage(ID, 'hello', 'l1');
     discardUnsentNewChats(new Set(['chat_md']));
     useChatStore.getState().removeChat(ID);
-    useChatStore.getState().ensureChat(ID, '/home/tom/projects/portfolio');
+    useChatStore.getState().adoptRow(newRow(ID, 'h1', '/home/tom/projects/portfolio'));
     discardUnsentNewChats(new Set(['chat_md']));
 
     expect(deleteChat).not.toHaveBeenCalled();

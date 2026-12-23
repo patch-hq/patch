@@ -70,12 +70,8 @@ export interface Entry {
   unspoken?: string;
   /** An assistant message still streaming in. */
   streaming?: boolean;
-  /** A send this surface made and has not seen delivered, failed to deliver, or is still transcribing. */
-  deliveryPending?: boolean;
-  deliveryFailed?: boolean;
+  /** A voice note this surface is still transcribing. */
   transcribing?: boolean;
-  /** Attachments of a send still uploading, or failed to (`failed`). */
-  upload?: { done: number; total: number; failed: boolean };
   /** Parked behind a running turn. */
   queued?: boolean;
   queuedOwnTurn?: boolean;

@@ -141,7 +141,7 @@ export interface ChatRow {
    * flag and is drawn as archived.
    *
    * Optional like `backgroundTasks`, so the row fixtures that say nothing about
-   * it do not all have to declare it; `emptyRow` sets it. Absent is not hidden,
+   * it do not all have to declare it; `newRow` sets it. Absent is not hidden,
    * which is also what the wire's absent field means.
    */
   hidden?: boolean;
@@ -212,7 +212,7 @@ export interface ChatRow {
    * is the guess this field exists to avoid (spec/12 — NO FALLBACK).
    *
    * Optional like `limitBlock`, so the row fixtures that say nothing about it do
-   * not all have to declare it; `emptyRow` sets it, so every row the app
+   * not all have to declare it; `newRow` sets it, so every row the app
    * actually builds carries it.
    */
   backgroundTasks?: number | null;

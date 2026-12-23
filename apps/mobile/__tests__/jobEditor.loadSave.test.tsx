@@ -117,7 +117,16 @@ beforeEach(() => {
   // these screens address. Without it `defaultHostId` is null and the screen
   // correctly refuses to guess — which is a different test.
   usePresenceStore.setState({
-    hosts: { [HOST]: { hostId: HOST, online: true, lastSeenAt: 1, host: null, accounts: {} } },
+    hosts: {
+      [HOST]: {
+        hostId: HOST,
+        online: true,
+        lastSeenAt: 1,
+        host: null,
+        registeredName: 'Mac',
+        accounts: {},
+      },
+    },
   });
 });
 
@@ -268,7 +277,7 @@ describe('JobEditor — folder-seed effect (new job)', () => {
     __setLocalSearchParams({});
     const r = renderRN(<JobEditor />);
     await flush();
-    expect(pickerLabel(r, 'job-spawn-folder')).toBe(`a · ${HOST}`);
+    expect(pickerLabel(r, 'job-spawn-folder')).toBe('a · Mac');
   });
 
   it('does not overwrite an already-chosen folder when the folder list later changes', async () => {
@@ -292,7 +301,7 @@ describe('JobEditor — folder-seed effect (new job)', () => {
         .setHostFolders({ hostId: HOST, roots: ['/home/tom/c'], recent: [] });
       await flush();
     });
-    expect(pickerLabel(r, 'job-spawn-folder')).toBe(`b · ${HOST}`);
+    expect(pickerLabel(r, 'job-spawn-folder')).toBe('b · Mac');
   });
 
   it('does not seed when there are no folder choices at all', async () => {

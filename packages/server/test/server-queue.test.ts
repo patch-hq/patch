@@ -238,6 +238,17 @@ describe('ServerQueue', () => {
       await hostFrame(q, state('running'));
       expect(() => q.enqueue('srf-1', input('L1'))).not.toThrow();
     });
+
+    test('a hand-over that fails says nothing: the queue is holding the message and tries again', async () => {
+      const q = make();
+      await hostFrame(q, state('idle'));
+      (q as unknown as { deps: ServerQueueDeps }).deps.sendTo = () => {
+        throw new Error('socket closed');
+      };
+      q.enqueue('srf-1', input('L1'));
+      expect(injected.filter((e) => e.type === 'chat.error')).toEqual([]);
+      expect(q.hasWaiting('c1')).toBe(true);
+    });
   });
 
   test('takes a side-branch or voice-device message like any other', async () => {

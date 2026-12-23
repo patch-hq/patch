@@ -291,9 +291,8 @@ describe('voiceController', () => {
     const echoed = tl.find((e) => e.role === 'user' && e.content === 'buy oat milk');
     expect(echoed).toBeDefined();
     // localId lets the persisted [voice • web] copy reconcile on replay; the turn
-    // is delivered (upload 200) so it renders as sent, not a perpetual "Sending…".
+    // is delivered (upload 200).
     expect(echoed?.localId).toBeTruthy();
-    expect(echoed?.deliveryPending).toBeFalsy();
     expect(useVoiceStore.getState().note).toBeNull();
   });
 

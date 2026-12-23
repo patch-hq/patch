@@ -1,3 +1,4 @@
+import { makeRefuseAway, type RefuseAway } from '../host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { ulid } from 'ulid';
@@ -46,6 +47,8 @@ export interface CoreArea {
   notificationLog: NotificationLog;
   /** What is live in each chat, and the one thing that changes a chat's row. */
   chatState: LiveChatState;
+  /** The refusal for a request that needs a host that is away; the one wording of it. */
+  refuseAway: RefuseAway;
   /** The account's read mark per chat; one source of unread for every surface. */
   readMarks: ReadMarkStore;
   /** The account's database: the record, the roster and search. */
@@ -184,6 +187,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     push,
     notificationLog,
     chatState,
+    refuseAway: makeRefuseAway(registry, chatState),
     readMarks,
     store,
     hostIngest,

@@ -1,17 +1,16 @@
 import type { PendingPermission } from './row.js';
-import { bump, ensureRow } from './draft.js';
+import { bump } from './draft.js';
 import { rowsStateOf } from '@patch/wire/rows';
 import type { Draft, Handlers } from './draft.js';
 
 /** `openCallIds` is the client's own guess at which calls are in flight; see `chat.state` and `chat.message` for where it clears. */
 function setOpenCalls(d: Draft, chatId: string, next: (open: string[]) => string[]): void {
-  const row = d.chats[chatId]!;
-  d.chats[chatId] = { ...row, openCallIds: next(row.openCallIds ?? []) };
+  const row = d.chats[chatId];
+  if (row) d.chats[chatId] = { ...row, openCallIds: next(row.openCallIds ?? []) };
 }
 
 export const sideHandlers: Handlers = {
   'chat.branches'(d, e) {
-    ensureRow(d, e.chatId);
     d.branchGraphs = {
       ...d.branchGraphs,
       [e.chatId]: { activeBranchId: e.activeBranchId, branches: e.branches },
@@ -105,7 +104,8 @@ export const sideHandlers: Handlers = {
       return;
     }
     // The server re-emits pending requests on every replay; `requestId` is the identity.
-    const row = ensureRow(d, e.chatId);
+    const row = d.chats[e.chatId];
+    if (!row) return;
     const held = d.timelines[e.chatId];
     if (
       row.pendingPermissions.some((p) => p.requestId === e.requestId) ||

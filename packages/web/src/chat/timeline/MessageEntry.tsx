@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import type { ComponentProps, JSX } from 'react';
 import {
   parseDecisionTurn,
   type TrackNav,
@@ -16,11 +16,11 @@ import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
 import { attemptPager } from '@patch/wire/rows';
 import {
   type ChatEventEntry,
-  hostNameOf,
-  outbox,
+  useDeliveryState,
+  useHostName,
+  type DeliveryState,
   useChatStore,
   useLinkDown,
-  usePresenceStore,
 } from '@patch/client';
 import { MessageEditor } from '../../components/composer/MessageEditor.js';
 import { MeetingEditChips } from '../../components/MeetingPanel.js';
@@ -56,16 +56,37 @@ import {
   retriedLabel,
 } from './messageParts.js';
 import { openPath } from '../../lib/open.js';
-import { NotSentLine, PendingLine } from './DeliveryStatus.js';
+import { DeliveryLine } from './DeliveryStatus.js';
 
-/** One message turn. */
-export function MessageEntry({
+/**
+ * One message turn. Only a turn this device sent and the log has not taken (or the server holds) follows the
+ * outbox; the others do not subscribe to it.
+ */
+export function MessageEntry(
+  props: Omit<ComponentProps<typeof MessageEntryBody>, 'delivery'>,
+): JSX.Element {
+  const { entry, chatId } = props;
+  return entry.role === 'user' && entry.localId && (entry.seq === undefined || entry.queued) ? (
+    <TrackedMessage {...props} localId={entry.localId} chatId={chatId} />
+  ) : (
+    <MessageEntryBody {...props} delivery={null} />
+  );
+}
+
+function TrackedMessage({
+  localId,
+  ...props
+}: Omit<ComponentProps<typeof MessageEntryBody>, 'delivery'> & { localId: string }): JSX.Element {
+  return <MessageEntryBody {...props} delivery={useDeliveryState(props.chatId, localId)} />;
+}
+
+function MessageEntryBody({
   entry,
   chatId,
   queuePos,
   queueScope,
   onPromoteHover,
-  hostOnline,
+  delivery,
   onUnqueue,
   onPromote,
   queuedDraft,
@@ -86,7 +107,8 @@ export function MessageEntry({
   queuePos?: number;
   queueScope?: 'send' | 'stay';
   onPromoteHover?(localId: string | null): void;
-  hostOnline?: boolean;
+  /** Where this message stands, for one this device sent and the log has not taken (`MessageEntry` supplies it). */
+  delivery: DeliveryState | null;
   onUnqueue?(localId: string): void;
   onPromote?(localId: string): void;
   /** The text in this queued message's open editor; absent while it is closed. */
@@ -119,7 +141,9 @@ export function MessageEntry({
     () => (pauseKey === undefined ? null : (JSON.parse(pauseKey) as CreditPause)),
     [pauseKey],
   );
-  const chip = queueChip({ position: queuePos ?? 1, delivery: entry.delivery, pause });
+  // A message held for an away host is said once, by its delivery line; the chip keeps what only it says.
+  const heldDelivery = entry.delivery?.reason === 'host_away' ? undefined : entry.delivery;
+  const chip = queueChip({ position: queuePos ?? 1, delivery: heldDelivery, pause });
   // Hover button + right-click "Open side thread" on ANY message, user or agent.
   const sideThreadMenu = useContextMenu();
   // What "Send to new chat" carries: the selection made inside this message when the menu was opened, else the whole message.
@@ -165,10 +189,7 @@ export function MessageEntry({
   // The meta strip names where and on what the turn ran: the chat's host and model.
   const agentRanTurn = entry.role !== 'user' && entry.messageAt !== undefined && !entry.voice;
   const metaModel = useChatStore((st) => st.chats[chatId]?.model ?? null);
-  const metaHost = usePresenceStore((st) => {
-    const hostId = useChatStore.getState().chats[chatId]?.hostId ?? '';
-    return hostNameOf(st.hosts[hostId], hostId).trim();
-  });
+  const metaHost = useHostName(useChatStore((st) => st.chats[chatId]?.hostId ?? ''));
   const { seq } = entry;
   const pager = attemptPager(entry, attemptAt);
   const setAttemptAt = (idx: number): void => {
@@ -217,7 +238,7 @@ export function MessageEntry({
   const readKey = `${chatId}:${entry.seq}`;
   return (
     <div
-      className={`msg msg-${entry.role}${entry.streaming ? ' streaming' : ''}${entry.queued ? ' queued' : ''}${entry.queued && queueScope ? ` scope-${queueScope}` : ''}${entry.queued && draft !== null ? ' queued-editing' : ''}${entry.deliveryPending || entry.upload ? ' sending' : ''}${entry.deliveryFailed || entry.turnFailure ? ' delivery-failed' : ''}${entry.transcribing ? ' transcribing' : ''}${entry.voice ? ' voice' : ''}${isLongUserMessage ? ' collapsible' : ''}${collapsed ? ' collapsed' : ''}${editable && draft === null ? ' has-edit' : ''}${editAnchor ? ' msg-edit-anchor' : ''}`}
+      className={`msg msg-${entry.role}${entry.streaming ? ' streaming' : ''}${entry.queued ? ' queued' : ''}${entry.queued && queueScope ? ` scope-${queueScope}` : ''}${entry.queued && draft !== null ? ' queued-editing' : ''}${delivery?.phase === 'sending' || delivery?.phase === 'uploading' ? ' sending' : ''}${delivery?.phase === 'notSent' || entry.turnFailure ? ' delivery-failed' : ''}${entry.transcribing ? ' transcribing' : ''}${entry.voice ? ' voice' : ''}${isLongUserMessage ? ' collapsible' : ''}${collapsed ? ' collapsed' : ''}${editable && draft === null ? ' has-edit' : ''}${editAnchor ? ' msg-edit-anchor' : ''}`}
       {...(settledTurn
         ? {
             onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => {
@@ -235,9 +256,8 @@ export function MessageEntry({
       data-queued={entry.queued ? 'true' : undefined}
       data-paused={entry.queued && pause ? 'true' : undefined}
       data-queue-scope={entry.queued ? queueScope : undefined}
-      data-delivery-pending={entry.deliveryPending ? 'true' : undefined}
-      data-waiting={entry.deliveryPending && !entry.queued && !hostOnline ? 'true' : undefined}
-      data-delivery-failed={entry.deliveryFailed ? 'true' : undefined}
+      data-waiting={delivery?.phase === 'waiting' ? 'true' : undefined}
+      data-delivery-failed={delivery?.phase === 'notSent' ? 'true' : undefined}
       data-turn-failed={entry.turnFailure ? 'true' : undefined}
       data-transcribing={entry.transcribing ? 'true' : undefined}
     >
@@ -448,40 +468,8 @@ export function MessageEntry({
           ) : null}
         </div>
       ) : null}
-      {/* A distinct delivery-status line for an OUTGOING turn we haven't yet observed take effect. */}
-      {/* Before it is sent, a turn with attachments says how its uploads are going. */}
-      {entry.upload && entry.localId ? (
-        entry.upload.failed ? (
-          <div className="delivery-status failed" data-testid="upload-failed">
-            <span data-testid="upload-status">Not uploaded</span>
-            <button
-              type="button"
-              className="delivery-retry"
-              data-testid="upload-retry"
-              onClick={() => outbox.retry(chatId, entry.localId!)}
-            >
-              Retry
-            </button>
-            <button
-              type="button"
-              className="icon-btn upload-discard"
-              data-testid="upload-discard"
-              aria-label="discard message"
-              title="Discard"
-              onClick={() => outbox.discard(chatId, entry.localId!)}
-            >
-              <CloseIcon />
-            </button>
-          </div>
-        ) : (
-          <div className="delivery-status" data-testid="upload-status" role="status">
-            {`Uploading ${entry.upload.done}/${entry.upload.total}`}
-          </div>
-        )
-      ) : entry.deliveryFailed ? (
-        <NotSentLine lane={chatId} localId={entry.localId} />
-      ) : entry.deliveryPending && !entry.queued ? (
-        <PendingLine hostOnline={hostOnline === true} />
+      {delivery && entry.localId ? (
+        <DeliveryLine chatId={chatId} localId={entry.localId} state={delivery} />
       ) : null}
       {/* The per-message meta strip: facts ABOUT the turn rather than of it. */}
       {canSideThread ||
@@ -524,7 +512,7 @@ export function MessageEntry({
           {entry.messageAt !== undefined ? (
             <span data-testid="msg-time">{formatMessageTime(entry.messageAt)}</span>
           ) : null}
-          {agentRanTurn && metaHost !== '' ? (
+          {agentRanTurn && metaHost !== null ? (
             <span data-testid="msg-meta-host">{metaHost}</span>
           ) : null}
           {agentRanTurn && metaModel ? <span data-testid="msg-meta-model">{metaModel}</span> : null}

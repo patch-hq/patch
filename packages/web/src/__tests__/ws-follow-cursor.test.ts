@@ -22,7 +22,7 @@ describe('Connection history cursor (I1-d1/d2)', () => {
   });
 
   it('follows the open chat from -1 when it has no rendered timeline (so seq 0 is not skipped)', async () => {
-    // A chat from GET /api/chats carries no stream state — emptyRow seeds
+    // A chat from GET /api/chats carries no stream state — newRow seeds
     // lastSeq:0 but the timeline is empty. The feed's `after` is EXCLUSIVE,
     // so following from 0 would drop the seq-0 user message: -1 when the
     // surface has seen nothing. The chat is the OPEN one because a

@@ -34,7 +34,6 @@ export function useSend(opts: {
 }) {
   const { chatId, ws, row, turnEdit, handleFork, endTurnEdit } = opts;
   const pushError = useUiStore((s) => s.pushError);
-  const [hookChecking, setHookChecking] = useState(false);
   const [hookBlock, setHookBlock] = useState<HookBlock | null>(null);
 
   // Echo the turn and queue it for delivery. `held` keeps it from delivery until
@@ -81,19 +80,10 @@ export function useSend(opts: {
     }
     // Echoed now and held back until the hook check lands, so Send never waits
     // on a server round trip; a block withdraws the echo again.
-    setHookChecking(true);
     const localId = await echoTurn(message, files ?? [], afterTurn, interrupt, true);
-    if (localId === null) {
-      setHookChecking(false);
-      return false;
-    }
+    if (localId === null) return false;
     if (dictated) markDictatedSend(localId);
-    let check: Awaited<ReturnType<typeof api.checkHooks>>;
-    try {
-      check = await api.checkHooks(chatId, message, files ?? []);
-    } finally {
-      setHookChecking(false);
-    }
+    const check = await api.checkHooks(chatId, message, files ?? []);
     if (check.decision === 'block') {
       outbox.discard(chatId, localId);
       setHookBlock({ message, files: files ?? [], results: check.results, afterTurn, interrupt });
@@ -131,7 +121,6 @@ export function useSend(opts: {
 
   return {
     handleSend,
-    hookChecking,
     hookBlock,
     handleHookSendAnyway,
     handleHookEdit,

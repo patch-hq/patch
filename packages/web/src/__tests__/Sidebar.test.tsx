@@ -255,6 +255,7 @@ describe('Sidebar', () => {
           online: true,
           lastSeenAt: null,
           host: null,
+          registeredName: 'mac',
           accounts: {},
           folders: null,
         },
@@ -263,6 +264,7 @@ describe('Sidebar', () => {
           online: false,
           lastSeenAt: null,
           host: null,
+          registeredName: 'box',
           accounts: {},
           folders: null,
         },
@@ -271,7 +273,7 @@ describe('Sidebar', () => {
     renderInRouter();
     const dot = screen.getByTestId('conn-dot');
     expect(dot.getAttribute('title')).toBe(
-      'This browser: connected\nServer: reachable\nHost d-box: offline\nHost d-mac: online',
+      'This browser: connected\nServer: reachable\nHost box: offline\nHost mac: online',
     );
   });
 
@@ -281,6 +283,7 @@ describe('Sidebar', () => {
       online,
       lastSeenAt,
       host: null,
+      registeredName: hostId,
       accounts: {},
       folders: null,
     });

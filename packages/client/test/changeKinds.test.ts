@@ -25,7 +25,7 @@ import {
   type ChangeName,
 } from '../src/index.js';
 import { clearDeviceCopies } from '../src/copy/deviceCopy.js';
-import { emptyRow } from '../src/chat/rows.js';
+import { newRow } from '../src/chat/rows.js';
 import { memory, wire } from './memory.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -109,7 +109,7 @@ describe('change kinds send an absolute value or a device-chosen id', () => {
   });
 
   it('applies to the row as it will read once the server has it', () => {
-    const row = { ...emptyRow('a', '/f'), lastMessageSeq: 9 };
+    const row = { ...newRow('a', 'h1', '/f'), lastMessageSeq: 9 };
     const apply = (n: ChangeName, b: unknown, r = row) =>
       (changeKinds[n] as { apply(r: typeof row, b: unknown, at: number): typeof row }).apply(
         r,
@@ -120,7 +120,9 @@ describe('change kinds send an absolute value or a device-chosen id', () => {
     expect(apply('chat.pin', { pinned: false })).toMatchObject({ pinned: false, pinnedAt: null });
     expect(apply('chat.rename', { name: 'z' }).name).toBe('z');
     expect(apply('chat.read', {}).readSeq).toBe(9);
-    expect(apply('chat.read', {}, emptyRow('a', '/f') as typeof row)).toEqual(emptyRow('a', '/f'));
+    expect(apply('chat.read', {}, newRow('a', 'h1', '/f') as typeof row)).toEqual(
+      newRow('a', 'h1', '/f'),
+    );
     expect(apply('chat.snooze', { snoozedUntil: 3 }).snoozedUntil).toBe(3);
     expect(apply('chat.hide', { hidden: true }).hidden).toBe(true);
     expect(apply('chat.archive', { archived: true }).status).toBe('archived');
@@ -288,7 +290,7 @@ describe('what a screen reads from the outbox', () => {
 
   it('draws the chat list with the changes applied', async () => {
     vi.spyOn(api, 'pinChat').mockReturnValue(new Promise(() => undefined));
-    const rows = [emptyRow('a', '/f')];
+    const rows = [newRow('a', 'h1', '/f')];
     const view = mount(() => useChatsWithChanges(rows));
     expect(view.current()).toBe(rows);
     await submit('chat.pin', { chatId: 'a', pinned: true });
@@ -298,7 +300,7 @@ describe('what a screen reads from the outbox', () => {
 
   it('a turn in the outbox is not a change to fold', () => {
     const turn = { kind: 'turn', chatId: 'a', localId: 't', at: 1, attempts: 0 } as never;
-    const rows = [emptyRow('a', '/f')];
+    const rows = [newRow('a', 'h1', '/f')];
     expect(foldChats(rows, [turn])).toBe(rows);
   });
 });

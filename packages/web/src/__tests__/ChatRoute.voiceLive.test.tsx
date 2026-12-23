@@ -13,7 +13,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '@patch/client';
+import { newRow, useChatStore } from '@patch/client';
 
 function renderChat(chatId: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -36,7 +36,8 @@ describe('ChatRoute — live voice-note (transcribing) bubble', () => {
   it('renders a live "transcribing" placeholder bubble for an in-flight voice note (empty content)', () => {
     const chatId = 'c-vn';
     // A voice note committed but not yet transcribed: empty content, transcribing.
-    useChatStore.getState().addTranscribingMessage(chatId, 'VN1', '/x/folder');
+    useChatStore.getState().adoptRow(newRow(chatId, 'd1', '/x/folder'));
+    useChatStore.getState().addTranscribingMessage(chatId, 'VN1');
     focusChat(chatId);
 
     renderChat(chatId);
@@ -48,7 +49,8 @@ describe('ChatRoute — live voice-note (transcribing) bubble', () => {
 
   it('once resolved, the same bubble shows the recognised text and drops the transcribing placeholder', () => {
     const chatId = 'c-vn2';
-    useChatStore.getState().addTranscribingMessage(chatId, 'VN2', '/x/folder');
+    useChatStore.getState().adoptRow(newRow(chatId, 'd1', '/x/folder'));
+    useChatStore.getState().addTranscribingMessage(chatId, 'VN2');
     useChatStore.getState().resolveTranscription(chatId, 'VN2', 'check the oven');
     focusChat(chatId);
 

@@ -18,8 +18,8 @@ async function fixMicrophone(): Promise<void> {
 
 function hostNameFor(chatId: string | undefined): string | undefined {
   const hostId = chatId === undefined ? undefined : useChatStore.getState().chats[chatId]?.hostId;
-  if (hostId === undefined || hostId === '') return undefined;
-  return hostNameOf(usePresenceStore.getState().hosts[hostId], hostId);
+  if (hostId === undefined) return undefined;
+  return hostNameOf(usePresenceStore.getState().hosts[hostId]) ?? undefined;
 }
 
 /** The failure's one sentence, for the call strip. */

@@ -61,7 +61,8 @@ export function SpeechSetupModal(): JSX.Element | null {
   }, [request, downloading, whisper?.state, close]);
 
   if (!request) return null;
-  const name = host ? hostLabel(host) : 'this host';
+  const name = host ? hostLabel(host) : null;
+  const on = name === null ? '' : ` on ${name}`;
 
   async function saveKey(): Promise<void> {
     const value = key.trim();
@@ -103,7 +104,7 @@ export function SpeechSetupModal(): JSX.Element | null {
       className="modal-card confirm-modal"
       onClose={close}
     >
-      <h2 className="modal-title">Meetings need speech set up on {name}</h2>
+      <h2 className="modal-title">Meetings need speech set up{on}</h2>
       <p className="modal-message">Choose one. The meeting starts once it is ready.</p>
       <p className="modal-message">Add a speech API key (Groq)</p>
       <input
@@ -127,7 +128,7 @@ export function SpeechSetupModal(): JSX.Element | null {
         </button>
       </div>
       <p className="modal-message">
-        Or download the local voice models (about {localGb} GB on {name})
+        Or download the local voice models (about {localGb} GB{on})
       </p>
       {downloading ? (
         <p className="modal-message" data-testid="speech-setup-progress">

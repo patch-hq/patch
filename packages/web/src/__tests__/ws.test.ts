@@ -17,6 +17,7 @@ import {
   type Connection,
   usePreferencesStore,
   requirePreferences,
+  newRow,
 } from '@patch/client';
 import { setActiveWs, getActiveWs } from '../api/ws.js';
 import { serverWsUrl } from '../lib/serverOrigin.js';
@@ -75,12 +76,14 @@ afterEach(() => {
 });
 
 describe('Connection connection lifecycle', () => {
-  it('connect() transitions presence to connecting then connected on open', async () => {
+  it('connect() transitions presence to connecting, then connected once the server greets', async () => {
     const ws = createWebConnection();
     ws.connect();
     expect(usePresenceStore.getState().connection).toBe('connecting');
     await Promise.resolve();
     FakeWS.instances[0]!.open();
+    expect(usePresenceStore.getState().connection).toBe('connecting');
+    FakeWS.instances[0]!.receive(authOk);
     expect(usePresenceStore.getState().connection).toBe('connected');
     ws.close();
   });
@@ -109,6 +112,7 @@ describe('Connection connection lifecycle', () => {
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
     fake.open();
+    fake.receive(authOk);
     expect(usePresenceStore.getState().connection).toBe('connected');
     // Server drops the connection (not a user-initiated ws.close()).
     fake.close();
@@ -119,13 +123,14 @@ describe('Connection connection lifecycle', () => {
     ws.close();
   });
 
-  it('a going-away notice redials at once and shows Restarting with the target version', async () => {
+  it('a going-away notice redials at once and shows Updating until the server greets again', async () => {
     vi.useFakeTimers();
     const { ws, fake } = await connectAndOpen();
+    fake.receive(authOk);
     fake.close(4503, 'server restarting into 1.2.4');
     // No timer advance: the redial is immediate, not a backoff step.
     expect(FakeWS.instances.length).toBe(2);
-    expect(usePresenceStore.getState().restarting?.version).toBe('1.2.4');
+    expect(usePresenceStore.getState().updating).toBe(true);
     // The server is still down: retries are a flat 250ms, not 1s, 2s, 4s...
     FakeWS.instances[1]!.close(1006, '');
     vi.advanceTimersByTime(250);
@@ -133,18 +138,21 @@ describe('Connection connection lifecycle', () => {
     FakeWS.instances[2]!.close(1006, '');
     vi.advanceTimersByTime(250);
     expect(FakeWS.instances.length).toBe(4);
-    expect(usePresenceStore.getState().restarting?.version).toBe('1.2.4');
+    expect(usePresenceStore.getState().updating).toBe(true);
     // Back: the state clears the moment the connection returns.
     FakeWS.instances[3]!.open();
-    expect(usePresenceStore.getState().restarting).toBeNull();
+    expect(usePresenceStore.getState().updating).toBe(true);
+    FakeWS.instances[3]!.receive(authOk);
+    expect(usePresenceStore.getState().updating).toBe(false);
     ws.close();
   });
 
   it('an unplanned drop is not a restart and keeps the normal backoff', async () => {
     vi.useFakeTimers();
     const { ws, fake } = await connectAndOpen();
+    fake.receive(authOk);
     fake.close(1006, '');
-    expect(usePresenceStore.getState().restarting).toBeNull();
+    expect(usePresenceStore.getState().updating).toBe(false);
     expect(FakeWS.instances.length).toBe(1);
     vi.advanceTimersByTime(1000);
     expect(FakeWS.instances.length).toBe(2);
@@ -154,6 +162,7 @@ describe('Connection connection lifecycle', () => {
   // spec/12 § Connection diagnostics screen — connection forensics + Retry now.
   it('records connection forensics: an open clears the failure counters, a close counts and explains itself', async () => {
     const { ws, fake } = await connectAndOpen();
+    fake.receive(authOk);
     expect(usePresenceStore.getState().everConnected).toBe(true);
     expect(usePresenceStore.getState().wsUrl).toBe('ws://localhost:3000/ws');
     expect(usePresenceStore.getState().failedAttempts).toBe(0);
@@ -504,6 +513,8 @@ describe('Connection message dispatch — frames from a NEWER host (spec/03 § F
   it('renders a chat.state carrying a field this build has never heard of', async () => {
     vi.useFakeTimers();
     const { fake } = await connectAndOpen();
+    // State updates a chat the surface already lists; it never creates one.
+    useChatStore.getState().adoptRow(newRow('c1', 'd1', '~/x'));
 
     fake.receive({
       type: 'chat.state',

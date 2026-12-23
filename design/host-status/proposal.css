@@ -1,0 +1,4 @@
+#root { display: flex; flex-direction: column; height: 100vh; }
+#root > .three-col { flex: 1; min-height: 0; height: auto !important; }
+#root > .banner-shell { order: 1; }
+@media (max-width: 760px) { .sb, .sidebar-backdrop { display: none !important; } }

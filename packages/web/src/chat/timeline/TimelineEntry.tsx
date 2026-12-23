@@ -1,12 +1,7 @@
 import type { JSX } from 'react';
 import { memo } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  isTransientChatError,
-  isTurnFailureCode,
-  ASK_USER_QUESTION,
-  type TrackNav,
-} from '@patch/wire';
+import { isTurnFailureCode, ASK_USER_QUESTION, type TrackNav } from '@patch/wire';
 import { inboundOf } from '@patch/wire/rows';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
 import { CONNECT_PATH } from '../../components/ClaudeDisconnectedBanner.js';
@@ -32,7 +27,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   queuePos,
   queueScope,
   onPromoteHover,
-  hostOnline,
   onPermission,
   onApproveAll,
   onQuestionAnswer,
@@ -66,7 +60,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   /** While a ↑ is hovered: `send` = goes with it, `stay` = stays queued. */
   queueScope?: 'send' | 'stay';
   onPromoteHover?(localId: string | null): void;
-  hostOnline?: boolean;
   onPermission(
     requestId: string,
     approve: boolean,
@@ -134,7 +127,6 @@ export const TimelineEntry = memo(function TimelineEntry({
         {...(queuePos !== undefined ? { queuePos } : {})}
         {...(queueScope ? { queueScope } : {})}
         {...(onPromoteHover ? { onPromoteHover } : {})}
-        {...(hostOnline !== undefined ? { hostOnline } : {})}
         {...(onUnqueue ? { onUnqueue } : {})}
         {...(onPromote ? { onPromote } : {})}
         {...(queuedDraft !== undefined ? { queuedDraft } : {})}
@@ -180,13 +172,6 @@ export const TimelineEntry = memo(function TimelineEntry({
     );
   }
   if (entry.kind === 'error') {
-    if (isTransientChatError(entry.errorCode)) {
-      return (
-        <div className="host-line" data-testid="host-connection-lost">
-          Host connection lost
-        </div>
-      );
-    }
     if (entry.errorCode !== undefined && isTurnFailureCode(entry.errorCode)) {
       return (
         <TurnFailure

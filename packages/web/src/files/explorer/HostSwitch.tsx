@@ -23,7 +23,7 @@ export function HostSwitch({ onPicked }: { onPicked: () => void }): JSX.Element 
           }}
         >
           <Server size={14} aria-hidden />
-          {hostNameOf(h, h.hostId)}
+          {hostNameOf(h)}
           {h.online ? null : <span className="p">offline</span>}
           {h.hostId === current ? <Check size={14} aria-hidden /> : null}
         </button>

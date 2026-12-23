@@ -4,9 +4,8 @@ import { errorCopy } from '@patch/wire';
 import { isLogged, loggedOf } from '@patch/wire/rows';
 import {
   type ChatEventEntry,
-  hostNameOf,
+  useHostName,
   useChatStore,
-  usePresenceStore,
   usePreferencesStore,
   usePreference,
 } from '@patch/client';
@@ -93,7 +92,7 @@ export function PermissionCard({
   const storedForHost = rendererFor(entry.tool)?.allowStoredForHost === true;
   const namesHost = rendererFor(entry.tool)?.allowNamesHost === true;
   const hostId = useChatStore((st) => st.chats[chatId]?.hostId ?? '');
-  const hostName = usePresenceStore((st) => hostNameOf(st.hosts[hostId], hostId).trim());
+  const hostName = useHostName(hostId);
   const offerSessionAllow = storedForHost || permissionMode !== 'bypassPermissions';
   function approveAndResumeBypass(requestId: string): void {
     onPermission(requestId, true);

@@ -1,4 +1,4 @@
-import { hostNameOf, usePresenceStore } from '@patch/client';
+import { useHostName } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useRef } from 'react';
 import { wakeHoldText } from '@patch/wire';
@@ -13,8 +13,8 @@ export function WakeHoldBubble({
 }: {
   row: import('@patch/client').ChatRow;
 }): JSX.Element | null {
-  const host = usePresenceStore((st) => hostNameOf(st.hosts[row.hostId], row.hostId).trim());
-  if (row.waitingForWakeSince == null) return null;
+  const host = useHostName(row.hostId);
+  if (row.waitingForWakeSince == null || host === null) return null;
   return (
     <div className="sysline-group" data-testid="wake-hold-bar">
       <SystemLine

@@ -130,10 +130,10 @@ export function notSentReason(entry: QueueEntry, now = Date.now()): string | nul
 }
 
 export interface QueueStats {
-  /** Entries still going out. */
+  /** Entries held because they cannot go now. */
   waiting: number;
   notSent: number;
-  /** When the next waiting entry reaches its hour, for one re-render at that moment; null with none waiting. */
+  /** When the next unsent entry reaches its hour, for one re-render at that moment; null with none. */
   nextExpiry: number | null;
 }
 
@@ -141,7 +141,11 @@ export interface QueueStats {
  * Counted by what the person did: a new chat is one action, though it holds a spawn and its first turn,
  * so a turn in a lane that still holds the spawn adds nothing of its own.
  */
-export function statsOf(entries: Iterable<QueueEntry>, now: number): QueueStats {
+export function statsOf(
+  entries: Iterable<QueueEntry>,
+  now: number,
+  isHeld: (entry: QueueEntry) => boolean,
+): QueueStats {
   const stats: QueueStats = { waiting: 0, notSent: 0, nextExpiry: null };
   const all = [...entries];
   const spawning = new Set(
@@ -153,7 +157,7 @@ export function statsOf(entries: Iterable<QueueEntry>, now: number): QueueStats 
       stats.notSent += 1;
       continue;
     }
-    stats.waiting += 1;
+    if (isHeld(entry)) stats.waiting += 1;
     if (entry.attempts === 0) {
       const at = expiresAt(entry);
       stats.nextExpiry = stats.nextExpiry === null ? at : Math.min(stats.nextExpiry, at);

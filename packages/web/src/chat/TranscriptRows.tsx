@@ -22,7 +22,6 @@ export interface TranscriptView {
   chatId: string;
   row: ChatRow;
   model: TranscriptModel;
-  hostOnline: boolean;
   actions: ChatActions;
   turns: TurnActions;
   handleAttemptAt: (seq: number, idx: number, lastSeq: number) => void;
@@ -107,7 +106,6 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
               ? { queueScope: queuePos <= model.promoteHoverPos ? 'send' : 'stay' }
               : {})}
             onPromoteHover={a.setPromoteHover}
-            hostOnline={v.hostOnline}
             onPermission={a.handlePermission}
             onApproveAll={a.handleApproveAllPending}
             onQuestionAnswer={a.handleQuestionAnswer}
