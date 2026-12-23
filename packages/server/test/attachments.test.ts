@@ -6,7 +6,7 @@
 // FALLBACK error paths (unknown chat, missing auth, host error).
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
@@ -98,7 +98,12 @@ describe('composer attachments', () => {
         );
       }
     };
-    const built = await buildAll({ logger: opts.logger ?? false, registry, hostLink });
+    const built = await buildAll({
+      logger: opts.logger ?? false,
+      registry,
+      hostLink,
+      hostAway: { graceMs: 0 },
+    });
     // Seed a chat so the route sees it as existing.
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     const credential = await mintSurfaceCredential({
@@ -608,6 +613,27 @@ describe('composer attachments', () => {
       });
       expect(res.statusCode).toBe(500);
       expect((res.json() as { error: string }).error).toBe('internal');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('says at once that the host is offline, naming it, and keeps nothing', async () => {
+    const { built, credential, hostLink, storeRequests, attachmentsDir } = await makeApp();
+    try {
+      hostLink.setHostId('d1');
+      hostLink.setStatus('offline');
+      const mp = multipart('shot.png', 'image/png', PNG);
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/attachment',
+        headers: { authorization: `Bearer ${credential}`, ...mp.headers },
+        payload: mp.payload,
+      });
+      expect(res.statusCode).toBe(503);
+      expect(res.json()).toMatchObject({ error: 'host_offline', hostId: 'd1' });
+      expect(storeRequests).toHaveLength(0);
+      expect(existsSync(join(attachmentsDir, 'c1'))).toBe(false);
     } finally {
       await built.app.close();
     }

@@ -4,7 +4,7 @@
 // says so here too, with Retry or Resume where they apply.
 
 import React from 'react';
-import { Pressable, Text, View, type ViewInstance } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { ChevronDown, Pause, Phone, PhoneOff, Play, RotateCw } from 'lucide-react-native';
 import { callActivity, callBarView } from '@patch/wire/call-bar';
 import { callElapsedMs } from '@patch/wire/audio';
@@ -20,7 +20,7 @@ import { fonts, useTheme } from '../lib/theme';
 import { useVoiceStore } from '../stores/voiceStore';
 import { placeCall } from './placeCall';
 import { Waveform } from '../components/CallParts';
-import type { Anchor } from '../lib/popoverPlace';
+import { usePopover } from '../components/ui/Popover';
 import {
   CallOutputMenu,
   OUTPUT_ICON,
@@ -191,23 +191,20 @@ function OutputButton(): React.ReactElement | null {
   const colors = useTheme();
   const current = useCurrentCallOutput();
   const pending = useVoiceStore((s) => s.callOutputPending) !== null;
-  const button = React.useRef<ViewInstance>(null);
-  const [menu, setMenu] = React.useState<Anchor | null>(null);
+  const menu = usePopover();
   if (current === null) return null;
   const Icon = OUTPUT_ICON[current.kind];
   return (
     <>
       <Pressable
-        ref={button}
+        ref={menu.ref}
         testID="call-output"
-        onPress={() =>
-          button.current?.measureInWindow((x, y, width, height) => setMenu({ x, y, width, height }))
-        }
+        onPress={menu.open}
         accessibilityRole="button"
         accessibilityLabel={
           pending ? 'Audio output: changing' : `Audio output: ${outputLabel(current)}`
         }
-        accessibilityState={{ expanded: menu !== null, busy: pending }}
+        accessibilityState={{ expanded: menu.isOpen, busy: pending }}
         style={{ ...buttonStyle(colors.paper), maxWidth: '55%' }}
       >
         {pending ? <Spinner color={colors.ink2} /> : <Icon size={18} color={colors.ink2} />}
@@ -216,7 +213,7 @@ function OutputButton(): React.ReactElement | null {
         </Text>
         <ChevronDown size={16} color={colors.ink2} />
       </Pressable>
-      <CallOutputMenu anchor={menu} onDismiss={() => setMenu(null)} />
+      <CallOutputMenu of={menu} />
     </>
   );
 }

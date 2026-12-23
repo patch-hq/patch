@@ -1266,10 +1266,14 @@ describe('Composer', () => {
       const file = new File(['bytes'], 'photo.png', { type: 'image/png' });
       fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } });
       await waitFor(() =>
-        expect(api.uploadAttachment).toHaveBeenCalledWith('c1', {
-          name: 'photo.png',
-          source: file,
-        }),
+        expect(api.uploadAttachment).toHaveBeenCalledWith(
+          'c1',
+          {
+            name: 'photo.png',
+            source: file,
+          },
+          expect.any(AbortSignal),
+        ),
       );
       await waitFor(() =>
         expect(screen.getByTestId('composer-attachment').className).not.toContain('uploading'),

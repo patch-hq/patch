@@ -13,21 +13,21 @@
 // the system-bar inset), so the two add up to the keyboard's top edge.
 // Every in-tree screen gets the old behaviour back without knowing about it;
 // nothing else in the tree should pad for the keyboard on Android. iOS keeps
-// its per-screen KeyboardAvoidingViews and gets 0 here.
+// its per-screen KeyboardAvoidingViews, and its keyboard height is measured
+// from the screen's bottom edge.
 
 import React from 'react';
-import { Keyboard, Platform, type KeyboardEvent } from 'react-native';
+import { Keyboard, type KeyboardEvent } from 'react-native';
 
 /** Bottom padding for the root: the nav bar, plus the keyboard above it when it is up. */
 export function rootBottomInset(navBarInset: number, keyboardHeight: number): number {
   return navBarInset + keyboardHeight;
 }
 
-/** The keyboard's current height in dp on Android; always 0 on iOS. */
-export function useAndroidKeyboardHeight(): number {
+/** The keyboard's current height, 0 while it is away. */
+export function useKeyboardHeight(): number {
   const [height, setHeight] = React.useState(0);
   React.useEffect(() => {
-    if (Platform.OS !== 'android') return;
     const show = Keyboard.addListener('keyboardDidShow', (e: KeyboardEvent) =>
       setHeight(e.endCoordinates.height),
     );

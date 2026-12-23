@@ -172,14 +172,11 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     expect(findHost(r.root, byLabel('Send message')).props['disabled']).toBe(false);
   });
 
-  it('WS connected but host offline: attach/mic disabled (named reason), Send still enabled but QUEUED', async () => {
+  it('WS connected but host offline: mic disabled (named reason), + usable, Send still enabled but QUEUED', async () => {
     setPresence('connected', 'offline');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const reason = 'Host offline — paused until your host reconnects.';
-    // The + in the field carries the attach controls, and the reason.
-    const attachButtons = findAllHost(r.root, byLabel(`Attach unavailable — ${reason}`));
-    expect(attachButtons).toHaveLength(1);
-    for (const b of attachButtons) expect(b.props['disabled']).toBe(true);
+    expect(findHost(r.root, byLabel('Add to message')).props['disabled']).toBe(false);
     // The mic is never a disabled Pressable — that would let the tap fall
     // through to the text field and raise the keyboard (spec/15 § Composer).
     expect(
@@ -197,12 +194,10 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     expect(submitSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('WS connecting: attach/voice disabled with "Connecting…"; text still types and sends (queued)', async () => {
+  it('WS connecting: voice disabled, + usable, with "Connecting…"; text still types and sends (queued)', async () => {
     setPresence('connecting', 'unknown');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
-    for (const b of findAllHost(r.root, byLabel('Attach unavailable — Connecting…'))) {
-      expect(b.props['disabled']).toBe(true);
-    }
+    expect(findHost(r.root, byLabel('Add to message')).props['disabled']).toBe(false);
     expect(
       findHost(r.root, byLabel('Dictate unavailable — Connecting…')).props['accessibilityState'],
     ).toEqual({ disabled: true });
@@ -221,11 +216,11 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     expect(outbox.list()).toHaveLength(1);
   });
 
-  it('WS offline: attach/voice named "Needs a connection"; send stays queued+enabled', () => {
+  it('WS offline: voice named "Needs a connection"; send stays queued+enabled', () => {
     setPresence('offline', 'unknown');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const reason = 'Needs a connection';
-    expect(findAllHost(r.root, byLabel(`Attach unavailable — ${reason}`))).toHaveLength(1);
+    expect(findAllHost(r.root, byLabel(`Dictate unavailable — ${reason}`))).toHaveLength(1);
     expect(findHost(r.root, byType('TextInput')).props['placeholder']).toBe('Message');
     const input = findHost(r.root, byType('TextInput'));
     input.props['onChangeText']('hi');
@@ -234,11 +229,11 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     expect(send.props['disabled']).toBe(false);
   });
 
-  it('WS reconnecting: attach/voice named "Needs a connection"; send stays queued+enabled', () => {
+  it('WS reconnecting: voice named "Needs a connection"; send stays queued+enabled', () => {
     setPresence('reconnecting', 'unknown');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const reason = 'Needs a connection';
-    expect(findAllHost(r.root, byLabel(`Attach unavailable — ${reason}`))).toHaveLength(1);
+    expect(findAllHost(r.root, byLabel(`Dictate unavailable — ${reason}`))).toHaveLength(1);
     const input = findHost(r.root, byType('TextInput'));
     input.props['onChangeText']('hi');
     update(r, <Composer chatId="c1" folder="work" />);
@@ -250,19 +245,12 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     setPresence('connected', 'unknown');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const reason = 'Connecting to host…';
-    expect(findAllHost(r.root, byLabel(`Attach unavailable — ${reason}`))).toHaveLength(1);
+    expect(findAllHost(r.root, byLabel(`Dictate unavailable — ${reason}`))).toHaveLength(1);
   });
 
-  it('pressing a disabled attach/mic button never opens the picker or starts a note', () => {
+  it('pressing a disabled mic button never starts a note', () => {
     setPresence('connected', 'offline'); // disabled = true
     const r = renderRN(<Composer chatId="c1" folder="work" />);
-    // The Pressable stub itself withholds onPress when disabled=true, so
-    // there is nothing to press — assert that directly (belt + braces with
-    // the guard clause inside each handler body).
-    const img = findAllHost(r.root, byType('Pressable')).find((p) =>
-      String(p.props['accessibilityLabel']).startsWith('Attach unavailable'),
-    );
-    expect(img?.props['onPress']).toBeUndefined();
     // The mic keeps its handlers (so a tap never falls through to the text
     // field), and each one does nothing while it is unavailable.
     const mic = findAllHost(r.root, byType('Pressable')).find((p) =>

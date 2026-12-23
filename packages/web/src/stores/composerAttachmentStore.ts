@@ -21,13 +21,13 @@ const files: AttachmentFiles<File> = {
     ...(file.type.startsWith('image/') ? { preview: URL.createObjectURL(file) } : {}),
   }),
   releasePreview: (url) => URL.revokeObjectURL(url),
-  upload: async (target, file) => {
+  upload: async (target, file, signal) => {
     // The original is stored and shown; the agent gets a copy within its vision limits.
     const small = file.type.startsWith('image/') ? await downscaleImageFile(file) : file;
     const model = small === file ? undefined : small;
     return target.kind === 'chat'
-      ? api.uploadAttachment(target.chatId, attachmentFile(file, model))
-      : api.uploadNewChatDraftAttachment(target.draftId, attachmentFile(file, model));
+      ? api.uploadAttachment(target.chatId, attachmentFile(file, model), signal)
+      : api.uploadNewChatDraftAttachment(target.draftId, attachmentFile(file, model), signal);
   },
   remove: (target, id) =>
     target.kind === 'chat'
@@ -36,8 +36,12 @@ const files: AttachmentFiles<File> = {
   detach: (chatId, ids) => api.detachAttachments(chatId, ids),
 };
 
-export const { useComposerAttachmentStore, waitForAttachmentUpload, landedKey } =
-  createAttachmentStore(files);
+export const {
+  useComposerAttachmentStore,
+  waitForAttachmentUpload,
+  endAttachmentUpload,
+  landedKey,
+} = createAttachmentStore(files);
 
 export const webDraftsPlatform: DraftsPlatform = {
   attachments: useComposerAttachmentStore,

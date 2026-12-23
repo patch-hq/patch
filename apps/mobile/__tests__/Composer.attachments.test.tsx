@@ -362,14 +362,20 @@ describe('Composer — camera (take a photo)', () => {
     expect(refs).toEqual([expect.objectContaining({ name: 'shot.jpg', kind: 'image' })]);
   });
 
-  it('the + is disabled with a reason when the host is offline', () => {
-    usePresenceStore.setState({ connection: 'connected', hostOnline: false, hostsSeeded: true });
+  // The + did nothing while the phone or the chat's computer was away; a file added then waits (spec/12 § Offline).
+  it.each([
+    ['the host is offline', { connection: 'connected', hostOnline: false }],
+    ['the phone is offline', { connection: 'offline', hostOnline: false }],
+    ['the link is connecting', { connection: 'connecting', hostOnline: false }],
+  ] as const)('the + opens the camera while %s', async (_when, state) => {
+    usePresenceStore.setState({ ...state, hostsSeeded: true });
+    launchCameraSpy.mockResolvedValue({ canceled: true, assets: null });
     const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const btn = findAllHost(r.root, byType('Pressable')).find((p) =>
-      String(p.props['accessibilityLabel']).startsWith('Attach unavailable'),
-    );
-    expect(btn).toBeTruthy();
-    expect(btn!.props['disabled']).toBe(true);
+    await actAsync(async () => {
+      pickFromAddMenu(r.root, 'camera');
+      await flush();
+    });
+    expect(launchCameraSpy).toHaveBeenCalled();
   });
 });
 
@@ -535,39 +541,6 @@ describe('Composer — document picker (attach any file button)', () => {
 // identical pattern + comment on the mic guard in Composer.core.test.tsx).
 // Reached the same way: the RAW handler off the COMPOSITE Pressable, bypassing
 // Pressable's own disabled-gating.
-describe('Composer — attach handler internal disabled guards (defensive, normally unreachable via UI)', () => {
-  const offline = (): void =>
-    usePresenceStore.setState({
-      connection: 'connected',
-      hostOnline: false,
-      hostsSeeded: true,
-      accountId: null,
-      surfaceId: null,
-    });
-
-  it("the camera item's guard bails without requesting permission / opening the camera", () => {
-    offline();
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    pickFromAddMenu(r.root, 'camera');
-    expect(requestCameraPermSpy).not.toHaveBeenCalled();
-    expect(launchCameraSpy).not.toHaveBeenCalled();
-  });
-
-  it("the image item's guard bails without requesting permission / opening the picker", () => {
-    offline();
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    pickFromAddMenu(r.root, 'image');
-    expect(requestPermSpy).not.toHaveBeenCalled();
-  });
-
-  it("the file item's guard bails without opening the document picker", () => {
-    offline();
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    pickFromAddMenu(r.root, 'file');
-    expect(getDocumentSpy).not.toHaveBeenCalled();
-  });
-});
-
 describe('Composer — removing an attachment', () => {
   it('the X button removes just that attachment', async () => {
     launchLibrarySpy.mockResolvedValue({
@@ -649,10 +622,14 @@ describe('Composer — upload-on-send', () => {
       findHost(r.root, byLabel('Send message')).props['onPress']();
       await flush();
     });
-    expect(uploadAttachmentSpy).toHaveBeenCalledWith('c1', {
-      name: 'doc.pdf',
-      source: { uri: 'file:///doc.pdf', mimeType: 'application/pdf' },
-    });
+    expect(uploadAttachmentSpy).toHaveBeenCalledWith(
+      'c1',
+      {
+        name: 'doc.pdf',
+        source: { uri: 'file:///doc.pdf', mimeType: 'application/pdf' },
+      },
+      expect.any(AbortSignal),
+    );
     expect(submitSpy).toHaveBeenCalledTimes(1);
   });
 

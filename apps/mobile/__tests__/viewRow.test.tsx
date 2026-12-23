@@ -163,7 +163,9 @@ describe('grouping icon and menu', () => {
     const r = renderRN(<SidebarViewRow />);
     findHost(r.root, byTestId('chats-grouping-button')).props['onPress']();
     // The Pressable stub measures the icon at y 300, height 40.
-    expect(flat(findHost(r.root, byTestId('chats-grouping-menu')))['top']).toBe(348);
+    expect(
+      findHost(r.root, byTestId('chats-grouping-menu')).parent!.parent!.props['style'].top,
+    ).toBe(348);
   });
 
   it('offers Project and Status, and Tasks only while Tasks is on', () => {

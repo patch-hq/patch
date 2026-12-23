@@ -7,10 +7,11 @@ import { AnchoredMenu } from '../AnchoredMenu';
 import { childPath } from '../../lib/filePaths';
 import { useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
+import { usePopover } from '../ui/Popover';
 import { HeaderButton } from './FilesHeader';
 import { NameDialog } from './NameDialog';
 
-type Step = 'menu' | 'file' | 'folder' | null;
+type Step = 'file' | 'folder' | null;
 
 export function FolderMenu({
   hostId,
@@ -22,18 +23,20 @@ export function FolderMenu({
   onCreated(path: string, kind: 'file' | 'dir'): void;
 }): React.ReactElement {
   const colors = useTheme();
+  const menu = usePopover();
   const [step, setStep] = React.useState<Step>(null);
   const favourite = useFavourites(hostId, 'dir').includes(path);
   return (
     <>
       <HeaderButton
+        ref={menu.ref}
         testID="folder-menu"
         label="More"
         icon={<MoreHorizontal size={22} color={colors.ink} />}
-        onPress={() => setStep('menu')}
+        onPress={menu.open}
       />
       <AnchoredMenu
-        visible={step === 'menu'}
+        of={menu}
         items={[
           { id: 'file', label: 'New file', testID: 'folder-menu-file' },
           { id: 'folder', label: 'New folder', testID: 'folder-menu-folder' },
@@ -45,13 +48,11 @@ export function FolderMenu({
         ]}
         onSelect={(id) => {
           if (id === 'favourite') {
-            setStep(null);
             setFavourite(hostId, path, 'dir', !favourite).catch((err: unknown) =>
               useUiStore.getState().pushNotice('Favourites not saved', String(err)),
             );
           } else setStep(id === 'file' ? 'file' : 'folder');
         }}
-        onDismiss={() => setStep(null)}
       />
       {step === 'file' || step === 'folder' ? (
         <NameDialog

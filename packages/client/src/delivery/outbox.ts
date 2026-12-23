@@ -63,10 +63,10 @@ export const outbox = new Outbox({
     platform().toast.error(errorCopy.failed('send'), {
       detail: `${key} is unreadable: ${error.message}`,
     }),
-  promote: (entry) => deliveryPlatform().outbox.promote(entry),
-  upload: (entry, file) =>
+  promote: (entry, signal) => deliveryPlatform().outbox.promote(entry, signal),
+  upload: (entry, file, signal) =>
     deliveryPlatform()
-      .outbox.upload(entry, file)
+      .outbox.upload(entry, file, signal)
       .catch((e: unknown) => {
         throw asOutboxFailure(e, 'host', false);
       }),

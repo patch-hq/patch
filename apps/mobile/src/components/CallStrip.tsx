@@ -37,7 +37,7 @@ import {
 import { callElapsedMs } from '@patch/wire/audio';
 import { errorCopy } from '@patch/wire';
 import { useVoiceStore } from '../stores/voiceStore';
-import { useAnchor } from '../lib/popoverPlace';
+import { usePopover } from './ui/Popover';
 import { CallOutputMenu, OUTPUT_ICON, outputLabel, useCurrentCallOutput } from './CallOutputMenu';
 import { useChatStore, useExperimental, useNow } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
@@ -127,7 +127,7 @@ export function CallStrip(): React.ReactElement | null {
   const muted = useVoiceStore((s) => s.callMuted);
   const current = useCurrentCallOutput();
   const outputPending = useVoiceStore((s) => s.callOutputPending) !== null;
-  const output = useAnchor();
+  const output = usePopover();
   const phase = useVoiceStore((s) => s.callPhase);
   const mode = useVoiceStore((s) => s.callMode);
   const error = useVoiceStore((s) => s.callError);
@@ -287,7 +287,7 @@ export function CallStrip(): React.ReactElement | null {
                   }
                   icon={OUTPUT_ICON[current.kind]}
                   busy={outputPending}
-                  look={output.anchor !== null ? 'open' : 'plain'}
+                  look={output.isOpen ? 'open' : 'plain'}
                   onPress={output.open}
                 />
               ) : null}
@@ -372,7 +372,7 @@ export function CallStrip(): React.ReactElement | null {
           {warningText}
         </Text>
       ) : null}
-      <CallOutputMenu anchor={output.anchor} onDismiss={output.close} />
+      <CallOutputMenu of={output} />
       {detailOpen ? (
         <View
           testID="call-details"

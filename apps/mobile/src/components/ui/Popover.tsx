@@ -1,59 +1,144 @@
-// A floating card over a clear scrim: the shell of every menu and picker. `place` comes from
-// `usePopoverPlace`; the children are the card's content.
+// A floating card attached to the control that opened it: the shell of every menu and picker.
+//
+//   const menu = usePopover();
+//   <Pressable ref={menu.ref} onPress={menu.open} />
+//   <Popover of={menu} …>…</Popover>
+//
+// Where it goes is decided here from where the control is on screen, never by the caller.
 import React from 'react';
-import { Text, View } from 'react-native';
-import type { PopoverPlace } from '../../lib/popoverPlace';
+import {
+  BackHandler,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type ViewInstance,
+} from 'react-native';
+import { MARGIN, placeBeside, type PopoverPlace, type Rect } from '../../lib/popoverPlace';
+import { registerOverlay } from '../../lib/stallWatchdog';
 import { fonts, radii, shadows, space, textMin, useTheme } from '../../lib/theme';
-import { Overlay } from './Overlay';
+import { InPopoverHost } from './PopoverHost';
 
-export function Popover({
+const MIN_WIDTH = 200;
+/** The least width of a list with a search field, so it holds still while its rows are filtered. */
+export const SEARCH_LIST_WIDTH = 320;
+
+export interface PopoverControl {
+  /** Goes on the control the popover opens from. */
+  ref: React.RefObject<ViewInstance | null>;
+  isOpen: boolean;
+  open: () => void;
+  close: () => void;
+}
+
+export function usePopover(): PopoverControl {
+  const ref = React.useRef<ViewInstance>(null);
+  const [isOpen, setOpen] = React.useState(false);
+  const open = React.useCallback(() => setOpen(true), []);
+  const close = React.useCallback(() => setOpen(false), []);
+  return { ref, isOpen, open, close };
+}
+
+interface PopoverProps {
+  of: PopoverControl;
+  testID: string;
+  /** What the stall watchdog reports while this is open. */
+  name: string;
+  dismissLabel?: string;
+  minWidth?: number | undefined;
+  children: React.ReactNode;
+}
+
+export function Popover(props: PopoverProps): React.ReactElement | null {
+  if (!props.of.isOpen) return null;
+  return (
+    <InPopoverHost>
+      <OpenPopover {...props} />
+    </InPopoverHost>
+  );
+}
+
+const measure = (view: ViewInstance, then: (rect: Rect) => void): void =>
+  view.measureInWindow((x, y, width, height) => then({ x, y, width, height }));
+
+function OpenPopover({
+  of: control,
   testID,
   name,
-  onClose,
-  visible = true,
-  place,
-  dismissLabel,
-  nonModal,
+  dismissLabel = 'Dismiss',
+  minWidth = MIN_WIDTH,
   children,
-}: {
-  testID: string;
-  name: string;
-  onClose: () => void;
-  visible?: boolean;
-  place: PopoverPlace;
-  dismissLabel?: string;
-  nonModal?: boolean;
-  children: React.ReactNode;
-}): React.ReactElement | null {
+}: PopoverProps): React.ReactElement {
   const colors = useTheme();
+  const area = React.useRef<ViewInstance>(null);
+  const [place, setPlace] = React.useState<(PopoverPlace & { minWidth: number }) | null>(null);
+
+  React.useEffect(() => registerOverlay(name), [name]);
+  React.useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      control.close();
+      return true;
+    });
+    return () => sub.remove();
+  }, [control.close]);
+
+  // The area is laid out on opening, and again whenever the keyboard or a rotation resizes it, which is
+  // also what moves the control.
+  const reposition = (_: LayoutChangeEvent): void => {
+    if (area.current === null || control.ref.current === null) return;
+    const from = control.ref.current;
+    measure(area.current, (a) =>
+      measure(from, (c) =>
+        setPlace({
+          ...placeBeside(a, c),
+          minWidth: Math.min(Math.max(minWidth, c.width), a.width - 2 * MARGIN),
+        }),
+      ),
+    );
+  };
+
   return (
-    <Overlay
-      testID={testID}
-      name={name}
-      onClose={onClose}
-      visible={visible}
-      place="free"
-      dim={false}
-      {...(dismissLabel === undefined ? {} : { dismissLabel })}
-      {...(nonModal === undefined ? {} : { nonModal })}
-    >
-      <View
-        testID={testID}
-        style={{
-          position: 'absolute',
-          ...place,
-          backgroundColor: colors.paperRaised,
-          borderRadius: radii.radius,
-          borderWidth: 1,
-          borderColor: colors.divider,
-          paddingVertical: space.xs,
-          overflow: 'hidden',
-          ...shadows.popover,
-        }}
-      >
-        {children}
-      </View>
-    </Overlay>
+    <View ref={area} collapsable={false} onLayout={reposition} style={StyleSheet.absoluteFill}>
+      <Pressable
+        testID={`${testID}-scrim`}
+        accessibilityLabel={dismissLabel}
+        onPress={control.close}
+        style={StyleSheet.absoluteFill}
+      />
+      {place === null ? null : (
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: 'absolute',
+            left: MARGIN,
+            right: MARGIN,
+            ...place.vertical,
+            flexDirection: place.side === 'left' ? 'row' : 'row-reverse',
+          }}
+        >
+          <View pointerEvents="none" style={{ flexBasis: place.indent, flexShrink: 1 }} />
+          <View
+            testID={testID}
+            style={{
+              flexShrink: 0,
+              minWidth: place.minWidth,
+              maxWidth: '100%',
+              maxHeight: place.maxHeight,
+              backgroundColor: colors.paperRaised,
+              borderRadius: radii.radius,
+              borderWidth: 1,
+              borderColor: colors.divider,
+              paddingVertical: space.xs,
+              overflow: 'hidden',
+              ...shadows.popover,
+            }}
+          >
+            {children}
+          </View>
+        </View>
+      )}
+    </View>
   );
 }
 

@@ -11,10 +11,11 @@ import { SheetHeader } from '../ui/SheetHeader';
 import { baseName, childPath } from '../../lib/filePaths';
 import { typography, useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
+import { usePopover } from '../ui/Popover';
 import { HeaderButton } from './FilesHeader';
 import { NameDialog } from './NameDialog';
 
-type Step = 'menu' | 'rename' | 'delete' | null;
+type Step = 'rename' | 'delete' | null;
 
 export function FileMenu({
   hostId,
@@ -28,6 +29,7 @@ export function FileMenu({
   onDeleted(): void;
 }): React.ReactElement {
   const colors = useTheme();
+  const menu = usePopover();
   const [step, setStep] = React.useState<Step>(null);
   const favourite = useFavourites(hostId, 'file').includes(path);
   const favouritesFailed = (err: unknown): void =>
@@ -36,13 +38,14 @@ export function FileMenu({
   return (
     <>
       <HeaderButton
+        ref={menu.ref}
         testID="file-menu"
         label="More"
         icon={<MoreHorizontal size={22} color={colors.ink} />}
-        onPress={() => setStep('menu')}
+        onPress={menu.open}
       />
       <AnchoredMenu
-        visible={step === 'menu'}
+        of={menu}
         items={[
           {
             id: 'favourite',
@@ -54,11 +57,9 @@ export function FileMenu({
         ]}
         onSelect={(id) => {
           if (id === 'favourite') {
-            setStep(null);
             setFavourite(hostId, path, 'file', !favourite).catch(favouritesFailed);
           } else setStep(id === 'rename' ? 'rename' : 'delete');
         }}
-        onDismiss={() => setStep(null)}
       />
       {step === 'rename' ? (
         <NameDialog
