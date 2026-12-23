@@ -34,6 +34,12 @@ export const ScreenCallReport = z.object({
 export type ScreenCallReport = z.infer<typeof ScreenCallReport>;
 export type ScreenCall = NonNullable<ScreenCallReport['call']>;
 
+/** Day and night on a display (spec/16 § Screens): dark from 19:00 to 07:00 by its own clock. */
+export function displaySchemeAt(now: Date): 'light' | 'dark' {
+  const h = now.getHours();
+  return h >= 19 || h < 7 ? 'dark' : 'light';
+}
+
 /**
  * The global the app sets, in the page's own frame only, to the key its reports
  * must carry. The app's message channel is open to every frame in the WebView,

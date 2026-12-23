@@ -18,6 +18,7 @@ import {
   type PairingNonceStore,
   type UserKeypair,
 } from '@patch/auth';
+import { registerCallerAuthority } from '../src/caller/authority.js';
 import { buildAll, type BuildOptions } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
@@ -273,7 +274,7 @@ describe('auth REST routes', () => {
         url: '/api/auth/me',
         headers: { authorization: `Bearer ${speaker}` },
       });
-      expect(no.statusCode).toBe(401);
+      expect(no.statusCode).toBe(403);
       // Revoking the screen ends it.
       registry.revoke('scr-1');
       const gone = await app.inject({
@@ -1196,6 +1197,8 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
     const jwt = await surfaceBearer(user, 'srf-web');
 
     const app = Fastify();
+
+    registerCallerAuthority(app, registry);
     let terminateHostCalls = 0;
     registerAuthRoutes(app, {
       logger: app.log,
@@ -1234,6 +1237,8 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
     const jwt = await surfaceBearer(user, 'srf-web');
 
     const app = Fastify();
+
+    registerCallerAuthority(app, registry);
     // No terminateSurface / terminateHost in deps at all.
     registerAuthRoutes(app, { logger: app.log, registry, presence: new PresenceTracker() });
     try {
@@ -1258,6 +1263,8 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
     const jwt = await surfaceBearer(user, 'srf-web');
 
     const app = Fastify();
+
+    registerCallerAuthority(app, registry);
     // No hostLink in deps at all.
     registerAuthRoutes(app, { logger: app.log, registry, presence: new PresenceTracker() });
     try {

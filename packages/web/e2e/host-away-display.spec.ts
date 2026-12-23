@@ -65,7 +65,7 @@ test('host_offline: one banner naming the host, the row says it, the icon beats 
 test('host_restarting: updating banner', async ({ page }) => {
   await setStatus(page, 'host_restarting');
   const banner = page.getByTestId('host-banner');
-  await expect(banner).toContainText('is updating');
+  await expect(banner).toContainText('is restarting');
   await expect(banner).toContainText('Back in about a minute');
 });
 
@@ -74,4 +74,46 @@ test('the banner clears when the server says the chat is idle again', async ({ p
   await expect(page.getByTestId('host-banner')).toBeVisible();
   await setStatus(page, 'idle');
   await expect(page.getByTestId('host-banner')).toHaveCount(0);
+});
+
+test('a message scrolled behind the banner stays under it', async ({ page }) => {
+  await page.goto('/app/dev-harness.html?chat=chat_scroll');
+  await expect(page.getByTestId('chat-main')).toBeVisible();
+  await page.evaluate(
+    ([since]) => {
+      const w = window as unknown as {
+        __chatStore: { setState: (fn: (st: { chats: Record<string, object> }) => unknown) => void };
+      };
+      w.__chatStore.setState((st) => ({
+        chats: {
+          ...st.chats,
+          chat_scroll: {
+            ...st.chats['chat_scroll'],
+            chatStatus: {
+              state: 'host_offline',
+              since,
+              away: 'offline',
+              awaySince: since,
+              hostName: 'Mac',
+            },
+          },
+        },
+      }));
+    },
+    [SINCE] as const,
+  );
+  const banner = page.getByTestId('host-banner');
+  await expect(banner).toBeVisible();
+  // Scroll the last message's top edge just inside the band the transcript runs under the banner.
+  await page.evaluate(() => {
+    const stream = document.querySelector<HTMLElement>('[data-testid=chat-stream]')!;
+    const b = document.querySelector('[data-testid=host-banner]')!.getBoundingClientRect();
+    const msgs = stream.querySelectorAll<HTMLElement>('.msg');
+    const text = msgs[msgs.length - 1]!.querySelector('.content')!.getBoundingClientRect();
+    stream.scrollTop -= b.top + 4 - text.top;
+  });
+  const clip = await banner.boundingBox();
+  const shown = await page.screenshot({ clip: clip! });
+  await page.getByTestId('chat-stream').evaluate((el) => (el.style.visibility = 'hidden'));
+  expect(shown.equals(await page.screenshot({ clip: clip! }))).toBe(true);
 });

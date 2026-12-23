@@ -11,20 +11,11 @@ import { randomBytes } from 'node:crypto';
 import Mustache from 'mustache';
 import { markWebhookText, type JobSource } from '@patch/wire';
 import { scriptVerdictLine } from '@patch/wire/jobs';
+import type { GatePassed } from './gate.js';
 import type { Job, JobAction } from './types.js';
 import { cappedEvent } from './webhook/source.js';
 
 const NO_ESCAPE = { escape: (s: string): string => s };
-
-/**
- * What a passing gate hands to the fire it let through (spec/08 § Gate).
- * `gateOutput` is both streams, tailed, for the run row a person reads;
- * `gateStdout` is the half the action may read.
- */
-export interface GatePassed {
-  gateOutput: string;
-  gateStdout: string;
-}
 
 /**
  * The view a fire's templates render against: the trigger's envelope

@@ -70,6 +70,39 @@ describe('ScreenService', () => {
     expect(changed).toEqual(['k1']);
   });
 
+  it('keeps what a page saves through an update and a restart, tells the agent, and drops it with the page', () => {
+    const statesFile = join(dir, 'screen-states.json');
+    const open = (): ScreenService =>
+      new ScreenService({
+        logger,
+        file,
+        statesFile,
+        timeZone: () => 'Europe/London',
+        screens: () => known,
+        isOnline: () => true,
+        onChanged: () => undefined,
+        onCardsChanged: () => undefined,
+        now: () => clock,
+      });
+    const svc = open();
+    ask(svc, { action: 'show', title: 'Dinner', html: '<p>a</p>' });
+    const id = svc.state('k1').pages[0]!.id;
+    expect(svc.saveState('k1', id, '{"turkey":"in"}')).toBe(true);
+    expect(svc.saveState('k1', id, '{nope')).toBe(false);
+    expect(svc.saveState('k1', 'other', '1')).toBe(false);
+    ask(svc, { action: 'update', html: '<p>b</p>' });
+
+    const again = open();
+    expect(again.state('k1').states).toEqual({ [id]: '{"turkey":"in"}' });
+    expect(ask(again, { action: 'list' }).message).toContain('{"turkey":"in"}');
+    ask(again, { action: 'remove' });
+    expect(open().state('k1').states).toEqual({});
+
+    // A damaged file loses the ticks, not the server.
+    writeFileSync(statesFile, '{');
+    expect(() => open()).not.toThrow();
+  });
+
   it('refuses a page with no title, no html, or too much html, and a ninth page', () => {
     const svc = make();
     expect(ask(svc, { action: 'show', html: 'x' }).message).toMatch(/title/);
@@ -125,7 +158,7 @@ describe('ScreenService', () => {
     expect(svc.state('k1').focus).toBe(a!.id);
     const last = ask(svc, { action: 'remove' });
     expect(last.message).toMatch(/shows the clock/);
-    expect(svc.state('k1')).toEqual({ pages: [], focus: null, cards: [] });
+    expect(svc.state('k1')).toEqual({ pages: [], focus: null, cards: [], states: {} });
     expect(ask(svc, { action: 'remove' }).message).toMatch(/Nothing is showing on Kitchen/);
   });
 

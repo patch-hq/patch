@@ -608,6 +608,8 @@ describe('the host-addressed surface set is enumerable, so the gate can be compl
         'host.backend_install',
         'host.backend_usage_refresh',
         'host.component_install',
+        'host.claude_mcp_remove',
+        'host.claude_mcp_save',
         'host.component_remove',
         'host.folder_add',
         'host.folder_remove',

@@ -115,6 +115,13 @@ export function __setColorScheme(scheme: ColorSchemeName): void {
 export function useColorScheme(): ColorSchemeName {
   return _colorScheme;
 }
+/** The scheme the app last asked the OS for; 'unspecified' is the OS's own. */
+export const Appearance = {
+  asked: [] as string[],
+  setColorScheme(scheme: 'light' | 'dark' | 'unspecified'): void {
+    Appearance.asked.push(scheme);
+  },
+};
 
 export const NativeModules: Record<string, unknown> = {};
 

@@ -25,11 +25,10 @@
 // A start that fails is the pool's to remember, not each chat's: every chat
 // retries its failed servers (`mcpSupervisor.ts`), so a pool that started a
 // child for each of those retries would run a broken server once per chat per
-// minute. A server that never answers because it is waiting for a person (an
-// `mcp-remote` bridge opening a browser to sign in) would open a tab each time.
-// So a failed start is kept against the command, whatever folder asked, and
-// survives a restart; requests are refused with it until a retry is due, and
-// each failure in a row doubles the wait.
+// minute. So a failed start is kept against the command, whatever folder asked;
+// requests are refused with it until a retry is due, and each failure in a row
+// doubles the wait. Starts of one command wait their turn, so folders asking at
+// once see the first one's failure instead of each starting their own.
 //
 // A shared server is shared state: two chats driving the same `playwright`
 // see the same browser. That is the cost of sharing, and the reason a server
@@ -94,12 +93,11 @@ interface Failure {
   error: string;
 }
 
-/** What survives a restart: enough to answer a URL a chat was handed earlier, and what is failing. */
+/** What survives a restart: enough to answer a URL a chat was handed earlier. */
 interface PersistedState {
   port: number;
   token: string;
   servers: Record<string, { spec: SharedMcpSpec; cwd: string | null }>;
-  failures?: Record<string, Failure>;
 }
 
 const commandKey = (spec: SharedMcpSpec): string =>
@@ -226,12 +224,10 @@ export class SharedMcpPool {
       for (const [id, e] of Object.entries(state.servers)) {
         this.shared.set(id, new Shared(id, e.spec, e.cwd ?? undefined));
       }
-      for (const [key, f] of Object.entries(state.failures ?? {})) this.failures.set(key, f);
       this.token = state.token;
       this.wantedPort = state.port;
     } catch (err) {
       this.shared.clear();
-      this.failures.clear();
       this.log(
         `shared mcp: ${this.stateFile} is unreadable, chats started earlier lose their MCP servers: ${String(err)}`,
       );
@@ -246,7 +242,6 @@ export class SharedMcpPool {
       servers: Object.fromEntries(
         [...this.shared].map(([id, sh]) => [id, { spec: sh.spec, cwd: sh.cwd ?? null }]),
       ),
-      failures: Object.fromEntries(this.failures),
     };
     const tmp = `${this.stateFile}.tmp`;
     writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
@@ -352,7 +347,7 @@ export class SharedMcpPool {
       }
       try {
         const up = await this.start(sh, () => sh.upstream === p);
-        if (this.failures.delete(key)) this.persist();
+        this.failures.delete(key);
         return up;
       } catch (err) {
         this.recordFailure(sh.spec, err);
@@ -406,7 +401,6 @@ export class SharedMcpPool {
     const wait = Math.min(this.maxRetryMs, this.retryMs * 2 ** (count - 1));
     const error = err instanceof Error ? err.message : String(err);
     this.failures.set(key, { count, retryAt: Date.now() + wait, error });
-    this.persist();
     const message = `MCP server "${spec.name}" failed to start: ${error}`;
     this.log(`shared mcp: ${message}; next try in ${Math.round(wait / 1000)}s`);
     if (count === 1) this.onFailed(spec.name, message);

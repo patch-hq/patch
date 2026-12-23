@@ -3,7 +3,7 @@
 import { hostsCopy } from '../copy/copies.js';
 import type { HostAccountEvent } from '@patch/wire';
 import type { Connection } from '../connection/connection.js';
-import { linkSuspect } from '../rest/hold.js';
+import { linkProven, linkSuspect } from '../rest/hold.js';
 import { createSignal } from '../connection/signal.js';
 import { usePresenceStore, type HostAccount } from '../stores/presenceStore.js';
 
@@ -27,13 +27,14 @@ export const hostUnauthenticated = createSignal<{ hostId: string; reason: string
 const presence = () => usePresenceStore.getState();
 
 export function registerPresenceEvents(conn: Connection): void {
-  linkSuspect.subscribe(() => void conn.forceReconnect('a request got no answer'));
+  conn.listen(linkSuspect, () => conn.proveLink());
   conn.onLink({
     state: (state) => presence().setConnection(state),
     opened: (url) => presence().noteWsOpen(url),
     closed: (info) => presence().noteWsClose(info),
     restarting: (restart) => presence().setRestarting(restart),
     retryAt: (at) => presence().setNextRetryAt(at),
+    proven: () => linkProven.emit(),
     // The greeting carries every registered host with its presence and cached reports, asleep ones included.
     authenticated: (ok) => {
       presence().setIdentity(ok.accountId, ok.surfaceId);

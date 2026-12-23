@@ -39,17 +39,14 @@ import { PAIR_SLOT_RE } from '@patch/relay';
 import { join } from 'node:path';
 import { SignInRequestStore, TooManySignInRequestsError } from './signin-requests.js';
 import type { DeviceNetworks } from './device-networks.js';
-import {
-  signInPrompt,
-  VOICE_APP_FORBIDDEN,
-  voiceAppSettings,
-  type SignInContext,
-} from '@patch/wire';
+import { signInPrompt, voiceAppSettings, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
 import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
-import { authed } from './http/authed.js';
+import { replyForbidden } from './caller/authority.js';
+import { isHostSide, isVoiceOnly } from './caller/caller.js';
+import { authed, called } from './http/authed.js';
 
 /** Validate that `s` decodes from base64url to exactly 32 bytes (Ed25519 pub key). */
 function isValidEd25519PublicKey(s: string): boolean {
@@ -1124,13 +1121,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      // Patch Voice signs itself out and nothing else.
-      if (auth.surfaceKind === 'voice-app' && parsed.data.id !== auth.surfaceId) {
-        deps.logger.warn(
-          { surfaceId: auth.surfaceId, target: parsed.data.id },
-          'voice-only app refused: revoke of another surface',
-        );
-        return reply.code(403).send(VOICE_APP_FORBIDDEN);
+      // Ending someone else's credential takes the scope that mints them; without it a caller signs itself out and nothing else.
+      if (parsed.data.id !== auth.surfaceId && !auth.scopes.includes('mint')) {
+        return replyForbidden(req, reply);
       }
       // The Manager's host is not revoked while another host remains.
       const refusal = deps.registry.isRegisteredHost(parsed.data.id)
@@ -1168,7 +1161,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // ---- GET /api/auth/me ----
   app.get(
     '/api/auth/me',
-    authed(deps.registry, async (req, reply, auth) => {
+    called(async (req, reply, auth) => {
+      const account = deps.registry.getAccount();
+      // A host is told the account and which host it is; it is not a surface.
+      if (isHostSide(auth)) return reply.code(200).send({ account, host: { hostId: auth.hostId } });
       // Prefer the registry record (carries revoked/issuedAt), but fall back to
       // the surface identity from the AUTHENTICATED credential's own claims. The
       // caller IS this surface — it cannot have authenticated otherwise — so "this
@@ -1180,10 +1176,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         label: auth.label,
         issuedAt: auth.issuedAt,
       };
-      return reply.code(200).send({
-        account: deps.registry.getAccount(),
-        surface,
-      });
+      return reply.code(200).send({ account, surface });
     }),
   );
 
@@ -1197,7 +1190,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     '/api/settings',
     authed(deps.registry, async (req, reply, auth) => {
       // A voice-only app is shown the preferences a call reads and nothing else of the account (spec/07 § What its credential can do).
-      if (auth.surfaceKind === 'voice-app') {
+      if (isVoiceOnly(auth)) {
         return reply.code(200).send({
           devices: [],
           push: { tokenCount: 0 },
@@ -1346,7 +1339,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // ---- GET /api/presence ----
   app.get(
     '/api/presence',
-    authed(deps.registry, async (req, reply) => {
+    called(async (req, reply) => {
       const share = (deps.accountSettings?.current() ?? DEFAULT_SETTINGS).shareAppVersions === true;
       const presence = presenceForReaders(deps.presence.snapshot(), share);
       return reply.code(200).send({ presence });

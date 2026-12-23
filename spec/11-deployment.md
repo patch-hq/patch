@@ -490,6 +490,10 @@ install scripts with `ssh-keygen -Y verify`):
 A failure at any of these refuses the update and says why where that updater
 reports its status. There is no other check to fall back to.
 
+The desktop app's This computer does not download a host: it runs the installer
+in the host build the app carries, which the app's own code signature covers.
+No script from the server is run.
+
 The signature is made in one place, the `sign` job of `release.yml`. It is the
 only job that can write to the repository and the only one given the keys. It
 installs no dependencies and runs one script, `scripts/sign-release.mjs`,
