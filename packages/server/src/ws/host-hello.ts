@@ -22,7 +22,7 @@ import type { HostReports } from './host-reports.js';
 export const HOST_CONN = Symbol('daemon-connection');
 
 export interface HostHelloDeps {
-  registry: Pick<Registry, 'getDaemonKey' | 'isDaemonKeySuperseded' | 'isRevoked'>;
+  registry: Pick<Registry, 'getDaemonKey' | 'isDaemonKeySuperseded' | 'isHostRevoked'>;
   reports: Pick<HostReports, 'roster'>;
   hostPresence: Pick<HostPresence, 'whileReplacing'>;
   /**
@@ -109,7 +109,7 @@ export class HostHello {
       return null;
     }
 
-    if (deps.registry.isRevoked(claims.daemon_id)) {
+    if (deps.registry.isHostRevoked(claims.daemon_id)) {
       log.warn({ hostId: claims.daemon_id }, 'host hello rejected: revoked');
       socket.send(encode({ type: 'auth.revoked', reason: 'host revoked' }));
       serverClose(socket, CLOSE_AUTH_FAILED, 'host revoked');

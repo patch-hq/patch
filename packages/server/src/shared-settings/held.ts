@@ -6,6 +6,7 @@ import {
   isAnthropicApiKey,
   type HeldCredentials,
   type McpServerConfig,
+  type SettingsChangedEvent,
   type SharedSecrets,
 } from '@patch/wire';
 
@@ -111,6 +112,47 @@ export function heldCredentials(secrets: SharedSecrets): HeldCredentials {
     ...(mcp.size > 0
       ? { mcp: [...mcp].map(([url, c]) => ({ urlDigest: urlDigest(url), ...c })) }
       : {}),
+  };
+}
+
+/**
+ * The shared settings as a host or its agent reads them over the API: what the
+ * snapshot would tell it and no more. The account summary names MCP sign-ins by
+ * address, so each address is replaced by the mark its definition carries.
+ */
+export function heldSettingsView(
+  event: SettingsChangedEvent,
+  secrets: SharedSecrets,
+): SettingsChangedEvent {
+  const { settings } = event;
+  const marks = heldMcpServers(settings.harnessMcpServers, secrets);
+  const mark = (url: string): string => {
+    const at = settings.harnessMcpServers.findIndex((s) => 'url' in s && s.url === url);
+    const held = marks[at];
+    return held && 'url' in held ? held.url : `https://held.invalid/${rev(url)}`;
+  };
+  const { mcpOAuth, mcpTokens } = event.secrets;
+  return {
+    ...event,
+    settings: {
+      ...settings,
+      claudeSettingsJson: splitClaudeEnv(settings.claudeSettingsJson).text,
+      harnessMcpServers: marks,
+    },
+    secrets: {
+      ...event.secrets,
+      ...(mcpOAuth
+        ? {
+            mcpOAuth: mcpOAuth.map((c) => ({
+              ...c,
+              url: mark(c.url),
+              // A provider's error can quote the address.
+              ...(c.error ? { error: 'The sign-in failed: see Settings for why' } : {}),
+            })),
+          }
+        : {}),
+      ...(mcpTokens ? { mcpTokens: mcpTokens.map(mark) } : {}),
+    },
   };
 }
 

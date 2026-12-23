@@ -11,6 +11,12 @@ import { InProcessHostLink } from './helpers/in-process-host-link.js';
 async function authFor(registry: Registry): Promise<string> {
   const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
   registry.bootstrapAccount({ keypair: user });
+  registry.upsertSurface({
+    surfaceId: 'srf-web-1',
+    surfaceKind: 'web',
+    label: 'browser',
+    issuedAt: 1,
+  });
   return mintSurfaceCredential({
     userPrivateKey: user.privateKey,
     surfaceId: 'srf-web-1',

@@ -33,6 +33,7 @@ import { createKokoro } from '../src/audio/kokoro.js';
 import type { TtsSpeaker } from '../src/audio/tts.js';
 import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -205,15 +206,14 @@ class ScriptedVad implements Vad {
 }
 
 /**
- * The real Kokoro sidecar if one is listening on the standard loopback port
- * (the live rig owns it), otherwise the host's own real backend would try to
- * spawn one — which is not this test's job. `kokoroReachable` decides.
+ * A real Kokoro sidecar the live rig names (`KOKORO_SIDECAR_URL`), when there is one: starting
+ * one is not this test's job. `kokoroReachable` decides.
  */
-const KOKORO_URL = 'ws://127.0.0.1:5019';
+const KOKORO_URL = process.env['KOKORO_SIDECAR_URL'];
 
-async function kokoroReachable(): Promise<boolean> {
+async function kokoroReachable(url: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const probe = new WebSocket(KOKORO_URL);
+    const probe = new WebSocket(url);
     const done = (ok: boolean): void => {
       try {
         probe.close();
@@ -228,7 +228,7 @@ async function kokoroReachable(): Promise<boolean> {
   });
 }
 
-type Handle = AudioServerHandle & { port: number };
+type Handle = AudioServerHandle & { port: string };
 const openHandles: Handle[] = [];
 
 async function startServer(o: {
@@ -256,13 +256,13 @@ async function startServer(o: {
       },
     }),
   );
-  const h = Object.assign(handle, { port: handle.address().port });
+  const h = Object.assign(handle, { port: AUDIO_SOCKET });
   openHandles.push(h);
   return h;
 }
 
-async function openWs(port: number, sessionId: string): Promise<WebSocket> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+async function openWs(port: string, sessionId: string): Promise<WebSocket> {
+  const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
   await new Promise<void>((resolve, reject) => {
     ws.once('open', () => resolve());
     ws.once('error', reject);
@@ -344,9 +344,9 @@ afterEach(async () => {
 
 describe('A1-17 — TTS down leg over the real audio WSS', () => {
   test('a real voice turn emits binary audio.tts_chunk frames before tts_end', async () => {
-    const useReal = await kokoroReachable();
+    const useReal = KOKORO_URL !== undefined && (await kokoroReachable(KOKORO_URL));
     const kokoro = useReal
-      ? createKokoro({ backend: 'real', logger, sidecarUrl: KOKORO_URL })
+      ? createKokoro({ backend: 'real', logger, sidecarUrl: KOKORO_URL! })
       : createKokoro({ backend: 'mock', logger });
     const handle = await startServer({
       tts: kokoro,

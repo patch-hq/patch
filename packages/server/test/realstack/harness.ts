@@ -536,7 +536,6 @@ export class RealStack {
         HOME: join(this.dir, 'home'),
       },
     }));
-    const audioPort = await freePort();
     this.host = new Proc('host', this.hostLog, async () => ({
       cwd: join(repo, 'packages/host'),
       args: ['--import', loader, join(repo, 'packages/host/src/index.ts')],
@@ -554,7 +553,6 @@ export class RealStack {
         CLAUDE_CODE_PATH: FAKE_CLAUDE,
         PATCH_FAKE_DIR: this.fakeDir,
         PATCH_CLAUDE_PROJECTS_ROOT: join(this.dir, 'claude', 'projects'),
-        PATCH_DAEMON_AUDIO_PORT: String(audioPort),
         VAD_BACKEND: 'mock',
         PATCH_HOST_NAME: 'realstack',
         ...this.opts.hostEnv,

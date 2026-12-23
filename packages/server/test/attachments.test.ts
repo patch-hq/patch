@@ -490,7 +490,7 @@ describe('composer attachments', () => {
 
   it('rejects a revoked surface', async () => {
     const { built, credential, registry } = await makeApp();
-    registry.revoke('srf-web-1');
+    registry.revokeSurface('srf-web-1');
     try {
       const mp = multipart('shot.png', 'image/png', PNG);
       const res = await built.app.inject({
@@ -743,6 +743,12 @@ describe('composer attachments', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-web-1',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
     hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
@@ -785,6 +791,12 @@ describe('composer attachments', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-web-1',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
     hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {

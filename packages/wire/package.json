@@ -52,6 +52,11 @@
       "import": "./dist/machine-id.js",
       "default": "./dist/machine-id.js"
     },
+    "./bridge-key": {
+      "types": "./dist/bridge-key.d.ts",
+      "import": "./dist/bridge-key.js",
+      "default": "./dist/bridge-key.js"
+    },
     "./private-dir": {
       "types": "./dist/private-dir.d.ts",
       "import": "./dist/private-dir.js",

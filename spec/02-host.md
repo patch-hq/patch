@@ -54,7 +54,7 @@ Two install routes:
    registration). The installer redeems it against the server's address, or
    through the server's relay when the code names one, in which case it records
    the relay beside the host's settings and the host starts a loopback listener
-   on a port chosen once that carries its requests and socket to the server
+   (§ Local listeners) on a port chosen once that carries its requests and socket to the server
    (`PATCH_RELAY_URL`, `PATCH_RELAY_CHANNEL`, `PATCH_RELAY_SERVER_KEY` and
    `PATCH_RELAY_BRIDGE_PORT` in its service; half of them set is an error). It
    reports its stages to the server and says each failure in words.
@@ -268,6 +268,35 @@ A macOS service is given the PATH the user's login shell builds, not the
 installer's own: launchd and whatever launched the installer both start from a
 bare PATH, and a chat needs the user's tools. An installer that cannot read that
 PATH stops rather than registering a service with a guessed one.
+
+## Local listeners
+
+A port on `127.0.0.1` is open to every user of the machine: one of them could
+take it first and be handed the microphone, or dial it and act as the user. So
+everything the host listens on for itself is a Unix socket in `~/.patch/run`, a
+folder only the user can open, and nothing is passed to it in process arguments
+but that path.
+
+- The audio server (`run/audio.sock`), dialled only by the host's own audio relay.
+- The speech sidecars (`run/whisper.sock`, `run/kokoro.sock`). The host spawns each
+  with a pipe on its stdin, and the sidecar exits when that pipe closes, so none
+  outlives its host.
+- The shared MCP servers (`run/mcp.sock`). Each enabled stdio MCP server runs once
+  per host, folder and environment, and a chat's agent reaches it by starting a
+  small forwarder (`mcp-pool-proxy`) as an ordinary stdio server, since no agent
+  dials a socket itself. A restart of the host is invisible to a running chat.
+
+A path too long for a socket address, or a file there that is not a socket, stops
+the listener with an error; it never moves to a port.
+
+The relay bridge (§ Installation; `10-auth.md` § Relay) has to be a port, since a
+browser cannot dial a socket. It answers only a request carrying a key made when
+it started, in the `x-patch-bridge` header, and never passes that header on. The
+key is held in `run/bridge-<port>.key`, readable by its owner alone, with the id
+of the process listening; the host, the desktop app, the installer and the CLI
+read it there. A client that finds the process gone sends nothing to that port. A
+port already taken stops the bridge with an error. A browser's preflight carries
+no key and is let through: it has no credential and changes nothing.
 
 ## Provider adapters
 
@@ -1572,7 +1601,7 @@ By default a fresh host adds nothing beyond `patch` itself — Settings → MCP 
 
 Every query sets `strictMcpConfig`, so Claude Code adds no server of its own: a chat's tools are `patch`, the servers in Settings → Tools (MCP) that are switched on, and Claude Code's servers shown there and switched on. The SDK is handed these inline; a chat's private `CLAUDE_CONFIG_DIR` (`claudeSpawn.ts`) holds only its transcript, trust and links to the user's skills and settings, so it never carried the user's `mcpServers`.
 
-The host's own list (Settings → MCP, `harnessMcpServers`) is the servers the USER told Patch to add, editable through Patch's own settings tools. Only the `enabled` entries reach a chat. A server in it is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` and `voiceOff`; `enabled` is the agent's switch.
+The host's own list (Settings → MCP, `harnessMcpServers`) is the servers the USER told Patch to add, editable through Patch's own settings tools. Only the `enabled` entries reach a chat. A server in it is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`. No server's headers or environment values go on an agent's command line, which anyone on the machine can read: for a Claude chat they are in a private file for as long as its process runs; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` and `voiceOff`; `enabled` is the agent's switch.
 
 ### Claude Code's MCP servers
 

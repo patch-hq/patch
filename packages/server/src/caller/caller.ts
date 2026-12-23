@@ -149,7 +149,7 @@ export async function deriveCaller(
   authorization: string | undefined,
   registry: Pick<
     Registry,
-    'getAccount' | 'isRevoked' | 'registeredHostIds' | 'isDaemonKeySuperseded'
+    'getAccount' | 'surfaceCredentialRefusal' | 'registeredHostIds' | 'isDaemonKeySuperseded'
   >,
   internal: InternalCallers,
 ): Promise<Caller> {
@@ -164,7 +164,7 @@ export async function deriveCaller(
     // Hardware credentials carry no `exp` (revoking the device ends them); every other kind must.
     const claims = await verifySurfaceCredential(credential, { userPublicKey, expectAnyExp: true });
     const device = isDeviceSurfaceKind(claims.surface_kind);
-    if ((claims.exp === undefined && !device) || registry.isRevoked(claims.surface_id)) {
+    if ((claims.exp === undefined && !device) || registry.surfaceCredentialRefusal(claims)) {
       return publicCaller();
     }
     return {

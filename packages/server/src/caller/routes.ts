@@ -253,7 +253,7 @@ export const ROUTES = {
   'GET /api/memories': ['account', 'host'],
   'GET /api/memories/:id': ['account', 'host'],
   'PUT /api/memories/:id': ['account'],
-  'DELETE /api/memories/:id': ['account', 'host'],
+  'DELETE /api/memories/:id': ['account'],
   'GET /api/settings/shared': ['account', 'voice', 'host'],
   'PATCH /api/settings/shared': ['account'],
   'GET /api/accounts/:backendId': ['account'],

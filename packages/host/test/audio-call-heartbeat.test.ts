@@ -11,6 +11,7 @@ import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js
 import { startCallHeartbeat } from '../src/audio/call-heartbeat.js';
 import { decodeAudio, encodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -25,13 +26,13 @@ const hangUp = (ws: WebSocket): void => {
   ws.close();
 };
 
-let server: (AudioServerHandle & { port: number }) | undefined;
+let server: (AudioServerHandle & { port: string }) | undefined;
 afterEach(async () => {
   await server?.close();
   server = undefined;
 });
 
-async function start(): Promise<{ port: number; logs: Array<Record<string, unknown>> }> {
+async function start(): Promise<{ port: string; logs: Array<Record<string, unknown>> }> {
   const logs: Array<Record<string, unknown>> = [];
   const logger = pino(
     { level: 'info' },
@@ -45,12 +46,12 @@ async function start(): Promise<{ port: number; logs: Array<Record<string, unkno
       ...fakeVoiceAgent(),
     }),
   );
-  server = Object.assign(handle, { port: handle.address().port });
+  server = Object.assign(handle, { port: AUDIO_SOCKET });
   return { port: server.port, logs };
 }
 
 async function open(
-  port: number,
+  port: string,
   role: 'voice-call' | 'voice-note' | 'announcement' | 'voice-device-conv',
 ): Promise<{ ws: WebSocket; frames: AudioEvent[] }> {
   const sessionId = {
@@ -61,7 +62,7 @@ async function open(
   }[role];
   const device = role === 'voice-device-conv';
   const surfaceId = device ? 'kitchen' : 'phone';
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+  const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
   const frames: AudioEvent[] = [];
   ws.on('message', (data, isBinary) => {
     if (!isBinary) frames.push(decodeAudio(data.toString()));

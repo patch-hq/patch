@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -280,6 +281,56 @@ describe('a chat session over a real runner', () => {
     expect(second.texts).toEqual(['done alpha']);
     expect(received()).toHaveLength(1);
     await s2.close('shutdown');
+  }, 30000);
+
+  it('keeps the MCP secrets file with its runner across a restart, and removes it on exit', async () => {
+    const withSecret = (attach?: Parameters<typeof runOptions>[0]): SdkRunOptions => ({
+      ...runOptions(attach),
+      mcpServer: { command: 'node', args: ['tools.js'], env: {} },
+      extraMcpServers: [{ name: 'mine', command: '/opt/m', args: [], env: { K: 'secret' } }],
+    });
+    const temps = (): string[] => readdirSync(tmpdir()).filter((n) => n.startsWith('patch-mcp-'));
+    const before = temps();
+    const file = join(config.turnsDir, 'chat1', 'mcp-servers.json');
+    const open = (ledger: Ledger, seen: ReturnType<typeof newSeen>, at?: () => SdkRunOptions) =>
+      new ChatSession({
+        chatId: 'chat1',
+        ledger,
+        admit: () => Promise.resolve({ accountId: undefined }),
+        start: async () => ({
+          provider: await ClaudeSession.start(at ? at() : withSecret()),
+          spec,
+          live: {},
+        }),
+        wantedSpec: () => spec,
+        wantedLive: () => ({}),
+        inLog: () => false,
+        observer: observer(seen),
+        now: () => Date.now(),
+        keepWarm: () => true,
+      });
+
+    const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
+    await open(ledger, newSeen()).send({ localId: 'a', content: 'alpha please' });
+    await until(() => ledger.in('started').length === 1, 'alpha started');
+    expect(readFileSync(file, 'utf8')).toContain('secret');
+    writeFileSync(join(cwd, 'exit-after-result'), '');
+    detachDurableTurns();
+    resetDurableTurnsForTest();
+    const consumed = JSON.parse(
+      readFileSync(join(config.turnsDir, 'chat1', 'consumed.json'), 'utf8'),
+    ) as { offset: number; envelopes: number };
+
+    const attached = (): SdkRunOptions => withSecret({ consumed });
+    const s2 = open(
+      new Ledger(join(root, 'session.json'), 'b0', () => Date.now()),
+      newSeen(),
+      attached,
+    );
+    await s2.resume({ provider: await ClaudeSession.start(attached()), spec, live: {} });
+    release('alpha');
+    await until(() => !existsSync(file), 'the file to go with the process');
+    expect(temps()).toEqual(before);
   }, 30000);
 
   it('adopts a protocol-2 runner, which ends with its result, as an ordinary exit', async () => {

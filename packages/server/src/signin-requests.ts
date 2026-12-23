@@ -13,6 +13,7 @@
 
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import type { Logger } from 'pino';
 import { SignInContext } from '@patch/wire';
 import { writeAtomic } from './shared-settings/index.js';
@@ -20,8 +21,10 @@ import { writeAtomic } from './shared-settings/index.js';
 export const SIGNIN_REQUEST_TTL_MS = 5 * 60 * 1000;
 /** Wrong codes allowed before the request is burned. */
 export const SIGNIN_MAX_CODE_ATTEMPTS = 3;
-/** Requests waiting at once; a flood of unauthenticated asks must not grow memory. */
-export const SIGNIN_MAX_PENDING = 5;
+/** Requests one caller may have waiting. Nobody's count stands in another's way. */
+export const SIGNIN_MAX_PENDING_PER_CALLER = 5;
+/** Requests kept at all, so a flood of unauthenticated asks cannot grow memory without end. */
+export const SIGNIN_MAX_STORED = 200;
 /** How long a settled request is remembered, so the asking device hears "denied" not "unknown". */
 const KEEP_AFTER_EXPIRY_MS = 60 * 1000;
 
@@ -35,6 +38,8 @@ export interface SignInRequest {
   label: string;
   /** The asking device's fixed identity, so signing in again on it lands on its own row. */
   deviceId: string;
+  /** Who asked, as limits count them (`signInCaller`). */
+  caller: string;
   createdAt: number;
   expiresAt: number;
   state: 'pending' | 'approved' | 'denied';
@@ -54,6 +59,23 @@ function safeEqual(a: string, b: string): boolean {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/** Every device the relay carries looks like this one caller: the tunnel hides their addresses. */
+const RELAY_CALLER = 'relay|relay';
+
+/**
+ * Who a sign-in request counts against: the peer's limit key, with an IPv6
+ * address cut to its /64, which one machine has the whole of.
+ */
+export function signInCaller(peerKey: string): string {
+  const [kind, address = ''] = peerKey.split('|');
+  if (isIP(address) !== 6 || address.includes('.')) return peerKey;
+  const [head = '', tail] = address.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const zeros = tail === undefined ? [] : Array<string>(8 - left.length - right.length).fill('0');
+  return `${kind}|${[...left, ...zeros, ...right].slice(0, 4).join(':')}::/64`;
 }
 
 export class SignInRequestStore {
@@ -84,13 +106,15 @@ export class SignInRequestStore {
 
   /**
    * Open a request. A device has one request at a time: asking again cancels
-   * the device's earlier pending ones (their ids are returned so every screen
-   * can drop them). Throws when too many are already waiting.
+   * the device's earlier pending ones. A caller with too many waiting is
+   * refused, except the relay's, many devices in one, whose oldest goes
+   * instead. `superseded` is every request that ended, for screens to drop.
    */
   create(
     label: string,
     deviceId: string,
     context: SignInContext,
+    caller: string,
     nowMs: number,
   ): { request: SignInRequest; superseded: string[] } {
     this.sweep(nowMs);
@@ -101,9 +125,20 @@ export class SignInRequestStore {
         superseded.push(r.id);
       }
     }
-    if (this.pending(nowMs).length >= SIGNIN_MAX_PENDING) {
-      this.persist();
-      throw new TooManySignInRequestsError();
+    const theirs = this.pending(nowMs).filter((r) => r.caller === caller);
+    if (theirs.length >= SIGNIN_MAX_PENDING_PER_CALLER) {
+      if (caller !== RELAY_CALLER) {
+        this.persist();
+        throw new TooManySignInRequestsError();
+      }
+      const oldest = theirs[0]!;
+      this.entries.delete(oldest.id);
+      superseded.push(oldest.id);
+    }
+    while (this.entries.size >= SIGNIN_MAX_STORED) {
+      const id = this.evictable(nowMs);
+      this.entries.delete(id);
+      superseded.push(id);
     }
     const req: SignInRequest = {
       id: randomBytes(12).toString('base64url'),
@@ -111,6 +146,7 @@ export class SignInRequestStore {
       code: String(randomInt(0, 1_000_000)).padStart(6, '0'),
       label,
       deviceId,
+      caller,
       createdAt: nowMs,
       expiresAt: nowMs + SIGNIN_REQUEST_TTL_MS,
       state: 'pending',
@@ -120,6 +156,21 @@ export class SignInRequestStore {
     this.entries.set(req.id, req);
     this.persist();
     return { request: req, superseded };
+  }
+
+  /**
+   * What goes when the store is full: a settled request, else the oldest of
+   * whoever has the most waiting, so a flood crowds out its own first.
+   */
+  private evictable(nowMs: number): string {
+    const all = [...this.entries.values()];
+    const settled = all.find((r) => r.state === 'denied');
+    if (settled) return settled.id;
+    const waiting = this.pending(nowMs);
+    const held = new Map<string, number>();
+    for (const r of waiting) held.set(r.caller, (held.get(r.caller) ?? 0) + 1);
+    const most = Math.max(...held.values());
+    return (waiting.find((r) => held.get(r.caller) === most) ?? all[0]!).id;
   }
 
   /** Requests still waiting for an answer, oldest first. */

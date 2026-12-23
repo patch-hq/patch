@@ -308,6 +308,7 @@
     onDocument: function () {
       leaving = false;
       selection = null;
+      layer.classList.remove('passing');
       $('dead').hidden = true;
       sendState(true);
     },
@@ -328,6 +329,9 @@
       },
       selection: function (m) {
         selection = m.label === undefined ? null : m.label;
+      },
+      pass: function (m) {
+        layer.classList.toggle('passing', m.on);
       },
       editing: function (m) {
         editingText = m.on;
