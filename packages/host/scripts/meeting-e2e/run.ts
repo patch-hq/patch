@@ -126,6 +126,7 @@ async function bootStack(work: string): Promise<Stack> {
   writeFileSync(join(patchHome, 'host.json'), JSON.stringify({ speechBackend: 'local' }));
   const env = { ...process.env, PATCH_DATA_DIR: dataDir };
   const credential = join(dataDir, 'web-credential.json');
+  const keypair = join(work, 'user-keypair.json');
   // Mint before the server boots: it loads its registry once, at start.
   pnpm(
     [
@@ -140,6 +141,8 @@ async function bootStack(work: string): Promise<Stack> {
       'web',
       '--data-dir',
       dataDir,
+      '--keypair',
+      keypair,
       '--ttl',
       '7200',
       '--output',
@@ -154,6 +157,8 @@ async function bootStack(work: string): Promise<Stack> {
       'fixtures:mint-daemon-key',
       '--data-dir',
       dataDir,
+      '--keypair',
+      keypair,
       '--patch-home',
       patchHome,
       '--daemon-id',
