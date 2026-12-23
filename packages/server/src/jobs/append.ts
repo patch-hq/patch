@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { ensureChatId } from '@patch/wire/jobs';
 import type { ChatStatusInfo } from '@patch/wire';
-import { holdsWork } from '../chat-status.js';
+import { isFinished } from '../chat-status.js';
 import type { Job } from './types.js';
 
 interface AppendState {
@@ -109,8 +109,7 @@ export class Append {
 
   /** Has the current generation's chat finished its turn? An unknown chat cannot be vouched for, and splitting a running chat is worse than not. */
   private finished(jobId: string, keySlug: string | undefined, state: AppendState): boolean {
-    const status = this.o.chatStatus(ensureChatId(jobId, keySlug, state.generation));
-    return status !== undefined && !holdsWork(status);
+    return isFinished(this.o.chatStatus(ensureChatId(jobId, keySlug, state.generation)));
   }
 
   private file(job: Job, keySlug: string | undefined): string {
