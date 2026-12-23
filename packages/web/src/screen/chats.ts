@@ -63,37 +63,37 @@ export function stateLabel(r: ChatRow): string {
 }
 
 export interface ThreadItem {
+  /** Stays the same while the item grows or older ones load above it. */
+  key: string;
   kind: 'me' | 'agent' | 'tool';
-  who?: string;
+  /** A message's markdown, or the line for a run of tool calls. */
   text: string;
 }
 
-const THREAD_ITEMS = 6;
-
-/** The chat's latest turns, with each run of tool calls folded into one line. */
-export function threadItems(
-  entries: readonly ChatEventEntry[],
-  limit = THREAD_ITEMS,
-): ThreadItem[] {
+/** The chat's turns, oldest first, with each run of tool calls folded into one line. */
+export function threadItems(entries: readonly ChatEventEntry[]): ThreadItem[] {
   const items: ThreadItem[] = [];
   let tools = 0;
+  let toolKey = '';
   const flush = (): void => {
-    if (tools > 0) items.push({ kind: 'tool', text: `Used ${count(tools, 'tool')}` });
+    if (tools > 0) items.push({ key: toolKey, kind: 'tool', text: `Used ${count(tools, 'tool')}` });
     tools = 0;
   };
-  for (const e of entries) {
+  entries.forEach((e, i) => {
+    const key = `${e.seq ?? `new${i}`}`;
     if (e.kind === 'tool_call') {
+      if (tools === 0) toolKey = `t${key}`;
       tools += 1;
-      continue;
+      return;
     }
-    if (e.kind !== 'message' || (e.role !== 'user' && e.role !== 'assistant')) continue;
-    const text = stripMarkdown(e.content ?? '').trim();
-    if (text === '') continue;
+    if (e.kind !== 'message' || (e.role !== 'user' && e.role !== 'assistant')) return;
+    const text = (e.content ?? '').trim();
+    if (text === '') return;
     flush();
-    items.push(e.role === 'user' ? { kind: 'me', text } : { kind: 'agent', text });
-  }
+    items.push({ key, kind: e.role === 'user' ? 'me' : 'agent', text });
+  });
   flush();
-  return items.slice(-limit);
+  return items;
 }
 
 export interface CallTurn {

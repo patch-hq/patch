@@ -11,7 +11,7 @@ import type { Roster } from '../roster.js';
 import { HookCreateBody, HookPatchBody, type HooksInterface } from './types.js';
 import { HookValidationError } from './validate.js';
 import type { HookRunner } from './runner.js';
-import { authed } from '../http/authed.js';
+import { authed, called } from '../http/authed.js';
 
 // Room for the most images a check may carry, plus the message text.
 const HOOK_CHECK_BODY_LIMIT = HOOK_IMAGES_MAX * HOOK_IMAGE_MAX_BASE64 + 1024 * 1024;
@@ -29,14 +29,14 @@ export interface HookRoutesDeps {
 export function registerHookRoutes(app: FastifyInstance, deps: HookRoutesDeps): void {
   app.get(
     '/api/hooks',
-    authed(deps.registry, async (req, reply) => {
+    called(async (req, reply) => {
       return reply.code(200).send({ hooks: deps.hooks.list() });
     }),
   );
 
   app.get(
     '/api/hooks/:id',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+    called<{ Params: { id: string } }>(async (req, reply) => {
       const hook = deps.hooks.get(req.params.id);
       if (!hook) return reply.code(404).send({ error: 'hook not found' });
       return reply.code(200).send(hook);

@@ -58,7 +58,7 @@ beforeEach(() => {
 describe('ChatRowItem — server status label', () => {
   it.each([
     ['host_offline', undefined, 'Mac is offline'],
-    ['host_restarting', undefined, 'Mac is updating'],
+    ['host_restarting', undefined, 'Mac is restarting'],
     ['queued_offline', undefined, 'Waiting'],
     ['failed', 'auth', 'Failed'],
     ['failed', 'held_message_expired', 'Not sent'],

@@ -27,7 +27,7 @@ import {
 import { api } from '../../api/rest';
 import { ensurePermission } from '../../lib/permissionGate';
 import { apiUrl } from '../../config';
-import { useChatStore } from '@patch/client';
+import { acceptOffer, useChatStore } from '@patch/client';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { ServedImage } from './timeline/FileCards';
@@ -249,6 +249,7 @@ function DecisionCard({
         setError('Patch can’t ring this phone full screen, so agent calls stay off');
         return;
       }
+      if (offerAccepted(card, action)) await acceptOffer(card.offer!);
       await api.settleDecision(chatId, card.id, action);
       useDecisionPending.getState().clear(key);
     } catch (e) {

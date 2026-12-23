@@ -15,7 +15,7 @@
     "dev": "tsx src/index.ts",
     "lint": "eslint src test",
     "// test": "Discovery is by PATTERN, not a file list (spec/19-testing.md § Unit), so a new test file cannot be silently left out of the suite.",
-    "test": "node --test --import tsx \"src/**/*.test.ts\" \"test/**/*.test.ts\" \"test/**/*.test.tsx\"",
+    "test": "node --test --import ../../scripts/test-isolation/register.mjs --import tsx \"src/**/*.test.ts\" \"test/**/*.test.ts\" \"test/**/*.test.tsx\"",
     "build:bin": "node ./scripts/build-bin.mjs"
   },
   "dependencies": {

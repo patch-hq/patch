@@ -6,9 +6,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { requireSurface } from './client-crash-routes.js';
 import type { IssueFiler } from './issue-filer.js';
-import type { Registry } from './registry.js';
 
 const Toggle = z.object({ enabled: z.boolean() }).strict();
 
@@ -26,17 +24,12 @@ const Manual = z
   })
   .strict();
 
-export function registerIssueFilerRoutes(
-  app: FastifyInstance,
-  deps: { filer: IssueFiler; registry: Registry },
-): void {
-  app.get('/api/issue-reporting', async (req) => {
-    await requireSurface(req, deps.registry);
+export function registerIssueFilerRoutes(app: FastifyInstance, deps: { filer: IssueFiler }): void {
+  app.get('/api/issue-reporting', async () => {
     return deps.filer.status();
   });
 
   app.put('/api/issue-reporting', async (req, reply) => {
-    await requireSurface(req, deps.registry);
     const parsed = Toggle.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid body' });
     deps.filer.setEnabled(parsed.data.enabled);
@@ -45,7 +38,6 @@ export function registerIssueFilerRoutes(
   });
 
   app.post('/api/issue-reports', async (req, reply) => {
-    await requireSurface(req, deps.registry);
     const parsed = Manual.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid report', issues: parsed.error.issues });

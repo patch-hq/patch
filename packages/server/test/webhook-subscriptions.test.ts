@@ -126,11 +126,9 @@ describe('delivering to a subscribed chat', () => {
   function setup(chatHost: string | null = 'd1') {
     const link = new InProcessHostLink();
     const delivery = new SubscriptionDelivery({
-      dir: join(dir, 'outbox'),
       hostLink: link,
       logger,
       chatHost: async () => chatHost,
-      timeZone: () => 'UTC',
     });
     const inputs = () => link.sent.filter((s) => s.event.type === 'chat.input');
     return { link, delivery, inputs };
@@ -151,14 +149,10 @@ describe('delivering to a subscribed chat', () => {
     expect(inputs()[0]?.event).not.toHaveProperty('source.autonomy');
   });
 
-  it('holds an input for a host that is away, and sends it when the host is back', async () => {
+  it('hands an input for a host that is away to the message queue, which holds it, and says so', async () => {
     const { link, delivery, inputs } = setup();
     link.setStatus('offline');
     expect(await delivery.deliver(sub, { payload: {} })).toBe('buffered');
-    expect(inputs()).toHaveLength(0);
-    link.setStatus('online');
-    expect(inputs()).toHaveLength(1);
-    link.setStatus('online');
     expect(inputs()).toHaveLength(1);
   });
 

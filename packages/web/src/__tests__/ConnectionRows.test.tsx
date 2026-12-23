@@ -1,13 +1,13 @@
 // Settings → Connection while the link is down (spec/12 § Reachability).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { usePresenceStore } from '@patch/client';
 import { ConnectionRows } from '../routes/settings/ConnectionRows.js';
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  usePresenceStore.setState({ connection: 'connecting', hosts: {} });
+  usePresenceStore.setState({ connection: 'connecting', hosts: {}, hasInternet: true });
 });
 
 describe('ConnectionRows', () => {
@@ -32,13 +32,23 @@ describe('ConnectionRows', () => {
   });
 
   it('says Offline and probes nothing when the device has no internet', async () => {
-    usePresenceStore.setState({ connection: 'reconnecting' });
-    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    usePresenceStore.setState({ connection: 'reconnecting', hasInternet: false });
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
     render(<ConnectionRows />);
     await waitFor(() => expect(screen.getByTestId('reach-offline')).toBeTruthy());
     expect(fetchSpy).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
+  });
+
+  it('checks again when the device loses its internet, with the link still reading up', async () => {
+    usePresenceStore.setState({ connection: 'connected', hasInternet: true });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 200 })),
+    );
+    render(<ConnectionRows />);
+    await waitFor(() => expect(screen.getByTestId('reach-server')).toBeTruthy());
+    act(() => usePresenceStore.getState().setHasInternet(false));
+    await waitFor(() => expect(screen.getByTestId('reach-offline')).toBeTruthy());
   });
 });

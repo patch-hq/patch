@@ -129,6 +129,7 @@ export function reportHost(
     permissionModeDefault: 'default',
     backends: [],
     components: [],
+    claudeMcp: [],
     ...hostPatch,
   });
 }
