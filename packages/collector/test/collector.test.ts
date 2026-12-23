@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { DURATION_BUCKETS, emptyBuckets, type TelemetryBatch } from '@patch/wire';
+import { countedAddress } from '../src/address.js';
 import { createCollector } from '../src/server.js';
 import { TotalsStore } from '../src/store.js';
 import { BATCHES_PER_ADDRESS_PER_MINUTE, MAX_KEYS_PER_DAY, OTHER_KEY } from '../src/limits.js';
@@ -105,6 +106,14 @@ describe('collector', () => {
     const [day] = store.days();
     expect(Object.keys(day!.byVersion)).toHaveLength(MAX_KEYS_PER_DAY + 1);
     expect(day!.byVersion[OTHER_KEY]).toBe(5);
+  });
+
+  it('counts an IPv6 /64 as one caller', () => {
+    expect(countedAddress('2001:db8:1:2::1')).toBe(
+      countedAddress('2001:0db8:1:2:ffff:ffff:ffff:9'),
+    );
+    expect(countedAddress('2001:db8:1:3::1')).not.toBe(countedAddress('2001:db8:1:2::1'));
+    expect(countedAddress('::ffff:203.0.113.9')).toBe('203.0.113.9');
   });
 
   it('refuses one address past its batches for the minute, and takes it again after', async () => {

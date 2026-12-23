@@ -21,6 +21,7 @@ import {
   slotAnswer,
   type HeldSlot,
   channelFor,
+  countedAddress,
   fromBase64Url,
   PAIR_SLOT_MAX_SERVERS,
   PAIR_SLOT_RE,
@@ -94,7 +95,7 @@ export default {
       const bad = badPairSlotClaim(claim, Date.now());
       if (bad) return Response.json({ error: bad }, { status: 400 });
       // Counted by an object of the same class, named for the address: no slot is named `from:…`.
-      const from = req.headers.get('cf-connecting-ip') ?? '';
+      const from = countedAddress(req.headers.get('cf-connecting-ip') ?? '');
       const counted = await env.SLOTS.get(env.SLOTS.idFromName(`from:${from}`)).fetch(
         new Request('https://slot/count'),
       );

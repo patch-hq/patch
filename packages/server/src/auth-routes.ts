@@ -43,7 +43,7 @@ import type { DeviceNetworks } from './device-networks.js';
 import { signInPrompt, voiceAppSettings, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
 import { PairSlotFullError } from '@patch/relay';
-import { callerKey, PAIR_CODE_REQUESTS_PER_MINUTE } from './edge/index.js';
+import { callerKey, PAIR_CODE_REQUESTS_PER_MINUTE, signedIn } from './edge/index.js';
 import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
@@ -1471,6 +1471,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const entry = joinProgress.get(code, now());
       if (entry === undefined)
         return reply.code(404).send({ error: 'unknown code', code: 'nonce_unknown' });
+      // A code this server issued is this machine's credential until it has its
+      // own: an install takes minutes, so its place in the relay tunnel is kept.
+      signedIn(req.peer);
       joinProgress.report(code, rest);
       return reply.code(200).send({ ok: true });
     },

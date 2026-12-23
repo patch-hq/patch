@@ -25,6 +25,7 @@ import type { AddressInfo } from 'node:net';
 import { ed25519 } from '@noble/curves/ed25519';
 import { randomBytes } from '@noble/hashes/utils';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
+import { countedAddress } from './address.js';
 import { closeReason } from './control.js';
 import { channelFor, fromBase64Url, toBase64Url } from './crypto.js';
 import { badPairSlotClaim, PAIR_SLOT_RE, PairSlotDirectory } from './pair-slots.js';
@@ -120,7 +121,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     }
     // A server claims a pairing-code slot, signed with its own key.
     if (url.pathname === '/v1/pair-slot' && req.method === 'PUT') {
-      const refused = claimRefused(req.socket.remoteAddress ?? '');
+      const refused = claimRefused(countedAddress(req.socket.remoteAddress ?? ''));
       if (refused) return json(res, 429, { error: refused });
       const chunks: Buffer[] = [];
       let size = 0;
@@ -148,7 +149,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     // A device asks which servers hold a slot. Rate-limited per address.
     const asked = /^\/v1\/pair-slot\/([^/]+)$/.exec(url.pathname);
     if (asked && req.method === 'GET') {
-      const refused = lookupRefused(req.socket.remoteAddress ?? '');
+      const refused = lookupRefused(countedAddress(req.socket.remoteAddress ?? ''));
       if (refused) return json(res, 429, { error: refused });
       const slot = decodeURIComponent(asked[1] as string);
       if (!PAIR_SLOT_RE.test(slot)) return json(res, 400, { error: 'bad slot' });

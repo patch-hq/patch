@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { isIP } from 'node:net';
 import { TelemetryBatch } from '@patch/wire';
+import { countedAddress } from './address.js';
 import {
   BATCHES_PER_ADDRESS_PER_MINUTE,
   BATCHES_PER_MINUTE,
@@ -31,7 +32,7 @@ function addressOf(req: IncomingMessage, trusted: TrustedProxy | undefined): str
   return last && isIP(last) !== 0 ? last : remote;
 }
 
-/** One minute's batches, by address. It holds no more addresses than batches it takes. */
+/** One minute's batches, by address (an IPv6 /64 is one). It holds no more addresses than batches it takes. */
 function batchLimit(now: () => number): (address: string) => boolean {
   let windowStart = now();
   let total = 0;
@@ -67,7 +68,7 @@ export function createCollector(store: TotalsStore, opts: CollectorOptions = {})
       res.writeHead(404).end();
       return;
     }
-    if (!take(addressOf(req, opts.trustedProxy))) {
+    if (!take(countedAddress(addressOf(req, opts.trustedProxy)))) {
       res.writeHead(429, { connection: 'close' }).end('too many batches: try again in a minute');
       return;
     }
