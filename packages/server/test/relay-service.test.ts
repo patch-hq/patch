@@ -217,19 +217,19 @@ describe('a device with only a pairing code', () => {
       }),
     });
     const { credential } = (await made.json()) as { credential: string };
-    const { nonce } = (await (
+    const { code } = (await (
       await fetch(`${base}/api/auth/daemon/join/start`, {
         method: 'POST',
         headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
         body: '{}',
       })
-    ).json()) as { nonce: string };
+    ).json()) as { code: string };
 
     const machine = await device();
     const reported = await machine.fetch('/api/auth/daemon/join/progress', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ code: nonce, stage: 'connected' }),
+      body: JSON.stringify({ code, stage: 'connected' }),
     });
     expect(reported.status).toBe(200);
     const strangers: RelayClient[] = [];
