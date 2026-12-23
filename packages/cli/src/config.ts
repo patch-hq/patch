@@ -139,7 +139,7 @@ export function loadConfig(): ResolvedConfig {
   // the CLI calls as the chat. Anywhere else it is a person's terminal: the
   // host mints `local.key` and writes it beside the socket, and the CLI reads
   // it from that file (spec/02 § Control IPC).
-  let hostBearer: string | null = process.env.PATCH_CHAT_TOKEN || null;
+  let hostBearer: string | null = process.env.PATCH_CHAT_BEARER || null;
   if (hostBearer === null) {
     const keyPath = defaultLocalKeyPath();
     if (existsSync(keyPath)) {

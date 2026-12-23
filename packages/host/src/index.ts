@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { socketWsUrl } from './localSocket.js';
 import { ServerApiClient } from './accountsClient.js';
 import { createDarkWake } from './darkWake.js';
+import { FolderTrust } from './folderTrust.js';
 import { relayBridgeEnv, startRelayBridgeFromEnv } from './relayBridge.js';
 import { addBridgeKeyToFetch, bridgeHeaders } from '@patch/wire/bridge-key';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
@@ -83,7 +84,7 @@ import { ChatLookupError } from './audio/chatLookup.js';
 
 export async function main(testHooks?: MainTestHooks): Promise<void> {
   // A host started from inside a chat must not pass that chat's identity to what it starts for others.
-  delete process.env['PATCH_CHAT_TOKEN'];
+  delete process.env['PATCH_CHAT_BEARER'];
   delete process.env['PATCH_CHAT_ID'];
   // A host whose server is reachable only through a relay dials a loopback
   // listener that carries it there; it has to be up before anything dials.
@@ -190,6 +191,12 @@ async function startHost(
   /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
   const persistedHostState = hostStateStore.get();
+  const metaStore = createMetaStore(config.patchHome);
+  const folderTrust = new FolderTrust(config.patchHome, () => [
+    ...metaStore.list().map((meta) => meta.folder),
+    ...(persistedHostState.folderRoots ?? []),
+    ...(persistedHostState.recentFolders ?? []),
+  ]);
   /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
   const settings = createHostSettings(hostStateStore, config.hostName);
   // Every prompt Patch sends reads the user's edits from these settings, at send time.
@@ -205,6 +212,7 @@ async function startHost(
     claudeAccounts,
     state: accountState,
     sdkBackend,
+    folderTrust,
     claudeHome,
     send: port.send,
     publishHost: () => publishHost(),
@@ -257,6 +265,7 @@ async function startHost(
     logger,
     settings,
     hostState: hostStateStore,
+    folderTrust,
     daemon: () => daemon,
     announce: () => emit(describeHost()),
     rejectionsPath: join(config.patchHome, 'mcp-rejections.json'),
@@ -505,7 +514,6 @@ async function startHost(
   }
 
   // 4. Host (chat_state owner).
-  const metaStore = createMetaStore(config.patchHome);
   // The special threads' folders live under the host user's own ~/.patch, never the working directory.
   const hostCwd = config.patchHome;
 
@@ -540,6 +548,7 @@ async function startHost(
     harness,
     hostState: hostStateStore,
     metaStore,
+    folderTrust,
     accountService,
     sleepGuard,
     darkWake,

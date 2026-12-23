@@ -2,7 +2,8 @@ import { homedir } from 'node:os';
 import { PROMPT_CATALOGUE } from '@patch/wire';
 import { prompts } from '../../promptStore.js';
 import { resolveClaudeExecutable } from '../../claudeExecutable.js';
-import { spawnClaudeInGroup } from '../../claudeSpawn.js';
+import { setFolderTrustInChatConfig, spawnClaudeInGroup } from '../../claudeSpawn.js';
+import { loadsProject } from '../../folderTrust.js';
 import { ClaudeRunner } from '../../durableTurn.js';
 import { McpSupervisor, supervisorHooks } from '../../mcpSupervisor.js';
 import { discoverSkills } from '../../projectSkills.js';
@@ -168,6 +169,7 @@ export function hostOpts(
   // How claude ended, however it was spawned: a cut stream is reported with it,
   // since "killed by SIGKILL" and "exited 1" point at different causes.
   const spawnClaudeCodeProcess = (spawnOpts: SpawnOptions): SpawnedProcess => {
+    setFolderTrustInChatConfig(spawnOpts.env, spawnOpts.cwd, loadsProject(opts.settingSources));
     const proc = spawnRaw(spawnOpts);
     if (onExit) proc.once('exit', (code, signal) => onExit({ code, signal }));
     return proc;
@@ -270,13 +272,13 @@ export function oneShotPrompt(opts: SdkRunOptions): string | AsyncIterable<SDKUs
  * commands: a process that read its skill list before a skill was added. Empty
  * when the message is not an `init` or carries no `slash_commands`.
  */
-export function skillsMissingFromInit(msg: unknown, cwd: string): string[] {
+export function skillsMissingFromInit(msg: unknown, folder: string | undefined): string[] {
   if (typeof msg !== 'object' || msg === null) return [];
   const m = msg as Record<string, unknown>;
   if (m['type'] !== 'system' || m['subtype'] !== 'init') return [];
   const listed = m['slash_commands'];
   if (!Array.isArray(listed)) return [];
-  return discoverSkills(cwd)
+  return discoverSkills(folder)
     .map((s) => s.name)
     .filter((n) => !listed.includes(n));
 }

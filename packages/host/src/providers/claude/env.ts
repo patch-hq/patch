@@ -270,8 +270,8 @@ export function buildSdkEnv(opts: SdkRunOptions): {
   if (opts.chatId !== undefined) env['PATCH_CHAT_ID'] = opts.chatId;
   // Claude Code starts its MCP servers with its own environment, which is how
   // the patch tools server gets the token.
-  delete env['PATCH_CHAT_TOKEN'];
-  if (opts.chatToken !== undefined) env['PATCH_CHAT_TOKEN'] = opts.chatToken;
+  delete env['PATCH_CHAT_BEARER'];
+  if (opts.chatToken !== undefined) env['PATCH_CHAT_BEARER'] = opts.chatToken;
   // Turn off the SDK's own auto-backgrounding of a foreground Bash/MCP-tool
   // call that runs past its own idle threshold, as well as the explicit
   // `run_in_background` flag. This is the harness silently converting an

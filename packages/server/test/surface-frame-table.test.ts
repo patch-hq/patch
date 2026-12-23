@@ -18,4 +18,8 @@ describe('surface frame table', () => {
     const table = surfaceFrameTable({} as unknown as SurfaceFramesDeps);
     expect(QUEUE_FRAMES.filter((type) => type in table)).toEqual([]);
   });
+
+  it('takes no folder trust from a socket: that is the account-only REST route', () => {
+    expect(sentBy('surface', 'chat.trust_folder_request')).toBe(false);
+  });
 });

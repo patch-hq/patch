@@ -23,6 +23,7 @@ import type {
   McpServerConfig,
 } from '@patch/wire';
 
+import { FolderTrust } from './folderTrust.js';
 import { chatDirOf, patchHomeOf, type MetaStore, type UnreadableChat } from './meta.js';
 import { type ExtraMcpServer } from './providers/claude/env.js';
 import { type SdkRunOptions } from './sdkBackend.js';
@@ -119,6 +120,7 @@ export class Daemon implements ChatContext {
   readonly opts: ChatOpts;
   readonly metaStore: MetaStore;
   readonly logger: Logger;
+  readonly folderTrust: FolderTrust;
 
   /**
    * The running turn's end and what it is parked on (spec/02 § Turn control):
@@ -187,6 +189,7 @@ export class Daemon implements ChatContext {
       },
     };
     this.metaStore = options.metaStore;
+    this.folderTrust = options.folderTrust ?? new FolderTrust(patchHomeOf(this.metaStore));
     this.logger = options.logger;
     this.chatState = new ChatStateMap();
     this.turnOrigins = new TurnOrigins(this.chatState);
@@ -265,7 +268,7 @@ export class Daemon implements ChatContext {
         const token = this.chatTokenFor(chatId);
         return {
           PATCH_CHAT_ID: chatId,
-          ...(token !== undefined ? { PATCH_CHAT_TOKEN: token } : {}),
+          ...(token !== undefined ? { PATCH_CHAT_BEARER: token } : {}),
         };
       },
       onPersisted: (chatId) => this.liveChats.add(chatId),
@@ -410,6 +413,18 @@ export class Daemon implements ChatContext {
       [...this.opts.discoverMcpServers(folder), ...(this.harnessConfig.mcpServers ?? [])],
       folder,
     );
+  }
+
+  /** Whether the chat runs without its folder's own settings, hooks, skills and instructions. */
+  folderUntrusted(chatId: string): boolean {
+    return this.folderTrust.isUntrusted(this.chatState.require(chatId).folder);
+  }
+
+  /** A person on a surface trusting the chat's folder: only the server link calls this (spec/04 § Folder trust). */
+  trustChatFolder(chatId: string): void {
+    this.folderTrust.trust(this.chatState.require(chatId).folder);
+    // A chat not in memory is in no list the change walks.
+    this.emitState(chatId);
   }
 
   disabledTools(chatId: string, chatOff: string[] | undefined): string[] | undefined {

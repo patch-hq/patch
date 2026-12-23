@@ -665,6 +665,67 @@ instant. The host-side listing:
   filesystem. Live registry changes still arrive over `folders.updated`
   independently.
 
+## Folder trust
+
+A project folder can carry settings, hooks, skills, instructions and MCP servers
+of its own, some of which run commands. A host loads them only from a trusted
+folder, and asks that one question for every provider.
+
+Trusted folders are:
+
+- a folder listed in `<patchHome>/trusted-folders.json`, and anything beneath
+  one. Paths are compared as real paths, with symlinks and `..` resolved.
+  Anything cloned or created inside a trusted folder is therefore trusted,
+  a fresh clone of someone else's repository included;
+  The home folder, everything above it and the temp folders are the exception:
+  listed, each is trusted itself and nothing beneath it is;
+- a git worktree that a listed repository itself lists. The worktree's own
+  `.git` file is never taken as proof;
+- Patch's own scratch folders for chats (`<patchHome>/threads`).
+
+A host with no list writes one from the folders it already uses: those of its
+chats and of its folder registry. The host reads the file when it starts, and a
+file it cannot read stops it with the reason. A change applies from a chat's
+next message. Untrusting is a host operation that nothing outside the host
+reaches, and leaves the folder trusted while a folder above it is listed.
+
+Only a person on a surface trusts a folder, from the "Folder not trusted" chip on
+a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
+
+- The host says `folderUntrusted` on every `chat.state`. A folder that is
+  missing is not called untrusted.
+- The chip's Trust action is `POST /api/chats/:id/trust-folder`, open to account
+  callers only (no host, host CLI or agent). The server sends the chat's host
+  `chat.trust_folder_request {chatId}`, and the host takes the folder from the
+  chat. The frame is not accepted on a surface or host socket, and the host has
+  no control route or agent tool for it.
+- The host answers with `chat.state`, or `chat.error` `folder_trust_failed`. The
+  server answers 503 when the host is not linked. A surface that sees no
+  confirmation within 15 seconds says so.
+
+Older peers: a host from before folder trust never sends `folderUntrusted`, so
+no chip appears (it loads every folder's files). A surface or server from before
+it ignores the field: the chat runs without the folder's files and that surface
+offers no way to trust it.
+
+Claude Code's MCP servers from a folder's `.mcp.json` (`02-host.md` § Claude
+Code's MCP servers) are read only while the folder is trusted.
+
+A chat in an untrusted folder runs, without the folder's own files:
+
+- Claude Code loads the user's setting sources only (no project settings, hooks,
+  skills, commands, `CLAUDE.md` or `.mcp.json`), and the folder is not marked
+  trusted in the chat's configuration.
+- Codex marks the folder and every folder above it untrusted (no `.codex/`
+  config, hooks or rules), reads no project `AGENTS.md`, and is given no skill
+  list of its own, the user's included, because it lists a folder's skills
+  whatever the folder's trust.
+- An ACP agent loads a folder's files on its own terms, so it does not start,
+  and the chat says why.
+
+This does not contain an agent. One running unsandboxed as the same user can
+edit the list, as it can edit anything else of that user's.
+
 ## Constraints
 
 - A chat's host and `folder` are fixed for its lifetime; moving starts a new linked chat (§ Moving to another host). For isolation, make a new folder and spawn a chat there.

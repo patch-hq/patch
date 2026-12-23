@@ -133,6 +133,7 @@ export function rowOnState(
   const lastMessageSeq = Math.max(was.lastMessageSeq ?? -1, e.lastMessageSeq ?? -1);
   const lastActivityAt = e.lastActivityAt ?? was.lastActivityAt;
   const createdAt = e.createdAt ?? was.createdAt;
+  const folderUntrusted = e.folderUntrusted ?? was.folderUntrusted;
   // A subagent that was spun off stops saying so: the frame names its parent while it still is one.
   const { archivedAt: _archived, deletedAt: _deleted, subagentOf: _agent, ...kept } = was;
   void [_archived, _deleted, _agent];
@@ -157,6 +158,7 @@ export function rowOnState(
     hostId: was.hostId || (e.hostId ?? ''),
     permissionMode: e.permissionMode,
     folder: e.folder ?? was.folder,
+    ...(folderUntrusted !== undefined ? { folderUntrusted } : {}),
     status,
     ...lifecycleStamps(was, status, now),
     pinned: fromHost('pinned', e.pinned ?? was.pinned, was.pinned),
@@ -213,6 +215,7 @@ export function stateEventOf(
     ...(readSeq !== undefined ? { readSeq } : {}),
     // `folder` on the wire is min(1), so an empty one is left out rather than rejected by decode.
     ...(row.folder ? { folder: row.folder } : {}),
+    ...(row.folderUntrusted !== undefined ? { folderUntrusted: row.folderUntrusted } : {}),
     pinned: row.pinned,
     pinnedAt: row.pinnedAt,
     snoozedUntil: row.snoozedUntil,

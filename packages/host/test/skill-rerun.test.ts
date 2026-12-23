@@ -6,6 +6,7 @@ import { buildPrompt, type PromptHost } from '../src/chat/prompt.js';
 import type { ChatState } from '../src/chatState.js';
 
 const host = {
+  folderTrust: { isTrusted: () => true },
   now: () => 0,
   rewrite: () => undefined,
   consumeSendBacks: () => '',

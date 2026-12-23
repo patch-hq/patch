@@ -1591,7 +1591,7 @@ mcpServers: {
 
 The SDK launches that script as a child process for the duration of the query. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_HOST_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
 
-The MCP child calls as its chat. The host puts that chat's token in the agent process's environment as `PATCH_CHAT_TOKEN` (§ Control IPC), the MCP child presents it as a `Bearer` on each call, and the host reads the chat from the token. The child never sends a chat id of its own and is never given the local key. A child started without a token exits with an error.
+The MCP child calls as its chat. The host puts that chat's token in the agent process's environment as `PATCH_CHAT_BEARER` (§ Control IPC), the MCP child presents it as a `Bearer` on each call, and the host reads the chat from the token. The child never sends a chat id of its own and is never given the local key. A child started without a token exits with an error.
 
 The token never appears in a command line, which other local users can read. How it reaches the MCP child depends on the provider:
 
@@ -1623,7 +1623,7 @@ The servers the user already told the `claude` CLI to add are shown, per host, i
 
 - `~/.claude/settings.json` → `mcpServers` (user scope);
 - the global `mcpServers` and each `projects[<folder>].mcpServers` in Claude Code's global config (user and project scope). That file is `.claude.json` in the real `CLAUDE_CONFIG_DIR` when one is set, else `~/.claude.json`;
-- a project's `.mcp.json`, only for names in that project's `enabledMcpjsonServers` (a human trust-approved it in the `claude` CLI; an unapproved entry is not one Claude's own process would run unattended).
+- a project's `.mcp.json`, only for names in that project's `enabledMcpjsonServers` (a human trust-approved it in the `claude` CLI; an unapproved entry is not one Claude's own process would run unattended), and only when the host trusts that folder (`04-chats-and-folders.md` § Folder trust).
 
 The host reads every scope and every project, not one folder, and reports the list in its description (`claudeMcp`, `03-wire-protocol.md`). Each entry carries its name, its origin (which file, and which project), the command or address it is reached by, whether the host has it switched on, and why it cannot be loaded when it cannot (SSE transport, custom headers, no command or address). An entry that cannot be loaded is shown with the reason and is never handed to a chat. The host reads the files again when a chat starts and when one of them changes (a file watcher, with changes compared by content because Claude Code rewrites its global config constantly), and announces only a change in the servers.
 

@@ -232,6 +232,7 @@ function setup(accountList: HeldAcpAccount[], opts: { preferred?: string } = {})
     now: () => 1_700_000_000_000,
     generateChatId: () => 'chat-1',
   });
+  daemon.folderTrust.trust(cwd); // an ACP agent starts only in a trusted folder
   const spawn = async (): Promise<string> => {
     const chatId = await daemon.spawner.spawn({
       folder: cwd,

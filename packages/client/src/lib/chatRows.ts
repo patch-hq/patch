@@ -32,6 +32,7 @@ export function rowFromServer(c: ChatSummaryRow): RowInput {
     runningAgents: c.runningAgents,
     ...(c.chatStatus ? { chatStatus: c.chatStatus } : {}),
     hidden: c.hidden,
+    ...(c.folderUntrusted !== undefined ? { folderUntrusted: c.folderUntrusted } : {}),
     snoozedUntil: c.snoozedUntil,
     snoozeRecords: c.snoozeRecords,
     runningSince: c.runningSince,

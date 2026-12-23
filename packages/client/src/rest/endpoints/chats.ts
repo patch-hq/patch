@@ -179,6 +179,12 @@ export const chatsApi = {
       signal,
       body: { hidden },
     }),
+  // spec/04 § Folder trust: a person trusts the chat's folder.
+  trustChatFolder: (chatId: string, signal?: AbortSignal) =>
+    request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/trust-folder`, {
+      method: 'POST',
+      signal,
+    }),
   pinChat: (chatId: string, pinned: boolean, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/pin`, {
       method: 'POST',

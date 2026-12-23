@@ -26,7 +26,7 @@ export async function runPatchToolsServerStdio(): Promise<void> {
   const hostSocketPath = process.env['PATCH_HOST_SOCKET'];
   // Inherited from the chat's agent process, never passed in this server's own
   // config: an MCP server's config is visible to other local users in `ps`.
-  const chatToken = process.env['PATCH_CHAT_TOKEN'];
+  const chatToken = process.env['PATCH_CHAT_BEARER'];
   // Unset for a turn on the chat's active branch, which has no send-back to make.
   const branchId = process.env['PATCH_BRANCH_ID'];
   if (!hostSocketPath || hostSocketPath.length === 0) {
@@ -36,7 +36,7 @@ export async function runPatchToolsServerStdio(): Promise<void> {
   // every call it makes would be refused anyway — so it fails here, where the
   // reason is legible.
   if (!chatToken || chatToken.length === 0) {
-    throw new Error('patch-tools-server: PATCH_CHAT_TOKEN env var missing (NO FALLBACK)');
+    throw new Error('patch-tools-server: PATCH_CHAT_BEARER env var missing (NO FALLBACK)');
   }
   const toolPromptOverrides = parseToolPromptOverrides(
     await routeRequest(hostSocketPath, chatToken, contract.toolPrompts, {}),

@@ -59,17 +59,15 @@ export function linkUserConfigIntoChatDir(
 }
 
 /**
- * Mark the chat's working folder trusted in its own `.claude.json`. Claude
- * Code ignores a project's `permissions.allow` until the folder is trusted,
- * and the chat's private config dir starts with no trusted folders — so
- * pre-approved permissions would still prompt. Picking the folder for a chat
- * is the trust decision. A no-op when the config dir is the real one (the
- * user's own trust choices stand). Throws on an unreadable config: silently
- * skipping it brings the prompts back with no clue why.
+ * Say in the chat's own `.claude.json` whether its working folder is trusted. Claude Code ignores a
+ * project's `permissions.allow` until it is, and the chat's private config dir starts with no
+ * trusted folders. A no-op when the config dir is the real one (the user's own trust choices
+ * stand). Throws on an unreadable config: silently skipping it brings the prompts back with no clue why.
  */
-export function trustFolderInChatConfig(
+export function setFolderTrustInChatConfig(
   env: SpawnOptions['env'],
   cwd: string | undefined,
+  trusted: boolean,
   realDir: string = process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude'),
 ): void {
   const dir = env['CLAUDE_CONFIG_DIR'];
@@ -80,8 +78,8 @@ export function trustFolderInChatConfig(
     ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)
     : {};
   const projects = (cfg['projects'] ?? {}) as Record<string, Record<string, unknown>>;
-  if (projects[cwd]?.['hasTrustDialogAccepted'] === true) return;
-  projects[cwd] = { ...projects[cwd], hasTrustDialogAccepted: true };
+  if (projects[cwd]?.['hasTrustDialogAccepted'] === trusted) return;
+  projects[cwd] = { ...projects[cwd], hasTrustDialogAccepted: trusted };
   cfg['projects'] = projects;
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(cfg, null, 2));
@@ -105,7 +103,6 @@ export function spawnClaudeInGroup(
   onPid?: (pid: number | undefined) => void,
 ): SpawnedProcess {
   linkUserConfigIntoChatDir(opts.env);
-  trustFolderInChatConfig(opts.env, opts.cwd);
   const turnTag = newTurnTag();
   const launch = inWorkSlice(opts.command, opts.args);
   // claude's stderr and its exit are kept: a process that ends mid-turn

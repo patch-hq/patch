@@ -301,7 +301,7 @@ auth (per spec/02 "Daemon, MCP child, and `claude` query all run as the
 same user on the same host").
 
 The bin entry is `dist/bin/patch-tools-server.js`. The SDK launches it
-with `PATCH_HOST_SOCKET` in its env and the chat's `PATCH_CHAT_TOKEN`
+with `PATCH_HOST_SOCKET` in its env and the chat's `PATCH_CHAT_BEARER`
 in the agent's, so the host knows which chat is calling from the bearer.
 
 `node patch-tools-server.js --probe` lists registered tools and exits

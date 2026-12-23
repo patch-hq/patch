@@ -381,7 +381,7 @@ describe('acpMcpServers', () => {
     expect(acpMcpServers({ mcpServer: patch, chatToken: 'chat.c.mac' }, 'Fake')[0]).toMatchObject({
       env: [
         { name: 'PATCH_CHAT_ID', value: 'c' },
-        { name: 'PATCH_CHAT_TOKEN', value: 'chat.c.mac' },
+        { name: 'PATCH_CHAT_BEARER', value: 'chat.c.mac' },
       ],
     });
   });

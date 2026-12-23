@@ -26,7 +26,7 @@ import { routeRequest, withRetry } from './transport.js';
 export interface PatchToolsServerOptions {
   /** UDS path for host control HTTP. */
   hostSocketPath: string;
-  /** The chat's token (PATCH_CHAT_TOKEN): the bearer on every socket call, and how the host knows which chat is calling. */
+  /** The chat's token (PATCH_CHAT_BEARER): the bearer on every socket call, and how the host knows which chat is calling. */
   chatToken: string;
   /** The side branch this turn runs on (PATCH_BRANCH_ID); absent on the chat's active branch. */
   branchId?: string;
