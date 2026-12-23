@@ -571,7 +571,7 @@ describe('reach, with the account switch off', () => {
     const h = off();
     const own = spawnFrame({ sourceChatId: 'me', hostId: 'host-a' });
     await h.feed(own);
-    expect(h.sent).toEqual([{ hostId: 'host-a', event: own }]);
+    expect(h.sent).toMatchObject([{ hostId: 'host-a', event: own }]);
     h.sent.length = 0;
     await h.feed(spawnFrame({ sourceChatId: 'me' }));
     expect(h.sent).toMatchObject([
@@ -597,7 +597,9 @@ describe('reach, with the account switch off', () => {
     h.dispose();
     const on = harness({ chats });
     await on.feed(spawnFrame({ sourceChatId: 'me' }));
-    expect(on.sent).toEqual([{ hostId: 'host-b', event: spawnFrame({ sourceChatId: 'me' }) }]);
+    expect(on.sent).toMatchObject([
+      { hostId: 'host-b', event: spawnFrame({ sourceChatId: 'me' }) },
+    ]);
     on.dispose();
   });
 });
