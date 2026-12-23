@@ -29,7 +29,7 @@ describe('rowFromServer', () => {
 
   it('leaves out what the server did not send', () => {
     const row = rowFromServer(base);
-    for (const k of ['createdAt', 'chatStatus', 'folderUntrusted']) {
+    for (const k of ['createdAt', 'chatStatus', 'folderUntrusted', 'folderCanUntrust']) {
       expect(k in row).toBe(false);
     }
   });
@@ -46,6 +46,7 @@ describe('rowFromServer', () => {
       lastSeq: 4,
       disabled: true,
       folderUntrusted: true,
+      folderCanUntrust: true,
     } as unknown as ChatSummaryRow;
     expect(rowFromServer(full)).toMatchObject({
       createdAt: 1,
@@ -54,6 +55,7 @@ describe('rowFromServer', () => {
       lastMessagePreview: 'hi',
       disabled: true,
       folderUntrusted: true,
+      folderCanUntrust: true,
     });
   });
 
