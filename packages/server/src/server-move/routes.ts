@@ -73,7 +73,7 @@ export function registerMoveRoutes(
   app.post(
     '/api/server-move/cancel',
     authed(registry, async (_req, reply) =>
-      answering(reply, () => ({ move: moves.end(null, 'cancelled', 'Cancelled.') }))(),
+      answering(reply, () => ({ move: moves.end('cancelled', 'Cancelled.') }))(),
     ),
   );
   app.post(
@@ -162,11 +162,11 @@ export function registerMoveRoutes(
   );
   app.post(
     '/api/server-move/abort',
-    hostAuthed(registry, async (req, reply) => {
+    hostAuthed(registry, async (req, reply, hostId) => {
       const body = Abort.safeParse(req.body);
       if (!body.success) return bad(reply, body.error);
       return answering(reply, () => ({
-        move: moves.end(body.data.moveId, 'failed', body.data.reason),
+        move: moves.abort(body.data.moveId, hostId, body.data.reason),
       }))();
     }),
   );

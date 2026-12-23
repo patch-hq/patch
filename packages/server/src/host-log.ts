@@ -2,7 +2,7 @@
 // reader behind `patch logs --host` and the `patch_host_log` agent tool.
 
 import type { Logger } from 'pino';
-import { pickHost, type ChatErrorCode, type WireEvent } from '@patch/wire';
+import { needsPerson, pickHost, type ChatErrorCode, type WireEvent } from '@patch/wire';
 import type { Roster } from './roster.js';
 import type { HostFilesClient } from './host-files-routes.js';
 import type { HostLink } from './host-link.js';
@@ -75,10 +75,14 @@ export interface HostLogRelayDeps extends HostLogDeps {
   roster: Pick<Roster, 'get'>;
 }
 
-/** Answers `patch.host_log.request`: the host is named, or found as the owner of a chat. */
+/**
+ * Answers `patch.host_log.request`: the host is named, or found as the owner of a chat.
+ * A host reads its own log only (spec/10 § What's trusted vs untrusted).
+ */
 export function attachHostLogRelay(deps: HostLogRelayDeps): () => void {
   async function answer(
     request: Extract<WireEvent, { type: 'patch.host_log.request' }>,
+    from: string,
   ): Promise<HostLogOutcome> {
     if ((request.host === undefined) === (request.chatId === undefined)) {
       return fail('invalid_frame', 'name either a host or a chat, not both and not neither');
@@ -95,12 +99,15 @@ export function attachHostLogRelay(deps: HostLogRelayDeps): () => void {
         return fail('host_not_registered', (err as Error).message);
       }
     }
+    if (hostId !== from) {
+      return fail('forbidden', needsPerson("read another computer's log").message);
+    }
     return readHostLog(deps, hostId, request.lines ?? HOST_LOG_DEFAULT_LINES);
   }
 
   return deps.hostLink.onEvent((event, from) => {
     if (event.type !== 'patch.host_log.request' || from === null) return;
-    void answer(event).then(
+    void answer(event, from).then(
       (outcome) =>
         deps.hostLink.sendTo(from, SURFACE_ID, {
           type: 'patch.host_log.response',
