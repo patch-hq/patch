@@ -8,12 +8,16 @@
 //   2. Maps the op onto the server's persistent JobsInterface (JobStore).
 //   3. Emits `patch.jobs.response` back via hostLink.send.
 //
+// Any host lists and reads every job of the account. A host creates and
+// changes only jobs that run on itself (spec/10 § What's trusted vs untrusted).
+//
 // NO FALLBACK: zod-schema rejections produce `invalid_input`; missing jobs
-// produce `not_found`; everything else is `internal` (logged with stack).
+// produce `not_found`; a job on another host produces `invalid_input` carrying
+// the needs-a-person message; everything else is `internal` (logged with stack).
 
 import type { Logger } from 'pino';
-import type { WireEvent } from '@patch/wire';
-import { JobCreateBody, JobPatchBody } from '@patch/wire/jobs';
+import { needsPerson, type WireEvent } from '@patch/wire';
+import { JobCreateBody, JobPatchBody, type Job } from '@patch/wire/jobs';
 import type { HostLink } from '../host-link.js';
 import { JOB_ID_REGEX, type JobLogs } from './logs.js';
 import { JobValidationError } from './validate.js';
@@ -21,22 +25,24 @@ import type { JobsInterface } from './types.js';
 
 const BRIDGE_SURFACE_ID = 'jobs-rpc-bridge';
 
+type ChatHost = (chatId: string) => Promise<string | null>;
+type ReplyError = NonNullable<Extract<WireEvent, { type: 'patch.jobs.response' }>['error']>;
+
 export interface AttachOptions {
   link: HostLink;
   jobs: JobsInterface;
   logs: JobLogs;
+  /** The host a chat lives on: where a `message` action runs. */
+  chatHost: ChatHost;
   logger: Logger;
 }
 
 export function attachJobsRpcBridge(opts: AttachOptions): () => void {
-  const { link, jobs, logs, logger } = opts;
+  const { link, logger } = opts;
   const unsub = link.onEvent((event, fromHostId) => {
     if (event.type !== 'patch.jobs.request') return;
-    // The response MUST go back to the host that asked. `patch.jobs.response`
-    // carries neither `hostId` nor `chatId`, so `HostLink.routeOf()` would
-    // fall through to the Manager host — every request from any other
-    // host then hung until its 10s client timeout. `fromHostId` is the
-    // requester, and `sendTo` addresses it directly.
+    // `patch.jobs.response` names neither a host nor a chat, so the reply is
+    // addressed to the host that asked.
     if (fromHostId === null) {
       logger.error(
         { requestId: event.requestId, op: event.op },
@@ -44,157 +50,98 @@ export function attachJobsRpcBridge(opts: AttachOptions): () => void {
       );
       return;
     }
-    handle(event, jobs, logs, link, logger, fromHostId);
+    return handle(event, opts, fromHostId);
   });
   return unsub;
 }
 
-function handle(
+/** Every host a job, or a change to one, runs on: its action's and its gate's. */
+function hostsOf(
+  { action, gate }: Partial<Pick<Job, 'action' | 'gate'>>,
+  chatHost: ChatHost,
+): Array<string | null | Promise<string | null>> {
+  return [
+    ...(action ? [action.type === 'message' ? chatHost(action.chatId) : action.hostId] : []),
+    ...(gate ? [gate.hostId] : []),
+  ];
+}
+
+async function handle(
   event: Extract<WireEvent, { type: 'patch.jobs.request' }>,
-  jobs: JobsInterface,
-  logs: JobLogs,
-  link: HostLink,
-  logger: Logger,
+  { jobs, logs, link, logger, chatHost }: AttachOptions,
   fromHostId: string,
-): void {
-  const reply = (
-    ok: boolean,
-    result?: unknown,
-    error?: { code: 'not_found' | 'invalid_input' | 'internal' | 'offline'; message: string },
-  ): void => {
-    const response: WireEvent = ok
-      ? { type: 'patch.jobs.response', requestId: event.requestId, ok: true, result }
-      : {
-          type: 'patch.jobs.response',
-          requestId: event.requestId,
-          ok: false,
-          // Defensive: every `reply(false, ...)` call site in this file
-          // passes an explicit third argument, so this fallback is
-          // unreachable given the current implementation — it only guards
-          // the (optional-per-the-type-signature) case of a future call
-          // site forgetting to.
-          /* v8 ignore next */
-          error: error ?? { code: 'internal', message: 'unknown' },
-        };
-    link.sendTo(fromHostId, BRIDGE_SURFACE_ID, response);
+): Promise<void> {
+  const send = (response: Omit<Extract<WireEvent, { type: 'patch.jobs.response' }>, 'type'>) =>
+    void link.sendTo(fromHostId, BRIDGE_SURFACE_ID, { type: 'patch.jobs.response', ...response });
+  const reply = (result: unknown): void => send({ requestId: event.requestId, ok: true, result });
+  const refuse = (code: ReplyError['code'], message: string): void =>
+    send({ requestId: event.requestId, ok: false, error: { code, message } });
+
+  /** The one way a host writes: everything the write touches runs on the host that sent it. */
+  const change = async (touched: Parameters<typeof hostsOf>[0][], run: () => unknown) => {
+    const hosts = await Promise.all(touched.flatMap((t) => hostsOf(t, chatHost)));
+    if (hosts.some((h) => h !== fromHostId)) {
+      return refuse('invalid_input', needsPerson('change a job on another host').message);
+    }
+    reply(await run());
+  };
+  const changeStored = async (
+    patch: Parameters<typeof hostsOf>[0],
+    run: (jobId: string) => unknown,
+  ) => {
+    if (!event.jobId) return refuse('invalid_input', 'missing jobId');
+    const jobId = event.jobId;
+    const stored = await jobs.get(jobId);
+    if (!stored) return refuse('not_found', `job not found: ${jobId}`);
+    return change([stored, patch], () => run(jobId));
   };
 
   try {
     switch (event.op) {
-      case 'list': {
-        reply(true, jobs.list());
-        return;
-      }
-      case 'get': {
-        if (!event.jobId)
-          return reply(false, undefined, { code: 'invalid_input', message: 'missing jobId' });
-        reply(true, jobs.get(event.jobId));
-        return;
-      }
+      case 'list':
+        return reply(await jobs.list());
+      case 'get':
+        if (!event.jobId) return refuse('invalid_input', 'missing jobId');
+        return reply(await jobs.get(event.jobId));
       case 'create': {
         const parsed = JobCreateBody.safeParse(event.body);
-        if (!parsed.success) {
-          return reply(false, undefined, {
-            code: 'invalid_input',
-            message: parsed.error.message,
-          });
-        }
-        reply(true, jobs.create(parsed.data));
-        return;
+        if (!parsed.success) return refuse('invalid_input', parsed.error.message);
+        return await change([parsed.data], () => jobs.create(parsed.data));
       }
       case 'patch': {
-        if (!event.jobId)
-          return reply(false, undefined, { code: 'invalid_input', message: 'missing jobId' });
+        if (!event.jobId) return refuse('invalid_input', 'missing jobId');
         const parsed = JobPatchBody.safeParse(event.body);
-        if (!parsed.success) {
-          return reply(false, undefined, {
-            code: 'invalid_input',
-            message: parsed.error.message,
-          });
-        }
-        if (!jobs.get(event.jobId)) {
-          return reply(false, undefined, {
-            code: 'not_found',
-            message: `job not found: ${event.jobId}`,
-          });
-        }
-        reply(true, jobs.patch(event.jobId, parsed.data));
-        return;
+        if (!parsed.success) return refuse('invalid_input', parsed.error.message);
+        return await changeStored(parsed.data, (id) => jobs.patch(id, parsed.data));
       }
-      case 'delete': {
-        if (!event.jobId)
-          return reply(false, undefined, { code: 'invalid_input', message: 'missing jobId' });
-        const ok = jobs.delete(event.jobId);
-        if (!ok) {
-          return reply(false, undefined, {
-            code: 'not_found',
-            message: `job not found: ${event.jobId}`,
-          });
-        }
-        reply(true, true);
-        return;
-      }
-      case 'enable': {
-        if (!event.jobId)
-          return reply(false, undefined, { code: 'invalid_input', message: 'missing jobId' });
-        if (!jobs.get(event.jobId)) {
-          return reply(false, undefined, {
-            code: 'not_found',
-            message: `job not found: ${event.jobId}`,
-          });
-        }
-        reply(true, jobs.enable(event.jobId));
-        return;
-      }
-      case 'disable': {
-        if (!event.jobId)
-          return reply(false, undefined, { code: 'invalid_input', message: 'missing jobId' });
-        if (!jobs.get(event.jobId)) {
-          return reply(false, undefined, {
-            code: 'not_found',
-            message: `job not found: ${event.jobId}`,
-          });
-        }
-        reply(true, jobs.disable(event.jobId));
-        return;
-      }
-      case 'runs': {
+      case 'delete':
+        return await changeStored({}, (id) => jobs.delete(id));
+      case 'enable':
+        return await changeStored({}, (id) => jobs.enable(id));
+      case 'disable':
+        return await changeStored({}, (id) => jobs.disable(id));
+      case 'runs':
         if (!event.jobId || !JOB_ID_REGEX.test(event.jobId)) {
-          return reply(false, undefined, { code: 'invalid_input', message: 'invalid jobId' });
+          return refuse('invalid_input', 'invalid jobId');
         }
-        const limit = event.limit ?? 50;
-        reply(true, logs.readRuns(event.jobId, limit));
-        return;
-      }
-      case 'webhooks': {
+        return reply(logs.readRuns(event.jobId, event.limit ?? 50));
+      case 'webhooks':
         if (!event.jobId || !JOB_ID_REGEX.test(event.jobId)) {
-          return reply(false, undefined, { code: 'invalid_input', message: 'invalid jobId' });
+          return refuse('invalid_input', 'invalid jobId');
         }
-        const limit = event.limit ?? 50;
-        reply(true, logs.readWebhooks(event.jobId, limit));
-        return;
-      }
+        return reply(logs.readWebhooks(event.jobId, event.limit ?? 50));
       default: {
-        // Exhaustiveness — a schema-side missed case ends up here.
-        const _exhaustive: never = event.op;
-        void _exhaustive;
-        reply(false, undefined, {
-          code: 'invalid_input',
-          message: `unknown op: ${String(event.op)}`,
-        });
+        const unknown: never = event.op;
+        refuse('invalid_input', `unknown op: ${String(unknown)}`);
       }
     }
   } catch (err) {
-    // Semantic validation failures (bad cron / JSONata) from JobStore are a
-    // caller problem, not a server fault — surface as invalid_input so the
-    // creating agent gets a clear rejection (parity with REST 400).
-    if (err instanceof JobValidationError) {
-      return reply(false, undefined, { code: 'invalid_input', message: err.message });
-    }
+    // A bad cron or JSONata is the caller's mistake, as REST's 400 says.
+    if (err instanceof JobValidationError) return refuse('invalid_input', err.message);
     logger.error(
       { err: (err as Error).message, op: event.op, requestId: event.requestId },
       'jobs-rpc-bridge: handler threw',
     );
-    reply(false, undefined, { code: 'internal', message: (err as Error).message });
+    refuse('internal', (err as Error).message);
   }
 }

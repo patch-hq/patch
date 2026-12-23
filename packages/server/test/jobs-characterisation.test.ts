@@ -183,7 +183,8 @@ class Rig {
   }
 
   snapshot(): string[] {
-    return this.trace;
+    // A webhook fire's mark is random.
+    return this.trace.map((line) => line.replace(/"mark":"[0-9a-f]{16}"/, '"mark":"MARK"'));
   }
 }
 
