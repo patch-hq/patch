@@ -16,7 +16,7 @@ import type { Registry } from './registry.js';
 import type { FolderRegistry } from './folder-registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
-import { authed } from './http/authed.js';
+import { authed, called } from './http/authed.js';
 
 export interface FolderRoutesDeps {
   logger: Logger;
@@ -34,7 +34,7 @@ export function registerFolderRoutes(app: FastifyInstance, deps: FolderRoutesDep
   // The flat published registry — the one-tap shortcut for the common case.
   app.get(
     '/api/folders',
-    authed(deps.registry, async (req, reply) => {
+    called(async (req, reply) => {
       // Grouped by host, because the picker renders one group per host
       // (spec/04 § Folders). A flat union would make two hosts' identical paths
       // indistinguishable.

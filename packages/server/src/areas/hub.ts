@@ -301,6 +301,7 @@ export function buildHubArea(
     link: hostLink,
     app,
     registry,
+    internalCallers: core.internalCallers,
     logger: log.child({ component: 'api-rpc-bridge' }),
   });
   const detachEventsBridge = attachEventsRpcBridge({
