@@ -4,6 +4,7 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AUTH_CLOSE_REASONS, VOICE_APP_FORBIDDEN, needsPerson } from '@patch/wire';
+import { signedIn } from '../edge/index.js';
 import { routeOf } from '../logging.js';
 import type { Registry } from '../registry.js';
 import { deriveCaller, InternalCallers, isHostSide, isVoiceOnly, type Caller } from './caller.js';
@@ -86,6 +87,8 @@ export function registerCallerAuthority(app: FastifyInstance, registry: Registry
   app.addHook('onRequest', async (req, reply) => {
     const caller = await deriveCaller(req.headers.authorization, registry, internal);
     req.caller = caller;
+    // A relayed device that shows a credential keeps its place in the tunnel.
+    if (caller.kind !== 'public') signedIn(req.peer);
     const route = req.routeOptions.url;
     // No route matched: the not-found handler answers.
     if (route === undefined) return;

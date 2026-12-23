@@ -25,8 +25,13 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import { WatchScheduler, readProgress, WATCH_OUTPUT_MAX_BYTES } from '../src/watch.js';
+import type { WatchLaunch } from '../src/watchConfinement.js';
 
 const silent = pino({ level: 'silent' });
+
+function plainLaunch(_chatId: string, command: string, cwd: string): WatchLaunch {
+  return { argv: ['sh', '-c', command], cwd };
+}
 
 function makeDeps(overrides: Partial<Parameters<typeof mkScheduler>[0]> = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'patch-watch-')));
@@ -52,6 +57,7 @@ function makeDeps(overrides: Partial<Parameters<typeof mkScheduler>[0]> = {}) {
       PATCH_CHAT_TOKEN: `chat.${chatId}.mac`,
     }),
     allChatIds: () => [...seenChatIds],
+    confine: plainLaunch,
     now: () => Date.now(),
     logger: silent,
     pollMs: 25,

@@ -31,6 +31,7 @@ import {
 import { startRelay, type TestRelay } from './target.js';
 
 const MARK = { name: 'X-Test-Relayed', value: 'set-by-the-tunnel' };
+const DEVICE = 'x-test-device';
 
 let relay: TestRelay;
 let target: Server;
@@ -126,6 +127,14 @@ const connect = (): Promise<RelayClient> =>
     },
     { WebSocket: WebSocket as unknown as WebSocketCtor },
   );
+
+/** The tunnel's id for a device, as the target is told it. */
+async function deviceId(client: RelayClient): Promise<string> {
+  const res = await client.fetch('/headers');
+  return (JSON.parse(new TextDecoder().decode(res.body)) as Record<string, string>)[
+    DEVICE
+  ] as string;
+}
 
 /** A device that speaks the tunnel by hand, and keeps everything it is told. */
 class RawDevice {
@@ -268,22 +277,24 @@ describe('what a device can tell the target about itself', () => {
 });
 
 describe('a device that never completes the handshake', () => {
-  it('gives its place up at the deadline, so a full channel of them does not lock a real device out', async () => {
-    await startHost({ limits: { handshakeMs: 1000 } });
-    const idle = Array.from({ length: 16 }, () => new WebSocket(deviceUrl()));
+  it('cannot fill the channel: a real device still gets in, and the idle ones go at the deadline', async () => {
+    await startHost({ limits: { handshakeMs: 2000 } });
     const closed: { code: number; reason: string }[] = [];
+    const idle = Array.from({ length: 16 }, () => new WebSocket(deviceUrl()));
     for (const ws of idle) {
       ws.on('close', (code: number, reason: Buffer) =>
         closed.push({ code, reason: reason.toString() }),
       );
     }
-    await until(() => relay.local?.stats().clients === 16);
-    await expect(connect()).rejects.toThrow(/4429/);
-
-    await until(() => closed.length === 16);
-    expect(closed[0]).toEqual({ code: 4410, reason: 'no handshake within 1000 ms' });
+    await until(() => closed.length === 1);
+    expect(closed[0]).toEqual({
+      code: 4410,
+      reason: 'its place was needed, and it had not signed in',
+    });
     const client = await connect();
     expect((await client.fetch('/headers')).status).toBe(200);
+    await until(() => closed.length === 16);
+    expect(closed.at(-1)).toEqual({ code: 4410, reason: 'no handshake within 2000 ms' });
     client.close();
   });
 
@@ -296,9 +307,10 @@ describe('a device that never completes the handshake', () => {
     client.close();
   });
 
-  it('is refused, with the reason, past the number of devices the server takes', async () => {
-    await startHost({ limits: { devices: 1 } });
+  it('is refused, with the reason, when every place is held by a signed-in device', async () => {
+    await startHost({ deviceHeader: DEVICE, limits: { devices: 1 } });
     const first = await connect();
+    host.signedIn(await deviceId(first));
     await expect(connect()).rejects.toThrow(/4410 the server already has 1 devices connected/);
     first.close();
   });
@@ -306,6 +318,40 @@ describe('a device that never completes the handshake', () => {
   it('cuts a long reason to what a close frame carries', () => {
     expect(closeReason(undefined)).toBe('closed by the server');
     expect(new TextEncoder().encode(closeReason('é'.repeat(200))).length).toBeLessThanOrEqual(123);
+  });
+});
+
+describe('a device that has not signed in', () => {
+  it('gives its place to newer devices, and a signed-in one never does', async () => {
+    await startHost({ deviceHeader: DEVICE });
+    const mine = await connect();
+    host.signedIn(await deviceId(mine));
+    const strangers: RelayClient[] = [];
+    // Each completes the handshake and then says nothing, far past the channel's sixteen places.
+    for (let i = 0; i < 30; i++) strangers.push(await connect());
+    await until(() => strangers.filter((c) => !c.closed).length === 14);
+    expect(mine.closed).toBe(false);
+    expect((await mine.fetch('/headers')).status).toBe(200);
+    mine.close();
+    for (const c of strangers) c.close();
+  });
+
+  it('has a deadline to sign in, which a signed-in device has met', async () => {
+    await startHost({ deviceHeader: DEVICE, limits: { signInMs: 1500 } });
+    const signed = await connect();
+    host.signedIn(await deviceId(signed));
+    const stranger = await connect();
+    await until(() => stranger.closed);
+    expect(signed.closed).toBe(false);
+    signed.close();
+  });
+
+  it('cannot name itself as another device', async () => {
+    await startHost({ deviceHeader: DEVICE });
+    const client = await connect();
+    const res = await client.fetch('/headers', { headers: [[DEVICE, 'someone-else']] });
+    expect(JSON.parse(new TextDecoder().decode(res.body))[DEVICE]).not.toBe('someone-else');
+    client.close();
   });
 });
 

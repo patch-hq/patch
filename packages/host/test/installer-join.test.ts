@@ -261,6 +261,7 @@ describe('a join through the relay', () => {
             close: () => {
               closed = true;
             },
+            onClose: () => () => undefined,
           } as never;
         },
       },
@@ -305,6 +306,28 @@ describe('a join through the relay', () => {
     expect(o.defs).toHaveLength(0);
   });
 
+  it('relayFetch dials again once its session has been closed', async () => {
+    const sessions: { closed: boolean }[] = [];
+    const f = await relayFetch(relay, async () => {
+      const session = {
+        closed: false,
+        fetch: async () => ({
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          body: new TextEncoder().encode(String(sessions.length)),
+        }),
+        close: () => undefined,
+        onClose: () => () => undefined,
+      };
+      sessions.push(session);
+      return session as never;
+    });
+    expect(await (await f.fetchImpl('http://127.0.0.1:1/a')).text()).toBe('1');
+    sessions[0]!.closed = true;
+    expect(await (await f.fetchImpl('http://127.0.0.1:1/b')).text()).toBe('2');
+  });
+
   it('relayFetch hands the server’s answer back as an ordinary response', async () => {
     const f = await relayFetch(
       relay,
@@ -317,6 +340,7 @@ describe('a join through the relay', () => {
             body: new TextEncoder().encode(JSON.stringify({ path })),
           }),
           close: () => undefined,
+          onClose: () => () => undefined,
         }) as never,
     );
     const res = await f.fetchImpl('http://127.0.0.1:1/api/x?y=1');

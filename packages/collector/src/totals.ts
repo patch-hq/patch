@@ -1,4 +1,5 @@
 import type { TelemetryBatch } from '@patch/wire';
+import { MAX_KEYS_PER_DAY, OTHER_KEY } from './limits.js';
 
 /** What the collector keeps for one day: sums over every install, never one install's numbers. */
 export interface DayTotals {
@@ -18,6 +19,12 @@ export function emptyDay(day: string): DayTotals {
 
 const add = (into: Record<string, number>, key: string, n: number): void => {
   into[key] = (into[key] ?? 0) + n;
+};
+
+/** For the keys a sender chooses: a day names only so many, and the rest add up as one. */
+const addNamed = (into: Record<string, number>, key: string, n: number): void => {
+  const known = Object.hasOwn(into, key) || Object.keys(into).length < MAX_KEYS_PER_DAY;
+  add(into, known ? key : OTHER_KEY, n);
 };
 
 function flatten(batch: TelemetryBatch): Record<string, number> {
@@ -41,8 +48,8 @@ function flatten(batch: TelemetryBatch): Record<string, number> {
 export function addBatch(totals: DayTotals, batch: TelemetryBatch, newInstall: boolean): void {
   totals.batches += 1;
   if (newInstall) totals.installs += 1;
-  add(totals.byVersion, batch.appVersion, 1);
-  add(totals.byPlatform, `${batch.platform} ${batch.osMajor}`, 1);
+  addNamed(totals.byVersion, batch.appVersion, 1);
+  addNamed(totals.byPlatform, `${batch.platform} ${batch.osMajor}`, 1);
   for (const [k, n] of Object.entries(flatten(batch))) add(totals.counts, k, n);
-  for (const [engine, n] of Object.entries(batch.engines)) add(totals.engines, engine, n);
+  for (const [engine, n] of Object.entries(batch.engines)) addNamed(totals.engines, engine, n);
 }
