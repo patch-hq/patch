@@ -1,6 +1,13 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } = require('node:fs');
+const {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { readFileSync } = require('node:fs');
@@ -11,7 +18,11 @@ function repo(files) {
   const host = path.join(root, 'repo', 'dist', 'host');
   mkdirSync(host, { recursive: true });
   for (const f of files) writeFileSync(path.join(host, f), f);
-  return { repoRoot: path.join(root, 'repo'), desktopDir: path.join(root, 'desktop') };
+  const nodeDir = path.join(root, 'node');
+  mkdirSync(path.join(nodeDir, 'bin'), { recursive: true });
+  writeFileSync(path.join(nodeDir, 'bin', 'node'), 'node');
+  writeFileSync(path.join(nodeDir, 'LICENSE'), 'MIT');
+  return { repoRoot: path.join(root, 'repo'), desktopDir: path.join(root, 'desktop'), nodeDir };
 }
 const fakeRelease = (out) => {
   const dir = path.join(out, 'patch-server-1');
@@ -37,7 +48,9 @@ test('carries the manifest, the installer and only this Mac’s host build', () 
     'patch-host-1-darwin-arm64.tar.gz.sig',
   ]);
   assert.deepEqual(readdirSync(path.join(staged, 'server')).sort(), ['patch-server', 'server']);
-  assert.deepEqual(readdirSync(staged).sort(), ['host', 'server']);
+  assert.deepEqual(readdirSync(staged).sort(), ['host', 'node', 'server']);
+  // The Node that runs the local server: the app's own binary cannot be one.
+  assert.ok(existsSync(path.join(staged, 'node', 'bin', 'node')));
 });
 
 test('the AppImage carries the linux-x64 host build and nothing else', () => {
@@ -101,7 +114,9 @@ test('wanted() keeps non-tarballs and darwin-arm64 tarballs', () => {
 
 test('does not carry the folder the host tarball was made from', () => {
   const r = repo(['host-latest.json', 'install.sh', 'patch-host-1-darwin-arm64.tar.gz']);
-  mkdirSync(path.join(r.repoRoot, 'dist', 'host', 'patch-host-1-darwin-arm64', 'node_modules'), { recursive: true });
+  mkdirSync(path.join(r.repoRoot, 'dist', 'host', 'patch-host-1-darwin-arm64', 'node_modules'), {
+    recursive: true,
+  });
   const staged = stage({ ...r, buildServer: fakeRelease, target: 'darwin-arm64' });
   assert.deepEqual(readdirSync(path.join(staged, 'host')).sort(), [
     'host-latest.json',
@@ -127,11 +142,12 @@ test('prunes sharp builds for other platforms, with their links, and keeps this 
   mkdirSync(path.join(pnpm, '@img+sharp-wasm32@1'));
   const removed = pruneNativeModules(server, 'darwin-arm64');
   assert.equal(removed, 12);
-  assert.deepEqual(readdirSync(pnpm).filter((n) => n.startsWith('@img')).sort(), [
-    '@img+sharp-darwin-arm64@1',
-    '@img+sharp-libvips-darwin-arm64@1',
-    '@img+sharp-wasm32@1',
-  ]);
+  assert.deepEqual(
+    readdirSync(pnpm)
+      .filter((n) => n.startsWith('@img'))
+      .sort(),
+    ['@img+sharp-darwin-arm64@1', '@img+sharp-libvips-darwin-arm64@1', '@img+sharp-wasm32@1'],
+  );
   assert.deepEqual(readdirSync(path.join(pnpm, 'sharp@1', 'node_modules', '@img')).sort(), [
     'sharp-darwin-arm64',
     'sharp-libvips-darwin-arm64',

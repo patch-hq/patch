@@ -1,6 +1,5 @@
 import { HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
 import { survivingTurn } from './durableTurn.js';
-import { SharedMcpPool } from './sharedMcp.js';
 import { mcpHttpHeaders, resolveMcpSpec } from './mcpClient.js';
 // Host's session manager.
 //
@@ -180,8 +179,6 @@ export class Daemon implements ChatContext {
       generateChatId: options.generateChatId ?? (() => ulid()),
       discoverMcpServers: options.discoverMcpServers ?? (() => []),
       agentsControlChats: options.agentsControlChats ?? (() => false),
-      sharedMcp:
-        options.sharedMcp ?? (options.sdkBackendKind === 'real' ? new SharedMcpPool() : undefined),
       // A chat on its way to another host is the server's no longer: it refuses what this host still says of it.
       emit: (event) => {
         const chatId = (event as { chatId?: unknown }).chatId;
@@ -435,7 +432,7 @@ export class Daemon implements ChatContext {
     this.stopping = true;
   }
 
-  /** The chat's extra MCP servers, as URLs of the host's shared copies when a pool is configured. */
+  /** The chat's extra MCP servers: the host's shared copies of the local ones when a pool is configured. */
   private async shareMcp(servers: McpServerConfig[], folder: string): Promise<ExtraMcpServer[]> {
     const pool = this.opts.sharedMcp;
     if (servers.length === 0) return [];
@@ -443,8 +440,7 @@ export class Daemon implements ChatContext {
     return Promise.all(
       servers.map(async (given): Promise<ExtraMcpServer> => {
         // The pool is handed the stand-in, which is all it writes down; it asks as it starts the server.
-        if ('command' in given && pool)
-          return { name: given.name, url: pool.urlFor(given, folder) };
+        if ('command' in given && pool) return pool.entryFor(given, folder);
         const s = await resolveMcpSpec(given);
         if ('url' in s) {
           // A remote server is reached directly, with its account token asked for now.

@@ -70,7 +70,7 @@ export function buildDevicesArea(
   const tvs = (): { id: string; label: string }[] =>
     registry
       .listSurfaces()
-      .filter((s) => s.surfaceKind === 'tv' && !registry.isRevoked(s.surfaceId))
+      .filter((s) => s.surfaceKind === 'tv' && !registry.isSurfaceRevoked(s.surfaceId))
       .map((s) => ({ id: s.surfaceId, label: s.label }));
   const timeZone = (): string => accountZone(settings.current());
 
@@ -149,7 +149,7 @@ export function buildDevicesArea(
         .filter(
           (s) =>
             (s.surfaceKind === 'screen' || s.surfaceKind === 'tv') &&
-            !registry.isRevoked(s.surfaceId),
+            !registry.isSurfaceRevoked(s.surfaceId),
         )
         .map((s) => ({ id: s.surfaceId, label: s.label })),
     isOnline,
@@ -192,7 +192,8 @@ export function buildDevicesArea(
     chatState,
     mintVoice,
     isHostOnline: (hostId) => hostLink.isOnline(hostId),
-    recordSessionHost: (sessionId, hostId) => audioSessions.record(sessionId, hostId),
+    recordSessionHost: (sessionId, hostId, surfaceId) =>
+      audioSessions.record(sessionId, hostId, surfaceId),
     nowMs: now,
   });
 

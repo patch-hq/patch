@@ -21,6 +21,7 @@ import type { TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -92,7 +93,7 @@ function slowKokoro(chunks: number, delayMs: number): TtsSpeaker {
   };
 }
 
-type Handle = AudioServerHandle & { port: number };
+type Handle = AudioServerHandle & { port: string };
 
 async function startServer(opts: {
   makeVad?: () => Vad;
@@ -124,11 +125,11 @@ async function startServer(opts: {
       ...(opts.cap !== undefined ? { maxConcurrentSessions: opts.cap } : {}),
     }),
   );
-  return Object.assign(handle, { port: handle.address().port });
+  return Object.assign(handle, { port: AUDIO_SOCKET });
 }
 
-async function open(port: number, sessionId: string): Promise<WebSocket> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+async function open(port: string, sessionId: string): Promise<WebSocket> {
+  const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
   await new Promise<void>((resolve, reject) => {
     ws.once('open', () => resolve());
     ws.once('error', reject);

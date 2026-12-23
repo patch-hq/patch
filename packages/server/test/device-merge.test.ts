@@ -29,7 +29,7 @@ describe('Registry.recordDevice', () => {
       issuedAt,
       ...(deviceId !== undefined ? { deviceId } : {}),
     });
-  const revoked = (id: string) => registry.isRevoked(id);
+  const revoked = (id: string) => registry.isSurfaceRevoked(id);
 
   it('a newer sign-in connecting revokes the older row for the same device', () => {
     surface('old', 100, 'mac');
@@ -76,7 +76,7 @@ describe('Registry.recordDevice', () => {
 
   it('a revoked row is not merged again', () => {
     surface('gone', 50, 'mac');
-    registry.revoke('gone');
+    registry.revokeSurface('gone');
     surface('new', 200);
     expect(registry.recordDevice('new', 'mac', 'Mac').merged).not.toContain('gone');
   });

@@ -1,5 +1,6 @@
 // The speech-to-text engines a host can run, keyed by `speechBackend` in host.json.
 
+import { localSocketPath } from '../localSocket.js';
 import { join, resolve } from 'node:path';
 import type { Logger } from 'pino';
 import type { SpeechToTextEngine, VoiceHostFacts } from '@patch/wire/audio';
@@ -69,6 +70,7 @@ const whisperOfComponent = (host: SttHost): WhisperBackend => {
     backend: 'local',
     logger: host.logger,
     localModelPath: join(host.config.patchHome, 'components', 'whisper'),
+    localSidecarSocket: localSocketPath(host.config.patchHome, 'whisper'),
     localSidecarCwd: spawn.cwd,
     localSidecarEnv: spawn.env,
     uvPath: spawn.uvPath,
@@ -112,6 +114,7 @@ function buildProduct(id: Exclude<HostSpeechBackend, 'mock'>, host: SttHost): Wh
     ...(audio.whisperModelPath !== undefined ? { localModelPath: audio.whisperModelPath } : {}),
     ...(id === 'local' && audio.whisperLocalSidecarUrl === undefined
       ? {
+          localSidecarSocket: localSocketPath(host.config.patchHome, 'whisper'),
           localSidecarCwd:
             process.env['WHISPER_SIDECAR_CWD'] ??
             resolve(programDir, '..', '..', 'whisper-sidecar'),

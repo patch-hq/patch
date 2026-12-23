@@ -47,6 +47,8 @@ import { originOf as appOriginOf } from './web-bundle/app-scheme';
 export const ALLOWED_PERMISSIONS: readonly string[] = [
   'media',
   'audioCapture',
+  // Screen and window sharing (getDisplayMedia): its own permission from Electron 45.
+  'display-capture',
   'clipboard-sanitized-write',
   'fullscreen',
 ];

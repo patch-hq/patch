@@ -27,6 +27,8 @@ import { registerWebhookManagementRoutes } from '../jobs/webhook/routes.js';
 import { attachWebhooksRpcBridge } from '../jobs/webhook/rpc-bridge.js';
 import { WebhookService } from '../jobs/webhook/service.js';
 import { registerJobsDiagRoutes } from '../dev-diag.js';
+import { defaultKeysDir, platformKeyStore } from '../secrets-key/index.js';
+import { openCheckPending } from '../self-update.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
 import { promptTextFrom } from '../prompt-text.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
@@ -44,8 +46,16 @@ export function openJobStore(
   core: CoreArea,
 ): JobsInterface & AddressBook {
   if (opts.jobsStore) return opts.jobsStore;
+  const home = process.env['PATCH_SERVER_HOME'];
   const store = new JobStore({
     dataDir: core.accountDir,
+    addressKeyStore: () =>
+      platformKeyStore({
+        accountDir: core.accountDir,
+        dataDir: core.serverDir,
+        keysDir: defaultKeysDir(),
+      }),
+    keepPlainSecrets: home !== undefined && openCheckPending(home),
     logger: core.log.child({ component: 'job-store' }),
     // Tests pass a registry rather than a data dir and must not accumulate fs watchers.
     watch: opts.jobsWatch ?? opts.dataDir !== undefined,

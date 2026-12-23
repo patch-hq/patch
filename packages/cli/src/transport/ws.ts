@@ -6,7 +6,9 @@
 // Chat history), so we don't miss events. Each page's entries reach listeners
 // as if they had arrived live. NO FALLBACKS: a fatal handshake error surfaces.
 
+import { bridgeHeaders } from '@patch/wire/bridge-key';
 import { WireTestClient } from '@patch/wire/test-client';
+import { configHomeDir } from '../config.js';
 import type { ClientType, WireEvent, WireEventType } from '@patch/wire';
 
 /** Entries per history page while catching a chat up (the server's maximum). */
@@ -167,6 +169,7 @@ export class PatchWsClient {
     this.setState(this.state === 'offline' ? 'connecting' : 'reconnecting');
     const client = new WireTestClient({
       url: this.opts.url,
+      headers: bridgeHeaders(this.opts.url, configHomeDir()),
       // This CLI build is installed on a host and updated on its own
       // schedule, so it routinely lags the server (spec/03 § Forward
       // compatibility). Strict decoding turned one added wire field into an

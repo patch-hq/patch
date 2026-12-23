@@ -210,7 +210,7 @@ test('main.ts wires a webContents right-click context menu (copy/paste + link ac
   // (spec/14 § Links and web tabs).
   assert.match(body, /openInPatch:.*openWebTab\(win, url\)/);
   assert.match(body, /openExternal:.*shell\.openExternal/);
-  assert.match(body, /writeText:.*clipboard\.writeText/);
+  assert.match(body, /writeText:[\s\S]{0,80}?clipboard\s*\.writeText/);
   // and the module imports buildContextMenuTemplate + clipboard.
   assert.match(src, /import \{ buildContextMenuTemplate \} from ['"]\.\/context-menu['"]/);
   assert.match(src, /\bclipboard\b/);

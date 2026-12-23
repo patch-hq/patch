@@ -48,6 +48,7 @@ import {
   type VoiceTones,
 } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const voiceKeys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -74,7 +75,7 @@ interface Surface {
 }
 
 async function openSurface(
-  port: number,
+  port: string,
   sessionId: string,
   role: AudioSessionRole,
   mode?: AudioSessionMode,
@@ -82,7 +83,7 @@ async function openSurface(
   surfaceKind: AudioSurfaceKind = 'mobile',
   extra: { followUpSeconds?: 10 | 30 | 60; turnComplete?: number } = {},
 ): Promise<Surface> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+  const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
   const events: AudioEvent[] = [];
   ws.on('message', (data: Buffer, isBinary: boolean) => {
     if (!isBinary) events.push(decodeAudio(data));
@@ -186,7 +187,7 @@ class OpeningVad extends SilentVad {
 const until = (fn: () => void): Promise<void> => vi.waitFor(fn, { timeout: 2000, interval: 5 });
 
 describe('audio server — hosted backends on every app surface', () => {
-  let server: (AudioServerHandle & { port: number }) | undefined;
+  let server: (AudioServerHandle & { port: string }) | undefined;
   let gemini: FakeGeminiWs[] = [];
   let openai: FakeOpenAIWs[] = [];
   let eleven: Array<{ url: string; sent: string[] }> = [];
@@ -222,7 +223,7 @@ describe('audio server — hosted backends on every app surface', () => {
       openai: true,
     },
     extra: Partial<AudioServerOptions> = {},
-  ): Promise<AudioServerHandle & { port: number }> {
+  ): Promise<AudioServerHandle & { port: string }> {
     const cfg: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...voiceConfig };
     const handle = await startAudioServer(
       audioServerOptions(voiceKeys.publicKey, {
@@ -295,7 +296,7 @@ describe('audio server — hosted backends on every app surface', () => {
         ...extra,
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     return server;
   }
 
@@ -1364,7 +1365,7 @@ describe('audio server — hosted backends on every app surface', () => {
 
   test('a device on openai runs it, and gets the reply upsampled to 48 kHz', async () => {
     const s = await start({}, undefined, on('openai'));
-    const ws = new WebSocket(`ws://127.0.0.1:${s.port}/audio/dev-1`);
+    const ws = new WebSocket(`ws+unix:${s.port}:/audio/dev-1`);
     const events: AudioEvent[] = [];
     const binaries: Buffer[] = [];
     ws.on('message', (d: Buffer, isBinary: boolean) => {
@@ -1704,7 +1705,7 @@ describe('audio server — hosted backends on every app surface', () => {
       });
     });
 
-    const heard = async (s: { port: number }) => {
+    const heard = async (s: { port: string }) => {
       const surface = await openSurface(s.port, 'l-call', 'voice-call', 'call');
       await until(() =>
         expect(surface.events).toContainEqual(

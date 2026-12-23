@@ -4,6 +4,7 @@
 // falls back to the host's machine.json serverUrl, and allows env overrides via PATCH_SERVER_URL / PATCH_HOST_SOCKET.
 // NO FALLBACKS: a malformed config crashes loud.
 
+import { addBridgeKeyToFetch } from '@patch/wire/bridge-key';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -149,6 +150,9 @@ export function loadConfig(): ResolvedConfig {
       hostBearer = value.length > 0 ? value : null;
     }
   }
+
+  // A host that reaches its server through a relay has the bridge as its server address.
+  addBridgeKeyToFetch(configHomeDir());
 
   return {
     serverUrl,
