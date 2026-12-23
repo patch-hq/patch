@@ -245,13 +245,20 @@ describe('Computer use API', () => {
   it("a host's own key cannot change Screen control on any host", async () => {
     const { built, hostHeaders, screenRequests } = await setup();
     try {
-      // The key is a working host credential: Stop still accepts it.
+      // The key is a working host credential: it reads the status, and stops no host but its own.
+      const status = await built.app.inject({
+        method: 'GET',
+        url: '/api/browser-use',
+        headers: hostHeaders,
+      });
+      expect(status.statusCode).toBe(200);
       const stop = await built.app.inject({
         method: 'POST',
         url: '/api/browser-use/nope/stop',
         headers: hostHeaders,
       });
-      expect(stop.statusCode).toBe(409);
+      expect(stop.statusCode).toBe(403);
+      expect(stop.json()).toMatchObject({ error: 'needs_person' });
       for (const url of [
         '/api/browser-use/host-a/screen-mode',
         '/api/browser-use/d1/screen-mode',
@@ -262,14 +269,15 @@ describe('Computer use API', () => {
           headers: hostHeaders,
           payload: { mode: 'enabled' },
         });
-        expect(res.statusCode).toBe(401);
+        expect(res.statusCode).toBe(403);
+        expect(res.json()).toMatchObject({ error: 'needs_person' });
       }
       const open = await built.app.inject({
         method: 'POST',
         url: '/api/browser-use/host-a/open-permission',
         headers: hostHeaders,
       });
-      expect(open.statusCode).toBe(401);
+      expect(open.statusCode).toBe(403);
       expect(screenRequests()).toEqual([]);
     } finally {
       await built.app.close();

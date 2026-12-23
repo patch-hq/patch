@@ -67,7 +67,7 @@ Switching provider starts a new chat linked to the old one. Context carries over
 ## What we don't do
 
 - We don't wrap or transform the agent's prompts, or add anything to them the user cannot see.
-- We don't layer a second permission system on top of the agent's. A human editor save is never refused on the grounds that the agent is mid-turn either — the two writers are kept apart by writing atomically, not by locking one of them out.
+- We don't layer a second permission system on top of the agent's for tool use inside a chat. Account-level actions are different: one an agent starts needs a person on a surface (`10-auth.md` § Callers). A human editor save is never refused on the grounds that the agent is mid-turn either — the two writers are kept apart by writing atomically, not by locking one of them out.
 - We don't summarise, abridge, or rewrite chat content. `patch_peek` returns raw messages.
 - We don't compete with the agent on UX. Same prompt, same rendering, same flags. Wire-level pass-through.
 

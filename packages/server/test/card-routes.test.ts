@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { registerCallerAuthority } from '../src/caller/authority.js';
 import { Registry } from '../src/registry.js';
 import { ScreenService } from '../src/screens.js';
 import { registerCardRoutes } from '../src/card-routes.js';
@@ -42,6 +43,7 @@ describe('DELETE /api/cards/:id', () => {
       onCardsChanged: () => cardChanges++,
     });
     app = Fastify();
+    registerCallerAuthority(app, registry);
     registerCardRoutes(app, { registry, screens });
   });
   afterEach(async () => {
