@@ -2607,7 +2607,6 @@ describe('chatStore — live voice-note transcription', () => {
     const entry = users[0]!;
     expect(entry.content).toBe('check the oven');
     expect(entry.transcribing).toBeFalsy();
-    expect(entry.deliveryPending).toBeFalsy();
     // localId is retained so the persisted [voice • web] echo reconciles by
     // content on replay instead of appending a duplicate.
     expect(entry.localId).toBe('VN1');

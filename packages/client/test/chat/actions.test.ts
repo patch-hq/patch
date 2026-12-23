@@ -213,7 +213,7 @@ describe('transcript actions', () => {
   });
 
   it('show a voice note while it is transcribed, then its words or nothing', () => {
-    store().addTranscribingMessage('c1', 'v1', '/f');
+    store().addTranscribingMessage('c1', 'v1');
     store().addTranscribingMessage('c1', 'v2');
     expect(entries().find((e) => e.localId === 'v1')?.transcribing).toBe(true);
     store().resolveTranscription('c1', 'v1', ' hello ');

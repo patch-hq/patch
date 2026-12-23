@@ -261,7 +261,7 @@ describe('the outbox', () => {
   });
 
   it('draws a pending row at once, sends the turn, and clears the row when the host acks it', async () => {
-    const localId = await sendTurn({ chatId: 'c1', text: 'hi', files: [] });
+    const localId = (await sendTurn({ chatId: 'c1', text: 'hi', files: [] }))!;
     await settle();
     expect(wire.sent).toMatchObject([{ type: 'chat.input', chatId: 'c1', message: 'hi', localId }]);
     expect(timeline()[0]).toMatchObject({ localId });
