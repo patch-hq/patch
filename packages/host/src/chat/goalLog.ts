@@ -40,7 +40,6 @@ export class GoalLog {
     verdict: GoalVerdict,
     judgeChatId: string,
     message?: string,
-    needsUser = false,
   ): void {
     this.record(
       chatId,
@@ -49,7 +48,6 @@ export class GoalLog {
         verdict,
         judgeChatId,
         ...(message !== undefined ? { message } : {}),
-        ...(needsUser ? { needsUser } : {}),
       },
       message ?? verdict,
     );

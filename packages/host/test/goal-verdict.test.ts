@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyGoalInput } from '../src/chat/goalSet.js';
 import { applyVerdict } from '../src/chat/goalVerdict.js';
-import { parseVerdict } from '../src/goalVerdictTool.js';
+import { parseVerdict, verdictTool } from '../src/goalVerdictTool.js';
+import { PromptStore } from '../src/promptStore.js';
 
 const set = applyGoalInput(
   null,
@@ -95,5 +96,29 @@ describe('parseVerdict', () => {
   it('says what is wrong with one it cannot read', () => {
     expect(parseVerdict({ outcome: 'maybe' })).toHaveProperty('problem');
     expect(parseVerdict('nope')).toHaveProperty('problem');
+  });
+});
+
+describe('the verdict tool with saved prompt edits from before the judge stopped asking', () => {
+  const toolWith = (edits: Record<string, string>) =>
+    verdictTool(
+      () => ({ ok: true, text: 'ok' }),
+      new PromptStore({
+        overrides: () =>
+          Object.fromEntries(Object.entries(edits).map(([id, text]) => [id, { text }])),
+      }),
+    );
+
+  it('ignores an edit of a prompt that no longer exists', () => {
+    const tool = toolWith({ 'goal.verdict.needs-you': 'x', 'goal.verdict.asks': 'y' });
+    const props = tool.inputSchema.properties as Record<string, { enum?: string[] }>;
+    expect(props['outcome']!.enum).toEqual(['complete', 'not_complete', 'waiting']);
+    expect(props).not.toHaveProperty('asks');
+  });
+
+  it('stops loudly, naming the prompt, for an edit of the item mark that still names {blocked}', () => {
+    expect(() =>
+      toolWith({ 'goal.verdict.item-mark': '"done": {met}\n"needs_you": {blocked}' }),
+    ).toThrow('goal.verdict.item-mark: the edited text is not valid: {blocked} is not a slot');
   });
 });

@@ -8,6 +8,7 @@
 // job is in the list at all. Three things used to be able to erase it, all of
 // them silently, and each has a test here.
 
+import { hasOpenDecisions } from '../src/chat/decisions.js';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,7 +60,10 @@ describe('a declared status survives what would erase a generated one', () => {
     const restarted = makeHost(home, []);
     await restarted.startup.hydrate();
     const state = restarted.chatState.get(chatId);
-    expect(restarted.decisions.hasOpenCard(chatId), 'the card must still be open').toBe(true);
+    expect(
+      hasOpenDecisions(restarted.chatState.require(chatId)),
+      'the card must still be open',
+    ).toBe(true);
     expect(state?.status, 'and it must not go back into hiding').toBe('active');
   });
 
@@ -75,7 +79,7 @@ describe('a declared status survives what would erase a generated one', () => {
       origin: 'machine',
     });
     const state = daemon.chatState.get(chatId);
-    expect(daemon.decisions.hasOpenCard(chatId)).toBe(true);
+    expect(hasOpenDecisions(daemon.chatState.require(chatId))).toBe(true);
     expect(state?.decisions).toHaveLength(1);
   });
 
@@ -94,7 +98,7 @@ describe('a declared status survives what would erase a generated one', () => {
       { card: { kind: 'todo', title: 'Needs you', items: ['sign the form'] }, images: [] },
     ]);
     await daemon.intake.sendInput({ chatId, message: 'side remark', localId: 'u2' });
-    expect(daemon.decisions.hasOpenCard(chatId)).toBe(true);
+    expect(hasOpenDecisions(daemon.chatState.require(chatId))).toBe(true);
   });
 
   it('a report on an already-active chat still lands, without an un-archive', async () => {
