@@ -182,7 +182,7 @@ All HTTP routes are served under the `/api` prefix. The un-prefixed routes are `
 
 ## Links
 
-A link lets a request in without a credential, for a page, frame or media element that cannot attach one. There is one kind (`links.ts`). It is minted for a resource with a scope (`read` or `write`), an expiry and the resource's revocation counter at the time, and signed with the server's link secret; the resource is named by the route, never by the link. A route checks the link against its own resource and that resource's counter now, and gets the scope or one of three refusals: `invalid`, `revoked` (the counter has moved) or `expired`. A revoked or expired link says so to the person who opened it; no route tries an earlier form of link instead. A link's scope is the most it can do: a write that becomes a chat turn needs a surface credential, never a link.
+A link lets a request in without a credential, for a page, frame or media element that cannot attach one. There is one kind (`links.ts`). It is minted for a resource with a scope (`read` or `write`), an expiry and the resource's revocation counter at the time, and signed with the server's link secret; the resource is named by the route, never by the link. A route checks the link against its own resource and that resource's counter now, and gets the scope or one of three refusals: `invalid`, `revoked` (the counter has moved) or `expired`. A revoked or expired link says so to the person who opened it; no route tries an earlier form of link instead. A link's scope is the most it can do: a write that becomes a chat turn needs a surface credential, never a link. A Pad's link that may write is handed only to a request that carries a surface credential: an agent and its host are given links that read, since what is posted through a Pad's editor reaches the chat as the user's turn.
 
 | Link                                | Scope | Lasts          | Ended by           |
 | ----------------------------------- | ----- | -------------- | ------------------ |
@@ -192,6 +192,7 @@ A link lets a request in without a credential, for a page, frame or media elemen
 | Attachment, shown by a surface      | read  | 12 to 24 hours | expiry only        |
 | Pad editor, for a signed-in surface | write | 12 to 24 hours | New link, Only me  |
 | Pad design, framed by the editor    | read  | 12 to 24 hours | New link, Only me  |
+| Pad, as told to its agent           | read  | 12 to 24 hours | New link, Only me  |
 | Pad share                           | read  | 30 days        | New link, Only me  |
 | Pad pictures in a sent message      | read  | 7 days         | New link, Only me  |
 | Pad thumbnails in Patch's lists     | read  | 12 to 24 hours | New link, Only me  |

@@ -320,6 +320,13 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     };
   }
 
+  /** A Pad as its agent is told of it. The editor address only reads: what is posted through
+   * the other one reaches the chat as the user's turn, so only a signed-in surface has it. */
+  const agentView = (pad: PadRecord): PadView => ({
+    ...view(pad),
+    frameUrl: `${linkBase(pad, 'read', windowEnd(EDITOR_TTL_MS))}/`,
+  });
+
   /** Replace (or add to) a Pad's files. `replace` removes what is not in `files`. */
   function writeFiles(id: string, files: FileInput[], replace: boolean): void {
     const root = store.filesDir(id);
@@ -1017,8 +1024,8 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         refreshThumbs(pad.id);
         const warnings = referenceWarnings(pad.app, input);
         return warnings.length
-          ? { ...view(store.mustGet(pad.id)), warnings }
-          : view(store.mustGet(pad.id));
+          ? { ...agentView(store.mustGet(pad.id)), warnings }
+          : agentView(store.mustGet(pad.id));
       }
       case 'update': {
         const pad = owned(req.padId, req.chatId);
@@ -1053,7 +1060,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         store.touchFiles(pad.id);
         refreshThumbs(pad.id);
         return {
-          ...view(store.mustGet(pad.id)),
+          ...agentView(store.mustGet(pad.id)),
           addedScreens: after.filter((s) => !before.has(s.id)).map((s) => s.name),
         };
       }
@@ -1061,14 +1068,14 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         const pad = owned(req.padId, req.chatId);
         if (!req.text) throw new PadError(400, 'text is required');
         store.reply(pad.id, req.text);
-        return view(store.mustGet(pad.id));
+        return agentView(store.mustGet(pad.id));
       }
       case 'list':
         return {
           pads: store
             .list()
             .filter((p) => p.chatId === req.chatId)
-            .map(view),
+            .map(agentView),
         };
       case 'collect':
         return collect(owned(req.padId, req.chatId));
@@ -1092,7 +1099,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     const pending = pad.changes.filter((c) => c.status === 'pending').length;
     if (pending === 0) {
       return {
-        ...view(pad),
+        ...agentView(pad),
         collected: 0,
         message: `no pending changes on "${pad.name}" — nothing was sent`,
       };
@@ -1116,7 +1123,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       );
     }
     return {
-      ...view(store.mustGet(pad.id)),
+      ...agentView(store.mustGet(pad.id)),
       collected: n,
       batchId: batch.id,
       message: lines.join(' '),
