@@ -181,6 +181,14 @@ describe('media links', () => {
     expect(url!.startsWith(`${path}?link=`)).toBe(true);
   });
 
+  it('refuses a blob link moved to another chat, for the same hash', async () => {
+    const hash = 'a'.repeat(64);
+    const [url] = await mint(`/api/chats/c1/blob/${hash}`);
+    const moved = await get(url!.replace('/chats/c1/', '/chats/c2/'));
+    expect(moved.statusCode).toBe(401);
+    expect(moved.json()).toEqual({ error: 'unauthenticated' });
+  });
+
   it('refuses a body or a path it has no link for', async () => {
     expect((await ask({ paths: [] })).statusCode).toBe(400);
     expect((await ask({})).statusCode).toBe(400);

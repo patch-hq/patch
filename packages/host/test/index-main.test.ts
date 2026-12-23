@@ -568,7 +568,11 @@ async function answerDirectly(boot: Awaited<ReturnType<typeof bootMain>>): Promi
     type: 'settings.snapshot',
     hostId: 'd1',
     version: 1,
-    settings: { ...DEFAULT_SHARED_SETTINGS, callMode: 'direct' },
+    settings: {
+      ...DEFAULT_SHARED_SETTINGS,
+      callMode: 'direct',
+      voiceTrustedDevices: ['device-9', 'device-paired-1', 'surface-disk-only', 'surface-mobile-1'],
+    },
     secrets: { claude: [], codex: [], providerKeys: {} },
   } as WireEvent);
   await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === 1);

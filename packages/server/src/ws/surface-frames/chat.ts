@@ -1,4 +1,5 @@
 import { type WireEvent } from '@patch/wire';
+import { ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
 import type { Logger } from 'pino';
 import type { ConnectedSurface, SurfaceConnections } from '../../areas/connections.js';
 import type { ActivityLog } from '../../activity-log.js';
@@ -38,6 +39,8 @@ export interface ChatFrameDeps {
   hostPresence: Pick<HostPresence, 'noteUnanswered'>;
   chatRelay: Pick<ChatStateRelay, 'forwardContinue'>;
   idGenerator: () => string;
+  /** The shared voice devices and screens the owner has said trust everyone. */
+  voiceTrustedDevices: () => readonly string[];
   tasks?: Pick<TaskStore, 'apply'>;
 }
 
@@ -147,6 +150,17 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     'chat.input': (event, conn, log) => {
       // A focus signal too: the surface clearly cares about this chat.
       conn.watchedChats.add(event.chatId);
+      // Anyone in earshot of a screen can be heard by its open microphone (spec/16 § Who is
+      // speaking), so those words are the owner's only where the owner said the screen trusts them.
+      const overheard = event.spoken === true && conn.surfaceKind === 'screen';
+      if (overheard && !deps.voiceTrustedDevices().includes(conn.surfaceId)) {
+        deps.connections.sendToSurface(conn.surfaceId, {
+          type: 'chat.error',
+          chatId: event.chatId,
+          error: { code: 'speaker_not_trusted', message: ONE_WAY_UNTRUSTED },
+        });
+        return;
+      }
       // A message sent is a draft done, whichever surface sent it. Only while the
       // draft still is that message: a redelivery must not wipe what was typed since.
       const draft = deps.composerDrafts?.get(event.chatId);
@@ -161,6 +175,7 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       const {
         source: _spoofGuard,
         fromApp,
+        spoken: _spoken,
         trigger: _trigger,
         fork: _fork,
         voicePrefix: _prefix,
@@ -168,10 +183,19 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         drawnAtSeq: _drawn,
         ...sanitized
       } = event;
-      void [_spoofGuard, _trigger, _fork, _prefix, _reveal, _drawn];
+      void [_spoofGuard, _spoken, _trigger, _fork, _prefix, _reveal, _drawn];
       const sanitizedEvent: typeof event = fromApp
         ? { ...sanitized, source: { kind: 'mcp-app', ...fromApp } }
-        : sanitized;
+        : overheard
+          ? {
+              ...sanitized,
+              source: {
+                kind: 'voice-app',
+                surfaceKind: 'web',
+                speaker: { role: 'owner', by: 'trusted-device' },
+              },
+            }
+          : sanitized;
       if (!deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) {
         relayToHost(conn, sanitizedEvent, log);
       }

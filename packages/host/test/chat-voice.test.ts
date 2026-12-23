@@ -481,22 +481,22 @@ describe('chat voice glue', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     const { session, pushed } = fakeSession(chatId);
     byId.set('sess-1', session);
-    expect(glue.link.checkStatus('sess-1', chatId)).toContain(
+    expect(glue.link.checkStatus('sess-1', chatId, { chat: true })).toContain(
       'Nothing has been passed to the agent on this call.',
     );
     holdTurns();
     glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Find the receipt', source });
     await vi.waitFor(() =>
-      expect(glue.link.checkStatus('sess-1', chatId)).toContain(
+      expect(glue.link.checkStatus('sess-1', chatId, { chat: true })).toContain(
         '"Find the receipt": being worked on',
       ),
     );
-    const working = glue.link.checkStatus('sess-1', chatId);
+    const working = glue.link.checkStatus('sess-1', chatId, { chat: true });
     expect(working).toContain("The chat's agent now: working");
     expect(working).toContain('Its last message');
     releaseTurns();
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
-    const done = glue.link.checkStatus('sess-1', chatId);
+    const done = glue.link.checkStatus('sess-1', chatId, { chat: true });
     expect(done).toContain('"Find the receipt": answered');
     expect(done).toContain("The chat's agent now: idle.");
     expect(done).toMatch(/Its last message \(\d\d:\d\d [A-Z]+, [^)]+\): agent says hi/);
@@ -512,7 +512,7 @@ describe('chat voice glue', () => {
     glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'a long answer', source });
     releaseTurns();
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
-    const status = glue.link.checkStatus('sess-1', chatId);
+    const status = glue.link.checkStatus('sess-1', chatId, { chat: true });
     expect(status).toContain('long answer '.repeat(999).trim());
     expect(status).not.toContain('the rest is in the chat');
   });

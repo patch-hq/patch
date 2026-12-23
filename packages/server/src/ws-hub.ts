@@ -45,6 +45,8 @@ export interface WsHubDeps {
   callsPath?: string;
   /** The shared settings as a surface may see them, sent in every greeting. */
   sharedSettings?: () => WireEvent;
+  /** The shared devices the owner has said trust everyone; none when absent. */
+  voiceTrustedDevices?: () => readonly string[];
   /** Every live timer, sent in every greeting so a surface that reconnects is current. */
   timersSnapshot?: () => WireEvent;
   /** The glance cards held now, sent in the greeting (spec/16 § Glance cards). */

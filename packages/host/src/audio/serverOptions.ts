@@ -1,3 +1,4 @@
+import type { SpeakerStamp } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { CallRegistry } from '../calls/callRegistry.js';
 import type {
@@ -128,7 +129,7 @@ export interface AudioServerOptions {
   /** Any session closed; `wasPhoneCall` is true for a phone-side `voice-call`. */
   onSessionClosed?: (info: { wasPhoneCall: boolean }) => void;
   /** The timeline a hosted session writes its exchanges into. Required to run a hosted session. */
-  makeTimeline?: (init: SessionInit) => VoiceTimeline;
+  makeTimeline?: (init: SessionInit, speaker?: () => SpeakerStamp | undefined) => VoiceTimeline;
   /** A call or hands-free session started. */
   onCallStarted?: (init: SessionInit, callId?: string) => void;
   /** A redial put a call dropped by a host restart on a new session; fired once, after it is open. */

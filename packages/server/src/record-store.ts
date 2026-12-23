@@ -243,8 +243,9 @@ export class RecordStore {
     return this.read(RECORD_READ.turnFrom, { chatId, seq });
   }
 
-  /** The body a blob reference stands for, or null when the server holds none by this hash. */
-  async readBlob(sha: string): Promise<Buffer | null> {
+  /** The body a blob reference in the chat stands for, or null when the server holds none for it. */
+  async readBlob(chatId: string, sha: string): Promise<Buffer | null> {
+    if (!(await this.read<boolean>(RECORD_READ.holdsBlob, { chatId, sha }))) return null;
     try {
       return await readFile(join(this.blobDir, sha.slice(0, 2), sha.slice(2)));
     } catch (err) {

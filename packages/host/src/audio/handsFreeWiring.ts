@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import type { SpeakerGate } from './deviceVoice.js';
 import { FollowUpWindow } from './follow-up.js';
 import { HandsFreeGate } from './hands-free-gate.js';
 import { VoiceComponentMissingError } from '../voiceComponent.js';
@@ -25,6 +26,7 @@ export function makeHandsFree(
   table: SessionTable,
   log: Logger,
   onFatal: (message: string) => void,
+  gate: SpeakerGate,
 ): HandsFree {
   const sessionId = init.sessionId;
   const followUp = new FollowUpWindow({
@@ -42,7 +44,7 @@ export function makeHandsFree(
       if (load === undefined)
         throw new Error('this host has no Smart Turn to end an utterance with');
       if (!deps.makeTimeline) throw new Error('audio server: hosted voice needs makeTimeline');
-      const timeline = deps.makeTimeline(init);
+      const timeline = deps.makeTimeline(init, () => gate.stamp());
       return new HandsFreeGate({
         vad,
         transcriber: deps.transcriber(),
@@ -72,7 +74,7 @@ export function makeHandsFree(
           turn.finish();
           io.sendAudio({ type: 'audio.transcript_final', sessionId, text });
           // A spoken yes / no answers a waiting permission.
-          deps.voiceAgentLink?.answerPermission(chatId, text);
+          if (gate.acting === 'owner') deps.voiceAgentLink?.answerPermission(chatId, text);
           entry.session.injectTranscript(text).catch((err: Error) => {
             log.warn({ err: err.message }, 'audio: hands-free turn could not be handed on');
           });
