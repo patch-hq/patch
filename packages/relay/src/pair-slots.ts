@@ -14,7 +14,7 @@ import { utf8Encode } from './utf8.js';
 export const PAIR_SLOT_RE = /^[2-9A-HJKMNP-Z]{3}$/;
 /** The longest a slot may be held: a code lives five minutes, with slack for clocks. */
 export const PAIR_SLOT_MAX_MS = 10 * 60 * 1000;
-/** Servers listed under one slot at once; a device tries each with the secret half. */
+/** Servers listed under one slot at once; a device tries each in turn. */
 export const PAIR_SLOT_MAX_SERVERS = 8;
 
 export interface PairSlotClaim {

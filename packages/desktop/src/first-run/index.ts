@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { readSaved, welcomeUrl, writeSaved, type SavedConnection } from './connection.js';
 
 export { welcomeUrl };
+/** The build calls this to prove the pairing-code WebAssembly loads from the finished bundle. */
+export { loadTypedCode } from '@patch/auth/typed-code';
 export { machineName } from '@patch/wire/machine-name';
 export { verifyRelease, checkReleaseFile, checkReleaseIsNewer, compareVersions } from '@patch/auth';
 import { appCsp, cspHeader } from '@patch/wire/app-csp';

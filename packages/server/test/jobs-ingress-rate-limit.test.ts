@@ -92,6 +92,38 @@ describe('webhook ingress rate limiting', () => {
     }
   });
 
+  it('made-up address ids share one bucket, so naming a new one buys nothing', async () => {
+    const { built } = await setup();
+    try {
+      const codes: number[] = [];
+      for (let i = 0; i < INGRESS_RATE_LIMIT_MAX + 3; i++) {
+        codes.push(
+          (await hit(built, `a_01ARZ3NDEKTSV4RRFFQ69G${String(i).padStart(4, '0')}`)).statusCode,
+        );
+      }
+      expect(codes.filter((c) => c === 404)).toHaveLength(INGRESS_RATE_LIMIT_MAX);
+      expect(codes.filter((c) => c === 429)).toHaveLength(3);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('refuses an unknown address without reading its body', async () => {
+    const { built } = await setup();
+    try {
+      // A body that would fail to parse: a 404 rather than a 400 says it was never read.
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/webhooks/a_01ARZ3NDEKTSV4RRFFQ69G5FAV',
+        headers: { 'content-type': 'application/json' },
+        payload: '{not json',
+      });
+      expect(res.statusCode).toBe(404);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('refused hits on a checked address count against its bucket and write no log', async () => {
     const { built } = await setup();
     try {
