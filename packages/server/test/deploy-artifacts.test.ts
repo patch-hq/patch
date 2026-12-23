@@ -103,6 +103,11 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     expect(workflow).toMatch(
       /needs: \[gate, server, proof, host, mac, linux-desktop, android, tv, mobile-update\]/,
     );
+    // The commit is tagged before anything is built, and a failed upload keeps the tag.
+    expect(workflow).toMatch(
+      /\n  gate:\n[\s\S]*?git push origin "\$RELEASE_SHA:refs\/tags\/dev-[\s\S]*?\n  server:/,
+    );
+    expect(workflow).not.toMatch(/--cleanup-tag/);
     // `proof` updates the previous release to this one; the relay goes live only once it has.
     expect(workflow).toMatch(
       /\n  proof:\n[\s\S]*?uses: \.\/\.github\/workflows\/update-proof\.yml/,
