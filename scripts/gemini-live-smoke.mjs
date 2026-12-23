@@ -44,7 +44,8 @@ const WebSocket = require('ws');
 const DEFAULT_MODEL = 'models/gemini-2.5-flash-native-audio-preview-12-2025';
 const MODEL = process.env.GEMINI_LIVE_MODEL ?? DEFAULT_MODEL;
 const DISPATCH_TOOL_NAME = 'dispatch_to_patch';
-const KOKORO_URL = process.env.KOKORO_URL ?? 'ws://127.0.0.1:5019';
+const KOKORO_URL =
+  process.env.KOKORO_URL ?? `ws+unix:${process.env.HOME}/.patch/run/kokoro.sock:/`;
 const TIMEOUT_MS = 60_000;
 
 const started = Date.now();

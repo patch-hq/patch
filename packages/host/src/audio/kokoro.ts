@@ -18,7 +18,8 @@ import type { Logger } from 'pino';
 import type { ChildProcess } from 'node:child_process';
 import { existsSync as existsSyncFs } from 'node:fs';
 import { PersistentWsClient } from './persistent-ws.js';
-import { killOnHostExit, reclaimPort } from './sidecarGuard.js';
+import { killOnHostExit } from './sidecarGuard.js';
+import { prepareSocket, socketWsUrl } from '../localSocket.js';
 import type { TtsVoice } from '@patch/wire';
 import { HOST_KOKORO_VOICES, kokoroVoiceLabel } from '@patch/wire/direct-call';
 import {
@@ -36,18 +37,11 @@ export interface CreateKokoroOptions {
   logger: Logger;
   /**
    * Sidecar WS URL (real backend only). If omitted, the host spawns the
-   * `patch_kokoro_sidecar` process itself and connects to it on the default
-   * loopback port (KOKORO_SIDECAR_PORT, 5019).
+   * `patch_kokoro_sidecar` process itself and connects on `sidecarSocket`.
    */
   sidecarUrl?: string;
-  /**
-   * The loopback port for a sidecar this backend spawns itself. Defaults to
-   * DEFAULT_KOKORO_PORT. A host-wide fixed port with no override meant the
-   * spawn-and-connect path could only be exercised by binding 5019 — which the
-   * real host on any Patch host already holds, so that test failed with
-   * EADDRINUSE on exactly the hosts that run the thing.
-   */
-  sidecarPort?: number;
+  /** The Unix socket a spawned sidecar listens on (`localSocketPath`). */
+  sidecarSocket?: string;
   /** Called with the ms from request to first audio, for every real synthesis. */
   onFirstChunk?: (ms: number) => void;
   /** Path to the kokoro model dir on disk (real backend only). */
@@ -68,9 +62,6 @@ export interface CreateKokoroOptions {
    */
   uvPath?: string;
 }
-
-/** Default loopback port the spawned Kokoro sidecar listens on. */
-export const DEFAULT_KOKORO_PORT = 5019;
 
 /** The voices Kokoro's sidecar speaks in (its own fixed set, not read from a provider). */
 async function kokoroVoices(): Promise<TtsVoice[]> {
@@ -265,7 +256,6 @@ class RealKokoroBackend implements TtsBackend {
     return kokoroVoices();
   }
   private readonly opts: CreateKokoroOptions;
-  private readonly port: number;
   private proc?: ChildProcess;
   /** Rejects the in-flight syntheses when the sidecar process dies (with why). */
   private readonly deathListeners = new Set<(err: Error) => void>();
@@ -276,7 +266,6 @@ class RealKokoroBackend implements TtsBackend {
 
   constructor(opts: CreateKokoroOptions) {
     this.opts = opts;
-    this.port = opts.sidecarPort ?? DEFAULT_KOKORO_PORT;
     this.spawnsOwn = opts.sidecarUrl === undefined;
   }
 
@@ -288,7 +277,13 @@ class RealKokoroBackend implements TtsBackend {
   }
 
   private resolvedUrl(): string {
-    return this.opts.sidecarUrl ?? `ws://127.0.0.1:${this.port}`;
+    return this.opts.sidecarUrl ?? `${socketWsUrl(this.socket())}/`;
+  }
+
+  private socket(): string {
+    const { sidecarSocket } = this.opts;
+    if (!sidecarSocket) throw new Error('The Kokoro sidecar was given no socket to listen on');
+    return sidecarSocket;
   }
 
   private getClient(): PersistentWsClient {
@@ -304,7 +299,8 @@ class RealKokoroBackend implements TtsBackend {
     if (!this.opts.modelPath) {
       throw new Error('KOKORO_MODEL_PATH missing — required for backend=real (NO FALLBACKS).');
     }
-    await reclaimPort(this.port, 'kokoro sidecar', this.opts.logger);
+    const socketPath = this.socket();
+    prepareSocket(socketPath);
     const { spawn } = await import('node:child_process');
     // `--no-sync`: use the venv baked at image-build time (CPU torch) AS-IS.
     // Plain `uv run` auto-syncs against uv.lock, which resolves the default
@@ -318,11 +314,12 @@ class RealKokoroBackend implements TtsBackend {
           ...process.env,
           ...this.opts.sidecarEnv,
           KOKORO_MODEL_PATH: this.opts.modelPath,
-          KOKORO_SIDECAR_HOST: '127.0.0.1',
-          KOKORO_SIDECAR_PORT: String(this.port),
+          KOKORO_SIDECAR_SOCKET: socketPath,
+          PATCH_SIDECAR_EXIT_ON_STDIN_EOF: '1',
         },
         ...(this.opts.sidecarCwd !== undefined ? { cwd: this.opts.sidecarCwd } : {}),
-        stdio: ['ignore', 'pipe', 'pipe'],
+        // The pipe is the sidecar's tie to this process: it exits when it closes.
+        stdio: ['pipe', 'pipe', 'pipe'],
       },
     );
     // Surface the sidecar's stdout/stderr. Previously both pipes were opened but

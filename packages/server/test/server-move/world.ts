@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { createRelayServer, type RelayServerHandle } from '@patch/relay/server';
 import { generateUserKeypair, mintDaemonKey, mintSurfaceCredential } from '@patch/auth';
+import { addBridgeKeyToFetch, bridgeHeaders } from '@patch/wire/bridge-key';
 import { WireTestClient } from '@patch/wire/test-client';
 import type { ServerMoveRecord, WireEvent } from '@patch/wire';
 import { createServerLink, type ServerLink } from '../../../host/src/serverLink.js';
@@ -320,6 +321,8 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
       });
       const home = join(root, 'hosts', h.id);
       mkdirSync(home, { recursive: true });
+      // As a host does at boot, before anything holds on to `fetch`.
+      addBridgeKeyToFetch(home);
       const endpoint = await ServerEndpoint.open({
         patchHome: home,
         http: old.base,
@@ -365,6 +368,7 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
       const link = createServerLink({
         url: () => endpoint.ws(),
         daemonKey,
+        dialHeaders: (url) => bridgeHeaders(url, home),
         outbox: new Outbox({ path: join(home, 'outbox.jsonl'), logger: silent }),
         inbox: new InboxCursor(join(home, 'inbox.json')),
         clientVersion: '1',

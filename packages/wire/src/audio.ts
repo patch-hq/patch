@@ -1,6 +1,6 @@
 // Audio WSS frames (group 13).
 //
-// The host hosts a separate WS endpoint at `wss://daemon:3003/audio/<sessionId>`.
+// The host hosts a separate WS endpoint, `/audio/<sessionId>`, on a private Unix socket.
 // Surfaces (web / desktop / mobile) and — via the patch server proxy — the
 // voice device firmware open one WS per voice session, exchange a control
 // `audio.session_start` frame, then stream PCM16 mono.

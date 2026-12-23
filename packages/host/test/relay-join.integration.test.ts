@@ -2,6 +2,9 @@
 // § Host registration): the installer's requests and the host's own, through a
 // real relay and the real encrypted session, to a stand-in for the server.
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -12,9 +15,6 @@ import { relayFetch } from '../src/installer/join.js';
 import { redeemPairingCode } from '../src/installer/pairing.js';
 import { startRelayBridgeFromEnv } from '../src/relayBridge.js';
 import { loadOrCreateHostIdentity } from '../src/identity.js';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 let relay: RelayServerHandle;
 let target: Server;
@@ -92,7 +92,9 @@ describe('a machine with no route to the server but the relay', () => {
     await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r));
     const port = (probe.address() as AddressInfo).port;
     await new Promise<void>((r) => probe.close(() => r()));
+    const patchHome = mkdtempSync(join(tmpdir(), 'patch-relay-'));
     const bridge = await startRelayBridgeFromEnv({
+      PATCH_HOME: patchHome,
       PATCH_RELAY_URL: relayTarget.url,
       PATCH_RELAY_CHANNEL: relayTarget.channel,
       PATCH_RELAY_SERVER_KEY: relayTarget.serverKey,
