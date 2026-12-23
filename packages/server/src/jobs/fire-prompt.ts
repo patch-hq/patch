@@ -42,10 +42,10 @@ export function renderKey(key: string, view: unknown): string {
  * other trigger makes its own payload, and a script takes its payload as data.
  */
 export function webhookMark(job: Job): string | undefined {
-  return job.trigger.type === 'webhook' && job.action.type !== 'script'
-    ? randomBytes(8).toString('hex')
-    : undefined;
+  return job.trigger.type === 'webhook' && job.action.type !== 'script' ? newMark() : undefined;
 }
+
+export const newMark = (): string => randomBytes(8).toString('hex');
 
 /** `value` with every string in it inside the mark. An empty string stays empty, so a section over it still does not render. */
 function marked(value: unknown, mark: string): unknown {

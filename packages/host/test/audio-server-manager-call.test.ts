@@ -42,6 +42,7 @@ import {
 } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
 import { defaultRelay } from './helpers/defaultRelay.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -51,8 +52,8 @@ function mintToken(sessionId: string, chatId: string): Promise<string> {
   return keys.mint({ accountId: 'a', surfaceId: 'surf', sessionId, chatId });
 }
 
-async function openCall(port: number, sessionId: string, chatId: string) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+async function openCall(port: string, sessionId: string, chatId: string) {
+  const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
   const events: AudioEvent[] = [];
   ws.on('message', (data: Buffer, isBinary: boolean) => {
     if (!isBinary) events.push(decodeAudio(data));
@@ -128,7 +129,7 @@ const whisper: WhisperBackend = {
 } as unknown as WhisperBackend;
 
 describe('audio server — a hosted call to the Manager', () => {
-  let server: (AudioServerHandle & { port: number }) | undefined;
+  let server: (AudioServerHandle & { port: string }) | undefined;
   afterEach(async () => {
     if (server) await server.close();
     server = undefined;
@@ -258,7 +259,7 @@ describe('audio server — a hosted call to the Manager', () => {
           ...extra,
         }),
       );
-      server = Object.assign(handle, { port: handle.address().port });
+      server = Object.assign(handle, { port: AUDIO_SOCKET });
       return server;
     };
     return { start, gemini, agentTurns, managerNotes, delivered, playTurn };

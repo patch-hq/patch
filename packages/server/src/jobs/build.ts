@@ -7,9 +7,17 @@ import type {
   JobExecRequestEvent,
   JobSource,
 } from '@patch/wire';
+import { markWebhookText } from '@patch/wire';
 import { ensureChatKeySlug, jobAutonomyPrompt } from '@patch/wire/jobs';
 import type { PromptText } from '../prompt-text.js';
-import { fireView, jobSource, renderKey, renderPrompt, webhookMark } from './fire-prompt.js';
+import {
+  fireView,
+  jobSource,
+  renderKey,
+  newMark,
+  renderPrompt,
+  webhookMark,
+} from './fire-prompt.js';
 import type { CreateChat, LiveFire } from './fire.js';
 import type { GatePassed } from './gate.js';
 import type { Job } from './types.js';
@@ -53,6 +61,19 @@ export interface WireFacts {
   /** Set when the fire ran later than due: the time it was due, told in the account's zone. */
   lateDue?: string | undefined;
   promptText: PromptText;
+}
+
+/**
+ * A webhook fire written without a mark (imported from the old directories, or left by a server
+ * from before marking) with one put round its message, so the grant decides what it may do.
+ */
+export function withWebhookMark(f: LiveFire, job: Job | undefined): LiveFire {
+  const d = f.delivery;
+  if (d.kind !== 'chat' || d.source.mark !== undefined) return f;
+  if (f.trigger !== 'webhook' && job?.trigger.type !== 'webhook') return f;
+  const mark = newMark();
+  const message = d.message === '' ? '' : markWebhookText(d.message, mark);
+  return { ...f, delivery: { ...d, message, source: { ...d.source, mark } } };
 }
 
 /**

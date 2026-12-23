@@ -10,6 +10,7 @@ import json
 import os
 import struct
 import sys
+import tempfile
 
 import numpy as np
 import websockets
@@ -23,15 +24,15 @@ async def run() -> int:
         os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "models", "kokoro")),
     )
     sidecar = KokoroSidecar()
-    host, port = "127.0.0.1", 5099
-    server_task = asyncio.create_task(sidecar.serve(host, port))
+    path = os.path.join(tempfile.mkdtemp(), "sidecar.sock")
+    server_task = asyncio.create_task(sidecar.serve(path))
     await asyncio.sleep(0.5)
 
     pcm_bytes = bytearray()
     frame_count = 0
     end_seen = False
     sample_rate = None
-    async with websockets.connect(f"ws://{host}:{port}", max_size=None) as ws:
+    async with websockets.unix_connect(path, max_size=None) as ws:
         await ws.send(json.dumps({"requestId": "verify-1", "text": "Hello from patch."}))
         while True:
             msg = await asyncio.wait_for(ws.recv(), timeout=120)

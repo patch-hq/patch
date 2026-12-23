@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { socketWsUrl } from './localSocket.js';
 import { ServerApiClient } from './accountsClient.js';
 import { createDarkWake } from './darkWake.js';
 import { relayBridgeEnv, startRelayBridgeFromEnv } from './relayBridge.js';
+import { addBridgeKeyToFetch, bridgeHeaders } from '@patch/wire/bridge-key';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
@@ -83,6 +85,8 @@ export async function main(testHooks?: MainTestHooks): Promise<void> {
   // A host whose server is reachable only through a relay dials a loopback
   // listener that carries it there; it has to be up before anything dials.
   await startRelayBridgeFromEnv(process.env);
+  // The server address may also be another process's bridge (a host the desktop app installed).
+  addBridgeKeyToFetch(patchHomeFrom(process.env));
   const config = loadConfig({
     speechBackend: new HostStateStore(patchHomeFrom(process.env)).get().speechBackend,
   });
@@ -354,7 +358,7 @@ async function startHost(
   // This host's half of the cross-host audio relay: a session tunnelled over the link to the local audio WSS.
   const audioRelayBridge = new AudioRelayBridge({
     logger: logger.child({ component: 'audio-relay-bridge' }),
-    localAudioUrl: `ws://127.0.0.1:${config.audio.port}`,
+    localAudioUrl: socketWsUrl(config.audio.socketPath),
     sender: emit,
   });
   lifecycle.own('audio relay bridge', 'work', () => audioRelayBridge.dispose());
@@ -405,6 +409,7 @@ async function startHost(
   });
   const link = createServerLink({
     url: () => endpoint.ws(),
+    dialHeaders: (url) => bridgeHeaders(url, config.patchHome),
     daemonKey,
     outbox: hostOutbox,
     inbox: new InboxCursor(join(config.patchHome, 'inbox.json')),

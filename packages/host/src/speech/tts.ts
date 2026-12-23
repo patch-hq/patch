@@ -1,5 +1,6 @@
 // Text to speech: Kokoro and the one router every place that speaks goes through.
 
+import { localSocketPath } from '../localSocket.js';
 import type { Logger } from 'pino';
 import {
   TTS_BACKEND_PROVIDER,
@@ -82,6 +83,9 @@ export function createTts(deps: TtsDeps): Tts {
       ...(audio.kokoroSidecarUrl !== undefined ? { sidecarUrl: audio.kokoroSidecarUrl } : {}),
       ...(audio.kokoroModelPath !== undefined ? { modelPath: audio.kokoroModelPath } : {}),
       ...(spawn ? { sidecarCwd: spawn.cwd, sidecarEnv: spawn.env, uvPath: spawn.uvPath } : {}),
+      ...(backend === 'real' && audio.kokoroSidecarUrl === undefined
+        ? { sidecarSocket: localSocketPath(config.patchHome, 'kokoro') }
+        : {}),
     });
   };
   const kokoro = createFollowingKokoro({ wanted: kind, build });

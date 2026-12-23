@@ -164,8 +164,8 @@ export interface HostOptions {
   discoverMcpServers?: (folder: string, from?: { repo: boolean }) => McpServerConfig[];
   /**
    * Shares each MCP server across chats instead of starting one per chat
-   * (`sharedMcp.ts`). Defaults to a pool on a real backend; absent on a mock
-   * one, where chats get the plain stdio entries.
+   * (`sharedMcp.ts`). Absent on a mock backend, where chats get the plain
+   * stdio entries.
    */
   sharedMcp?: SharedMcpPool;
   /**

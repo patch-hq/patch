@@ -91,7 +91,7 @@ export function symlinkProblems(root) {
  * (macOS 49152+, Linux 32768+): the host's own outbound connection to the dead
  * server takes an ephemeral source port, and on macOS those are handed out
  * sequentially, so a port just freed from the ephemeral range collides with it
- * (EADDRINUSE on the audio port).
+ * (EADDRINUSE on the healthz port).
  */
 async function freePort() {
   for (let i = 0; i < 50; i++) {
@@ -211,7 +211,7 @@ export async function main(argv) {
       `${b64({ alg: 'none' })}.${b64({ sub: 'smoke', daemon_id: 'host-smoke' })}.smoke\n`,
       { mode: 0o600 },
     );
-    const [deadPort, healthPort, audioPort] = [await freePort(), await freePort(), await freePort()];
+    const [deadPort, healthPort] = [await freePort(), await freePort()];
     child = spawn(nodePath, [join(installDir, 'host.mjs')], {
       cwd: home,
       env: {
@@ -224,7 +224,6 @@ export async function main(argv) {
         SDK_BACKEND: 'real',
         VAD_BACKEND: 'silero',
         PATCH_DAEMON_HEALTHZ_PORT: String(healthPort),
-        PATCH_DAEMON_AUDIO_PORT: String(audioPort),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

@@ -12,7 +12,7 @@ import { holdsWork } from '../chat-status.js';
 import { defaultPromptText } from '../prompt-text.js';
 import { Append } from './append.js';
 import { FireBudget } from './budget.js';
-import { keySlug, wireFor } from './build.js';
+import { keySlug, wireFor, withWebhookMark } from './build.js';
 import { Deadlines } from './deadlines.js';
 import type {
   DispatchResult,
@@ -523,7 +523,7 @@ export class JobDispatcher {
   ): ReturnType<typeof wireFor> {
     const { hostLink, chatModel, chatStatus } = this.o;
     const d = f.delivery;
-    const event = wireFor(f, {
+    const event = wireFor(withWebhookMark(f, this.o.jobs?.get(f.jobId) ?? undefined), {
       chatKnown: d.kind === 'chat' && this.chatLive(d.chatId),
       lateDue: opts.late,
       promptText: this.o.promptText ?? defaultPromptText,

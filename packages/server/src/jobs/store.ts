@@ -8,6 +8,8 @@
 // webhook ingress, and REST routes all consume the same store.
 
 import { AddressStore, type NewAddress } from './webhook/addresses.js';
+import { AddressSecrets } from './webhook/address-secrets.js';
+import { defaultKeysDir, platformKeyStore, type AccountKeyStore } from '../secrets-key/index.js';
 import type { Delivery } from './webhook/deliveries.js';
 import { GroupStore } from './webhook/groups.js';
 import { grantedWork, JobGrants } from './grants.js';
@@ -56,6 +58,10 @@ import {
 export interface JobStoreOptions {
   /** Root data dir; jobs land in `<dataDir>/jobs/`. */
   dataDir: string;
+  /** Where the key that locks webhook secrets is kept; by default this platform's store for `dataDir`. */
+  addressKeyStore?: (() => AccountKeyStore) | undefined;
+  /** Whether address files must still carry their secrets for an older release. */
+  keepPlainSecrets?: boolean | undefined;
   logger: Logger;
   /** Override clock; tests inject deterministic time. */
   nowMs?: () => number;
@@ -111,7 +117,22 @@ export class JobStore implements JobsInterface {
     this.idGenerator = opts.idGenerator ?? ((): string => ulid());
     if (!existsSync(this.jobsDir)) mkdirSync(this.jobsDir, { recursive: true });
     this.grants = new JobGrants(opts.dataDir, opts.logger);
-    this.addresses = new AddressStore(opts.dataDir, opts.logger, this.nowMs);
+    this.addresses = new AddressStore(
+      opts.dataDir,
+      opts.logger,
+      this.nowMs,
+      new AddressSecrets(
+        opts.dataDir,
+        opts.addressKeyStore ??
+          (() =>
+            platformKeyStore({
+              accountDir: opts.dataDir,
+              dataDir: opts.dataDir,
+              keysDir: defaultKeysDir(),
+            })),
+        opts.keepPlainSecrets === true,
+      ),
+    );
     this.groups = new GroupStore(opts.dataDir, opts.logger, this.nowMs);
     this.subscriptions = new SubscriptionStore({
       dir: join(opts.dataDir, 'subscriptions'),
@@ -493,6 +514,10 @@ export class JobStore implements JobsInterface {
       );
     }
     return { ...this.addresses.armHandshake(id), jobCount: this.listenersOn(id) };
+  }
+
+  secretProblem(id: string): string | undefined {
+    return this.addresses.secretProblem(id);
   }
 
   rememberDelivery(id: string, delivery: Delivery): 'new' | 'duplicate' | 'full' {

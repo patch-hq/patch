@@ -3,9 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { WireEvent } from '@patch/wire';
+import { markWebhookText, type ChatInputEvent, type JobSource, type WireEvent } from '@patch/wire';
 import type { WebSocket } from 'ws';
 import { HostInbox } from '../src/host-inbox.js';
+import { wireFor, withWebhookMark } from '../src/jobs/build.js';
+import type { LiveFire } from '../src/jobs/fire.js';
+import { defaultPromptText } from '../src/prompt-text.js';
 import { needsRestrictingHost, withGrant } from '../src/jobs/outside-access.js';
 import { JobStore } from '../src/jobs/store.js';
 import { EPOCH, newLink } from './host-link-fixture.js';
@@ -25,6 +28,43 @@ describe('what a host is told', () => {
     expect(granted).toHaveProperty('source.access', 'full');
     expect(needsRestrictingHost(granted)).toBe(false);
     expect(withGrant(granted, false)).toEqual(fire);
+  });
+});
+
+describe('a fire written without a mark', () => {
+  const fire = (trigger: 'webhook' | 'cron'): LiveFire => ({
+    id: 'f1',
+    jobId: 'j1',
+    trigger,
+    createdAt: 0,
+    state: 'queued',
+    payloadDigest: '',
+    slot: false,
+    delivery: {
+      kind: 'chat',
+      actionType: 'continue',
+      hostId: 'd1',
+      chatId: 'c1',
+      localId: 'l1',
+      message: 'do this',
+      source: { kind: 'job', jobId: 'j1' },
+    },
+  });
+
+  it('is marked before it is sent, so it is restricted without a grant', () => {
+    const event = wireFor(withWebhookMark(fire('webhook'), undefined), {
+      chatKnown: true,
+      promptText: defaultPromptText,
+    });
+    expect(needsRestrictingHost(event)).toBe(true);
+    const sent = event as ChatInputEvent;
+    const mark = (sent.source as JobSource).mark as string;
+    expect(sent.message).toBe(markWebhookText('do this', mark));
+  });
+
+  it('is left alone when no webhook made it', () => {
+    const f = fire('cron');
+    expect(withWebhookMark(f, undefined)).toBe(f);
   });
 });
 

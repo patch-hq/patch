@@ -13,6 +13,7 @@ export { welcomeUrl };
 /** The build calls this to prove the pairing-code WebAssembly loads from the finished bundle. */
 export { loadTypedCode } from '@patch/auth/typed-code';
 export { machineName } from '@patch/wire/machine-name';
+export { keyBridgeRequests } from './bridge-key-requests.js';
 export { verifyRelease, checkReleaseFile, checkReleaseIsNewer, compareVersions } from '@patch/auth';
 export { PINS, downloadPinned } from '@patch/auth';
 import { appCsp, cspHeader } from '@patch/wire/app-csp';
@@ -110,6 +111,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
         save: (saved) => writeSaved(connectionFile(env.userData), saved),
       }),
     file: connectionFile(env.userData),
+    patchHome: join(env.home, '.patch'),
     ui: env.ui,
     label: env.label,
     deviceId: env.deviceId,

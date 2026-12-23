@@ -273,7 +273,16 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
       // After the rate limit and before the body: nothing is read for an address that does not exist.
       preParsing: async (req, reply) => {
         const { addressId } = req.params;
-        if (addressOf(addressId)) return;
+        if (addressOf(addressId)) {
+          // A signed address whose secret cannot be read takes nothing: unchecked is never accepted.
+          const unreadable = deps.jobs.secretProblem(addressId);
+          if (unreadable === undefined) return;
+          deps.logger.error(
+            { addressId, problem: unreadable },
+            'webhook: refused, cannot check it',
+          );
+          return reply.code(503).send({ error: 'secrets_unreadable' });
+        }
         if (!ADDRESS_ID_REGEX.test(addressId)) {
           return reply.code(400).send({ error: 'invalid address' });
         }
