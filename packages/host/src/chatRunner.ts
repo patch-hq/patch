@@ -189,7 +189,8 @@ export class Daemon implements ChatContext {
       },
     };
     this.metaStore = options.metaStore;
-    this.folderTrust = options.folderTrust ?? new FolderTrust(patchHomeOf(this.metaStore));
+    this.folderTrust =
+      options.folderTrust ?? new FolderTrust(patchHomeOf(this.metaStore), options.logger);
     this.logger = options.logger;
     this.chatState = new ChatStateMap();
     this.turnOrigins = new TurnOrigins(this.chatState);
@@ -425,6 +426,22 @@ export class Daemon implements ChatContext {
     this.folderTrust.trust(this.chatState.require(chatId).folder);
     // A chat not in memory is in no list the change walks.
     this.emitState(chatId);
+  }
+
+  /** A person on a surface untrusting the chat's folder: only the server link calls this (spec/04 § Folder trust). */
+  untrustChatFolder(chatId: string): void {
+    const { folder } = this.chatState.require(chatId);
+    try {
+      if (this.folderTrust.canUntrust(folder)) this.folderTrust.untrust(folder);
+      else if (this.folderTrust.isTrusted(folder)) {
+        throw new Error(
+          'This folder is trusted through a folder above it, its repository, or Patch itself.',
+        );
+      }
+    } finally {
+      // Also on refusal: a surface offering this was out of date.
+      this.emitState(chatId);
+    }
   }
 
   disabledTools(chatId: string, chatOff: string[] | undefined): string[] | undefined {

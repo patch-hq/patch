@@ -21,5 +21,6 @@ describe('surface frame table', () => {
 
   it('takes no folder trust from a socket: that is the account-only REST route', () => {
     expect(sentBy('surface', 'chat.trust_folder_request')).toBe(false);
+    expect(sentBy('surface', 'chat.untrust_folder_request')).toBe(false);
   });
 });

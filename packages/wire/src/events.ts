@@ -443,6 +443,8 @@ export const ChatErrorCode = openEnum([
   'claude_mcp_failed',
   // spec/04 § Folder trust — a chat's folder could not be trusted; the message says why.
   'folder_trust_failed',
+  // spec/04 § Folder trust — a chat's folder could not be untrusted; the message says why.
+  'folder_untrust_failed',
   // spec/04 § Spawn — a spawn naming no model landed on a host that has
   // never read a model catalogue, so it has no last-used model to take. Said
   // out loud; NEVER silently defaulted to a hard-coded model id.
@@ -2217,6 +2219,12 @@ export const ChatStateEvent = z
      * trust). ABSENT ⇒ unchanged; a host older than folder trust never sends it.
      */
     folderUntrusted: z.boolean().optional(),
+    /**
+     * Untrusting would leave the chat's folder untrusted: false while a folder
+     * above it or its repository grants the trust. ABSENT ⇒ unchanged; a host
+     * that cannot untrust never sends it.
+     */
+    folderCanUntrust: z.boolean().optional(),
     /**
      * ms epoch when the chat was last pinned. Drives sidebar ordering
      * (spec/04: most-recent-pinned at top). `null` for non-pinned chats;
@@ -6461,6 +6469,19 @@ export const ChatTrustFolderRequestEvent = z
   })
   .strict();
 export type ChatTrustFolderRequestEvent = z.infer<typeof ChatTrustFolderRequestEvent>;
+
+/**
+ * Surface → host: a person untrusts the chat's folder, under the same rules as
+ * `chat.trust_folder_request`. The host answers with `chat.state`, or
+ * `chat.error` `folder_untrust_failed`.
+ */
+export const ChatUntrustFolderRequestEvent = z
+  .object({
+    type: z.literal('chat.untrust_folder_request'),
+    chatId: z.string().min(1),
+  })
+  .strict();
+export type ChatUntrustFolderRequestEvent = z.infer<typeof ChatUntrustFolderRequestEvent>;
 
 /**
  * Surface → host rename (spec/04 § Name). Sets the chat's name to `name`; a
@@ -11727,6 +11748,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatDecisionRequestEvent,
   ChatRenameRequestEvent,
   ChatTrustFolderRequestEvent,
+  ChatUntrustFolderRequestEvent,
   ChatReminderRequestEvent,
   ChatLoopRequestEvent,
   ChatModelRequestEvent,
@@ -12090,6 +12112,7 @@ export const EVENT_SCHEMAS = {
   'chat.rename_request': ChatRenameRequestEvent,
   'chat.reminder_request': ChatReminderRequestEvent,
   'chat.trust_folder_request': ChatTrustFolderRequestEvent,
+  'chat.untrust_folder_request': ChatUntrustFolderRequestEvent,
   'chat.loop_request': ChatLoopRequestEvent,
   'chat.model_request': ChatModelRequestEvent,
   'chat.handoff_recover_request': ChatHandoffRecoverRequestEvent,
@@ -12475,6 +12498,7 @@ export const EVENT_DIRECTIONS = {
   'chat.decision_request': SERVER_TO_HOST,
   'chat.rename_request': SERVER_TO_HOST,
   'chat.trust_folder_request': SERVER_TO_HOST,
+  'chat.untrust_folder_request': SERVER_TO_HOST,
   'chat.reminder_request': SERVER_TO_HOST,
   'chat.loop_request': SERVER_TO_HOST,
   'chat.model_request': SURFACE_TO_HOST,

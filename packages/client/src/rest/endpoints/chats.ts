@@ -185,6 +185,11 @@ export const chatsApi = {
       method: 'POST',
       signal,
     }),
+  untrustChatFolder: (chatId: string, signal?: AbortSignal) =>
+    request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/untrust-folder`, {
+      method: 'POST',
+      signal,
+    }),
   pinChat: (chatId: string, pinned: boolean, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/pin`, {
       method: 'POST',
