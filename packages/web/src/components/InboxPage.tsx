@@ -93,20 +93,15 @@ function Reply({
   onSent(): void;
 }): JSX.Element {
   const { chatId } = row;
-  const {
-    handleSend,
-    hookBlock,
-    handleHookSendAnyway,
-    handleHookEdit,
-    handleHookUseSuggestion,
-  } = useSend({
-    chatId,
-    ws,
-    row,
-    turnEdit: null,
-    handleFork: () => Promise.resolve(false),
-    endTurnEdit: () => {},
-  });
+  const { handleSend, hookBlock, handleHookSendAnyway, handleHookEdit, handleHookUseSuggestion } =
+    useSend({
+      chatId,
+      ws,
+      row,
+      turnEdit: null,
+      handleFork: () => Promise.resolve(false),
+      endTurnEdit: () => {},
+    });
   return (
     <>
       {hookBlock ? (
