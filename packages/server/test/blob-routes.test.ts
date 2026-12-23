@@ -77,6 +77,21 @@ describe('blob routes', () => {
     return built;
   }
 
+  it('refuses a link or a credential that is not good for it, without asking the host', async () => {
+    const link = new FakeBlobHost(() => ({ ok: true, data: PAYLOAD.toString('base64') }));
+    const built = await boot(link);
+    const url = `/api/chats/c1/blob/${SHA}`;
+    for (const ask of [
+      { url: `${url}?link=forged` },
+      { url, headers: { authorization: 'Bearer forged' } },
+    ]) {
+      const res = await built.app.inject({ method: 'GET', ...ask });
+      expect(res.statusCode).toBe(401);
+      expect(res.json()).toEqual({ error: 'unauthenticated' });
+    }
+    expect(link.asked).toHaveLength(0);
+  });
+
   it('serves the bytes with their own type, cached forever because the sha is the content', async () => {
     const link = new FakeBlobHost(() => ({
       ok: true,
@@ -88,7 +103,7 @@ describe('blob routes', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toBe('image/png');
-    expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+    expect(res.headers['cache-control']).toBe('private, max-age=31536000, immutable');
     expect(res.rawPayload.equals(PAYLOAD)).toBe(true);
     // Addressed to the host that owns the chat, carrying the chat it is for.
     expect(link.asked).toHaveLength(1);
