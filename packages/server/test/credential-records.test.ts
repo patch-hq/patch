@@ -16,8 +16,12 @@ import { deviceKeyProofMessage, type SignInContext } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { AudioSessionRouter, registerAudioRelayRoute } from '../src/audio-relay.js';
 import { registerEdge } from '../src/edge/index.js';
-import { KEY_BINDING_GRACE_FILE, KEY_BINDING_WINDOW_SECONDS,
-  SURFACE_CREDENTIALS_FILE, Registry } from '../src/registry.js';
+import {
+  KEY_BINDING_GRACE_FILE,
+  KEY_BINDING_WINDOW_SECONDS,
+  SURFACE_CREDENTIALS_FILE,
+  Registry,
+} from '../src/registry.js';
 import { SERVER_ENTRIES } from '../src/account-data.js';
 import {
   SIGNIN_MAX_PENDING_PER_CALLER,
