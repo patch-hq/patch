@@ -209,6 +209,39 @@ describe('UpdatesPage', () => {
       expect(screen.queryByTestId('update-all')).toBeNull();
     });
 
+    it('a release that failed reads as Update failed with its reason, and can be asked for again', async () => {
+      const fetchMock = stubFetch({
+        release: {
+          available: '0.1.320',
+          autoUpdate: true,
+          updating: false,
+          failed: {
+            version: '0.1.320',
+            reason: 'database is at schema 9, this build only knows 8',
+            at: '2026-12-23T10:00:00.000Z',
+          },
+        },
+      });
+      renderPage();
+      await loaded();
+      expect(screen.getByTestId('update-status')).toHaveTextContent('Update failed');
+      expect(screen.getByTestId('version-status')).toHaveTextContent(
+        'database is at schema 9, this build only knows 8',
+      );
+      expect(screen.getByTestId('update-all')).toBeEnabled();
+      expect(screen.getByTestId('update-all')).toHaveTextContent('Update everything');
+      fireEvent.click(screen.getByTestId('update-all'));
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(
+            (c) =>
+              String(c[0]).includes('/api/update-all') &&
+              (c[1] as RequestInit | undefined)?.method === 'POST',
+          ),
+        ).toBe(true),
+      );
+    });
+
     it('never prints shas or developer commands', async () => {
       stubFetch({ drift: DRIFT });
       renderPage();
