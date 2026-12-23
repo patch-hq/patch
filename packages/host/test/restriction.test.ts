@@ -99,6 +99,7 @@ describe('a folder kept out', () => {
     const mcp = new ClaudeMcp({
       paths: claudePaths({}, join(dir, 'home')),
       logger: pino({ level: 'silent' }),
+      trusted: () => true,
       off: () => [],
       setOff: () => undefined,
       patchNames: () => new Set(),
