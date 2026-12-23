@@ -22,6 +22,7 @@ function harness(
     online?: string[];
     removed?: string[];
     agentsControlChats?: boolean;
+    protocol?: number;
   } = {},
 ) {
   const chats = {
@@ -34,6 +35,7 @@ function harness(
   const hostLink = {
     sendTo: (hostId: string, _surface: string, event: WireEvent) => sent.push({ hostId, event }),
     isOnline: (id: string) => online.has(id),
+    protocolOf: () => opts.protocol ?? 21,
     onEvent: (h: typeof handler) => {
       handler = h;
       return () => {
@@ -418,6 +420,30 @@ describe('patch.snooze', () => {
 });
 
 describe('patch.spawn', () => {
+  const restricted = {
+    type: 'patch.spawn',
+    sourceChatId: 'chat-src',
+    hostId: 'host-b',
+    folder: '/w',
+    prompt: 'go',
+    requestId: 'r-restricted',
+    restricted: true,
+  } as unknown as WireEvent;
+
+  it('carries a restricted chat’s restriction to another computer', async () => {
+    const h = harness();
+    await h.feed(restricted);
+    expect(h.sent).toMatchObject([{ hostId: 'host-b', event: { restricted: true } }]);
+  });
+
+  it('starts nothing on a computer too old to restrict it', async () => {
+    const h = harness({ protocol: 20 });
+    await h.feed(restricted);
+    expect(h.sent).toMatchObject([
+      { hostId: 'host-a', event: { ok: false, error: { code: 'capability_unsupported' } } },
+    ]);
+  });
+
   const response = (over: Record<string, unknown> = {}): WireEvent =>
     ({
       type: 'patch.spawn.response',

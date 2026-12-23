@@ -120,6 +120,9 @@ class WiredHostLink implements HostLink {
   onlineHostIds(): string[] {
     return ['d1'];
   }
+  protocolOf(): number {
+    return 21;
+  }
   isOnline(hostId: string): boolean {
     return hostId === 'd1';
   }

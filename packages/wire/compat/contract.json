@@ -3519,6 +3519,7 @@
     "patch.spawn:preferredAccountId": {"kind":"string","optional":true},
     "patch.spawn:prompt": {"kind":"string"},
     "patch.spawn:requestId": {"kind":"string"},
+    "patch.spawn:restricted": {"kind":"literal:true","optional":true},
     "patch.spawn:source": {"kind":"object","optional":true},
     "patch.spawn:source.chatId": {"kind":"string"},
     "patch.spawn:source.kind": {"kind":"literal:\"chat\""},

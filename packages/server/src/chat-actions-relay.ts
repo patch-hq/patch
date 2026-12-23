@@ -18,6 +18,7 @@ import {
 } from '@patch/wire';
 import type { ChatState } from './chat-state.js';
 import type { HostLink } from './host-link.js';
+import { RESTRICTING_PROTOCOL } from './jobs/outside-access.js';
 import type { Registry } from './registry.js';
 
 /** Surface id used for server-originated frames on the host link. */
@@ -76,6 +77,11 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
   const notYours = (chatId: string): Refusal => ({
     code: 'forbidden',
     message: `chat ${chatId} is not on the computer that asked to send from it. Nothing was sent.`,
+  });
+
+  const tooOld = (hostId: string): Refusal => ({
+    code: 'capability_unsupported',
+    message: `${registry.hostLabel(hostId)} is too old to restrict a chat started by a restricted one. Update it. Nothing was started.`,
   });
 
   const removed = (hostId: string, subject: string): Refusal | undefined =>
@@ -226,7 +232,10 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     const refusal =
       sender !== undefined && sender.hostId !== fromHostId
         ? notYours(event.sourceChatId)
-        : reach(event.hostId, `computer ${event.hostId}`);
+        : (reach(event.hostId, `computer ${event.hostId}`) ??
+          (event.restricted && hostLink.protocolOf(event.hostId) < RESTRICTING_PROTOCOL
+            ? tooOld(event.hostId)
+            : undefined));
     if (refusal) {
       logger.warn(
         { from: fromHostId, target: event.hostId },

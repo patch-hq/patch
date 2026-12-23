@@ -91,6 +91,8 @@ export interface HostLink {
    * past the router: the queue's own hand-over.
    */
   setInputRouter?(router: (surfaceId: string, event: RoutedMessage) => boolean): void;
+  /** The wire protocol a host last said it speaks. */
+  protocolOf(hostId: string): number;
   /** Which jobs and subscriptions a person has given full access. Until it is set, none have it. */
   setOutsideGrants?(granted: (jobId: string) => boolean): void;
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
@@ -418,6 +420,10 @@ export class InboundHostLink implements HostLink {
   }
 
   private outsideGranted: (jobId: string) => boolean = () => false;
+
+  protocolOf(hostId: string): number {
+    return this.linkFor(hostId).protocol;
+  }
 
   setOutsideGrants(granted: (jobId: string) => boolean): void {
     this.outsideGranted = granted;
