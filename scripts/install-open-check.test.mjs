@@ -55,7 +55,11 @@ function stubs(root, home) {
     writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
     chmodSync(join(bin, name), 0o755);
   };
-  w('systemctl', `echo "$*" >> "${join(root, 'systemctl.log')}"`);
+  // Logs each call with the release `current` points at then; FAIL_ON names one to fail.
+  w(
+    'systemctl',
+    `echo "$* @$(basename "$(readlink "${home}/current")")" >> "${join(root, 'systemctl.log')}"\ncase "$*" in "\${FAIL_ON:-none}") exit 1 ;; esac`,
+  );
   w(
     'curl',
     `sha=$(sed -n 's/.*"gitSha":"\\([^"]*\\)".*/\\1/p' "${home}/current/build-info.json")\nprintf '{"gitSha":"%s"}' "$sha"`,
@@ -63,13 +67,14 @@ function stubs(root, home) {
   return bin;
 }
 
-function install(root, home, rel) {
+function install(root, home, rel, env = {}) {
   return spawnSync('sh', [join(rel, 'install'), '--home', home], {
     encoding: 'utf8',
     env: {
       ...process.env,
       PATH: `${join(root, 'bin')}:${process.env.PATH}`,
       XDG_CONFIG_HOME: join(root, 'config'),
+      ...env,
     },
   });
 }
@@ -148,4 +153,52 @@ test('while the check runs, the pending mark names the release being checked', (
   assert.match(good.stdout, /pending: 1\.0\.1\b/);
   const bad = install(root, home, fakeRelease(root, '1.0.2', 1));
   assert.match(bad.stdout, /pending: 1\.0\.2\b/);
+});
+
+const systemctlCalls = (root) => readFileSync(join(root, 'systemctl.log'), 'utf8').split('\n');
+const STOP_BOTH = '--user stop patch-server.socket patch-server';
+
+// A Mac's installer only prepares a server: none of these paths run there.
+const linuxOnly = { skip: process.platform === 'darwin' };
+
+test(
+  'a server from before releases were held is stopped, socket too, while current is still its own',
+  linuxOnly,
+  () => {
+    const { root, home } = setup();
+    install(root, home, fakeRelease(root, '1.0.1', 0));
+    writeFileSync(join(root, 'systemctl.log'), '');
+    assert.equal(install(root, home, fakeRelease(root, '1.0.2', 0)).status, 0);
+    const calls = systemctlCalls(root);
+    const stopped = calls.indexOf(`${STOP_BOTH} @1.0.1`);
+    assert.ok(stopped >= 0, calls.join('\n'));
+    assert.equal(calls[stopped + 1], '--user start patch-server.socket @1.0.2');
+    assert.ok(calls.indexOf('--user restart patch-server @1.0.2') > stopped);
+  },
+);
+
+test('a server that holds releases itself keeps its socket through an upgrade', linuxOnly, () => {
+  const { root, home } = setup();
+  const prev = fakeRelease(root, '1.0.1', 0);
+  writeFileSync(join(prev, 'server/dist/self-update.js'), 'export function releaseOnTrial() {}\n');
+  install(root, home, prev);
+  writeFileSync(join(root, 'systemctl.log'), '');
+  assert.equal(install(root, home, fakeRelease(root, '1.0.2', 0)).status, 0);
+  assert.ok(!systemctlCalls(root).some((c) => c.startsWith(STOP_BOTH)));
+});
+
+test('an install that fails with the socket stopped starts it again', linuxOnly, () => {
+  const { root, home } = setup();
+  install(root, home, fakeRelease(root, '1.0.1', 0));
+  for (const [version, fails] of [
+    ['1.0.2', STOP_BOTH],
+    ['1.0.3', '--user start patch-server.socket'],
+    ['1.0.4', '--user restart patch-server'],
+  ]) {
+    writeFileSync(join(root, 'systemctl.log'), '');
+    const r = install(root, home, fakeRelease(root, version, 0), { FAIL_ON: fails });
+    assert.notEqual(r.status, 0, fails);
+    const calls = systemctlCalls(root).filter(Boolean);
+    assert.match(calls.at(-1), /^--user start patch-server\.socket patch-server @/, fails);
+  }
 });

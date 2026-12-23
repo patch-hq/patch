@@ -180,6 +180,11 @@ other way (the desktop app, Docker, a checkout, `--no-service`) is never on
 trial. An install interrupted before the check finished leaves it on trial until
 the installer is run again.
 
+A server from before releases were held would name the new release as it
+stopped. Upgrading from one, the installer stops it and its socket while
+`current` still points at it, so that one upgrade refuses connections for a
+moment; the socket is started again however the install ends.
+
 ## Server on a Mac
 
 On a Mac the server is its own launchd service, run by the Node the app carries (§ Desktop app hardening), like the host (`02-host.md`

@@ -148,8 +148,15 @@ done
 echo $$ > "${LOCK}/pid"
 STAGE=""
 HELD=1
+SOCKET_DOWN=0
 release_lock() { [ "${HELD}" = 0 ] || rm -rf "${LOCK}"; HELD=0; }
-cleanup() { [ -z "${STAGE}" ] || rm -rf "${STAGE}"; release_lock; }
+cleanup() {
+  [ -z "${STAGE}" ] || rm -rf "${STAGE}"
+  release_lock
+  # However the install ends, a socket it stopped is put back.
+  [ "${SOCKET_DOWN}" = 0 ] || ${SYSTEMCTL} start patch-server.socket patch-server \
+    || echo "install: patch-server.socket is STOPPED and could not be started" >&2
+}
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 
@@ -178,14 +185,18 @@ fi
 PENDING="${HOME_DIR}/open-check-pending"
 if [ "${SERVICE}" = 1 ] && [ "$(uname -s)" != Darwin ]; then : > "${PENDING}"; else rm -f "${PENDING}"; fi
 
-"${NODE}" -e "
-  const fs = require('fs');
-  const [home, target] = process.argv.slice(1);
-  const tmp = home + '/current.new.' + process.pid;
-  fs.rmSync(tmp, { force: true });
-  fs.symlinkSync(target, tmp);
-  fs.renameSync(tmp, home + '/current');
-" "${HOME_DIR}" "${TARGET}"
+# Points `current` at a release, atomically.
+point_current() {
+  "${NODE}" -e "
+    const fs = require('fs');
+    const [home, target] = process.argv.slice(1);
+    const tmp = home + '/current.new.' + process.pid;
+    fs.rmSync(tmp, { force: true });
+    fs.symlinkSync(target, tmp);
+    fs.renameSync(tmp, home + '/current');
+  " "${HOME_DIR}" "$1"
+}
+point_current "${TARGET}"
 echo "installed release ${RELEASE} (${GIT_SHA}) → ${HOME_DIR}/current"
 
 # Keep the current release and the two newest before it, for a hand rollback.
@@ -425,6 +436,18 @@ wait_serving() {
 # server runs, it moves no host to it, since that release can still be put back.
 printf '%s\n' "${RELEASE}" > "${PENDING}"
 
+# A server from before releases were held names whatever `current` points at as
+# it stops, and hosts holding that build install it at once, unchecked. It is
+# stopped while `current` points back at it, socket too, or a host reconnecting
+# would start it again.
+if [ -f "${PREV}/server/dist/index.js" ] && [ "${PREV}" != "${TARGET}" ] \
+  && ! grep -qs releaseOnTrial "${PREV}/server/dist/self-update.js"; then
+  point_current "${PREV}"
+  SOCKET_DOWN=1
+  ${SYSTEMCTL} stop patch-server.socket patch-server
+  point_current "${TARGET}"
+  ${SYSTEMCTL} start patch-server.socket
+fi
 if ! ${SYSTEMCTL} is-active --quiet patch-server.socket; then
   # First install, or an upgrade from a server that held the port itself: that
   # process must let go before the socket unit can take the port. The one gap.
@@ -434,6 +457,7 @@ elif [ "${SOCKET_CHANGED}" = 1 ]; then
   ${SYSTEMCTL} restart patch-server.socket
 fi
 ${SYSTEMCTL} restart patch-server
+SOCKET_DOWN=0
 
 wait_serving "${GIT_SHA}"
 echo "patch-server is up on ${WHERE} serving ${GIT_SHA}"
@@ -456,14 +480,7 @@ case "${CHECK}" in
       die "release ${RELEASE} does not open and there is no previous release to put back (was: '${PREV}')"
     fi
     PREV_SHA=$("${NODE}" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).gitSha" "${PREV}/build-info.json")
-    "${NODE}" -e "
-      const fs = require('fs');
-      const [home, target] = process.argv.slice(1);
-      const tmp = home + '/current.new.' + process.pid;
-      fs.rmSync(tmp, { force: true });
-      fs.symlinkSync(target, tmp);
-      fs.renameSync(tmp, home + '/current');
-    " "${HOME_DIR}" "${PREV}"
+    point_current "${PREV}"
     ${SYSTEMCTL} restart patch-server
     wait_serving "${PREV_SHA}"
     "${NODE}" -e "
