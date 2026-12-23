@@ -99,8 +99,10 @@ export interface ScreenDriver {
   personLastSeenAt(): Promise<number | undefined>;
   /**
    * Show who has the computer, on the computer, and start reporting what a person does there to
-   * `onPerson`; `null` clears both. Resolves once drawn, and throws if it cannot be. A platform
-   * with no banner still reports input.
+   * `onPerson`; `null` clears both. Throws if it cannot be drawn. A change of `driver` to `agent`
+   * (or a first show with it) resolves once the person has been still for 1 second; if they are
+   * still active after 5, it reports `input` and then resolves. A platform with no banner does the
+   * same without drawing.
    */
   showSession(banner: ScreenBanner | null): Promise<void>;
   /** The one listener for `PersonAction`s, set once by the session's owner. */
