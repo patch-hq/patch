@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
   api,
@@ -25,7 +25,7 @@ interface Playing {
 }
 let playing: Playing[];
 let stopped: number;
-let clip: ReturnType<typeof vi.spyOn>;
+let clip: MockInstance<typeof api.ttsClip>;
 
 const store = (clipChars = 6000): ReadAloudStore =>
   createReadAloud(

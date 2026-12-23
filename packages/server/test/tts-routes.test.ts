@@ -21,14 +21,15 @@ class FakeTtsHost extends InProcessHostLink {
   constructor(private readonly respond: (e: Req) => Omit<Res, 'type' | 'requestId' | 'hostId'>) {
     super();
   }
-  override sendTo(hostId: string, surfaceId: string, event: WireEvent): void {
-    super.sendTo(hostId, surfaceId, event);
-    if (event.type !== 'patch.tts.request') return;
+  override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+    const sent = super.sendTo(hostId, surfaceId, event);
+    if (event.type !== 'patch.tts.request') return sent;
     this.asked.push(event);
     this.emit(
       { type: 'patch.tts.response', requestId: event.requestId, hostId, ...this.respond(event) },
       hostId,
     );
+    return sent;
   }
 }
 
