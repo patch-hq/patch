@@ -3,7 +3,7 @@
 // changes nothing.
 
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text } from 'react-native';
 import {
   saveVoiceChoice,
   useVoiceChoices,
@@ -136,12 +136,17 @@ export function VoiceChoiceSheet({ onClose }: { onClose: () => void }): React.Re
   };
 
   return (
-    <Sheet testID="voice-choice-sheet" onClose={onClose}>
+    <Sheet testID="voice-choice-sheet" onClose={onClose} scroll={false}>
       <SheetHeader title="Choose a voice" />
       <Text style={{ ...typography.secondary, color: colors.ink2 }}>
         Reads messages, spoken alerts and chat calls. Change it any time in Settings → Read aloud.
       </Text>
-      <View style={{ gap: space.sm }}>
+      {/* The list scrolls and the buttons stay in view: there are more engines than fit a phone. */}
+      <ScrollView
+        style={{ flexShrink: 1, marginVertical: space.md }}
+        contentContainerStyle={{ gap: space.sm }}
+        keyboardShouldPersistTaps="handled"
+      >
         {choices.map((c) => (
           <Option
             key={c.engine}
@@ -152,8 +157,14 @@ export function VoiceChoiceSheet({ onClose }: { onClose: () => void }): React.Re
             onDraft={(patch) => setDraft((d) => ({ ...d, ...patch }))}
           />
         ))}
-      </View>
+      </ScrollView>
       <SheetActions>
+        <SheetButton
+          testID="voice-choice-cancel"
+          label="Cancel"
+          disabled={saving}
+          onPress={onClose}
+        />
         <SheetButton
           testID="voice-choice-save"
           label={VOICE_ACTION[needs.kind]}

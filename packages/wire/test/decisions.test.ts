@@ -224,15 +224,19 @@ describe('answer turns', () => {
     expect(parseDecisionTurn(text)).toMatchObject({ answer: 'one\ntwo', note: null });
   });
 
-  it('a reply on a to-do card says the card is still open and reads back as the reply', () => {
+  it('a reply on a to-do card reads back as the reply, and one from before the reminder still does', () => {
     const reply = formatTodoReplyTurn(
-      { id: 'd1', title: 'Check the meter', context: 'Reading by Friday' },
-      1,
+      { title: 'Check the meter', context: 'Reading by Friday' },
       ' why does it matter? ',
     );
     expect(reply).toBe(
-      '[Answer] Check the meter\nContext:\nReading by Friday\nStill open: card d1, 1 item left. If this reply settles it, withdraw the card with patch_decisions.\nReply: why does it matter?',
+      '[Answer] Check the meter\nContext:\nReading by Friday\nReply: why does it matter?',
     );
+    expect(
+      parseDecisionTurn(
+        '[Answer] Check the meter\nContext:\nReading by Friday\nStill open: card d1, 1 item left. If this reply settles it, withdraw the card with patch_decisions.\nReply: why does it matter?',
+      ),
+    ).toEqual(parseDecisionTurn(reply));
     expect(parseDecisionTurn(reply)).toEqual({
       kind: 'answer',
       title: 'Check the meter',

@@ -28,7 +28,7 @@
 # The install home holds the running app and nothing else — it is never a git
 # checkout, so nothing done to source code can touch it:
 #
-#   versions/<release>/   unpacked releases (the current one and two before it)
+#   versions/<release>/   unpacked releases (the current one and the one before it)
 #   current               -> versions/<release>, swapped atomically
 #   data/                 the server's state
 #   downloads/            the update channel (host, APK, desktop)
@@ -38,8 +38,11 @@
 # A first install writes server.env from the template and carries straight on:
 # the server needs nothing configured (spec/01 § Starting with no settings), and
 # makes its own secrets in data/ on its first start. An install copies the
-# release in, swaps `current`, restarts the unit and waits until /api/healthz
-# reports this release's commit. NO FALLBACKS: anything off is a loud failure.
+# release in, asks the new release whether it can run here (`patch-server check`),
+# swaps `current`, restarts the unit and reports whether /api/healthz answers with
+# this release's commit. Every doubt about a release is settled by that check,
+# before anything is stopped or switched; once `current` moves the install only
+# goes forward. NO FALLBACKS: anything off is a loud failure.
 set -eu
 
 REL=$(cd "$(dirname "$0")" && pwd -P)
@@ -70,7 +73,12 @@ while [ $# -gt 0 ]; do
   esac
 done
 die() { echo "install: $*" >&2; exit 1; }
+# Run a command line as the user the server runs as.
+as_run_user() {
+  if [ "${SYSTEM}" = 1 ]; then su -s /bin/sh "${RUN_USER}" -c "$1"; else sh -c "$1"; fi
+}
 if [ "${SYSTEM}" = 1 ] && [ "$(id -u)" != 0 ]; then die "--system needs root"; fi
+if [ "${SYSTEM}" = 1 ]; then command -v setsid >/dev/null || die "--system needs setsid (util-linux)"; fi
 
 # A Node the installer provisioned inside the home wins over whatever is on PATH.
 if [ -x "${HOME_DIR}/node/bin/node" ]; then NODE="${HOME_DIR}/node/bin/node"; else NODE=$(command -v node || true); fi
@@ -101,6 +109,8 @@ if [ ! -f "${ENV_FILE}" ]; then
     sed -i.bak "s|^# PATCH_PUBLIC_URL=\$|PATCH_PUBLIC_URL=${PUBLIC_URL}|" "${ENV_TMP}" && rm -f "${ENV_TMP}.bak"
   fi
   chmod 600 "${ENV_TMP}"
+  # The check reads it as the service user, so a first install of a server that runs as someone else hands it over.
+  if [ "${SYSTEM}" = 1 ]; then chown -h "${RUN_USER}" "${ENV_TMP}"; fi
   if ln "${ENV_TMP}" "${ENV_FILE}" 2>/dev/null; then
     echo "Wrote ${ENV_FILE}."
   fi
@@ -118,6 +128,33 @@ fi
 if [ ! -f "${REL}/server/dist/index.js" ] || [ ! -f "${REL}/web/index.html" ] || [ ! -f "${REL}/build-info.json" ]; then
   die "${REL} is not a complete release"
 fi
+
+# Ask the release in $1 whether it can run on this machine and this data, before
+# anything is stopped or switched: it loads its own code and reads the config and
+# every database, changing nothing, so it is safe while the old server serves.
+# It runs as the user the server runs as, never as root, and reads server.env
+# itself (patch-server check): nothing from that file passes through here. For a
+# server that runs as someone else it also runs in a session of its own with no
+# input, so that code shares nothing with root's terminal.
+check_release() {
+  APART=""
+  # Whatever root's umask, that user's group (and no one else) must be able to reach the home and read the release.
+  if [ "${SYSTEM}" = 1 ]; then
+    APART="setsid --wait "
+    GROUP=$(id -gn "${RUN_USER}")
+    chgrp "${GROUP}" "${HOME_DIR}" "${HOME_DIR}/versions"
+    chmod g+x "${HOME_DIR}" "${HOME_DIR}/versions"
+    chgrp -R "${GROUP}" "$1"
+    chmod -R g+rX "$1"
+  fi
+  set +e
+  OUT=$(as_run_user "${APART}env PATCH_SERVER_HOME='${HOME_DIR}' PATCH_NODE='${NODE}' '$1/patch-server' check </dev/null" 2>&1)
+  CHECKED=$?
+  set -e
+  # One reason: the check's own last line, not whatever else a crash printed.
+  WHY=$(printf '%s\n' "${OUT}" | sed -n 's/^patch-server check: //p' | tail -n 1)
+  [ "${CHECKED}" = 0 ] || die "release ${RELEASE} cannot run here, so nothing was changed: ${WHY:-it gave no reason}"
+}
 
 # One install at a time per home. Two deploys of the same commit build the same
 # release name and used to delete each other's versions/<release> mid-copy,
@@ -153,16 +190,18 @@ cleanup() { [ -z "${STAGE}" ] || rm -rf "${STAGE}"; release_lock; }
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 
-# Copy in, then swap. Re-installing the release that is already current is a
+# Copy in, check, then swap. Re-installing the release that is already current is a
 # repair: it replaces that directory's contents. The copy goes to a staging dir
-# of its own and is moved over the target, so the target is never half-copied.
+# of its own, is checked there, and is moved over the target, so the target is
+# never half-copied and a release that cannot run is never put in place.
 TARGET="${HOME_DIR}/versions/${RELEASE}"
-# What `current` pointed at before this install, for the open check's rollback.
+# What `current` points at until it is swapped: the old server runs from it until its restart.
 PREV=$(readlink "${HOME_DIR}/current" 2>/dev/null || true)
 if [ "${REL}" != "${TARGET}" ]; then
   STAGE="${TARGET}.new.$$"
   rm -rf "${STAGE}"
   cp -R "${REL}" "${STAGE}"
+  check_release "${STAGE}"
   # Both steps are renames, so no tree is ever deleted while another process
   # is writing into it, even if the lock above were lost.
   OLD="${TARGET}.old.$$"
@@ -170,30 +209,36 @@ if [ "${REL}" != "${TARGET}" ]; then
   mv "${STAGE}" "${TARGET}"
   STAGE=""
   rm -rf "${OLD}"
+else
+  check_release "${REL}"
 fi
-"${NODE}" -e "
-  const fs = require('fs');
-  const [home, target] = process.argv.slice(1);
-  const tmp = home + '/current.new.' + process.pid;
-  fs.rmSync(tmp, { force: true });
-  fs.symlinkSync(target, tmp);
-  fs.renameSync(tmp, home + '/current');
-" "${HOME_DIR}" "${TARGET}"
-echo "installed release ${RELEASE} (${GIT_SHA}) → ${HOME_DIR}/current"
+# The last step before the restart, once nothing can refuse any more: point `current` at the
+# release, and drop the releases it no longer needs. Until this, no refusal has moved anything.
+switch_current() {
+  "${NODE}" -e "
+    const fs = require('fs');
+    const [home, target] = process.argv.slice(1);
+    const tmp = home + '/current.new.' + process.pid;
+    fs.rmSync(tmp, { force: true });
+    fs.symlinkSync(target, tmp);
+    fs.renameSync(tmp, home + '/current');
+  " "${HOME_DIR}" "${TARGET}"
+  echo "installed release ${RELEASE} (${GIT_SHA}) → ${HOME_DIR}/current"
 
-# Keep the current release and the two newest before it, for a hand rollback.
-"${NODE}" -e "
-  const fs = require('fs'); const path = require('path');
-  const [dir, keep] = process.argv.slice(1);
-  const old = fs.readdirSync(dir)
-    .map((n) => path.join(dir, n))
-    .filter((p) => p !== keep && !/\.(new|old)\.\d+$/.test(p))
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
-    .slice(2);
-  for (const p of old) { fs.rmSync(p, { recursive: true, force: true }); console.log('removed old release ' + path.basename(p)); }
-" "${HOME_DIR}/versions" "${TARGET}"
-
-release_lock
+  # Keep this release and the one `current` pointed at before: the old server still
+  # runs from that folder until the restart below.
+  "${NODE}" -e "
+    const fs = require('fs'); const path = require('path');
+    const [dir, ...keep] = process.argv.slice(1);
+    for (const n of fs.readdirSync(dir)) {
+      const p = path.join(dir, n);
+      if (keep.includes(p) || /\.(new|old)\.\d+$/.test(p)) continue;
+      fs.rmSync(p, { recursive: true, force: true });
+      console.log('removed old release ' + n);
+    }
+  " "${HOME_DIR}/versions" "${TARGET}" "${PREV}"
+  release_lock
+}
 
 # Pad pictures and thumbnails drive headless Chromium through playwright, whose
 # browser build is tied to the playwright version and is not part of the release.
@@ -215,7 +260,7 @@ fi
 # A server that runs as someone else owns its home.
 if [ "${SYSTEM}" = 1 ]; then chown -R "${RUN_USER}" "${HOME_DIR}"; fi
 
-[ "${SERVICE}" = 1 ] || exit 0
+[ "${SERVICE}" = 1 ] || { switch_current; exit 0; }
 
 if [ "$(uname -s)" = Darwin ]; then
   [ "${NO_START}" = 1 ] || die "on a Mac the desktop app runs the server; this installer only prepares one (--no-start)"
@@ -231,6 +276,7 @@ if [ "$(uname -s)" = Darwin ]; then
     const script = 'set -a; . \"\$1/server.env\"; set +a; exec \"\$1/current/patch-server\"';
     fs.writeFileSync(file, '<?xml version=\"1.0\" encoding=\"UTF-8\"?>\\n<plist version=\"1.0\">\\n<dict>\\n  <key>Label</key><string>io.github.patch-hq.server</string>\\n  <key>ProgramArguments</key>\\n  <array><string>/bin/sh</string><string>-c</string><string>' + x(script) + '</string><string>sh</string><string>' + x(home) + '</string></array>\\n  <key>EnvironmentVariables</key>\\n  <dict>\\n' + vars + '\\n  </dict>\\n  <key>RunAtLoad</key><true/>\\n  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\\n  <key>StandardOutPath</key><string>' + x(home) + '/logs/server.log</string>\\n  <key>StandardErrorPath</key><string>' + x(home) + '/logs/server.log</string>\\n</dict>\\n</plist>\\n');
   " "${HOME_DIR}" "${NODE}" "${HOME_DIR}/agent.plist"
+  switch_current
   echo "prepared the launchd agent at ${HOME_DIR}/agent.plist; nothing is started"
   exit 0
 fi
@@ -331,6 +377,7 @@ StandardError=append:${HOME_DIR}/logs/server.log
 WantedBy=${WANTED_BY}
 EOF
 ${SYSTEMCTL} daemon-reload
+switch_current
 if [ "${NO_START}" = 1 ]; then
   echo "prepared ${UNIT_DIR}/patch-server.service; nothing is started"
   exit 0
@@ -349,21 +396,17 @@ served_sha() {
   ${HEALTH_CURL} 2>/dev/null | "${NODE}" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).gitSha??'')}catch{}})" || true
 }
 
-wait_serving() {
+# Only a report: `current` has moved and stays there. A server that is migrating a
+# large database takes longer than this to answer, so a late answer is not a failure.
+report_serving() {
   WANT_SHA="$1"
   i=0
-  while :; do
-    SERVED=$(served_sha)
-    if [ "${SERVED}" = "${WANT_SHA}" ]; then
-      return 0
-    fi
+  while [ "${i}" -lt 60 ]; do
+    [ "$(served_sha)" != "${WANT_SHA}" ] || { echo "patch-server is up on ${WHERE} serving ${WANT_SHA}"; return 0; }
     i=$((i + 1))
-    if [ "${i}" -ge 60 ]; then
-      tail -n 30 "${HOME_DIR}/logs/server.log" >&2 || true
-      die "server did not come up on ${WHERE} reporting ${WANT_SHA} within 60s (last answer: '${SERVED}')"
-    fi
     sleep 1
   done
+  echo "install: NOTE — nothing on ${WHERE} has reported ${WANT_SHA} yet. Release ${RELEASE} is installed and its server may still be starting (a migration of a large database takes a while); its log is ${HOME_DIR}/logs/server.log" >&2
 }
 
 if ! ${SYSTEMCTL} is-active --quiet patch-server.socket; then
@@ -376,44 +419,7 @@ elif [ "${SOCKET_CHANGED}" = 1 ]; then
 fi
 ${SYSTEMCTL} restart patch-server
 
-wait_serving "${GIT_SHA}"
-echo "patch-server is up on ${WHERE} serving ${GIT_SHA}"
-
-# Up is not open: load /app/ in a real browser through every entrance clients
-# use (open-check.mjs). A blank app puts the previous release back.
-REJECTED="${HOME_DIR}/rejected-release.json"
-rm -f "${REJECTED}"
-set +e
-(set -a; . "${ENV_FILE}"; set +a; PATCH_SERVER_HOME="${HOME_DIR}" exec "${NODE}" "${REL}/open-check.mjs" --home "${HOME_DIR}")
-CHECK=$?
-set -e
-case "${CHECK}" in
-  0) echo "the app opens on every entrance" ;;
-  3) echo "install: WARNING — the open check could not run (above); release ${RELEASE} stays installed unchecked" >&2 ;;
-  *)
-    echo "install: !!! release ${RELEASE} is up but the app does not open — rolling back !!!" >&2
-    if [ -z "${PREV}" ] || [ "${PREV}" = "${TARGET}" ] || [ ! -f "${PREV}/build-info.json" ]; then
-      die "release ${RELEASE} does not open and there is no previous release to put back (was: '${PREV}')"
-    fi
-    PREV_SHA=$("${NODE}" -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).gitSha" "${PREV}/build-info.json")
-    "${NODE}" -e "
-      const fs = require('fs');
-      const [home, target] = process.argv.slice(1);
-      const tmp = home + '/current.new.' + process.pid;
-      fs.rmSync(tmp, { force: true });
-      fs.symlinkSync(target, tmp);
-      fs.renameSync(tmp, home + '/current');
-    " "${HOME_DIR}" "${PREV}"
-    ${SYSTEMCTL} restart patch-server
-    wait_serving "${PREV_SHA}"
-    "${NODE}" -e "
-      const fs = require('fs');
-      const [file, release, gitSha, rolledBackTo] = process.argv.slice(1);
-      fs.writeFileSync(file, JSON.stringify({ release, gitSha, rolledBackTo, at: new Date().toISOString(), reason: 'the app did not mount on an entrance' }) + '\\n');
-    " "${REJECTED}" "${RELEASE}" "${GIT_SHA}" "$(basename "${PREV}")"
-    die "release ${RELEASE} REJECTED: the app did not open, so $(basename "${PREV}") is running again. It will not be installed again; see the lines above for the entrance that failed."
-    ;;
-esac
+report_serving "${GIT_SHA}"
 
 if [ "${SYSTEM}" = 0 ] && command -v loginctl >/dev/null && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != yes ]; then
   echo "NOTE: lingering is off for $(id -un), so the server stops when you log out. To keep it running: sudo loginctl enable-linger $(id -un)"

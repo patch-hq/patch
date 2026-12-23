@@ -109,8 +109,6 @@ const CHECK_VERDICT: Record<GoalVerdict, { label: string; tone: LineTone }> = {
   failed: { label: 'Check failed', tone: 'bad' },
 };
 
-const CHECK_NEEDS_USER: { label: string; tone: LineTone } = { label: 'Needs you', tone: 'warn' };
-
 const CHECK_FAILED = 'The judge stopped before deciding. It runs again at the next stop.';
 
 /** "Goal 2 of 3"; a line written before goals were counted keeps its old words. */
@@ -130,7 +128,7 @@ function describeGoal(line: SystemLineOf<'goal'>): LineView {
       );
     case 'checked': {
       if (line.verdict !== undefined) {
-        const { label, tone } = line.needsUser ? CHECK_NEEDS_USER : CHECK_VERDICT[line.verdict];
+        const { label, tone } = CHECK_VERDICT[line.verdict];
         const text = line.message ?? (line.verdict === 'failed' ? CHECK_FAILED : '');
         return withBody({ icon: 'target', label, tone }, text);
       }

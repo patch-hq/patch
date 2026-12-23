@@ -33,18 +33,17 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    without one GitHub allows 60 requests an hour per address and the server logs
    an error at startup). An unchanged release list answers 304 and costs nothing. A new release is mirrored into the
    server's `downloads/`, and the server installs its own part of it
-   (`self-update.ts`): the release's installer runs as a transient systemd unit,
-   swaps `current`, restarts the server and waits for `/api/healthz`.
-   Up is not open: it then signs in as a local credential and loads `/app/` in
-   a real headless browser through every entrance clients use —
-   `PATCH_PUBLIC_URL` plus any further ones in `PATCH_OPEN_CHECK_URLS` (comma
-   separated, e.g. a tailnet-only address) — and waits for `#root` to mount
-   (`packages/server/release/open-check.mjs`). If an entrance stays blank the
-   installer puts the previous release back, writes `rejected-release.json` in
-   the home, and fails; the server then refuses to reinstall that release
-   (logged as an error until a newer one arrives or the file is deleted). A
-   check that cannot run (no entrance, no browser) is reported loudly and rolls
-   nothing back.
+   (`self-update.ts`): it checks the tarball against its published checksum and
+   that it unpacks to the release mirrored, and only then does the release's
+   installer run as a transient systemd unit
+   (`systemd-run --wait`, output in `logs/update.log`). It first runs the new
+   release's `patch-server check` on the unpacked copy: the release loads, its
+   config is accepted, and every database's schema is one it can open or
+   upgrade. Only then does it swap `current`, restart the server and report
+   whether `/api/healthz` answers. If the check fails nothing has moved: the
+   server tells Settings → Updates "Update failed" with the reason and does not
+   try that release again until a newer one is mirrored, the server restarts, or
+   Update everything is pressed.
 3. **Hosts, the desktop app and the phone** update from their server, as they
    always have: a host is told to update as it reconnects, the desktop app
    checks the feed, and the phone checks `/api/mobile/updates` for its signed
@@ -111,15 +110,16 @@ updates.
 The server runs from an installed **release**, never from a git checkout.
 Everything live is in `~/.patch-server`:
 
-| Path                  | What                                                           |
-| --------------------- | -------------------------------------------------------------- |
-| `versions/<release>/` | the current release and the two before it, for a hand rollback |
-| `current`             | → the running release; the unit runs `current/patch-server`    |
-| `data/`               | the server's state, including `release-channel`                |
-| `downloads/`          | the update channel: host artifacts, APK, desktop feed          |
-| `updates/`            | the release the server last unpacked to install                |
-| `server.env`          | config + secrets (the unit's `EnvironmentFile`)                |
-| `logs/server.log`     | the server's output                                            |
+| Path                  | What                                                                                          |
+| --------------------- | --------------------------------------------------------------------------------------------- |
+| `versions/<release>/` | the current release and the one it replaced, which the old server runs from until the restart |
+| `current`             | → the running release; the unit runs `current/patch-server`                                   |
+| `data/`               | the server's state, including `release-channel`                                               |
+| `downloads/`          | the update channel: host artifacts, APK, desktop feed                                         |
+| `updates/`            | the release the server last unpacked to install                                               |
+| `server.env`          | config + secrets (the unit's `EnvironmentFile`)                                               |
+| `logs/server.log`     | the server's output                                                                           |
+| `logs/update.log`     | what installs the server started for itself said                                              |
 
 The port is held by a `patch-server.socket` unit, not by the server: a release
 restarts only `patch-server.service`, and requests that arrive meanwhile wait in
@@ -145,3 +145,37 @@ patch-server channel off
 ln -sfn ~/.patch-server/versions/<release> ~/.patch-server/current
 systemctl --user restart patch-server
 ```
+
+## A server that dies at start
+
+Updates only go forward, and a release is checked before the server switches to it. The check cannot know everything (a port another program has taken, a migration that fails on real data), so a server can be down after an update. It cannot fetch its own fix; get the fixed release by hand, verify it, and run its installer. The installer checks the release, replaces what `current` points at and restarts the unit. Paste the block below into a terminal as the user the server runs as. For a system service (set up by `install.sh`), open a root shell first (`sudo -i`) and change the first line to `home=/var/lib/patch-server flags='--system --user patch'`; the install keeps the public URL and HTTPS setup it already has. It takes the newest release of the channel the server follows (`data/release-channel`), chosen as the server's own mirror chooses it. It stops at the first failure, with nothing installed, and leaves your shell open: a download that fails its hash, a release list it cannot read, an unreadable or unknown channel, or no release newer than the one in `current` yet (then wait for the fix).
+
+<!-- recover:start -->
+
+```sh
+(
+set -eu
+home=~/.patch-server flags=
+node=$home/node/bin/node; [ -x "$node" ] || node=$(command -v node)
+cd "$(mktemp -d)"
+curl -fsS 'https://api.github.com/repos/patch-hq/patch/releases?per_page=30' -o releases.json
+tag=$("$node" -e '
+  const fs = require("fs"), [home, list] = process.argv.slice(1);
+  const key = (v) => v.replace(/^(dev-|v)/, "").split(".").map((x) => String(parseInt(x)).padStart(9, "0")).join(".");
+  let chan = "stable";
+  try { chan = fs.readFileSync(`${home}/data/release-channel`, "utf8").trim(); } catch (e) { if (e.code !== "ENOENT") throw e; }
+  if (chan !== "stable" && chan !== "dev") throw new Error(`the channel is "${chan}": choose the release by hand`);
+  const cur = JSON.parse(fs.readFileSync(`${home}/current/build-info.json`, "utf8")).version;
+  const live = JSON.parse(fs.readFileSync(list, "utf8")).filter((r) => !r.draft && r.published_at && (chan === "dev" || !r.prerelease));
+  const top = live.sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0];
+  if (!top || key(top.tag_name) <= key(cur)) throw new Error(`no ${chan} release newer than ${cur} yet`);
+  console.log(top.tag_name)' "$home" releases.json)
+base=https://github.com/patch-hq/patch/releases/download/$tag
+curl -fsSLO "$base/patch-server.tar.gz" -O "$base/patch-server.tar.gz.sha256"
+sha256sum -c patch-server.tar.gz.sha256
+tar -xzf patch-server.tar.gz
+./patch-server-*/install --home "$home" $flags
+)
+```
+
+<!-- recover:end -->

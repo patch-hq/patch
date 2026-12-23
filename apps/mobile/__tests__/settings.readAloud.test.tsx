@@ -118,7 +118,7 @@ describe('turning Read aloud on', () => {
   it('dismissing the picker changes nothing and leaves the switch off', async () => {
     const r = await open('experimental');
     await turnOn(r);
-    await press(r, 'voice-choice-sheet-scrim');
+    await press(r, 'voice-choice-cancel');
     expect(has(r, 'voice-choice-sheet')).toBe(false);
     expect(api.setPreferences).not.toHaveBeenCalled();
     expect(get(r, 'experimental-readaloud').props.value).toBe(false);

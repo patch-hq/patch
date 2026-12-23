@@ -75,6 +75,8 @@ function OpenPopover({
   const [place, setPlace] = React.useState<(PopoverPlace & { minWidth: number }) | null>(null);
 
   React.useEffect(() => registerOverlay(name), [name]);
+  // A sheet that closes takes its popovers with it, but the control can outlive the sheet.
+  React.useEffect(() => control.close, [control.close]);
   React.useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       control.close();

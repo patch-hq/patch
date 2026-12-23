@@ -7,7 +7,7 @@ surfaces:
 
 | Surface             | Bind                                                                                                | Auth                                                                           | Used by                      |
 | ------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------- |
-| Loopback HTTP (UDS) | `~/.patch/host.sock`                                                                                | `Bearer <PATCH_HOST_LOCAL_KEY>` (same-host CLI)                                | `patch list` / `patch stop`  |
+| Loopback HTTP (UDS) | `~/.patch/host.sock`                                                                                | `Bearer` of `~/.patch/local.key` (same-host CLI)                               | `patch list` / `patch stop`  |
 | Healthz (TCP)       | `:3001/healthz`                                                                                     | none — public to the local network only                                        | docker compose healthcheck   |
 | Audio WSS (TCP)     | `ws://127.0.0.1:3003/audio/<sessionId>`, loopback only; the server reaches it through the host link | one-shot voice token (account-key signature, 5-min expiry, JTI replay-guarded) | the host's own tunnel bridge |
 
@@ -268,7 +268,6 @@ the action layer).
 
 | Var                         | Required                  | Purpose                                                                                                                      |
 | --------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `PATCH_HOST_LOCAL_KEY`      | yes                       | Bearer for the UDS HTTP `/chats*` endpoints.                                                                                 |
 | `PATCH_HOST_SOCKET`         | no (`~/.patch/host.sock`) | UDS path.                                                                                                                    |
 | `PATCH_HOME`                | no (`~/.patch`)           | Override host-local state root (test hook).                                                                                  |
 | `PATCH_DAEMON_HEALTHZ_PORT` | no (off)                  | TCP /healthz port; unset opens no TCP port (socket only). Docker sets it.                                                    |

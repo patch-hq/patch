@@ -3,14 +3,14 @@
 // McpServer transport (that is tested upstream by the MCP SDK).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { udsRequest, runPatchToolsServerStdio } from '../src/mcp.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC): the MCP child
-// presents the host's local key as a Bearer on every call.
+// presents the host's local key, read from its file, as a Bearer on every call.
 const LOCAL_KEY = 'local-secret';
 
 describe('udsRequest — raw UDS transport edge cases', () => {
@@ -54,26 +54,40 @@ describe('runPatchToolsServerStdio', () => {
   const savedEnv: Record<string, string | undefined> = {
     PATCH_CHAT_ID: process.env['PATCH_CHAT_ID'],
     PATCH_HOST_SOCKET: process.env['PATCH_HOST_SOCKET'],
-    PATCH_HOST_LOCAL_KEY: process.env['PATCH_HOST_LOCAL_KEY'],
+    PATCH_HOST_LOCAL_KEY_FILE: process.env['PATCH_HOST_LOCAL_KEY_FILE'],
   };
+  let keyDir: string;
+  let keyFile: string;
 
   beforeEach(() => {
     // The host always sets this for the children it starts; the individual
     // cases below override it to assert the missing-var failures.
-    process.env['PATCH_HOST_LOCAL_KEY'] = LOCAL_KEY;
+    keyDir = mkdtempSync(join(tmpdir(), 'patch-mcp-key-'));
+    keyFile = join(keyDir, 'local.key');
+    writeFileSync(keyFile, LOCAL_KEY, { mode: 0o600 });
+    process.env['PATCH_HOST_LOCAL_KEY_FILE'] = keyFile;
   });
   afterEach(() => {
-    if (savedEnv['PATCH_HOST_LOCAL_KEY'] === undefined) delete process.env['PATCH_HOST_LOCAL_KEY'];
-    else process.env['PATCH_HOST_LOCAL_KEY'] = savedEnv['PATCH_HOST_LOCAL_KEY'];
+    rmSync(keyDir, { recursive: true, force: true });
+    if (savedEnv['PATCH_HOST_LOCAL_KEY_FILE'] === undefined)
+      delete process.env['PATCH_HOST_LOCAL_KEY_FILE'];
+    else process.env['PATCH_HOST_LOCAL_KEY_FILE'] = savedEnv['PATCH_HOST_LOCAL_KEY_FILE'];
   });
 
-  // A child with no key was not started by a host, and every call it made
-  // would be refused. Failing here puts the reason where it is legible.
-  it('throws when PATCH_HOST_LOCAL_KEY is missing (NO FALLBACK)', async () => {
+  // A child with no key file was not started by a host, and every call it
+  // made would be refused. Failing here puts the reason where it is legible.
+  it('throws when PATCH_HOST_LOCAL_KEY_FILE is missing (NO FALLBACK)', async () => {
     process.env['PATCH_CHAT_ID'] = 'some-chat';
     process.env['PATCH_HOST_SOCKET'] = '/tmp/does-not-matter.sock';
-    delete process.env['PATCH_HOST_LOCAL_KEY'];
-    await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_HOST_LOCAL_KEY/);
+    delete process.env['PATCH_HOST_LOCAL_KEY_FILE'];
+    await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_HOST_LOCAL_KEY_FILE/);
+  });
+
+  it('throws when the key file is empty (NO FALLBACK)', async () => {
+    process.env['PATCH_CHAT_ID'] = 'some-chat';
+    process.env['PATCH_HOST_SOCKET'] = '/tmp/does-not-matter.sock';
+    writeFileSync(keyFile, '');
+    await expect(runPatchToolsServerStdio()).rejects.toThrow(/is empty/);
   });
 
   it('throws when PATCH_CHAT_ID is missing (NO FALLBACK)', async () => {
@@ -122,8 +136,10 @@ describe('runPatchToolsServerStdio', () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-mcp-stdio-'));
     const socketPath = join(home, 'host.sock');
     const seen: string[] = [];
+    const bearers: string[] = [];
     const host = createServer((req, res) => {
       seen.push(`${req.method ?? ''} ${req.url ?? ''}`);
+      bearers.push(req.headers.authorization ?? '');
       res.setHeader('content-type', 'application/json');
       res.end(req.url === '/internal/browser/tabs' ? '{"tabs":[]}' : '{}');
     });
@@ -133,6 +149,7 @@ describe('runPatchToolsServerStdio', () => {
       await runPatchToolsServerStdio();
       expect(startSpy).toHaveBeenCalledTimes(1);
       expect(seen).toEqual(['GET /internal/tool-prompts', 'GET /internal/browser/tabs']);
+      expect(bearers).toEqual([`Bearer ${LOCAL_KEY}`, `Bearer ${LOCAL_KEY}`]);
     } finally {
       await new Promise<void>((resolve) => host.close(() => resolve()));
       rmSync(home, { recursive: true, force: true });
