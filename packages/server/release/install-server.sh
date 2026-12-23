@@ -113,7 +113,7 @@ fi
 # --- This box ---------------------------------------------------------------------
 
 if [ -n "${SOCKET}" ]; then
-  case "${SOCKET}" in /run/*/*) ;; *) die "--socket must be /run/<dir>/<name>.sock so systemd can create the directory (got ${SOCKET})" ;; esac
+  case "${SOCKET}" in /run/patch/*|/run/patch-*/*) ;; *) die "--socket must be /run/patch/<name>.sock or /run/patch-<something>/<name>.sock, a folder of Patch's own (got ${SOCKET})" ;; esac
   [ "${HTTPS}" = 1 ] || die "--socket is for a reverse proxy on this box; it needs HTTPS (drop --no-https/--user-mode/--no-service)"
 fi
 

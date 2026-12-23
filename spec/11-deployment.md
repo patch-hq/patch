@@ -141,7 +141,7 @@ Caddy the box already has) as the TLS front: a Let's Encrypt certificate for
 own address so there is nothing to register. Ports 80 and 443 must be free and
 reachable. It then waits for the certificate, makes the account and prints the
 first pairing code, and leaves `patch-server` on the path for the next
-(`patch-server pair`). Running it again upgrades. On such a system install root owns the home, `versions/`, `current`, `node/` and `server.env` (readable by the `patch` group), and the `patch` user owns only `data/`, `downloads/`, `logs/`, `keys/` and its cache and configuration folders, so nothing root runs on an upgrade is a file the service could have written. A Node the service user could have written is replaced without being run. An existing install is converted by its next upgrade as root, and a server already running carries on if that upgrade fails.
+(`patch-server pair`). Running it again upgrades. On such a system install root owns the home, `versions/`, `current`, `node/` and `server.env` (readable by the `patch` group), and the `patch` user owns only `data/`, `downloads/`, `logs/`, `keys/` and its cache and configuration folders, so nothing root runs on an upgrade is a file the service could have written. Root takes the home before it looks at anything in it, takes the older releases too, replaces `server.env` with its own copy, and stops unless its `PORT`, `HOST` and `PATCH_SOCKET` are exactly a port, an address and a socket in a `/run/patch…` folder. The unit opens `logs/server.log` after it has become the `patch` user. A Node the service user could have written is replaced without being run. An existing install is converted by its next upgrade as root, and a server already running carries on if that upgrade fails.
 
 Known limit: the desktop app's Another device (`05-surfaces.md` § Desktop first run) asks for the code `install.sh` prints, which it can only produce for a server with a public address or a relay.
 
@@ -158,7 +158,7 @@ Instead of a port, the server can listen on a Unix socket (`PATCH_SOCKET`, an
 absolute path; the port stays the default). Nothing that clears ports can find
 or kill a socket. It cannot be combined with a relay, which tunnels to a TCP
 port. The installer offers it with `--socket [PATH]` (default
-`/run/patch/server.sock`, HTTPS installs only): systemd creates the directory,
+`/run/patch/server.sock`, HTTPS installs only; on such an install the folder is `/run/patch` or `/run/patch-<something>`): systemd creates the directory,
 Caddy joins the server's group and proxies with `reverse_proxy unix//run/...`,
 and `patch-server pair` follows `PATCH_SOCKET`.
 

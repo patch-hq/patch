@@ -1,13 +1,14 @@
 // The --system installer under a real root: what root runs on an upgrade must
 // not be a file the service's user could have written. It makes a user and
 // writes systemd units, so it runs only on a throwaway CI box (the
-// `root-install` job); systemctl and curl are stubs.
+// `root-install` job); systemctl and curl are stubs, except in the last test,
+// which runs the unit under the box's real systemd.
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readlinkSync } from 'node:fs';
-import { rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,11 +33,15 @@ function fakeRelease(release, checkExit) {
   for (const f of ['patch-server', 'install', 'server.env.example'])
     cpSync(join(TEMPLATE, f), join(dir, f));
   mkdirSync(join(dir, 'server/dist/scripts'), { recursive: true });
-  writeFileSync(join(dir, 'server/dist/index.js'), '\n');
+  writeFileSync(
+    join(dir, 'server/dist/index.js'),
+    "console.log('started as ' + process.getuid());\nsetInterval(() => {}, 1e6);\n",
+  );
   writeFileSync(join(dir, 'server/dist/scripts/key.js'), "console.log('a key store');\n");
   writeFileSync(join(dir, 'web/index.html'), '<div id="root"></div>');
   writeFileSync(join(dir, 'open-check.mjs'), `process.exit(${checkExit});\n`);
-  const info = { release, version: release, gitSha: `sha${release.replace(/\./g, '')}` };
+  const gitSha = `sha${release.replace(/\./g, '')}`;
+  const info = { release, version: release, gitSha, builtAt: 'now', serverSha: gitSha };
   writeFileSync(join(dir, 'build-info.json'), JSON.stringify(info));
   return dir;
 }
@@ -87,12 +92,18 @@ test('an install from before is converted, and its planted node never runs', { s
   const out = install(home, fakeRelease('1.0.0', 0));
   assert.equal(out.status, 0, out.stdout + out.stderr);
   assert.ok(!existsSync(join(root, 'converted-planted-ran')));
-  for (const p of ['', 'versions', 'versions/1.0.0', 'server.env'])
+  for (const p of ['', 'versions', 'versions/0.9.0', 'versions/1.0.0', 'server.env'])
     assert.equal(owner(join(home, p)), 0, p);
   for (const d of ['data', 'downloads', 'logs', 'keys', '.cache'])
     assert.equal(owner(join(home, d)), uid, d);
   assert.equal(statSync(join(home, 'server.env')).mode & 0o777, 0o640);
-  for (const p of ['', '/versions', '/versions/1.0.0', '/versions/1.0.0/web'])
+  for (const p of [
+    '',
+    '/versions',
+    '/versions/0.9.0/web',
+    '/versions/1.0.0',
+    '/versions/1.0.0/web',
+  ])
     assert.notEqual(asUser(`touch "${home}${p}/planted"`).status, 0, p);
   assert.equal(asUser(`cat "${home}/server.env" "${home}/current/build-info.json"`).status, 0);
   assert.equal(asUser(`touch "${home}/data/ok" "${home}/logs/ok"`).status, 0);
@@ -107,4 +118,93 @@ test('a conversion whose release does not open leaves the old one running', { sk
     asUser(`test -r "${home}/current/build-info.json" && touch "${home}/data/ok"`).status,
     0,
   );
+});
+
+/** A file only root may write, for a planted link to aim at. */
+function canary(name) {
+  const path = join(root, name);
+  writeFileSync(path, 'untouched\n', { mode: 0o644 });
+  return path;
+}
+
+const BAD_ENV = [
+  'PORT=3970 -o /etc/x',
+  'PORT=70000',
+  'HOST=127.0.0.1 -o x',
+  'PATCH_SOCKET=/run/systemd/x.sock',
+  'PATCH_SOCKET=/etc/patch.sock',
+  'PATCH_SOCKET=/run/patch/../systemd/x.sock',
+  'PATCH_SOCKET=/run/patch/sub/x.sock',
+  'PATCH_SOCKET=/run/patch/x.sock -o /etc/x',
+];
+
+BAD_ENV.forEach((line, n) => {
+  test(`server.env saying ${line} is refused and the old release stays`, { skip }, () => {
+    const { home, prev } = oldHome(`env${n}`);
+    writeFileSync(join(home, 'server.env'), `PORT=3970\nHOST=127.0.0.1\n${line}\n`);
+    const out = install(home, fakeRelease('1.0.2', 0));
+    assert.notEqual(out.status, 0);
+    assert.match(out.stderr, new RegExp(`${line.split('=')[0]} in `));
+    assert.equal(readlinkSync(join(home, 'current')), prev);
+    assert.ok(!existsSync('/etc/systemd/system/patch-server.service'));
+  });
+});
+
+test('links the service user left are not followed by root', { skip }, () => {
+  const { home } = oldHome('links');
+  const pending = canary('pending-canary');
+  const downloads = canary('downloads-canary');
+  assert.equal(asUser(`ln -s "${pending}" "${home}/open-check-pending"`).status, 0);
+  assert.equal(asUser(`ln -s "${downloads}" "${home}/downloads"`).status, 0);
+  const out = install(home, fakeRelease('1.0.3', 0));
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  for (const path of [pending, downloads]) {
+    assert.equal(readFileSync(path, 'utf8'), 'untouched\n');
+    assert.equal(owner(path), 0);
+  }
+});
+
+test('a server.env that is a link stops the install', { skip }, () => {
+  const { home, prev } = oldHome('envlink');
+  const target = canary('env-canary');
+  assert.equal(asUser(`ln -s "${target}" "${home}/server.env"`).status, 0);
+  const out = install(home, fakeRelease('1.0.4', 0));
+  assert.notEqual(out.status, 0);
+  assert.equal(owner(target), 0);
+  assert.equal(readFileSync(target, 'utf8'), 'untouched\n');
+  assert.equal(readlinkSync(join(home, 'current')), prev);
+});
+
+test('the real unit writes nothing through a link planted as its log', { skip }, async () => {
+  const { home } = oldHome('unit');
+  rmSync('/etc/systemd/system/patch-server.service', { force: true });
+  const rel = fakeRelease('1.0.5', 0);
+  const args = ['--system', '--no-start', '--user', USER, '--home', home];
+  const out = spawnSync('sh', [join(rel, 'install'), ...args], { encoding: 'utf8' });
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  const log = join(home, 'logs/server.log');
+  const target = canary('log-canary');
+  const absent = join(root, 'log-absent');
+  const state = () => sh('journalctl -u patch-server --no-pager -n 30').stdout;
+  const settle = () => new Promise((done) => setTimeout(done, 2000));
+  try {
+    for (const aim of [target, absent]) {
+      assert.equal(asUser(`ln -sfn "${aim}" "${log}"`).status, 0);
+      assert.equal(sh('systemctl restart patch-server').status, 0, state());
+      await settle();
+      sh('systemctl stop patch-server; systemctl reset-failed patch-server');
+    }
+    assert.equal(readFileSync(target, 'utf8'), 'untouched\n');
+    assert.ok(!existsSync(absent));
+    assert.equal(asUser(`rm "${log}"`).status, 0);
+    assert.equal(sh('systemctl start patch-server').status, 0, state());
+    await settle();
+    assert.match(readFileSync(log, 'utf8'), new RegExp(`started as ${uid}`), state());
+    assert.equal(owner(log), uid);
+  } finally {
+    sh('systemctl stop patch-server patch-server.socket');
+    rmSync('/etc/systemd/system/patch-server.service', { force: true });
+    rmSync('/etc/systemd/system/patch-server.socket', { force: true });
+    sh('systemctl daemon-reload');
+  }
 });

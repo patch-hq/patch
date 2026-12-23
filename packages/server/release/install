@@ -80,22 +80,30 @@ if [ "${SYSTEM}" = 1 ]; then
   RUN_GROUP=$(id -gn "${RUN_USER}")
   mkdir -p "${HOME_DIR}"
   HOME_DIR=$(cd "${HOME_DIR}" && pwd -P)
-  [ ! -h "${HOME_DIR}/versions" ] || die "${HOME_DIR}/versions is a link; root will not install through it"
-  mkdir -p "${HOME_DIR}/versions"
+  # The home is taken first: once it is root's, the service's user can no longer
+  # swap an entry between the check of it and its use.
   chown "root:${RUN_GROUP}" "${HOME_DIR}"
   chmod 750 "${HOME_DIR}"
-  chown -h root:root "${HOME_DIR}/versions"
-  for d in data downloads logs keys .cache .config .local .pki; do
-    if [ ! -e "${HOME_DIR}/$d" ] && [ ! -h "${HOME_DIR}/$d" ]; then mkdir "${HOME_DIR}/$d"; fi
-    chown -R "${RUN_USER}" "${HOME_DIR}/$d"
-  done
   case "${REL}/" in
     "${HOME_DIR}"/*) [ -O "${REL}/install" ] || die "${REL} is inside the server's home and is not root's: run install.sh again" ;;
   esac
+  [ ! -h "${HOME_DIR}/versions" ] || die "${HOME_DIR}/versions is a link; root will not install through it"
   [ ! -h "${HOME_DIR}/server.env" ] || die "${HOME_DIR}/server.env is a link; root will not write through it"
+  mkdir -p "${HOME_DIR}/versions"
+  # Older releases too: a rollback must not land on a tree the service's user can change.
+  chown -R -P -h root:root "${HOME_DIR}/versions"
+  chmod -R go+rX,go-w "${HOME_DIR}/versions"
+  for d in data downloads logs keys .cache .config .local .pki; do
+    if [ ! -e "${HOME_DIR}/$d" ] && [ ! -h "${HOME_DIR}/$d" ]; then mkdir "${HOME_DIR}/$d"; fi
+    chown -R -P -h "${RUN_USER}" "${HOME_DIR}/$d"
+  done
   if [ -f "${HOME_DIR}/server.env" ]; then
-    chown "root:${RUN_GROUP}" "${HOME_DIR}/server.env"
-    chmod 640 "${HOME_DIR}/server.env"
+    # A new file, not a chown: whoever held the old one open cannot change this one.
+    rm -f "${HOME_DIR}/server.env.root"
+    (umask 077 && cp "${HOME_DIR}/server.env" "${HOME_DIR}/server.env.root")
+    chown "root:${RUN_GROUP}" "${HOME_DIR}/server.env.root"
+    chmod 640 "${HOME_DIR}/server.env.root"
+    mv -f "${HOME_DIR}/server.env.root" "${HOME_DIR}/server.env"
   fi
 fi
 
@@ -147,6 +155,29 @@ if [ -n "${SOCKET}" ]; then
 fi
 
 if [ "${SYSTEM}" = 1 ]; then chown "root:${RUN_GROUP}" "${ENV_FILE}" && chmod 640 "${ENV_FILE}"; fi
+
+# What goes into the units and the health check from server.env, which the
+# service's user could once write: each must be exactly what it claims to be.
+PORT=$(sed -n 's/^PORT=//p' "${ENV_FILE}" | tail -n 1)
+LISTEN_HOST_ENV=$(sed -n 's/^HOST=//p' "${ENV_FILE}" | tail -n 1)
+SOCKET_ENV=$(sed -n 's/^PATCH_SOCKET=//p' "${ENV_FILE}" | tail -n 1)
+case "${PORT}" in ''|*[!0-9]*|??????*) die "PORT in ${ENV_FILE} is not a port number: '${PORT}'" ;; esac
+[ "${PORT}" -ge 1 ] && [ "${PORT}" -le 65535 ] || die "PORT in ${ENV_FILE} is not a port number: '${PORT}'"
+case "${LISTEN_HOST_ENV}" in *[!][A-Za-z0-9.:_-]*) die "HOST in ${ENV_FILE} is not an address: '${LISTEN_HOST_ENV}'" ;; esac
+if [ -n "${SOCKET_ENV}" ]; then
+  case "${SOCKET_ENV}" in
+    *[!A-Za-z0-9._/-]*|*..*) die "PATCH_SOCKET in ${ENV_FILE} has characters a socket path may not: '${SOCKET_ENV}'" ;;
+    /*) ;;
+    *) die "PATCH_SOCKET in ${ENV_FILE} is not an absolute path: '${SOCKET_ENV}'" ;;
+  esac
+  # systemd gives the socket's runtime folder to the service's user, so it is
+  # Patch's own and never one that belongs to something else.
+  if [ "${SYSTEM}" = 1 ]; then
+    BAD_SOCKET="PATCH_SOCKET in ${ENV_FILE} must be /run/patch/<name> or /run/patch-<something>/<name>, got '${SOCKET_ENV}'"
+    case "${SOCKET_ENV}" in /run/patch/*|/run/patch-*/*) ;; *) die "${BAD_SOCKET}" ;; esac
+    case "${SOCKET_ENV#/run/*/}" in ''|.*|*/*) die "${BAD_SOCKET}" ;; esac
+  fi
+fi
 
 # Never install half a release: `current` must only ever point at a tree the
 # launcher will accept (the same check patch-server makes).
@@ -211,7 +242,9 @@ fi
 # Only an install that runs the service on Linux has one. Written before this
 # release is current, so no start of it can find the check unannounced.
 PENDING="${HOME_DIR}/open-check-pending"
-if [ "${SERVICE}" = 1 ] && [ "$(uname -s)" != Darwin ]; then : > "${PENDING}"; else rm -f "${PENDING}"; fi
+# Removed first, so a link left there is never written through.
+rm -f "${PENDING}"
+if [ "${SERVICE}" = 1 ] && [ "$(uname -s)" != Darwin ]; then : > "${PENDING}"; fi
 
 "${NODE}" -e "
   const fs = require('fs');
@@ -340,7 +373,6 @@ OWNER=$(sed -n 's/^Environment="PATCH_SERVER_HOME=\(.*\)"$/\1/p' "${UNIT_DIR}/pa
 if [ -n "${OWNER}" ] && [ "${OWNER}" != "${HOME_DIR}" ]; then
   die "${UNIT_DIR}/patch-server.service runs the server in ${OWNER}, not ${HOME_DIR}; refusing to replace it. Use --home ${OWNER}, or --no-service to lay out a second home without a service."
 fi
-SOCKET_ENV=$(sed -n 's/^PATCH_SOCKET=//p' "${ENV_FILE}" | tail -n 1)
 RUNTIME_DIR=""
 case "${SOCKET_ENV}" in
   /run/*/*) RUNTIME_DIR=$(printf '%s' "${SOCKET_ENV}" | cut -d/ -f3) ;;
@@ -355,9 +387,6 @@ fi
 # the service, so a release never leaves a moment with nothing listening: requests
 # that arrive while the new process starts wait in the kernel's queue and the new
 # process accepts them. The server takes the socket from systemd (LISTEN_FDS).
-LISTEN_HOST_ENV=$(sed -n 's/^HOST=//p' "${ENV_FILE}" | tail -n 1)
-PORT=$(sed -n 's/^PORT=//p' "${ENV_FILE}" | tail -n 1)
-[ -n "${PORT}" ] || die "PORT is not set in ${ENV_FILE}"
 if [ -n "${SOCKET_ENV}" ]; then
   SOCKET_LISTEN="ListenStream=${SOCKET_ENV}
 SocketMode=0660"
@@ -405,14 +434,14 @@ Environment="PATCH_SERVER_HOME=${HOME_DIR}"
 Environment="PATCH_NODE=${NODE}"
 Environment="PATCH_SERVICE_MANAGER=systemd"
 Environment="PATH=${PATH}"
-ExecStart=${HOME_DIR}/current/patch-server
+# The log is opened by the shell, already as the server's user. systemd's own
+# append: opens it as root, through whatever link that user left in logs/.
+ExecStart=/bin/sh -c 'exec "\$\$1" >>"\$\$2" 2>&1' sh "${HOME_DIR}/current/patch-server" "${HOME_DIR}/logs/server.log"
 # A server that handed over to another machine exits 0 and stays stopped; a folder
 # that must not run exits 78 and is not retried. A move restarts it with 75.
 Restart=on-failure
 RestartPreventExitStatus=78
 RestartSec=3s
-StandardOutput=append:${HOME_DIR}/logs/server.log
-StandardError=append:${HOME_DIR}/logs/server.log
 
 [Install]
 WantedBy=${WANTED_BY}
@@ -423,17 +452,18 @@ if [ "${NO_START}" = 1 ]; then
   exit 0
 fi
 ${SYSTEMCTL} enable patch-server.socket patch-server >/dev/null 2>&1
-if [ -n "${SOCKET_ENV}" ]; then
-  HEALTH_CURL="curl -sf --max-time 5 --unix-socket ${SOCKET_ENV} http://localhost/api/healthz"
-  WHERE="${SOCKET_ENV}"
-else
-  HEALTH_CURL="curl -sf --max-time 5 http://127.0.0.1:${PORT}/api/healthz"
-  WHERE=":${PORT}"
-fi
+if [ -n "${SOCKET_ENV}" ]; then WHERE="${SOCKET_ENV}"; else WHERE=":${PORT}"; fi
+health() {
+  if [ -n "${SOCKET_ENV}" ]; then
+    curl -sf --max-time 5 --unix-socket "${SOCKET_ENV}" http://localhost/api/healthz
+  else
+    curl -sf --max-time 5 "http://127.0.0.1:${PORT}/api/healthz"
+  fi
+}
 
 # Prints the gitSha the server's /api/healthz reports, or nothing when nothing answers.
 served_sha() {
-  ${HEALTH_CURL} 2>/dev/null | "${NODE}" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).gitSha??'')}catch{}})" || true
+  health 2>/dev/null | "${NODE}" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).gitSha??'')}catch{}})" || true
 }
 
 wait_serving() {
@@ -446,7 +476,7 @@ wait_serving() {
     fi
     i=$((i + 1))
     if [ "${i}" -ge 60 ]; then
-      tail -n 30 "${HOME_DIR}/logs/server.log" >&2 || true
+      as_run_user "tail -n 30 '${HOME_DIR}/logs/server.log'" >&2 || true
       die "server did not come up on ${WHERE} reporting ${WANT_SHA} within 60s (last answer: '${SERVED}')"
     fi
     sleep 1
