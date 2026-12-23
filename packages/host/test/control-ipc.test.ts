@@ -210,7 +210,14 @@ describe('C1 Control IPC: POST /chats/:id/resume-now', () => {
   it('requires auth, 404s an unknown chat, and reports resumed:false when nothing is parked', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        serverApi: async () => ({ status: 404, body: { error: 'not found' } }),
+      }),
+    );
     try {
       const unauth = await app.inject({ method: 'POST', url: `/chats/${chatId}/resume-now` });
       expect(unauth.statusCode).toBe(401);
@@ -412,7 +419,14 @@ describe('C1 Control IPC: POST /chats/:id/model (over UDS)', () => {
   it('rejects unauthenticated, bodiless and unknown-chat requests', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
+    const app = await buildControl(
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        serverApi: async () => ({ status: 404, body: { error: 'not found' } }),
+      }),
+    );
     try {
       const unauth = await app.inject({
         method: 'POST',
@@ -1568,6 +1582,36 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(res.json().targetChatName).toBe('Deploys');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('rings for a chat on another host, and 404s one that is nowhere on the account', async () => {
+    const { daemon, jobs, folder } = setup();
+    const callerChatId = await daemon.spawner.spawn({ folder });
+    const upstream: WireEvent[] = [];
+    const app = await buildControl(
+      testControlDeps({
+        localKey: LOCAL_KEY,
+        daemon,
+        jobs,
+        emitWire: (e) => upstream.push(e),
+        listAccountChats: async () => [{ chatId: 'far-chat', hostId: 'd2' }],
+      }),
+    );
+    const call = (chatId: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/internal/call',
+        headers: AUTH,
+        payload: { callerChatId, chatId, message: 'hello' },
+      });
+    try {
+      expect((await call('far-chat')).statusCode).toBe(200);
+      expect(upstream).toMatchObject([{ type: 'patch.call', chatId: 'far-chat' }]);
+      expect((await call('nowhere')).statusCode).toBe(404);
+      expect(upstream).toHaveLength(1);
     } finally {
       await app.close();
     }

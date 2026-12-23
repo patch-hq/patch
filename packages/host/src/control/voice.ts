@@ -162,7 +162,8 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   kit.route(app, placeCall, async ({ body: { callerChatId, chatId, message } }) => {
     const targetChatId = chatId ?? callerChatId;
     limit(`call:${callerChatId}`);
-    if (daemon.chatState.get(targetChatId) === undefined) {
+    if (targetChatId === callerChatId) chatOrRefuse(callerChatId);
+    else if (daemon.chatState.get(targetChatId) === undefined) {
       const all = await deps.listAccountChats(callerChatId, 'all').catch((err: unknown) => {
         throw relayFailure(err);
       });
