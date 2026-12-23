@@ -1,6 +1,6 @@
 // Auth + presence REST endpoints.
 
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { ulid } from 'ulid';

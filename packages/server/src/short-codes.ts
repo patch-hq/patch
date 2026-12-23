@@ -48,7 +48,14 @@ export class ShortCodeStore {
       const code = shortCodeFromBytes(randomBytes(32));
       if (this.entries.has(code.slot)) continue;
       const record = registerTypedCode(`${code.slot}${code.secret}`, { slot: code.slot, server });
-      this.entries.set(code.slot, { nonce, expiresAt, guesses: 0, callers: new Map(), server, record });
+      this.entries.set(code.slot, {
+        nonce,
+        expiresAt,
+        guesses: 0,
+        callers: new Map(),
+        server,
+        record,
+      });
       await record;
       return code;
     }
