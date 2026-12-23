@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { MemoryChange, MemoryChangesEvent } from '@patch/wire';
-import { authed } from '../http/authed.js';
+import { authed, called } from '../http/authed.js';
 import { MemoryStore } from '../memories.js';
 import type { CoreArea } from './core.js';
 
@@ -78,7 +78,7 @@ export function buildMemoriesArea(app: FastifyInstance, core: CoreArea): MemoryS
   type ById = { Params: { id: string } };
   app.get<ListQuery>(
     '/api/memories',
-    authed<ListQuery>(registry, async (req) => {
+    called<ListQuery>(async (req) => {
       const { scope, type, q, offset, limit } = req.query;
       return store.list({
         ...(scope ? { scope } : {}),
@@ -91,7 +91,7 @@ export function buildMemoriesArea(app: FastifyInstance, core: CoreArea): MemoryS
   );
   app.get<ById>(
     '/api/memories/:id',
-    authed<ById>(registry, async (req, reply) => {
+    called<ById>(async (req, reply) => {
       const memory = store.get(req.params.id);
       return memory ?? reply.code(404).send({ error: 'not_found', message: 'no such memory' });
     }),
@@ -112,7 +112,7 @@ export function buildMemoriesArea(app: FastifyInstance, core: CoreArea): MemoryS
   );
   app.delete<ById>(
     '/api/memories/:id',
-    authed<ById>(registry, async (req, reply) => {
+    called<ById>(async (req, reply) => {
       const change = store.delete(req.params.id);
       if (!change) return reply.code(404).send({ error: 'not_found', message: 'no such memory' });
       changed([change]);

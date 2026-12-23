@@ -8,7 +8,7 @@
 // is a host like any other, and Settings → Hosts shows it from the server.
 
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The launchd label the installer registers (`installer/service/`). */
@@ -92,22 +92,39 @@ export function serverOrigin(spaUrl: string): string {
   return new URL(spaUrl).origin;
 }
 
+/** The one host build the app carries for this computer, under `hostDir`. */
+function carriedHostBuild(hostDir: string): string {
+  const builds = existsSync(hostDir)
+    ? readdirSync(hostDir).filter((n) => /^patch-host-.+\.tar\.gz$/.test(n))
+    : [];
+  if (builds.length !== 1) {
+    throw new Error(`this app carries ${builds.length} host builds at ${hostDir}, not one`);
+  }
+  return join(hostDir, builds[0]!);
+}
+
 /**
- * Run the published installer for this Mac. The server URL and code travel as
- * environment, never spliced into the command, and the install script reads
- * both from there. The script is fetched in full before it runs: piped
- * straight into `sh`, a failed download still exits 0 as an empty script.
+ * Install the host this app carries and join it to `serverUrl`. The bytes come from the
+ * app itself, covered by its own signature: nothing the server sends is run. The server
+ * URL and code travel as environment, never spliced into the command.
  */
 export function installLocalHost(opts: {
   serverUrl: string;
   code: string;
   home: string;
-  /** What to call this Mac; without one the installer uses the computer's own name. */
+  /** The folder of host builds in the app's resources. */
+  hostDir: string;
   name?: string;
   spawnImpl?: typeof spawn;
 }): Promise<LocalHostInstallResult> {
   if (!isPairingCode(opts.code)) {
     return Promise.resolve({ ok: false, exitCode: null, output: 'not a pairing code' });
+  }
+  let build: string;
+  try {
+    build = carriedHostBuild(opts.hostDir);
+  } catch (err) {
+    return Promise.resolve({ ok: false, exitCode: null, output: (err as Error).message });
   }
   const run = opts.spawnImpl ?? spawn;
   return new Promise((resolve) => {
@@ -115,14 +132,16 @@ export function installLocalHost(opts: {
       '/bin/sh',
       [
         '-c',
-        'script=$(curl -fsSL "$PATCH_SERVER_URL/api/daemon/install.sh") && ' +
-          'printf "%s\\n" "$script" | sh -s -- --non-interactive',
+        'set -e; work=$(mktemp -d); trap \'rm -rf "$work"\' EXIT; ' +
+          'tar -xzf "$PATCH_HOST_BUILD" -C "$work"; ' +
+          '"$work"/patch-host-*/install --server "$PATCH_SERVER_URL" --non-interactive',
       ],
       {
         env: {
           HOME: opts.home,
           PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
           PATCH_SERVER_URL: opts.serverUrl,
+          PATCH_HOST_BUILD: build,
           PATCH_PAIRING_CODE: opts.code,
           ...(opts.name ? { PATCH_HOST_NAME: opts.name } : {}),
           // The installer reads the service's PATH from the user's own login

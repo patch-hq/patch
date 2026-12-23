@@ -13,6 +13,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { needsPerson } from '@patch/wire';
 import rrulePkg from 'rrule';
 import { describeRecurrence } from '@patch/wire';
 import { jobTargetsChat, type ChatJobTick } from '@patch/wire/jobs';
@@ -35,11 +36,6 @@ import { limitOf } from './rules.js';
 import { authed } from '../http/authed.js';
 
 const { RRule } = rrulePkg;
-
-const needsPersonBody = (action: string): { error: 'needs_person'; message: string } => ({
-  error: 'needs_person',
-  message: `${action} needs a person in the app: a terminal, a host or an agent cannot do this`,
-});
 
 export interface JobRoutesDeps {
   logger: Logger;
@@ -393,9 +389,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       if (rawBody && rawBody.draft !== undefined) {
         // The draft would run under the saved job's grant, which only a person's words may.
         if (saved.outsideAccess !== undefined && !PERSONS_APP.has(auth.surfaceKind)) {
-          return reply
-            .code(403)
-            .send(needsPersonBody(`POST /api/jobs/${saved.id}/run with a draft`));
+          return reply.code(403).send(needsPerson(`POST /api/jobs/${saved.id}/run with a draft`));
         }
         const parsed = JobPatchBody.safeParse(rawBody.draft);
         if (!parsed.success) {
@@ -448,7 +442,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     rl,
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
       if (!PERSONS_APP.has(auth.surfaceKind)) {
-        return reply.code(403).send(needsPersonBody('PUT /api/jobs/:id/outside-access'));
+        return reply.code(403).send(needsPerson('PUT /api/jobs/:id/outside-access'));
       }
       const parsed = z.object({ full: z.boolean() }).strict().safeParse(req.body);
       if (!parsed.success) {

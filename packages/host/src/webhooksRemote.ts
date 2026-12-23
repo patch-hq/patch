@@ -10,13 +10,7 @@ import { PendingRequests } from './pendingRequests.js';
 /** The server refused, with a code the tool's caller can act on. */
 export class WebhooksError extends Error {
   constructor(
-    readonly code:
-      | 'not_found'
-      | 'invalid_input'
-      | 'forbidden'
-      | 'conflict'
-      | 'internal'
-      | 'offline',
+    readonly code: NonNullable<PatchWebhooksResponseEvent['error']>['code'] | 'offline',
     message: string,
   ) {
     super(message);

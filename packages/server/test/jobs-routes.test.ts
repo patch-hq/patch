@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { registerCallerAuthority } from '../src/caller/authority.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -1029,6 +1030,7 @@ describe('jobs REST routes', () => {
       label: 'cli',
     });
     const app = Fastify();
+    registerCallerAuthority(app, registry);
     const store = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
     const job = store.create({
       name: 'no-dispatcher-target',
@@ -1091,6 +1093,7 @@ describe('jobs REST routes', () => {
     });
     const list = async (withScheduler: boolean) => {
       const app = Fastify();
+      registerCallerAuthority(app, registry);
       registerJobRoutes(app, {
         logger: silentLogger,
         roster: { get: async () => undefined } as never,
@@ -1183,6 +1186,7 @@ describe('jobs REST routes', () => {
         label: 'cli',
       });
       const app = Fastify();
+      registerCallerAuthority(app, registry);
       const { JobLogs } = await import('../src/jobs/logs.js');
       registerJobRoutes(app, {
         logger: silentLogger,

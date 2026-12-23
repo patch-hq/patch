@@ -658,7 +658,7 @@ A run that ends `dispatch-error`, or `gate-error` (a gate FAULT), raises one ale
 ## CRUD
 
 - Web UI (`/jobs`) — primary inspect/manage surface. Data-forward: raw JSONata and payload examples visible (see `14-design-web.md` § Jobs view).
-- Agents — every chat has `patch_job_create / patch_job_list / patch_job_update / patch_job_delete` (`06-threads-manager-speakers.md` § Cross-chat toolset), and in practice Manager is where "schedule a weekly newsletter" or "remind me about the bins every Tuesday" lands. Most jobs will be created this way.
+- Agents — every chat has `patch_job_create / patch_job_list / patch_job_update / patch_job_delete` (`06-threads-manager-speakers.md` § Cross-chat toolset). An agent lists every job and creates or changes only jobs that run on its own host (`10-auth.md` § Callers), and in practice Manager is where "schedule a weekly newsletter" or "remind me about the bins every Tuesday" lands. Most jobs will be created this way.
 - CLI — the `patch jobs` family (`17-cli.md` § Commands).
 - Direct file edit — server watches `/data/jobs/`. Useful for version-controlling job definitions in a git repo.
 
