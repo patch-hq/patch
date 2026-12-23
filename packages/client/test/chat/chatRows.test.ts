@@ -75,7 +75,7 @@ describe('mergeSnapshotRow', () => {
 
   it('takes the cards of a newer snapshot, and never brings back one settled since an older one', () => {
     const card = { id: 'd1', kind: 'todo' as const, title: 'Needs you', createdAt: 1 };
-    const row = { ...emptyRow('c1', '/p'), lastUpdated: 10, decisions: [] };
+    const row = { ...newRow('c1', 'h1', '/p'), lastUpdated: 10, decisions: [] };
     expect(
       mergeSnapshotRow(row, incoming({ lastUpdated: 11, decisions: [card] })).decisions,
     ).toEqual([card]);
