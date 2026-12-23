@@ -658,6 +658,30 @@ describe('jobs E2E [running server]', () => {
     expect(runs.some((x) => x.status === 'filter-error')).toBe(true);
   });
 
+  it('filter: an evaluation error is logged as a warning, not an error (errors are auto-filed as bugs)', async () => {
+    const lines: string[] = [];
+    const stream = { write: (l: string): void => void lines.push(l) };
+    const h2 = await startServer(mkdtempSync(join(tmpdir(), 'patch-ferr-')), {
+      logger: { level: 'info', stream },
+    });
+    try {
+      const created = await api(h2, 'POST', '/api/jobs', {
+        name: 'ferr2',
+        trigger: { type: 'webhook', check: { type: 'none' } },
+        filter: '$nonexistentFn(payload)',
+        action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'x' },
+      });
+      await postWebhook(h2, `/api/webhooks/${addr(h2, created.json.id)}`, '{"a":1}');
+      const hit = lines
+        .map((l) => JSON.parse(l) as { level: number; msg?: string })
+        .filter((l) => l.msg?.includes('filter error, fail-closed'));
+      expect(hit).toHaveLength(1);
+      expect(hit[0]!.level).toBe(40);
+    } finally {
+      await h2.close();
+    }
+  });
+
   // --- Four action combinations --------------------------------------------
   it('all four action combos produce the correct first user turn', async () => {
     await seedChat(h, 'c_existing');

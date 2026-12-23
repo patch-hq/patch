@@ -133,7 +133,9 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         payloadDigest: digestPayload(payload),
         error: message,
       });
-      deps.logger.error({ jobId, err: message }, 'webhook: filter error, fail-closed (no run)');
+      // A warning, not an error: a bad filter is the job owner's to fix (the run log shows it), and an
+      // error line is filed as a bug in Patch.
+      deps.logger.warn({ jobId, err: message }, 'webhook: filter error, fail-closed (no run)');
       return { outcome: { jobId, status: 'filter-error' }, handled: 'error' };
     }
     if (!passed) {
@@ -180,7 +182,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
       passed = await evaluateFilter(sub.filter, payload);
     } catch (err) {
       const message = err instanceof FilterError ? err.message : String(err);
-      deps.logger.error(
+      deps.logger.warn(
         { subscription: sub.id, err: message },
         'webhook: filter error, fail-closed (not delivered)',
       );
