@@ -78,7 +78,7 @@ describe('blob routes', () => {
   }
 
   it('refuses a link or a credential that is not good for it, without asking the host', async () => {
-    const link = new FakeBlobHost(() => ({ ok: true, data: PAYLOAD.toString('base64') }));
+    const link = new InProcessHostLink();
     const built = await boot(link);
     const url = `/api/chats/c1/blob/${SHA}`;
     for (const ask of [
@@ -89,7 +89,7 @@ describe('blob routes', () => {
       expect(res.statusCode).toBe(401);
       expect(res.json()).toEqual({ error: 'unauthenticated' });
     }
-    expect(link.asked).toHaveLength(0);
+    expect(link.sent.filter((s) => s.event.type === 'patch.blob.request')).toEqual([]);
   });
 
   it('serves the bytes with their own type, cached forever because the sha is the content', async () => {
