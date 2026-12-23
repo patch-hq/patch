@@ -230,3 +230,34 @@
 .fs-later:hover {
   background: var(--bg-soft);
 }
+
+/* The voice picker (components/VoicePickerModal.tsx) scrolls its list when the window is short. */
+.fs-picker {
+  max-height: calc(100dvh - 32px);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.fs-picker .fs-choices {
+  overflow-y: auto;
+}
+.fs-picker .fs-choice > span {
+  min-width: 0;
+}
+.fs-intro {
+  margin: -10px 0 0;
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.fs-voice {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: var(--space-md);
+  padding: 9px 10px;
+  font: inherit;
+  font-size: var(--text-min);
+  color: var(--ink);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}

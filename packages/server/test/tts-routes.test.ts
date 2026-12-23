@@ -1,5 +1,5 @@
-// Read aloud: POST /api/chats/:chatId/tts asks the host that owns the chat to
-// speak the text and returns its WAV clip, or the right refusal.
+// Read aloud: POST /api/chats/:chatId/tts asks a host that can speak in the
+// account's voice for the clip and returns its WAV, or the right refusal.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -134,5 +134,61 @@ describe('tts routes', () => {
       payload: { text: 'hi' },
     });
     expect(b.statusCode).toBe(502);
+  });
+
+  describe('which host speaks', () => {
+    const report = (hostId: string, kokoro: boolean, ttsBackend: string) =>
+      ({
+        type: 'host.host',
+        voiceLocal: { whisper: false, parakeet: false, kokoro },
+        ttsBackend,
+        voiceCatalog: {},
+        autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+        hostId,
+        hostName: hostId,
+        platform: 'linux',
+        arch: 'x64',
+        hostVersion: '0.1.0',
+        updateAvailable: false,
+        permissionModeDefault: 'default',
+        backends: [],
+        components: [],
+      }) as unknown as WireEvent;
+
+    async function read(own: boolean, other: boolean, engine: string) {
+      const link = new FakeTtsHost(() => ({ ok: true, data: CLIP.toString('base64') }));
+      const { built, headers } = await boot(link);
+      link.addOnlineHost('d2');
+      await link.emit(report('d1', own, engine), 'd1');
+      await link.emit(report('d2', other, engine), 'd2');
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/tts',
+        headers,
+        payload: { text: 'hi' },
+      });
+      return { res, asked: link.asked.map((e) => e.hostId) };
+    }
+
+    it('the chat’s own host when it has the voice', async () => {
+      expect((await read(true, true, 'kokoro')).asked).toEqual(['d1']);
+    });
+
+    it('another online host that has it when the chat’s own does not', async () => {
+      const { res, asked } = await read(false, true, 'kokoro');
+      expect(asked).toEqual(['d2']);
+      expect(res.statusCode).toBe(200);
+    });
+
+    it('nobody, saying where to choose a voice, when none has it', async () => {
+      const { res, asked } = await read(false, false, 'kokoro');
+      expect(asked).toEqual([]);
+      expect(res.statusCode).toBe(503);
+      expect(res.json().message).toContain('Settings → Read aloud');
+    });
+
+    it('an online engine needs nothing installed', async () => {
+      expect((await read(false, false, 'openai')).asked).toEqual(['d1']);
+    });
   });
 });

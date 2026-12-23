@@ -96,7 +96,10 @@ beforeEach(async () => {
     deleteChat: apiMocks.deleteChat,
     pinChat: apiMocks.pinChat,
   });
-  (await import('./testUtils/settingsFixtures')).seedSettings();
+  const fixtures = await import('./testUtils/settingsFixtures');
+  fixtures.seedSettings({
+    preferences: { ...fixtures.settingsFixture().preferences, experimentalReadAloud: true },
+  });
   __resetRouterMock();
   useChatStore.getState()._reset();
   useVoiceStore.setState({ activeSession: null });

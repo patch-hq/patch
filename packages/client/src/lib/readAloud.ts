@@ -9,7 +9,7 @@ import { loggedOf } from '@patch/wire/rows';
 import type { ChatEventEntry } from '../chat/types.js';
 import { platform } from '../platform.js';
 import { api } from '../rest/index.js';
-import { useExperimental } from '../stores/preferencesStore.js';
+import { useExperimental, usePreferencesStore } from '../stores/preferencesStore.js';
 import { problemText } from '../stores/settingsWrite.js';
 import { plainSpeech } from './plainSpeech.js';
 
@@ -67,7 +67,7 @@ export function speechClips(text: string, max: number): string[] {
 export function createReadAloud(player: ClipPlayer, clipChars: number): ReadAloudStore {
   /** Bumped by every speak and stop, so a late clip for a replaced request is dropped. */
   let generation = 0;
-  return create<ReadAloudState>((set, get) => ({
+  const store = create<ReadAloudState>((set, get) => ({
     speaking: null,
     loading: false,
     readAll: platform().storage.getString(READ_ALL_KEY) === '1',
@@ -117,6 +117,12 @@ export function createReadAloud(player: ClipPlayer, clipChars: number): ReadAlou
       set({ readAll: on });
     },
   }));
+  usePreferencesStore.subscribe((now, before) => {
+    if (before.preferences?.experimentalReadAloud && !now.preferences?.experimentalReadAloud) {
+      store.getState().stop();
+    }
+  });
+  return store;
 }
 
 /**

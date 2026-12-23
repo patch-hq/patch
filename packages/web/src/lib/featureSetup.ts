@@ -7,7 +7,7 @@
 // moment of first real use, never here.
 //
 // `openFeatureSetup` is the entry point everything calls: the composer mic, a
-// call, read aloud, Getting started's "Set up dictation".
+// call, Getting started's "Set up dictation".
 
 import { type HostPresence, requirePreferences, saveSettings } from '@patch/client';
 import type { VoiceGap } from '@patch/wire/audio';
@@ -20,7 +20,7 @@ import { api } from '../api/rest.js';
 import { sendToHost } from '../routes/settings/hostWrite.js';
 import { downloadLocalDictationModel } from './localDictationModel.js';
 
-export type FeatureSetupId = 'dictation' | 'calls' | 'readAloud' | 'voice';
+export type FeatureSetupId = 'dictation' | 'calls' | 'voice';
 
 export interface FeatureSetupRequest {
   feature: FeatureSetupId;
@@ -68,8 +68,6 @@ export function titleFor(req: FeatureSetupRequest): string {
   switch (req.feature) {
     case 'dictation':
       return 'Set up dictation';
-    case 'readAloud':
-      return 'Set up read aloud';
     case 'voice':
       return 'Set up voice';
     case 'calls':
@@ -188,15 +186,6 @@ export function setupOptions(req: FeatureSetupRequest, env: SetupEnv): SetupOpti
       );
       return options;
     }
-    case 'readAloud':
-      return [
-        componentOption(
-          host,
-          'kokoro',
-          (n) => `Read aloud on ${n}`,
-          (size) => `Downloads a ${size} voice to that host.`,
-        ),
-      ];
     case 'voice':
       return [
         componentOption(
@@ -228,12 +217,11 @@ export function setupOptions(req: FeatureSetupRequest, env: SetupEnv): SetupOpti
         ];
       }
       if (need?.kind === 'engine') {
-        const id = need.engine === 'parakeet' ? 'whisper' : need.engine;
         return [
           componentOption(
             host,
-            id,
-            (n) => (id === 'kokoro' ? `Read aloud on ${n}` : `Whisper on ${n}`),
+            'whisper',
+            (n) => `Whisper on ${n}`,
             (size) => `Downloads ${size} to that host.`,
           ),
         ];

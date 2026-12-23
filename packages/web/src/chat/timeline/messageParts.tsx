@@ -8,6 +8,7 @@ import {
   linkSkillTokens,
   ownThreadEvents,
   useChatStore,
+  useExperimental,
   usePreference,
 } from '@patch/client';
 import { api } from '../../api/rest.js';
@@ -16,7 +17,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { copyImageToClipboard } from '../../lib/copyImage.js';
 import { Markdown } from '../../components/Markdown.js';
 import { openExistingSideThread } from '../../lib/sideThreadActions.js';
-import { Copy, X, Check, Volume2, Square } from 'lucide-react';
+import { Copy, X, Check, LoaderCircle, Volume2, Square } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { useReadAloud } from '../../lib/readAloud.js';
 
@@ -71,38 +72,34 @@ function UserSkillMarkdown({
   );
 }
 
-/** Hover-strip button: read this message aloud, or stop it while it plays. */
+/** Hover-strip button: read this message aloud, or stop it while it plays. Absent while Read aloud is off. */
 export function MessageReadButton({
   readKey,
   text,
 }: {
   readKey: string;
   text: string;
-}): JSX.Element {
+}): JSX.Element | null {
+  const enabled = useExperimental('experimentalReadAloud');
   const playing = useReadAloud((st) => st.speaking === readKey);
-  const pushError = useUiStore((st) => st.pushError);
+  const loading = useReadAloud((st) => st.speaking === readKey && st.loading);
+  if (!enabled) return null;
   const label = playing ? 'Stop reading' : 'Read aloud';
+  const Icon = loading ? LoaderCircle : playing ? Square : Volume2;
   return (
     <button
       type="button"
       className="msg-read"
       data-testid="msg-read-trigger"
-      data-state={playing ? 'playing' : 'idle'}
+      data-state={loading ? 'loading' : playing ? 'playing' : 'idle'}
       aria-label={label}
       title={label}
       onClick={() => {
-        try {
-          if (playing) useReadAloud.getState().stop();
-          else useReadAloud.getState().speak(readKey, text);
-        } catch (err) {
-          console.error('Read aloud failed', err);
-          pushError(errorCopy.failed('read aloud'), {
-            detail: err instanceof Error ? err.message : String(err),
-          });
-        }
+        if (playing) useReadAloud.getState().stop();
+        else useReadAloud.getState().speak(readKey, text);
       }}
     >
-      {playing ? <Square size={14} aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
+      <Icon size={14} className={loading ? 'status-spinner' : undefined} aria-hidden="true" />
     </button>
   );
 }

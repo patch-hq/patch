@@ -797,4 +797,35 @@ describe('Voice devices follow the call', () => {
     renderSettings('/settings/voice');
     expect(await screen.findByTestId('tts-voice')).toBeInTheDocument();
   });
+
+  it('says which online hosts lack Kokoro when it is the chosen engine', async () => {
+    setup();
+    reportHost('d2', {
+      hostName: 'laptop',
+      voiceLocal: { whisper: false, parakeet: false, kokoro: false },
+    });
+    usePresenceStore.getState().setHostOnline('d2', true);
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), ttsBackend: 'kokoro' },
+    });
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('tts-silent-hosts')).toHaveTextContent(
+      /^AlertsNot installed on .*laptop.*, so alerts from chats there are silent\.$/,
+    );
+  });
+
+  it('says nothing about silent hosts when another engine is chosen', async () => {
+    setup();
+    reportHost('d2', {
+      hostName: 'laptop',
+      voiceLocal: { whisper: false, parakeet: false, kokoro: false },
+    });
+    usePresenceStore.getState().setHostOnline('d2', true);
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), ttsBackend: 'openai' },
+    });
+    renderSettings('/settings/voice');
+    await screen.findByTestId('tts-voice');
+    expect(screen.queryByTestId('tts-silent-hosts')).toBeNull();
+  });
 });

@@ -7,6 +7,10 @@ import {
   saveSettings,
   sliderText,
   useTtsVoices,
+  useSilentAlertsLine,
+  useVoiceChoices,
+  useVoiceEngine,
+  voiceLine,
 } from '@patch/client';
 import { playCallSound } from '../../lib/callSound.js';
 import { SoundSlider } from './VoiceAgentGroup.js';
@@ -19,6 +23,7 @@ import {
   count,
 } from '@patch/wire';
 import { ttsVoiceChoices } from '@patch/wire/audio';
+import { openVoicePicker } from '../../stores/voicePickerStore.js';
 import { Row } from './ui.js';
 
 const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-GB');
@@ -73,8 +78,10 @@ export function TtsVoiceRow(): JSX.Element | null {
   const slowKokoro = Object.values(hosts).flatMap((h) =>
     h.host && (h.host.kokoroFirstChunkMs ?? 0) > 5000 ? [h.host] : [],
   );
+  const silent = useSilentAlertsLine();
   return (
     <>
+      {silent !== null ? <Row title="Alerts" sub={silent} testid="tts-silent-hosts" /> : null}
       {ttsBackend === 'kokoro' && slowKokoro.length > 0 ? (
         <Row
           title="Kokoro is slow"
@@ -83,6 +90,24 @@ export function TtsVoiceRow(): JSX.Element | null {
       ) : null}
       {TtsBackendId.isKnown(ttsBackend) ? <TtsVoiceRowFor engine={ttsBackend} /> : null}
     </>
+  );
+}
+
+/** The account's voice for Read aloud, alerts and calls, with what it still needs and a way to change it. */
+export function ReadAloudVoiceRow(): JSX.Element | null {
+  const engine = useVoiceEngine();
+  const choice = useVoiceChoices().find((c) => c.engine === engine);
+  return (
+    <Row title="Voice" sub={choice && voiceLine(choice)} testid="read-aloud-voice-row">
+      <button
+        type="button"
+        className="btn"
+        data-testid="read-aloud-voice-change"
+        onClick={openVoicePicker}
+      >
+        Change
+      </button>
+    </Row>
   );
 }
 

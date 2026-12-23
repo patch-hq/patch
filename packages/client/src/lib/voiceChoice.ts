@@ -10,7 +10,7 @@ import {
   type ProviderKeyId,
   type WireEvent,
 } from '@patch/wire';
-import { ttsVoiceChoices, type VoiceKeys } from '@patch/wire/audio';
+import { hostCanSpeak, ttsVoiceChoices, type VoiceKeys } from '@patch/wire/audio';
 import { api } from '../rest/index.js';
 import type { AccountPreferences } from '../rest/endpoints/settings.js';
 import { hostNameOf, usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
@@ -42,6 +42,38 @@ export interface VoiceChoice {
   /** The voice it speaks in now; undefined until its voices can be listed. */
   voice: string | undefined;
   needs: VoiceNeeds;
+}
+
+/** What the picker's button does with a choice. */
+export const VOICE_ACTION: Record<VoiceNeeds['kind'], string> = {
+  nothing: 'Use this voice',
+  key: 'Save key',
+  download: 'Download',
+};
+
+/** The engine the account speaks with now; Kokoro until one is chosen, or when a newer build's is. */
+export function useVoiceEngine(): TtsBackendId {
+  const engine = usePreference((p) => p.ttsBackend);
+  return engine !== undefined && TtsBackendId.isKnown(engine) ? engine : KOKORO;
+}
+
+/** The voice in use, for a settings row: the engine, its voice and what it still needs. */
+export function voiceLine({ title, voices, voice, needs }: VoiceChoice): string {
+  const name = voices.find((v) => v.id === voice)?.label ?? voice;
+  const missing = { nothing: null, key: 'needs a key', download: 'needs a download' }[needs.kind];
+  return [title, name, missing].filter(Boolean).join(' · ');
+}
+
+/** Why some spoken alerts are silent: a host speaks its own chats' alerts, so each needs the voice. Null when all can. */
+export function useSilentAlertsLine(): string | null {
+  const ttsBackend = useVoiceEngine();
+  const hosts = usePresenceStore((s) => s.hosts);
+  const silent = Object.values(hosts).filter(
+    (h) => h.online && h.host && !hostCanSpeak({ ...h.host, ttsBackend }),
+  );
+  return silent.length === 0
+    ? null
+    : `Not installed on ${silent.map((h) => hostNameOf(h, h.hostId)).join(', ')}, so alerts from chats there are silent.`;
 }
 
 function sizeLabel(bytes: number): string {

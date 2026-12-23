@@ -3,6 +3,7 @@
 import React from 'react';
 import { Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAndroidKeyboardHeight } from '../../lib/keyboardInset';
 import { radii, space, useTheme } from '../../lib/theme';
 import { Overlay } from './Overlay';
 
@@ -34,6 +35,8 @@ export function Sheet({
 }): React.ReactElement {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
+  // A modal window is not resized for the keyboard on Android, so the sheet rises above it itself.
+  const keyboard = useAndroidKeyboardHeight();
   return (
     <Overlay
       testID={testID}
@@ -53,7 +56,7 @@ export function Sheet({
           borderTopRightRadius: radii.lg,
           paddingTop: space.lg,
           paddingHorizontal: space.lg,
-          paddingBottom: space.md + insets.bottom,
+          paddingBottom: space.md + insets.bottom + keyboard,
           maxHeight: '90%',
           ...(fill ? { height: '90%' } : {}),
         }}

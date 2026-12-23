@@ -16,7 +16,14 @@ type KebabState = Parameters<typeof kebabItems>[1];
 const chatKebabItems = (chatId: string, state: KebabState): string[] =>
   kebabItems(chatId, state).map((i) => i.label);
 
-const PLAIN = { pinned: false, snoozed: false, archived: false, hidden: false, disabled: false };
+const PLAIN = {
+  pinned: false,
+  snoozed: false,
+  archived: false,
+  hidden: false,
+  disabled: false,
+  readAloud: true,
+};
 
 describe('chatKebabItems', () => {
   it('offers Add tasks only while the chat has no list', () => {
@@ -72,6 +79,13 @@ describe('chatKebabItems', () => {
         ?.selected;
     expect(readAloud(true)).toBe(true);
     expect(readAloud(false)).toBe(false);
+  });
+
+  it('offers Read aloud only while the feature is on', () => {
+    expect(chatKebabItems('01HXREGULARCHATID', PLAIN)).toContain('Read aloud');
+    expect(chatKebabItems('01HXREGULARCHATID', { ...PLAIN, readAloud: false })).not.toContain(
+      'Read aloud',
+    );
   });
 
   it('offers Threads only while the chat has side threads', () => {

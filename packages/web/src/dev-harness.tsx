@@ -39,6 +39,7 @@ import { GoalEditorHost } from './components/goal/GoalEditorHost.js';
 import { GOAL_ROWS, seedGoalChats, workingGoal } from './dev-harness-goals.js';
 import { ErrorToasts } from './components/ErrorToasts.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
+import { VoicePickerModal } from './components/VoicePickerModal.js';
 import { useAppTasksStore } from './stores/appTasksStore.js';
 import { useFeatureSetupStore } from './stores/featureSetupStore.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
@@ -4915,6 +4916,7 @@ function Harness(): JSX.Element {
         {/* Mirrors AppShell: inside the router, so a click can go back to the input. */}
         <DictationPopup />
         <FeatureSetupModal />
+        <VoicePickerModal />
         <SnoozeSheet />
         <GoalEditorHost />
         <TooltipHost />

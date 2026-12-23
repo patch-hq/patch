@@ -10,7 +10,7 @@ import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
-import { type ChatRow, type Connection, useChatStore } from '@patch/client';
+import { type ChatRow, type Connection, useChatStore, useReadEverything } from '@patch/client';
 import { useChatStatus } from '../chat/useChatStatus.js';
 import { AgentRow } from '../components/AgentRow.js';
 import { ChatBar } from '../components/ChatBar.js';
@@ -46,7 +46,8 @@ import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { ChatDecisionCards } from '../components/DecisionCards.js';
-import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
+import { useReadAloud } from '../lib/readAloud.js';
+import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';
 import { useTurnActions } from '../chat/useTurnActions.js';
@@ -112,7 +113,8 @@ function ChatPane({
   // publishes one; a single-root graph shows no switcher).
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY_TIMELINE);
   const pushError = useUiStore((s) => s.pushError);
-  useReadAloudOfFresh(chatId, timeline);
+  const callLive = useVoiceStore((s) => callUpOnChat(s.calls, chatId));
+  useReadEverything(useReadAloud, chatId, timeline, callLive);
   const replaying = useChatStore((s) => s.replaying[chatId] === true);
   // A message waiting on an away host reads "Waiting"; otherwise "Sending…". The
   // server's status for this chat says which (spec/05 § Chat status), never presence.

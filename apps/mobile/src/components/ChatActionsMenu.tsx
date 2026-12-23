@@ -36,6 +36,7 @@ import {
   isSnoozed,
   submitChange,
   useChatStore,
+  useExperimental,
   usePreference,
 } from '@patch/client';
 import { roster, useRoster } from '../stores/rosterIndex';
@@ -67,6 +68,7 @@ export function ChatActionsMenu({
   const colors = useTheme();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const readAloud = useExperimental('experimentalReadAloud');
   const readAll = useReadAloud((s) => s.readAll);
   const [wakeOpen, setWakeOpen] = useState(false);
   const autoNotify = usePreference((p) => p.reach === 'auto-notify');
@@ -86,6 +88,7 @@ export function ChatActionsMenu({
     disabled: row?.disabled ?? false,
     noTasks: row !== undefined && row.todos.length === 0,
     hasThreads,
+    readAloud,
     readAll,
     autoNotify,
   });
