@@ -992,13 +992,11 @@ describe('auth REST routes', () => {
     }
   });
 
-  it('GET /api/auth/me falls back to the JWT claims when the surface is not yet in the registry', async () => {
+  it('GET /api/auth/me refuses a signed credential whose surface has no record', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(112));
     const registry = Registry.load(dir);
     bootstrap(registry, user);
-    // Mint a credential for a surfaceId that was never upserted into the
-    // registry (simulates a freshly-paired surface racing the mirror).
-    const jwt = await surfaceBearer(user, 'srf-not-yet-registered', 'desktop', 'new mac');
+    const jwt = await surfaceBearer(user, 'srf-not-registered', 'desktop', 'new mac');
     const { app } = await makeApp(registry);
     try {
       const res = await app.inject({
@@ -1006,16 +1004,7 @@ describe('auth REST routes', () => {
         url: '/api/auth/me',
         headers: { authorization: `Bearer ${jwt}` },
       });
-      expect(res.statusCode).toBe(200);
-      const body = res.json() as {
-        surface: { surfaceId: string; surfaceKind: string; label: string };
-      };
-      expect(body.surface).toEqual({
-        surfaceId: 'srf-not-yet-registered',
-        surfaceKind: 'desktop',
-        label: 'new mac',
-        issuedAt: expect.any(Number),
-      });
+      expect(res.statusCode).toBe(401);
     } finally {
       await app.close();
     }

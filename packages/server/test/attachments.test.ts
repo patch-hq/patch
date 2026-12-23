@@ -736,6 +736,12 @@ describe('composer attachments', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-web-1',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
     hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
@@ -778,6 +784,12 @@ describe('composer attachments', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-web-1',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
     hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {

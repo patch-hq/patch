@@ -61,13 +61,22 @@ describe('voice device control on the server', () => {
         : [],
     );
 
-  const deviceJwt = (surfaceId: string): Promise<string> =>
-    mintSurfaceCredential({
+  // A credential counts only for a surface the server has a record of.
+  const record = (surfaceId: string, surfaceKind: 'web' | 'voice-device'): void => {
+    if (registry.getSurface(surfaceId)) return;
+    const label = surfaceKind === 'web' ? 'browser' : 'kitchen';
+    registry.upsertSurface({ surfaceId, surfaceKind, label, issuedAt: 1 });
+  };
+
+  const deviceJwt = (surfaceId: string): Promise<string> => {
+    record(surfaceId, 'voice-device');
+    return mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId,
       surfaceKind: 'voice-device',
       label: 'kitchen',
     });
+  };
 
   const connect = (jwt: string): { ws: WebSocket; log: Log } => {
     const ws = new WebSocket(`${url}/device/control`, {
@@ -96,6 +105,8 @@ describe('voice device control on the server', () => {
     user = generateUserKeypair();
     registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    record('srf-owner', 'web');
+    record('srf-admin', 'web');
     registry.setDaemonKey({
       hostId: HOST_ID,
       publicKey: user.publicKey,
@@ -200,12 +211,6 @@ describe('voice device control on the server', () => {
     });
     await vi.waitFor(async () => expect(await checkFirmware()).toBe(1));
     expect(asked).toContain('update-check');
-    registry.upsertSurface({
-      surfaceId: 'srf-owner',
-      surfaceKind: 'web',
-      label: 'browser',
-      issuedAt: 1,
-    });
     const owner = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-owner',
@@ -402,12 +407,6 @@ describe('voice device control on the server', () => {
       body: JSON.stringify({ label: 'kitchen', kind: 'voice-device' }),
     });
     expect(anon.status).toBe(401);
-    registry.upsertSurface({
-      surfaceId: 'srf-admin',
-      surfaceKind: 'web',
-      label: 'browser',
-      issuedAt: 1,
-    });
     const admin = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-admin',

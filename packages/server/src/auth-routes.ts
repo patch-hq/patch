@@ -1091,17 +1091,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const account = deps.registry.getAccount();
       // A host is told the account and which host it is; it is not a surface.
       if (isHostSide(auth)) return reply.code(200).send({ account, host: { hostId: auth.hostId } });
-      // Prefer the registry record (carries revoked/issuedAt), but fall back to
-      // the surface identity from the AUTHENTICATED credential's own claims. The
-      // caller IS this surface — it cannot have authenticated otherwise — so "this
-      // surface" must never render blank just because the in-memory registry
-      // hasn't reloaded a freshly-paired surface yet (NO FALLBACK to "—").
-      const surface = deps.registry.getSurface(auth.surfaceId) ?? {
-        surfaceId: auth.surfaceId,
-        surfaceKind: auth.surfaceKind,
-        label: auth.label,
-        issuedAt: auth.issuedAt,
-      };
+      // The caller authenticated, so its record exists.
+      const surface = deps.registry.getSurface(auth.surfaceId);
+      if (!surface) throw new Error(`authenticated surface ${auth.surfaceId} has no record`);
       return reply.code(200).send({ account, surface });
     }),
   );
