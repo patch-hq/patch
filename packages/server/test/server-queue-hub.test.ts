@@ -67,7 +67,7 @@ describe('server-run queue through the hub', () => {
     } as never);
     await hostLink.emit({ type: 'chat.spawned', chatId: 'c1', hostId: 'd1', folder: '/w' });
     // The host reports facts (a turn started, a turn ended); the server decides.
-    const facts = createHostFacts();
+    const facts = createHostFacts('d1');
     const state = async (activity: string): Promise<void> => {
       for (const f of facts({
         type: 'chat.state',

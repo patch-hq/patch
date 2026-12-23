@@ -85,7 +85,7 @@ describe("the inbound link's event gate", () => {
         backends: [],
         components: [],
         harnessMemoryEnabled: true,
-        unsupportedMcpEntries: [],
+        claudeMcp: [],
         keepAwakeOnAc: false,
         voiceUsage: {
           monthUsd: 0,
