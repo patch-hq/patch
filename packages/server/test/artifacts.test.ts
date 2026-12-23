@@ -1072,7 +1072,7 @@ describe('artifacts', () => {
           updatedAt: 1,
           seq: 1,
         });
-        const sig = new URL(res.url!, 'http://x').search;
+        const sig = new URL(await viewUrl(built, res.url!), 'http://x').search;
         const list = async (q: string) => {
           const r = await built.app.inject({
             method: 'GET',
@@ -1110,7 +1110,7 @@ describe('artifacts', () => {
         const pw = await import('playwright');
         const browser = await pw.chromium.launch();
         try {
-          const url = `http://127.0.0.1:${port}${res.url}`;
+          const url = `http://127.0.0.1:${port}${await viewUrl(built, res.url!)}`;
           const [a, b] = [await browser.newPage(), await browser.newPage()];
           let loads = 0;
           for (const p of [a, b]) p.on('load', () => loads++);

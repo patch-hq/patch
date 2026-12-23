@@ -194,7 +194,7 @@ describe('the control socket', () => {
       search: t.a,
       spawn: t.a,
       webhooks: t.a,
-      serverApi: `/api/chats/${t.a}/artifacts`,
+      serverApi: `/api/chats/${t.a}/artifacts?saved=true`,
       meeting: t.a,
     });
   });
