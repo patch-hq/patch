@@ -14,6 +14,7 @@ function setup() {
       tap = t;
       return () => {};
     },
+    chatHost: (chatId) => (chatId.startsWith('own') ? 'host-1' : 'host-2'),
     logger: pino({ enabled: false }),
   });
   const relayed = () => link.sent.filter((s) => s.event.type === 'patch.events.event');
@@ -57,5 +58,26 @@ describe('events rpc bridge', () => {
     link.addOnlineHost('host-1');
     publish(msg);
     expect(relayed()).toHaveLength(0);
+  });
+
+  it("shows a host its own chats and no other host's", async () => {
+    const { link, publish, relayed } = setup();
+    await link.emit(
+      { type: 'patch.events.subscribe', subscriptionId: 's1' } as WireEvent,
+      'host-1',
+    );
+    for (const e of [
+      { type: 'chat.message', chatId: 'own-1' },
+      { type: 'chat.message', chatId: 'other-1' },
+      { type: 'chat.state', chatId: 'c', hostId: 'host-1' },
+      { type: 'chat.state', chatId: 'c', hostId: 'host-2' },
+      { type: 'notify' },
+    ]) {
+      publish(e as unknown as WireEvent);
+    }
+    expect(relayed().map((r) => (r.event as unknown as { event: unknown }).event)).toEqual([
+      { type: 'chat.message', chatId: 'own-1' },
+      { type: 'chat.state', chatId: 'c', hostId: 'host-1' },
+    ]);
   });
 });

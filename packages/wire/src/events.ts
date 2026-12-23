@@ -12593,7 +12593,8 @@ export const EVENT_DIRECTIONS = {
   'patch.events.event': SERVER_TO_HOST,
   notify: HOST_OR_SERVER_TO_SURFACES,
   'patch.call': HOST_TO_SERVER,
-  'phone.control': HOST_TO_SURFACES,
+  // The server passes it to phones itself, after its checks.
+  'phone.control': via('host>server', 'server>surface'),
   'voice.result': HOST_TO_SERVER,
   'chat.call_request': SERVER_TO_HOST,
   'chat.speak': SERVER_TO_SURFACES,

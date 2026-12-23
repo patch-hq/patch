@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { NotifyEvent } from '@patch/wire';
+import type { NotifyEvent, PhoneControlEvent } from '@patch/wire';
 import { BatchStore } from '../batch/store.js';
 import { registerBatchRoutes } from '../batch/routes.js';
 import { registerDevDiagRoutes } from '../dev-diag.js';
@@ -175,7 +175,42 @@ export function buildNotificationsArea(
     void routeNotify(event).catch((err: unknown) => {
       log.warn({ err: (err as Error).message }, 'notify failed');
     });
-  hostLink.onEvent((event) => {
+  // A host is not trusted to have checked either rule itself. Each is said once per host, so
+  // one that keeps asking cannot flood the log.
+  const refusedPhoneControl = new Set<string>();
+  const relayPhoneControl = (event: PhoneControlEvent, fromHostId: string | null): void => {
+    const { chatId, command } = event;
+    const refusal = !settings.current().experimentalPhoneControl
+      ? 'Phone control is off'
+      : chatState.held(chatId)?.hostId !== fromHostId
+        ? 'the chat is not on that computer'
+        : null;
+    if (refusal !== null) {
+      const once = `${fromHostId}\0${refusal}`;
+      if (refusedPhoneControl.has(once)) return;
+      refusedPhoneControl.add(once);
+      log.warn(
+        { hostId: fromHostId, chatId, kind: command.kind, refusal },
+        'phone.control: refused',
+      );
+      const host = fromHostId === null ? 'an unknown computer' : registry.hostLabel(fromHostId);
+      notificationLog.add({
+        message: `Blocked a phone command (${command.kind}) from ${host}: ${refusal}.`,
+        importance: 'normal',
+      });
+      return;
+    }
+    // No confirmation comes back, so a phone that is not connected is said in the bell.
+    if (connections.sendToKind('mobile', event) === 0) {
+      log.warn({ chatId, kind: command.kind }, 'phone.control: no phone connected');
+      notificationLog.add({
+        chatId,
+        message: `Could not reach your phone (${command.kind}): the app is not connected.`,
+        importance: 'normal',
+      });
+    }
+  };
+  hostLink.onEvent((event, fromHostId) => {
     if (event.type === 'notify') {
       // What a chat asks of the user is pushed from its status, not from the host's call.
       if (event.kind === 'ask') return;
@@ -195,18 +230,7 @@ export function buildNotificationsArea(
       return;
     }
     if (event.type === 'phone.control') {
-      // No confirmation comes back, so a phone that is not connected is said in the bell.
-      if (connections.sendToKind('mobile', event) === 0) {
-        log.warn(
-          { chatId: event.chatId, kind: event.command.kind },
-          'phone.control: no phone connected',
-        );
-        notificationLog.add({
-          chatId: event.chatId,
-          message: `Could not reach your phone (${event.command.kind}): the app is not connected.`,
-          importance: 'normal',
-        });
-      }
+      relayPhoneControl(event, fromHostId);
       return;
     }
     if (event.type === 'patch.call') {
