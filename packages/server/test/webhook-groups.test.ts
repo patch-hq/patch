@@ -37,6 +37,11 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
       label: 'cli',
       issuedAt: 1,
     });
+    // The surfaces `signedIn` signs as: a credential counts only for one on record.
+    for (const surfaceKind of ['web', 'terminal'] as const) {
+      const surfaceId = `srf-${surfaceKind}`;
+      registry.upsertSurface({ surfaceId, surfaceKind, label: surfaceKind, issuedAt: 1 });
+    }
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-t',
