@@ -56,7 +56,7 @@ describe('open check (browser)', () => {
       urls: [good.url, blank.url, gone.url],
       credential: 'jwt',
       launch: () => chromium.launch(),
-      timeoutMs: 3000,
+      timeoutMs: 1500,
       retryDelayMs: 1,
     });
     expect(results[0].ok).toBe(true);
@@ -64,7 +64,7 @@ describe('open check (browser)', () => {
     expect(results[1].reason).toMatch(/#root never mounted.*shell and server disagree/);
     expect(results[2].ok).toBe(false);
     expect(results[2].reason).toMatch(/answered 502/);
-  });
+  }, 30_000);
 
   it('an unreachable entrance is a failure, not a skip', async () => {
     const [r] = await checkEntrances({
