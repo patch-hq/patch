@@ -176,6 +176,17 @@ describe('legacy import', () => {
     expect(readLegacyFires(dir, logger).fires.some((f) => f.id === 'fz')).toBe(false);
   });
 
+  it('removes an empty old directory that has come back without logging an error', () => {
+    const dir = oldDataDir();
+    readLegacyFires(dir, logger).retire();
+    mkdirSync(join(dir, 'held'));
+    const error = vi.fn();
+    const quiet = { warn: vi.fn(), error, info: vi.fn() } as never;
+    expect(readLegacyFires(dir, quiet).fires).toEqual([]);
+    expect(error).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, 'held'))).toBe(false);
+  });
+
   it('starts empty on a data directory that never had any', () => {
     expect(readLegacyFires(mkdtempSync(join(tmpdir(), 'legacy-')), logger).fires).toEqual([]);
   });

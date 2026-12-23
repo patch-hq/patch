@@ -3,7 +3,7 @@
 // each old directory is renamed `<name>.migrated` so a bad import can be undone.
 // Nothing is imported when none of them exists, which is every boot after the first.
 
-import { existsSync, renameSync } from 'node:fs';
+import { existsSync, readdirSync, renameSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import type {
@@ -166,6 +166,19 @@ export function readLegacyFires(dataDir: string, logger: Logger): LegacyImport {
   const present = DIRS.filter((d) => {
     if (!existsSync(join(dataDir, d))) return false;
     if (!existsSync(join(dataDir, `${d}.migrated`))) return true;
+    // An older build run after the move recreates its empty directories; with no
+    // records in it there is nothing to ignore, so remove it quietly.
+    if (readdirSync(join(dataDir, d)).length === 0) {
+      try {
+        rmdirSync(join(dataDir, d));
+      } catch (err) {
+        logger.warn(
+          { dir: d, err: (err as Error).message },
+          'jobs: could not remove an empty old directory',
+        );
+      }
+      return false;
+    }
     logger.error(
       { dir: d },
       'jobs: an old directory is back beside its migrated copy, ignoring it',
