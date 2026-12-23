@@ -31,6 +31,24 @@ describe('trustChatFolder', () => {
     expect(toasts.errors).toEqual([]);
   });
 
+  it('waits through other changes to the list until the host reports it trusted', async () => {
+    let settled = false;
+    const done = trustChatFolder('c1').then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(0);
+    state(true, 2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(false);
+    state(false, 3);
+    await done;
+    expect(toasts.errors).toEqual([]);
+  });
+
+  it('settles at once when the trust was reported before the server answered', async () => {
+    state(false, 2);
+    await trustChatFolder('c1');
+    expect(toasts.errors).toEqual([]);
+  });
+
   it('shows a refusal from the server', async () => {
     vi.mocked(api.trustChatFolder).mockRejectedValue(new Error('offline'));
     await trustChatFolder('c1');
