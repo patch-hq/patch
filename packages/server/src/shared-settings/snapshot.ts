@@ -1,5 +1,5 @@
 import { hostSecrets } from '../provider-refresh.js';
-import { heldCredentials, heldMcpServers } from './held.js';
+import { claudeEnvHeld, heldCredentials, heldMcpServers, splitClaudeEnv } from './held.js';
 import {
   EMPTY_SHARED_SECRETS,
   PROVIDER_KEY_MIN_LENGTH,
@@ -275,16 +275,19 @@ export class Snapshots {
         ? { claudeHeldElsewhere: elsewhere.map((a) => ({ id: a.id, label: a.label })) }
         : {}),
     };
-    if (this.store.heldHosts.has(hostId))
+    if (this.store.heldHosts.has(hostId)) {
+      const claude = splitClaudeEnv(header.settings.claudeSettingsJson);
       return {
         ...header,
         settings: {
           ...header.settings,
+          claudeSettingsJson: claude.text,
           harnessMcpServers: heldMcpServers(header.settings.harnessMcpServers, sharedSecrets),
         },
         secrets: EMPTY_SHARED_SECRETS,
-        held: heldCredentials(forHost),
+        held: { ...heldCredentials(forHost), ...claudeEnvHeld(claude.env) },
       };
+    }
     // A host below protocol 21 has no way to ask for one credential, so it is
     // still sent them all. This goes when MIN_HOST_PROTOCOL reaches 21.
     return {

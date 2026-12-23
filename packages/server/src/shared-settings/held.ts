@@ -40,6 +40,23 @@ export function heldMcpServers(
   });
 }
 
+/**
+ * The shared Claude Code settings as a host on protocol 21 is sent them, and the
+ * `env` block held back: it can hold secrets, and the host would write it to disk.
+ * `apiKeyHelper` and hooks stay in the text (spec/10 § Credentials on a host).
+ */
+export function splitClaudeEnv(text: string): { text: string; env?: string } {
+  if (text.trim() === '') return { text };
+  const { env, ...rest } = JSON.parse(text) as Record<string, unknown>;
+  if (env === undefined) return { text };
+  return { text: JSON.stringify(rest, null, 2), env: JSON.stringify(env) };
+}
+
+/** What names a held-back `env` in `held`. */
+export function claudeEnvHeld(env: string | undefined): Pick<HeldCredentials, 'claudeEnv'> {
+  return env === undefined ? {} : { claudeEnv: { rev: rev(env) } };
+}
+
 export function heldCredentials(secrets: SharedSecrets): HeldCredentials {
   const mcp = new Map<string, { rev: string; token: boolean }>();
   for (const [url, c] of Object.entries(secrets.mcpOAuth ?? {}))
