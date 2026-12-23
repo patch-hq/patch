@@ -275,14 +275,10 @@ export class MoveService {
   }
 
   /** Abandon the move: a surface's Cancel, or the target giving up. Before the hand-over only. */
-  end(moveId: string | null, state: 'cancelled' | 'failed', reason: string): ServerMoveRecord {
+  end(state: 'cancelled' | 'failed', reason: string): ServerMoveRecord {
     const rec = this.current;
     const frozen = this.phase === 'frozen';
-    if (
-      !rec ||
-      (rec.state !== 'running' && !frozen) ||
-      (moveId !== null && rec.moveId !== moveId)
-    ) {
+    if (!rec || (rec.state !== 'running' && !frozen)) {
       throw new MoveRefused(404, 'no_move', 'There is no move under way.');
     }
     if (!rec.cancellable || this.phase === 'handed-over' || this.phase === 'arrived') {
@@ -343,6 +339,12 @@ export class MoveService {
       throw new MoveRefused(404, 'unknown_move', 'That move is not under way.');
     }
     return rec;
+  }
+
+  /** The target gives up on its own move. */
+  abort(moveId: string, hostId: string, reason: string): ServerMoveRecord {
+    this.moveFor(moveId, hostId);
+    return this.end('failed', reason);
   }
 
   /**

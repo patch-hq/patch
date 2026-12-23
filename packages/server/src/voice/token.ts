@@ -4,28 +4,18 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import {
-  isDeviceSurfaceKind,
-  verifySurfaceCredential,
-  type MintVoiceTokenOptions,
-  type VoiceTokenClaims,
-} from '@patch/auth';
+import type { MintVoiceTokenOptions, VoiceTokenClaims } from '@patch/auth';
+import { authed } from '../http/authed.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import { z } from 'zod';
 import { AudioSessionRole, draftDictationHostId, VoiceAgentSetting } from '@patch/wire/audio';
+import { needsPerson } from '@patch/wire';
 
 /** Mints a voice token with the account key; built once from the registry. */
 export type MintVoice = (
   args: Omit<MintVoiceTokenOptions, 'privateKey'>,
 ) => Promise<{ token: string; claims: VoiceTokenClaims }>;
-
-/**
- * A credential whose label starts with this may ask for a voice agent setup of
- * its own for one session (`agent` on the mint request). Test tooling such as
- * the voice benchmark uses it so it never has to change the account's setting.
- */
-export const TEST_CREDENTIAL_LABEL_PREFIX = 'test-';
 
 export interface VoiceTokenRouteOpts {
   logger: Logger;
@@ -55,8 +45,6 @@ export interface VoiceTokenRouteOpts {
   sessionIdFactory?: () => string;
   /** Test hook: deterministic JTI factory (group 14, DX m2). */
   jtiFactory?: () => string;
-  /** Test hook: stub credential verifier (defaults to @patch/auth). */
-  verifyCredential?: typeof verifySurfaceCredential;
 }
 
 const MintRequestBody = z
@@ -69,128 +57,88 @@ const MintRequestBody = z
   .strict();
 
 export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRouteOpts): void {
-  app.post('/api/voice/token', async (req, reply) => {
-    // Auth: presence-tracked WS sessions surface their (accountId, surfaceId)
-    // via the Authorization Bearer header (the EdDSA-JWT). For group 13 we
-    // accept the same header the WS hub does: the registry exposes
-    // verifySurfaceJwt — but to stay decoupled here, we lean on the
-    // presence layer's "is this surface authed?" lookup, which the WS hub
-    // populates after `auth.ok`. NO FALLBACK: missing/invalid → 401.
-    const authHeader = req.headers['authorization'];
-    if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
-      return reply.code(401).send({ error: 'missing bearer' });
-    }
-    const jwt = authHeader.slice('Bearer '.length).trim();
-    const account = opts.registry.getAccount();
-    if (!account) {
-      return reply.code(401).send({ error: 'no account' });
-    }
-    if (opts.registry.isRevoked === undefined) {
-      // Defensive: shouldn't happen with the real Registry, but keeps the
-      // type narrowing honest under tests that inject a partial stub.
-      return reply.code(500).send({ error: 'registry missing isRevoked' });
-    }
-    const verify = opts.verifyCredential ?? verifySurfaceCredential;
-    const nowSec = Math.floor((opts.nowMs ? opts.nowMs() : Date.now()) / 1000);
-    let claims;
-    try {
-      // A voice device's credential carries no `exp` by design (spec/16), and
-      // its host fetches this token on its behalf with that credential. Every
-      // other surface kind still needs an `exp`.
-      claims = await verify(jwt, {
-        userPublicKey: account.userPublicKey,
-        now: nowSec,
-        expectAnyExp: true,
-      });
-      if (!isDeviceSurfaceKind(claims.surface_kind) && claims.exp === undefined) {
-        throw new Error('credential has no exp');
+  app.post(
+    '/api/voice/token',
+    authed(opts.registry, async (req, reply, caller) => {
+      const identity = { accountId: caller.accountId, surfaceId: caller.surfaceId };
+      const parsed = MintRequestBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-    } catch (err) {
-      opts.logger.warn({ err: (err as Error).message }, 'voice-token: jwt verify failed');
-      return reply.code(401).send({ error: 'invalid bearer' });
-    }
-    if (opts.registry.isRevoked(claims.surface_id)) {
-      return reply.code(401).send({ error: 'surface revoked' });
-    }
-    const identity = { accountId: account.accountId, surfaceId: claims.surface_id };
-    const parsed = MintRequestBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
-    }
-    // E1-d1: validate the chat exists (and therefore belongs to this single-
-    // account server) BEFORE minting. The roster mirrors the host's
-    // chats; an unknown chatId means there is nothing to bind a voice session
-    // to. NO FALLBACK — reject with a specific code rather than handing out a
-    // usable token for a garbage id.
-    // A new-chat dictation preview has no chat yet: `draft:<hostId>`, voice-note
-    // only, and the host must be connected (still no token for a garbage id).
-    const draftHostId = draftDictationHostId(parsed.data.chatId);
-    // A draft whose host is away is not a garbage id: say so by name, as the
-    // rest of the server does, rather than reporting a chat that never existed.
-    if (
-      draftHostId !== null &&
-      parsed.data.role === 'voice-note' &&
-      !opts.isHostOnline(draftHostId)
-    ) {
-      opts.logger.warn({ hostId: draftHostId }, 'voice-token: rejected mint, host offline');
-      return reply.code(503).send({
-        error: 'host_offline',
-        message: `${opts.registry.hostLabel(draftHostId)} is offline`,
-        hostId: draftHostId,
-      });
-    }
-    const chat =
-      draftHostId !== null
-        ? parsed.data.role === 'voice-note' && opts.isHostOnline(draftHostId)
-          ? { hostId: draftHostId }
-          : undefined
-        : await opts.roster.get(parsed.data.chatId);
-    if (!chat) {
-      opts.logger.warn(
-        { chatId: parsed.data.chatId, surfaceId: identity.surfaceId },
-        'voice-token: rejected mint for unknown chatId',
-      );
-      return reply.code(404).send({ error: 'chat_not_found' });
-    }
-    if (parsed.data.agent && !claims.label.startsWith(TEST_CREDENTIAL_LABEL_PREFIX)) {
-      opts.logger.warn(
-        { surfaceId: identity.surfaceId },
-        'voice-token: agent override refused for a credential not labelled for testing',
-      );
-      return reply.code(403).send({ error: 'agent_override_needs_test_credential' });
-    }
-    const sessionId = opts.sessionIdFactory
-      ? opts.sessionIdFactory()
-      : randomBytes(12).toString('hex');
-    const now = opts.nowMs ? opts.nowMs() : Date.now();
-    const minted = await opts.mintVoice({
-      accountId: identity.accountId,
-      surfaceId: identity.surfaceId,
-      sessionId,
-      chatId: parsed.data.chatId,
-      ...(parsed.data.agent ? { agent: parsed.data.agent } : {}),
-      nowMs: now,
-      ...(opts.jtiFactory ? { jti: opts.jtiFactory() } : {}),
-    });
-    // The chat's own host, so `/audio/:sessionId` (audio-relay.ts) knows where
-    // to send this session — a surface reaching only the server has no other
-    // way to name it (spec/07 § Voice is a per-host capability).
-    opts.recordSessionHost(sessionId, chat.hostId);
-    opts.noteSession?.(identity.surfaceId, parsed.data.chatId);
-    opts.logger.info(
-      {
+      // E1-d1: validate the chat exists (and therefore belongs to this single-
+      // account server) BEFORE minting. The roster mirrors the host's
+      // chats; an unknown chatId means there is nothing to bind a voice session
+      // to. NO FALLBACK — reject with a specific code rather than handing out a
+      // usable token for a garbage id.
+      // A new-chat dictation preview has no chat yet: `draft:<hostId>`, voice-note
+      // only, and the host must be connected (still no token for a garbage id).
+      const draftHostId = draftDictationHostId(parsed.data.chatId);
+      // A draft whose host is away is not a garbage id: say so by name, as the
+      // rest of the server does, rather than reporting a chat that never existed.
+      if (
+        draftHostId !== null &&
+        parsed.data.role === 'voice-note' &&
+        !opts.isHostOnline(draftHostId)
+      ) {
+        opts.logger.warn({ hostId: draftHostId }, 'voice-token: rejected mint, host offline');
+        return reply.code(503).send({
+          error: 'host_offline',
+          message: `${opts.registry.hostLabel(draftHostId)} is offline`,
+          hostId: draftHostId,
+        });
+      }
+      const chat =
+        draftHostId !== null
+          ? parsed.data.role === 'voice-note' && opts.isHostOnline(draftHostId)
+            ? { hostId: draftHostId }
+            : undefined
+          : await opts.roster.get(parsed.data.chatId);
+      if (!chat) {
+        opts.logger.warn(
+          { chatId: parsed.data.chatId, surfaceId: identity.surfaceId },
+          'voice-token: rejected mint for unknown chatId',
+        );
+        return reply.code(404).send({ error: 'chat_not_found' });
+      }
+      // A voice agent setup for one session is a narrower thing than the account's
+      // voice setting, so whoever may change that setting may ask for it: a person's
+      // surface. A device's credential is held by its host.
+      if (parsed.data.agent && caller.kind === 'device') {
+        return reply.code(403).send(needsPerson('choose the voice agent for a session'));
+      }
+      const sessionId = opts.sessionIdFactory
+        ? opts.sessionIdFactory()
+        : randomBytes(12).toString('hex');
+      const now = opts.nowMs ? opts.nowMs() : Date.now();
+      const minted = await opts.mintVoice({
         accountId: identity.accountId,
         surfaceId: identity.surfaceId,
         sessionId,
-        hostId: chat.hostId,
-      },
-      'voice-token minted',
-    );
-    return reply.code(200).send({
-      token: minted.token,
-      sessionId,
-      expiresAt: minted.claims.exp,
-      audioUrl: `/audio/${sessionId}`,
-    });
-  });
+        chatId: parsed.data.chatId,
+        ...(parsed.data.agent ? { agent: parsed.data.agent } : {}),
+        nowMs: now,
+        ...(opts.jtiFactory ? { jti: opts.jtiFactory() } : {}),
+      });
+      // The chat's own host, so `/audio/:sessionId` (audio-relay.ts) knows where
+      // to send this session — a surface reaching only the server has no other
+      // way to name it (spec/07 § Voice is a per-host capability).
+      opts.recordSessionHost(sessionId, chat.hostId);
+      opts.noteSession?.(identity.surfaceId, parsed.data.chatId);
+      opts.logger.info(
+        {
+          accountId: identity.accountId,
+          surfaceId: identity.surfaceId,
+          sessionId,
+          hostId: chat.hostId,
+        },
+        'voice-token minted',
+      );
+      return reply.code(200).send({
+        token: minted.token,
+        sessionId,
+        expiresAt: minted.claims.exp,
+        audioUrl: `/audio/${sessionId}`,
+      });
+    }),
+  );
 }

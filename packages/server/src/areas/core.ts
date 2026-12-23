@@ -18,7 +18,8 @@ import type { MintVoice } from '../voice/token.js';
 import { mintVoiceToken } from '@patch/auth';
 import { DeviceNetworks } from '../device-networks.js';
 import { lookupIp } from '../ip-geo.js';
-import { registerVoiceAppGuard } from '../http/voice-app-guard.js';
+import { registerCallerAuthority } from '../caller/authority.js';
+import type { InternalCallers } from '../caller/caller.js';
 import type { SealedStore } from '../sealed-store.js';
 import { openServerSecrets } from '../server-secrets.js';
 import { openStore, type Store } from '../store.js';
@@ -29,6 +30,8 @@ const PRESENCE_SWEEP_INTERVAL_MS = 5_000;
 export interface CoreArea {
   log: Logger;
   registry: Registry;
+  /** Vouches for a request the server runs in-process on a host's behalf. */
+  internalCallers: InternalCallers;
   /** The server's own files: the data folder itself. */
   serverDir: string;
   /** The server's own secrets. */
@@ -67,8 +70,8 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   const secrets = opts.secrets ?? openServerSecrets(serverDir);
   const registry = opts.registry ?? Registry.load(serverDir, secrets);
 
-  // First hook of the server, so it runs ahead of every route's own auth.
-  registerVoiceAppGuard(app, registry);
+  // Before any route is registered: it admits or refuses every request, and checks each route is in its table.
+  const internalCallers = registerCallerAuthority(app, registry);
 
   // A data folder still in the old flat layout is moved over before anything opens a file.
   const accountDir = opts.dataDir
@@ -175,6 +178,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   return {
     log,
     registry,
+    internalCallers,
     serverDir,
     secrets,
     accountDir,

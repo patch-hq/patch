@@ -34,7 +34,6 @@ import { artifactPath, createArtifactLinks, type LinkQuery } from './artifact-li
 import type { HostLink } from './host-link.js';
 import { serveContent } from './http/content.js';
 import { injectIntoHead, storageShim } from './http/content-shim.js';
-import type { Registry } from './registry.js';
 import { LINK_REFUSAL_TEXT } from './links.js';
 import { SIGNIN_PAGE_CSP, signInPage, wantsHtml } from './signin-page.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
@@ -59,7 +58,6 @@ interface RawArtifactSidecar {
 export interface ArtifactRoutesDeps {
   logger: Logger;
   hostLink: HostLink;
-  registry: Registry;
   /** Root artifacts are written under: `<dir>/<chatId>/<artifactId>.html`. */
   artifactsDir: string;
   /** Signs in-app and view links (artifact-links.ts). */
@@ -91,7 +89,7 @@ function safeChatId(chatId: string): boolean {
 }
 
 export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoutesDeps): () => void {
-  const links = createArtifactLinks(deps.artifactsDir, deps.registry, deps.linkSecret);
+  const links = createArtifactLinks(deps.artifactsDir, deps.linkSecret);
 
   const storageFile = (chatId: string, artifactId: string): string =>
     join(deps.artifactsDir, chatId, `${artifactId}.storage.json`);
@@ -208,7 +206,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     }
     const moved = links.movedShare(req, chatId, artifactId);
     if (moved !== null) return reply.redirect(moved, 302);
-    const access = await links.access(req, chatId, artifactId);
+    const access = links.access(req, chatId, artifactId);
     if ('refused' in access) {
       if (wantsHtml(req.headers.accept)) {
         return reply
@@ -314,7 +312,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
-    const access = await links.access(req, chatId, artifactId);
+    const access = links.access(req, chatId, artifactId);
     if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
     return reply.code(200).send(readStorage(chatId, artifactId));
   });
@@ -332,7 +330,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
-      const access = await links.access(req, chatId, artifactId);
+      const access = links.access(req, chatId, artifactId);
       if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
       if (access.scope !== 'write') return reply.code(403).send({ error: 'link_read_only' });
       const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);

@@ -22,11 +22,15 @@ describe('server shutdown', () => {
 
   it('does not wait for a request that never finishes', async () => {
     const app = await build({ registry: Registry.load(dir), hostLink: new InProcessHostLink() });
-    app.get('/test/hang', () => new Promise(() => {}));
     await app.listen({ port: 0, host: '127.0.0.1' });
     const { port } = app.server.address() as AddressInfo;
-    const req = http.get(`http://127.0.0.1:${port}/test/hang`);
+    // A body that is announced and never sent: the server is left waiting on it.
+    const req = http.request(`http://127.0.0.1:${port}/api/auth/pair/complete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': '100' },
+    });
     req.on('error', () => {});
+    req.write('{');
     await new Promise((r) => setTimeout(r, 100));
     const started = Date.now();
     await app.close();
