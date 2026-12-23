@@ -49,6 +49,13 @@ export class InProcessHostLink implements HostLink {
     return this.attachedHostId;
   }
 
+  /** Test helper: the protocol this link's hosts said in their hello. */
+  protocol = 20;
+
+  protocolOf(hostId: string): number | undefined {
+    return this.isOnline(hostId) ? this.protocol : undefined;
+  }
+
   /** Test helper: become a different host. */
   setHostId(id: string | null): void {
     this.attachedHostId = id;

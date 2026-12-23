@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CodexAccounts, codexUsage } from '../src/codexAccounts.js';
 import { AccountLedger } from '../src/accounts/ledger.js';
 describe('Codex accounts as the chooser sees them', () => {
-  const login = JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: 't' } });
   async function held() {
     const accounts = new CodexAccounts({
       ledger: new AccountLedger(),
@@ -15,9 +14,9 @@ describe('Codex accounts as the chooser sees them', () => {
       onChange: () => {},
     });
     await accounts.applyShared([
-      { id: 'a', label: 'A', kind: 'chatgpt', authJson: login, identity: 'pool' },
-      { id: 'b', label: 'B', kind: 'chatgpt', authJson: login, identity: 'pool', auto: false },
-      { id: 'paid', label: 'Paid', kind: 'apiKey', authJson: login },
+      { id: 'a', label: 'A', kind: 'chatgpt', connected: true, identity: 'pool' },
+      { id: 'b', label: 'B', kind: 'chatgpt', connected: true, identity: 'pool', auto: false },
+      { id: 'paid', label: 'Paid', kind: 'apiKey', connected: true },
     ]);
     return accounts;
   }
@@ -35,8 +34,8 @@ describe('Codex accounts as the chooser sees them', () => {
 
   it('hands a turn only an account that is held, connected and of the model’s kind', async () => {
     const accounts = await held();
-    await expect(accounts.clientFor('paid', 'chatgpt')).rejects.toThrow(/no longer available/);
-    await expect(accounts.clientFor('missing', 'chatgpt')).rejects.toThrow(/no longer available/);
+    expect(() => accounts.chosen('paid', 'chatgpt')).toThrow(/no longer available/);
+    expect(() => accounts.chosen('missing', 'chatgpt')).toThrow(/no longer available/);
     await accounts.close();
   });
 
@@ -113,33 +112,50 @@ describe('CodexAccounts — the list is the server’s (spec/01 § Settings)', (
     });
     return { accounts, root, changes: () => changes };
   }
-  const login = (token: string): string =>
-    JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: token } });
+  const shared = (id: string, connected = true) => ({
+    id,
+    label: id.toUpperCase(),
+    kind: 'chatgpt' as const,
+    connected,
+  });
 
-  it('takes the snapshot’s accounts in its order, each login written where Codex reads it', async () => {
+  it('takes the snapshot’s accounts in its order and writes no login', async () => {
     const { accounts, root } = boot();
-    await accounts.applyShared([
-      { id: 'b', label: 'B', kind: 'chatgpt', authJson: login('tb') },
-      {
-        id: 'a',
-        label: 'A',
-        kind: 'apiKey',
-        authJson: JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: 'sk-x' }),
-      },
-    ]);
+    await accounts.applyShared([shared('b'), { ...shared('a'), kind: 'apiKey' }]);
     expect(accounts.report().accounts?.map((a) => a.id)).toEqual(['b', 'a']);
-    expect(readFileSync(join(root, 'b', 'auth.json'), 'utf8')).toBe(login('tb'));
-    expect(statSync(join(root, 'b', 'auth.json')).mode & 0o777).toBe(0o600);
+    expect(existsSync(join(root, 'b', 'auth.json'))).toBe(false);
+    expect(existsSync(join(root, 'a', 'auth.json'))).toBe(false);
     await accounts.close();
   });
 
-  it('drops an account the server no longer holds, and lists a disconnected one without a login', async () => {
+  it('removes a login an earlier host version stored, from the file and the keyring', async () => {
+    const root = join(mkdtempSync(join(tmpdir(), 'patch-codex-stored-')), 'openai');
+    const home = join(root, 'a');
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, 'auth.json'), '{"tokens":{"access_token":"stored"}}');
+    writeFileSync(
+      join(root, 'accounts.json'),
+      JSON.stringify([{ id: 'a', label: 'A', kind: 'chatgpt', home, store: 'keyring' }]),
+    );
+    const removed: string[] = [];
+    const accounts = new CodexAccounts({
+      ledger: new AccountLedger(),
+      root,
+      hostId: 'd1',
+      executable: '/bin/false',
+      onChange: () => {},
+      deleteKeyring: async (user) => void removed.push(user),
+    });
+    await accounts.applyShared([shared('a')]);
+    expect(existsSync(join(home, 'auth.json'))).toBe(false);
+    expect(removed).toHaveLength(1);
+    await accounts.close();
+  });
+
+  it('drops an account the server no longer holds, and lists a disconnected one', async () => {
     const { accounts } = boot();
-    await accounts.applyShared([
-      { id: 'a', label: 'A', kind: 'chatgpt', authJson: login('ta') },
-      { id: 'b', label: 'B', kind: 'chatgpt', authJson: login('tb') },
-    ]);
-    await accounts.applyShared([{ id: 'a', label: 'A', kind: 'chatgpt', authJson: null }]);
+    await accounts.applyShared([shared('a'), shared('b')]);
+    await accounts.applyShared([shared('a', false)]);
     const report = accounts.report().accounts ?? [];
     expect(report.map((a) => a.id)).toEqual(['a']);
     expect(report[0]?.connected).toBe(false);
@@ -148,22 +164,12 @@ describe('CodexAccounts — the list is the server’s (spec/01 § Settings)', (
 
   it('reports a turn that met the limit as a refusal for the server to derive from', async () => {
     const { accounts } = boot();
-    await accounts.applyShared([{ id: 'a', label: 'A', kind: 'chatgpt', authJson: login('ta') }]);
+    await accounts.applyShared([shared('a')]);
     expect(accounts.report().accounts?.[0]?.refusal).toBeUndefined();
     accounts.refused('a', 'ChatGPT usage limit reached', undefined);
     const refusal = accounts.report().accounts?.[0]?.refusal;
     expect(refusal).toMatchObject({ kind: 'limit', message: 'ChatGPT usage limit reached' });
     expect(refusal?.at).toBeGreaterThan(0);
-    await accounts.close();
-  });
-
-  it('hands up a login Codex refreshed on this host, once', async () => {
-    const { accounts, root } = boot();
-    await accounts.applyShared([{ id: 'a', label: 'A', kind: 'chatgpt', authJson: login('old') }]);
-    expect(await accounts.refreshedLogins()).toEqual([]);
-    writeFileSync(join(root, 'a', 'auth.json'), login('new'));
-    expect(await accounts.refreshedLogins()).toEqual([{ accountId: 'a', authJson: login('new') }]);
-    expect(await accounts.refreshedLogins()).toEqual([]);
     await accounts.close();
   });
 });

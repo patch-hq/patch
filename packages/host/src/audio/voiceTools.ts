@@ -78,10 +78,12 @@ export function mcpFailureText(spec: McpServerConfig, err: unknown): string {
   const code = (err as { code?: unknown } | null)?.code;
   if (err instanceof McpCredentialError) return err.settingsText;
   if ('command' in spec) {
+    // The command actually run: `spec` may be the stand-in for one of the account's servers.
+    const command = (err as { path?: string } | null)?.path ?? spec.command;
     if (code === 'ENOENT' || /\bENOENT\b|not found/i.test(message)) {
-      return `Can't start: ${spec.command} isn't installed`;
+      return `Can't start: ${command} isn't installed`;
     }
-    if (code === 'EACCES') return `Can't start: ${spec.command} isn't allowed to run`;
+    if (code === 'EACCES') return `Can't start: ${command} isn't allowed to run`;
     if (/time(d)? ?out/i.test(message)) return "Can't start: it didn't answer in time";
     return "Can't start: it stopped straight away";
   }
