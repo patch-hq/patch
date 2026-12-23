@@ -74,6 +74,8 @@ export interface ChatSummary {
   decisions: DecisionView[];
   /** The folder is not trusted (spec/04 § Folder trust). Absent from a row no host has said it of. */
   folderUntrusted?: boolean;
+  /** Untrusting the folder would take effect. */
+  folderCanUntrust?: boolean;
   /**
    * The host this chat is pinned to, from `chat.spawned`, and changed only by
    * moving the chat (`rehome`). The mirror records it because routing a surface event to a chat's

@@ -1,6 +1,6 @@
-// Trusting a chat's folder over the server link (spec/04 § Folder trust).
+// Trusting and untrusting a chat's folder over the server link (spec/04 § Folder trust).
 
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -41,7 +41,14 @@ async function setup() {
       (e) => sent.push(e),
       silent,
     );
-  return { daemon, folder, chatId, said, sent, trust };
+  const untrust = (target: string) =>
+    handleServerEvent(
+      { type: 'chat.untrust_folder_request', chatId: target },
+      daemon,
+      (e) => sent.push(e),
+      silent,
+    );
+  return { daemon, folder, chatId, said, sent, trust, untrust };
 }
 
 describe('chat.trust_folder_request', () => {
@@ -62,5 +69,29 @@ describe('chat.trust_folder_request', () => {
     expect(sent).toMatchObject([
       { type: 'chat.error', chatId, error: { code: 'folder_trust_failed' } },
     ]);
+  });
+});
+
+describe('chat.untrust_folder_request', () => {
+  it('untrusts the folder of the chat and says so in its state', async () => {
+    const { daemon, chatId, said, sent, trust, untrust } = await setup();
+    await trust(chatId);
+    await untrust(chatId);
+    expect(said()).toBe(true);
+    expect(daemon.folderUntrusted(chatId)).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
+  it('answers with a chat error when a folder above keeps it trusted', async () => {
+    const { daemon, folder, chatId, sent, trust, untrust } = await setup();
+    await trust(chatId);
+    const sub = join(folder, 'sub');
+    mkdirSync(sub);
+    const child = await daemon.spawner.spawn({ folder: sub });
+    await untrust(child);
+    expect(sent).toMatchObject([
+      { type: 'chat.error', chatId: child, error: { code: 'folder_untrust_failed' } },
+    ]);
+    expect(daemon.folderUntrusted(child)).toBe(false);
   });
 });

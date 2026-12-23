@@ -134,6 +134,7 @@ export function rowOnState(
   const lastActivityAt = e.lastActivityAt ?? was.lastActivityAt;
   const createdAt = e.createdAt ?? was.createdAt;
   const folderUntrusted = e.folderUntrusted ?? was.folderUntrusted;
+  const folderCanUntrust = e.folderCanUntrust ?? was.folderCanUntrust;
   // A subagent that was spun off stops saying so: the frame names its parent while it still is one.
   const { archivedAt: _archived, deletedAt: _deleted, subagentOf: _agent, ...kept } = was;
   void [_archived, _deleted, _agent];
@@ -159,6 +160,7 @@ export function rowOnState(
     permissionMode: e.permissionMode,
     folder: e.folder ?? was.folder,
     ...(folderUntrusted !== undefined ? { folderUntrusted } : {}),
+    ...(folderCanUntrust !== undefined ? { folderCanUntrust } : {}),
     status,
     ...lifecycleStamps(was, status, now),
     pinned: fromHost('pinned', e.pinned ?? was.pinned, was.pinned),
@@ -216,6 +218,7 @@ export function stateEventOf(
     // `folder` on the wire is min(1), so an empty one is left out rather than rejected by decode.
     ...(row.folder ? { folder: row.folder } : {}),
     ...(row.folderUntrusted !== undefined ? { folderUntrusted: row.folderUntrusted } : {}),
+    ...(row.folderCanUntrust !== undefined ? { folderCanUntrust: row.folderCanUntrust } : {}),
     pinned: row.pinned,
     pinnedAt: row.pinnedAt,
     snoozedUntil: row.snoozedUntil,

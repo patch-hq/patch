@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   statSync,
@@ -10,10 +11,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import pino from 'pino';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { codexUntrustedConfig } from '../src/codexBackend.js';
 import { FolderTrust, withFolderTrust } from '../src/folderTrust.js';
 import type { SdkRunOptions } from '../src/sdkBackend.js';
+
+const silent = pino({ level: 'silent' });
 
 let root: string;
 let home: string;
@@ -43,7 +47,7 @@ const repo = (name: string): string => {
 describe('FolderTrust', () => {
   it('trusts a listed folder and what is beneath it, not a sibling sharing its prefix', () => {
     const app = dir('app');
-    const trust = new FolderTrust(home, () => [app]);
+    const trust = new FolderTrust(home, silent, () => [app]);
     expect(trust.isTrusted(app)).toBe(true);
     expect(trust.isTrusted(dir('app', 'src'))).toBe(true);
     expect(trust.isTrusted(dir('app-other'))).toBe(false);
@@ -51,7 +55,7 @@ describe('FolderTrust', () => {
   });
 
   it('trusts a listed home or temp folder itself, never what is beneath it', () => {
-    const trust = new FolderTrust(dir('patch-home'), () => [tmpdir()]);
+    const trust = new FolderTrust(dir('patch-home'), silent, () => [tmpdir()]);
     expect(trust.isTrusted(tmpdir())).toBe(true);
     expect(trust.isTrusted(dir('cloned'))).toBe(false);
   });
@@ -60,7 +64,7 @@ describe('FolderTrust', () => {
     const app = dir('app');
     const outside = dir('outside');
     symlinkSync(outside, join(app, 'link'));
-    const trust = new FolderTrust(home, () => [app]);
+    const trust = new FolderTrust(home, silent, () => [app]);
     expect(trust.isTrusted(join(app, 'link'))).toBe(false);
     expect(trust.isTrusted(`${app}/../outside`)).toBe(false);
   });
@@ -69,7 +73,7 @@ describe('FolderTrust', () => {
     const main = repo('main');
     const tree = join(root, 'tree');
     git(main, 'worktree', 'add', '-q', tree);
-    const trust = new FolderTrust(home, () => [main]);
+    const trust = new FolderTrust(home, silent, () => [main]);
     expect(trust.isTrusted(tree)).toBe(true);
     mkdirSync(join(tree, 'src'));
     expect(trust.isTrusted(join(tree, 'src'))).toBe(true);
@@ -80,25 +84,25 @@ describe('FolderTrust', () => {
     git(main, 'worktree', 'add', '-q', join(root, 'tree'));
     const forged = dir('forged');
     writeFileSync(join(forged, '.git'), `gitdir: ${main}/.git/worktrees/tree\n`);
-    expect(new FolderTrust(home, () => [main]).isTrusted(forged)).toBe(false);
+    expect(new FolderTrust(home, silent, () => [main]).isTrusted(forged)).toBe(false);
   });
 
   it("trusts patch's own scratch folders", () => {
-    const trust = new FolderTrust(home);
+    const trust = new FolderTrust(home, silent);
     expect(trust.isTrusted(dir('patch-home', 'threads', 'manager'))).toBe(true);
   });
 
   it('seeds once, writes a private file, and keeps trust and untrust', () => {
     const app = dir('app');
     const later = dir('later');
-    new FolderTrust(home, () => [app]);
+    new FolderTrust(home, silent, () => [app]);
     const seed = vi.fn(() => [later]);
-    const trust = new FolderTrust(home, seed);
+    const trust = new FolderTrust(home, silent, seed);
     expect(seed).not.toHaveBeenCalled();
     expect(trust.isTrusted(later)).toBe(false);
     trust.trust(later);
     expect(trust.untrust(app)).toBe(true);
-    const reread = new FolderTrust(home);
+    const reread = new FolderTrust(home, silent);
     expect(reread.isTrusted(later)).toBe(true);
     expect(reread.isTrusted(app)).toBe(false);
     const file = join(home, 'trusted-folders.json');
@@ -107,7 +111,7 @@ describe('FolderTrust', () => {
   });
 
   it('calls a missing folder neither trusted nor untrusted, and reports changes', () => {
-    const trust = new FolderTrust(home);
+    const trust = new FolderTrust(home, silent);
     const changed = vi.fn();
     trust.onChange(changed);
     const app = dir('app');
@@ -119,10 +123,48 @@ describe('FolderTrust', () => {
     expect(changed).toHaveBeenCalledTimes(2);
   });
 
-  it('refuses a damaged file rather than reading it as empty', () => {
-    mkdirSync(home);
-    writeFileSync(join(home, 'trusted-folders.json'), '{nope');
-    expect(() => new FolderTrust(home)).toThrow('trusted folder list');
+  it.each(['{nope', '{"folders":[1]}'])(
+    'trusts nothing from a damaged list (%s), says so, and keeps it',
+    (damaged) => {
+      mkdirSync(home);
+      const file = join(home, 'trusted-folders.json');
+      writeFileSync(file, damaged);
+      const logger = pino({ level: 'silent' });
+      const error = vi.spyOn(logger, 'error');
+      const app = dir('app');
+      const seed = vi.fn(() => [app]);
+      const trust = new FolderTrust(home, logger, seed);
+      expect(seed).not.toHaveBeenCalled();
+      expect(trust.isTrusted(app)).toBe(false);
+      expect(error.mock.calls[0]?.[1]).toContain(file);
+      expect(readFileSync(file, 'utf8')).toBe(damaged);
+
+      trust.trust(app);
+      const kept = readdirSync(home).find((name) => name.includes('.unreadable-'))!;
+      expect(readFileSync(join(home, kept), 'utf8')).toBe(damaged);
+      expect(new FolderTrust(home, silent).isTrusted(app)).toBe(true);
+    },
+  );
+
+  it('starts with a list it cannot open', () => {
+    mkdirSync(join(home, 'trusted-folders.json'), { recursive: true });
+    expect(new FolderTrust(home, silent).isTrusted(dir('app'))).toBe(false);
+  });
+
+  it('offers untrust only where it would leave the folder untrusted', () => {
+    const main = repo('main');
+    const tree = join(root, 'tree');
+    git(main, 'worktree', 'add', '-q', tree);
+    const sub = dir('main', 'src');
+    const trust = new FolderTrust(home, silent, () => [main, sub, tree]);
+    expect(trust.canUntrust(main)).toBe(true);
+    // Listed themselves, but the folder above or the repository still grants it.
+    expect(trust.canUntrust(sub)).toBe(false);
+    expect(trust.canUntrust(tree)).toBe(false);
+    expect(trust.canUntrust(dir('elsewhere'))).toBe(false);
+    trust.untrust(main);
+    expect(trust.canUntrust(sub)).toBe(true);
+    expect(trust.canUntrust(tree)).toBe(true);
   });
 });
 
@@ -131,7 +173,7 @@ describe('what an untrusted folder changes', () => {
     const app = dir('app');
     const run = vi.fn();
     const openChatSession = vi.fn();
-    const trust = new FolderTrust(home);
+    const trust = new FolderTrust(home, silent);
     const backend = withFolderTrust({ run, openChatSession }, trust);
     const opts = { cwd: app } as SdkRunOptions;
     backend.run(opts);

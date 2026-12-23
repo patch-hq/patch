@@ -684,10 +684,11 @@ Trusted folders are:
 - Patch's own scratch folders for chats (`<patchHome>/threads`).
 
 A host with no list writes one from the folders it already uses: those of its
-chats and of its folder registry. The host reads the file when it starts, and a
-file it cannot read stops it with the reason. A change applies from a chat's
-next message. Untrusting is a host operation that nothing outside the host
-reaches, and leaves the folder trusted while a folder above it is listed.
+chats and of its folder registry. The host reads the file when it starts. A
+file it cannot read or parse does not stop it: nothing on it is trusted, an
+error naming the file is logged, and the file is left alone; if a person then
+trusts a folder, it is first renamed to `trusted-folders.json.unreadable-<ms>`.
+A change applies from a chat's next message.
 
 Only a person on a surface trusts a folder, from the "Folder not trusted" chip on
 a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
@@ -702,6 +703,22 @@ a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
 - The host answers with `chat.state`, or `chat.error` `folder_trust_failed`. The
   server answers 503 when the host is not linked. A surface that sees no
   confirmation within 15 seconds says so.
+
+A person untrusts a folder from the chat's ⋯ menu, "Untrust folder":
+
+- The host says `folderCanUntrust` on every `chat.state`: true only when the
+  folder itself is listed and taking it off would leave it untrusted. A folder
+  trusted through a folder above it, its repository or Patch's scratch folders
+  is not offered the action.
+- It is `POST /api/chats/:id/untrust-folder` and
+  `chat.untrust_folder_request {chatId}`, under the same rules as trusting. A
+  host that can no longer make it untrusted answers `chat.error`
+  `folder_untrust_failed`.
+- Whatever was trusted only through that entry (folders beneath it, a
+  repository's worktrees) becomes untrusted with it.
+
+Older peers for untrust: a host or server without it never says
+`folderCanUntrust`, so it is not offered.
 
 Older peers: a host from before folder trust never sends `folderUntrusted`, so
 no chip appears (it loads every folder's files). A surface or server from before

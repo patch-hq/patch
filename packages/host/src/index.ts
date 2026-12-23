@@ -192,7 +192,7 @@ async function startHost(
   const hostStateStore = new HostStateStore(config.patchHome, logger);
   const persistedHostState = hostStateStore.get();
   const metaStore = createMetaStore(config.patchHome);
-  const folderTrust = new FolderTrust(config.patchHome, () => [
+  const folderTrust = new FolderTrust(config.patchHome, logger, () => [
     ...metaStore.list().map((meta) => meta.folder),
     ...(persistedHostState.folderRoots ?? []),
     ...(persistedHostState.recentFolders ?? []),

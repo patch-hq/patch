@@ -111,6 +111,14 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
         send(chatErrorFrame(e.chatId, 'folder_trust_failed', (err as Error).message));
       }
     },
+    'chat.untrust_folder_request': (e, send) => {
+      try {
+        daemon.untrustChatFolder(e.chatId);
+      } catch (err) {
+        logger.warn({ chatId: e.chatId, err: String(err) }, 'folder not untrusted');
+        send(chatErrorFrame(e.chatId, 'folder_untrust_failed', (err as Error).message));
+      }
+    },
     'chat.spawn_request': (e, send) => handleSpawnRequest(e, services, send),
     // Taken, not finished: the server's inbox position is acknowledged once the message is accepted.
     'chat.input': (e) => submitWithGoal(daemon, e.goal, chatInputToSendOptions(e)),

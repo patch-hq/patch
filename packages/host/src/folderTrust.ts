@@ -1,9 +1,10 @@
 // Which folders' own settings, hooks, skills and instructions a chat loads (spec/04 § Folder trust).
 
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { SettingSource } from '@anthropic-ai/claude-agent-sdk';
+import type { Logger } from 'pino';
 import { z } from 'zod';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { expandHome } from './expandHome.js';
@@ -17,32 +18,60 @@ export class FolderTrust {
   private readonly scratch: string;
   /** Real paths. */
   private readonly listed: Set<string>;
-  /** Worktrees git has confirmed, by their `.git` file as it then was; asked once, not per state frame. */
-  private readonly confirmed = new Set<string>();
+  /** Worktrees git has confirmed, by their `.git` file as it then was, with their repository; asked once, not per state frame. */
+  private readonly confirmed = new Map<string, string>();
   private readonly listeners: (() => void)[] = [];
 
+  /** The list on disk could not be read; it is set aside before anything is written over it. */
+  private damaged = false;
+
   /** `inUse` seeds the list the first time: what this host was already working in stays trusted. */
-  constructor(patchHome: string, inUse: () => string[] = () => []) {
+  constructor(
+    patchHome: string,
+    private readonly logger: Logger,
+    inUse: () => string[] = () => [],
+  ) {
     this.path = join(patchHome, 'trusted-folders.json');
     this.scratch = join(patchHome, 'threads');
-    if (existsSync(this.path)) {
-      this.listed = new Set(readTrustFile(this.path));
-    } else {
+    this.listed = new Set();
+    // lstat, so a link to nothing is a list that cannot be read rather than no list.
+    if (lstatSync(this.path, { throwIfNoEntry: false }) === undefined) {
       this.listed = new Set(inUse().map(realOrResolved));
       this.save();
+      return;
+    }
+    try {
+      this.listed = new Set(readTrustFile(this.path));
+    } catch (err) {
+      this.damaged = true;
+      logger.error(
+        { err, path: this.path },
+        `${this.path} cannot be read as the trusted folder list: no folder on it is trusted. The file is left as it is.`,
+      );
     }
   }
 
   isTrusted(folder: string): boolean {
     const real = realIfPresent(folder);
-    if (real === undefined) return false;
+    return real !== undefined && this.grants(real);
+  }
+
+  /** Whether taking the folder itself off the list would leave it untrusted. */
+  canUntrust(folder: string): boolean {
+    const real = realIfPresent(folder);
+    return real !== undefined && this.listed.has(real) && !this.grants(real, real);
+  }
+
+  /** Whether the real path is trusted, by the list as it would be without `without`. */
+  private grants(real: string, without?: string): boolean {
+    const has = (dir: string): boolean => dir !== without && this.listed.has(dir);
     const scratch = realOrResolved(this.scratch);
     const shared = sharedFolders();
     return upward(real).some(
       (dir) =>
         dir === scratch ||
-        (this.listed.has(dir) && (dir === real || !shared.has(dir))) ||
-        this.isListedWorktree(dir),
+        (has(dir) && (dir === real || !shared.has(dir))) ||
+        this.isListedWorktree(dir, has),
     );
   }
 
@@ -62,20 +91,31 @@ export class FolderTrust {
   }
 
   trust(folder: string): void {
-    this.listed.add(realpathSync.native(expandHome(folder)));
-    this.save();
+    const real = realpathSync.native(expandHome(folder));
+    const added = !this.listed.has(real);
+    this.listed.add(real);
+    try {
+      this.save();
+    } catch (err) {
+      if (added) this.listed.delete(real);
+      throw err;
+    }
     this.changed();
   }
 
   /** Takes the folder off the list. It stays trusted while a folder above it is listed. */
   untrust(folder: string): boolean {
-    const removed = this.listed.delete(realOrResolved(expandHome(folder)));
-    if (removed) {
-      this.confirmed.clear();
+    const real = realOrResolved(expandHome(folder));
+    if (!this.listed.delete(real)) return false;
+    try {
       this.save();
-      this.changed();
+    } catch (err) {
+      this.listed.add(real);
+      throw err;
     }
-    return removed;
+    this.confirmed.clear();
+    this.changed();
+    return true;
   }
 
   private changed(): void {
@@ -83,23 +123,36 @@ export class FolderTrust {
   }
 
   private save(): void {
+    if (this.damaged) this.setAside();
     writeFileAtomicSync(this.path, JSON.stringify({ folders: [...this.listed] }, null, 2));
   }
 
+  /** Keeps a list that could not be read, under another name, for the person to recover. */
+  private setAside(): void {
+    const kept = `${this.path}.unreadable-${Date.now()}`;
+    renameSync(this.path, kept);
+    this.damaged = false;
+    this.logger.error(
+      { path: this.path, kept },
+      `The unreadable trusted folder list was kept as ${kept}; a new ${this.path} is being written.`,
+    );
+  }
+
   /** The `.git` file only says which repository to ask; a listed one has to name the folder itself. */
-  private isListedWorktree(dir: string): boolean {
+  private isListedWorktree(dir: string, has: (repo: string) => boolean): boolean {
     const dotGit = join(dir, '.git');
     const file = statSync(dotGit, { throwIfNoEntry: false });
     if (!file?.isFile()) return false;
     const key = `${dir}\0${file.ino}\0${file.mtimeMs}\0${file.ctimeMs}`;
-    if (this.confirmed.has(key)) return true;
+    const known = this.confirmed.get(key);
+    if (known !== undefined) return has(known);
     const gitDir = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, 'utf8'))?.[1];
     if (gitDir === undefined) return false;
     const common = dirname(dirname(resolve(dir, gitDir.trim())));
     const repo = realOrResolved(basename(common) === '.git' ? dirname(common) : common);
-    if (!this.listed.has(repo) || !existsSync(join(common, 'HEAD'))) return false;
+    if (!has(repo) || !existsSync(join(common, 'HEAD'))) return false;
     const listed = listWorktrees(repo).some((worktree) => realOrResolved(worktree) === dir);
-    if (listed) this.confirmed.add(key);
+    if (listed) this.confirmed.set(key, repo);
     return listed;
   }
 }

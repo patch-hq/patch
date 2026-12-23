@@ -162,6 +162,11 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
     frame: (chatId) => ({ type: 'chat.trust_folder_request', chatId }),
   });
   relay(app, deps, {
+    path: '/api/chats/:id/untrust-folder',
+    mustSend: true,
+    frame: (chatId) => ({ type: 'chat.untrust_folder_request', chatId }),
+  });
+  relay(app, deps, {
     path: '/api/chats/:id/rename',
     body: z.object({ name: z.string().nullable() }).strict(),
     frame: (chatId, b) => ({ type: 'chat.rename_request', chatId, name: b.name }),

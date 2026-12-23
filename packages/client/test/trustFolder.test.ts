@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChatStore } from '../src/chat/store.js';
 import { api } from '../src/rest/endpoints/index.js';
-import { TRUST_CONFIRM_MS, trustChatFolder } from '../src/lib/trustFolder.js';
+import { TRUST_CONFIRM_MS, trustChatFolder, untrustChatFolder } from '../src/lib/trustFolder.js';
 import { toasts } from './memory.js';
 
 const state = (folderUntrusted: boolean, lastUpdated: number) =>
@@ -59,6 +59,25 @@ describe('trustChatFolder', () => {
     const done = trustChatFolder('c1');
     await vi.advanceTimersByTimeAsync(TRUST_CONFIRM_MS);
     await done;
+    expect(toasts.errors).toHaveLength(1);
+  });
+});
+
+describe('untrustChatFolder', () => {
+  it('waits for the host to say untrusted', async () => {
+    state(false, 10);
+    vi.spyOn(api, 'untrustChatFolder').mockResolvedValue(undefined);
+    let settled = false;
+    const done = untrustChatFolder('c1').then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    state(true, 11);
+    await done;
+  });
+
+  it('shows a refusal from the server', async () => {
+    vi.spyOn(api, 'untrustChatFolder').mockRejectedValue(new Error('offline'));
+    await untrustChatFolder('c1');
     expect(toasts.errors).toHaveLength(1);
   });
 });

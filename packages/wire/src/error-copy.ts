@@ -82,6 +82,7 @@ const FAILED_VERBS = [
   'clear goal',
   'set reminder',
   'trust folder',
+  'untrust folder',
   'clear reminder',
   'clear snooze',
   'clear context',

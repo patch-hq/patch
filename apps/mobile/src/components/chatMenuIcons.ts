@@ -17,6 +17,7 @@ import {
   Plus,
   Power,
   ScrollText,
+  ShieldOff,
   SlidersHorizontal,
   Target,
   Trash2,
@@ -46,5 +47,6 @@ export const CHAT_MENU_ICONS: Record<string, LucideIcon> = {
   hide: EyeOff,
   archive: Archive,
   move: ArrowRightLeft,
+  'untrust-folder': ShieldOff,
   delete: Trash2,
 };
