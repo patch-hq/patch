@@ -25,7 +25,7 @@ export async function submitWithGoal(
   goal: string | undefined,
   input: SendInputOptions,
 ): Promise<void> {
-  if (goal !== undefined) await daemon.goals.setProse(input.chatId, goal);
+  if (goal !== undefined) await daemon.goals.setProse(input.chatId, goal, input.restricted);
   await daemon.admission.submitInput(input);
 }
 

@@ -93,7 +93,8 @@ export class ChatWatches {
       { folder: opts.cwd },
       host.opts.agentsControlChats(),
     );
-    const rec = host.watch.start({ ...opts, chatId, cwd });
+    const restricted = host.permissionMode.restrictedNow(chatId);
+    const rec = host.watch.start({ ...opts, chatId, cwd, restricted });
     host.logger.info({ chatId, taskId: rec.taskId }, 'watch: started');
     return rec;
   }
@@ -169,12 +170,18 @@ export class ChatWatches {
    * Deliver a watch's completion into its chat as a new turn. Lazy-hydrates a chat that's on disk but
    * not in memory; drops silently if the chat was deleted.
    */
-  async deliver(chatId: string, message: string): Promise<void> {
+  async deliver(chatId: string, message: string, restricted?: true): Promise<void> {
     const { host } = this;
     if (!host.startup.ensureLoaded(chatId)) {
       host.logger.warn({ chatId }, 'watch: chat gone, dropping completion');
       return;
     }
-    await host.intake.sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' });
+    await host.intake.sendInput({
+      chatId,
+      message,
+      localId: randomUUID(),
+      origin: 'machine',
+      ...(restricted ? { restricted } : {}),
+    });
   }
 }

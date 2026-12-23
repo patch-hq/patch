@@ -212,6 +212,19 @@ The grant (`outsideAccess`: `granted`, or `upgrade` for those that existed when 
 
 The server states the grant on each run as it leaves (`source.access: 'full'`). A host below wire protocol 21 would ignore the restriction, so it is never handed a restricted run: the run fails with an error saying to update the host.
 
+### What a restricted chat sends or schedules
+
+The restriction follows the work. A chat created restricted, or a restricted turn, marks what it sends or schedules `restricted`, and the turn that starts has the permission mode above. The mark is stored with the queued message or record, so it survives a restart, and nothing removes it.
+
+- `patch_send_to` and a voice call's send, held, queued or waking an archived chat; a goal sent with it, and that goal's later turns.
+- Wakes and loops, background task deliveries, goals, the todo list, a subagent's follow-up and report, and a hook's resubmit. In a chat created restricted, every turn Patch starts.
+- Webhook watches and subscriptions set up or changed: their deliveries are restricted even with full access given.
+- Jobs created or edited: the job keeps `restricted` for good, and every run is restricted even with full access given. A script action or a gate runs a command with no turn to hold back, so such a job is refused. A job write is told by the chat id the `patch` CLI sends over the host socket.
+
+A host below wire protocol 22 does not read the mark, so it is never handed marked work: the send or run fails with an error saying to update it.
+
+Not marked: a person's own messages and answers, including a retry or an answer to a card a restricted turn raised; messages from a view, pad or MCP app; how a call ended; a session rotation and the Manager's finished-chat notes; a job written with the `patch` CLI signed in to the server rather than over the host socket.
+
 ## Chat access
 
 One setting covers every webhook: Any chat, or Chats I allow (a list of chats), in `<dataDir>/webhook-access.json`. Every chat can list webhooks and groups. Reading a secret (`patch_webhook_get` with `show_secret`) or the request log, subscribing, and creating, changing or deleting webhooks and groups need access. A chat without it that calls `patch_subscribe` gets its subscription made but disabled, and an Allow card in the chat asks the user: Allow adds the chat to the list and turns the subscription on; Deny deletes it. Other calls without access are refused with a message saying the user must allow the chat in Jobs → Webhooks → Chat access. Chats the user started are not treated differently.

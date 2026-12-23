@@ -34,6 +34,8 @@ export interface TurnMeta {
   origin?: 'machine';
   jobTrigger?: boolean;
   job?: JobSource;
+  /** A restricted chat or turn sent or scheduled it. */
+  restricted?: true;
   from?: ChatSender;
   panel?: PanelSource;
   hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
@@ -63,9 +65,12 @@ export interface LedgerEntry extends SessionMessage {
   took?: true;
 }
 
-/** A turn outside content started: it runs restricted, and never shares a turn with another. */
+/**
+ * A turn outside content started, or one a restricted chat or turn sent or scheduled: it runs
+ * restricted, and never shares a turn with another.
+ */
 export function isRestrictedEntry(entry: LedgerEntry): boolean {
-  return isRestrictedSource(entry.turn.job);
+  return entry.turn.restricted === true || isRestrictedSource(entry.turn.job);
 }
 
 /** How many finished entries are kept for dedupe; older ones are still in the chat's log. */

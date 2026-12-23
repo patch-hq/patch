@@ -164,9 +164,7 @@ export class ChatSpawner {
     const parentId = req.subagent?.parentChatId ?? req.spawnedByChatId;
     const restricted =
       req.restricted === true ||
-      (parentId !== undefined &&
-        (host.chatState.get(parentId)?.restricted === true ||
-          host.permissionMode.inRestrictedTurn(parentId)));
+      (parentId !== undefined && host.permissionMode.restrictedNow(parentId));
     if (restricted) requireRepoConfigKeptOut(model);
     const asked = req.permissionMode ?? host.permissionMode.defaultFor(model);
     const permissionMode = restricted ? restriction(asked).permissionMode : asked;

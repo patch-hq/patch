@@ -304,12 +304,17 @@ export interface AddressBook {
   subscribe(
     chatId: string,
     trigger: JobTriggerInput,
-    rest: { filter: string | null; line: string; expiresAt?: number | undefined },
+    rest: {
+      filter: string | null;
+      line: string;
+      expiresAt?: number | undefined;
+      restricted?: true | undefined;
+    },
   ): Subscription;
   /** Changes a subscription's filter or line. */
   resubscribe(
     sub: Subscription,
-    change: { filter?: string; line?: string },
+    change: { filter?: string; line?: string; restricted?: true | undefined },
     by?: { person: boolean },
   ): Subscription;
   setOutsideAccess(id: string, access: OutsideAccess | null): boolean;

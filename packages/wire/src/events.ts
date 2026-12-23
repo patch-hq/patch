@@ -4934,6 +4934,8 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
       mark: z.string().min(1).optional(),
       /** A person gave this job or subscription full access. Absent on a marked fire: the run is restricted. */
       access: z.literal('full').optional(),
+      /** A restricted turn created or edited the job: its runs are restricted whatever was granted (protocol 22). */
+      restricted: z.literal(true).optional(),
     })
     .strict(),
   /**
@@ -4996,6 +4998,8 @@ export const ChatInputEvent = z
      * sidecar context.
      */
     source: ChatInputSource.optional(),
+    /** A restricted chat or turn sent or scheduled this: the turn it starts is restricted (protocol 22). */
+    restricted: z.literal(true).optional(),
     /**
      * A surface's statement that this text came from an MCP app it was drawing, not from the
      * person. The server replaces it with a `source` of kind `mcp-app`; a host never sees it.
@@ -5108,6 +5112,7 @@ export function ownsTurn(event: ChatInputEvent): boolean {
     event.trigger !== undefined ||
     event.source?.kind === 'job' ||
     event.source?.kind === 'pad' ||
+    event.restricted === true ||
     event.afterTurn === true
   );
 }
@@ -7502,6 +7507,8 @@ export const PatchSendToEvent = z
     confirmArchived: z.boolean().optional(),
     /** The sending chat, on the frame the server forwards to the owning host. Set only by the server. */
     source: ChatSource.optional(),
+    /** The sending chat or turn is restricted, so the turn this starts is too (protocol 22). */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type PatchSendToEvent = z.infer<typeof PatchSendToEvent>;
@@ -8189,6 +8196,8 @@ export const PatchWebhooksRequestEvent = z
     chatId: z.string().min(1),
     op: PatchWebhooksOp,
     body: z.unknown().optional(),
+    /** The calling chat or turn is restricted, and so is what it subscribes to (protocol 22). */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type PatchWebhooksRequestEvent = z.infer<typeof PatchWebhooksRequestEvent>;

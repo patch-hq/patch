@@ -52,6 +52,7 @@ export interface TurnRequest {
   drawnSeq?: number;
   jobTrigger?: boolean;
   job?: JobSource;
+  restricted?: true;
   from?: ChatSender;
   panel?: PanelSource;
   hookTrigger?: HookTriggerInfo;

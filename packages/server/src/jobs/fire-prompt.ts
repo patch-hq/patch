@@ -109,5 +109,6 @@ export function jobSource(job: Job, view: unknown, autonomy: string, mark?: stri
     autonomy,
     ...(withEvent ? { event: cappedEvent(view) } : {}),
     ...(mark !== undefined ? { mark } : {}),
+    ...(job.restricted ? { restricted: true as const } : {}),
   };
 }

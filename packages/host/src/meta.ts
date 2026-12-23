@@ -343,6 +343,8 @@ export const ChatMeta = z
     spawnedByChatId: z.string().min(1).optional(),
     /** Outside content created it: its folder's settings are never loaded (spec/08 § Outside content). */
     restricted: z.literal(true).optional(),
+    /** A restricted turn wrote the todo list: the turns it starts are restricted until it is done. */
+    todosRestricted: z.literal(true).optional(),
     /**
      * ms epoch the chat is snoozed until (spec/04 § Snooze), or `null`/absent
      * when it is not snoozed. Persisted so a snooze survives a host restart —

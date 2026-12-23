@@ -482,6 +482,7 @@ export class WebhookService {
     target: Target,
     filter: string,
     description: string,
+    restricted?: true,
   ): { subscription: WebhookSubscription; pending: boolean; target: { id: string; name: string } } {
     const resolved =
       target.kind === 'webhook' ? this.resolveAddress(target.id) : this.resolveGroup(target.id);
@@ -490,7 +491,7 @@ export class WebhookService {
       sub = this.deps.jobs.subscribe(
         chatId,
         { type: 'webhook', [target.kind === 'webhook' ? 'address' : 'group']: resolved.id },
-        { filter, line: description },
+        { filter, line: description, restricted },
       );
     } catch (err) {
       throw asServiceError(err);
@@ -505,7 +506,11 @@ export class WebhookService {
   updateSubscription(
     chatId: string,
     id: string,
-    change: { filter?: string | undefined; description?: string | undefined },
+    change: {
+      filter?: string | undefined;
+      description?: string | undefined;
+      restricted?: true | undefined;
+    },
   ): WebhookSubscription {
     const sub = this.subscriptionOf(chatId, id);
     try {
@@ -513,6 +518,7 @@ export class WebhookService {
         this.deps.jobs.resubscribe(sub, {
           ...(change.filter !== undefined ? { filter: change.filter } : {}),
           ...(change.description !== undefined ? { line: change.description } : {}),
+          restricted: change.restricted,
         }),
       );
     } catch (err) {

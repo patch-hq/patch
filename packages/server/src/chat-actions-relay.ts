@@ -18,7 +18,7 @@ import {
 } from '@patch/wire';
 import type { ChatState } from './chat-state.js';
 import type { HostLink } from './host-link.js';
-import { RESTRICTING_PROTOCOL } from './jobs/outside-access.js';
+import { RESTRICTED_CARRY_PROTOCOL, RESTRICTING_PROTOCOL } from './jobs/outside-access.js';
 import { switchOff, type ReachGate } from './reach-gate.js';
 import type { Registry } from './registry.js';
 
@@ -186,8 +186,16 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
         ...(event.revealTarget ? { reveal: true } : {}),
         ...(event.goal !== undefined ? { goal: event.goal } : {}),
+        ...(event.restricted ? { restricted: true as const } : {}),
       });
       respond({ queued: true, targetWasArchived, held: { hostName: registry.hostLabel(ownerId) } });
+      return;
+    }
+    if (event.restricted && hostLink.protocolOf(ownerId) < RESTRICTED_CARRY_PROTOCOL) {
+      refuse({
+        code: 'capability_unsupported',
+        message: `${registry.hostLabel(ownerId)} is too old to restrict a message from a restricted chat. Update it. Nothing was sent.`,
+      });
       return;
     }
     forward({ ...event, source }, fromHostId, ownerId, targetWasArchived);

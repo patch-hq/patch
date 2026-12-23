@@ -334,6 +334,7 @@ export class JobStore implements JobsInterface {
       ...(body.oneOff !== undefined ? { oneOff: body.oneOff } : {}),
       ...(body.wakeHost !== undefined ? { wakeHost: body.wakeHost } : {}),
       ...(body.group !== undefined ? { group: body.group } : {}),
+      ...(body.restricted ? { restricted: true as const } : {}),
       // `null` means "use the default" same as omitted, since a brand-new
       // job has no stored override to clear either way (spec/08 § Autonomy
       // prompt).
@@ -632,7 +633,12 @@ export class JobStore implements JobsInterface {
   subscribe(
     chatId: string,
     trigger: JobTriggerInput,
-    rest: { filter: string | null; line: string; expiresAt?: number | undefined },
+    rest: {
+      filter: string | null;
+      line: string;
+      expiresAt?: number | undefined;
+      restricted?: true | undefined;
+    },
   ): Subscription {
     if (rest.filter !== null) assertValidJobBody({ filter: rest.filter });
     const id = `j_${this.idGenerator()}`;
@@ -644,6 +650,7 @@ export class JobStore implements JobsInterface {
     const sub: Subscription = {
       id,
       chatId,
+      ...(rest.restricted ? { restricted: true as const } : {}),
       ...(target.kind === 'group' ? { group: target.id } : { address: target.id }),
       filter: rest.filter,
       line: rest.line,
@@ -656,7 +663,7 @@ export class JobStore implements JobsInterface {
 
   resubscribe(
     sub: Subscription,
-    change: { filter?: string; line?: string },
+    change: { filter?: string; line?: string; restricted?: true | undefined },
     by = { person: false },
   ): Subscription {
     if (change.filter !== undefined) assertValidJobBody({ filter: change.filter });
@@ -664,6 +671,7 @@ export class JobStore implements JobsInterface {
       ...sub,
       ...(change.filter !== undefined ? { filter: change.filter } : {}),
       ...(change.line !== undefined ? { line: change.line } : {}),
+      ...(change.restricted ? { restricted: true as const } : {}),
     };
     if (!by.person && (next.filter !== sub.filter || next.line !== sub.line)) {
       delete next.outsideAccess;
@@ -859,6 +867,7 @@ export class JobStore implements JobsInterface {
       // leaves the job's current group alone; `''` clears it — ordinary
       // string-field semantics, no separate null-to-clear convention.
       ...(body.group !== undefined ? { group: body.group } : {}),
+      ...(body.restricted ? { restricted: true as const } : {}),
       ...(body.autonomyPrompt !== undefined && body.autonomyPrompt !== null
         ? { autonomyPrompt: body.autonomyPrompt }
         : {}),

@@ -43,7 +43,8 @@ export function registerWebhooks(app: FastifyInstance, kit: RouteKit, deps: Webh
       const chatId = callerChat(req);
       let result: unknown;
       try {
-        result = await deps.webhooks.call(op, chatId, args);
+        const restricted = deps.daemon.permissionMode.restrictedNow(chatId);
+        result = await deps.webhooks.call(op, chatId, args, restricted);
       } catch (err) {
         if (err instanceof WebhooksError) throw refuse(STATUS[err.code] ?? 502, err.code, err);
         throw err;

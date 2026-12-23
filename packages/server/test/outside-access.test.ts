@@ -119,6 +119,45 @@ describe('what leaves for a host', () => {
   });
 });
 
+describe('what a restricted chat sent', () => {
+  const sent: WireEvent = {
+    type: 'chat.input',
+    chatId: 'c1',
+    message: 'm',
+    localId: 'l1',
+    restricted: true,
+  };
+  const got = async (protocol: number): Promise<WireEvent[]> => {
+    const frames: WireEvent[] = [];
+    const inbox = new HostInbox({ logger: pino({ level: 'silent' }) });
+    const link = newLink({ inbox });
+    const socket = {
+      OPEN: 1,
+      readyState: 1,
+      send: (text: string) => frames.push((JSON.parse(text) as { event: WireEvent }).event),
+      on: () => socket,
+      once: () => socket,
+      close: () => undefined,
+      terminate: () => undefined,
+      ping: () => undefined,
+    };
+    link.attach(socket as unknown as WebSocket, 'd1', { ...EPOCH, protocol });
+    frames.length = 0;
+    link.sendTo('d1', '_server', sent);
+    await new Promise((resolve) => setImmediate(resolve));
+    link.close();
+    return frames;
+  };
+
+  it('reaches a host that reads the flag', async () => {
+    expect(await got(22)).toEqual([sent]);
+  });
+
+  it('is withheld from a host that does not', async () => {
+    expect(await got(21)).toEqual([{ type: 'chat.report_seen_request', chatId: 'withheld' }]);
+  });
+});
+
 describe('the stored grant', () => {
   let dir: string;
   let store: JobStore;
@@ -230,5 +269,21 @@ describe('the stored grant', () => {
         }),
       ),
     ).toBe(false);
+  });
+});
+
+describe('a job a restricted turn wrote', () => {
+  it('stays restricted through later edits', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-restricted-job-'));
+    const store = new JobStore({ dataDir: dir, logger: pino({ level: 'silent' }) });
+    const job = store.create({
+      name: 'n',
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action: { type: 'message', chatId: 'c1', prompt: 'p' },
+      restricted: true,
+    });
+    expect(store.patch(job.id, { name: 'other' }, { person: true }).restricted).toBe(true);
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 });

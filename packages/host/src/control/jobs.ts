@@ -157,16 +157,24 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     return { ...written(req, body), ownerChatId: caller.chatId };
   };
 
+  /** A write by a restricted chat is marked so: the job's runs are restricted. */
+  const marked = <B extends object>(req: FastifyRequest, body: B): B & { restricted?: true } => {
+    const caller = callerOf(req);
+    return caller.kind === 'chat' && daemon.permissionMode.restrictedNow(caller.chatId)
+      ? { ...body, restricted: true as const }
+      : body;
+  };
+
   kit.cliRoute(app, jobsList, async ({ req }) => ({
     jobs: (await jobCall(() => deps.jobs.list())).filter((job) => mayManage(req, job)),
   }));
   kit.route(app, jobCreate, async ({ body, req }) => {
-    const job = await jobCall(() => deps.jobs.create(created(req, body)));
+    const job = await jobCall(() => deps.jobs.create(marked(req, created(req, body))));
     return { jobId: job.id, job };
   });
   kit.route(app, jobPatch, async ({ params, body, req }) => ({
     job: await jobCall(async () =>
-      deps.jobs.patch(await managed(req, params.id), written(req, body)),
+      deps.jobs.patch(await managed(req, params.id), marked(req, written(req, body))),
     ),
   }));
   kit.cliRoute(app, jobDelete, async ({ params, req }) => {
@@ -192,7 +200,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       throw refuse(400, 'invalid_input', err);
     }
     const { secret, expiresAt } = plan;
-    const job = await jobCall(() => deps.jobs.create(plan.job));
+    const job = await jobCall(() => deps.jobs.create(marked(body.chatId, plan.job)));
     return {
       ok: true,
       id: job.id,

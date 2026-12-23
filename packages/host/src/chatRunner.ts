@@ -246,7 +246,7 @@ export class Daemon implements ChatContext {
     // re-invokes the SAME chat (resuming its Claude session) — the agent declares
     // intent via patch_wake_me and ends its turn; the host does the waiting.
     this.wake = new WakeScheduler({
-      deliver: (chatId, message) => this.wakes.deliver(chatId, message),
+      deliver: (chatId, message, restricted) => this.wakes.deliver(chatId, message, restricted),
       dirForChat: (chatId) => chatDirOf(this.metaStore, chatId),
       allChatIds: () => this.startup.liveChatIds(),
       onPersisted: (chatId) => this.liveChats.add(chatId),
@@ -262,7 +262,7 @@ export class Daemon implements ChatContext {
     // itself owns the spawn, so it holds a real pid/pgid a native
     // Bash/Agent-run_in_background call never gives it (backgroundTaskStats.ts).
     this.watch = new WatchScheduler({
-      deliver: (chatId, message) => this.watches.deliver(chatId, message),
+      deliver: (chatId, message, restricted) => this.watches.deliver(chatId, message, restricted),
       dirForChat: (chatId) => chatDirOf(this.metaStore, chatId),
       allChatIds: () => this.startup.liveChatIds(),
       chatEnv: (chatId) => {

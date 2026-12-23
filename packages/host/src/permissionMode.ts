@@ -39,6 +39,8 @@ export class ChatPermissionMode {
   private readonly announcedDegrades = new Set<string>();
   /** Chats whose turn in hand is a restricted one. */
   private readonly restricted = new Set<string>();
+  /** Chats whose latest turn was a restricted one, for what follows it once it has settled. */
+  private readonly lastRestricted = new Set<string>();
 
   constructor(private readonly host: PermissionModeHost) {
     this.hostDefault = host.opts.permissionModeDefault ?? 'auto';
@@ -61,6 +63,16 @@ export class ChatPermissionMode {
 
   inRestrictedTurn(chatId: string): boolean {
     return this.restricted.has(chatId);
+  }
+
+  /** Whether what the chat sends or schedules now is restricted. */
+  restrictedNow(chatId: string): boolean {
+    return this.host.chatState.get(chatId)?.restricted === true || this.inRestrictedTurn(chatId);
+  }
+
+  /** The same for what follows a turn that is over: a hook's resubmit, a subagent's report. */
+  wasRestricted(chatId: string): boolean {
+    return this.host.chatState.get(chatId)?.restricted === true || this.lastRestricted.has(chatId);
   }
 
   turnSettled(chatId: string): void {
@@ -121,8 +133,10 @@ export class ChatPermissionMode {
     accessToken: string,
     restricted = false,
   ): SdkPermissionMode {
-    if (restricted) this.restricted.add(chatId);
-    else this.restricted.delete(chatId);
+    for (const set of [this.restricted, this.lastRestricted]) {
+      if (restricted) set.add(chatId);
+      else set.delete(chatId);
+    }
     const configured = this.running(chatId);
     const resolved =
       model === undefined ? { mode: configured } : resolvePermissionModeForModel(configured, model);

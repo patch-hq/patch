@@ -303,6 +303,8 @@ export interface ChatState {
   spawnedByChatId?: string;
   /** Mirrored from `meta.restricted`. */
   restricted?: true;
+  /** Mirrored from `meta.todosRestricted`. */
+  todosRestricted?: true;
   createdAt: number;
   /**
    * ms epoch of the user's own last activity on this chat (spec/14 § Sidebar
@@ -431,6 +433,7 @@ export function chatStateFromMeta(meta: NewChatMeta, now: number = Date.now()): 
     subagent: meta.subagent,
     ...(meta.spawnedByChatId !== undefined ? { spawnedByChatId: meta.spawnedByChatId } : {}),
     ...(meta.restricted ? { restricted: meta.restricted } : {}),
+    ...(meta.todosRestricted ? { todosRestricted: meta.todosRestricted } : {}),
   };
 }
 

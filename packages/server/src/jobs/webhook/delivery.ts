@@ -34,6 +34,7 @@ export class SubscriptionDelivery {
         name: sub.line,
         event: cappedEvent(request),
         mark: randomBytes(8).toString('hex'),
+        ...(sub.restricted ? { restricted: true as const } : {}),
       },
     });
   }

@@ -23,6 +23,7 @@ function asJob(s: Subscription): Job {
     subscription: true,
     ...(s.expiresAt !== undefined ? { expiresAt: s.expiresAt } : {}),
     ...(s.outsideAccess !== undefined ? { outsideAccess: s.outsideAccess } : {}),
+    ...(s.restricted ? { restricted: s.restricted } : {}),
     createdAt: s.createdAt,
     updatedAt: s.createdAt,
   } as Job;
@@ -44,6 +45,7 @@ export function withSubscriptionJobs<T extends JobsInterface & AddressBook>(stor
               filter: body.filter ?? null,
               line: body.name,
               expiresAt: body.expiresAt,
+              restricted: body.restricted,
             }),
           ),
     patch: (id, body: JobPatchBody, by) => {
@@ -55,6 +57,7 @@ export function withSubscriptionJobs<T extends JobsInterface & AddressBook>(stor
           {
             ...(typeof body.filter === 'string' ? { filter: body.filter } : {}),
             ...(body.name !== undefined ? { line: body.name } : {}),
+            restricted: body.restricted,
           },
           by,
         ),

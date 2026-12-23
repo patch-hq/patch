@@ -14,6 +14,9 @@ import {
   restriction,
 } from '../src/chat/restriction.js';
 import pino from 'pino';
+import { planWake, WakeRecord } from '../src/wake.js';
+import { chatInputToSendOptions, sendOptionsToChatInput } from '../src/sendOptions.js';
+import { isRestrictedEntry, Ledger } from '../src/session/ledger.js';
 import { ClaudeMcp } from '../src/claudeMcp/index.js';
 import { claudePaths } from '../src/claudeMcp/read.js';
 
@@ -108,5 +111,49 @@ describe('a folder kept out', () => {
     });
     expect(mcp.activeFor(repo)).toHaveLength(1);
     expect(mcp.activeFor(repo, { repo: false })).toEqual([]);
+  });
+});
+
+describe('what a restricted chat sends or schedules', () => {
+  const input = {
+    type: 'chat.input',
+    chatId: 'c1',
+    message: 'm',
+    localId: 'l1',
+    restricted: true,
+  } as const;
+
+  it('stays restricted whatever its source was granted', () => {
+    const job = { kind: 'job', jobId: 'j', restricted: true } as const;
+    expect(isRestrictedSource(job)).toBe(true);
+    expect(isRestrictedSource({ ...job, mark: 'm', access: 'full' })).toBe(true);
+  });
+
+  it('keeps the flag on its way to and from the queue', () => {
+    expect(sendOptionsToChatInput(chatInputToSendOptions(input))).toHaveProperty(
+      'restricted',
+      true,
+    );
+  });
+
+  it('is still restricted when the ledger is read again', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-restricted-ledger-'));
+    const path = join(dir, 'session.json');
+    new Ledger(path, 'b', () => 1).accept(
+      { localId: 'l1', uuid: 'u1', mode: 'normal', content: 'm' },
+      { restricted: true },
+    );
+    expect(new Ledger(path, 'b', () => 2).in('accepted').map(isRestrictedEntry)).toEqual([true]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('arms a restricted wake, in place of an identical unrestricted loop', () => {
+    const loop = { message: 'go', every: '10m' };
+    const open = planWake('c1', loop, 0, undefined);
+    if (!('rec' in open)) throw new Error('expected a record');
+    const again = planWake('c1', { ...loop, restricted: true }, 1, open.rec);
+    if (!('rec' in again)) throw new Error('expected the loop to be replaced');
+    expect(WakeRecord.parse(JSON.parse(JSON.stringify(again.rec))).restricted).toBe(true);
+    expect(planWake('c1', loop, 2, again.rec)).toHaveProperty('unchanged.restricted', true);
   });
 });
