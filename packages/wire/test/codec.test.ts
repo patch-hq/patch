@@ -2032,6 +2032,23 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     surfacePublicKey: 'pk',
     credential: 'jwt',
   },
+  'credential.request': {
+    type: 'credential.request',
+    requestId: 'r1',
+    hostId: 'host-a',
+    kind: 'claude',
+    id: 'acct-1',
+    purpose: 'chat turn',
+    chatId: 'c1',
+  },
+  'credential.response': { type: 'credential.response', requestId: 'r1', value: 'sample-value' },
+  'credential.usage_probe': { type: 'credential.usage_probe', hostId: 'host-a' },
+  'credential.usage_reading': {
+    type: 'credential.usage_reading',
+    hostId: 'host-a',
+    accountId: 'acct-1',
+    reading: { windows: {}, blocked: false, at: 1700000000 },
+  },
   'auth.revoked': { type: 'auth.revoked', reason: 'user-action' },
   'auth.expired': { type: 'auth.expired', reason: 'credential expired', protocol: 15 },
   'auth.ok': {

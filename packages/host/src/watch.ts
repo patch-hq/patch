@@ -46,6 +46,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import { DetachedProcesses } from './detachedProcess.js';
 import { prompts, type PromptStore } from './promptStore.js';
+import type { WatchLaunch } from './watchConfinement.js';
 
 /** A background task, persisted at `<chatDir>/watch/<taskId>.json`. */
 export const WatchRecord = z
@@ -116,6 +117,8 @@ export interface WatchSchedulerDeps {
   onPersisted?(chatId: string): void;
   /** What the chat's running list shows of its watches may have changed; `quiet` for output progress that is only worth showing now and then. */
   onChange?(chatId: string, opts?: { quiet?: boolean }): void;
+  /** What the command runs as under the chat's permission mode and sandbox; throws when it may not run. */
+  confine(chatId: string, command: string, cwd: string): WatchLaunch;
   now(): number;
   logger: Logger;
   /** Injectable so tests never spawn a real process. */
@@ -498,14 +501,16 @@ export class WatchScheduler {
     outputFile: string,
     exitFile: string,
   ): ChildProcess {
+    // Before the output file is opened: a refusal leaves nothing behind.
+    const run = this.deps.confine(chatId, command, cwd);
     rmSync(exitFile, { force: true });
     const fd = openSync(outputFile, 'a');
     let child: ChildProcess;
     try {
       child = this.detached.launch({
-        argv: ['sh', '-c', command],
+        argv: run.argv,
         exitFile,
-        cwd,
+        cwd: run.cwd,
         env: { ...process.env, ...this.deps.chatEnv(chatId) },
         stdio: ['ignore', fd, fd],
       });

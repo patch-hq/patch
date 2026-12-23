@@ -61,12 +61,14 @@ import { installShutdown } from './hostShutdown.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createMemorySync, withMemorySync } from './memorySync.js';
+import { ClaudeAccountEnv, withAccountEnv } from './claudeAccountEnv.js';
 import { createHostSettings } from './hostSettings.js';
 import { hostPromptSource, prompts } from './promptStore.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { mcpAppServers } from './mcpServers.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
 import { ProviderKeyStore } from './providerKeys.js';
+import { CredentialBroker } from './credentialBroker.js';
 import { claudeHomeFromProjectsRoot } from './claudeSettings.js';
 import { fileURLToPath } from 'node:url';
 import type { AudioServerHandle } from './audio/server.js';
@@ -153,6 +155,15 @@ async function startHost(
     send: (event) => link.send(event),
     isLinkOnline: () => greeting.online,
   };
+  // Every credential this host uses is asked for over the link (spec/10 § Credentials on a host).
+  const broker = new CredentialBroker({
+    hostId: selfHostId,
+    send: port.send,
+    isOnline: port.isLinkOnline,
+    logger,
+  });
+  providerKeys.attach((id, use) => broker.get('providerKey', id, use));
+  lifecycle.own('credential asks', 'work', () => broker.close());
   const memories = createMemorySync({
     hostId: selfHostId,
     logger,
@@ -168,7 +179,11 @@ async function startHost(
     emit,
   });
   const { oauth, rawSdkBackend, claudeAccounts, accountState } = booted;
-  const sdkBackend = withMemorySync(booted.sdkBackend, memories, logger);
+  const claudeAccountEnv = new ClaudeAccountEnv();
+  const sdkBackend = withAccountEnv(
+    withMemorySync(booted.sdkBackend, memories, logger),
+    claudeAccountEnv,
+  );
   /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
   const persistedHostState = hostStateStore.get();
@@ -189,6 +204,7 @@ async function startHost(
     lifecycle,
     settings,
     providerKeys,
+    broker,
     claudeAccounts,
     state: accountState,
     sdkBackend,
@@ -373,8 +389,6 @@ async function startHost(
     logger,
     lifecycle,
     settings,
-    claudeAccounts,
-    codexAccounts,
     releaseMemory: () => daemon.sessionTurns.releaseMemory(),
     ...port,
   });
@@ -435,6 +449,7 @@ async function startHost(
     },
     onAuthed: (send, greeting_) => {
       greeting.onAuthed(send, greeting_);
+      broker.connected();
       selfUpdate.serverRunning(greeting_.serverVersion);
       selfUpdate.checkNow();
       // The network is back for the server, so likely for the providers too.
@@ -641,6 +656,7 @@ async function startHost(
   });
 
   const snapshot = createSnapshotHost({
+    claudeAccountEnv,
     hostId: selfHostId,
     logger,
     patchHome: config.patchHome,
@@ -648,6 +664,7 @@ async function startHost(
     settings,
     hostStateStore,
     providerKeys,
+    broker,
     acpAccounts,
     acpRegistry,
     claudeAccounts,
@@ -737,6 +754,8 @@ async function startHost(
     serverAsk,
     sessions,
     snapshot,
+    broker,
+    adoptUsage: (accountId, reading) => claudeAccounts.usage.adopt(accountId, reading),
     audioRelayBridge,
     serverApiClient,
     meetings,

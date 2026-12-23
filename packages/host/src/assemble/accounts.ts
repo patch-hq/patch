@@ -15,6 +15,7 @@ import { ModelCatalog } from '../modelCatalog.js';
 import { ModelEndpointRegistry } from '../modelEndpoints.js';
 import { adapterForModel, type ProviderAdapters } from '../providerAdapters.js';
 import type { ProviderKeyStore } from '../providerKeys.js';
+import type { CredentialBroker } from '../credentialBroker.js';
 import type { SdkBackend } from '../sdkBackend.js';
 import type { ClaudeAccounts, HostSettings, Lifecycle, Port } from './types.js';
 import { withFolderTrust, type FolderTrust } from '../folderTrust.js';
@@ -26,6 +27,7 @@ export interface AccountsDeps {
   lifecycle: Lifecycle;
   settings: HostSettings;
   providerKeys: ProviderKeyStore;
+  broker: CredentialBroker;
   claudeAccounts: ClaudeAccounts;
   state: AccountState;
   sdkBackend: SdkBackend;
@@ -46,7 +48,11 @@ export interface AccountsDeps {
  */
 export function assembleAccounts(d: AccountsDeps) {
   const { patchHome, hostId, logger, settings } = d;
-  const modelEndpoints = new ModelEndpointRegistry();
+  const modelEndpoints = new ModelEndpointRegistry(
+    fetch,
+    async (id, purpose) => (await d.broker.get('endpointKey', id, { purpose })).value,
+  );
+  d.claudeAccounts.attachBroker(d.broker);
   const codexAccounts = new CodexAccounts({
     root: join(patchHome, 'openai'),
     hostId,
@@ -61,6 +67,7 @@ export function assembleAccounts(d: AccountsDeps) {
     onSignedIn: (requestId, account) =>
       d.send({ type: 'settings.account_signed_in', hostId, requestId, account }),
   });
+  codexAccounts.attachBroker(d.broker);
   d.lifecycle.own('codex accounts', 'edges', () => codexAccounts.close());
   const codexSessions = new CodexSessions(join(patchHome, 'openai-history'));
   const codexBackend = new CodexBackend(codexAccounts, codexSessions, modelEndpoints);
@@ -80,6 +87,7 @@ export function assembleAccounts(d: AccountsDeps) {
     logger,
     settings,
     providerKeys: d.providerKeys,
+    accountKey: async (id) => (await d.broker.get('acp', id, { purpose: 'acp agent' })).value,
     send: d.send,
     onChange: d.publishHost,
   });

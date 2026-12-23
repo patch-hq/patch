@@ -18,7 +18,7 @@ import type { McpServerTools } from '@patch/wire';
 import { ClaudeMcp } from '../src/claudeMcp/index.js';
 import { claudePaths, readClaudeMcp } from '../src/claudeMcp/read.js';
 import { writeClaudeMcp } from '../src/claudeMcp/write.js';
-import { setMcpOAuthCredentials, setMcpTokens } from '../src/mcpClient.js';
+import { setMcpOAuthCredentials, setMcpTokens } from './helpers/mcpCredentials.js';
 
 let home: string;
 const paths = () => claudePaths({}, home);

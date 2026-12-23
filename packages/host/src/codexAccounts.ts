@@ -10,8 +10,16 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { CodexRuntime } from './codexRuntime.js';
-import type { HostAccountEvent, HostBackendAddAccountEvent, SharedCodexAccount } from '@patch/wire';
-import { readCodexAuth, writeCodexAuth } from './sharedSettings.js';
+import type {
+  HeldCredentials,
+  HostAccountEvent,
+  HostBackendAddAccountEvent,
+  SharedCodexAccount,
+} from '@patch/wire';
+import { codexKeyringUser, readCodexAuth } from './sharedSettings.js';
+import type { CredentialBroker } from './credentialBroker.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { HeldAccount } from './accounts/accountChoice.js';
 import type { AccountLedger } from './accounts/ledger.js';
 import { recordRefusal } from './accounts/refusal.js';
@@ -109,22 +117,22 @@ interface Account {
   lastRaw?: Partial<Record<CodexWindowKey, CodexRawWindow>>;
   home: string;
   /**
-   * Where Codex keeps this login. `file` for every account the server sent
-   * (spec/01 § Settings): the login is the account's, so it travels as
-   * `auth.json`. `keyring` / `existing` only for a login this host held before
-   * settings were shared, until its snapshot replaces it.
+   * Where the login is. `server` for every account the server sent: this host
+   * holds none of it and asks as it starts a process (spec/10 § Credentials on a
+   * host). `file` while a sign-in run here is on its way to the server.
+   * `keyring` / `existing` only for a login this host held before settings were
+   * shared, until its snapshot replaces it.
    */
-  store: 'file' | 'keyring' | 'existing';
+  store: 'server' | 'file' | 'keyring' | 'existing';
+  /** Changes when the account is signed in again. */
+  rev?: string;
   kind: 'chatgpt' | 'apiKey';
   email?: string;
   usage?: HostAccountEvent['usage'];
   error?: string;
   identity?: string;
-  /**
-   * The login was refused as expired. While set, no Codex process is started
-   * for it: it is retried only once its `auth.json` changes (signed in again).
-   */
-  expired?: { auth: string | undefined };
+  /** The login was refused as expired: not used again until it is signed in again. */
+  expired?: boolean;
 }
 
 export const SIGN_IN_EXPIRED_MESSAGE = 'Sign-in expired. Sign in again in Settings.';
@@ -139,8 +147,11 @@ export const isTokenExpired = (message: string): boolean =>
  */
 export class CodexAccounts {
   private accounts: Account[] = [];
+  /** A sign-in's own process, until the server's account replaces it. */
   private clients = new Map<string, CodexClient>();
-  private processClients = new Set<CodexClient>();
+  /** Chats' processes, and the account each runs on. */
+  private processClients = new Map<CodexClient, string | undefined>();
+  private broker: CredentialBroker | undefined;
   private login: HostAccountEvent['login'];
   private pending:
     | {
@@ -165,6 +176,8 @@ export class CodexAccounts {
       ledger: AccountLedger;
       /** A sign-in run on this host completed: the login goes to the server. */
       onSignedIn?: (requestId: string, account: SharedCodexAccount) => void;
+      /** Remove Codex's keyring entry for a home (tests). */
+      deleteKeyring?: (user: string) => Promise<void>;
     },
   ) {
     this.runtime = new CodexRuntime(join(dirname(opts.root), 'backends/codex'), undefined, () =>
@@ -179,7 +192,8 @@ export class CodexAccounts {
       this.accounts = stored.map((a) => ({
         ...a,
         store: a.store ?? 'keyring',
-        connected: false,
+        // An account the server holds is signed in when the server last said so.
+        connected: a.store === 'server' && a.connected === true,
       }));
     }
     opts.ledger.onChange((ids) => {
@@ -187,15 +201,19 @@ export class CodexAccounts {
     });
   }
   private save(): void {
-    const metadata = this.accounts.map(({ id, label, home, store, kind, email, identity }) => ({
-      id,
-      label,
-      home,
-      store,
-      kind,
-      email,
-      identity,
-    }));
+    const metadata = this.accounts.map(
+      ({ id, label, home, store, kind, email, identity, connected, rev }) => ({
+        id,
+        label,
+        home,
+        store,
+        kind,
+        email,
+        identity,
+        connected,
+        rev,
+      }),
+    );
     writeFileSync(this.file + '.new', JSON.stringify(metadata), { mode: 0o600 });
     renameSync(this.file + '.new', this.file);
   }
@@ -203,44 +221,59 @@ export class CodexAccounts {
     const logger = this.opts.logger;
     return logger ? (line) => logger.warn({ accountId, codex: line }, 'codex: stderr') : undefined;
   }
-  private async externalAuth(
-    account: Account,
-  ): Promise<(() => Promise<{ accessToken: string; chatgptAccountId: string }>) | undefined> {
-    const raw = await readCodexAuth(account.home);
-    if (!raw || JSON.parse(raw).auth_mode !== 'chatgptAuthTokens') return undefined;
-    return async () => {
-      const auth = JSON.parse((await readCodexAuth(account.home)) ?? '{}');
-      if (!auth.tokens?.access_token || !auth.tokens?.account_id)
-        throw new Error('ChatGPT sign-in is unavailable. Sign in once in Settings.');
-      return { accessToken: auth.tokens.access_token, chatgptAccountId: auth.tokens.account_id };
+  /** Where the accounts the server holds get their credential. Once, before the link starts. */
+  attachBroker(broker: CredentialBroker): void {
+    this.broker = broker;
+  }
+
+  /** How a process of `account` signs in: from the server, asked as it starts. */
+  private signIn(account: Account): {
+    externalAuth?: (
+      refused?: boolean,
+    ) => Promise<{ accessToken: string; chatgptAccountId: string }>;
+    apiKey?: () => Promise<string>;
+  } {
+    if (account.store !== 'server') return {};
+    const ask = (refused?: boolean) => {
+      if (!this.broker) throw new Error('CodexAccounts used before attachBroker()');
+      return this.broker.get('codex', account.id, {
+        purpose: 'codex process',
+        ...(refused ? { renew: true } : {}),
+      });
+    };
+    if (account.kind === 'apiKey') return { apiKey: async () => (await ask()).value };
+    return {
+      externalAuth: async (refused) => {
+        const { value, chatgptAccountId } = await ask(refused);
+        if (!chatgptAccountId) throw new Error('The server sent no ChatGPT account id');
+        return { accessToken: value, chatgptAccountId };
+      },
     };
   }
-  private async client(account: Account): Promise<CodexClient> {
-    let client = this.clients.get(account.id);
-    if (client && !client.alive) {
+
+  private async openClient(
+    account: Account,
+    runner?: CodexRunner,
+    env: Record<string, string> = {},
+    config?: string[],
+  ): Promise<CodexClient> {
+    const client = new CodexClient({
+      executable: this.opts.executable ?? (await this.runtime.ensure()),
+      home: account.home,
+      credentialStore: account.store === 'server' ? 'ephemeral' : account.store,
+      ...this.signIn(account),
+      env,
+      ...(config !== undefined ? { config } : {}),
+      onStderr: this.stderrLogger(account.id),
+      ...runner,
+    });
+    try {
+      await client.start();
+      return client;
+    } catch (error) {
       await client.close();
-      this.clients.delete(account.id);
-      client = undefined;
+      throw error;
     }
-    if (!client) {
-      client = new CodexClient({
-        executable: this.opts.executable ?? (await this.runtime.ensure()),
-        home: account.home,
-        credentialStore: account.store,
-        externalAuth: await this.externalAuth(account),
-        onStderr: this.stderrLogger(account.id),
-      });
-      this.clients.set(account.id, client);
-      try {
-        await client.start();
-      } catch (error) {
-        this.clients.delete(account.id);
-        await client.close();
-        throw error;
-      }
-    }
-    await client.start();
-    return client;
   }
   report(): HostAccountEvent {
     const chatgpt = this.accounts.filter((a) => a.connected && a.kind === 'chatgpt');
@@ -277,69 +310,60 @@ export class CodexAccounts {
     }, 10 * 60_000);
     this.timer.unref();
   }
+  /**
+   * Read usage for the accounts a process is already running on. An idle account
+   * is not read: that would mean fetching its credential for no turn, so its
+   * figures keep the time they were taken.
+   */
   async refresh(): Promise<void> {
     for (const account of this.accounts) {
-      if (account.expired) {
-        if ((await readCodexAuth(account.home)) === account.expired.auth) continue;
-      }
-      try {
-        const client = await this.client(account);
-        const result = await client
-          .request('account/read', { refreshToken: false })
-          .catch((error) => {
-            account.connected = false;
-            throw error;
-          });
-        account.connected = Boolean(result.account) && result.account.type === account.kind;
-        if (result.account && !account.connected)
-          throw new Error('The login type changed. Reconnect this account in Settings.');
-        delete account.error;
-        delete account.expired;
-        if (result.account?.email) account.email = result.account.email;
-        if (account.connected && account.kind === 'chatgpt') {
-          const result = await client.request('account/rateLimits/read').catch((error) => {
-            if (isTokenExpired((error as Error).message)) throw error;
-            this.opts.logger?.warn(
-              { accountId: account.id, err: (error as Error).message },
-              'codex usage reading failed, keeping the last known usage',
-            );
-          });
-          if (!result) continue;
-          const now = Date.now();
-          const raw = codexRawWindows(result);
-          // Every reading, with the reset instant as ISO text, so a date that
-          // moves can be traced to OpenAI or to patch from the log alone.
-          this.opts.logger?.info(
-            {
-              accountId: account.id,
-              session: raw.session?.usedPercent,
-              sessionResetsAt: isoOrUndefined(raw.session?.resetsAt),
-              week: raw.week?.usedPercent,
-              weekResetsAt: isoOrUndefined(raw.week?.resetsAt),
-            },
-            'codex usage reading',
-          );
-          const usage = codexUsage(result, now, account.lastRaw);
-          account.lastRaw = raw;
-          account.usage = usage;
-          this.noteReading(account, usage, now);
-        }
-      } catch (error) {
-        const message = (error as Error).message;
-        if (isTokenExpired(message)) await this.markExpired(account, message);
-        else account.error = message;
-      }
+      if (account.kind !== 'chatgpt' || account.expired) continue;
+      const running = [...this.processClients].find(
+        ([client, id]) => id === account.id && client.alive,
+      );
+      if (running) await this.readUsage(account, running[0]);
     }
     this.opts.onChange();
+  }
+
+  private async readUsage(account: Account, client: CodexClient): Promise<void> {
+    try {
+      const result = await client.request('account/rateLimits/read');
+      delete account.error;
+      const now = Date.now();
+      const raw = codexRawWindows(result);
+      // Every reading, with the reset instant as ISO text, so a date that
+      // moves can be traced to OpenAI or to patch from the log alone.
+      this.opts.logger?.info(
+        {
+          accountId: account.id,
+          session: raw.session?.usedPercent,
+          sessionResetsAt: isoOrUndefined(raw.session?.resetsAt),
+          week: raw.week?.usedPercent,
+          weekResetsAt: isoOrUndefined(raw.week?.resetsAt),
+        },
+        'codex usage reading',
+      );
+      const usage = codexUsage(result, now, account.lastRaw);
+      account.lastRaw = raw;
+      account.usage = usage;
+      this.noteReading(account, usage, now);
+    } catch (error) {
+      const message = (error as Error).message;
+      if (isTokenExpired(message)) await this.markExpired(account, message);
+      else
+        this.opts.logger?.warn(
+          { accountId: account.id, err: message },
+          'codex usage reading failed, keeping the last known usage',
+        );
+    }
   }
   /** Stop using a refused login: no process, one log line, flagged for the UI and a notification. */
   private async markExpired(account: Account, message: string): Promise<void> {
     account.connected = false;
     account.error = SIGN_IN_EXPIRED_MESSAGE;
     await this.closeClient(account.id);
-    // Read after the process is gone: Codex may rewrite auth.json on its way
-    // out, and that rewrite must not look like a fresh sign-in.
-    account.expired = { auth: await readCodexAuth(account.home) };
+    account.expired = true;
     this.opts.logger?.error(
       { accountId: account.id, err: message },
       'codex: sign-in expired, account paused until signed in again',
@@ -374,7 +398,8 @@ export class CodexAccounts {
     this.opts.onChange();
     let client: CodexClient;
     try {
-      client = await this.client(account);
+      client = await this.openClient(account);
+      this.clients.set(account.id, client);
     } catch (e) {
       this.login = { requestId, status: 'failed', error: (e as Error).message };
       this.opts.logger?.error(
@@ -432,7 +457,6 @@ export class CodexAccounts {
           this.save();
           const authJson = await readCodexAuth(account.home);
           if (!authJson) throw new Error('Codex signed in but wrote no auth.json');
-          this.authSeen.set(account.id, authJson);
           this.opts.onSignedIn?.(requestId, {
             id: account.id,
             label: account.label,
@@ -471,7 +495,6 @@ export class CodexAccounts {
         await client.close();
       }
       this.opts.onChange();
-      if (success) void this.refresh();
     };
     // Codex sends login/completed BEFORE its auth manager reloads the new
     // credential, and account/updated after (app-server account_processor.rs).
@@ -563,76 +586,71 @@ export class CodexAccounts {
     }
   }
   /**
-   * Replace the list with the server's (spec/01 § Settings). Each login is
-   * written where a file-store Codex reads it; a client whose login changed is
-   * restarted so its next request uses the new one, and one for an account the
-   * server no longer holds is closed.
+   * Replace the list with the server's (spec/01 § Settings). Any login this host
+   * still has on disk or in the keyring is removed: the server holds them.
    */
-  async applyShared(shared: readonly SharedCodexAccount[]): Promise<void> {
+  async applyShared(shared: HeldCredentials['codex']): Promise<void> {
     const previous = new Map(this.accounts.map((a) => [a.id, a]));
     const next: Account[] = [];
+    const failed: string[] = [];
+    const remove = async (account: Pick<Account, 'home' | 'store' | 'label'>): Promise<void> => {
+      // `existing` is the person's own Codex login, which is not ours to delete.
+      if (account.store === 'existing') return;
+      try {
+        await this.removeLogin(account);
+      } catch (err) {
+        failed.push(`${account.label}: ${(err as Error).message}`);
+      }
+    };
     for (const s of shared) {
       const before = previous.get(s.id);
       const home = join(this.opts.root, s.id);
-      const changed = s.authJson !== null && (await readCodexAuth(home)) !== s.authJson;
-      if (before && before.home !== home && existsSync(join(before.home, 'auth.json')))
-        unlinkSync(join(before.home, 'auth.json'));
-      if (s.authJson === null && existsSync(join(home, 'auth.json')))
-        unlinkSync(join(home, 'auth.json'));
-      if (s.authJson !== null && changed) writeCodexAuth(home, s.authJson);
-      if (s.authJson !== null) this.authSeen.set(s.id, s.authJson);
-      if (changed || s.authJson === null || before?.store !== 'file') await this.closeClient(s.id);
+      const changed = before !== undefined && (before.store !== 'server' || before.rev !== s.rev);
+      if (before && before.store !== 'server') await remove(before);
+      await remove({ home, store: 'file', label: s.label });
+      if (changed || !s.connected) await this.closeClient(s.id);
       next.push({
         id: s.id,
         label: s.label,
         home,
-        store: 'file',
+        store: 'server',
         kind: s.kind,
+        ...(s.rev !== undefined ? { rev: s.rev } : {}),
         ...(s.auto !== undefined ? { auto: s.auto } : {}),
         ...(s.email ? { email: s.email } : {}),
         ...(s.identity ? { identity: s.identity } : {}),
         // A disconnected account stays listed and resolves nothing.
-        connected: s.authJson !== null && (before?.connected ?? false),
+        connected: s.connected && !(before?.expired && !changed),
         ...(before?.usage ? { usage: before.usage } : {}),
-        ...(s.authJson === null ? { error: 'Disconnected' } : {}),
-        ...(s.authJson !== null && before?.expired && !changed
-          ? { expired: before.expired, error: SIGN_IN_EXPIRED_MESSAGE }
+        ...(!s.connected ? { error: 'Disconnected' } : {}),
+        ...(s.connected && before?.expired && !changed
+          ? { expired: true, error: SIGN_IN_EXPIRED_MESSAGE }
           : {}),
       });
     }
-    for (const id of previous.keys()) {
-      if (!next.some((a) => a.id === id)) await this.closeClient(id);
+    for (const [id, account] of previous) {
+      if (next.some((a) => a.id === id)) continue;
+      await this.closeClient(id);
+      await remove(account);
     }
     this.accounts = next;
     this.save();
     this.opts.onChange();
-    await this.refresh();
+    if (failed.length > 0) throw new Error(`a stored login was not removed: ${failed.join('; ')}`);
+  }
+
+  private async removeLogin(account: Pick<Account, 'home' | 'store'>): Promise<void> {
+    const file = join(account.home, 'auth.json');
+    if (existsSync(file)) unlinkSync(file);
+    if (account.store !== 'keyring') return;
+    const user = codexKeyringUser(account.home);
+    await (this.opts.deleteKeyring ?? deleteCodexKeyring)(user);
   }
 
   private async closeClient(id: string): Promise<void> {
     const client = this.clients.get(id);
     this.clients.delete(id);
     if (client) await client.close();
-  }
-
-  /** Last `auth.json` this host sent or received per account, to spot a refresh. */
-  private readonly authSeen = new Map<string, string>();
-
-  /**
-   * Logins Codex refreshed on this host since they were last sent or received.
-   * Each is returned once; the caller sends it to the server.
-   */
-  async refreshedLogins(): Promise<{ accountId: string; authJson: string; email?: string }[]> {
-    const out: { accountId: string; authJson: string; email?: string }[] = [];
-    for (const a of this.accounts) {
-      if (a.store !== 'file') continue;
-      const current = await readCodexAuth(a.home);
-      if (current === undefined || current === this.authSeen.get(a.id)) continue;
-      if (JSON.parse(current).auth_mode === 'chatgptAuthTokens') continue;
-      this.authSeen.set(a.id, current);
-      out.push({ accountId: a.id, authJson: current, ...(a.email ? { email: a.email } : {}) });
-    }
-    return out;
   }
 
   /** The logins as the chooser sees them: `codex`, or `codex:chatgpt` / `codex:apiKey` for one kind. */
@@ -661,23 +679,11 @@ export class CodexAccounts {
       });
   }
 
-  /**
-   * Whether a login is connected is only known once its Codex process has been
-   * asked, and nothing has been on a host that has just started: a turn resumed
-   * at boot would read "not connected" for a login that is fine.
-   */
-  async ensureConnected(kind: 'chatgpt' | 'apiKey'): Promise<void> {
-    if (!this.accounts.some((a) => a.kind === kind && a.connected)) await this.refresh();
-  }
-
-  /** The Codex process of the account a turn was given. */
-  async clientFor(
-    id: string,
-    kind: 'chatgpt' | 'apiKey',
-  ): Promise<{ accountId: string; client: CodexClient }> {
+  /** The account a turn was given, still held and signed in. */
+  chosen(id: string, kind: 'chatgpt' | 'apiKey'): string {
     const account = this.accounts.find((a) => a.id === id && a.kind === kind && a.connected);
     if (!account) throw new Error('The OpenAI account chosen for this turn is no longer available');
-    return { accountId: account.id, client: await this.client(account) };
+    return account.id;
   }
 
   /** A turn on this account was refused for want of credit; its usage is read again, which is what says by which window. */
@@ -694,24 +700,9 @@ export class CodexAccounts {
   ): Promise<CodexClient> {
     const account = this.accounts.find((a) => a.id === id);
     if (!account) throw new Error('OpenAI account was disconnected');
-    const client = new CodexClient({
-      executable: this.opts.executable ?? (await this.runtime.ensure()),
-      home: account.home,
-      credentialStore: account.store,
-      externalAuth: await this.externalAuth(account),
-      env,
-      config,
-      onStderr: this.stderrLogger(account.id),
-      ...runner,
-    });
-    try {
-      await client.start();
-      this.processClients.add(client);
-      return client;
-    } catch (error) {
-      await client.close();
-      throw error;
-    }
+    const client = await this.openClient(account, runner, env, config);
+    this.processClients.set(client, id);
+    return client;
   }
   /**
    * A session on a model endpoint (`modelEndpoints.ts`): no Codex login at all,
@@ -735,7 +726,7 @@ export class CodexAccounts {
     });
     try {
       await client.start();
-      this.processClients.add(client);
+      this.processClients.set(client, undefined);
       return client;
     } catch (error) {
       await client.close();
@@ -751,6 +742,13 @@ export class CodexAccounts {
     return join(this.opts.root, 'endpoints');
   }
   async releaseClient(client: CodexClient): Promise<void> {
+    const id = this.processClients.get(client);
+    const account = this.accounts.find((a) => a.id === id);
+    // Its last chance to say what it has used: the next process may be days off.
+    if (account?.kind === 'chatgpt' && !account.expired && client.alive) {
+      await this.readUsage(account, client);
+      this.opts.onChange();
+    }
     this.processClients.delete(client);
     await client.close();
   }
@@ -766,8 +764,10 @@ export class CodexAccounts {
     for (const kind of ['chatgpt', 'apiKey'] as const) {
       const account = this.accounts.find((a) => a.connected && a.kind === kind);
       if (!account) continue;
-      const client = await this.client(account);
-      const result = await client.request('model/list', { includeHidden: false });
+      const client = await this.openClient(account);
+      const result = await client
+        .request('model/list', { includeHidden: false })
+        .finally(() => client.close());
       models.push(
         ...result.data.map((m: RpcObject) => ({
           id: (kind === 'apiKey' ? 'openai/api/' : 'openai/') + m.model,
@@ -817,8 +817,22 @@ export class CodexAccounts {
   async close(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     await this.cancel();
-    await Promise.all([...this.processClients].map((c) => c.close()));
+    await Promise.all([...this.processClients.keys()].map((c) => c.close()));
     this.processClients.clear();
     await Promise.all([...this.clients.values()].map((c) => c.close()));
+  }
+}
+
+async function deleteCodexKeyring(user: string): Promise<void> {
+  const run = promisify(execFile);
+  try {
+    if (process.platform === 'darwin')
+      await run('security', ['delete-generic-password', '-s', 'Codex Auth', '-a', user]);
+    else await run('secret-tool', ['clear', 'service', 'Codex Auth', 'username', user]);
+  } catch (err) {
+    // There was none to remove: `security` says so with 44, `secret-tool` with 1 and nothing.
+    const { code, stderr } = err as { code?: number | string; stderr?: string };
+    if (code === 44 || (code === 1 && !stderr?.trim())) return;
+    throw err;
   }
 }

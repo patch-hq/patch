@@ -49,7 +49,7 @@ nothing downloaded (`07-voice-app.md`). The large weights stay out
 
 Two install routes:
 
-1. `curl … | sh -s -- --join <code>` on any host with a shell. The code is
+1. `curl … | PATCH_JOIN_CODE='<code>' sh` on any host with a shell. The code is
    the single-use one in the command a surface shows (`10-auth.md` § Host
    registration). The installer redeems it against the server's address, or
    through the server's relay when the code names one, in which case it records
@@ -396,12 +396,12 @@ the Gemini key check); the shared `acpAgents` setting adds agents or replaces
 one by id. Its models are `acp/<agent>/<model>`.
 
 An agent's credential is, in order: the key of one of its ACP accounts, which
-the server holds encrypted and sends with every settings snapshot (`10-auth.md`
-§ Backend credentials), chosen per turn by the shared account order and the ACP
+the server holds encrypted and hands to the host as a turn uses it (`10-auth.md`
+§ Credentials on a host), chosen per turn by the shared account order and the ACP
 account strategy and skipping an account the agent refused as limited or signed
 out (§ Choosing an account there); or a shared provider key mapped to the same
-variable. The host keeps the accounts it
-was last sent in memory and asks the agent again when they change.
+variable. The host keeps the list of accounts it
+was last sent in memory and asks the agent again when it changes.
 
 - A host offers the agents whose command it has. It asks each one, over
   `initialize` and a `session/new` in a scratch folder that never sends a
@@ -477,7 +477,7 @@ ChatGPT sign-in; an Anthropic-compatible one runs in Claude Code, pointed at it
 with `ANTHROPIC_BASE_URL`, with no Claude account: the turn carries the endpoint's
 key (or a placeholder for a keyless endpoint) and never a Claude credential, so a
 Claude login stored on the host is never sent to the endpoint. The list is a shared setting;
-a key is a shared secret, written once, sent to hosts in the snapshot and never
+a key is a shared secret, written once, handed to a host as a turn uses it and never
 shown again. The models an endpoint names, or else lists at `/models` (`/v1/models` for an Anthropic-compatible one, whose base URL has no version), appear
 under its harness in the catalogue, and an unreachable endpoint is reported
 against that harness, naming it. Titles and goal checks for a chat on an
@@ -751,7 +751,8 @@ components), so a download started on a phone is visible on the desktop.
 
 Each host advertises the components it has. A surface disables an affordance
 whose component is missing and names what is needed. An interrupted download
-resumes, and a component counts as installed once its size and digest verify.
+resumes, and a component counts as installed once every file matches the size
+and sha256 this build pins for it (`11-deployment.md` § Release verification).
 
 Remote backends install nothing: with the speech engine set to Groq, STT is a cloud
 call.
@@ -1223,7 +1224,9 @@ installation), and two parts of it belong to the account, not to one host:
   its own `~/.claude/settings.json` when a snapshot arrives. It records which
   keys it has laid down (`claudeSettingsManagedKeys` in `host.json`), removes
   one that has left the shared text, and never touches a key the shared text
-  has not named, so a host's own keys survive.
+  has not named, so a host's own keys survive. The text a host gets has no `env`
+  block: Patch asks for that as it starts a run (`10-auth.md` § Credentials on
+  a host).
 - Memory entries: Claude Code's persistent-memory files, one per topic, under
   each project's `~/.claude/projects/<project>/memory/` with a `MEMORY.md`
   index. The server holds the account's memories (`memories.jsonl`, append-only,
@@ -1256,15 +1259,15 @@ no separate store of secrets: a remote MCP server's token is the account's too
 (§ MCP servers).
 
 Provider keys are shared settings (`01-server.md` § Settings): set once in
-Settings → Connected services, held on the server, and sent to every host in
-each settings snapshot. A host has no key of its own: no key file, no
+Settings → Connected services, held on the server. Each settings snapshot says
+which keys exist, and a host asks for one as it uses it (`10-auth.md` §
+Credentials on a host). A host has no key of its own: no key file, no
 environment variable, no setting. So any host can run any engine the account
 has a key for, and the one thing a person does is add the key.
 
-- The host holds the latest snapshot's keys in memory, replaced whole by the
-  next snapshot. A host that restarts while the server is away holds none until
-  it hears from the server again; a session that needs one is refused naming
-  the key, never run on another.
+- The host holds a key in memory for 2 minutes after its last use, and drops
+  it at once when a snapshot says it changed or went. A session opened while
+  the server is away waits for the key and runs when the server is back.
 - Everything that uses a key reads it when it opens a session or sends a
   request, so a new snapshot takes effect for the next session with no restart.
   A host reports nothing about keys: surfaces read which keys the account holds
@@ -1443,6 +1446,19 @@ While a background task is still running, the agent layer streams its output to 
 The host answers a surface's request for what a set of running background tasks are costing the host, named by those same background ids. Every process in a backgrounded command's tree holds that task's output file open as both its standard output and its standard error, so the processes holding that file open are the task's processes; the task's cost is theirs summed. CPU is each process's share of one core averaged over its own lifetime, as the host's process table reports it — an average rather than an instant, because a number resampled every few seconds jitters without saying anything a reader can use. Memory is resident set size, which is current by nature.
 
 A task with no such process is reported as unmeasured, not as zero: a backgrounded sub-agent runs inside the agent process and only links its transcript into the tasks directory, and a command whose processes have already exited leaves the file behind. Zero is a measurement, and a task that is genuinely working must never be indistinguishable from one that could not be measured (`principles.md`).
+
+**A watch is a shell command in its chat.** It runs under the same permission decision and the same sandbox, or it is refused with the reason, which the agent gets as the tool's error. The host applies this when a watch starts, whoever asked, and again before a reboot re-runs one (a refused re-run is reported in the chat).
+
+| Chat                                                                    | What a watch does                                                                                                                                                                 |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plan mode                                                               | Refused.                                                                                                                                                                          |
+| Claude, default or accept edits                                         | The user is asked first, on a Bash permission card showing the command, even if a standing rule allows the tool.                                                                  |
+| Claude, auto                                                            | The classifier rules on the call.                                                                                                                                                 |
+| Claude, with `sandbox.enabled` in its managed, project or user settings | Refused in every mode: the host cannot run a command inside Claude's sandbox.                                                                                                     |
+| Claude, bypass                                                          | Runs unasked.                                                                                                                                                                     |
+| Codex, default or accept edits                                          | Runs inside `codex sandbox` with the `:workspace` profile on the chat's folder: no network, and no writes outside the folder and temporary folders. No user Codex config is read. |
+| Codex, bypass                                                           | Runs unasked.                                                                                                                                                                     |
+| Any other agent                                                         | Bypass only; refused in the other modes.                                                                                                                                          |
 
 A `patch_watch` task must be given a `timeoutSec`; the host kills the task's whole process group when it is exceeded and delivers a `[watch]` message saying it timed out. Whatever the task prints is its progress: the last non-empty line of its output, and when it was written, are reported with each task so a surface can show it beside the elapsed time (`14-design-web.md` § Main chat panel — Background task bar). A task that prints nothing for an hour is flagged amber on the bar. A task may also be started with `wakeOnMatch`, a regular expression: while it keeps running, each complete output line that matches wakes the owning chat with a `[watch]` message carrying the matching lines (batched per poll, at most 20 per message), for monitors that stay up after an alert. Output is scanned incrementally from a persisted offset, a half-written line is never matched, and an invalid expression is refused when the task starts. The exit message is unaffected. At each check-in interval a task is still running (default one hour, a host setting; the agent may give a different `checkInMinutes` when it starts the task, and the user may change it from the bar, which restarts the clock), the host sends the owning chat a `[watch]` check-in asking whether it is still working as intended; the prompt text is a setting too, with `{description}`, `{running}`, `{lastOutput}` and `{taskId}` filled in. Each running task reports when its next check-in is due, and the bar shows it as `next check-in at HH:MM`; clicking it opens a field to change the interval. The interval and the prompt are host settings.
 

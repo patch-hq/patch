@@ -127,7 +127,12 @@ export class CodexClient {
       executable?: string;
       credentialStore?: 'keyring' | 'ephemeral' | 'existing' | 'file';
       timeoutMs?: number;
-      externalAuth?: () => Promise<{ accessToken: string; chatgptAccountId: string }>;
+      externalAuth?: (
+        /** Codex says the token it has was refused. */
+        refused?: boolean,
+      ) => Promise<{ accessToken: string; chatgptAccountId: string }>;
+      /** An API-key account's key, handed to app-server at sign-in and written nowhere. */
+      apiKey?: () => Promise<string>;
       /** `key=value` overrides app-server is started with. */
       config?: string[];
       /** Added to app-server's environment: a model endpoint's key (`modelEndpoints.ts`), the chat's token. */
@@ -180,7 +185,7 @@ export class CodexClient {
     const appArgs = [
       'app-server',
       '--stdio',
-      ...(this.options.externalAuth
+      ...(this.options.externalAuth || this.options.apiKey
         ? ['-c', 'cli_auth_credentials_store="ephemeral"']
         : this.options.credentialStore === 'existing'
           ? []
@@ -253,6 +258,11 @@ export class CodexClient {
         type: 'chatgptAuthTokens',
         ...(await this.options.externalAuth()),
       });
+    } else if (this.options.apiKey) {
+      await this.request('account/login/start', {
+        type: 'apiKey',
+        apiKey: await this.options.apiKey(),
+      });
     }
   }
   private reportDurableStderr(durable: SessionRunner): void {
@@ -275,7 +285,7 @@ export class CodexClient {
     }
     if (typeof msg.method === 'string') {
       if (msg.method === 'account/chatgptAuthTokens/refresh' && this.options.externalAuth) {
-        this.options.externalAuth().then(
+        this.options.externalAuth(true).then(
           (tokens) => this.respond(msg.id, tokens),
           (error: Error) => this.respond(msg.id, undefined, error.message),
         );

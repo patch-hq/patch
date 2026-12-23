@@ -41,6 +41,11 @@ export class SettingsStore {
    * `host.host`, still carries the host's own Bedrock accounts.
    */
   bedrockHosts = new Set<string>();
+  /**
+   * Hosts that have spoken protocol 21: they are never sent a credential in a
+   * snapshot again, whatever protocol a later hello claims. Persisted.
+   */
+  heldHosts = new Set<string>();
   /** The one state per account (spec/10 § Account states). */
   readonly accountStates: AccountStateTracker;
   /** Held in memory and shown beside the accounts and keys they are about. */
@@ -71,9 +76,11 @@ export class SettingsStore {
       const state = JSON.parse(readFileSync(this.statePath, 'utf8')) as {
         version?: number;
         bedrockHosts?: string[];
+        heldHosts?: string[];
       };
       this.version = state.version ?? 0;
       this.bedrockHosts = new Set(state.bedrockHosts ?? []);
+      this.heldHosts = new Set(state.heldHosts ?? []);
     }
     this.accountStates = new AccountStateTracker({
       path: join(opts.dataDir, 'account-states.json'),
@@ -182,7 +189,15 @@ export class SettingsStore {
     writeAtomic(this.settingsPath, JSON.stringify(this.settings, null, 2));
     writeAtomic(
       this.statePath,
-      JSON.stringify({ version: this.version, bedrockHosts: [...this.bedrockHosts] }, null, 2),
+      JSON.stringify(
+        {
+          version: this.version,
+          bedrockHosts: [...this.bedrockHosts],
+          heldHosts: [...this.heldHosts],
+        },
+        null,
+        2,
+      ),
     );
     if (opts.secrets) {
       if (this.problem !== undefined || !this.key) {

@@ -1,6 +1,5 @@
 // Which folders' own settings, hooks, skills and instructions a chat loads (spec/04 § Folder trust).
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -9,6 +8,7 @@ import { z } from 'zod';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { expandHome } from './expandHome.js';
 import type { SdkBackend, SdkRunOptions } from './sdkBackend.js';
+import { worktreeListSync } from './safeGit.js';
 
 const TrustFile = z.object({ folders: z.array(z.string().min(1)) }).strict();
 
@@ -149,7 +149,7 @@ export function upward(dir: string): string[] {
 
 /** Every worktree a trusted repository lists. */
 function listWorktrees(repo: string): string[] {
-  return execFileSync('git', ['-C', repo, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' })
+  return worktreeListSync(repo)
     .split('\n')
     .filter((line) => line.startsWith('worktree '))
     .map((line) => line.slice('worktree '.length));

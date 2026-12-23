@@ -359,6 +359,8 @@ export interface SdkRunOptions {
    * No Claude account is used.
    */
   modelEndpoint?: { baseUrl: string; key?: string };
+  /** The `env` of the account's shared Claude settings, which this host does not keep on disk. */
+  accountEnv?: Record<string, string>;
 }
 
 export interface SdkBackend {

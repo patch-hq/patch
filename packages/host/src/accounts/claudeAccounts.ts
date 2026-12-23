@@ -12,7 +12,7 @@ import {
   rateLimitWindowBlocks,
   type HostAccountEvent,
   type SettingsSnapshotEvent,
-  type SharedSecrets,
+  type HeldCredentials,
   type WireEvent,
 } from '@patch/wire';
 import { AccountUsageTracker } from '../accountUsage.js';
@@ -32,11 +32,12 @@ import type { HeldAccount } from './accountChoice.js';
 import type { AccountState } from './accountState.js';
 import { BedrockCaps } from './claudeCaps.js';
 import { claudeHeldAccounts, claudeLimitInfo } from './claudeHeld.js';
+import type { CredentialBroker, CredentialUse } from '../credentialBroker.js';
 import { buildClaudeReport } from './claudeReport.js';
 
 type Store = NonNullable<ReturnType<typeof readPatchStore>>;
 type StoredAccount = Store['accounts'][number];
-type SharedClaude = SharedSecrets['claude'];
+type SharedClaude = HeldCredentials['claude'];
 
 export interface ClaudeAccountsOptions {
   logger: Logger;
@@ -67,7 +68,8 @@ export class ClaudeAccounts {
   readonly #caps: BedrockCaps;
   readonly usage: AccountUsageTracker;
   readonly #signIn: BedrockSignIn;
-  readonly resolveOAuth: ReturnType<typeof makeResolveOAuth>;
+  readonly #localOAuth: ReturnType<typeof makeResolveOAuth>;
+  #broker: CredentialBroker | undefined;
   readonly #o: ClaudeAccountsOptions;
   #late: ClaudeAccountsLate | undefined;
   #credentialOk: boolean;
@@ -83,7 +85,7 @@ export class ClaudeAccounts {
       const mine = new Set(this.#storedAccounts().map((a) => a.id));
       if (ids.some((id) => mine.has(id))) this.#publish();
     });
-    this.resolveOAuth = makeResolveOAuth({
+    this.#localOAuth = makeResolveOAuth({
       sdkBackend: o.sdkBackend,
       logger: o.logger,
       ...(o.claudeCredentialsPath !== undefined
@@ -100,6 +102,8 @@ export class ClaudeAccounts {
       // Never a Bedrock account: its probe would be a paid call (spec/10 § Usage).
       accounts: () => this.#storedAccounts().filter((a) => !a.bedrock),
       tokenFor: async (accountId) => {
+        // The server probes an account it holds (spec/10 § Usage).
+        if (this.#heldOn(accountId)) return undefined;
         const resolved = await this.resolveOAuth(accountId);
         return resolved.ok ? resolved.accessToken : undefined;
       },
@@ -147,6 +151,45 @@ export class ClaudeAccounts {
     this.#o.lifecycle.own('credential check timer', 'work', () => clearInterval(timer));
   }
 
+  /** Where the accounts the server holds get their credential. Once, before the link starts. */
+  attachBroker(broker: CredentialBroker): void {
+    this.#broker = broker;
+  }
+
+  /** The stored account `accountId` names (the default one when unnamed), when the server holds it. */
+  #heldOn(accountId: string | undefined): StoredAccount | undefined {
+    const store = this.#store();
+    const id = accountId ?? store?.activeAccountId;
+    const account = store?.accounts.find((a) => a.id === id);
+    return account?.held ? account : undefined;
+  }
+
+  /**
+   * The token one piece of work runs on: asked of the server for an account it
+   * holds, else read from this host's own login (a host with no accounts).
+   */
+  readonly resolveOAuth = async (
+    accountId?: string,
+    use?: Partial<CredentialUse>,
+  ): Promise<
+    { ok: true; accessToken: string; expiresAt?: number } | { ok: false; reason: string }
+  > => {
+    const account = this.#o.sdkBackend === 'real' ? this.#heldOn(accountId) : undefined;
+    if (!account) return this.#localOAuth(accountId);
+    if (!this.#broker) throw new Error('ClaudeAccounts used before attachBroker()');
+    try {
+      const { value } = await this.#broker.get('claude', account.id, { purpose: 'turn', ...use });
+      return { ok: true, accessToken: value };
+    } catch (err) {
+      return { ok: false, reason: `${account.label}: ${(err as Error).message}` };
+    }
+  };
+
+  /** Whether the default login is usable, without asking the server for a token. */
+  async checkLogin(): Promise<{ ok: true } | { ok: false; reason: string }> {
+    return this.#heldOn(undefined) ? { ok: true } : this.#localOAuth();
+  }
+
   #attached(): ClaudeAccountsLate {
     if (this.#late === undefined) throw new Error('ClaudeAccounts used before attach()');
     return this.#late;
@@ -175,7 +218,8 @@ export class ClaudeAccounts {
     const ok =
       active?.bedrock !== undefined
         ? !this.#signIn.signedOut(active.id)
-        : (await this.resolveOAuth()).ok;
+        : // The server says whether an account it holds is signed in; asking for its token would not add to that.
+          this.#heldOn(active?.id) !== undefined || (await this.#localOAuth()).ok;
     if (ok === this.#credentialOk) return;
     this.#credentialOk = ok;
     this.#o.logger.info({ credentialOk: ok }, 'backend credential state changed');
@@ -223,7 +267,7 @@ export class ClaudeAccounts {
 
   credentialedIds(): string[] {
     return this.#storedAccounts()
-      .filter((a) => a.credential !== null)
+      .filter((a) => a.credential !== null || a.held !== undefined)
       .map((a) => a.id);
   }
 
@@ -251,13 +295,16 @@ export class ClaudeAccounts {
   // ---- routing
 
   /** The credential of the account the chooser picked (spec/10 § Choosing an account). */
-  async credentialOf(account: HeldAccount): Promise<CredentialResult> {
+  async credentialOf(
+    account: HeldAccount,
+    use?: Partial<CredentialUse>,
+  ): Promise<CredentialResult> {
     const stored = this.#storedAccounts().find((a) => a.id === account.id);
     const bedrock = stored !== undefined ? bedrockRunOf(stored) : undefined;
     if (bedrock !== undefined) {
       return { ok: true, accessToken: '', accountId: bedrock.accountId, bedrock };
     }
-    const result = await this.resolveOAuth(account.id);
+    const result = await this.resolveOAuth(account.id, use);
     return result.ok ? { ...result, accountId: account.id } : result;
   }
 
@@ -268,7 +315,17 @@ export class ClaudeAccounts {
 
   /** A turn was refused on this account: its reset and window are the probe's to say, and it works on an account too spent to run anything. */
   refused(accountId: string): void {
-    void this.usage.refresh(accountId, true);
+    if (this.#heldOn(accountId)) this.#probeOnServer(accountId);
+    else void this.usage.refresh(accountId, true);
+  }
+
+  #probeOnServer(accountId?: string): void {
+    const { send, hostId } = this.#attached();
+    send({
+      type: 'credential.usage_probe',
+      hostId,
+      ...(accountId !== undefined ? { accountId } : {}),
+    });
   }
 
   /** A window a turn saw rejected blocks its account before any probe says so. */
@@ -313,6 +370,7 @@ export class ClaudeAccounts {
 
   /** Probe every account: a person asked, so believe the readings, and tell the chats stopped for credit. */
   async refreshAndOfferContinue(): Promise<void> {
+    this.#probeOnServer();
     await this.usage.refreshAll(true);
   }
 
@@ -334,47 +392,43 @@ export class ClaudeAccounts {
     this.#heldElsewhere = held ?? [];
   }
 
-  /** Take the shared settings' Claude accounts as this host's store. */
+  /**
+   * Take the shared settings' Claude accounts as this host's store. It holds no
+   * credential, so writing it removes any an earlier version left in the file.
+   */
   applyShared(accounts: SharedClaude): void {
     const before = claudeAccountsIdentity(this.#storedAccounts());
     const active = accounts.find((a) => a.bedrock === undefined) ?? accounts[0];
-    writePatchStore({ accounts, activeAccountId: active?.id ?? null }, this.#o.oauthOpts);
+    writePatchStore(
+      {
+        accounts: accounts.map((a) => ({
+          id: a.id,
+          label: a.label,
+          credential: null,
+          ...(a.auto !== undefined ? { auto: a.auto } : {}),
+          ...(a.bedrock ? { bedrock: a.bedrock } : {}),
+          ...(a.connected && !a.bedrock
+            ? {
+                held: {
+                  apiKey: a.apiKey,
+                  ...(a.organizationId ? { organizationId: a.organizationId } : {}),
+                  ...(a.email ? { email: a.email } : {}),
+                  ...(a.rev ? { rev: a.rev } : {}),
+                },
+              }
+            : {}),
+        })),
+        activeAccountId: active?.id ?? null,
+      },
+      this.#o.oauthOpts,
+    );
     this.#shared = accounts;
-    if (claudeAccountsIdentity(accounts) !== before) {
+    if (claudeAccountsIdentity(this.#storedAccounts()) !== before) {
       void this.#signIn.checkAll();
       this.ledger.clearAll();
       void this.usage.refreshAll(true);
       void this.refreshCredentialState();
     }
     this.syncCaps();
-  }
-
-  // ---- credentials going to and from the server (spec/01 § Settings)
-
-  /** Credentials refreshed here while running turns go up to the server, which sends them to every other host. */
-  reportRefreshedCredentials(): void {
-    if (this.#shared.length === 0) return;
-    const { send, hostId } = this.#attached();
-    for (const account of this.#storedAccounts()) {
-      const shared = this.#shared.find((a) => a.id === account.id);
-      if (!shared?.credential || !account.credential) continue;
-      if (account.credential.accessToken === shared.credential.accessToken) continue;
-      const credential = {
-        ...shared.credential,
-        accessToken: account.credential.accessToken,
-        ...(account.credential.refreshToken
-          ? { refreshToken: account.credential.refreshToken }
-          : {}),
-        ...(account.credential.expiresAt !== undefined
-          ? { expiresAt: account.credential.expiresAt }
-          : {}),
-      };
-      shared.credential = credential;
-      send({
-        type: 'settings.secret_update',
-        hostId,
-        update: { backendId: 'claude-code', accountId: account.id, credential },
-      });
-    }
   }
 }

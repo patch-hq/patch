@@ -3967,14 +3967,158 @@ export function lockableAccounts(
   return held.filter((a) => a.bedrock === undefined || a.bedrock.hostId === hostId);
 }
 
-/** Server → host: every shared setting and secret (spec/03 § Settings). */
+/**
+ * What a host is told about the account's credentials from protocol 21: which
+ * exist, never a value (spec/10 § Credentials on a host). `rev` changes when the
+ * secret behind it does.
+ */
+export const HeldCredentials = z
+  .object({
+    claude: z.array(
+      z
+        .object({
+          id: z.string().min(1),
+          label: z.string().min(1),
+          connected: z.boolean(),
+          /** An Anthropic API key, which bills dollars and has no usage windows. */
+          apiKey: z.boolean(),
+          organizationId: z.string().min(1).optional(),
+          email: z.string().min(1).optional(),
+          rev: z.string().optional(),
+          auto: z.boolean().optional(),
+          bedrock: ClaudeBedrock.optional(),
+        })
+        .strict(),
+    ),
+    codex: z.array(
+      z
+        .object({
+          id: z.string().min(1),
+          label: z.string().min(1),
+          kind: z.enum(['chatgpt', 'apiKey']),
+          email: z.string().min(1).optional(),
+          identity: z.string().min(1).optional(),
+          connected: z.boolean(),
+          rev: z.string().optional(),
+          auto: z.boolean().optional(),
+        })
+        .strict(),
+    ),
+    acp: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1),
+            agentId: z.string().min(1),
+            label: z.string().min(1),
+            rev: z.string(),
+            auto: z.boolean().optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+    providerKeys: z.array(z.object({ id: z.string().min(1), rev: z.string() }).strict()),
+    anthropicWorkspaceId: z.string().regex(ANTHROPIC_WORKSPACE_ID).optional(),
+    endpointKeys: z.array(z.object({ id: z.string().min(1), rev: z.string() }).strict()).optional(),
+    /** MCP servers with a saved token or sign-in, by URL. */
+    /** The shared Claude Code settings have an `env` block, not sent with them. */
+    claudeEnv: z.object({ rev: z.string() }).strict().optional(),
+    mcp: z
+      .array(
+        z.object({ urlDigest: z.string().min(1), rev: z.string(), token: z.boolean() }).strict(),
+      )
+      .optional(),
+  })
+  .strict();
+export type HeldCredentials = z.infer<typeof HeldCredentials>;
+
+export const CredentialKind = z.enum([
+  'claude',
+  'codex',
+  'acp',
+  'providerKey',
+  'endpointKey',
+  'mcp',
+  /** A whole MCP server definition (command, arguments, environment, address), by name. */
+  'mcpServer',
+  /** The `env` block of the shared Claude Code settings. */
+  'claudeEnv',
+]);
+export type CredentialKind = z.infer<typeof CredentialKind>;
+
+/** Host → server: the one credential about to be used (spec/10 § Credentials on a host). */
+export const CredentialRequestEvent = z
+  .object({
+    type: z.literal('credential.request'),
+    requestId: z.string().min(1),
+    hostId: z.string().min(1),
+    kind: CredentialKind,
+    /** The account, provider key or endpoint id, or the MCP server's URL. */
+    id: z.string().min(1),
+    /** What it is for, for the server's log. */
+    purpose: z.string().min(1).max(80),
+    chatId: z.string().min(1).optional(),
+    /** The provider refused the access token the host was given. */
+    renew: z.boolean().optional(),
+  })
+  .strict();
+export type CredentialRequestEvent = z.infer<typeof CredentialRequestEvent>;
+
+export const CredentialResponseEvent = z
+  .object({
+    type: z.literal('credential.response'),
+    requestId: z.string().min(1),
+    /** The secret; absent when `error` says why there is none. */
+    value: z.string().min(1).optional(),
+    chatgptAccountId: z.string().min(1).optional(),
+    error: z.string().min(1).optional(),
+  })
+  .strict();
+export type CredentialResponseEvent = z.infer<typeof CredentialResponseEvent>;
+
+/** Host → server: read these Claude accounts' usage now (the host holds no token to). */
+export const CredentialUsageProbeEvent = z
+  .object({
+    type: z.literal('credential.usage_probe'),
+    hostId: z.string().min(1),
+    accountId: z.string().min(1).optional(),
+  })
+  .strict();
+export type CredentialUsageProbeEvent = z.infer<typeof CredentialUsageProbeEvent>;
+
+/** Server → host: a usage reading the server took, which the host chooses accounts by. */
+export const CredentialUsageReadingEvent = z
+  .object({
+    type: z.literal('credential.usage_reading'),
+    hostId: z.string().min(1),
+    accountId: z.string().min(1),
+    /** A `ClaudeUsageReading` (`@patch/auth`). */
+    reading: z
+      .object({
+        windows: z.record(z.string(), z.unknown()),
+        blocked: z.boolean(),
+        at: z.number(),
+        organizationId: z.string().optional(),
+      })
+      .passthrough(),
+  })
+  .strict();
+export type CredentialUsageReadingEvent = z.infer<typeof CredentialUsageReadingEvent>;
+
+/** Server → host: every shared setting (spec/03 § Settings). */
 export const SettingsSnapshotEvent = z
   .object({
     type: z.literal('settings.snapshot'),
     hostId: z.string().min(1),
     version: z.number().int().nonnegative(),
     settings: SharedSettings,
+    /**
+     * Every credential, to a host below protocol 21. A later host is sent it
+     * empty and reads `held`; it stays required while an older host is served.
+     */
     secrets: SharedSecrets,
+    /** Which credentials exist, to a host on protocol 21 or later. */
+    held: HeldCredentials.optional(),
     /**
      * Claude accounts in the shared settings that this host is not sent: Amazon
      * Bedrock accounts on another host. Id and label only. A chat locked to one
@@ -7408,6 +7552,8 @@ export const PatchSpawnEvent = z
     hidden: z.boolean().optional(),
     /** Armed on the new chat before its first turn. */
     goal: z.string().min(1).optional(),
+    /** Who the prompt is from, stamped by the server's relay. */
+    source: ChatSender.extend({ kind: z.literal('chat') }).optional(),
   })
   .strict();
 export type PatchSpawnEvent = z.infer<typeof PatchSpawnEvent>;
@@ -11663,6 +11809,10 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchTtsResponseEvent,
   PatchAwsProfileCheckRequestEvent,
   PatchAwsProfileCheckResponseEvent,
+  CredentialRequestEvent,
+  CredentialResponseEvent,
+  CredentialUsageProbeEvent,
+  CredentialUsageReadingEvent,
   HostAccountSpendEvent,
   // Terminal sessions
   PatchTerminalOpenEvent,
@@ -12020,6 +12170,10 @@ export const EVENT_SCHEMAS = {
   'patch.tts.response': PatchTtsResponseEvent,
   'patch.aws_profile_check.request': PatchAwsProfileCheckRequestEvent,
   'patch.aws_profile_check.response': PatchAwsProfileCheckResponseEvent,
+  'credential.request': CredentialRequestEvent,
+  'credential.response': CredentialResponseEvent,
+  'credential.usage_probe': CredentialUsageProbeEvent,
+  'credential.usage_reading': CredentialUsageReadingEvent,
   'host.account_spend': HostAccountSpendEvent,
   'patch.terminal.open': PatchTerminalOpenEvent,
   'patch.terminal.input': PatchTerminalInputEvent,

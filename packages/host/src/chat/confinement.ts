@@ -113,7 +113,7 @@ function modeUnder(
   if (rank(held) < rank(MOST_CONFINED_STARTER[action])) {
     throw new StartRefused(
       'start_exceeds_parent',
-      `${action}: this chat is in '${held}' mode, which does not run it. Nothing an agent does changes that.`,
+      `${action}: this chat is in ${held} mode (permission mode '${held}'), which does not run it. Nothing an agent does changes that.`,
     );
   }
   if (requested === undefined) return held;

@@ -57,6 +57,7 @@ export const NEVER_SENT_TO_SURFACES: Readonly<Record<string, string>> = {
   'settings.applied': 'host to server only',
   'settings.secret_update': 'host to server only',
   'settings.account_signed_in': 'host to server only',
+  'credential.*': 'between a host and the server',
   'memory.changes': 'server to host only',
   'server.move.start': 'server to host only',
   'server.endpoint': 'server to host only',

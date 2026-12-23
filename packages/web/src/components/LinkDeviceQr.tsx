@@ -34,7 +34,7 @@ function buildPairingPayload(issued: { nonce: string; uri?: string }): string {
  * pressed, and `onClose` unmounts it.
  */
 export function LinkDeviceQr({ onClose }: { onClose: () => void }): JSX.Element {
-  // Phone scans a QR; Computer types six characters (spec/10 § Surface linking).
+  // Phone scans a QR; Computer types eight characters (spec/10 § Surface linking).
   const [target, setTarget] = useState<'phone' | 'computer'>('phone');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);

@@ -20,7 +20,7 @@ const condition = (job) =>
 
 test('only the sign job holds the project keys and a write token', () => {
   for (const [name, text] of Object.entries(jobs)) {
-    const holdsKeys = /PATCH_(RELEASE|ARTIFACT)_SIGNING_KEY/.test(text);
+    const holdsKeys = /secrets\.PATCH_(RELEASE|ARTIFACT|UPDATE|ANDROID)_/.test(text);
     const writes = /contents: write/.test(text);
     assert.equal(holdsKeys, name === 'sign', `${name} and the project keys`);
     assert.equal(writes, name === 'sign', `${name} and contents: write`);
@@ -34,6 +34,18 @@ test('the sign job installs nothing and runs one script', () => {
     'node scripts/sign-release.mjs',
   ]);
   for (const uses of jobs.sign.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
+});
+
+test('an app is published only under the certificate installed apps have', () => {
+  const step = jobs.sign.slice(jobs.sign.indexOf('- name: Sign the Android apps'));
+  assert.ok(step.indexOf('apksigner" sign') < step.indexOf('verify --print-certs'));
+  assert.match(step, /expected=\$\(cat release\/android-certificate\.sha256\)/);
+  assert.match(step, /\[ "\$got" != "\$expected" \]/);
+  assert.ok(
+    jobs.sign.indexOf('- name: Sign the Android apps') <
+      jobs.sign.indexOf('- name: Sign the release'),
+  );
+  for (const job of ['android', 'tv']) assert.match(jobs[job], /-dname CN=build-only/);
 });
 
 test('the Mac job is skipped only by a rehearsal that asks for it', () => {

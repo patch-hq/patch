@@ -154,7 +154,7 @@ export class CodexBackend implements SdkBackend {
     let endpoint: CodexEndpointLaunch | undefined;
     if (isEndpointModel(opts.model)) {
       if (!this.endpoints) throw new Error('This host has no model endpoints to run this chat on');
-      endpoint = this.endpoints.codexLaunch(opts.model);
+      endpoint = await this.endpoints.codexLaunch(opts.model);
     }
     const prior = opts.resumeSessionId;
     // Patch never carries another provider's session into Codex (spec/04 §
@@ -214,11 +214,11 @@ export class CodexBackend implements SdkBackend {
     const refused = (reason: string) => new CodexTurnError(reason, true);
     if (opts.accountId === undefined) throw refused('No OpenAI account was chosen for this turn');
     const kind = opts.model?.startsWith('openai/api/') ? 'apiKey' : 'chatgpt';
-    return (
-      await this.accounts.clientFor(opts.accountId, kind).catch((e: Error) => {
-        throw refused(e.message);
-      })
-    ).accountId;
+    try {
+      return this.accounts.chosen(opts.accountId, kind);
+    } catch (e) {
+      throw refused((e as Error).message);
+    }
   }
 
   /**

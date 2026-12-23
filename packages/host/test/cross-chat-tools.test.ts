@@ -517,6 +517,29 @@ describe('patch_spawn records the chat that launched the new one', () => {
   });
 });
 
+describe('the prompt a spawned chat starts with', () => {
+  it('is drawn as from the chat that sent it, and as a machine’s when no chat did', async () => {
+    const { daemon, folder, events } = setup();
+    const source = { kind: 'chat' as const, chatId: 'caller-chat', title: 'Caller' };
+    const prompted = async (req: { source?: typeof source }): Promise<unknown> => {
+      const chatId = await daemon.spawner.spawn({
+        folder,
+        prompt: 'go',
+        origin: 'machine',
+        ...req,
+      });
+      await vi.waitFor(() =>
+        expect(events.some((e) => e.type === 'chat.message' && e.chatId === chatId)).toBe(true),
+      );
+      return events.find((e) => e.type === 'chat.message' && e.chatId === chatId);
+    };
+    expect(await prompted({ source })).toMatchObject({
+      from: { chatId: 'caller-chat', title: 'Caller' },
+    });
+    expect(await prompted({})).toMatchObject({ origin: 'machine' });
+  });
+});
+
 describe('UDS internal endpoints — patch_stop', () => {
   it('stops a known chat; 404 on unknown', async () => {
     const { daemon, jobs, folder } = setup();

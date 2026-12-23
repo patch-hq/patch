@@ -176,7 +176,7 @@ describe('patch_activity with the account switch off', () => {
     expect(await activity('me')).toEqual(['child', 'me', 'parent', 'sub']);
     expect(await activity('stranger')).toEqual(['stranger']);
     expect(await activity('cli')).toEqual(own);
-    expect(await activity('elsewhere', true)).toEqual([]);
+    expect(await activity('elsewhere')).toEqual([]);
     expect(await activity('me', true)).toEqual(everyone);
   });
 
