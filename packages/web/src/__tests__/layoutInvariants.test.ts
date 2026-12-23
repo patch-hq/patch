@@ -7,7 +7,7 @@ import { place, type Intent } from '../model/place.js';
 import { tabsOf } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import type { Layout, Ref } from '../model/types.js';
-import { emptyLayout, findSubject } from '../model/workspace.js';
+import { emptyLayout, findSubject, remap } from '../model/workspace.js';
 
 /** Small deterministic generator, so a failure names its seed. */
 function rng(seed: number): () => number {
@@ -22,6 +22,9 @@ const REFS: Ref[] = [
     { kind: 'view', chatId: id, viewId: '/y' },
     { kind: 'terminal', chatId: id },
   ]),
+  { kind: 'file', hostId: 'h', path: '/1' },
+  { kind: 'file', hostId: 'h', path: '/2' },
+  { kind: 'file', hostId: 'h', path: '/3' },
   { kind: 'jobs' },
   { kind: 'job', jobId: 'j1' },
   { kind: 'job', jobId: 'j2' },
@@ -45,6 +48,7 @@ function step(l: Layout, r: () => number): Layout {
     'open',
     'add',
     'group',
+    'beside',
     { type: 'drop-tab', groupId: pick(groups).id, index: Math.floor(r() * 4) },
     {
       type: 'drop-edge',
@@ -52,7 +56,7 @@ function step(l: Layout, r: () => number): Layout {
       edge: pick(['left', 'right', 'top', 'bottom'] as const),
     },
   ];
-  switch (Math.floor(r() * 10)) {
+  switch (Math.floor(r() * 11)) {
     case 0:
       return closeTabs(l, [tab.id]);
     case 1:
@@ -71,6 +75,16 @@ function step(l: Layout, r: () => number): Layout {
     case 5: {
       const delta = r() < 0.5 ? -1 : 1;
       return canGo(l.history, delta) ? go(l, delta) : l;
+    }
+    case 6: {
+      const from = pick(['/1', '/2', '/3']);
+      const to = pick(['/1', '/2', '/3']);
+      const on = (x: Ref, path: string): boolean => x.kind === 'file' && x.path === path;
+      if (from === to) return l;
+      return remap(
+        closeWhere(l, (x) => on(x, to)),
+        (x) => (on(x, from) ? ({ ...x, path: to } as Ref) : x),
+      );
     }
     default:
       return place(l, ref, pick(intents), r() < 0.2 ? 3 : undefined);

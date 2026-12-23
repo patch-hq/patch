@@ -90,4 +90,7 @@ PATCH_BUILT_AT=$(read_info builtAt)
 PATCH_SERVER_SHA=$(read_info serverSha)
 export PATCH_VERSION PATCH_GIT_SHA PATCH_BUILT_AT PATCH_SERVER_SHA
 
+# `patch-server check` is the installer asking this release whether it can run
+# here: the same environment as the boot, then a script that only reads.
+if [ "${1:-}" = "check" ]; then exec "${PATCH_NODE}" "${REL}/server/dist/scripts/check.js"; fi
 exec "${PATCH_NODE}" "${REL}/server/dist/index.js"

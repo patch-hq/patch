@@ -24,6 +24,7 @@ import { ChatModelControl } from '../components/ChatModelControl.js';
 import {
   type ChatRow,
   useChatStore,
+  usePresenceStore,
   usePreferencesStore,
   requirePreferences,
   setHostModels,
@@ -214,6 +215,19 @@ describe('composer model selector', () => {
     // and answers nothing. NO FALLBACK: the pill must not sit there reading a
     // model the chat is not on.
     vi.useFakeTimers();
+    usePresenceStore.setState({
+      hosts: {
+        d1: {
+          hostId: 'd1',
+          online: true,
+          lastSeenAt: null,
+          host: null,
+          registeredName: 'Mac',
+          accounts: {},
+          folders: null,
+        },
+      },
+    });
     render(row());
     fireEvent.click(screen.getByTestId('chat-model'));
     fireEvent.click(screen.getByTestId('model-option-claude-opus-4-1'));
@@ -221,7 +235,7 @@ describe('composer model selector', () => {
       vi.advanceTimersByTime(9000);
     });
     const toasts = useUiStore.getState().errors.map((t) => toastText(t));
-    expect(toasts.some((m) => m.includes('d1') && /not switched/i.test(m))).toBe(true);
+    expect(toasts.some((m) => m.includes('Mac') && /not switched/i.test(m))).toBe(true);
     // …and the pill goes back to the model the chat is actually running.
     expect(pillLabel()).toBe('Sonnet 4.6');
   });

@@ -9,12 +9,7 @@
 // its detail and removal live on Hosts, a host's settings.json and permission
 // mode on Agent, and its memory entries on Memories.
 
-import {
-  usePresenceStore,
-  usePreferencesStore,
-  requirePreferences,
-  useChatStore,
-} from '@patch/client';
+import { usePresenceStore, useChatStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -72,13 +67,6 @@ function renderPage(page: Page): void {
 function openRow(hostId: string): void {
   const toggle = screen.getByTestId(`host-${hostId}-toggle`);
   if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
-}
-
-/** Turn the voice experiment on, so a host shows its optional components. */
-function withVoice(): void {
-  usePreferencesStore.setState({
-    preferences: { ...requirePreferences(), experimentalCalls: true },
-  });
 }
 
 const errors = (): string[] => useUiStore.getState().errors.map(toastText);
@@ -151,13 +139,13 @@ describe('Settings → Hosts', () => {
       hostOnline: false,
     });
     renderPage('hosts');
-    // Named by its id, never by a made-up label.
-    expect(screen.getByTestId('host-host-quiet-label')).toHaveTextContent('host-quiet');
+    // Nameless until the hosts list names it: nothing stands in for the name.
+    expect(screen.getByTestId('host-host-quiet-label')).toHaveTextContent(/^$/);
     expect(screen.getByTestId('host-host-quiet-status')).toHaveTextContent('awaiting first report');
     // Its detail says the same, and offers no controls it has nothing to back.
     openRow('host-quiet');
     expect(screen.getByTestId('host-host-quiet-unreported')).toHaveTextContent(
-      'host-quiet hasn’t reported yet',
+      'It hasn’t reported yet',
     );
     expect(screen.queryByTestId('host-host-quiet-name-input')).toBeNull();
   });
@@ -341,17 +329,7 @@ describe('Settings → Hosts', () => {
     expect(document.querySelector('[data-testid^="host-host-a-issue-"]')).toBeNull();
   });
 
-  it('shows no voice components unless the voice experiment is on', () => {
-    reportHost('host-a', {
-      hostName: 'laptop',
-      components: [{ id: 'kokoro', label: 'Kokoro', bytes: 340_000_000, state: 'installed' }],
-    });
-    renderPage('hosts');
-    expect(screen.queryByTestId('host-host-a-components')).toBeNull();
-  });
-
   it('a component that is not installed offers Install, which sends host.component_install', () => {
-    withVoice();
     reportHost('host-a', {
       hostName: 'laptop',
       components: [{ id: 'kokoro', label: 'Kokoro', bytes: 340_000_000, state: 'not-installed' }],
@@ -371,7 +349,6 @@ describe('Settings → Hosts', () => {
   });
 
   it('an installed component offers Remove, which sends host.component_remove', () => {
-    withVoice();
     reportHost('host-a', {
       hostName: 'laptop',
       components: [{ id: 'kokoro', label: 'Kokoro', bytes: 340_000_000, state: 'installed' }],

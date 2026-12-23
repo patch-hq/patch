@@ -29,7 +29,7 @@ export function ContinuationDivider({
   const other = useChatStore((s) => (otherId !== undefined ? s.chats[otherId] : undefined));
   const hosts = usePresenceStore((s) => s.hosts);
   if (otherId === undefined) return null;
-  const hostName = (hostId: string): string => hostNameOf(hosts[hostId], hostId);
+  const hostName = (hostId: string): string | null => hostNameOf(hosts[hostId]);
   const change =
     edge === 'start'
       ? continuationChange(other, row, hostName)

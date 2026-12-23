@@ -2,22 +2,9 @@
 // (spec/15 § Chat detail → Status). One hook per kind of line, merged by `useAwareItems`.
 
 import { useRouter } from 'expo-router';
-import {
-  CircleAlert,
-  Hand,
-  KeyRound,
-  RefreshCw,
-  Unplug,
-  type LucideIcon,
-} from 'lucide-react-native';
-import {
-  headerPill,
-  hostBanner,
-  isHostAway,
-  modelAccountConnected,
-  providerLabelForModel,
-} from '@patch/wire';
-import { type ChatRow, useLinkDown, usePreferencesStore } from '@patch/client';
+import { CircleAlert, Hand, KeyRound, type LucideIcon } from 'lucide-react-native';
+import { headerPill, modelAccountConnected, providerLabelForModel } from '@patch/wire';
+import { type ChatRow, usePreferencesStore } from '@patch/client';
 import type { StatusItem } from './types';
 
 function usePermissionItem(row: ChatRow | undefined, onReview: () => void): StatusItem | null {
@@ -34,25 +21,6 @@ function usePermissionItem(row: ChatRow | undefined, onReview: () => void): Stat
     actions: [{ id: 'review', label: 'Review', onPress: onReview }],
     onPress: onReview,
     testID: 'status-permission',
-  };
-}
-
-/**
- * This chat's host is away: offline, or updating. Read from the server's status for the
- * chat (spec/05 § Chat status), never from host presence, and kept while a message waits.
- */
-export function useHostAwayItem(row: ChatRow | undefined): StatusItem | null {
-  const linkDown = useLinkDown();
-  if (linkDown || !row || !isHostAway(row.chatStatus)) return null;
-  const banner = hostBanner(row.chatStatus, clock);
-  if (banner === null) return null;
-  return {
-    id: 'host-away',
-    tier: 'aware',
-    tone: banner.kind === 'updating' ? 'waiting' : 'broken',
-    icon: banner.kind === 'updating' ? RefreshCw : Unplug,
-    summary: `${banner.title} · ${banner.detail}`,
-    testID: 'host-banner',
   };
 }
 
@@ -93,5 +61,5 @@ export function useAwareItems(
   row: ChatRow | undefined,
   onReviewPending: () => void,
 ): Array<StatusItem | null> {
-  return [usePermissionItem(row, onReviewPending), useHostAwayItem(row), useSignedOutItem(row)];
+  return [usePermissionItem(row, onReviewPending), useSignedOutItem(row)];
 }

@@ -8,6 +8,8 @@ import {
   useChatStore,
   type CredentialPlatform,
 } from '../src/index.js';
+import { registerDelivery, registerPresenceEvents } from '../src/index.js';
+import { harness } from './connection/support.js';
 import { platformBase } from './memory.js';
 
 const credential: CredentialPlatform = {
@@ -66,5 +68,25 @@ describe('a new chat the server turns out to have', () => {
       .getState()
       .hydrate([{ chatId: 'new1', folder: '/f', hostId: 'h1', lastUpdated: 1 } as never]);
     expect(outbox.list()).toHaveLength(0);
+  });
+});
+
+describe('a new chat held because its host is away', () => {
+  it('is sent again when that host returns, and not when another does', async () => {
+    const h = harness();
+    registerPresenceEvents(h.conn);
+    registerDelivery(h.conn);
+    const socket = h.greeted();
+    const create = vi
+      .spyOn(api, 'createChat')
+      .mockRejectedValue(new ApiError(503, 'x', { error: 'host_offline', message: 'away' }));
+    await submitChange('chat.spawn', spawn);
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure).toBeUndefined());
+    socket.receive({ type: 'host.online', hostId: 'other' });
+    expect(create).toHaveBeenCalledTimes(1);
+    socket.receive({ type: 'host.online', hostId: 'h1' });
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    h.conn.close();
   });
 });

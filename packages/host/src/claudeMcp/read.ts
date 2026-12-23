@@ -81,6 +81,10 @@ function parseEntry(raw: unknown): Pick<ClaudeMcpRead, 'server' | 'remoteUrl' | 
     if (remoteUrl !== undefined && args.includes('--header')) {
       return { server, remoteUrl, problem: 'sends custom headers' };
     }
+    const at = args.indexOf('--transport');
+    if (remoteUrl !== undefined && at >= 0 && /^sse/.test(args[at + 1] ?? '')) {
+      return { server, remoteUrl, problem: 'SSE transport is not supported (use Streamable HTTP)' };
+    }
     return remoteUrl === undefined ? { server } : { server, remoteUrl };
   }
   const url = raw['url'];
@@ -115,6 +119,37 @@ function entriesOf(
     else out.push({ name, origin, ...parseEntry(raw) });
   }
   return out;
+}
+
+/** What makes one bridge's sign-in its own: its environment (`MCP_REMOTE_CONFIG_DIR`) and the flags it passes. */
+function bridgeIdentity(e: ClaudeMcpRead): string {
+  const s = e.server;
+  if (s === undefined || !('command' in s)) return '';
+  const flags = s.args.filter((a) => a.startsWith('-') && a !== '-y' && a !== '--yes');
+  return JSON.stringify([Object.entries(s.env).sort(), flags]);
+}
+
+/**
+ * Patch holds one sign-in per address. A bridge that reaches an address another
+ * server of a different name already reaches, but with its own environment or
+ * flags (a second account via `MCP_REMOTE_CONFIG_DIR`), would silently use the
+ * first one's account, so it is not loaded.
+ */
+function markSharedAddresses(entries: ClaudeMcpRead[]): ClaudeMcpRead[] {
+  const first = new Map<string, ClaudeMcpRead>();
+  return entries.map((e) => {
+    if (e.remoteUrl === undefined || e.problem !== undefined) return e;
+    const other = first.get(e.remoteUrl);
+    if (other === undefined || other.name === e.name) {
+      first.set(e.remoteUrl, e);
+      return e;
+    }
+    if (bridgeIdentity(other) === bridgeIdentity(e)) return e;
+    return {
+      ...e,
+      problem: `Has its own sign-in, but Patch holds one per address and ${other.name} uses it`,
+    };
+  });
 }
 
 /**
@@ -153,5 +188,5 @@ export function readClaudeMcp(
       ),
     );
   }
-  return out;
+  return markSharedAddresses(out);
 }

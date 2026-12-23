@@ -5,7 +5,6 @@
 import { isNotReached, usePresenceStore } from '@patch/client';
 import { AppState, type NativeEventSubscription } from 'react-native';
 import { create } from 'zustand';
-import { getRoute } from '../config';
 import { stageApk } from './apkInstall';
 import { fetchPublishedApk, type PublishedApk } from './updateCheck';
 
@@ -19,10 +18,6 @@ export const usePublishedApkStore = create<PublishedApkState>(() => ({ apk: null
 
 /** Read what the server publishes now. Never rejects: a failure lands in `error`. */
 export async function refreshPublishedApk(): Promise<void> {
-  // Reached through the relay there is no address to download from; such a
-  // phone hears of a new build from the install notification, which links the
-  // release's own copy.
-  if (getRoute()?.kind !== 'direct') return;
   try {
     const apk = await fetchPublishedApk();
     usePublishedApkStore.setState({ apk, error: null });

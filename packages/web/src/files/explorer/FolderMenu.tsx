@@ -1,14 +1,13 @@
 import {
   api,
   fileKey,
-  setPinned,
   useChatStore,
   useDirStore,
-  usePins,
+  useFavourites,
   usePlacesStore,
 } from '@patch/client';
 import type { HostFilePlace } from '@patch/wire';
-import { ChevronDown, Folder, FolderPlus, X } from 'lucide-react';
+import { ChevronDown, Folder, Star, StarOff } from 'lucide-react';
 import { useState, type JSX } from 'react';
 import { MenuButton } from '../../components/MenuButton.js';
 import { focusedChatId } from '../../model/select.js';
@@ -16,6 +15,7 @@ import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useFilesUiStore } from '../filesUiStore.js';
 import { normalizeTypedPath, pathErrorText } from '../typedPath.js';
 import { HostSwitch } from './HostSwitch.js';
+import { markFavourite } from './rowActions.js';
 
 const SUGGESTIONS = 8;
 
@@ -99,16 +99,15 @@ function GoToFolder({
 
 const NO_PLACES: readonly HostFilePlace[] = [];
 
-/** Beside the path: go to a folder, This chat, Places and pins, Hosts. */
+/** Beside the path: go to a folder, This chat, Places, Hosts; and keep the folder shown as a favourite. */
 export function FolderMenu({ hostId, root }: { hostId: string; root: string }): JSX.Element {
   const home = usePlacesStore((s) => s.byHost[hostId]?.home ?? '/');
   const places = usePlacesStore((s) => s.byHost[hostId]?.places ?? NO_PLACES);
-  const pins = usePins(hostId);
+  const favourite = useFavourites(hostId, 'dir').includes(root);
   const chat = useChatStore((s) => {
     const id = focusedChatId(useLayoutStore.getState());
     return id ? s.chats[id] : undefined;
   });
-  const pinned = pins.includes(root);
   const show = (path: string, close: () => void, host = hostId): void => {
     useFilesUiStore.getState().showFolder(host, path);
     close();
@@ -158,29 +157,14 @@ export function FolderMenu({ hostId, root }: { hostId: string; root: string }): 
               <span className="p">{p.path}</span>
             </button>
           ))}
-          {pins.map((path) => (
-            <div key={path} className="it" data-testid="menu-pin">
-              <button type="button" className="it" onClick={() => show(path, close)}>
-                <Folder size={14} aria-hidden />
-                {path.slice(path.lastIndexOf('/') + 1)}
-              </button>
-              <button
-                type="button"
-                aria-label={`Remove ${path} from places`}
-                onClick={() => void setPinned(hostId, path, false)}
-              >
-                <X size={12} aria-hidden />
-              </button>
-            </div>
-          ))}
           <button
             type="button"
             className="it add"
-            data-testid="menu-pin-toggle"
-            onClick={() => void setPinned(hostId, root, !pinned)}
+            data-testid="menu-favourite"
+            onClick={() => void markFavourite(hostId, root, 'dir', !favourite)}
           >
-            <FolderPlus size={14} aria-hidden />
-            {pinned ? 'Remove this folder from places' : 'Add this folder to places'}
+            {favourite ? <StarOff size={14} aria-hidden /> : <Star size={14} aria-hidden />}
+            {favourite ? 'Remove from favourites' : 'Add to favourites'}
           </button>
           <div className="fx-menu-sec">Hosts</div>
           <HostSwitch onPicked={close} />

@@ -1,0 +1,19 @@
+{
+  "screens": [
+    {
+      "id": "chat",
+      "name": "1. Made in a chat",
+      "path": "chat.html"
+    },
+    {
+      "id": "app",
+      "name": "2. The app",
+      "path": "app.html"
+    },
+    {
+      "id": "clock",
+      "name": "3. Kept on the clock",
+      "path": "index.html"
+    }
+  ]
+}

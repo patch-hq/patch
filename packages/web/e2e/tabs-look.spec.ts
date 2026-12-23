@@ -54,18 +54,18 @@ test('the chat bar’s tools are icon-only, named by label and tooltip', async (
   await expect(tool).toHaveText('');
 });
 
-test('with room to spare, tabs keep their full width instead of squeezing the names', async ({
-  page,
-}) => {
+test('with room to spare, no tab name is cut short', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
   await page.goto(HARNESS);
   await openInNewTab(page, 'nav-jobs');
   await openInNewTab(page, 'nav-pads');
-  const widths = await tabs(page).evaluateAll((els) =>
-    els.map((el) => el.getBoundingClientRect().width),
+  const clipped = await tabs(page).evaluateAll((els) =>
+    els.map((el) => {
+      const title = el.querySelector('.pane-tab-title')!;
+      return title.scrollWidth > title.clientWidth;
+    }),
   );
-  expect(widths).toHaveLength(3);
-  for (const w of widths) expect(w).toBeGreaterThanOrEqual(190);
+  expect(clipped).toEqual([false, false, false]);
 });
 
 test('the chat bar’s tools sit clear of each other', async ({ page }) => {

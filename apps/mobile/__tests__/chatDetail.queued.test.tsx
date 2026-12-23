@@ -164,10 +164,10 @@ describe('queued messages on the chat screen', () => {
     expect(sheetItem(r, 'copy')).toBeNull();
   });
 
-  it('reads as waiting for the host when the server holds the message for it', () => {
+  it('says a message held for an away host once, in its delivery line, so the chip only says Queued', () => {
     queue('A', 'first queued', { when: 'held', reason: 'host_away', since: 1 });
     const r = renderRN(<ChatDetailScreen />);
-    expect(queuedLabels(r)).toEqual(['Waiting for the host to come back']);
+    expect(queuedLabels(r)).toEqual(['Queued']);
   });
 
   it('reads "Paused · out of credit" on the chip only when the server says the account is out', () => {

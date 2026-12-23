@@ -9,8 +9,7 @@ import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
-import { isHostAway } from '@patch/wire';
-import { type ChatRow, type Connection, useChatStore } from '@patch/client';
+import { type ChatRow, type Connection, useChatStore, useReadEverything } from '@patch/client';
 import { useChatStatus } from '../chat/useChatStatus.js';
 import { AgentRow } from '../components/AgentRow.js';
 import { ChatBar } from '../components/ChatBar.js';
@@ -34,7 +33,6 @@ import { ClaudeDisconnectedBanner } from '../components/ClaudeDisconnectedBanner
 import { ChatSignInBanner } from '../components/ChatSignInBanner.js';
 import { OutOfUsageBanner } from '../components/OutOfUsageBanner.js';
 import { JobBar } from '../components/JobBar.js';
-import { ChatHostBanner } from '../components/ChatHostBanner.js';
 import { EmptyChat } from '../components/EmptyChat.js';
 import { ChatNotFound } from '../components/ChatNotFound.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -46,7 +44,8 @@ import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { ChatDecisionCards } from '../components/DecisionCards.js';
-import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
+import { useReadAloud } from '../lib/readAloud.js';
+import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';
 import { useTurnActions } from '../chat/useTurnActions.js';
@@ -112,11 +111,9 @@ function ChatPane({
   // publishes one; a single-root graph shows no switcher).
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY_TIMELINE);
   const pushError = useUiStore((s) => s.pushError);
-  useReadAloudOfFresh(chatId, timeline);
+  const callLive = useVoiceStore((s) => callUpOnChat(s.calls, chatId));
+  useReadEverything(useReadAloud, chatId, timeline, callLive);
   const replaying = useChatStore((s) => s.replaying[chatId] === true);
-  // A message waiting on an away host reads "Waiting"; otherwise "Sending…". The
-  // server's status for this chat says which (spec/05 § Chat status), never presence.
-  const hostOnline = !useChatStore((st) => isHostAway(st.chats[chatId]?.chatStatus));
 
   // A turned-off Speakers thread loses its composer (spec/06); the Manager's flag leaves its chat usable.
   const disabledThread: boolean = (row.disabled ?? false) && chatId !== SPECIAL_THREAD_IDS.manager;
@@ -141,14 +138,8 @@ function ChatPane({
   const handleAttemptAt = useCallback((seq: number, idx: number, lastSeq: number) => {
     setAttemptSel((m) => new Map(m).set(seq, { idx, lastSeq }));
   }, []);
-  const {
-    handleSend,
-    hookChecking,
-    hookBlock,
-    handleHookSendAnyway,
-    handleHookEdit,
-    handleHookUseSuggestion,
-  } = useSend({ chatId, ws, row, turnEdit, handleFork, endTurnEdit });
+  const { handleSend, hookBlock, handleHookSendAnyway, handleHookEdit, handleHookUseSuggestion } =
+    useSend({ chatId, ws, row, turnEdit, handleFork, endTurnEdit });
 
   async function handleAddToTodo(message: string, files: OutgoingFile[]): Promise<boolean> {
     try {
@@ -189,7 +180,6 @@ function ChatPane({
     chatId,
     row,
     model,
-    hostOnline,
     actions,
     turns,
     handleAttemptAt,
@@ -303,7 +293,6 @@ function ChatPane({
           <TaskBar key={`tasks-${row.chatId}`} row={row} />
           {composerBlocked ? (
             <>
-              <ChatHostBanner row={row} />
               <div className="composer-readonly" data-testid="composer-readonly">
                 Disabled. Re-enable from the header to use it again.
               </div>
@@ -322,7 +311,6 @@ function ChatPane({
                 />
               ) : null}
               <ChatDecisionCards chatId={chatId} decisions={row.decisions} />
-              <ChatHostBanner row={row} />
               <AgentRow agents={status.agents} />
               <Composer
                 key={chatId}
@@ -338,7 +326,6 @@ function ChatPane({
                 // Opening a chat puts the cursor in the composer; the key above re-runs the mount effect on every navigation.
                 autoFocus
                 onSend={handleSend}
-                checking={hookChecking}
                 {...(meetingShown
                   ? { placeholder: 'Ask about the meeting…' }
                   : (row.decisions?.length ?? 0) > 0

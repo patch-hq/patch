@@ -26,7 +26,7 @@ export interface QuestionCountdownView {
  */
 export function useQuestionCountdown(expiry: QuestionExpiry): QuestionCountdownView {
   const paused = expiry.paused === true;
-  const now = useNow(!paused && Date.now() < expiry.at, COUNTDOWN_TICK_MS);
+  const now = useNow(!paused, COUNTDOWN_TICK_MS, expiry.at);
   const remainingMs = paused ? expiry.windowMs : Math.max(0, expiry.at - now);
   const secondsLeft = Math.ceil(remainingMs / 1000);
   const totalSeconds = Math.round(expiry.windowMs / 1000);

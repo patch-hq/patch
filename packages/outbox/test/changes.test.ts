@@ -34,6 +34,7 @@ function world(clock: { now: number } = { now: Date.now() }) {
       },
       corrupt: () => undefined,
       promote: () => Promise.resolve({}),
+      unwanted: () => undefined,
       upload: () => Promise.reject(new Error('no files here')),
       send: () => undefined,
       sendChange: (entry, signal) =>
@@ -186,6 +187,27 @@ describe('changes', () => {
     expect(w.calls.map((c) => c.entry.name)).toEqual(['chat.pin', 'chat.rename']);
   });
 
+  it('uploads the first turn of a new chat once the chat exists', async () => {
+    const uploads: string[] = [];
+    const w = world();
+    const box = w.make({
+      unwanted: () => undefined,
+      upload: (_e, f) => {
+        uploads.push(f.key);
+        return Promise.resolve({ id: f.key, name: f.key, mimeType: 'image/png', kind: 'image' });
+      },
+    });
+    await box.submit({ name: 'chat.spawn', lane: 'n1', localId: 'n1', body: { chatId: 'n1' } });
+    const files = [{ key: 'a', name: 'a', mimeType: 'image/png', kind: 'image' as const }];
+    const id = await box.enqueue({ chatId: 'n1', text: 'hello', files, disabledTools: [] });
+    await settle();
+    expect(uploads).toEqual([]);
+    w.calls[0]!.resolve();
+    await settle();
+    expect(uploads).toEqual(['a']);
+    expect(box.get('n1', id)!.failure).toBeUndefined();
+  });
+
   it('discarding a new chat that was refused discards everything behind it', async () => {
     const w = world();
     const box = w.make();
@@ -210,11 +232,10 @@ describe('changes', () => {
     const behind = await box.submit({ name: 'chat.rename', lane: 'c1', body: { name: 'x' } });
     w.calls[1]!.reject('no');
     await settle();
-    expect(box.stats()).toEqual({
-      waiting: 2,
-      notSent: 1,
-      nextExpiry: Math.floor(box.get('c1', behind)!.at / 1000) + HOLD_MS,
-    });
+    const expiry = Math.floor(box.get('c1', behind)!.at / 1000) + HOLD_MS;
+    // With the link down everything unsent is held; with it up, only what was parked.
+    expect(box.stats(false)).toEqual({ waiting: 2, notSent: 1, nextExpiry: expiry });
+    expect(box.stats(true)).toEqual({ waiting: 0, notSent: 1, nextExpiry: expiry });
   });
 
   it('keeps at most a few requests open however many lanes are waiting, and finishes them all', async () => {
@@ -259,7 +280,7 @@ describe('what is waiting is counted by what the person did', () => {
   });
 
   it('counts a new chat and its first turn once', () => {
-    const stats = statsOf([change('chat.spawn', 'n1', 1), turnIn('n1', 2)], Date.now());
+    const stats = statsOf([change('chat.spawn', 'n1', 1), turnIn('n1', 2)], Date.now(), () => true);
     expect(stats.waiting).toBe(1);
   });
 
@@ -272,6 +293,7 @@ describe('what is waiting is counted by what the person did', () => {
         change('chat.pin', 'c2', 4),
       ],
       Date.now(),
+      () => true,
     );
     expect(stats.waiting).toBe(3);
   });

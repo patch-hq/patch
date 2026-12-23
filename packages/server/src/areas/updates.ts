@@ -108,6 +108,7 @@ export function buildUpdatesArea(
     '/api/version',
     authed(registry, async (_req, reply) => {
       const hostBuild = hub.getHostBuild();
+      const failed = updateControl.failedRelease();
       return reply.code(200).send(
         buildVersionReport({
           now: new Date(),
@@ -143,6 +144,7 @@ export function buildUpdatesArea(
             channel: readChannel(serverDir),
             autoUpdate: updateControl.isAutoUpdate(),
             updating: updateControl.updateAllPending(),
+            ...(failed ? { failed } : {}),
           },
           desktop: readPublishedArtifact(
             downloads.dir,

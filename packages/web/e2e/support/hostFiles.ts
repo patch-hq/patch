@@ -16,6 +16,8 @@ export interface FakeHost {
   /** Change a file behind the editor's back; the next read or save sees it. */
   touch(path: string, content: string): string;
   versionOf(path: string): string;
+  /** While true every save fails, as a host with a full disk would. */
+  refuseSaves: boolean;
 }
 
 /** A fake host file service for the dev harness: the routes under `/api/hosts/d1/files`. */
@@ -23,6 +25,7 @@ export async function fakeHost(page: Page, seed: Record<string, string>): Promis
   const files = new Map(Object.entries(seed));
   const versions = new Map<string, number>([...files.keys()].map((p) => [p, 1]));
   const writes: FakeHost['writes'] = [];
+  const state = { refuseSaves: false };
   const version = (p: string): string => `v${versions.get(p) ?? 0}`;
 
   const children = (dir: string): { name: string; type: 'file' | 'dir'; size?: number }[] => {
@@ -63,6 +66,25 @@ export async function fakeHost(page: Page, seed: Record<string, string>): Promis
       if (text === undefined) return json(route, { error: 'not_found', message: path }, 404);
       return json(route, { path, content: text, size: text.length, version: version(path) });
     }
+    if (op === 'delete') {
+      const { path: gone } = route.request().postDataJSON() as { path: string };
+      files.delete(gone);
+      return json(route, { path: gone });
+    }
+    if (op === 'rename') {
+      const { path: from, to } = route.request().postDataJSON() as { path: string; to: string };
+      for (const [p, text] of [...files]) {
+        if (p !== from && !p.startsWith(`${from}/`)) continue;
+        const next = to + p.slice(from.length);
+        files.delete(p);
+        files.set(next, text);
+        versions.set(next, versions.get(p) ?? 1);
+      }
+      return json(route, { path: to });
+    }
+    if (op === 'content' && method === 'PUT' && state.refuseSaves) {
+      return json(route, { error: 'internal', message: 'disk full' }, 500);
+    }
     if (op === 'content' && method === 'PUT') {
       const body = route.request().postDataJSON() as {
         path: string;
@@ -84,7 +106,7 @@ export async function fakeHost(page: Page, seed: Record<string, string>): Promis
     return json(route, { error: 'not_found', message: op }, 404);
   });
 
-  return {
+  return Object.assign(state, {
     files,
     writes,
     versionOf: version,
@@ -93,5 +115,5 @@ export async function fakeHost(page: Page, seed: Record<string, string>): Promis
       versions.set(path, (versions.get(path) ?? 0) + 1);
       return version(path);
     },
-  };
+  });
 }

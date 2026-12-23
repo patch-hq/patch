@@ -1,6 +1,7 @@
 // `patch_host_log` and `patch logs --host`: a host's daemon log read by the
 // server, the host named or found as the owner of a chat.
 
+import { makeRefuseAway } from '../src/host-away-refusal.js';
 import { describe, it, expect } from 'vitest';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
@@ -51,7 +52,8 @@ function world(opts: { online?: boolean; log?: string } = {}) {
     get: async (id: string) =>
       id === 'c1' ? { hostId: 'host-a' } : id === 'c2' ? { hostId: 'host-b' } : undefined,
   } as never;
-  attachHostLogRelay({ logger, registry, hostLink, hostFiles, roster });
+  const refuseAway = makeRefuseAway(registry, { hostAwayKind: () => 'offline' });
+  attachHostLogRelay({ logger, registry, hostLink, hostFiles, roster, refuseAway });
   const ask = async (request: Record<string, unknown>) => {
     handler?.(
       {
@@ -65,7 +67,7 @@ function world(opts: { online?: boolean; log?: string } = {}) {
     await new Promise((r) => setTimeout(r, 0));
     return sent.at(-1)!.event as Extract<WireEvent, { type: 'patch.host_log.response' }>;
   };
-  return { asked, ask, sent, deps: { registry, hostLink, hostFiles } };
+  return { asked, ask, sent, deps: { registry, hostLink, hostFiles, refuseAway } };
 }
 
 describe('readHostLog', () => {

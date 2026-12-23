@@ -96,7 +96,7 @@ test.describe('model', () => {
 
   test('moving the job to another host reloads that host’s catalogue', async ({ page }) => {
     await stubEditor(page, { hosts, models });
-    await page.goto(NEW_JOB);
+    await page.goto(`${NEW_JOB}&hosts=two`);
     const model = page.getByTestId('job-spawn-model');
     await pickFolder(page, 'd1', '/home/tom/alpha');
     await expect(model.locator('option[value="claude-opus-5"]')).toHaveCount(1);

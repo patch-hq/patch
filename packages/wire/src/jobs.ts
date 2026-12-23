@@ -208,7 +208,7 @@ const jobActionAccountField = { preferredAccountId: z.string().min(1).optional()
  * but drawn only in the sidebar's Hidden section (spec/04 § Hidden, spec/08 ##
  * Action). Omitted/false — the default — means a job's chat lands in
  * the sidebar exactly like one the user started, so a run that stops on a
- * QUESTION is visible and answerable without hunting through `▸ Automations`.
+ * QUESTION is visible and answerable without hunting through Hidden.
  * Set it for a job whose chats are pure background noise.
  *
  * On `spawn` that is every fire (every fire makes a chat). On `ensure` it is

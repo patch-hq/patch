@@ -58,12 +58,13 @@ test('the Mac job is skipped only by a rehearsal that asks for it', () => {
   );
 });
 
-test('signing needs every build to have succeeded, but for the Mac job a rehearsal skipped', () => {
+test('signing needs every build and the update proof to have succeeded, but for the Mac job a rehearsal skipped', () => {
   const sign = condition('sign');
   const needs = /needs: \[(.*)\]/.exec(jobs.sign)[1].split(', ');
   assert.deepEqual(needs, [
     'gate',
     'server',
+    'proof',
     'host',
     'mac',
     'linux-desktop',
@@ -80,6 +81,13 @@ test('signing needs every build to have succeeded, but for the Mac job a rehears
     ),
   );
   assert.equal(sign.match(/skipped/g).length, 1);
+});
+
+test('the update proof gates signing, and what is signed is what it ran', () => {
+  assert.match(jobs.proof, /uses: \.\/\.github\/workflows\/update-proof\.yml\n/);
+  assert.doesNotMatch(jobs.proof, /secrets/);
+  assert.match(jobs.sign, /needs\.proof\.outputs\.tarball_sha256/);
+  assert.match(jobs.relay, /\n    needs: \[gate, proof\]\n/);
 });
 
 test('a rehearsal publishes nothing and signs under its own namespace', () => {

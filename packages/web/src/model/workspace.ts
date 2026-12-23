@@ -59,12 +59,36 @@ export const put = (layout: Layout, workspace: Workspace): Layout => ({
   workspaces: { ...layout.workspaces, [workspace.id]: workspace },
 });
 
-/** Focus `groupId` and make it show `workspace`; the one it showed is parked. */
-export const show = (layout: Layout, groupId: string, workspace: Workspace): Layout => ({
-  ...put(layout, workspace),
-  root: updateGroup(layout.root, groupId, (g) => ({ ...g, workspaceId: workspace.id })),
-  focusedGroupId: groupId,
-});
+/** The workspace's file tabs, apart from a file that is its subject. */
+export const fileTabs = (workspace: Workspace): Tab[] =>
+  workspace.tabs.slice(1).filter((t) => t.ref.kind === 'file');
+
+/** Files belong to the group: the file tabs of `from` move to the end of `to`; a file subject leaves a copy of its tab. */
+function carryFiles(from: Workspace, to: Workspace): [from: Workspace, to: Workspace] {
+  const files = fileTabs(from);
+  const subject = from.tabs[0]!;
+  const held = new Set(to.tabs.map((t) => refKey(t.ref)));
+  const carried = [...(subject.ref.kind === 'file' ? [newTab(subject.ref)] : []), ...files].filter(
+    (t) => !held.has(refKey(t.ref)),
+  );
+  return [
+    files.reduce((w, t) => withoutTab(w, t.id), from),
+    { ...to, tabs: [...to.tabs, ...carried] },
+  ];
+}
+
+/** Focus `groupId` and make it show `workspace`; the one it showed is parked without its files, which stay in the group. */
+export function show(layout: Layout, groupId: string, workspace: Workspace): Layout {
+  const [parked, shown] = carryFiles(
+    workspaceOf(layout, findGroup(layout.root, groupId)!),
+    workspace,
+  );
+  return {
+    ...put(put(layout, parked), shown),
+    root: updateGroup(layout.root, groupId, (g) => ({ ...g, workspaceId: shown.id })),
+    focusedGroupId: groupId,
+  };
+}
 
 /** Focus the group showing `subject`, else swap the focused group to its workspace. */
 export function reveal(layout: Layout, subject: Ref): Layout {
@@ -97,6 +121,23 @@ export function navigateTab(layout: Layout, tabId: string, ref: Ref, seq?: numbe
     ...w,
     tabs: w.tabs.map((t) => (t.id === tabId ? aim(t, ref, seq) : t)),
   }));
+}
+
+/** Every ref replaced by what `to` makes of it, in Back too: the pages themselves moved. */
+export function remap(layout: Layout, to: (ref: Ref) => Ref): Layout {
+  return {
+    ...layout,
+    workspaces: Object.fromEntries(
+      Object.entries(layout.workspaces).map(([id, w]) => [
+        id,
+        { ...w, subject: to(w.subject), tabs: w.tabs.map((t) => ({ ...t, ref: to(t.ref) })) },
+      ]),
+    ),
+    history: {
+      ...layout.history,
+      entries: layout.history.entries.map((e) => ({ ...e, ref: to(e.ref) })),
+    },
+  };
 }
 
 /** Insert at `index` (clamped past the subject tab) and make the tab active. */

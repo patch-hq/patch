@@ -8,7 +8,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '@patch/client';
+import { newRow, useChatStore } from '@patch/client';
 import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { WireEvent } from '@patch/wire';
@@ -53,8 +53,10 @@ describe('ChatRoute — items button', () => {
       'c-bar-republish',
       'c-items-many',
       'c-items-archive',
-    ])
+    ]) {
       useChatStore.getState().show(id);
+      useChatStore.getState().adoptRow(newRow(id, 'h1', '/x'));
+    }
   });
   afterEach(() => {
     delete (window as unknown as { patch?: unknown }).patch;

@@ -42,9 +42,12 @@ export function nextState(f: Facts): 'queue' | 'waiting_host' | 'send' {
 /**
  * What a fire found on disk at boot becomes. The host's answer for a sent fire
  * died with the process, so a sent fire is only worth keeping where it holds a
- * slot (running) or its result can still arrive (a script). Null drops it.
+ * slot (running) or its result can still arrive (a script). Null means it cannot
+ * be kept, and someone must say what became of it. What waited for a chat to be
+ * made waits for a host again: the chat is by then known, or the fire makes it.
  */
 export function restoredState(f: LiveFire): FireState | null {
+  if (f.state === 'waiting_chat') return 'waiting_host';
   if (f.state !== 'sent') return f.state;
   if (f.slot === true) return 'running';
   return f.delivery.kind === 'exec' ? 'unanswered' : null;

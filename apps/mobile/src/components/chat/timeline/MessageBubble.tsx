@@ -4,12 +4,16 @@ import { View } from 'react-native';
 import {
   type CreditPause,
   creditPause,
-  isHostAway,
   modelHasCapability,
   parseDecisionTurn,
   queueChip,
 } from '@patch/wire';
-import { type ChatEventEntry, useChatStore } from '@patch/client';
+import {
+  type ChatEventEntry,
+  type DeliveryState,
+  useChatStore,
+  useDeliveryState,
+} from '@patch/client';
 import { space, useTheme } from '../../../lib/theme';
 import { MessageBody } from './MessageBody';
 import { DecisionRecordCard } from './DecisionRecordCard';
@@ -17,8 +21,31 @@ import { MessageFooter } from './MessageFooter';
 import type { QueuedActions } from '../../MessageActions';
 import { promoteMessage, unqueueMessage } from '@patch/client';
 
-/** One message: a user's turn is a bubble, the assistant's reply plain text at full width. */
-export function MessageBubble({
+/**
+ * One message: a user's turn is a bubble, the assistant's reply plain text at full width. Only a turn this
+ * phone sent and the log has not taken (or the server holds) follows the outbox; the others do not subscribe to it.
+ */
+export function MessageBubble(
+  props: Omit<React.ComponentProps<typeof MessageBubbleBody>, 'delivery'>,
+): React.ReactElement {
+  const { entry, chatId } = props;
+  return entry.role === 'user' && entry.localId && (entry.seq === undefined || entry.queued) ? (
+    <TrackedBubble {...props} localId={entry.localId} chatId={chatId} />
+  ) : (
+    <MessageBubbleBody {...props} delivery={null} />
+  );
+}
+
+function TrackedBubble({
+  localId,
+  ...props
+}: Omit<React.ComponentProps<typeof MessageBubbleBody>, 'delivery'> & {
+  localId: string;
+}): React.ReactElement {
+  return <MessageBubbleBody {...props} delivery={useDeliveryState(props.chatId, localId)} />;
+}
+
+function MessageBubbleBody({
   chatId,
   entry,
   branchPoint,
@@ -26,6 +53,7 @@ export function MessageBubble({
   queuedDraft,
   onQueuedDraft,
   onEditQueued,
+  delivery,
 }: {
   chatId: string;
   entry: ChatEventEntry;
@@ -35,8 +63,8 @@ export function MessageBubble({
   queuedDraft?: string | undefined;
   onQueuedDraft?: ((localId: string, text: string | null) => void) | undefined;
   onEditQueued?: ((entry: ChatEventEntry, text: string) => void) | undefined;
+  delivery: DeliveryState | null;
 }): React.ReactElement {
-  const hostOnline = !useChatStore((s) => isHostAway(s.chats[chatId]?.chatStatus));
   const model = useChatStore((s) => s.chats[chatId]?.model ?? undefined);
   const folder = useChatStore((s) => s.chats[chatId]?.folder ?? undefined);
   const pauseKey = useChatStore((s) => {
@@ -47,7 +75,9 @@ export function MessageBubble({
     () => (pauseKey === undefined ? null : (JSON.parse(pauseKey) as CreditPause)),
     [pauseKey],
   );
-  const chip = queueChip({ position: queuePos ?? 1, delivery: entry.delivery, pause });
+  // A message held for an away host is said once, by its delivery line; the chip keeps what only it says.
+  const heldDelivery = entry.delivery?.reason === 'host_away' ? undefined : entry.delivery;
+  const chip = queueChip({ position: queuePos ?? 1, delivery: heldDelivery, pause });
   const isUser = (entry.role ?? 'assistant') === 'user';
   const localId = entry.localId;
   const record = isUser ? parseDecisionTurn(entry.content ?? '') : null;
@@ -87,7 +117,7 @@ export function MessageBubble({
           chatId={chatId}
           entry={entry}
           isUser={isUser}
-          hostOnline={hostOnline}
+          delivery={delivery}
           folder={folder}
           branchPoint={branchPoint}
           queuedDraft={queuedDraft}
@@ -98,7 +128,7 @@ export function MessageBubble({
         />
         {entry.voice && isUser ? <CallMark /> : null}
       </View>
-      <MessageFooter chatId={chatId} entry={entry} hostOnline={hostOnline} />
+      <MessageFooter chatId={chatId} entry={entry} delivery={delivery} />
     </View>
   );
 }

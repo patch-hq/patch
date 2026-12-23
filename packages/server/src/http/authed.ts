@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest, RouteGenericInterface } from 'fastify';
+import { AUTH_CLOSE_REASONS } from '@patch/wire';
 import type { AuthedCaller, Caller, PublicCaller } from '../caller/caller.js';
 import type { Registry } from '../registry.js';
 
@@ -19,6 +20,23 @@ function mismatch(req: FastifyRequest): Error {
   return new Error(
     `${req.method} ${req.routeOptions.url} was reached by a ${req.caller.kind} caller its handler does not take`,
   );
+}
+
+/**
+ * An `onRequest` hook for a route that takes a large body: anyone not signed in
+ * gets the 401 before any of it is read. It reads the caller the authority hook
+ * already derived (`caller/authority.ts`) and verifies nothing itself.
+ */
+export function refuseUnsigned<R extends RouteGenericInterface = RouteGenericInterface>(
+  _registry: Registry,
+): (req: FastifyRequest<R>, reply: FastifyReply) => Promise<unknown> {
+  return async (req, reply) => {
+    const { caller } = req;
+    if (caller.kind !== 'public') return;
+    return reply
+      .code(401)
+      .send({ error: caller.expired ? AUTH_CLOSE_REASONS.expired : 'unauthenticated' });
+  };
 }
 
 /**

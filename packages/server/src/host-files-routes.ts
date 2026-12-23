@@ -18,6 +18,7 @@
 // and every host refusal keeps its own status — a save can never read as
 // having landed when it did not.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
@@ -31,6 +32,7 @@ import { serveContent } from './http/content.js';
 import { HOST_LOG_DEFAULT_LINES, readHostLog } from './host-log.js';
 
 export interface HostFilesRoutesDeps {
+  refuseAway: RefuseAway;
   logger: Logger;
   registry: Registry;
   hostLink: HostLink;
@@ -158,9 +160,7 @@ export function registerHostFilesRoutes(
       return null;
     }
     if (!deps.hostLink.isOnline(hostId)) {
-      await reply
-        .code(503)
-        .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+      await reply.code(503).send(deps.refuseAway(hostId));
       return null;
     }
     const body = build();
@@ -289,7 +289,12 @@ export function registerHostFilesRoutes(
             .send({ error: 'invalid_input', message: 'lines must be a positive integer' });
         }
         const out = await readHostLog(
-          { registry: deps.registry, hostLink: deps.hostLink, hostFiles: { request } },
+          {
+            registry: deps.registry,
+            hostLink: deps.hostLink,
+            hostFiles: { request },
+            refuseAway: deps.refuseAway,
+          },
           req.params.hostId,
           lines,
           senderOf(caller),

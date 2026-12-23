@@ -5,7 +5,7 @@ import type { WireEvent } from '@patch/wire';
 import {
   chatRemoved,
   isHidden,
-  isResident,
+  newRow,
   isRunning,
   isSnoozed,
   isTurnOpen,
@@ -101,12 +101,11 @@ describe('roster actions', () => {
     expect(saved.pendingPermissions).toEqual([]);
   });
 
-  it('ensureChat seeds a missing row and leaves a held one', () => {
-    store().ensureChat('new', '/p');
+  it('adoptRow holds a spawn the server has not listed yet and never replaces a held row', () => {
+    store().adoptRow(newRow('new', 'h1', '/p'));
     store().patchRow('new', { name: 'mine' });
-    store().ensureChat('new', '/other');
-    expect(store().chats['new']).toMatchObject({ folder: '/p', name: 'mine' });
-    expect(isResident('new')).toBe(true);
+    store().adoptRow(newRow('new', 'h2', '/other'));
+    expect(store().chats['new']).toMatchObject({ hostId: 'h1', folder: '/p', name: 'mine' });
   });
 
   it('removeChat takes everything of the chat and restoreChat puts it back', () => {
@@ -153,7 +152,7 @@ describe('roster actions', () => {
   });
 
   it('retractChat drops a refused spawn and ignores what names it later', () => {
-    store().ensureChat('p', '/f');
+    store().adoptRow(newRow('p', 'h', '/f'));
     store().retractChat('p');
     send({ type: 'chat.spawned', chatId: 'p', hostId: 'h', folder: '/f' });
     expect(store().chats['p']).toBeUndefined();
@@ -214,7 +213,7 @@ describe('transcript actions', () => {
   });
 
   it('show a voice note while it is transcribed, then its words or nothing', () => {
-    store().addTranscribingMessage('c1', 'v1', '/f');
+    store().addTranscribingMessage('c1', 'v1');
     store().addTranscribingMessage('c1', 'v2');
     expect(entries().find((e) => e.localId === 'v1')?.transcribing).toBe(true);
     store().resolveTranscription('c1', 'v1', ' hello ');
@@ -227,31 +226,23 @@ describe('transcript actions', () => {
     expect(entries().some((e) => e.localId === 'v2')).toBe(false);
   });
 
-  it('patch, discard and mark delivery of an outgoing turn', () => {
-    store().addLocalMessage('c1', 'go', 'l1', '/f', [
+  it('patch and discard an outgoing turn', () => {
+    store().addLocalMessage('c1', 'go', 'l1', [
       { id: 'f', kind: 'file', name: 'n', mimeType: 'text/plain' },
     ]);
-    store().patchLocalMessage('c1', 'l1', { upload: { done: 1, total: 2, failed: false } });
-    store().patchLocalMessage('c1', 'l1', { upload: undefined });
-    expect(entries().find((e) => e.localId === 'l1')).not.toHaveProperty('upload');
-    store().failDelivery('c1', 'l1');
-    expect(entries().find((e) => e.localId === 'l1')?.deliveryFailed).toBe(true);
-    store().retryDelivery('c1', 'l1');
-    store().clearDelivery('c1', 'l1');
-    expect(entries().find((e) => e.localId === 'l1')?.deliveryPending).toBe(false);
+    store().patchLocalMessage('c1', 'l1', { content: 'went' });
+    store().patchLocalMessage('c1', 'l1', { content: undefined });
+    expect(entries().find((e) => e.localId === 'l1')).not.toHaveProperty('content');
     store().removeLocalMessage('c1', 'l1');
     store().removeLocalMessage('nobody', 'l1');
     expect(entries().some((e) => e.localId === 'l1')).toBe(false);
   });
 
-  it('start the upload state for a turn sent with local files', () => {
-    store().addLocalMessage('c1', 'look', 'l2', undefined, undefined, {
+  it('draws a turn sent with local files from those copies', () => {
+    store().addLocalMessage('c1', 'look', 'l2', undefined, {
       localAttachments: [{ name: 'p.png', kind: 'image', uri: 'blob:p' }],
     });
-    expect(entries().find((e) => e.localId === 'l2')).toMatchObject({
-      deliveryPending: false,
-      upload: { done: 0, total: 1, failed: false },
-    });
+    expect(entries().find((e) => e.localId === 'l2')?.localAttachments).toHaveLength(1);
   });
 
   it('opens and cancels a retry attempt in place', () => {
@@ -268,7 +259,7 @@ describe('transcript actions', () => {
 
   it('does not show a spoken-note twice when the host echoed it first', () => {
     send({ type: 'chat.message', chatId: 'c1', seq: 3, role: 'user', content: 'said' });
-    store().addLocalMessage('c1', 'said', 'n1', undefined, undefined, {
+    store().addLocalMessage('c1', 'said', 'n1', undefined, {
       dedupeAgainstPersisted: true,
     });
     expect(entries().filter((e) => e.content === 'said')).toHaveLength(1);
@@ -451,5 +442,45 @@ describe('what a chat event adds', () => {
       parentChatName: 'P',
       model: 'm1',
     });
+  });
+});
+
+describe('a chat row is made only from a frame that names its host', () => {
+  beforeEach(() => store()._reset());
+
+  it('makes the row from chat.state with its hostId, and keeps the host the frame names', () => {
+    send({
+      type: 'chat.state',
+      chatId: 'listed',
+      hostId: 'h9',
+      folder: '/f',
+      status: 'active',
+      feedPos: 1,
+      permissionMode: 'auto',
+      chatStatus: { state: 'idle', since: 0 },
+      lastUpdated: 1,
+      lastActivityAt: 1,
+    } as never);
+    expect(store().chats['listed']).toMatchObject({ hostId: 'h9', folder: '/f' });
+  });
+
+  it('makes no row from a frame without one, and says nothing was lost: the list brings the row', () => {
+    send({
+      type: 'chat.state',
+      chatId: 'ghost',
+      subagentOf: 'other',
+      permissionMode: 'auto',
+      chatStatus: { state: 'idle', since: 0 },
+      lastUpdated: 1,
+      lastActivityAt: 1,
+    } as never);
+    send({
+      type: 'chat.queued',
+      chatId: 'ghost',
+      localId: 'l',
+      message: 'm',
+      queueSeq: 1,
+    } as never);
+    expect(store().chats['ghost']).toBeUndefined();
   });
 });

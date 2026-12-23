@@ -145,7 +145,7 @@ export interface ChatRow {
    * flag and is drawn as archived.
    *
    * Optional like `backgroundTasks`, so the row fixtures that say nothing about
-   * it do not all have to declare it; `emptyRow` sets it. Absent is not hidden,
+   * it do not all have to declare it; `newRow` sets it. Absent is not hidden,
    * which is also what the wire's absent field means.
    */
   hidden?: boolean;
@@ -165,11 +165,8 @@ export interface ChatRow {
   /**
    * The job whose `spawn` action created this chat (spec/08 § Action), or
    * `null` for a chat a user/surface started. Server-populated, set once at
-   * spawn time and never changed — drives the sidebar's `▸ Automations`
-   * group (spec/14 § Sidebar), which is an ADDITIONAL, always-current view
-   * onto whichever job-spawned chats exist, not a chat mover: this field
-   * never moves a chat out of wherever else it also sits (active/archived/
-   * snoozed).
+   * spawn time and never changed — what the automation filter matches
+   * (spec/04 § Chat query). It never moves a chat between sections.
    */
   jobId: string | null;
   /**
@@ -219,7 +216,7 @@ export interface ChatRow {
    * is the guess this field exists to avoid (spec/12 — NO FALLBACK).
    *
    * Optional like `limitBlock`, so the row fixtures that say nothing about it do
-   * not all have to declare it; `emptyRow` sets it, so every row the app
+   * not all have to declare it; `newRow` sets it, so every row the app
    * actually builds carries it.
    */
   backgroundTasks?: number | null;

@@ -70,4 +70,17 @@ test.describe('sidebar project headers across hosts', () => {
     await expect(own.getByTestId('chat-row-mac_same_path')).toHaveCount(0);
     await expect(other.getByTestId('chat-row-mac_same_path')).toBeVisible();
   });
+
+  test('a host the list has not named adds no brackets to a shared project name', async ({
+    page,
+  }) => {
+    await page.goto(HARNESS);
+    await expect(page.getByTestId('chat-row-chat_bus')).toBeVisible();
+    await addChat(page, { chatId: 'ghost_bus', hostId: 'd-unnamed', folder: '/srv/bus' });
+
+    const labels = page.locator('.folder-head-label');
+    await expect(page.getByTestId('chat-row-ghost_bus')).toBeVisible();
+    await expect(labels.filter({ hasText: /\(\s*\)/ })).toHaveCount(0);
+    await expect(labels.filter({ hasText: /^bus$/ })).toHaveCount(1);
+  });
 });

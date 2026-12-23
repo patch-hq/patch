@@ -14,7 +14,7 @@
 // outbox ack) so a kill can land between "host wrote it" and "server acked it".
 // Surfaces connect straight to the server.
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
 import {
   createServer as createHttp,
@@ -523,8 +523,9 @@ export class RealStack {
       hostId: this.hostId,
       label: 'realstack',
     });
-    writeFileSync(join(this.hostHome, 'daemon.key'), key, { mode: 0o600 });
+    writeFileSync(join(this.hostHome, 'host.key'), key, { mode: 0o600 });
     const loader = await tsxLoader();
+    if (process.platform === 'darwin') makeLoginKeychain(join(this.dir, 'home'));
 
     this.server = new Proc('server', this.serverLog, async () => ({
       cwd: join(repo, 'packages/server'),
@@ -857,6 +858,18 @@ export class RealStack {
   }
 }
 
+/**
+ * The server keeps its secrets key in the login Keychain of `$HOME`. A home with
+ * none makes `security` wait forever on a dialog, so the test home gets its own.
+ */
+function makeLoginKeychain(home: string): void {
+  const dir = join(home, 'Library', 'Keychains');
+  mkdirSync(dir, { recursive: true });
+  execFileSync('security', ['create-keychain', '-p', '', join(dir, 'login.keychain-db')], {
+    env: { ...process.env, HOME: home },
+  });
+}
+
 function cleanEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -866,7 +879,6 @@ function cleanEnv(): Record<string, string> {
 }
 
 async function pidsMatching(needle: string, mustAlsoContain: string): Promise<number[]> {
-  const { execFileSync } = await import('node:child_process');
   const out = execFileSync('ps', ['-axo', 'pid=,command=', '-E'], {
     encoding: 'utf8',
     maxBuffer: 64 << 20,

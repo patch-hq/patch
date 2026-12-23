@@ -152,7 +152,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     const callerChatId = callerChat(req);
     return serverArtifacts(callerChatId, {
       method: 'GET',
-      path: `/api/chats/${encodeURIComponent(callerChatId)}/artifacts${archived ? '?archived=true' : ''}`,
+      path: `/api/chats/${encodeURIComponent(callerChatId)}/artifacts?saved=true${archived ? '&archived=true' : ''}`,
     });
   });
   kit.route(app, artifactArchive, async ({ body: { artifactIds, restore }, req }) => {

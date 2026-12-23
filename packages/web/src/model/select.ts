@@ -1,7 +1,7 @@
 // Pure selectors over a layout.
 import { refKey } from './tab.js';
 import { findGroup, groupsOf } from './tree.js';
-import type { Group, Ref, Scene, Tab, Workspace } from './types.js';
+import type { Group, Ref, Scene, Selection, Tab, Workspace } from './types.js';
 
 const must = <T>(value: T | undefined, what: string): T => {
   if (value === undefined) throw new Error(`${what} is not in the layout`);
@@ -57,3 +57,13 @@ export const workspaceOfTab = (layout: Scene, tabId: string): Workspace | undefi
 /** The group showing the workspace, if any. */
 export const groupShowing = (layout: Scene, workspaceId: string): Group | undefined =>
   groupsOf(layout.root).find((g) => g.workspaceId === workspaceId);
+
+/** Back can return to `entry`: its workspace lives and holds its tab, or the tab is a file carried to another. */
+export function reachable(layout: Scene, entry: Selection): boolean {
+  const workspace = layout.workspaces[entry.workspaceId];
+  if (!workspace) return false;
+  const holds = (w: Workspace): boolean => w.tabs.some((t) => t.id === entry.tabId);
+  return (
+    holds(workspace) || (entry.ref.kind === 'file' && Object.values(layout.workspaces).some(holds))
+  );
+}

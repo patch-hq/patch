@@ -20,11 +20,13 @@ import {
 import { api, ApiError } from '../api/rest';
 import { filterRows, type FolderRecent } from '../lib/folderPicker';
 import { radii, space, typography, useTheme } from '../lib/theme';
+import { usePopover } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
 import { Sheet } from './ui/Sheet';
 import { SheetActions, SheetButton } from './ui/SheetActions';
 import { SheetHeader } from './ui/SheetHeader';
 import { Spinner } from './ui/Spinner';
+import { AnchoredMenu } from './AnchoredMenu';
 import { EmptyState } from './EmptyState';
 
 interface PickerHost {
@@ -73,7 +75,7 @@ export function FolderPickerSheet({
   // Several hosts and none chosen: no host is guessed — the header says so.
   const initialHost = currentHostId ?? (hosts.length === 1 ? hosts[0]!.hostId : null);
   const [hostId, setHostId] = React.useState<string | null>(initialHost);
-  const [hostMenu, setHostMenu] = React.useState(false);
+  const hostPill = usePopover();
   const [query, setQuery] = React.useState('');
   // `undefined` = not browsing; `null` = the host's roots; a string = that directory.
   const [browseDir, setBrowseDir] = React.useState<string | null | undefined>(undefined);
@@ -89,7 +91,6 @@ export function FolderPickerSheet({
   React.useEffect(() => {
     if (!visible) return;
     setHostId(initialHost);
-    setHostMenu(false);
     setQuery('');
     setBrowseDir(undefined);
     setListing(null);
@@ -227,9 +228,10 @@ export function FolderPickerSheet({
         action={
           hosts.length > 1 ? (
             <Pressable
+              ref={hostPill.ref}
               testID="folder-sheet-host"
               accessibilityLabel="Host"
-              onPress={() => setHostMenu(!hostMenu)}
+              onPress={hostPill.open}
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -249,51 +251,34 @@ export function FolderPickerSheet({
           ) : undefined
         }
       />
-      {hostMenu ? null : (
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: space.sm,
-            paddingHorizontal: space.md,
-            height: 48,
-            borderRadius: radii.radius,
-            backgroundColor: colors.paper,
-          }}
-        >
-          <Search size={18} color={colors.ink3} />
-          <TextInput
-            testID="folder-sheet-search"
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search or type a path"
-            placeholderTextColor={colors.ink3}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={{ flex: 1, ...typography.body, color: colors.ink, paddingVertical: 0 }}
-          />
-        </View>
-      )}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: space.sm,
+          paddingHorizontal: space.md,
+          height: 48,
+          borderRadius: radii.radius,
+          backgroundColor: colors.paper,
+        }}
+      >
+        <Search size={18} color={colors.ink3} />
+        <TextInput
+          testID="folder-sheet-search"
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search or type a path"
+          placeholderTextColor={colors.ink3}
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={{ flex: 1, ...typography.body, color: colors.ink, paddingVertical: 0 }}
+        />
+      </View>
     </>
   );
 
   let body: React.ReactNode;
-  if (hostMenu) {
-    body = hosts.map((h) => (
-      <PressableRow
-        key={h.hostId}
-        testID={`folder-sheet-host-${h.hostId}`}
-        label={h.name}
-        {...(h.online ? {} : { detail: 'Offline' })}
-        current={h.hostId === hostId}
-        onPress={() => {
-          setHostId(h.hostId);
-          setHostMenu(false);
-          setQuery('');
-        }}
-      />
-    ));
-  } else if (hostId === null) {
+  if (hostId === null) {
     body = (
       <Text testID="folder-sheet-error" style={errorText}>
         Choose which host to use.
@@ -423,6 +408,20 @@ export function FolderPickerSheet({
           </SheetActions>
         ) : null}
       </View>
+      <AnchoredMenu
+        of={hostPill}
+        items={hosts.map((h) => ({
+          id: h.hostId,
+          testID: `folder-sheet-host-${h.hostId}`,
+          label: h.name,
+          detail: h.online ? undefined : 'Offline',
+          selected: h.hostId === hostId,
+        }))}
+        onSelect={(id) => {
+          setHostId(id);
+          setQuery('');
+        }}
+      />
     </Sheet>
   );
 }

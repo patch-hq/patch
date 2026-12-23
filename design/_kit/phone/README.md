@@ -7,7 +7,7 @@ test data and no real account. From the repo root:
    `docker compose -p patch-phone -f docker-compose.test.yml -f design/_kit/phone/compose.override.yml up -d --build`
    and check `curl localhost:23000/api/healthz`.
 2. Mint a phone login (valid one hour), then restart the server (it reads logins at start):
-   `docker compose -p patch-phone -f docker-compose.test.yml -f design/_kit/phone/compose.override.yml exec -T server node dist/scripts/mint-surface-jwt.js --account patch-test --surface emu-phone --kind mobile --data-dir /data`
+   `docker compose -p patch-phone -f docker-compose.test.yml -f design/_kit/phone/compose.override.yml run --rm --no-deps --entrypoint node seed dist/scripts/mint-surface-jwt.js --account patch-test --surface emu-phone --kind mobile --data-dir /data --keypair /fixtures/user-keypair.json`
    `docker compose -p patch-phone -f docker-compose.test.yml -f design/_kit/phone/compose.override.yml restart server`
 3. Build the APK from your tree with
    `node scripts/build-apk-local.mjs --version <v> --sha <sha> --built-at <iso>`

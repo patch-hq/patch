@@ -17,7 +17,7 @@ const itemsOf = (goal: GoalView): string =>
 
 /**
  * What a verdict does to the current goal, or why it cannot be applied: an item that is not on the
- * goal, a completion with items still open, a message missing where the agent or the user needs one.
+ * goal, a completion with items still open, a message missing where the agent needs one.
  * Pure: the caller records and acts.
  */
 export function applyVerdict(

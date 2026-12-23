@@ -1,7 +1,7 @@
 import React from 'react';
 import { isLogged } from '@patch/wire/rows';
 import { Text, View } from 'react-native';
-import { type ChatEventEntry } from '@patch/client';
+import { type ChatEventEntry, type DeliveryState } from '@patch/client';
 import { copyableText } from '../../../lib/messageText';
 import { editSource, editTurn, retrySource, retryTurn } from '../../../lib/turnForks';
 import { fonts, radii, space, useTheme } from '../../../lib/theme';
@@ -18,7 +18,7 @@ export function MessageBody({
   chatId,
   entry,
   isUser,
-  hostOnline,
+  delivery,
   folder,
   branchPoint,
   queuedDraft,
@@ -30,7 +30,7 @@ export function MessageBody({
   chatId: string;
   entry: ChatEventEntry;
   isUser: boolean;
-  hostOnline: boolean;
+  delivery: DeliveryState | null;
   folder: string | undefined;
   /** Whether an edit or a side thread here would fork. */
   branchPoint: { edit: boolean; side: boolean } | undefined;
@@ -48,12 +48,12 @@ export function MessageBody({
   const logged = isLogged(entry) ? entry : undefined;
   // A voice reply's words not yet said: muted, after the words that were heard.
   const unspoken = entry.voice && !isUser && entry.unspoken ? entry.unspoken : undefined;
-  const waiting = entry.deliveryPending && !entry.queued && !hostOnline;
+  const phase = delivery?.phase;
   const opacity = entry.queued
     ? 0.85
-    : waiting
+    : phase === 'waiting'
       ? 0.62
-      : entry.deliveryPending || entry.upload || entry.transcribing
+      : phase === 'sending' || phase === 'uploading' || entry.transcribing
         ? 0.72
         : 1;
   const editing = queuedDraft !== undefined && entry.localId !== undefined;

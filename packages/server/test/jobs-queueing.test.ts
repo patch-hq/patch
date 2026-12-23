@@ -58,11 +58,17 @@ describe('job queueing modes', () => {
   let link: InProcessHostLink;
   let disp: JobDispatcher;
   let feed: StatusFeed;
+  /** What the roster knows: the chats a host has said it made. */
+  const roster = new Set<string>();
   beforeEach(async () => {
+    roster.clear();
     feed = new StatusFeed();
     dir = mkdtempSync(join(tmpdir(), 'patch-queueing-'));
     now = 1_000_000;
     link = new InProcessHostLink();
+    link.onEvent((e) => {
+      if (e.type === 'chat.spawned') roster.add(e.chatId);
+    });
     let n = 0;
     disp = new JobDispatcher({
       dataDir: dir,
@@ -71,6 +77,7 @@ describe('job queueing modes', () => {
       logger: silentLogger,
       idGenerator: () => `id${++n}`,
       nowMs: () => now,
+      chatExists: (id) => roster.has(id),
       chatStatus: feed,
     });
   });
@@ -140,7 +147,14 @@ describe('job queueing modes', () => {
 
     it('appends into one chat while no reset limit is hit', async () => {
       const job = base({ mode: 'append' });
-      for (let i = 0; i < 3; i++) await disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
+      await link.emit({
+        type: 'chat.spawned',
+        chatId: `jobchat-${JOB_ID}`,
+        hostId: 'd1',
+        folder: '/work',
+      });
+      for (let i = 0; i < 2; i++) await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toEqual([`jobchat-${JOB_ID}`]);
       expect(inputs()).toEqual([`jobchat-${JOB_ID}`, `jobchat-${JOB_ID}`]);
     });

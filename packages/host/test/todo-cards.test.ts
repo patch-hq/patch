@@ -83,6 +83,7 @@ describe('a to-do card', () => {
       });
       expect(todo.messages()).toEqual(['[Answer] Things to do\nReply: label is paid']);
       expect(todo.view().items).toHaveLength(3);
+      expect(t.daemon.stateEvent.needsUser(t.chatId)).toBe(true);
       await expect(
         t.daemon.decisions.settle(t.chatId, todo.id, { action: 'answer' }),
       ).rejects.toMatchObject({ code: 'decision_answer_invalid' });

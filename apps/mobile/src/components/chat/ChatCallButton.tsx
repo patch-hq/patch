@@ -3,7 +3,7 @@ import { Pressable } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { Ear, Phone, Settings } from 'lucide-react-native';
 import { AnchoredMenu } from '../AnchoredMenu';
-import { useAnchor } from '../../lib/popoverPlace';
+import { usePopover } from '../ui/Popover';
 import { mySurfaceId } from '../../lib/callSurface';
 import { endVoiceCall, startCall, startVoiceCall } from '../../lib/voiceCall';
 import { remoteCallsOf, useVoiceStore } from '../../stores/voiceStore';
@@ -18,7 +18,7 @@ import { radii, space, useTheme } from '../../lib/theme';
 export function ChatCallButton({ chatId }: { chatId: string }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const button = useAnchor();
+  const button = usePopover();
   const onCall = useVoiceStore((s) => s.activeSession?.chatId === chatId);
   const elsewhere = useVoiceStore(
     (s) =>
@@ -49,33 +49,29 @@ export function ChatCallButton({ chatId }: { chatId: string }): React.ReactEleme
       >
         <Phone size={20} color={onCall ? colors.paper : colors.ink} />
       </Pressable>
-      {button.anchor !== null ? (
-        <AnchoredMenu
-          visible
-          anchorTo={button.anchor}
-          onDismiss={button.close}
-          onSelect={(id) => {
-            if (id === 'call') void startCall(chatId);
-            else if (id === 'hands-free') startVoiceCall(chatId, 'hands-free');
-            else router.push('/settings/voice' as Href);
-          }}
-          items={[
-            { id: 'call', label: 'Call', icon: Phone, testID: 'chat-call-menu-call' },
-            {
-              id: 'hands-free',
-              label: 'Hands-free',
-              icon: Ear,
-              testID: 'chat-call-menu-hands-free',
-            },
-            {
-              id: 'voice-settings',
-              label: 'Voice settings',
-              icon: Settings,
-              testID: 'chat-call-menu-voice-settings',
-            },
-          ]}
-        />
-      ) : null}
+      <AnchoredMenu
+        of={button}
+        onSelect={(id) => {
+          if (id === 'call') void startCall(chatId);
+          else if (id === 'hands-free') startVoiceCall(chatId, 'hands-free');
+          else router.push('/settings/voice' as Href);
+        }}
+        items={[
+          { id: 'call', label: 'Call', icon: Phone, testID: 'chat-call-menu-call' },
+          {
+            id: 'hands-free',
+            label: 'Hands-free',
+            icon: Ear,
+            testID: 'chat-call-menu-hands-free',
+          },
+          {
+            id: 'voice-settings',
+            label: 'Voice settings',
+            icon: Settings,
+            testID: 'chat-call-menu-voice-settings',
+          },
+        ]}
+      />
     </>
   );
 }

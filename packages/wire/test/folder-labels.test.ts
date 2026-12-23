@@ -87,9 +87,12 @@ describe('projectLabel', () => {
     );
   });
 
-  it('does not count the same name on the same host, and falls back to the host id', () => {
+  it('does not count the same name on the same host', () => {
     const same = [...projects, { folder: '/work/portfolio', hostId: 'h1' }];
-    expect(projectLabel('/work/portfolio', 'h1', same, {})).toBe('portfolio (h1)');
     expect(projectLabel('/home/tom/other', 'h1', same, hostNames)).toBe('other');
+  });
+
+  it('never draws empty brackets or an id for a host the list has not named', () => {
+    expect(projectLabel('/home/tom/portfolio', 'h1', projects, {})).toBe('portfolio');
   });
 });

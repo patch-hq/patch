@@ -53,6 +53,10 @@ function fakeRelease(root, release, gitSha = `sha${release.replace(/\./g, '')}`)
     join(dir, 'server/dist/scripts/key.js'),
     "if (process.env.FAKE_NO_KEY_STORE) { console.error('no key store here'); process.exit(Number(process.env.FAKE_NO_KEY_STORE)); } console.log('a key store');\n",
   );
+  writeFileSync(
+    join(dir, 'server/dist/scripts/check.js'),
+    "console.log('patch-server check: ok');\n",
+  );
   writeFileSync(join(dir, 'web/index.html'), '<script src="assets/index-abc.js"></script>');
   writeFileSync(
     join(dir, 'build-info.json'),
@@ -150,7 +154,7 @@ test('--system is refused to anyone but root', { skip: process.getuid?.() === 0 
   assert.match(r.stderr, /--system needs root/);
 });
 
-test('`patch-server local-secret` runs against a home with no server.env, as the desktop app\'s server has', () => {
+test("`patch-server local-secret` runs against a home with no server.env, as the desktop app's server has", () => {
   const { root, home } = scratch();
   const rel = fakeRelease(root, '0.1.1');
   mkdirSync(join(rel, 'server/dist/scripts'), { recursive: true });
@@ -268,15 +272,7 @@ test('a release that cannot say which key store it has stops the install', () =>
   assert.deepEqual(keyDirLines(home), []);
 });
 
-test('an install with no open check leaves no check pending, and clears a stale one', () => {
-  const { root, home } = scratch();
-  assert.equal(install(fakeRelease(root, '0.1.1'), home).status, 0);
-  writeFileSync(join(home, 'open-check-pending'), '');
-  assert.equal(install(fakeRelease(root, '0.1.2'), home).status, 0);
-  assert.ok(!existsSync(join(home, 'open-check-pending')));
-});
-
-test('an upgrade swaps current and keeps only the two releases before it', () => {
+test('an upgrade swaps current and keeps the release it replaced, which the old server runs from', () => {
   const { root, home } = scratch();
   install(fakeRelease(root, '0.1.1'), home);
   for (const v of ['0.1.1', '0.1.2', '0.1.3', '0.1.4', '0.1.5']) {
@@ -284,7 +280,7 @@ test('an upgrade swaps current and keeps only the two releases before it', () =>
     assert.equal(r.status, 0, r.stderr);
   }
   assert.equal(basename(readlinkSync(join(home, 'current'))), '0.1.5');
-  assert.deepEqual(readdirSync(join(home, 'versions')).sort(), ['0.1.3', '0.1.4', '0.1.5']);
+  assert.deepEqual(readdirSync(join(home, 'versions')).sort(), ['0.1.4', '0.1.5']);
 });
 
 const installAsync = (rel, home) =>
@@ -350,6 +346,22 @@ test('the launcher runs the release against the home, stamped from build-info', 
   assert.equal(env.PATCH_VERSION, '0.1.7');
   assert.equal(env.PATCH_GIT_SHA, 'abc1234');
   assert.equal(env.NODE_ENV, 'production');
+});
+
+test('`patch-server check` runs in the environment the boot gets', () => {
+  const { root, home } = scratch();
+  const rel = fakeRelease(root, '0.1.8', 'def5678');
+  cpSync(join(rel, 'server/dist/index.js'), join(rel, 'server/dist/scripts/check.js'));
+  install(rel, home);
+  install(rel, home);
+  const run = (args) =>
+    JSON.parse(
+      spawnSync(join(home, 'current/patch-server'), args, {
+        encoding: 'utf8',
+        env: { ...process.env, PATCH_SERVER_HOME: home, PATCH_NODE: process.execPath },
+      }).stdout,
+    );
+  assert.deepEqual(run(['check']), run([]));
 });
 
 test('the launcher refuses to run outside the unit (no home, no node)', () => {

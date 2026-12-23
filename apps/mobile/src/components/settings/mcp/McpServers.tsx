@@ -19,7 +19,7 @@ import {
 import { serverTarget } from '../../../lib/mcpServers';
 import { SettingsSection } from '../../SettingsSection';
 import { Row } from '../../ui/Row';
-import { NoticeRow, hostName, sortedHosts } from '../hostText';
+import { NoticeRow, sortedHosts } from '../hostText';
 import { SettingsButton } from '../ui';
 import { McpServerRow } from './McpServerRow';
 import { offersSignIn, useCredentialOf } from './McpSignIn';
@@ -28,7 +28,7 @@ import { offersSignIn, useCredentialOf } from './McpSignIn';
 export function useReadings(): ReturnType<typeof mcpToolsAcrossHosts> {
   const hosts = usePresenceStore((s) => s.hosts);
   return mcpToolsAcrossHosts(
-    sortedHosts(hosts).map((h) => ({ label: hostName(h), mcpTools: h.host?.mcpTools })),
+    sortedHosts(hosts).map(({ host, name }) => ({ label: name, mcpTools: host.host?.mcpTools })),
   );
 }
 

@@ -1,4 +1,4 @@
-// The Hidden, Archived, Snoozed, Deleted and Automations screens (spec/15 ##
+// The Hidden, Archived, Snoozed and Deleted screens (spec/15 ##
 // Lifecycle screens): one screen over a chat query. The rows are the server's
 // answer, never the chat store's, and the screen asks again when chats moved.
 
@@ -79,6 +79,12 @@ beforeEach(() => {
     listChatFolders: async () => ({
       folders: [{ folder: '/jobs', hostId: 'd1', lastUpdated: 1 }],
     }),
+    listJobs: async () => ({
+      jobs: [
+        { id: 'j2', name: 'Parcels' },
+        { id: 'j1', name: 'Morning bus' },
+      ],
+    }),
   });
   __clearLastAlert();
   served = [];
@@ -102,7 +108,6 @@ describe.each([
   ['archived', 'Archived', 'archivedAt'],
   ['snoozed', 'Snoozed', 'snoozedUntil'],
   ['deleted', 'Deleted', 'deletedAt'],
-  ['automations', 'Automations', 'updated'],
 ] as const)('%s screen', (kind, title, sortBy) => {
   it("is titled, and asks for its section in the view's default order, one page", async () => {
     expect(queryChatsSpy).not.toHaveBeenCalled();
@@ -257,6 +262,30 @@ describe('search, filter and sort', () => {
     press(r, 'chip-folders');
     await settle();
     expect(lastQuery().query).not.toHaveProperty('filters');
+  });
+
+  it('Hidden filters by a job, named on its chip, and by any job', async () => {
+    const r = screen('hidden');
+    await settle();
+    press(r, 'lifecycle-filter');
+    press(r, 'filter-automation');
+    await settle();
+    press(r, 'option-j1');
+    await settle();
+    expect(lastQuery().query).toMatchObject({ filters: { automation: { jobIds: ['j1'] } } });
+    press(r, 'option-j2');
+    await settle();
+    expect(lastQuery().query).toMatchObject({ filters: { automation: { jobIds: ['j1', 'j2'] } } });
+    press(r, 'option-any');
+    await settle();
+    expect(lastQuery().query).toMatchObject({ filters: { automation: 'any' } });
+    press(r, 'option-j1');
+    await settle();
+    press(r, 'sheet-done');
+    press(r, 'sheet-done');
+    expect(hasText(findHost(r.root, byTestId('chip-automation')), 'Automation: Morning bus')).toBe(
+      true,
+    );
   });
 
   it('a time filter takes a quick pick; a count filter takes typed bounds', async () => {
@@ -422,7 +451,7 @@ describe('selecting', () => {
     );
   });
 
-  it('Snoozed and Automations have no bulk actions: a long press keeps the row’s own sheet', async () => {
+  it('Snoozed has no bulk actions: a long press keeps the row’s own sheet', async () => {
     serve([wireChat('a')]);
     const r = screen('snoozed');
     await settle();

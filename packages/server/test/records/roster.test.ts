@@ -91,7 +91,6 @@ describe('Roster', () => {
       'snoozed',
       'archived',
       'deleted',
-      'automations',
       'all',
     ] as const;
     const sorts = [
@@ -128,7 +127,8 @@ describe('Roster', () => {
       { section: 'all', filters: { folders: ['/p/b'] }, sort: { by: 'lastActivity' } },
       { section: 'all', filters: { hostIds: ['h2'], pinned: false } },
       { section: 'all', filters: { statuses: ['running'] } },
-      { section: 'automations', filters: { automation: { jobIds: ['j1'] } } },
+      { section: 'hidden', filters: { automation: { jobIds: ['j1'] } } },
+      { section: 'archived', filters: { automation: 'any' } },
       { section: 'all', filters: { automation: { jobIds: ['j2'] } }, sort: { by: 'updated' } },
       { section: 'all', filters: { automation: 'any' } },
       { section: 'all', filters: { automation: 'none' } },

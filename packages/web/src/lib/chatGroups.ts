@@ -7,6 +7,7 @@ import {
   type ChatRow,
   type SidebarGrouping,
   isHidden,
+  matchesStateFilter,
   needsAttention,
   statusOf,
 } from '@patch/client';
@@ -45,22 +46,10 @@ export interface Grouped {
    * Chats running out of the active list (spec/04 § Hidden). Exclusive, like
    * `snoozed`: a hidden chat is drawn here and in none of the active buckets. A
    * chat both hidden and snoozed is drawn here, once — the server's list
-   * queries make the same call. FIFO (oldest first), for the same reason as
-   * `automations`: these are usually a job's runs, several working at once.
+   * queries make the same call. Working chats lead, oldest first: these are
+   * usually a job's runs, several working at once.
    */
   hidden: ChatRow[];
-  /**
-   * Every job-spawned chat (spec/08 § Action), regardless of its
-   * active/archived/snoozed state — an ADDITIONAL, always-current view, not
-   * exclusive with the buckets above (spec/14 § Sidebar — Automations). Soft-
-   * deleted chats are excluded (cold storage, same as every other section
-   * here). The Manager never appears — they
-   * are never job-spawned. FIFO order (oldest first): a run's activity
-   * updating while it's already in the list settles it at the BOTTOM rather
-   * than jumping it to the top, so watching several runs land doesn't
-   * reshuffle everything above them.
-   */
-  automations: ChatRow[];
 }
 
 const MANAGER_THREAD_ID = 'thread_manager';
@@ -195,7 +184,6 @@ export function groupChats(
   const deleted: ChatRow[] = [];
   const snoozed: ChatRow[] = [];
   const hidden: ChatRow[] = [];
-  const automations: ChatRow[] = [];
   // spec/04 § Snooze: "snoozed" is derived from the clock, so a snooze that
   // lapses simply stops matching — no event needed to bring the chat back.
   const now = Date.now();
@@ -229,12 +217,6 @@ export function groupChats(
     if (c.status === 'deleted') {
       deleted.push(c);
       continue;
-    }
-    // Automations (spec/14 § Sidebar): non-exclusive — deliberately no
-    // `continue` here, so a job-spawned chat ALSO falls through to whichever
-    // bucket below it belongs in (archived, snoozed, pinned, or a folder).
-    if (c.jobId !== null) {
-      automations.push(c);
     }
     if (c.status === 'archived') {
       archived.push(c);
@@ -289,17 +271,8 @@ export function groupChats(
   deleted.sort((a, b) => b.lastUpdated - a.lastUpdated || cmpId(a, b));
   // Soonest to wake, first.
   snoozed.sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || cmpId(a, b));
-  // FIFO — oldest first, so a run updating LANDS AT THE BOTTOM instead of
-  // jumping to the top (Todoist: "Load chats bottom up so you don't get a
-  // jarring effect as it loads it all in and keeps going down"). Automations
-  // is watched live while several webhook/cron-spawned chats are working at
-  // once — most-recent-first meant every activity tick reshuffled a run to
-  // the top and shoved every row below it down, repeatedly, while a batch was
-  // in flight. Same rationale as `sortAttentionQueue` below: a row already in
-  // the list rejoining the back of it on update, rather than cutting to the
-  // front, is what makes the list stop reshuffling out from under you.
-  automations.sort((a, b) => a.lastUpdated - b.lastUpdated || cmpId(a, b));
-  // Hidden: chats still working lead (FIFO, as above); settled ones follow,
+  // Hidden: chats still working lead, oldest first, so a run updating lands at
+  // the bottom rather than reshuffling the rows above it; settled ones follow,
   // most recent first, so a stale finished run (12 days old) sinks to the
   // bottom instead of heading the list.
   const hiddenLive = (c: ChatRow): boolean =>
@@ -318,7 +291,40 @@ export function groupChats(
     deleted,
     snoozed,
     hidden,
-    automations,
+  };
+}
+
+/** Folding key of the Needs you section, beside the project and status keys. */
+export const NEEDS_YOU_KEY = 'needs-you';
+
+/** The active chats waiting on the user, by the same rule as the Waiting on you filter. */
+export function needsYouIds(g: Pick<Grouped, 'pinned' | 'folders'>): ReadonlySet<string> {
+  return new Set(
+    [...g.pinned, ...g.folders.flatMap((f) => f.rows)]
+      .filter((c) => matchesStateFilter(c, 'waiting'))
+      .map((c) => c.chatId),
+  );
+}
+
+/**
+ * The active list with the chats that need the user taken out of Pinned and
+ * their projects into a section of their own (spec/14 § Sidebar). `ids` is who
+ * is in it: held while the pointer is over the list, so no row jumps section
+ * under it. A project left with no rows is not drawn.
+ */
+export function liftNeedsYou<G extends Pick<Grouped, 'pinned' | 'folders'>>(
+  g: G,
+  ids: ReadonlySet<string> = needsYouIds(g),
+): G & { needsYou: ChatRow[] } {
+  const lifted = (c: ChatRow): boolean => ids.has(c.chatId);
+  const stays = (c: ChatRow): boolean => !ids.has(c.chatId);
+  return {
+    ...g,
+    needsYou: sortAttentionQueue([...g.pinned, ...g.folders.flatMap((f) => f.rows)].filter(lifted)),
+    pinned: g.pinned.filter(stays),
+    folders: g.folders
+      .map((f) => ({ ...f, rows: f.rows.filter(stays) }))
+      .filter((f) => f.rows.length > 0),
   };
 }
 
@@ -353,7 +359,7 @@ function cmpId(a: ChatRow, b: ChatRow): number {
 /**
  * Where to go when `archivedIds` leave the active list while `currentChatId` is
  * the open chat (spec/04 § Lifecycle). Resolved against the order the sidebar
- * draws — pinned first, then each folder group top to bottom — so "next" is the
+ * draws — Needs you, pinned, then each folder group top to bottom — so "next" is the
  * row the user can see below the one they just archived. `null` means nothing
  * active is left to open.
  *
@@ -372,8 +378,12 @@ export function nextChatAfterArchive(
   attentionOnly: boolean,
   ordering: ChatOrdering = DEFAULT_CHAT_ORDERING,
 ): string | null {
-  const { pinned, folders } = groupChats(all, ordering);
-  const rows = [...pinned, ...folders.flatMap((f) => f.rows)];
+  const grouped = groupChats(all, ordering);
+  // A filtered list has no Needs you section (spec/14 § Sidebar).
+  const { needsYou, pinned, folders } = attentionOnly
+    ? { ...grouped, needsYou: [] }
+    : liftNeedsYou(grouped);
+  const rows = [...needsYou, ...pinned, ...folders.flatMap((f) => f.rows)];
   const order = (
     attentionOnly ? rows.filter((c) => needsAttention(c) || c.chatId === currentChatId) : rows
   ).map((c) => c.chatId);

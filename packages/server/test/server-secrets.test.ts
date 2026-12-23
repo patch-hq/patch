@@ -18,7 +18,6 @@ import {
   openServerSecrets,
   removePlainServerSecrets,
 } from '../src/server-secrets.js';
-import { openSecretsAtStart } from '../src/start.js';
 import { forgetKey, memoryKeyStore } from './helpers/key-store.js';
 
 let dir: string;
@@ -202,48 +201,22 @@ describe('a release that seals, from install to kept', () => {
     })
     .passthrough();
   const registryJson = (): unknown => JSON.parse(readFileSync(join(dir, 'registry.json'), 'utf8'));
-  let home: string;
-  beforeEach(() => void (home = mkdtempSync(join(tmpdir(), 'patch-server-home-'))));
-  afterEach(() => rmSync(home, { recursive: true, force: true }));
-
-  const pending = (): string => join(home, 'open-check-pending');
-
-  it('keeps the plain copies while the open check is pending, then drops them at the next start', () => {
+  it('keeps the plain copies across restarts, so an earlier release can be put back', () => {
     oldFolder();
-    writeFileSync(pending(), '');
-    Registry.load(dir, openSecretsAtStart(dir, home)).setProjectFolders(user.publicKey, ['/a'], 1);
-    openSecretsAtStart(dir, home);
+    Registry.load(dir, openServerSecrets(dir)).setProjectFolders(user.publicKey, ['/a'], 1);
+    openServerSecrets(dir);
+    Registry.load(dir, openServerSecrets(dir));
+    expect(existsSync(join(dir, 'relay.key'))).toBe(true);
+    expect(existsSync(join(dir, 'local-admin.token'))).toBe(true);
     oldBuildStarts();
     expect(OldRegistry.safeParse(registryJson()).success).toBe(true);
-
-    rmSync(pending());
-    const registry = Registry.load(dir, openSecretsAtStart(dir, home));
-    expect(existsSync(join(dir, 'relay.key'))).toBe(false);
-    expect(existsSync(join(dir, 'local-admin.token'))).toBe(false);
-    expect(JSON.stringify(registryJson())).not.toContain(user.privateKey);
-    expect(OldRegistry.safeParse(registryJson()).success).toBe(false);
-    expect(registry.getAccountPrivateKey()).toBe(user.privateKey);
-    expect(openSecretsAtStart(dir, home).get(RELAY_KEY)).toBe(RELAY);
   });
-
-  it.each([['no installer'], ['an installer with no open check']])(
-    'with %s, drops them at the second start, never the one that sealed them',
-    (kind) => {
-      const at = kind === 'no installer' ? undefined : home;
-      oldFolder();
-      openSecretsAtStart(dir, at);
-      oldBuildStarts();
-      openSecretsAtStart(dir, at);
-      expect(existsSync(join(dir, 'relay.key'))).toBe(false);
-      expect(OldRegistry.safeParse(registryJson()).success).toBe(false);
-    },
-  );
 
   it('refuses, naming the secret, when a plain copy changed since it was sealed', () => {
     oldFolder();
-    openSecretsAtStart(dir, home);
+    openServerSecrets(dir);
     writeFileSync(join(dir, 'local-admin.token'), 'b'.repeat(64));
-    expect(() => openSecretsAtStart(dir, home)).toThrow(/"local-admin-token" in .* is not the one/);
+    expect(() => openServerSecrets(dir)).toThrow(/"local-admin-token" in .* is not the one/);
     expect(existsSync(join(dir, 'relay.key'))).toBe(true);
     expect(OldRegistry.safeParse(registryJson()).success).toBe(true);
   });

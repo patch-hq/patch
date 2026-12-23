@@ -2,11 +2,14 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { useChatList } from '../../lib/chatRows.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  NEEDS_YOU_KEY,
   applyFrozenOrder,
   captureOrder,
   effectiveGrouping,
   groupByTasks,
   groupChats,
+  liftNeedsYou,
+  needsYouIds,
   sortAttentionQueue,
   type FrozenOrder,
   type Grouped,
@@ -43,6 +46,9 @@ export interface SidebarModel {
   grouped: Grouped;
   /** The active list after the state filter and needs-attention mode. */
   view: Grouped;
+  /** Chats waiting on the user, drawn above everything else; empty while a filter narrows the list. */
+  needsYou: ChatRow[];
+  needsYouCollapsed: boolean;
   grouping: SidebarGrouping;
   statusGroups: StatusGroup[];
   tasksView: TasksView | null;
@@ -57,6 +63,12 @@ export interface SidebarModel {
   releaseOrder: () => void;
 }
 
+/** The list as it stood when the pointer came over it. */
+interface HeldList {
+  order: FrozenOrder;
+  waitingIds: ReadonlySet<string>;
+}
+
 /**
  * Nothing reorders while the pointer is over the list: the order is captured as
  * the pointer enters and held until it leaves, whatever the sort. Row data keeps
@@ -65,6 +77,8 @@ export interface SidebarModel {
  */
 function useHeldGroups(): {
   grouped: Grouped;
+  /** Who is in the Needs you section: held with the order. */
+  waitingIds: ReadonlySet<string>;
   holdOrder: () => void;
   releaseOrder: () => void;
 } {
@@ -83,10 +97,14 @@ function useHeldGroups(): {
       }),
     [chats, chatSort, groupSort, manualOrder, folderOrder],
   );
-  const [held, setHeld] = useState<FrozenOrder | null>(null);
+  const [held, setHeld] = useState<HeldList | null>(null);
   const freshRef = useRef(fresh);
   freshRef.current = fresh;
-  const grouped = useMemo(() => (held ? applyFrozenOrder(fresh, held) : fresh), [fresh, held]);
+  const grouped = useMemo(
+    () => (held ? applyFrozenOrder(fresh, held.order) : fresh),
+    [fresh, held],
+  );
+  const waitingIds = useMemo(() => held?.waitingIds ?? needsYouIds(fresh), [fresh, held]);
 
   const manualOrderSeen = useRef(manualOrder);
   const folderOrderSeen = useRef(folderOrder);
@@ -94,12 +112,16 @@ function useHeldGroups(): {
     if (manualOrderSeen.current === manualOrder && folderOrderSeen.current === folderOrder) return;
     manualOrderSeen.current = manualOrder;
     folderOrderSeen.current = folderOrder;
-    setHeld((h) => (h === null ? null : captureOrder(freshRef.current)));
+    setHeld((h) => (h === null ? null : { ...h, order: captureOrder(freshRef.current) }));
   }, [manualOrder, folderOrder]);
 
-  const holdOrder = useCallback(() => setHeld(captureOrder(freshRef.current)), []);
+  const holdOrder = useCallback(
+    () =>
+      setHeld({ order: captureOrder(freshRef.current), waitingIds: needsYouIds(freshRef.current) }),
+    [],
+  );
   const releaseOrder = useCallback(() => setHeld(null), []);
-  return { grouped, holdOrder, releaseOrder };
+  return { grouped, waitingIds, holdOrder, releaseOrder };
 }
 
 /**
@@ -148,8 +170,8 @@ function useFilteredView(grouped: Grouped): { view: Grouped; attentionOnly: bool
  * can see. `searching` replaces the list with results, which has none.
  */
 export function useSidebarView(searching: boolean): SidebarModel {
-  const { grouped, holdOrder, releaseOrder } = useHeldGroups();
-  const { view, attentionOnly } = useFilteredView(grouped);
+  const { grouped, waitingIds, holdOrder, releaseOrder } = useHeldGroups();
+  const { view: filtered, attentionOnly } = useFilteredView(grouped);
   const tasksOn = useExperimental('experimentalTasks');
   const grouping = effectiveGrouping(
     useListViewStore((s) => s.grouping),
@@ -157,6 +179,11 @@ export function useSidebarView(searching: boolean): SidebarModel {
   );
   const filtering = useListViewStore((s) => s.filter !== 'all');
   const folded = useUiStore((s) => s.collapsedFolders);
+  const { needsYou, ...view } = useMemo(
+    () => (filtering ? { ...filtered, needsYou: [] } : liftNeedsYou(filtered, waitingIds)),
+    [filtering, filtered, waitingIds],
+  );
+  const needsYouCollapsed = folded.includes(NEEDS_YOU_KEY);
   const taskAreas = useTasksStore((s) => s.areas);
   const taskList = useTasksStore((s) => s.tasks);
 
@@ -186,19 +213,32 @@ export function useSidebarView(searching: boolean): SidebarModel {
 
   const selectableOrder = useMemo(() => {
     if (searching) return [];
+    const lead = needsYouCollapsed ? [] : needsYou;
     if (tasksView !== null) {
       const tasksDrawn = tasksView.areas.flatMap((a) =>
         collapsed.includes(areaKey(a.id)) ? [] : a.tasks.flatMap((t) => t.rows),
       );
       const unsorted = collapsed.includes(UNSORTED_KEY) ? [] : tasksView.unsorted;
-      return [...pinnedShown, ...tasksDrawn, ...unsorted].map((c) => c.chatId);
+      return [...lead, ...pinnedShown, ...tasksDrawn, ...unsorted].map((c) => c.chatId);
     }
     const listed = grouping === 'status' ? statusGroups : view.folders;
     return [
+      ...lead,
       ...view.pinned,
       ...listed.flatMap((f) => (collapsed.includes(f.key) ? [] : f.rows)),
     ].map((c) => c.chatId);
-  }, [searching, tasksView, pinnedShown, collapsed, view, grouping, statusGroups]);
+  }, [
+    searching,
+    needsYou,
+    needsYouCollapsed,
+    tasksView,
+    pinnedShown,
+    collapsed,
+    view.pinned,
+    view.folders,
+    grouping,
+    statusGroups,
+  ]);
   useEffect(() => {
     useSelectionStore.getState().setOrder(selectableOrder);
   }, [selectableOrder]);
@@ -207,6 +247,8 @@ export function useSidebarView(searching: boolean): SidebarModel {
   return {
     grouped,
     view,
+    needsYou,
+    needsYouCollapsed,
     grouping,
     statusGroups,
     tasksView,

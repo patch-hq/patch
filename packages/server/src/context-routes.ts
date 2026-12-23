@@ -14,6 +14,7 @@
 // NO FALLBACK: a chat with no capture is `context: null`, never an empty manifest; a refused or
 // slow host keeps its own status.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
 import type { ChatContextEvent } from '@patch/wire';
 import type { RecordStore } from './record-store.js';
@@ -25,6 +26,7 @@ import { serveContent } from './http/content.js';
 import type { HostBlobRelay } from './blob-routes.js';
 
 export interface ContextRoutesDeps {
+  refuseAway: RefuseAway;
   registry: Registry;
   roster: Pick<Roster, 'get'>;
   records: Pick<RecordStore, 'latest'>;
@@ -110,9 +112,7 @@ export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesD
       }
       const hostId = chat.hostId;
       if (!deps.hostLink.isOnline(hostId)) {
-        return reply
-          .code(503)
-          .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+        return reply.code(503).send(deps.refuseAway(hostId));
       }
       const result = await deps.relay.request({ hostId, chatId, sha, kind: 'context' });
       if (result === 'timeout') {

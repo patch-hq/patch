@@ -16,9 +16,9 @@ import { defaultMoveFolder } from '@patch/wire';
 import { api } from '../../../src/api/rest';
 import {
   hostNameOf,
-  type HostPresence,
   useChatStore,
   usePresenceStore,
+  useHostName,
   adoptLinkedDraft,
   linkedChatError,
 } from '@patch/client';
@@ -26,10 +26,6 @@ import { useFolderStore } from '../../../src/stores/folderStore';
 import { useGoBack } from '../../../src/lib/goBack';
 import { space, typography, useTheme } from '../../../src/lib/theme';
 import { Spinner } from '../../../src/components/ui/Spinner';
-
-function hostName(h: HostPresence): string {
-  return hostNameOf(h, h.hostId);
-}
 
 export default function ChatMoveScreen(): React.ReactElement {
   const colors = useTheme();
@@ -41,9 +37,16 @@ export default function ChatMoveScreen(): React.ReactElement {
   const byHost = useFolderStore((s) => s.byHost);
 
   const targets = useMemo(
-    () => Object.values(hosts).sort((a, b) => hostName(a).localeCompare(hostName(b))),
+    () =>
+      Object.values(hosts)
+        .flatMap((h) => {
+          const name = hostNameOf(h);
+          return name === null ? [] : [{ ...h, name }];
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
     [hosts, row?.hostId],
   );
+  const fromName = useHostName(row?.hostId ?? '');
   // Another machine is offered first; this chat's own machine is a target too
   // (a move to another folder on it), chosen only when it is the one online.
   const [hostId, setHostId] = useState<string | null>(
@@ -58,7 +61,6 @@ export default function ChatMoveScreen(): React.ReactElement {
     return hostId === row?.hostId ? all.filter((x) => x !== row?.folder) : all;
   }, [byHost, hostId, row?.hostId, row?.folder]);
   const router = useRouter();
-  const current = row ? hosts[row.hostId] : undefined;
   const ownFolder = hostId && row ? hosts[hostId]?.host?.chatFolders?.[row.chatId] : undefined;
   const [folder, setFolder] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +140,8 @@ export default function ChatMoveScreen(): React.ReactElement {
         }}
       >
         <Text testID="move-from" style={{ ...typography.meta, color: colors.inkFaint }}>
-          {current ? hostName(current) : (row?.hostId ?? '')} · {row?.folder ?? ''}
+          {fromName === null ? '' : `${fromName} · `}
+          {row?.folder ?? ''}
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
           {targets.map((h) => {
@@ -163,7 +166,7 @@ export default function ChatMoveScreen(): React.ReactElement {
                 <Text
                   style={{ ...typography.label, color: h.online ? colors.ink : colors.inkFaint }}
                 >
-                  {hostName(h)}
+                  {h.name}
                   {h.hostId === row?.hostId ? ' · this machine' : ''}
                   {h.online ? '' : ' · offline'}
                 </Text>

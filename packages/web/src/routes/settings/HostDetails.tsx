@@ -2,13 +2,7 @@
 // fix when there is one, its name, whether it keeps its Mac awake, its version
 // and removing it.
 
-import {
-  usePresenceStore,
-  useChatStore,
-  type HostPresence,
-  useExperimental,
-  archLabel,
-} from '@patch/client';
+import { usePresenceStore, useChatStore, type HostPresence, archLabel } from '@patch/client';
 import { SPECIAL_THREAD_IDS, errorCopy, hostIssues, type HostIssue } from '@patch/wire';
 import type { JSX } from 'react';
 import { useState } from 'react';
@@ -26,7 +20,6 @@ import { Note, Row, useSettingsNav } from './ui.js';
 
 export function HostDetails({ host }: { host: HostPresence }): JSX.Element {
   const report = host.host;
-  const voice = useExperimental('experimentalCalls');
   return (
     <div className="hs-body" data-testid={`host-detail-${host.hostId}`}>
       {report ? (
@@ -48,10 +41,12 @@ export function HostDetails({ host }: { host: HostPresence }): JSX.Element {
             </Row>
           ) : null}
           <VersionRow host={host} />
-          {voice ? <HostComponents host={host} /> : null}
+          <HostComponents host={host} />
         </>
       ) : (
-        <Note testid={`host-${host.hostId}-unreported`}>{hostLabel(host)} hasn’t reported yet</Note>
+        <Note testid={`host-${host.hostId}-unreported`}>
+          {hostLabel(host) ?? 'It'} hasn’t reported yet
+        </Note>
       )}
       <RemoveHost host={host} />
     </div>
@@ -189,7 +184,7 @@ function VersionRow({ host }: { host: HostPresence }): JSX.Element | null {
 function RemoveHost({ host }: { host: HostPresence }): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
   const showSettingsPage = useSettingsNav();
-  const name = hostLabel(host);
+  const name = hostLabel(host) ?? 'this host';
 
   async function remove(): Promise<void> {
     // The Manager is a chat on one host: removing that host waits for it to move.

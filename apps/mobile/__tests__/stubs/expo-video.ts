@@ -23,6 +23,10 @@ export class StubPlayer {
   play(): void {
     this.playing = true;
   }
+  async replaceAsync(source: { uri: string }): Promise<void> {
+    this.uri = source.uri;
+    this.playing = false;
+  }
   release(): void {
     this.released = true;
   }

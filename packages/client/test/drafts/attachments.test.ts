@@ -70,6 +70,29 @@ describe('attaching', () => {
     expect(keys()).toEqual(['srv:uploaded']);
   });
 
+  it('ends an upload still waiting to go when its chip is removed, replaced or discarded, and says nothing', async () => {
+    const signals: AbortSignal[] = [];
+    draftFiles.upload = (_target, _file, signal) => {
+      signals.push(signal);
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+      );
+    };
+    const ended = () => signals.map((s) => s.aborted);
+    store().attach('c', chat, [txt, txt]);
+    const [first, second] = store().byKey['c']!.map((a) => a.key) as [string, string];
+    store().remove('c', chat, first);
+    expect(ended()).toEqual([true, false]);
+    store().replaceFile('c', chat, second, png);
+    expect(ended()).toEqual([true, true, false]);
+    await settle();
+    expect(keys()).toEqual([`${second}:uploading`]);
+    store().discardAll('c', chat);
+    await settle();
+    expect(ended()).toEqual([true, true, true]);
+    expect(toasts.errors).toEqual([]);
+  });
+
   it('names a file without a name by its kind, and leaves others alone when one fails or retries', async () => {
     const up = held();
     store().attach('c', chat, [{ name: '', mimeType: 'text/plain' }, txt]);
@@ -86,7 +109,7 @@ describe('attaching', () => {
     draftFiles.upload = upload;
     store().attach('d', draft, [txt]);
     await settle();
-    expect(upload).toHaveBeenCalledWith(draft, txt);
+    expect(upload).toHaveBeenCalledWith(draft, txt, expect.any(AbortSignal));
   });
 });
 

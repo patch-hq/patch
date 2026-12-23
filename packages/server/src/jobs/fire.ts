@@ -13,6 +13,8 @@ export type FireState =
   | 'queued'
   /** A slot is free, but the host is away or its backlog budget is spent. */
   | 'waiting_host'
+  /** An input for a chat whose creation is still in flight: it goes when the host says the chat exists. */
+  | 'waiting_chat'
   /** Handed to the host, no answer yet. */
   | 'sent'
   /** The host answered and the chat is working; the fire holds its slot. */
@@ -23,8 +25,9 @@ export type FireState =
 /** Where each state may go next. Settling a fire deletes it, so that is not a transition. */
 export const TRANSITIONS: Record<FireState, readonly FireState[]> = {
   held: [],
-  queued: ['sent'],
-  waiting_host: ['sent', 'queued'],
+  queued: ['sent', 'waiting_chat'],
+  waiting_host: ['sent', 'queued', 'waiting_chat'],
+  waiting_chat: ['sent'],
   sent: ['running', 'unanswered'],
   running: ['unanswered'],
   unanswered: [],

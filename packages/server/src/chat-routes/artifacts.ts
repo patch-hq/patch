@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { type ChatArtifactEvent } from '@patch/wire';
 import { isArchived, readArchived, setArchived } from '../artifact-archive.js';
+import { readArtifactStorage } from '../artifacts.js';
 import { authed, called } from '../http/authed.js';
 import type { RecordStore } from '../record-store.js';
 import { chatToChange, knownChat } from './shared.js';
@@ -41,6 +42,20 @@ const artifactRow = (e: ChatArtifactEvent) => ({
   updatedAt: e.updatedAt,
 });
 
+/** The most of a page's saved state an agent is given in the list. */
+const SAVED_MAX_CHARS = 16_000;
+
+/** The row with what the user has ticked, picked or typed on the page, for an agent to read. */
+function withSaved(deps: ChatRoutesDeps, e: ChatArtifactEvent) {
+  const saved = readArtifactStorage(deps.artifactsDir, e.chatId, e.artifactId);
+  const chars = JSON.stringify(saved).length;
+  if (Object.keys(saved).length === 0) return artifactRow(e);
+  return {
+    ...artifactRow(e),
+    saved: chars > SAVED_MAX_CHARS ? `${chars} characters, too many to list` : saved,
+  };
+}
+
 const ArchiveBody = z
   .object({
     artifactIds: z.array(z.string().min(1)).min(1).max(1000),
@@ -51,16 +66,23 @@ const ArchiveBody = z
 export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
   app.get(
     '/api/chats/:id/artifacts',
-    called<{ Params: { id: string }; Querystring: { archived?: string } }>(async (req, reply) => {
-      if (!(await knownChat(deps, reply, req.params.id))) return reply;
-      const wantArchived = req.query.archived === 'true';
-      const archivedState = readArchived(deps.artifactsDir, req.params.id);
-      const artifacts = [...(await latestArtifacts(deps.records, req.params.id)).values()]
-        .filter((e) => isArchived(archivedState, e.artifactId, e.updatedAt) === wantArchived)
-        .sort((a, b) => b.seq - a.seq)
-        .map(artifactRow);
-      return reply.code(200).send({ artifacts });
-    }),
+    called<{ Params: { id: string }; Querystring: { archived?: string; saved?: string } }>(
+      async (req, reply, caller) => {
+        const withState = req.query.saved === 'true';
+        // What the user put on a page is for the chat's own host (or the Manager's), like a change to it.
+        const row = withState
+          ? await chatToChange(deps, req, reply, caller, req.params.id)
+          : await knownChat(deps, reply, req.params.id);
+        if (!row) return reply;
+        const wantArchived = req.query.archived === 'true';
+        const archivedState = readArchived(deps.artifactsDir, req.params.id);
+        const artifacts = [...(await latestArtifacts(deps.records, req.params.id)).values()]
+          .filter((e) => isArchived(archivedState, e.artifactId, e.updatedAt) === wantArchived)
+          .sort((a, b) => b.seq - a.seq)
+          .map((e) => (withState ? withSaved(deps, e) : artifactRow(e)));
+        return reply.code(200).send({ artifacts });
+      },
+    ),
   );
 
   // One artifact, archived or not: an open artifact tab holds only the ids and asks for the URL here.

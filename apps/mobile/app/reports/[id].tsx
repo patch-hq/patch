@@ -1,4 +1,4 @@
-// A report (spec/15 § Inbox, Reports and Triage): the screen a report's push
+// A report (spec/15 § Inbox and reports): the screen a report's push
 // opens, whatever the experimental switches. An open report comes from
 // `reports.state`; any other is asked of the server. An unknown id is gone.
 

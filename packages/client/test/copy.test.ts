@@ -64,6 +64,6 @@ describe('host names on a cold start', () => {
     ] as never);
     usePresenceStore.getState().setHosts([]);
     restoreHostsFromCopy();
-    expect(hostNameOf(usePresenceStore.getState().hosts['h1'], 'h1')).toBe('Studio');
+    expect(hostNameOf(usePresenceStore.getState().hosts['h1'])).toBe('Studio');
   });
 });

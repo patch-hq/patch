@@ -12,13 +12,8 @@ beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'patch-webhook-secrets-'
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const check = { type: 'hmac' } as never;
-const open = (keepPlain = false, keys = () => memoryKeyStore(dir)) =>
-  new AddressStore(
-    dir,
-    pino({ level: 'silent' }),
-    () => 1,
-    new AddressSecrets(dir, keys, keepPlain),
-  );
+const open = (keys = () => memoryKeyStore(dir)) =>
+  new AddressStore(dir, pino({ level: 'silent' }), () => 1, new AddressSecrets(dir, keys));
 const onDisk = () => readFileSync(join(dir, 'addresses', 'a.json'), 'utf8');
 
 /** An address as a release from before the locked file left it. */
@@ -34,48 +29,37 @@ describe('webhook secrets', () => {
     oldAddress('first-secret');
   });
 
-  it('keeps the plain copy at the start that locks it, and drops it at the next', () => {
-    expect(open().get('a')?.secret).toBe('first-secret');
-    expect(onDisk()).toContain('first-secret');
-    expect(open().get('a')?.secret).toBe('first-secret');
-    expect(onDisk()).not.toContain('first-secret');
-    expect(readFileSync(join(dir, ADDRESS_SECRETS_FILE), 'utf8')).not.toContain('first-secret');
-    expect(open().get('a')?.secret).toBe('first-secret');
-  });
-
-  it('keeps the plain copy while an open check is pending', () => {
-    open(true);
-    open(true);
-    expect(onDisk()).toContain('first-secret');
-  });
-
-  it('takes a plain copy an older release changed, and keeps it for one more start', () => {
+  it('locks the secret and keeps the plain copy an earlier release reads', () => {
     open();
+    expect(open().get('a')?.secret).toBe('first-secret');
+    expect(onDisk()).toContain('first-secret');
+    expect(readFileSync(join(dir, ADDRESS_SECRETS_FILE), 'utf8')).not.toContain('first-secret');
+  });
+
+  it('takes a plain copy an older release changed', () => {
     open();
     oldAddress('rotated-by-old');
     expect(open().get('a')?.secret).toBe('rotated-by-old');
     expect(onDisk()).toContain('rotated-by-old');
-    expect(open().get('a')?.secret).toBe('rotated-by-old');
-    expect(onDisk()).not.toContain('rotated-by-old');
   });
 
-  it('carries a replaced secret locked too, and forgets a deleted address', () => {
-    open();
+  it('writes a replaced secret to both, and forgets a deleted address', () => {
     const store = open();
     store.rotate('a', 'second-secret', 100);
-    expect(onDisk()).not.toContain('secret"');
+    expect(onDisk()).toContain('second-secret');
     expect(open().get('a')?.previousSecret).toEqual({ secret: 'first-secret', until: 100 });
     open().delete('a');
     expect(open().list()).toEqual([]);
   });
 
   it('says why when the key is gone, and leaves the locked file alone', () => {
-    const store = open();
     open();
-    void store;
     const sealed = readFileSync(join(dir, ADDRESS_SECRETS_FILE), 'utf8');
     const gone = () => ({ get: () => undefined, set: () => undefined }) as never;
-    const signed = open(false, gone);
+    const file = JSON.parse(onDisk()) as Record<string, unknown>;
+    delete file['secret'];
+    writeFileSync(join(dir, 'addresses', 'a.json'), JSON.stringify(file));
+    const signed = open(gone);
     signed.patch('a', { check });
     expect(signed.secretProblem('a')).toMatch(/can't be read/);
     expect(() => signed.patch('a', { secret: 'x' })).toThrow(/can't be read/);

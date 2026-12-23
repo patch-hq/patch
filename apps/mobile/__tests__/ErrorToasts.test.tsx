@@ -16,7 +16,7 @@ import {
   queryHost,
 } from './testUtils/render';
 import { ErrorToasts } from '../src/components/ErrorToasts';
-import { TOAST_TTL_MS } from '@patch/client';
+import { ApiError, TOAST_TTL_MS } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { testTitle } from './helpers/errorTitle';
 
@@ -192,6 +192,19 @@ describe('ErrorToasts', () => {
       vi.advanceTimersByTime(TOAST_TTL_MS * 2);
     });
     // The store is untouched — the unmounted component's timer did not fire.
+    expect(useUiStore.getState().errors).toHaveLength(1);
+  });
+
+  it('raises no toast for a host that is away: that is a state, not a failure', () => {
+    const away = new ApiError(409, 'Mac is offline', {
+      error: 'host_offline',
+      message: 'Mac is offline',
+    });
+    useUiStore.getState().pushError(testTitle('Editor failed'), { detail: away });
+    expect(useUiStore.getState().errors).toHaveLength(0);
+    useUiStore.getState().pushError(testTitle('Editor failed'), {
+      detail: new ApiError(500, 'boom', { error: 'internal' }),
+    });
     expect(useUiStore.getState().errors).toHaveLength(1);
   });
 });

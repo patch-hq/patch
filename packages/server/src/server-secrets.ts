@@ -75,7 +75,10 @@ export function openServerSecrets(dataDir: string): SealedStore {
   return store;
 }
 
-/** Remove the plain copies an older build needs; after this only this build and later start on the folder. */
+/**
+ * Remove the plain copies an older build needs; after this only this build and later start on the folder.
+ * Nothing calls this yet: this release keeps the plain copies (deploy.md § Going back).
+ */
 export function removePlainServerSecrets(dataDir: string, store: SealedStore): void {
   removePlainSecrets(store, plainSecrets(dataDir));
 }

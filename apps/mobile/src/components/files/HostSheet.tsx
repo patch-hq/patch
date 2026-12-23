@@ -1,6 +1,6 @@
 // The host chip's sheet (spec/15 § Files): the hosts, that host's places, and a box to go to a folder.
 
-import { hostNameOf, usePresenceStore, usePlacesStore, usePins } from '@patch/client';
+import { hostNameOf, useHostName, usePresenceStore, usePlacesStore } from '@patch/client';
 import React from 'react';
 import { Text, TextInput } from 'react-native';
 import { Folder, Server } from 'lucide-react-native';
@@ -26,11 +26,10 @@ export function HostSheet({
   const colors = useTheme();
   const hosts = usePresenceStore((s) => s.hosts);
   const places = usePlacesStore((s) => s.byHost[hostId]);
-  const pins = usePins(hostId);
   const [typed, setTyped] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
   const home = places?.home ?? null;
-  const name = hostNameOf(hosts[hostId], hostId);
+  const name = useHostName(hostId);
 
   const go = (text: string): void => {
     const path = absoluteFrom(text, home);
@@ -47,23 +46,25 @@ export function HostSheet({
   return (
     <Sheet testID="host-sheet" onClose={onClose}>
       <Section title="Hosts">
-        {Object.values(hosts).map((h) => (
-          <FileRow
-            key={h.hostId}
-            testID={`host-${h.hostId}`}
-            name={hostNameOf(h, h.hostId)}
-            icon={Server}
-            detail={h.online ? undefined : 'offline'}
-            onPress={() => (h.online ? onHost(h.hostId) : undefined)}
-            selected={h.hostId === hostId}
-          />
-        ))}
+        {Object.values(hosts)
+          .flatMap((h) => {
+            const hostName = hostNameOf(h);
+            return hostName === null ? [] : [{ h, hostName }];
+          })
+          .map(({ h, hostName }) => (
+            <FileRow
+              key={h.hostId}
+              testID={`host-${h.hostId}`}
+              name={hostName}
+              icon={Server}
+              detail={h.online ? undefined : 'offline'}
+              onPress={() => (h.online ? onHost(h.hostId) : undefined)}
+              selected={h.hostId === hostId}
+            />
+          ))}
       </Section>
-      <Section title={`Places on ${name}`}>
-        {[
-          ...(places?.places ?? []).map((p) => ({ label: p.label, path: p.path })),
-          ...pins.map((path) => ({ label: path.slice(path.lastIndexOf('/') + 1) || '/', path })),
-        ].map((p) => (
+      <Section title={name === null ? 'Places' : `Places on ${name}`}>
+        {(places?.places ?? []).map((p) => (
           <FileRow
             key={p.path}
             name={p.label}

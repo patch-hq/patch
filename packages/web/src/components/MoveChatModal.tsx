@@ -14,16 +14,13 @@ import { api } from '../api/rest.js';
 import {
   type ChatRow,
   hostNameOf,
+  useHostName,
   usePresenceStore,
   adoptLinkedDraft,
   linkedChatError,
 } from '@patch/client';
 import { Modal } from './Modal.js';
 import { openPath } from '../lib/open.js';
-
-function hostName(h: { hostId: string; host: { hostName: string } | null }): string {
-  return hostNameOf(h, h.hostId);
-}
 
 export function MoveChatModal({
   row,
@@ -34,7 +31,13 @@ export function MoveChatModal({
 }): JSX.Element {
   const hosts = usePresenceStore((s) => s.hosts);
   const targets = useMemo(
-    () => Object.values(hosts).sort((a, b) => hostName(a).localeCompare(hostName(b))),
+    () =>
+      Object.values(hosts)
+        .flatMap((h) => {
+          const name = hostNameOf(h);
+          return name === null ? [] : [{ ...h, name }];
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
     [hosts, row.hostId],
   );
   // Another machine is offered first; this chat's own machine is a target too
@@ -50,7 +53,7 @@ export function MoveChatModal({
     // On its own machine the folder it already runs in is not a place to move to.
     return hostId === row.hostId ? all.filter((x) => x !== row.folder) : all;
   }, [hosts, hostId, row.hostId, row.folder]);
-  const current = hosts[row.hostId];
+  const currentName = useHostName(row.hostId);
   const ownFolder = hostId ? hosts[hostId]?.host?.chatFolders?.[row.chatId] : undefined;
   const [folder, setFolder] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +103,7 @@ export function MoveChatModal({
     >
       <h2 className="modal-title">Move chat</h2>
       <p className="modal-message move-chat-from" data-testid="move-chat-from">
-        {current ? hostName(current) : row.hostId} · {row.folder}
+        {currentName === null ? row.folder : `${currentName} · ${row.folder}`}
       </p>
       <div className="move-chat-hosts" role="radiogroup" aria-label="Host">
         {targets.map((h) => (
@@ -114,7 +117,7 @@ export function MoveChatModal({
             disabled={!h.online || moving}
             onClick={() => setHostId(h.hostId)}
           >
-            {hostName(h)}
+            {h.name}
             {h.hostId === row.hostId ? (
               <span className="move-chat-offline"> · this machine</span>
             ) : null}

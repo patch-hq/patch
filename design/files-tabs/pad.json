@@ -1,0 +1,24 @@
+{
+  "screens": [
+    {
+      "id": "index",
+      "name": "Chat and file open together",
+      "path": "index.html"
+    },
+    {
+      "id": "another-chat",
+      "name": "After picking another chat",
+      "path": "another-chat.html"
+    },
+    {
+      "id": "back-to-file",
+      "name": "Back on the file",
+      "path": "back-to-file.html"
+    },
+    {
+      "id": "collapsed",
+      "name": "Agent edits collapsed",
+      "path": "collapsed.html"
+    }
+  ]
+}

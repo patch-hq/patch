@@ -5,6 +5,8 @@ const screen = (route: string) => ({ kind: 'screen', route });
 
 describe('routeLink — the screens a link can open', () => {
   it.each([
+    // A plain launch from the home screen.
+    ['patch:///', '/'],
     ['patch://home', '/(tabs)/chats'],
     ['patch://new-chat', '/new-chat'],
     ['patch://chats/thread_manager', '/chats/thread_manager'],

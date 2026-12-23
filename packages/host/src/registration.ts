@@ -16,6 +16,7 @@ import type { Logger } from 'pino';
 import { loadOrCreateHostIdentity } from './identity.js';
 import { accountOrderMismatch } from './accounts/accountOrder.js';
 import {
+  HOST_KEY_FILE,
   loadClaudeOAuth,
   loadLegacyClaudeOAuth,
   connectPatchStore,
@@ -45,7 +46,7 @@ export interface RegistrationPaths {
 }
 
 export function hostKeyPath(patchHome: string): string {
-  return join(patchHome, 'host.key');
+  return join(patchHome, HOST_KEY_FILE);
 }
 
 export function readDaemonKey(patchHome: string): string | undefined {

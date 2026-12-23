@@ -10,7 +10,8 @@
 #                 shards and the desktop app's first run on a Mac
 #                 (desktop-first-run.yml). release.yml publishes a commit only
 #                 when this run is green, so a failure here stops the release,
-#                 not the merges.
+#                 not the merges. A first run GitHub never found a Mac for has
+#                 tested nothing and fails nothing: it is reported, not gated.
 #
 # PRs merge as soon as their own check is green, with no merge queue: a queue
 # re-ran the full gate once per PR and could build only three at a time, so a
@@ -149,7 +150,7 @@ jobs:
         if: failure() && matrix.slice.shard != ''
         uses: actions/upload-artifact@v4
         with:
-          name: browser-test-results-${{ matrix.slice.shard }}
+          name: browser-test-results-${{ strategy.job-index }}
           path: packages/web/test-results
           if-no-files-found: ignore
           retention-days: 7
@@ -192,16 +193,31 @@ jobs:
     uses: ./.github/workflows/desktop-first-run.yml
 
   # The one check that branch protection and release.yml look at: green only
-  # when the plan and every slice are, and on main the first run too. Reports on
-  # forks too, where the plan is skipped, so it is failed rather than absent there.
+  # when the plan and every slice are, and on main the first run too, unless no
+  # Mac was ever assigned to it (macOS capacity): that job ran nothing, so it
+  # is reported rather than gated. Reports on forks too, where the plan is
+  # skipped, so it is failed rather than absent there.
   tests:
     needs: [plan, verify, tv, first-run]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - run: |
           test "${{ needs.plan.result }}" = success || { echo "plan: ${{ needs.plan.result }}" >&2; exit 1; }
           test "${{ needs.verify.result }}" = success || { echo "verify: ${{ needs.verify.result }}" >&2; exit 1; }
           test "${{ needs.tv.result }}" = success || { echo "tv: ${{ needs.tv.result }}" >&2; exit 1; }
           expected=${{ github.event_name == 'pull_request' && 'skipped' || 'success' }}
-          test "${{ needs.first-run.result }}" = "$expected" || { echo "first-run: ${{ needs.first-run.result }}" >&2; exit 1; }
+          result=${{ needs.first-run.result }}
+          if [ "$result" = cancelled ] || [ "$result" = abandoned ]; then
+            runner=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
+              --jq '.jobs[] | select(.name == "first-run / first-run") | .runner_id')
+            if [ "$runner" = 0 ]; then
+              echo "::warning::first-run: no macOS runner was assigned, so this commit has no first-run result"
+              result=$expected
+            fi
+          fi
+          test "$result" = "$expected" || { echo "first-run: $result" >&2; exit 1; }

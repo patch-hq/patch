@@ -242,7 +242,6 @@ export function resetSettingsState(): void {
       ...DEFAULT_SHARED_SETTINGS,
       ...EXPERIMENTAL_ON,
       experimentalInbox: true,
-      experimentalTriage: true,
     },
     shared: null,
     details: null,

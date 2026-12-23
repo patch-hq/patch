@@ -68,4 +68,33 @@ describe('Sidebar — hover freezes the order', () => {
     fireEvent.mouseLeave(list);
     expect(order()).toEqual(['b', 'a']);
   });
+
+  it('Needs you leads the list, and no row joins or leaves it under the pointer', () => {
+    const waiting = { state: 'waiting_for_user' as const, since: 0 };
+    const rows = (a: ChatRow['chatStatus'], b: ChatRow['chatStatus']): ChatRow[] => [
+      rowFixture({ chatId: 'p', name: 'p', pinned: true, pinnedAt: 1, lastUserActivity: 300 }),
+      rowFixture({ chatId: 'a', name: 'a', lastUserActivity: 200, chatStatus: a! }),
+      rowFixture({ chatId: 'b', name: 'b', lastUserActivity: 100, chatStatus: b! }),
+    ];
+    const idle = { state: 'idle' as const, since: 0 };
+    useChatStore.getState().hydrate(rows(idle, idle));
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId('status-section-needs-you')).toBeNull();
+    expect(order()).toEqual(['p', 'a', 'b']);
+
+    act(() => useChatStore.getState().hydrate(rows(idle, waiting)));
+    expect(screen.getByTestId('status-section-needs-you')).toHaveTextContent('Needs you');
+    expect(order()).toEqual(['b', 'p', 'a']);
+
+    const list = screen.getByTestId('sb-scroll');
+    fireEvent.mouseEnter(list);
+    act(() => useChatStore.getState().hydrate(rows(waiting, idle)));
+    expect(order()).toEqual(['b', 'p', 'a']);
+    fireEvent.mouseLeave(list);
+    expect(order()).toEqual(['a', 'p', 'b']);
+  });
 });
