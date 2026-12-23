@@ -519,6 +519,14 @@ jobs:
           APP=packages/desktop/release/mac-arm64/Patch.app
           codesign --verify --deep --strict "$APP"
           codesign -dv "$APP" 2>&1 | grep -q 'Identifier=dev.patchhq.app'
+          # The app no longer disables library validation, so every native addon it (and its
+          # server's Node) loads must carry the same Team ID: load each one to prove it.
+          NODE="$APP/Contents/Resources/node/bin/node"
+          codesign --verify --strict "$NODE"
+          find "$APP/Contents/Resources" -name '*.node' -type f -print0 | while IFS= read -r -d '' addon; do
+            echo "loading $addon"
+            "$NODE" -e 'process.dlopen({ exports: {} }, require("node:path").resolve(process.argv[1]))' "$addon"
+          done
           # Notarised and stapled: Gatekeeper accepts it as a download.
           ASSESS=$(spctl --assess --type execute -vv "$APP" 2>&1)
           echo "$ASSESS"

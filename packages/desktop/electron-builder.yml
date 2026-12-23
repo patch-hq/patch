@@ -21,6 +21,8 @@ files:
   - build/trayIconWorking@2x.png
   # The Linux tray shows the app icon (panels there do not tint a template image).
   - build/icon.png
+# Fuses, and on the Mac the signature of the carried Node (scripts/after-pack.cjs).
+afterPack: scripts/after-pack.cjs
 # What "On this computer" runs with nothing installed: the Patch server release and
 # the host build for this platform (scripts/stage-resources.cjs puts them in
 # build/staged). first-run/index.ts reads them from resources/server and
@@ -31,6 +33,9 @@ extraResources:
     to: server
   - from: build/staged/host
     to: host
+  # The Node that runs that server (the app's binary cannot: RunAsNode is off).
+  - from: build/staged/node
+    to: node
   # The notification sounds the main process plays (toastSound.ts), rendered by
   # packages/web/scripts/render-call-sounds.mjs. afplay cannot read inside the asar.
   - from: build/sounds
@@ -63,6 +68,9 @@ mac:
       arch: [arm64]
     - target: dmg
       arch: [arm64]
+  # Electron 44 dropped macOS 12. dist.cjs also writes this into latest-mac.yml, so
+  # an older Mac keeps the app it has instead of updating to one that cannot start.
+  minimumSystemVersion: '13.0'
   hardenedRuntime: true
   gatekeeperAssess: false
   # Signing: electron-builder signs with the Developer ID identity named by
@@ -71,6 +79,10 @@ mac:
   notarize: false # we run notarytool ourselves via `afterSign` (scripts/notarize.cjs)
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
+  # The carried Node is signed by after-pack.cjs with its own, smaller entitlements
+  # (none for the microphone or camera); electron-builder must not sign over it.
+  signIgnore:
+    - Contents/Resources/node/bin/node$
   # extraResources are not signed with the app unless named; the helper must be,
   # or hardened runtime and notarization refuse it.
   binaries:

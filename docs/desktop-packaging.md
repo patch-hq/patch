@@ -6,60 +6,43 @@ achieved on this host.
 
 ## Code signing
 
-The shell is signed with a self-signed certificate, not an Apple Developer ID.
-This is not a shortcut — it is the difference between the updater working and not.
+Releases are signed with a Developer ID Application certificate in the release
+workflow (`CSC_NAME`) and notarised (`scripts/notarize.cjs`).
+
+The app's entitlements do not include
+`com.apple.security.cs.disable-library-validation`: hardened runtime then requires
+every library the app maps to share its Team ID, which a Developer ID signature
+supplies. A self-signed certificate has no Team ID, and an app signed with one
+crashes at launch with `Library not loaded: @rpath/Electron Framework.framework/…
+different Team IDs`, so `dist.cjs` refuses such a signature.
 
 Why signing is mandatory. Squirrel.Mac refuses to apply an update to an
-adhoc-signed app. The observed failure:
+adhoc-signed app (`code has no resources but signature indicates they must be
+present`), and requires an update to satisfy the installed app's designated
+requirement (same bundle id, same team).
 
-```
-Code signature at URL file:///…/io.github.tomchambers2.patch.ShipIt/update.…/Patch.app/
-did not pass validation: code has no resources but signature indicates they must be present
-```
+## Hardening
 
-The app checks and downloads fine, then dies at install. `CSC_IDENTITY_AUTO_DISCOVERY=false`
-in `build:desktop` is what produced that adhoc build, so the shell could not
-self-update.
-
-Why self-signed is sufficient. `codesign` generates a designated requirement of
-
-```
-identifier "io.github.tomchambers2.patch" and certificate root = H"<leaf hash>"
-```
-
-with no `anchor apple` clause, so Squirrel only requires an update to carry the
-same certificate — Apple's is not special. Verified end-to-end: a self-signed
-`0.1.323` app found `0.1.400` on the feed, downloaded it, passed validation
-(`codesign --verify --strict -R=<the requirement>` → exit 0) and installed it on
-quit. Squirrel applies a staged update when the app quits, not only via an
-explicit quit-and-install — worth knowing before publishing a throwaway version.
-
-The cost. Hardened runtime enforces that a process and the libraries it maps
-share a Team ID, and a self-signed cert has none (`TeamIdentifier=not set`), so the
-app cannot load its own Electron framework and crashes at launch with
-`Library not loaded: @rpath/Electron Framework.framework/Electron Framework —
-different Team IDs`. Fixed by `com.apple.security.cs.disable-library-validation` in
-`build/entitlements.mac.plist`, which is a real if modest reduction in hardening.
-A Developer ID would supply the Team ID and let that entitlement be removed.
-
-Setup (host-specific; the identity lives in the developer's login keychain):
-
-1. Create a self-signed Code Signing certificate (Keychain Access → Certificate
-   Assistant), or generate one with openssl. If exporting a `.p12` with OpenSSL 3.x
-   you MUST use legacy algorithms — `-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES
--macalg sha1` — because macOS `security import` cannot read the modern
-   AES-256/SHA-256 default (`MAC verification failed`, Keychain Access `OSStatus -26276`).
-2. Mark it Always Trust for code signing. Until trusted, macOS reports
-   `CSSMERR_TP_NOT_TRUSTED` and both electron-builder and `codesign` refuse to use
-   it — `codesign` will not sign with an untrusted identity even given its private
-   key and `--keychain`.
-3. Set `CSC_NAME` to the cert's common name in `scripts/local/deliver.mjs`.
-
-Notarization stays off (`PATCH_SKIP_NOTARIZE=1`) — it needs a paid Apple account, and
-these builds are installed by direct copy so nothing is ever quarantined. The
-certificate expires; `pnpm ship desktop` refuses to publish if the identity is
-missing from `security find-identity -v -p codesigning`, and asserts the built
-bundle is non-adhoc and passes `codesign --verify --deep --strict` before shipping.
+- `scripts/electron-policy.cjs` holds the fuse table and the supported-major rule.
+  `dist.cjs` checks the Electron major before building, and after packaging reads
+  the fuses back, checks `ElectronAsarIntegrity` is in `Info.plist` and that no
+  `disable-library-validation` was signed in.
+- `scripts/after-pack.cjs` flips the fuses before signing, and signs
+  `Contents/Resources/node/bin/node` with `build/entitlements.node.plist` under its
+  own identifier. electron-builder is told not to sign over it (`mac.signIgnore`).
+- The release workflow loads every `.node` addon in the signed app with that Node,
+  which is hardened and library-validating, so an addon signed by someone else
+  fails the release.
+- `RunAsNode` is off, so the local server and its launchd agent run on the carried
+  Node (`stage-resources.cjs` copies the version `fetch-vendor.mjs` pins). An agent
+  plist written by an older app still names the app's binary; the app rewrites it
+  at its first launch after updating.
+- Playwright drives Electron through the Node inspector, which the shipped app
+  refuses. Tests that need it use `scripts/inspectable-copy.cjs`: a temporary copy
+  with that one fuse on. The launch checks over `--remote-debugging-port` run the
+  app as built.
+- `latest-mac.yml` carries `minimumSystemVersion: '22.0.0'` (Darwin 22 is
+  macOS 13; electron-updater compares it with `os.release()`).
 
 ## Runtime invariants (caught by the integration smoke)
 
