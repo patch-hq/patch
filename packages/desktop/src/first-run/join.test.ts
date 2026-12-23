@@ -6,6 +6,16 @@ import { generateServerIdentity, channelFor, claimPairSlot, toBase64Url } from '
 import { RelayHost } from '@patch/relay/host';
 import { createRelayServer, type RelayServerHandle } from '@patch/relay/server';
 import { encodePairingUri } from '@patch/wire';
+import {
+  answerTypedCode,
+  checkTypedCode,
+  openTypedCode,
+  registerTypedCode,
+  sealTypedCode,
+  type TypedCodeParties,
+  type TypedCodeRecord,
+  type TypedCodeServer,
+} from '@patch/auth/typed-code';
 import { joinServer, joinWithCode } from './join.js';
 import { SetupFailure } from './failure.js';
 
@@ -13,17 +23,62 @@ let server: Server;
 let origin: string;
 let seen: { path?: string; body?: Record<string, unknown> };
 let answer: { status: number; body: unknown };
+/** The code this server is showing, and what it has seen of the exchange for it. */
+let shown: { record: TypedCodeRecord; parties: TypedCodeParties } | null;
+let requests: string[];
+let wire: string;
+let state = '';
+let sessionKey = '';
+
+async function show(code: string, at: TypedCodeServer): Promise<void> {
+  const parties = { slot: code.slice(0, 3), server: at };
+  shown = { record: await registerTypedCode(code, parties), parties };
+}
+
+/** The server's side of the typed-code exchange; `answer` is what a proven device is told. */
+async function exchange(
+  path: string,
+  body: Record<string, string>,
+): Promise<{ status: number; body: unknown }> {
+  if (!shown) return { status: 404, body: { error: 'Not Found' } };
+  if (path.endsWith('/start')) {
+    const begun = await answerTypedCode(shown.record, shown.parties, body['request']!);
+    state = begun.state;
+    return { status: 200, body: { attempt: 'att', response: begun.response } };
+  }
+  const key = await checkTypedCode(state, shown.parties, body['proof']!);
+  if (!key) return { status: 400, body: { error: 'That code is not right.' } };
+  sessionKey = key;
+  seen.body = openTypedCode(key, 'device', body['sealed']!) as Record<string, unknown>;
+  return answer.status === 200
+    ? { status: 200, body: { sealed: sealTypedCode(sessionKey, 'server', answer.body) } }
+    : answer;
+}
 
 beforeEach(async () => {
   seen = {};
+  shown = null;
+  requests = [];
+  wire = '';
   answer = { status: 200, body: { credential: 'cred.jwt.value', accountId: 'a', surfaceId: 's' } };
   server = createServer((req, res) => {
     const parts: Buffer[] = [];
     req.on('data', (c: Buffer) => parts.push(c));
     req.on('end', () => {
-      seen = { path: req.url, body: JSON.parse(Buffer.concat(parts).toString() || '{}') };
-      res.writeHead(answer.status, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(answer.body));
+      const raw = Buffer.concat(parts).toString() || '{}';
+      requests.push(req.url!);
+      wire += raw;
+      const reply = (out: { status: number; body: unknown }): void => {
+        res.writeHead(out.status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(out.body));
+      };
+      if (req.url!.startsWith('/api/auth/pair/code/')) {
+        seen.path = req.url;
+        void exchange(req.url!, JSON.parse(raw)).then(reply);
+        return;
+      }
+      seen = { path: req.url, body: JSON.parse(raw) };
+      reply(answer);
     });
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -188,8 +243,8 @@ test('says so when the server behind a relay is not there', async () => {
   }
 });
 
-// A typed code (spec/10 § Surface linking): the relay is asked which servers hold
-// the slot, and only the secret half goes through the encrypted session.
+// A typed code (spec/10 § Short pairing code): the relay is asked which servers hold
+// the slot, and each proves it has the code before it is sent anything about this device.
 async function withRelayedServer(
   body: (ctx: {
     relayUrl: string;
@@ -211,13 +266,14 @@ async function withRelayedServer(
   }
 }
 
-test('a typed code finds its server through the relay and pairs with only the full code in the tunnel', async () => {
+const opts = (relayUrl: string) => ({ label: 'Studio', deviceId: 'd', relayUrl });
+
+test('a typed code finds its server through the relay and pairs without sending the code', async () => {
   await withRelayedServer(async ({ relayUrl, identity }) => {
     await claimPairSlot(relayUrl, identity, '7KQ', Date.now() + 60_000);
-    const joined = await joinWithCode('7kq-m4x', {
-      label: 'Studio',
-      deviceId: 'd',
-      relayUrl,
+    await show('7KQM4X2P', { serverKey: toBase64Url(identity.publicKey) });
+    const joined = await joinWithCode('7kq-m4x2p', {
+      ...opts(relayUrl),
       bridgePort: async () => 45679,
     });
     assert.equal(joined.credential, 'cred.jwt.value');
@@ -230,104 +286,110 @@ test('a typed code finds its server through the relay and pairs with only the fu
       },
       port: 45679,
     });
-    assert.equal(seen.path, '/api/auth/pair/code');
-    assert.equal(seen.body?.['code'], '7KQM4X');
     assert.equal(seen.body?.['label'], 'Studio');
+    assert.doesNotMatch(wire, /M4X2P/);
+    // The device's key travels sealed, not in the clear.
+    assert.ok(!wire.includes(String(seen.body?.['devicePublicKey'])));
   });
 });
 
 test('a typed code nobody holds says so in words', async () => {
   await withRelayedServer(async ({ relayUrl }) => {
     await assert.rejects(
-      joinWithCode('ZZZ-ZZZ', { label: 'x', deviceId: 'd', relayUrl }),
+      joinWithCode('ZZZ-ZZZZZ', opts(relayUrl)),
       /No Patch is showing that code/,
     );
   });
 });
 
-test('a wrong secret is reported as such, and a malformed code before anything is dialled', async () => {
+test('a wrong code sends nothing after the proof fails, and a malformed one is refused before dialling', async () => {
   await withRelayedServer(async ({ relayUrl, identity }) => {
     await claimPairSlot(relayUrl, identity, '7KQ', Date.now() + 60_000);
-    answer = { status: 400, body: { error: 'That code is not right. Check it and try again.' } };
+    await show('7KQM4X2P', { serverKey: toBase64Url(identity.publicKey) });
+    await assert.rejects(joinWithCode('7KQ-AAAAA', opts(relayUrl)), /not right/);
+    assert.deepEqual(requests, ['/api/auth/pair/code/start']);
+    await assert.rejects(joinWithCode('7KQ', opts(relayUrl)), /eight characters/);
+    await assert.rejects(joinWithCode('7KQ-M4X', opts(relayUrl)), /from an older Patch/);
+    assert.equal(requests.length, 1);
+  });
+});
+
+test('a server without the exchange is told to update', async () => {
+  await withRelayedServer(async ({ relayUrl, identity }) => {
+    await claimPairSlot(relayUrl, identity, '7KQ', Date.now() + 60_000);
     await assert.rejects(
-      joinWithCode('7KQ-AAA', { label: 'x', deviceId: 'd', relayUrl }),
-      /not right/,
-    );
-    await assert.rejects(
-      joinWithCode('7KQ', { label: 'x', deviceId: 'd', relayUrl }),
-      /six characters/,
+      joinWithCode('7KQ-M4X2P', opts(relayUrl)),
+      /Update Patch on your other device/,
     );
   });
 });
 
 // A server with a public address and no relay channel: the slot names its address,
-// and the typed code goes to it over HTTPS (here, loopback http) rather than the relay.
-test('a typed code for a public-address server pairs with it directly, not through the relay', async () => {
+// and the exchange goes to it over HTTPS (here, loopback http) rather than the relay.
+async function withDirectory(body: (relayUrl: string) => Promise<void>): Promise<void> {
   const relay = await createRelayServer({ port: 0, host: '127.0.0.1' });
-  const relayUrl = `ws://127.0.0.1:${relay.port}`;
   try {
-    await claimPairSlot(
-      relayUrl,
-      generateServerIdentity(),
-      '7KQ',
-      Date.now() + 60_000,
-      fetch,
-      origin,
-    );
-    const joined = await joinWithCode('7kq-m4x', { label: 'Studio', deviceId: 'd', relayUrl });
+    await body(`ws://127.0.0.1:${relay.port}`);
+  } finally {
+    await relay.close();
+  }
+}
+
+const claimAt = (relayUrl: string, slot: string, at: string): Promise<void> =>
+  claimPairSlot(relayUrl, generateServerIdentity(), slot, Date.now() + 60_000, fetch, at);
+
+test('a typed code for a public-address server pairs with it directly, not through the relay', async () => {
+  await withDirectory(async (relayUrl) => {
+    await claimAt(relayUrl, '7KQ', origin);
+    await show('7KQM4X2P', { server: origin });
+    const joined = await joinWithCode('7kq-m4x2p', opts(relayUrl));
     assert.deepEqual(joined, {
       connection: { mode: 'remote', server: origin },
       credential: 'cred.jwt.value',
     });
-    assert.equal(seen.path, '/api/auth/pair/code');
-    assert.equal(seen.body?.['code'], '7KQM4X');
-    assert.equal(seen.body?.['label'], 'Studio');
-  } finally {
-    await relay.close();
-  }
+    assert.deepEqual(requests, ['/api/auth/pair/code/start', '/api/auth/pair/code/finish']);
+  });
 });
 
-test('a public-address server that is not there is named, and a wrong secret is still said', async () => {
-  const relay = await createRelayServer({ port: 0, host: '127.0.0.1' });
-  const relayUrl = `ws://127.0.0.1:${relay.port}`;
-  try {
+test('a server passing the exchange on to the one showing the code gets nothing', async () => {
+  await withDirectory(async (relayUrl) => {
+    // The code is shown by a server elsewhere; this address forwards to it.
+    await claimAt(relayUrl, '7KQ', origin);
+    await show('7KQM4X2P', { server: 'https://the-real-one.example' });
+    await assert.rejects(joinWithCode('7KQ-M4X2P', opts(relayUrl)), /not right/);
+    assert.deepEqual(requests, ['/api/auth/pair/code/start']);
+  });
+});
+
+test('an answer with no credential is refused out loud', async () => {
+  await withDirectory(async (relayUrl) => {
+    await claimAt(relayUrl, '7KQ', origin);
+    await show('7KQM4X2P', { server: origin });
+    answer = { status: 200, body: {} };
+    await assert.rejects(joinWithCode('7KQ-M4X2P', opts(relayUrl)), /sent no credential/);
+  });
+});
+
+test('a public-address server that is not there is named, and a wrong code is still said', async () => {
+  await withDirectory(async (relayUrl) => {
     const dead = createServer();
     await new Promise<void>((r) => dead.listen(0, '127.0.0.1', r));
     const deadOrigin = `http://127.0.0.1:${(dead.address() as AddressInfo).port}`;
     await new Promise<void>((r) => dead.close(() => r()));
-    await claimPairSlot(
-      relayUrl,
-      generateServerIdentity(),
-      'ABC',
-      Date.now() + 60_000,
-      fetch,
-      deadOrigin,
-    );
+    await claimAt(relayUrl, 'ABC', deadOrigin);
     await assert.rejects(
-      joinWithCode('ABC-DEF', { label: 'x', deviceId: 'd', relayUrl }),
+      joinWithCode('ABC-DEFGH', opts(relayUrl)),
       /Couldn’t reach http:\/\/127\.0\.0\.1:\d+\. Check the address/,
     );
-    await claimPairSlot(
-      relayUrl,
-      generateServerIdentity(),
-      '7KQ',
-      Date.now() + 60_000,
-      fetch,
-      origin,
-    );
-    answer = { status: 400, body: { error: 'That code is not right. Check it and try again.' } };
-    await assert.rejects(
-      joinWithCode('7KQ-AAA', { label: 'x', deviceId: 'd', relayUrl }),
-      /not right/,
-    );
-  } finally {
-    await relay.close();
-  }
+    await claimAt(relayUrl, '7KQ', origin);
+    await show('7KQM4X2P', { server: origin });
+    await assert.rejects(joinWithCode('7KQ-AAAAA', opts(relayUrl)), /not right/);
+  });
 });
 
 test('a relay that cannot be reached while typing a code says what happened, not a bare "fetch failed"', async () => {
   await assert.rejects(
-    joinWithCode('7kq-m4x', { label: 'x', deviceId: 'd', relayUrl: 'ws://127.0.0.1:1' }),
+    joinWithCode('7kq-m4x2p', { label: 'x', deviceId: 'd', relayUrl: 'ws://127.0.0.1:1' }),
     (e: Error) => {
       assert.ok(e instanceof SetupFailure);
       assert.match(e.message, /Couldn’t reach your other Patch through the relay/);

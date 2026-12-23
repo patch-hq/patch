@@ -23,7 +23,19 @@ export interface ReleaseVerifier {
   compareVersions(a: string, b: string): number | null;
 }
 
-export interface FirstRunApi extends ReleaseVerifier {
+/** @patch/auth's third-party pins and the download that checks them (pins.json). */
+export interface PinnedDownloads {
+  PINS: { sherpa: Record<SherpaPin, { url: string; bytes: number; sha256: string }> };
+  downloadPinned(
+    pin: { url: string; bytes: number; sha256: string },
+    dest: string,
+    opts?: { fetchImpl?: typeof fetch; onBytes?: (received: number) => void },
+  ): Promise<void>;
+}
+
+export type SherpaPin = 'parakeetLive' | 'parakeetAccurate' | 'kokoro';
+
+export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
   launch(env: {
     userData: string;
     home: string;

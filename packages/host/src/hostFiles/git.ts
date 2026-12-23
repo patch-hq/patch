@@ -1,32 +1,13 @@
 // What git says about a path: its content at HEAD (the change view's baseline)
 // and which paths under a root differ from HEAD (the tree's marks).
 
-import { execFile } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
+import { git } from '../safeGit.js';
 import { contentVersion, HOST_FILE_MAX_BYTES, HostFileError, isUtf8Text } from './errors.js';
 
 /** The marks stop here; a tree with more changes than this is a checkout, not an edit. */
 export const STATUS_MAX_PATHS = 20_000;
-
-interface GitResult {
-  code: number;
-  stdout: Buffer;
-  stderr: string;
-}
-
-function git(cwd: string, args: string[], maxBuffer: number): Promise<GitResult> {
-  return new Promise((resolve, reject) => {
-    execFile('git', args, { cwd, encoding: 'buffer', maxBuffer }, (err, stdout, stderr) => {
-      if (err === null) return resolve({ code: 0, stdout, stderr: stderr.toString() });
-      const e = err as NodeJS.ErrnoException & { code?: number | string };
-      if (typeof e.code === 'number') {
-        return resolve({ code: e.code, stdout, stderr: stderr.toString() });
-      }
-      reject(new HostFileError('internal', `git failed in ${cwd}: ${err.message}`));
-    });
-  });
-}
 
 const NO_BASELINE =
   /not a git repository|does not exist in 'HEAD'|exists on disk, but not in|unknown revision|bad revision|ambiguous argument 'HEAD'|invalid object name 'HEAD'|path '.*' does not exist/;
@@ -38,10 +19,14 @@ export interface Head {
 }
 
 export async function head(path: string): Promise<Head> {
-  const r = await git(dirname(path), ['show', `HEAD:./${basename(path)}`], HOST_FILE_MAX_BYTES + 1);
+  const r = await git(
+    dirname(path),
+    ['cat-file', 'blob', `HEAD:./${basename(path)}`],
+    HOST_FILE_MAX_BYTES + 1,
+  );
   if (r.code !== 0) {
     if (NO_BASELINE.test(r.stderr)) return { hasBaseline: false };
-    throw new HostFileError('internal', `git show ${path}: ${r.stderr.trim()}`);
+    throw new HostFileError('internal', `git cat-file ${path}: ${r.stderr.trim()}`);
   }
   if (r.stdout.length > HOST_FILE_MAX_BYTES) {
     throw new HostFileError('too_large', `${path} at HEAD is over ${HOST_FILE_MAX_BYTES} bytes`);

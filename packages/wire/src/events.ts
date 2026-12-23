@@ -7386,6 +7386,8 @@ export const PatchSpawnEvent = z
     hidden: z.boolean().optional(),
     /** Armed on the new chat before its first turn. */
     goal: z.string().min(1).optional(),
+    /** Who the prompt is from, stamped by the server's relay. */
+    source: ChatSender.extend({ kind: z.literal('chat') }).optional(),
   })
   .strict();
 export type PatchSpawnEvent = z.infer<typeof PatchSpawnEvent>;
