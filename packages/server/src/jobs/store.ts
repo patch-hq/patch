@@ -374,10 +374,11 @@ export class JobStore implements JobsInterface {
     if (!current) throw new JobValidationError(`address not found: ${id}`, 'address');
     const check = patch.check ?? current.check;
     this.assertCheckedIfShared(id, check, null);
-    const whoMaySend = (a: typeof current): unknown => [a.check, a.secret, a.handshake];
-    const before = structuredClone(whoMaySend(current));
+    // Who may send, and the name, which labels what a group's listeners are told, outside the mark.
+    const reaches = (a: typeof current): unknown => [a.name, a.check, a.secret, a.handshake];
+    const before = structuredClone(reaches(current));
     const next = this.addresses.patch(id, patch);
-    if (!by.person && !isDeepStrictEqual(before, whoMaySend(next))) this.dropGrantsOnAddress(id);
+    if (!by.person && !isDeepStrictEqual(before, reaches(next))) this.dropGrantsOnAddress(id);
     return { ...next, jobCount: this.listenersOn(id) };
   }
 
@@ -921,11 +922,11 @@ export class JobStore implements JobsInterface {
 }
 
 /**
- * The fields of a job that change neither what a fire runs, what it is told, nor what reaches it.
+ * The fields of a job that change neither what a fire runs, what it is told (its name included: it labels the fire), nor
+ * what reaches it.
  * Every other field, one added later included, drops the grant when anyone but a person changes it.
  */
 const KEEPS_GRANT: ReadonlySet<string> = new Set([
-  'name',
   'enabled',
   'group',
   'archived',

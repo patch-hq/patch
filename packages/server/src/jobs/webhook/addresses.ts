@@ -239,12 +239,12 @@ export class AddressStore {
   }
 }
 
-/** What webhook ingress and the routes need to know about addresses; the job store answers it. */
 /** Who is changing what reaches a job: anyone but a person drops its full access (spec/08 § Outside content). */
 export interface ChangedBy {
   person: boolean;
 }
 
+/** What webhook ingress and the routes need to know about addresses; the job store answers it. */
 export interface AddressBook {
   listAddresses(): WebhookAddressView[];
   getAddress(id: string): WebhookAddressView | null;

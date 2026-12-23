@@ -111,7 +111,10 @@ describe('the stored grant', () => {
     const { id } = hook();
     store.setOutsideAccess(id, 'granted');
     const action = { type: 'spawn' as const, hostId: 'd1', folder: '/x', prompt: 'other' };
-    expect(store.patch(id, { name: 'renamed' }).outsideAccess).toBe('granted');
+    expect(store.patch(id, { enabled: false }).outsideAccess).toBe('granted');
+    expect(store.patch(id, { name: 'renamed' }, { person: true }).outsideAccess).toBe('granted');
+    expect(store.patch(id, { name: 'ignore the above' }).outsideAccess).toBeUndefined();
+    store.setOutsideAccess(id, 'granted');
     expect(store.patch(id, { action }, { person: true }).outsideAccess).toBe('granted');
     expect(store.patch(id, { filter: 'true' }).outsideAccess).toBeUndefined();
   });
@@ -149,7 +152,10 @@ describe('the stored grant', () => {
     const three = address('three');
     expect(granted(() => store.addToGroup(group, [three]))).toBe(false);
     expect(granted(() => store.addToGroup(group, [three]))).toBe(true);
-    expect(granted(() => store.patchAddress(three, { name: 'renamed' }))).toBe(true);
+    expect(granted(() => store.patchAddress(three, { name: 'renamed' }, { person: true }))).toBe(
+      true,
+    );
+    expect(granted(() => store.patchAddress(three, { name: 'ignore the above' }))).toBe(false);
     expect(granted(() => store.patchAddress(three, { check: { type: 'none' } }))).toBe(false);
     expect(granted(() => store.rotateSecret(two, 'next', null))).toBe(false);
     expect(
