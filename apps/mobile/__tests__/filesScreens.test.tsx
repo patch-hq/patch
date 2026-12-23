@@ -15,8 +15,11 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import FilesTab from '../app/(tabs)/files';
 import FileScreen from '../app/files/file';
 import FolderScreen from '../app/files/folder';
+import { FileMenu } from '../src/components/files/FileMenu';
+import { FolderMenu } from '../src/components/files/FolderMenu';
 import { EDITOR_PAGE } from '../src/lib/editorPage';
 import { resetReopen } from '../src/lib/useReopenLast';
+import { useUiStore } from '../src/stores/uiStore';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
 import { __injected, __resetWebView } from './stubs/webview';
 import {
@@ -214,6 +217,72 @@ describe('the Files tab', () => {
     const r = renderRN(<FilesTab />);
     await flush();
     expect(textOf(r)).toContain('No host online');
+  });
+});
+
+describe('favourites from the ⋯ menus', () => {
+  const settings = (over: object) => {
+    const update = vi.fn(async (_patch: object) => {});
+    usePreferencesStore.setState({ preferences: over, update } as never);
+    return update;
+  };
+  const tap = (r: ReturnType<typeof renderRN>, id: string) =>
+    actSync(() => findHost(r.root, byTestId(id)).props.onPress());
+  const menu = (path: string, on: { renamed?: () => void; deleted?: () => void } = {}) =>
+    renderRN(
+      <FileMenu
+        hostId={H}
+        path={path}
+        onRenamed={on.renamed ?? (() => {})}
+        onDeleted={on.deleted ?? (() => {})}
+      />,
+    );
+
+  it('adds a file, and removes one that is there', () => {
+    const update = settings({});
+    const r = menu('/p/a.md');
+    tap(r, 'file-menu');
+    expect(textOf(r)).toContain('Add to favourites');
+    tap(r, 'file-menu-favourite');
+    expect(update).toHaveBeenLastCalledWith({ favouriteFiles: { [H]: ['/p/a.md'] } });
+
+    const again = settings({ favouriteFiles: { [H]: ['/p/a.md'] } });
+    const r2 = menu('/p/a.md');
+    tap(r2, 'file-menu');
+    expect(textOf(r2)).toContain('Remove from favourites');
+    tap(r2, 'file-menu-favourite');
+    expect(again).toHaveBeenLastCalledWith({ favouriteFiles: { [H]: [] } });
+  });
+
+  it('adds a folder', () => {
+    const update = settings({});
+    const r = renderRN(<FolderMenu hostId={H} path="/p" onCreated={() => {}} />);
+    tap(r, 'folder-menu');
+    tap(r, 'folder-menu-favourite');
+    expect(update).toHaveBeenLastCalledWith({ filePins: { [H]: ['/p'] } });
+  });
+
+  it('a deleted file leaves the favourites', async () => {
+    const update = settings({ favouriteFiles: { [H]: ['/p/a.md'] } });
+    vi.spyOn(api, 'hostFileDelete').mockResolvedValue(undefined as never);
+    const deleted = vi.fn();
+    const r = menu('/p/a.md', { deleted });
+    tap(r, 'file-menu');
+    tap(r, 'file-menu-delete');
+    tap(r, 'file-delete-confirm');
+    await flush();
+    expect(deleted).toHaveBeenCalled();
+    expect(update).toHaveBeenLastCalledWith({ favouriteFiles: { [H]: [] } });
+  });
+
+  it('says so when a favourite could not be saved', async () => {
+    const notice = vi.spyOn(useUiStore.getState(), 'pushNotice');
+    settings({}).mockRejectedValue(new Error('offline'));
+    const r = menu('/p/a.md');
+    tap(r, 'file-menu');
+    tap(r, 'file-menu-favourite');
+    await flush();
+    expect(notice).toHaveBeenCalledWith('Favourites not saved', expect.stringContaining('offline'));
   });
 });
 

@@ -168,6 +168,15 @@ describe('places and favourites', () => {
 });
 
 describe('recents and the remembered folder', () => {
+  it('keeps recent edits folded until opened, and as they were left after a restart', () => {
+    useNavStore.getState()._reset();
+    expect(useNavStore.getState().recentEditsOpen).toBe(false);
+    useNavStore.getState().setRecentEditsOpen(true);
+    useNavStore.setState({ recentEditsOpen: false });
+    restoreNav();
+    expect(useNavStore.getState().recentEditsOpen).toBe(true);
+  });
+
   it('lists the latest first, once each, up to the limit', () => {
     const nav = useNavStore.getState();
     for (let i = 0; i < RECENT_FILES_MAX + 5; i++) nav.noteOpened(H, `/p/f${i}`);
