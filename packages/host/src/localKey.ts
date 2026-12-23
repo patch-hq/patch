@@ -12,8 +12,9 @@
 // config lives, and be shared by anything that could read it — none of which is
 // true of a value generated on each start. So there is no env var for it. The
 // host generates one on every start, writes it beside the socket at
-// `~/.patch/local.key` mode 0600, passes the current value to the children it
-// launches, and every other caller on that host reads the file. The fixed
+// `~/.patch/local.key` mode 0600, and every caller on that host reads the file:
+// the children it launches are given only its path, because anything in their
+// launch config shows in the process list. The fixed
 // path under `~/.patch` is what makes it findable without a discovery step.
 //
 // Rotating on each start is deliberate: a stale key from a previous run stops

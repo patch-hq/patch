@@ -36,7 +36,6 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   hostId: string;
   config: HostConfig;
   logger: Logger;
-  localKey: string;
   settings: HostSettings;
   harness: Pick<Harness, 'claudeMcp'>;
   hostState: Pick<HostStateStore, 'get' | 'update'>;
@@ -59,7 +58,7 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
 }
 
 export function createDaemon(d: DaemonHostDeps): Daemon {
-  const { hostId, config, logger, localKey, settings, hostState, metaStore, accountService } = d;
+  const { hostId, config, logger, settings, hostState, metaStore, accountService } = d;
   const { routedBackend, codexSessions, modelCatalog } = d;
   const { claudeAccounts, aiJobs } = d;
   const mcpBin = resolveMcpServer(logger);
@@ -128,7 +127,6 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       args: mcpBin.args,
       env: {
         PATCH_HOST_SOCKET: config.socketPath,
-        PATCH_HOST_LOCAL_KEY: localKey,
         PATCH_HOST_LOCAL_KEY_FILE: localKeyPath(config.patchHome),
       },
     },
