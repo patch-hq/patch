@@ -22,4 +22,6 @@ export function createScreenDriver(opts: {
 }
 
 export * from './driver.js';
+export * from './errors.js';
 export * from './service.js';
+export { ScreenSession, type ScreenCall } from './session.js';

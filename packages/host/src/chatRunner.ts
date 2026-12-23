@@ -292,6 +292,9 @@ export class Daemon implements ChatContext {
       hostName: options.hostName ?? (() => hostname()),
       askPermission: (chatId, tool, description) =>
         this.permissions.request(chatId, tool, {}, description),
+      // An unnamed chat reads "New chat" everywhere (spec/04 § Name).
+      chatName: (chatId) => this.chatState.get(chatId)?.name?.trim() || 'New chat',
+      sessionChanged: (chatId) => this.emitState(chatId),
     });
     this.attachments = new ChatAttachments(this);
     this.agentChanges = new AgentChanges({

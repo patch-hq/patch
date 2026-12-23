@@ -46,6 +46,7 @@ export * from './stores/signInStore.js';
 export * from './stores/toolsStore.js';
 export * from './connection/index.js';
 export * from './chat/index.js';
+export * from './screen/drive.js';
 export * from './stores/presenceStore.js';
 export * from './events/presence.js';
 export * from './delivery/index.js';

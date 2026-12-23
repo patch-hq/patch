@@ -10,11 +10,14 @@ import {
   ScreenUnavailableError,
 } from '../screen/driver.js';
 import {
+  ScreenBusyError,
   ScreenDeniedError,
   ScreenDisabledError,
+  ScreenReleasedError,
+  ScreenStillDrivingError,
   ScreenStoppedError,
   ScreenUserDrivingError,
-} from '../screen/service.js';
+} from '../screen/errors.js';
 import { refuse, Refusal } from './errors.js';
 import {
   screenAct,
@@ -41,7 +44,13 @@ function screenFailure(err: unknown): Refusal {
     return refuse(409, err.code, err);
   }
   if (err instanceof ScreenRefNotFoundError) return refuse(404, err.code, err);
-  if (err instanceof ScreenStoppedError || err instanceof ScreenUserDrivingError) {
+  if (
+    err instanceof ScreenStoppedError ||
+    err instanceof ScreenUserDrivingError ||
+    err instanceof ScreenStillDrivingError ||
+    err instanceof ScreenBusyError ||
+    err instanceof ScreenReleasedError
+  ) {
     return refuse(409, err.code, err);
   }
   if (err instanceof ScreenDriverError) return refuse(422, err.code, err);

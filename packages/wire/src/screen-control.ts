@@ -75,57 +75,8 @@ export const ScreenUseStatus = z
   .strict();
 export type ScreenUseStatus = z.infer<typeof ScreenUseStatus>;
 
-/** A timeline entry, as far as the screen bar needs one. */
-interface ToolEntry {
-  kind: string;
-  tool?: string | undefined;
-  toolArgs?: unknown;
-  callId?: string | undefined;
-  startedAt?: number | undefined;
-}
-
-const SCREEN_TOOL_PREFIX = 'patch_screen_';
-const bareTool = (tool: string): string => tool.replace(/^mcp__patch__/, '');
+const SCREEN_TOOL = /^(mcp__patch__)?patch_screen_/;
 
 export function isScreenTool(tool: string | undefined): boolean {
-  return tool !== undefined && bareTool(tool).startsWith(SCREEN_TOOL_PREFIX);
-}
-
-/** Plain words for a screen call, the same verbs Settings → Computer use shows. */
-export function screenActionLabel(tool: string, args: unknown): string {
-  const a = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>;
-  switch (bareTool(tool).slice(SCREEN_TOOL_PREFIX.length)) {
-    case 'open':
-      return `Opening ${String(a['app'] ?? a['path'] ?? a['url'] ?? '')}`.trim();
-    case 'look':
-      return `Reading ${typeof a['app'] === 'string' ? a['app'] : 'the front app'}`;
-    case 'act':
-      return a['action'] === 'set_value' ? 'Filling in a field' : 'Pressing a control';
-    case 'screenshot':
-      return 'Looking at the screen';
-    case 'mouse':
-      return a['action'] === 'scroll'
-        ? 'Scrolling'
-        : a['action'] === 'drag'
-          ? 'Dragging'
-          : 'Clicking';
-    case 'keys':
-      return `Pressing ${Array.isArray(a['keys']) ? a['keys'].join(', ') : 'keys'}`;
-    case 'type':
-      return 'Typing';
-    default:
-      return 'Checking the screen';
-  }
-}
-
-/** The chat's screen call still running (a tool_call with no result), if any; status checks do not count. */
-export function runningScreenCall<E extends ToolEntry>(timeline: readonly E[]): E | undefined {
-  for (let i = timeline.length - 1; i >= 0; i--) {
-    const e = timeline[i]!;
-    if (e.kind !== 'tool_call' || !isScreenTool(e.tool)) continue;
-    if (bareTool(e.tool ?? '') === 'patch_screen_status') continue;
-    const done = timeline.some((r) => r.kind === 'tool_result' && r.callId === e.callId);
-    return done ? undefined : e;
-  }
-  return undefined;
+  return tool !== undefined && SCREEN_TOOL.test(tool);
 }

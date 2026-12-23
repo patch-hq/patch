@@ -102,9 +102,43 @@ test.describe('Settings — Computer use', () => {
     await page.goto(settingsUrl('computer'));
     const live = page.getByTestId('computer-use-active');
     await expect(live).toContainText('Patch is using Studio Mac right now');
-    await expect(live).toContainText('Clicking. Touching the mouse or keyboard pauses it.');
+    await expect(live).toContainText('Clicking. Touching the mouse or keyboard takes over.');
     await page.getByTestId('computer-use-stop').click();
     await expect(live).toHaveCount(0);
     expect(writes.map((w) => w.path)).toEqual(['/api/browser-use/h-studio/stop']);
+  });
+
+  test('after a take over it says the person has control; waiting names no action', async ({
+    page,
+  }) => {
+    await stubSettingsApi(page, { preferences: { experimentalComputerUse: true } });
+    const screen = (extra: Record<string, unknown>) => ({
+      platform: 'darwin',
+      mode: 'enabled',
+      reach: 'full',
+      active: true,
+      since: Date.now(),
+      ...extra,
+    });
+    const hosts: Host[] = [
+      { ...STUDIO, screen: screen({ driver: 'user', actionLabel: 'Clicking' }) },
+    ];
+    await fakeComputerUse(page, hosts);
+    await page.goto(settingsUrl('computer'));
+    const live = page.getByTestId('computer-use-active');
+    await expect(live).toContainText('You have control of Studio Mac');
+    await expect(live).not.toContainText('Clicking');
+
+    hosts[0] = {
+      ...STUDIO,
+      screen: screen({
+        driver: 'agent',
+        blocked: { permission: 'accessibility', label: 'Accessibility', canOpenSettings: true },
+      }),
+    };
+    await page.reload();
+    await expect(live).toContainText('Patch is using Studio Mac right now');
+    await expect(live).not.toContainText('Touching the mouse');
+    await expect(page.getByTestId('screen-control-blocked')).toContainText('Accessibility');
   });
 });
