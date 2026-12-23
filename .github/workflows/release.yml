@@ -859,7 +859,15 @@ jobs:
             echo
             sleep 3
           done
-          node packages/relay-worker/test/run.mjs wss://relay.patchhq.dev
+          # A fresh deploy can answer 500 while Cloudflare rolls its Durable Objects
+          # over (run 51222563394: the same suite passed minutes later). Three tries,
+          # a minute apart; a relay that is really broken still fails all three.
+          for attempt in 1 2 3; do
+            if node packages/relay-worker/test/run.mjs wss://relay.patchhq.dev; then exit 0; fi
+            echo "live relay suite failed (attempt $attempt of 3)"
+            [ "$attempt" -lt 3 ] && sleep 60
+          done
+          exit 1
 
   # Only main publishes. A run dispatched on another branch builds, signs,
   # notarises and checks everything, and publishes nothing — how a change to the
