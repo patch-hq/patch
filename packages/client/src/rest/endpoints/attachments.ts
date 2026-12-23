@@ -1,6 +1,11 @@
 import type { AttachmentRef } from '@patch/wire';
 import { request } from '../request.js';
-import { type AttachmentFile, holdForHost, uploadAttachmentTo } from '../upload.js';
+import {
+  type AttachmentFile,
+  HAND_OVER_TIMEOUT_MS,
+  holdForHost,
+  uploadAttachmentTo,
+} from '../upload.js';
 
 export const attachmentsApi = {
   /**
@@ -41,7 +46,7 @@ export const attachmentsApi = {
       () =>
         request<{ ok: true; refs: AttachmentRef[] }>(
           `/api/new-chat-drafts/${encodeURIComponent(draftId)}/promote`,
-          { method: 'POST', body: { chatId }, signal },
+          { method: 'POST', body: { chatId }, timeoutMs: HAND_OVER_TIMEOUT_MS, signal },
         ),
       signal,
     ),

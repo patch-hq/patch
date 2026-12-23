@@ -3,8 +3,8 @@ import type { UploadFile } from '../platform.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { isHostOffline, request, type ApiError } from './request.js';
 
-/** Ceiling on one attempt at an attachment upload (body transfer + host store). The server's own host wait is 30s. */
-const ATTACHMENT_UPLOAD_TIMEOUT_MS = 60_000;
+/** Ceiling on one attempt at handing files over (body transfer + host store). The server's own host wait is 30s. */
+export const HAND_OVER_TIMEOUT_MS = 60_000;
 
 /** An uploaded attachment: the wire ref plus the relative URL to render it inline. */
 export type UploadedAttachment = AttachmentRef & { url: string };
@@ -59,7 +59,7 @@ export function uploadAttachmentTo(
       request(path, {
         method: 'POST',
         form: { parts },
-        timeoutMs: ATTACHMENT_UPLOAD_TIMEOUT_MS,
+        timeoutMs: HAND_OVER_TIMEOUT_MS,
         signal,
       }),
     signal,
