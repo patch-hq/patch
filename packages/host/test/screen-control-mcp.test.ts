@@ -222,11 +222,21 @@ describe('screen control tools', () => {
     expect(stopped.isError).toBe(true);
     expect(stopped.text).toMatch(/screen_stopped|pressed Stop/);
 
-    await daemon.intake.sendInput({ chatId, message: 'wake up', origin: 'machine' });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'wake up',
+      localId: 'L-wake',
+      origin: 'machine',
+    });
     await tick();
     expect((await call('patch_screen_look')).isError).toBe(true);
 
-    await daemon.intake.sendInput({ chatId, message: 'carry on', fromUser: true });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'carry on',
+      localId: 'L-carry',
+      fromUser: true,
+    });
     await tick();
     expect((await call('patch_screen_look')).isError).toBe(false);
   });
@@ -253,7 +263,12 @@ describe('screen control tools', () => {
     daemon.screen.session.drive(sub, 'stop');
     expect(last()).toBeNull();
     await expect(daemon.screen.look(sub, {})).rejects.toThrow(/Stop/);
-    await daemon.intake.sendInput({ chatId: sub, message: 'go on', fromUser: true });
+    await daemon.intake.sendInput({
+      chatId: sub,
+      message: 'go on',
+      localId: 'L-go',
+      fromUser: true,
+    });
     await tick();
     await daemon.screen.look(sub, {});
     // The turn above came to rest before this call began its session; it ends when the chat next rests.
