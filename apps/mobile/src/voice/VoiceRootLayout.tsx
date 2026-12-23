@@ -4,7 +4,7 @@
 // keeps updating (OTA and new APKs), the call strip and the toasts, and sends
 // anything that is not a voice screen back to Chats.
 
-import { gatedScreen } from '../components/SettingsGate';
+import { SettingsGate, gatedScreen } from '../components/SettingsGate';
 import React from 'react';
 import { View, useColorScheme } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -123,7 +123,9 @@ export function VoiceRootLayout(): React.ReactElement {
       <RootFrame background={colors.paper}>
         <StatusBarStrip scheme={scheme} />
         {/* The call strip tops every other screen while a call runs; the call screen has its own panel. */}
-        <VoiceCallStrip />
+        <SettingsGate quiet>
+          <VoiceCallStrip />
+        </SettingsGate>
         <View style={{ flex: 1 }}>
           <Stack screenOptions={{ headerShown: false }} screenLayout={gatedScreen} />
         </View>
