@@ -1,12 +1,14 @@
 import {
   api,
+  isUnder,
   moveFavourites,
+  parentOf,
   setFavourite,
   useFilesStore,
   type FavouriteKind,
 } from '@patch/client';
 import { errorCopy, type ErrorTitle } from '@patch/wire';
-import { parentOf } from '@patch/client';
+import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { openFile } from '../openFile.js';
 
@@ -66,8 +68,11 @@ export async function rename(hostId: string, path: string): Promise<void> {
   if (name && name !== current) {
     const to = join(parentOf(path), name);
     await attempt(errorCopy.failed('rename'), async () => {
+      await useFilesStore.getState().settle(hostId, path);
       await api.hostFileRename(hostId, path, to);
-      await useFilesStore.getState().rename(hostId, path, to);
+      // The text moves first, then the tabs in the same step: an editor never sees one without the other.
+      const saved = useFilesStore.getState().rename(hostId, path, to);
+      await Promise.all([saved, useLayoutStore.getState().moveFiles(hostId, path, to)]);
       await favouritesFollow(hostId, path, to);
     });
   }
@@ -85,6 +90,11 @@ export async function remove(hostId: string, path: string): Promise<void> {
     await attempt(errorCopy.failed('delete'), async () => {
       await api.hostFileDelete(hostId, path);
       useFilesStore.getState().forget(hostId, path);
+      await useLayoutStore
+        .getState()
+        .closeWhere(
+          (ref) => ref.kind === 'file' && ref.hostId === hostId && isUnder(ref.path, path),
+        );
       await favouritesFollow(hostId, path, null);
     });
   }

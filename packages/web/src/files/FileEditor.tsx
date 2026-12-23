@@ -2,21 +2,19 @@ import { fileKey, useBaselineStore, useFilesStore } from '@patch/client';
 import { createEditor, languageOf, type Editor } from '@patch/editor';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSaveHotkey } from '../lib/useSaveHotkey.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
 import { FileStatus } from './FileStatus.js';
 
 export interface FileEditorProps {
   hostId: string;
   path: string;
   line: number | undefined;
-  tabId: string;
   focused: boolean;
 }
 
 const files = () => useFilesStore.getState();
 
 /** One CodeMirror editor, mounted once per tab, bound to the file the client holds. */
-export function FileEditor({ hostId, path, line, tabId, focused }: FileEditorProps): JSX.Element {
+export function FileEditor({ hostId, path, line, focused }: FileEditorProps): JSX.Element {
   const key = fileKey(hostId, path);
   const file = useFilesStore((s) => s.files[key]);
   const head = useBaselineStore((s) => s.byFile[key]);
@@ -90,12 +88,6 @@ export function FileEditor({ hostId, path, line, tabId, focused }: FileEditorPro
   }, [focused, loaded]);
 
   useSaveHotkey(focused && loaded, () => void files().save(hostId, path), host);
-
-  const unsaved = file?.saveError != null || file?.conflict != null;
-  useEffect(() => {
-    useLayoutStore.getState().setDirty(tabId, unsaved);
-    return () => useLayoutStore.getState().setDirty(tabId, false);
-  }, [tabId, unsaved]);
 
   if (file?.error && !loaded) {
     return (

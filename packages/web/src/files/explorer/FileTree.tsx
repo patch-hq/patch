@@ -1,6 +1,15 @@
 import { fileKey, useDirStore, useFavourites } from '@patch/client';
 import { ChevronDown, ChevronRight, File, Folder } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type JSX, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '../../components/ContextMenu.js';
 import { focusedRef } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
@@ -89,24 +98,99 @@ export function FileTree({ hostId, root }: { hostId: string; root: string }): JS
   const first = Math.max(0, Math.floor(view.top / ROW_HEIGHT) - OVERSCAN);
   const last = Math.min(rows.length, Math.ceil((view.top + view.height) / ROW_HEIGHT) + OVERSCAN);
 
-  const click = (row: TreeRow, e: MouseEvent): void => {
+  // The row the keys act on. Only the rows in view are drawn, so the tree itself holds the focus.
+  const [cursor, setCursor] = useState<string | null>(null);
+  const at = rows.findIndex((r) => r.path === cursor);
+  const treeId = useId();
+  const rowId = (index: number): string => `${treeId}-${index}`;
+
+  const moveTo = (index: number): void => {
+    const row = rows[index];
+    const el = scroller.current;
+    if (!row || !el) return;
+    setCursor(row.path);
+    const top = index * ROW_HEIGHT;
+    el.scrollTop = Math.max(top + ROW_HEIGHT - el.clientHeight, Math.min(el.scrollTop, top));
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    // The row menu is a child in React's tree: its keys are its own.
+    if (e.target !== e.currentTarget) return;
+    const row = rows[at];
+    const isDir = row?.type === 'dir';
+    const run = {
+      ArrowDown: () => moveTo(Math.min(at + 1, rows.length - 1)),
+      ArrowUp: () => moveTo(Math.max(at - 1, 0)),
+      Home: () => moveTo(0),
+      End: () => moveTo(rows.length - 1),
+      ArrowRight: () => {
+        if (isDir && !row.open) toggleFolder(hostId, row.path, expanded);
+        else if (isDir && (rows[at + 1]?.depth ?? 0) > row.depth) moveTo(at + 1);
+      },
+      ArrowLeft: () => {
+        if (isDir && row.open) toggleFolder(hostId, row.path, expanded);
+        else if (row)
+          moveTo(
+            rows
+              .slice(0, at)
+              .map((r) => r.depth)
+              .lastIndexOf(row.depth - 1),
+          );
+      },
+      Enter: () => row && click(row, e),
+      ContextMenu: () => row && openMenu(row, at),
+      F10: () => e.shiftKey && row && openMenu(row, at),
+    }[e.key];
+    if (!run) return;
+    e.preventDefault();
+    run();
+  };
+
+  const openMenu = (row: TreeRow, index: number): void => {
+    const el = document.getElementById(rowId(index));
+    if (!el) return;
+    setMenuRow(row);
+    menu.openAbove(el);
+  };
+
+  const click = (row: TreeRow, e: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>): void => {
+    setCursor(row.path);
     if (row.type === 'dir') toggleFolder(hostId, row.path, expanded);
     else if (row.type === 'file')
       openFile(hostId, row.path, { intent: e.metaKey || e.ctrlKey ? 'add' : 'open' });
   };
 
   return (
-    <div className="fx-rows" ref={scroller} data-testid="file-tree">
+    <div
+      className="fx-rows"
+      ref={scroller}
+      data-testid="file-tree"
+      role="tree"
+      aria-label="Files"
+      tabIndex={0}
+      aria-activedescendant={at >= first && at < last ? rowId(at) : undefined}
+      onFocus={(e) => {
+        if (e.target !== e.currentTarget || at >= 0) return;
+        const open = rows.findIndex((r) => r.path === current);
+        setCursor(rows[Math.max(open, 0)]?.path ?? null);
+      }}
+      onKeyDown={onKeyDown}
+    >
       {unlisted !== null && rows.length === 0 ? (
         <div className="fx-unlisted" role="status" data-testid="file-tree-unlisted">
           {unlisted}
         </div>
       ) : null}
-      <div style={{ height: rows.length * ROW_HEIGHT, position: 'relative' }}>
+      <div role="presentation" style={{ height: rows.length * ROW_HEIGHT, position: 'relative' }}>
         {rows.slice(first, last).map((row, i) => (
           <div
             key={row.path}
-            className={`fx-row${row.path === current ? ' on' : ''}`}
+            id={rowId(first + i)}
+            role="treeitem"
+            aria-level={row.depth + 1}
+            aria-selected={row.path === current}
+            aria-expanded={row.type === 'dir' ? row.open : undefined}
+            className={`fx-row${row.path === current ? ' on' : ''}${row.path === cursor ? ' at' : ''}`}
             style={{
               position: 'absolute',
               top: (first + i) * ROW_HEIGHT,

@@ -123,6 +123,23 @@ export function navigateTab(layout: Layout, tabId: string, ref: Ref, seq?: numbe
   }));
 }
 
+/** Every ref replaced by what `to` makes of it, in Back too: the pages themselves moved. */
+export function remap(layout: Layout, to: (ref: Ref) => Ref): Layout {
+  return {
+    ...layout,
+    workspaces: Object.fromEntries(
+      Object.entries(layout.workspaces).map(([id, w]) => [
+        id,
+        { ...w, subject: to(w.subject), tabs: w.tabs.map((t) => ({ ...t, ref: to(t.ref) })) },
+      ]),
+    ),
+    history: {
+      ...layout.history,
+      entries: layout.history.entries.map((e) => ({ ...e, ref: to(e.ref) })),
+    },
+  };
+}
+
 /** Insert at `index` (clamped past the subject tab) and make the tab active. */
 export function withTab(workspace: Workspace, tab: Tab, index: number): Workspace {
   const tabs = [...workspace.tabs];

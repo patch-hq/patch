@@ -1,5 +1,5 @@
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { chordLabel } from './support/keyboard.js';
 import { fakeHost, HOME, PROJECT } from './support/hostFiles.js';
 
@@ -270,5 +270,110 @@ test.describe('Files', () => {
     await expect(page.getByTestId('changed-row')).toContainText('notes.md');
     await page.reload();
     await expect(page.getByTestId('changed-row')).toContainText('notes.md');
+  });
+
+  /** Notes open as a second tab beside the chat, the sidebar on its folder. */
+  const openNotes = async (page: Page): Promise<void> => {
+    await page.goto(`${HARNESS}?chat=chat_link_file`);
+    await page.getByTestId('chat-tool-files').click();
+    await page.getByTestId('file-row').filter({ hasText: 'notes.md' }).click();
+    await expect(page.locator('.cm-content')).toContainText('Sow the beans.');
+  };
+
+  test('deleting an open file closes its tab', async ({ page }) => {
+    await fakeHost(page, SEED);
+    await openNotes(page);
+    await page.getByTestId('file-row').filter({ hasText: 'notes.md' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await expect(page.locator('.pane-tab')).toHaveCount(1);
+    await expect(page.getByTestId('file-tab')).toHaveCount(0);
+  });
+
+  test('renaming a file, then the folder it is in, takes the open tab along', async ({ page }) => {
+    const host = await fakeHost(page, SEED);
+    await page.goto(`${HARNESS}?chat=chat_link_file`);
+    await page.getByTestId('chat-tool-files').click();
+    const row = (name: string) => page.getByTestId('file-row').filter({ hasText: name });
+    const renameTo = async (name: string, to: string): Promise<void> => {
+      await row(name).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      await page.getByRole('dialog').getByRole('textbox').fill(to);
+      await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click();
+    };
+    await row('src').click();
+    await row('main.ts').click();
+    await expect(page.locator('.cm-content')).toContainText('answer');
+    await renameTo('main.ts', 'first.ts');
+    await expect(page.locator('.pane-tab').nth(1)).toContainText('first.ts');
+    await renameTo('src', 'lib');
+    await expect(page.getByTestId('file-path')).toContainText('lib');
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('// kept');
+    await expect
+      .poll(() => host.files.get(`${PROJECT}/lib/first.ts`))
+      .toBe('export const answer = 42;\n// kept');
+  });
+
+  test('an edit that could not be saved keeps its mark behind another tab, and closing asks', async ({
+    page,
+  }) => {
+    const host = await fakeHost(page, SEED);
+    host.refuseSaves = true;
+    await openNotes(page);
+    await page.locator('.cm-content').click();
+    await page.keyboard.type('mine ');
+    const tab = page.locator('.pane-tab').nth(1);
+    const dot = tab.locator('.pane-tab-dirty-dot');
+    await expect(dot).toBeVisible();
+    await page.locator('.pane-tab').nth(0).click();
+    await expect(page.getByTestId('file-tab')).toHaveCount(0);
+    await expect(dot).toBeVisible();
+    await tab.click({ button: 'middle' });
+    await expect(page.getByText('Discard unsaved changes to notes.md?')).toBeVisible();
+    host.refuseSaves = false;
+    await page.getByRole('button', { name: 'Discard' }).click();
+    await expect(page.locator('.pane-tab')).toHaveCount(1);
+    await page.getByTestId('file-row').filter({ hasText: 'notes.md' }).click();
+    await expect(page.locator('.cm-content')).toContainText('Sow the beans.');
+    await expect(page.locator('.cm-content')).not.toContainText('mine');
+    expect(host.writes).toEqual([]);
+  });
+
+  test('the tree works from the keyboard', async ({ page }) => {
+    await fakeHost(page, SEED);
+    await page.goto(`${HARNESS}?chat=chat_link_file`);
+    await page.getByTestId('chat-tool-files').click();
+    const tree = page.getByRole('tree', { name: 'Files' });
+    await expect(page.getByTestId('file-row').filter({ hasText: 'src' })).toBeVisible();
+    await tree.focus();
+    await page.keyboard.press('Home');
+    const at = page.locator('.fx-row.at');
+    while (!(await at.textContent())?.includes('src')) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('file-row').filter({ hasText: 'main.ts' })).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(at).toContainText('main.ts');
+    await page.keyboard.press('Shift+F10');
+    await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(tree).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.cm-content')).toContainText('answer');
+    await tree.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(at).toContainText('src');
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.getByTestId('file-row').filter({ hasText: 'main.ts' })).toHaveCount(0);
+  });
+
+  test('the folder button opens the sidebar when it is shut', async ({ page }) => {
+    await page.setViewportSize({ width: 600, height: 800 });
+    await fakeHost(page, SEED);
+    await page.goto(`${HARNESS}?chat=chat_link_file`);
+    await expect(page.getByTestId('files-sidebar')).toHaveCount(0);
+    await page.getByTestId('chat-tool-files').click();
+    await expect(page.getByTestId('files-sidebar')).toBeInViewport();
   });
 });

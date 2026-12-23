@@ -438,8 +438,8 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     },
     Content: content(
       () => import('../files/FileTab.js').then((m) => m.FileTab),
-      (Tab, { ref, tab, focused }) => (
-        <Tab hostId={ref.hostId} path={ref.path} line={ref.line} tabId={tab.id} focused={focused} />
+      (Tab, { ref, focused }) => (
+        <Tab hostId={ref.hostId} path={ref.path} line={ref.line} focused={focused} />
       ),
     ),
   },
