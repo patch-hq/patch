@@ -1607,6 +1607,46 @@ describe('chat REST routes', () => {
     }
   });
 
+  it('POST /api/chats/:id/trust-folder forwards the request, and the row mirrors the host', async () => {
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    const headers = { authorization: `Bearer ${jwt}` };
+    const untrusted = async (): Promise<unknown> =>
+      (await built.app.inject({ method: 'GET', url: '/api/chats/c1', headers })).json()
+        .folderUntrusted;
+    try {
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      const state = { type: 'chat.state', chatId: 'c1', permissionMode: 'auto' } as const;
+      await hostLink.emit({ ...state, lastUpdated: 1, folderUntrusted: true });
+      expect(await untrusted()).toBe(true);
+      // A frame that says nothing of it keeps what was known.
+      await hostLink.emit({ ...state, lastUpdated: 2 });
+      expect(await untrusted()).toBe(true);
+
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/trust-folder',
+        headers,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.sent.map((s) => s.event)).toContainEqual({
+        type: 'chat.trust_folder_request',
+        chatId: 'c1',
+      });
+
+      hostLink.send = () => false;
+      const offline = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/trust-folder',
+        headers,
+      });
+      expect(offline.statusCode).toBe(503);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('POST /api/chats/:id/pin forwards chat.pin_request', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();

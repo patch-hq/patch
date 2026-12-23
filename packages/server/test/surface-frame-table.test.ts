@@ -110,4 +110,9 @@ describe('surface frame table', () => {
     const allowed = new Set([...ACCEPTED_SURFACE_FRAMES, ...QUEUE_FRAMES]);
     expect(Object.keys(table).filter((type) => !allowed.has(type))).toEqual([]);
   });
+
+  it('takes no folder trust from a socket: that is the account-only REST route', () => {
+    const table = surfaceFrameTable({ serverQueue: {} } as unknown as SurfaceFramesDeps);
+    expect(Object.keys(table)).not.toContain('chat.trust_folder_request');
+  });
 });

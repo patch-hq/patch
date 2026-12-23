@@ -685,10 +685,31 @@ Trusted folders are:
 
 A host with no list writes one from the folders it already uses: those of its
 chats and of its folder registry. The host reads the file when it starts, and a
-file it cannot read stops it with the reason. Trusting and untrusting are host
-operations; no agent tool or control route reaches them. A change applies from a
-chat's next message. Untrusting a folder leaves it trusted while a folder above
-it is listed.
+file it cannot read stops it with the reason. A change applies from a chat's
+next message. Untrusting is a host operation that nothing outside the host
+reaches, and leaves the folder trusted while a folder above it is listed.
+
+Only a person on a surface trusts a folder, from the "Folder not trusted" chip on
+a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
+
+- The host says `folderUntrusted` on every `chat.state`. A folder that is
+  missing is not called untrusted.
+- The chip's Trust action is `POST /api/chats/:id/trust-folder`, open to account
+  callers only (no host, host CLI or agent). The server sends the chat's host
+  `chat.trust_folder_request {chatId}`, and the host takes the folder from the
+  chat. The frame is not accepted on a surface or host socket, and the host has
+  no control route or agent tool for it.
+- The host answers with `chat.state`, or `chat.error` `folder_trust_failed`. The
+  server answers 503 when the host is not linked. A surface that sees no
+  confirmation within 15 seconds says so.
+
+Older peers: a host from before folder trust never sends `folderUntrusted`, so
+no chip appears (it loads every folder's files). A surface or server from before
+it ignores the field: the chat runs without the folder's files and that surface
+offers no way to trust it.
+
+Claude Code's MCP servers from a folder's `.mcp.json` (`02-host.md` § Claude
+Code's MCP servers) are read only while the folder is trusted.
 
 A chat in an untrusted folder runs, without the folder's own files:
 

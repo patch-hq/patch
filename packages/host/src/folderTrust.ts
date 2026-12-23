@@ -17,6 +17,9 @@ export class FolderTrust {
   private readonly scratch: string;
   /** Real paths. */
   private readonly listed: Set<string>;
+  /** Worktrees git has confirmed, by their `.git` file as it then was; asked once, not per state frame. */
+  private readonly confirmed = new Set<string>();
+  private readonly listeners: (() => void)[] = [];
 
   /** `inUse` seeds the list the first time: what this host was already working in stays trusted. */
   constructor(patchHome: string, inUse: () => string[] = () => []) {
@@ -43,6 +46,16 @@ export class FolderTrust {
     );
   }
 
+  /** A folder that is there and whose own files are not loaded; a missing one has none to ask about. */
+  isUntrusted(folder: string): boolean {
+    return realIfPresent(folder) !== undefined && !this.isTrusted(folder);
+  }
+
+  /** Called after the list changes. */
+  onChange(listener: () => void): void {
+    this.listeners.push(listener);
+  }
+
   /** What an agent process in `folder` is started with; undefined is everything, the folder's own included. */
   settingSources(folder: string): SettingSource[] | undefined {
     return this.isTrusted(folder) ? undefined : ['user'];
@@ -51,13 +64,22 @@ export class FolderTrust {
   trust(folder: string): void {
     this.listed.add(realpathSync.native(expandHome(folder)));
     this.save();
+    this.changed();
   }
 
   /** Takes the folder off the list. It stays trusted while a folder above it is listed. */
   untrust(folder: string): boolean {
     const removed = this.listed.delete(realOrResolved(expandHome(folder)));
-    if (removed) this.save();
+    if (removed) {
+      this.confirmed.clear();
+      this.save();
+      this.changed();
+    }
     return removed;
+  }
+
+  private changed(): void {
+    for (const listener of this.listeners) listener();
   }
 
   private save(): void {
@@ -67,13 +89,18 @@ export class FolderTrust {
   /** The `.git` file only says which repository to ask; a listed one has to name the folder itself. */
   private isListedWorktree(dir: string): boolean {
     const dotGit = join(dir, '.git');
-    if (!statSync(dotGit, { throwIfNoEntry: false })?.isFile()) return false;
+    const file = statSync(dotGit, { throwIfNoEntry: false });
+    if (!file?.isFile()) return false;
+    const key = `${dir}\0${file.ino}\0${file.mtimeMs}\0${file.ctimeMs}`;
+    if (this.confirmed.has(key)) return true;
     const gitDir = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, 'utf8'))?.[1];
     if (gitDir === undefined) return false;
     const common = dirname(dirname(resolve(dir, gitDir.trim())));
     const repo = realOrResolved(basename(common) === '.git' ? dirname(common) : common);
     if (!this.listed.has(repo) || !existsSync(join(common, 'HEAD'))) return false;
-    return listWorktrees(repo).some((worktree) => realOrResolved(worktree) === dir);
+    const listed = listWorktrees(repo).some((worktree) => realOrResolved(worktree) === dir);
+    if (listed) this.confirmed.add(key);
+    return listed;
   }
 }
 

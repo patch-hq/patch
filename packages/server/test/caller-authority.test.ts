@@ -246,6 +246,7 @@ describe('a host through its link', () => {
       ['POST', '/api/hosts/rename', 'POST /api/hosts/rename', {}],
       ['GET', '/api/chats/some-chat', 'GET /api/chats/:id', undefined],
       ['POST', '/api/chats/some-chat/disable', 'POST /api/chats/:id/disable', { disabled: true }],
+      ['POST', '/api/chats/some-chat/trust-folder', 'POST /api/chats/:id/trust-folder', undefined],
     ] as const) {
       const res = await rig.bridge('host-a', method, path, body);
       expect(res.status, `${method} ${path}`).toBe(403);

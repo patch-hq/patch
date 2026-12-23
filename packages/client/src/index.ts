@@ -100,3 +100,4 @@ export * from './lib/voiceReadiness.js';
 export * from './changes/index.js';
 export * from './copy/index.js';
 export * from './lib/reachability.js';
+export * from './lib/trustFolder.js';

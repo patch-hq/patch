@@ -419,7 +419,14 @@ export class Daemon implements ChatContext {
 
   /** Whether the chat runs without its folder's own settings, hooks, skills and instructions. */
   folderUntrusted(chatId: string): boolean {
-    return !this.folderTrust.isTrusted(this.chatState.require(chatId).folder);
+    return this.folderTrust.isUntrusted(this.chatState.require(chatId).folder);
+  }
+
+  /** A person on a surface trusting the chat's folder: only the server link calls this (spec/04 § Folder trust). */
+  trustChatFolder(chatId: string): void {
+    this.folderTrust.trust(this.chatState.require(chatId).folder);
+    // A chat not in memory is in no list the change walks.
+    this.emitState(chatId);
   }
 
   disabledTools(chatId: string, chatOff: string[] | undefined): string[] | undefined {

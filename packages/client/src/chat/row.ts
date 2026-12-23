@@ -132,6 +132,8 @@ export interface ChatRow {
    * like `hidden`; absent is none.
    */
   snoozeRecords?: SnoozeRecord[];
+  /** The folder is not trusted (spec/04 § Folder trust); absent is not known to be untrusted. */
+  folderUntrusted?: boolean;
   /** ms epoch the chat's current run began; `null`/absent when it is not running. */
   runningSince?: number | null;
   /**

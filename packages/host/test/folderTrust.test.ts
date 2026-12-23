@@ -106,6 +106,19 @@ describe('FolderTrust', () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
+  it('calls a missing folder neither trusted nor untrusted, and reports changes', () => {
+    const trust = new FolderTrust(home);
+    const changed = vi.fn();
+    trust.onChange(changed);
+    const app = dir('app');
+    expect(trust.isUntrusted(app)).toBe(true);
+    expect(trust.isUntrusted(join(root, 'gone'))).toBe(false);
+    trust.trust(app);
+    expect(trust.isUntrusted(app)).toBe(false);
+    trust.untrust(app);
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
   it('refuses a damaged file rather than reading it as empty', () => {
     mkdirSync(home);
     writeFileSync(join(home, 'trusted-folders.json'), '{nope');
