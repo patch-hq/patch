@@ -2,8 +2,7 @@
 // the padding past the system navigation bar, once: portfolio CLAUDE.md § Android nav bar.
 import React from 'react';
 import { Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAndroidKeyboardHeight } from '../../lib/keyboardInset';
+import { useCoveredBottom } from '../../lib/keyboardInset';
 import { radii, space, useTheme } from '../../lib/theme';
 import { Overlay } from './Overlay';
 
@@ -34,9 +33,8 @@ export function Sheet({
   children: React.ReactNode;
 }): React.ReactElement {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
-  // A modal window is not resized for the keyboard on Android, so the sheet rises above it itself.
-  const keyboard = useAndroidKeyboardHeight();
+  // A modal window is not resized for the keyboard, so the sheet rises above it itself.
+  const covered = useCoveredBottom();
   return (
     <Overlay
       testID={testID}
@@ -56,7 +54,7 @@ export function Sheet({
           borderTopRightRadius: radii.lg,
           paddingTop: space.lg,
           paddingHorizontal: space.lg,
-          paddingBottom: space.md + insets.bottom + keyboard,
+          paddingBottom: space.md + covered,
           maxHeight: '90%',
           ...(fill ? { height: '90%' } : {}),
         }}

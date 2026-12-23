@@ -4,7 +4,13 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { Pressable, Text } from 'react-native';
-import { __backListenerCount, __pressBack, __setWindowDimensions } from './stubs/react-native';
+import {
+  __backListenerCount,
+  __emitKeyboardEvent,
+  __pressBack,
+  __setWindowDimensions,
+} from './stubs/react-native';
+import { __setSafeAreaInsets } from './stubs/safe-area-context';
 import {
   actSync,
   byTestId,
@@ -16,6 +22,7 @@ import {
 } from './testUtils/render';
 import { PopoverHost } from '../src/components/ui/PopoverHost';
 import { Popover, usePopover } from '../src/components/ui/Popover';
+import { Sheet } from '../src/components/ui/Sheet';
 
 vi.unmock('../src/components/ui/PopoverHost');
 
@@ -31,17 +38,14 @@ function Trigger({ note = 'Hello' }: { note?: string }): React.ReactElement {
   );
 }
 
-const app = (child: React.ReactNode, bottom = 10): React.ReactElement => (
-  <PopoverHost top={20} bottom={bottom}>
-    {child}
-  </PopoverHost>
-);
+const app = (child: React.ReactNode): React.ReactElement => <PopoverHost>{child}</PopoverHost>;
 const press = (r: ReturnType<typeof renderRN>, id: string): void =>
   actSync(() => findHost(r.root, byTestId(id)).props['onPress']());
 
 describe('PopoverHost', () => {
   it('draws an open popover between the system bars, and follows the keyboard', () => {
     __setWindowDimensions({ width: 400, height: 800 });
+    __setSafeAreaInsets({ top: 20, bottom: 10 });
     const r = renderRN(app(<Trigger />));
     expect(queryHost(r.root, byTestId('card'))).toBeNull();
     press(r, 'trigger');
@@ -49,8 +53,8 @@ describe('PopoverHost', () => {
     const layer = (): unknown[] =>
       findHost(r.root, (i) => i.props['accessibilityViewIsModal'] === true).props['style'];
     expect(layer()).toContainEqual({ top: 20, bottom: 10 });
-    update(r, app(<Trigger />, 310));
-    expect(layer()).toContainEqual({ top: 20, bottom: 310 });
+    actSync(() => __emitKeyboardEvent('keyboardDidShow', { endCoordinates: { height: 300 } }));
+    expect(layer()).toContainEqual({ top: 20, bottom: 300 });
   });
 
   it('shows what its owner renders now, and goes with its owner', () => {
@@ -69,6 +73,27 @@ describe('PopoverHost', () => {
     actSync(() => expect(__pressBack()).toBe(true));
     expect(queryHost(r.root, byTestId('card'))).toBeNull();
     expect(__backListenerCount()).toBe(0);
+  });
+
+  it('opens over a sheet when its control is in the sheet, and back closes it before the sheet', () => {
+    const onClose = vi.fn();
+    const r = renderRN(
+      app(
+        <Sheet testID="sheet" onClose={onClose}>
+          <Trigger />
+        </Sheet>,
+      ),
+    );
+    press(r, 'trigger');
+    const modal = findHost(r.root, (i) => i.type === 'Modal');
+    expect(queryHost(modal, byTestId('card'))).not.toBeNull();
+    const back = (): void =>
+      actSync(() => findHost(r.root, (i) => i.type === 'Modal').props['onRequestClose']());
+    back();
+    expect(queryHost(r.root, byTestId('card'))).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    back();
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('says so when there is no host to draw in', () => {

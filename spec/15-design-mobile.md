@@ -46,7 +46,7 @@ A chat's back arrow, and the phone's own back gesture or button while a chat is 
 
 ## Popovers
 
-Every menu, picker and hint that floats over a screen is the one Popover (`components/ui/Popover.tsx`), attached to the control that opened it. Its place is worked out from where that control is, and no screen chooses it: under the control when there is a menu's worth of room, else on whichever side has more; lined up with the control on the side of the screen it is on, sliding inwards if the card needs the width; always between the status bar and the keyboard or navigation bar, scrolling inside when its content is taller. Opening one leaves the keyboard as it was, and a popover follows its control when the keyboard or a rotation moves it. Tapping outside or the back button closes it. Sheets and dialogs are not popovers.
+Every menu, picker and hint that floats over a screen is the one Popover (`components/ui/Popover.tsx`), attached to the control that opened it. Its place is worked out from where that control is, and no screen chooses it: under the control when there is a menu's worth of room, else on whichever side has more; lined up with the control on the side of the screen it is on, sliding inwards if the card needs the width; always between the status bar and the keyboard or navigation bar, scrolling inside when its content is taller. Opening one leaves the keyboard as it was, and a popover follows its control when the keyboard or a rotation moves it. Tapping outside or the back button closes it. One opened from a sheet or dialog is drawn over that sheet, and the back button closes it before the sheet. Sheets and dialogs are not popovers.
 
 ## Chats tab
 

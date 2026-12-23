@@ -93,7 +93,10 @@ export function __backListenerCount(): number {
 }
 
 /** Test helper: fire a keyboard lifecycle event (e.g. 'keyboardDidShow'). */
-export function __emitKeyboardEvent(event: string, payload: unknown = {}): void {
+export function __emitKeyboardEvent(
+  event: string,
+  payload: unknown = { endCoordinates: { height: 300 } },
+): void {
   for (const cb of keyboardListeners.get(event) ?? []) cb(payload);
 }
 
