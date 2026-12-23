@@ -28,6 +28,7 @@ function renderChat(chatId: string) {
 
 const artifact = (chatId: string): WireEvent => ({
   type: 'chat.artifact',
+  hostId: 'h1',
   chatId,
   artifactId: 'abc123',
   title: 'Bristol bus times',

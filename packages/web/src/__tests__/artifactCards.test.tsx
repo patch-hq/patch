@@ -28,6 +28,7 @@ function renderChat(chatId: string) {
 const card = (chatId: string, seq: number, fields: Record<string, unknown>): WireEvent =>
   ({
     type: 'chat.artifact',
+    hostId: 'h1',
     chatId,
     title: `Card ${seq}`,
     path: `out/${seq}`,

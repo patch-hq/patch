@@ -97,6 +97,7 @@ describe('Connection dispatch — chat.error', () => {
 
     fake.receive({
       type: 'chat.error',
+      hostId: 'h1',
       chatId: 'c1',
       seq: 4,
       error: { code: 'folder_not_found', message: 'no such folder: /work/gone' },

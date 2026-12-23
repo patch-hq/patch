@@ -13,6 +13,7 @@ import { seedCall } from './helpers/calls.js';
 import { STORE_BATCH_MS, useChatStore } from '@patch/client';
 const PERM = {
   type: 'chat.permission_request',
+  hostId: 'h1',
   chatId: 'c1',
   requestId: 'req-1',
   request: { tool: 'Bash', args: { command: 'rm -rf build' }, description: 'Bash: rm -rf build' },
