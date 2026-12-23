@@ -40,6 +40,10 @@ export function localHostControls(d: LocalHostControlsDeps): HostControls {
       add: (path) => d.hostOps.folders.add(path, d.emit, LOCAL_FOLDER_POLICY),
       remove: (path) => d.hostOps.folders.remove(path, d.emit, LOCAL_FOLDER_POLICY),
     },
+    claudeMcp: {
+      save: (origin, name, server) => d.hostOps.claudeMcp.save(origin, name, server),
+      remove: (origin, name) => d.hostOps.claudeMcp.remove(origin, name),
+    },
     backends: {
       list: () => d.describe().backends,
       accounts: () => d.claudeAccounts.buildReport().accounts,

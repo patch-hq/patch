@@ -20,7 +20,7 @@ describe('chatStatusLabel', () => {
         awaySince: 1,
         hostName,
       })?.text,
-    ).toBe('Mac is updating');
+    ).toBe('Mac is restarting');
     expect(chatStatusLabel({ state: 'queued_offline', since: 0 })?.text).toBe('Waiting');
     expect(chatStatusLabel({ state: 'failed', since: 0, reason: 'auth' })?.text).toBe('Failed');
     expect(chatStatusLabel({ state: 'failed', since: 0, reason: 'held_message_expired' })).toEqual({
@@ -39,7 +39,7 @@ describe('chatStatusLabel', () => {
       }),
     ).toEqual({
       kind: 'updating',
-      text: "Mac is updating, your message will be delivered when it's back",
+      text: "Mac is restarting, your message will be delivered when it's back",
     });
   });
   it('has nothing to say for idle or running', () => {

@@ -20,7 +20,8 @@ export interface FrameTarget {
   look(): StatusLookups;
   now(): number;
   logger: Pick<Logger, 'warn' | 'error'>;
-  jobChatLinks: { get(chatId: string): string | null } | undefined;
+  /** The job a spawn sent for this chat was for; asked once, as the chat lands. */
+  takeSpawnJob: (chatId: string) => string | null;
 }
 
 export class ChatFrames {
@@ -98,9 +99,16 @@ export class ChatFrames {
   }
 
   private async spawned(event: Extract<WireEvent, { type: 'chat.spawned' }>): Promise<void> {
+    const jobId = this.t.takeSpawnJob(event.chatId);
     if (this.t.held(event.chatId)) return;
-    const links = this.t.jobChatLinks;
-    await this.t.put(spawnedRow(event, links?.get(event.chatId) ?? null, this.t.now()));
+    const row = spawnedRow(event, jobId, this.t.now());
+    // A spawn owed its first turn is born running, not idle.
+    await this.t.put(
+      withStatus(row, this.t.factsOf(event.chatId), this.t.look(), this.t.now(), {
+        own: true,
+        logger: this.t.logger,
+      }),
+    );
   }
 
   private async changeHeld(

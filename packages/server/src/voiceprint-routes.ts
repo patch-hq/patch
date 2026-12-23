@@ -14,7 +14,8 @@ import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
-import { authed } from './http/authed.js';
+import { senderOf } from './caller/caller.js';
+import { authed, called } from './http/authed.js';
 
 export interface VoiceprintRoutesDeps {
   logger: Logger;
@@ -128,8 +129,8 @@ export function registerVoiceprintRoutes(app: FastifyInstance, deps: VoiceprintR
 
   app.get(
     '/api/voice/recent-voices',
-    authed(deps.registry, async (req, reply, auth) => {
-      const r = await roundTrip(auth.surfaceId, { op: 'recent' });
+    called(async (req, reply, caller) => {
+      const r = await roundTrip(senderOf(caller), { op: 'recent' });
       return reply.code(r.status).send(r.payload);
     }),
   );

@@ -1,12 +1,13 @@
-// A host lists and reorders the shared accounts over the link it already holds
-// (`patch.accounts.request`), and the answer goes back to the asking host.
+// A host reads the shared accounts over the link it already holds
+// (`patch.accounts.request`), is refused a change to them, and the answer goes
+// back to the asking host.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import type { WireEvent } from '@patch/wire';
+import { needsPerson, type WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -76,7 +77,7 @@ describe('accounts rpc bridge', () => {
     return { built, ask, addAccount, hostLink };
   }
 
-  it('lists, reorders and sets the strategy; refuses a bad order with the service code', async () => {
+  it('lists the accounts for a host, and refuses it a change of order or strategy', async () => {
     const { built, ask, addAccount, hostLink } = await makeApp();
     try {
       const a = await addAccount('tok-a', 'Work');
@@ -113,24 +114,23 @@ describe('accounts rpc bridge', () => {
       });
       expect(rows.find((x) => x.id === b)?.usage).toBeUndefined();
 
-      const reordered = await ask({ op: 'order', backendId: 'claude-code', accountIds: [b, a] });
-      expect(reordered.ok, JSON.stringify(reordered.error)).toBe(true);
-      expect(
-        (reordered.result as { claude: Array<{ label: string }> }).claude.map((x) => x.label),
-      ).toEqual(['Personal', 'Work']);
-
-      const strat = await ask({
-        op: 'strategy',
-        backendId: 'claude-code',
-        strategy: 'round-robin',
-      });
-      expect((strat.result as { strategy: { claude: string } }).strategy.claude).toBe(
-        'round-robin',
-      );
-
-      const bad = await ask({ op: 'order', backendId: 'claude-code', accountIds: [a] });
-      expect(bad.ok).toBe(false);
-      expect(bad.error?.code).toBe('invalid_order');
+      for (const change of [
+        { op: 'order', backendId: 'claude-code', accountIds: [b, a] },
+        { op: 'strategy', backendId: 'claude-code', strategy: 'round-robin' },
+      ]) {
+        const refused = await ask(change);
+        expect(refused.ok).toBe(false);
+        expect(refused.error).toEqual({
+          code: 'needs_person',
+          message: needsPerson(`change the account ${change.op}`).message,
+        });
+      }
+      const after = (await ask({ op: 'list' })).result as {
+        strategy: { claude: string };
+        claude: Array<{ label: string }>;
+      };
+      expect(after.claude.map((x) => x.label)).toEqual(['Work', 'Personal']);
+      expect(after.strategy).toEqual((listed.result as typeof after).strategy);
     } finally {
       await built.app.close();
     }

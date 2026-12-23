@@ -11,7 +11,7 @@ import { PushTokenDeadError, type Registry } from '../registry.js';
 import type { HostLink } from '../host-link.js';
 import type { PresenceTracker } from '../presence.js';
 import type { SurfaceConnections } from '../areas/connections.js';
-import { authed } from '../http/authed.js';
+import { authed, called } from '../http/authed.js';
 
 export interface NotificationRoutesDeps {
   logger: Logger;
@@ -106,7 +106,7 @@ export function registerNotificationRoutes(
   // ---- POST /api/speak-test ----
   app.post(
     '/api/speak-test',
-    authed(deps.registry, async (req, reply, auth) => {
+    called(async (req, reply, auth) => {
       const parsed = SpeakTestBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });

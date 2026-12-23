@@ -3,6 +3,8 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 
 /** A request got no answer while the socket still reads connected: the link has to prove itself now. */
 export const linkSuspect = createSignal<void>();
+/** The link answered: the socket is alive. */
+export const linkProven = createSignal<void>();
 
 const NOT_REACHED =
   /network request failed|fetch failed|failed to fetch|load failed|network connection was lost|unknownhost|unable to resolve host|enotfound|eai_again|econnrefused|econnreset|etimedout|ehostunreach|enetunreach|connection refused|connection reset|software caused connection abort|\bssl\b|handshake|network is unreachable|internet connection appears to be offline/i;
@@ -26,32 +28,45 @@ export function isNotReached(e: unknown): boolean {
   return typeof message === 'string' && NOT_REACHED.test(message);
 }
 
-/** Resolves when the socket next becomes connected; rejects with the signal's reason if it aborts first. */
-function nextLinkUp(signal: AbortSignal | undefined): Promise<void> {
+/**
+ * Resolves 'up' when the socket next becomes connected, or, when `proving`, 'answered' if the open socket answers a
+ * probe first; rejects with the signal's reason if it aborts first.
+ */
+function nextLinkVerdict(
+  signal: AbortSignal | undefined,
+  proving: boolean,
+): Promise<'up' | 'answered'> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason);
-    const onAbort = (): void => {
-      unsubscribe();
-      reject(signal!.reason);
-    };
-    const unsubscribe = usePresenceStore.subscribe((state, before) => {
-      if (state.connection !== 'connected' || before.connection === 'connected') return;
-      unsubscribe();
+    const settle = (finish: () => void): void => {
+      offState();
+      offProven();
       signal?.removeEventListener('abort', onAbort);
-      resolve();
+      finish();
+    };
+    const onAbort = (): void => settle(() => reject(signal!.reason));
+    const offState = usePresenceStore.subscribe((state, before) => {
+      if (state.connection === 'connected' && before.connection !== 'connected')
+        settle(() => resolve('up'));
     });
+    const offProven = proving
+      ? linkProven.subscribe(() => settle(() => resolve('answered')))
+      : () => undefined;
     signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
 /** Resolves at once when the socket is connected, else when it next is. */
-export function untilConnected(signal?: AbortSignal): Promise<void> {
-  return usePresenceStore.getState().connection === 'connected'
-    ? Promise.resolve()
-    : nextLinkUp(signal);
+export async function untilConnected(signal?: AbortSignal): Promise<void> {
+  if (usePresenceStore.getState().connection !== 'connected') await nextLinkVerdict(signal, false);
 }
 
-/** Runs `send`; a request that got no answer waits for the link's next return and runs again. Any answer, and any other error, is the caller's. */
+/**
+ * Runs `send`; a request that got no answer waits for the link's next return and runs again. When the socket still
+ * reads connected the link is asked to prove itself, and if it does the server is there and the failure is the
+ * caller's: going again at once would only add load to a server that is not keeping up. Any answer, and any other
+ * error, is the caller's.
+ */
 export async function holdUntilReached<T>(
   send: () => Promise<T>,
   signal?: AbortSignal,
@@ -61,8 +76,10 @@ export async function holdUntilReached<T>(
       return await send();
     } catch (e) {
       if (!isNotReached(e)) throw e;
-      if (usePresenceStore.getState().connection === 'connected') linkSuspect.emit();
-      await nextLinkUp(signal);
+      const proving = usePresenceStore.getState().connection === 'connected';
+      const verdict = nextLinkVerdict(signal, proving);
+      if (proving) linkSuspect.emit();
+      if ((await verdict) === 'answered') throw e;
     }
   }
 }

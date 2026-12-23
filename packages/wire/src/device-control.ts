@@ -111,6 +111,23 @@ export const DeviceScreenDismissedFrame = z
   .strict();
 export type DeviceScreenDismissedFrame = z.infer<typeof DeviceScreenDismissedFrame>;
 
+/** The most a page may save, as JSON text: ticks and progress, not documents. */
+export const SCREEN_STATE_MAX_CHARS = 16_000;
+
+/**
+ * The user changed something on a page. `state` is
+ * what they have ticked, picked and typed so far, as JSON text; the server keeps the last one, so
+ * it survives the page being redrawn and an agent can read it.
+ */
+export const DeviceScreenStateFrame = z
+  .object({
+    type: z.literal('screen_state'),
+    pageId: z.string().min(1),
+    state: z.string().min(1).max(SCREEN_STATE_MAX_CHARS),
+  })
+  .strict();
+export type DeviceScreenStateFrame = z.infer<typeof DeviceScreenStateFrame>;
+
 /** A screen's user tapped a glance card: the server drops it everywhere. */
 export const DeviceCardDismissedFrame = z
   .object({ type: z.literal('card_dismissed'), cardId: z.string().min(1) })
@@ -156,6 +173,7 @@ export const DeviceControlInbound = z.discriminatedUnion('type', [
   DeviceTvResultFrame,
   DeviceTvUnlockedFrame,
   DeviceCardDismissedFrame,
+  DeviceScreenStateFrame,
   DeviceScreenDismissedFrame,
   DeviceTimerStoppedFrame,
   DeviceHelloFrame,
@@ -273,6 +291,8 @@ export const DeviceScreenFrame = z
     focus: z.string().min(1).nullable(),
     /** The glance cards for this screen (those for every screen, and those for it). */
     cards: z.array(GlanceCard),
+    /** What each page last saved (JSON text), by page id. */
+    states: z.record(z.string(), z.string()).optional(),
   })
   .strict();
 export type DeviceScreenFrame = z.infer<typeof DeviceScreenFrame>;
