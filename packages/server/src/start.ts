@@ -19,14 +19,13 @@ import { firmwareStateFile, startFirmwareWatch } from './voice-firmware-watch.js
 import { startReleaseMirror } from './release-mirror.js';
 import { githubTokenProblem } from './github-api.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
-import { createSelfUpdater, releaseKept } from './self-update.js';
-import { releaseOnTrial } from './release-trial.js';
+import { createSelfUpdater, openCheckPending, releaseOnTrial } from './self-update.js';
 import { UpdateControl } from './update-control.js';
 import { startLogRotation } from './log-rotation.js';
 import { portInUseMessage } from './port-holder.js';
 import { activatedFd } from './socket-activation.js';
 import { decideBoot, readEnded } from './server-move/marker.js';
-import type { SealedStore } from './sealed-store.js';
+import { sealedKeyName, type SealedStore } from './sealed-store.js';
 import { INTERNAL_TOKEN, openServerSecrets, removePlainServerSecrets } from './server-secrets.js';
 import { defaultKeysDir, exportKeys, platformKeyStore } from './secrets-key/index.js';
 import { buildFrozen } from './server-move/frozen.js';
@@ -180,12 +179,14 @@ export class ServerNotStarted extends Error {
 }
 
 /**
- * The data folder's secrets as a start finds them: sealed, and rid of the plain
- * copies an older release needed once the installer has kept this one.
+ * The server's secrets, opened for a start. The plain copies an older release
+ * needs are removed only where an earlier process made the sealed file, so this
+ * one has proved its key can be had again, and no open check is pending.
  */
 export function openSecretsAtStart(dataDir: string, home: string | undefined): SealedStore {
+  const sealedBefore = sealedKeyName(dataDir) !== null;
   const secrets = openServerSecrets(dataDir);
-  if (home && releaseKept(home)) removePlainServerSecrets(dataDir, secrets);
+  if (sealedBefore && !(home && openCheckPending(home))) removePlainServerSecrets(dataDir, secrets);
   return secrets;
 }
 

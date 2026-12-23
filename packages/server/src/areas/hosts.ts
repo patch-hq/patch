@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { BuildOptions } from '../app.js';
-import { RELEASE_ON_TRIAL_MESSAGE } from '../release-trial.js';
+import { RELEASE_ON_TRIAL_MESSAGE } from '../self-update.js';
 import { authed, called } from '../http/authed.js';
 import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';

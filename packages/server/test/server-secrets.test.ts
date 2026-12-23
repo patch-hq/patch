@@ -206,16 +206,17 @@ describe('a release that seals, from install to kept', () => {
   beforeEach(() => void (home = mkdtempSync(join(tmpdir(), 'patch-server-home-'))));
   afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-  it('keeps the plain copies until the installer keeps the release, then drops them at the next start', () => {
+  const pending = (): string => join(home, 'open-check-pending');
+
+  it('keeps the plain copies while the open check is pending, then drops them at the next start', () => {
     oldFolder();
+    writeFileSync(pending(), '');
     Registry.load(dir, openSecretsAtStart(dir, home)).setProjectFolders(user.publicKey, ['/a'], 1);
+    openSecretsAtStart(dir, home);
     oldBuildStarts();
     expect(OldRegistry.safeParse(registryJson()).success).toBe(true);
 
-    openSecretsAtStart(dir, home);
-    oldBuildStarts();
-
-    writeFileSync(join(home, 'kept-release.json'), '{"release":"1.0.0"}\n');
+    rmSync(pending());
     const registry = Registry.load(dir, openSecretsAtStart(dir, home));
     expect(existsSync(join(dir, 'relay.key'))).toBe(false);
     expect(existsSync(join(dir, 'local-admin.token'))).toBe(false);
@@ -225,21 +226,26 @@ describe('a release that seals, from install to kept', () => {
     expect(openSecretsAtStart(dir, home).get(RELAY_KEY)).toBe(RELAY);
   });
 
-  it('refuses, naming the secret, when a plain copy changed before the release was kept', () => {
+  it.each([['no installer'], ['an installer with no open check']])(
+    'with %s, drops them at the second start, never the one that sealed them',
+    (kind) => {
+      const at = kind === 'no installer' ? undefined : home;
+      oldFolder();
+      openSecretsAtStart(dir, at);
+      oldBuildStarts();
+      openSecretsAtStart(dir, at);
+      expect(existsSync(join(dir, 'relay.key'))).toBe(false);
+      expect(OldRegistry.safeParse(registryJson()).success).toBe(false);
+    },
+  );
+
+  it('refuses, naming the secret, when a plain copy changed since it was sealed', () => {
     oldFolder();
     openSecretsAtStart(dir, home);
     writeFileSync(join(dir, 'local-admin.token'), 'b'.repeat(64));
-    writeFileSync(join(home, 'kept-release.json'), '{}');
     expect(() => openSecretsAtStart(dir, home)).toThrow(/"local-admin-token" in .* is not the one/);
     expect(existsSync(join(dir, 'relay.key'))).toBe(true);
     expect(OldRegistry.safeParse(registryJson()).success).toBe(true);
-  });
-
-  it('removes nothing where no installer keeps releases', () => {
-    oldFolder();
-    openSecretsAtStart(dir, undefined);
-    openSecretsAtStart(dir, undefined);
-    oldBuildStarts();
   });
 });
 

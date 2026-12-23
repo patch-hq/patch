@@ -118,13 +118,25 @@ function runsAsUserUnit(): boolean {
 }
 
 /**
- * Whether the installer finished with a release it will not roll back
- * (kept-release.json, written after its open check). Only a release that reads
- * the sealed store writes it, and a roll-back lands on the release before, so
- * from then on no build that needs the plain secrets starts on this home.
+ * Whether the installer's open check, the only thing that puts an older release
+ * back by itself, has yet to pass for the release it installed.
  */
-export function releaseKept(home: string): boolean {
-  return existsSync(join(home, 'kept-release.json'));
+export function openCheckPending(home: string): boolean {
+  return existsSync(join(home, 'open-check-pending'));
+}
+
+export const RELEASE_ON_TRIAL_MESSAGE =
+  'The server is still checking its new release. Hosts update once it has passed; ' +
+  'if this persists, run the server install again.';
+
+/**
+ * Whether `release` is the one the installer has started and not yet passed
+ * through its open check, so no host may move to it (spec/11 § A release on
+ * trial). After a roll-back the mark names the rejected release, not the one running.
+ */
+export function releaseOnTrial(home: string | undefined, release: string | undefined): boolean {
+  if (!home || !release || !openCheckPending(home)) return false;
+  return readFileSync(join(home, 'open-check-pending'), 'utf8').trim() === release;
 }
 
 /**

@@ -4,7 +4,7 @@ import type { HostLink } from '../../host-link.js';
 import type { Registry } from '../../registry.js';
 import type { HostReports } from '../host-reports.js';
 import type { TerminalRoutes } from '../terminal-routes.js';
-import { RELEASE_ON_TRIAL_MESSAGE } from '../../release-trial.js';
+import { RELEASE_ON_TRIAL_MESSAGE } from '../../self-update.js';
 import { rows, sendControlError, type FrameTable } from './table.js';
 
 export interface HostFrameDeps {

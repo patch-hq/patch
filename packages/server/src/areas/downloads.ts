@@ -9,7 +9,7 @@ import { multipartByteRanges, parseByteRanges } from '../byte-range.js';
 import { MobileUpdateNotifier, registerMobileUpdateRoutes } from '../mobile-updates.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { RELEASE_REPO } from '../release-channel.js';
-import { RELEASE_ON_TRIAL_MESSAGE } from '../release-trial.js';
+import { RELEASE_ON_TRIAL_MESSAGE } from '../self-update.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import { UpdateControl } from '../update-control.js';
 import { GIT_SHA, VERSION } from '../version.js';
@@ -33,7 +33,7 @@ export interface DownloadsArea {
   updateControl: UpdateControl;
   /** The host build currently published, read per call; null when nothing readable is. */
   publishedHost(): { version: string; targets: string[] } | null;
-  /** While true no host is offered anything (release-trial.ts). */
+  /** While true no host is offered anything (self-update.ts). */
   releaseOnTrial(): boolean;
 }
 

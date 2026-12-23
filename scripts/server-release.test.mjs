@@ -268,21 +268,12 @@ test('a release that cannot say which key store it has stops the install', () =>
   assert.deepEqual(keyDirLines(home), []);
 });
 
-test('a kept marker naming some other release is cleared before the new release first starts', () => {
+test('an install with no open check leaves no check pending, and clears a stale one', () => {
   const { root, home } = scratch();
   assert.equal(install(fakeRelease(root, '0.1.1'), home).status, 0);
-  writeFileSync(join(home, 'kept-release.json'), '{"release":"0.0.9"}');
+  writeFileSync(join(home, 'open-check-pending'), '');
   assert.equal(install(fakeRelease(root, '0.1.2'), home).status, 0);
-  assert.ok(!existsSync(join(home, 'kept-release.json')));
-});
-
-test('a kept marker naming the release being replaced stands, so the new one drops the plain secrets', () => {
-  const { root, home } = scratch();
-  assert.equal(install(fakeRelease(root, '0.1.1'), home).status, 0);
-  const prev = basename(readlinkSync(join(home, 'current')));
-  writeFileSync(join(home, 'kept-release.json'), `{"release":"${prev}","gitSha":"x"}`);
-  assert.equal(install(fakeRelease(root, '0.1.2'), home).status, 0);
-  assert.ok(existsSync(join(home, 'kept-release.json')));
+  assert.ok(!existsSync(join(home, 'open-check-pending')));
 });
 
 test('an upgrade swaps current and keeps only the two releases before it', () => {

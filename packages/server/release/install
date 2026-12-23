@@ -171,6 +171,13 @@ if [ "${REL}" != "${TARGET}" ]; then
   STAGE=""
   rm -rf "${OLD}"
 fi
+# A server keeps the plain secrets an older release needs while this file says an
+# open check, which can put that release back, is still to pass (server-secrets.ts).
+# Only an install that runs the service on Linux has one. Written before this
+# release is current, so no start of it can find the check unannounced.
+PENDING="${HOME_DIR}/open-check-pending"
+if [ "${SERVICE}" = 1 ] && [ "$(uname -s)" != Darwin ]; then : > "${PENDING}"; else rm -f "${PENDING}"; fi
+
 "${NODE}" -e "
   const fs = require('fs');
   const [home, target] = process.argv.slice(1);
@@ -223,16 +230,6 @@ fi
 
 # A server that runs as someone else owns its home.
 if [ "${SYSTEM}" = 1 ]; then chown -R "${RUN_USER}" "${HOME_DIR}"; fi
-
-# Names the last release this installer checked and kept: a server that starts
-# with it drops the plain secrets an older release needed (server-secrets.ts).
-# It stands only while it names the release a failed check would put back,
-# which then reads the sealed secrets itself.
-KEPT="${HOME_DIR}/kept-release.json"
-# Names the release that is up but not yet through the open check below. While
-# it names the running server, no host is moved to that release (release-trial.ts).
-TRIAL="${HOME_DIR}/trial-release.json"
-if ! grep -qsF "\"release\":\"$(basename "${PREV}")\"" "${KEPT}"; then rm -f "${KEPT}"; fi
 
 # Run a command line as the user the server runs as.
 as_run_user() {
@@ -424,8 +421,9 @@ wait_serving() {
   done
 }
 
-printf '{"release":"%s"}\n' "${RELEASE}" > "${TRIAL}"
-if [ "${SYSTEM}" = 1 ]; then chown "${RUN_USER}" "${TRIAL}"; fi
+# Named from here to the open check below: while the mark names the release a
+# server runs, it moves no host to it, since that release can still be put back.
+printf '%s\n' "${RELEASE}" > "${PENDING}"
 
 if ! ${SYSTEMCTL} is-active --quiet patch-server.socket; then
   # First install, or an upgrade from a server that held the port itself: that
@@ -444,19 +442,14 @@ echo "patch-server is up on ${WHERE} serving ${GIT_SHA}"
 # use (open-check.mjs). A blank app puts the previous release back.
 REJECTED="${HOME_DIR}/rejected-release.json"
 rm -f "${REJECTED}"
-keep_release() {
-  printf '{"release":"%s","gitSha":"%s","at":"%s"}\n' "${RELEASE}" "${GIT_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${KEPT}"
-  if [ "${SYSTEM}" = 1 ]; then chown "${RUN_USER}" "${KEPT}"; fi
-  rm -f "${TRIAL}"
-}
 set +e
 # As the server's user: the check signs in through the server's own key store.
 as_run_user "set -a; . '${ENV_FILE}'; set +a; PATCH_SERVER_HOME='${HOME_DIR}' exec '${NODE}' '${TARGET}/open-check.mjs' --home '${HOME_DIR}'"
 CHECK=$?
 set -e
 case "${CHECK}" in
-  0) echo "the app opens on every entrance"; keep_release ;;
-  3) echo "install: WARNING — the open check could not run (above); release ${RELEASE} stays installed unchecked" >&2; keep_release ;;
+  0) echo "the app opens on every entrance"; rm -f "${PENDING}" ;;
+  3) echo "install: WARNING — the open check could not run (above); release ${RELEASE} stays installed unchecked" >&2; rm -f "${PENDING}" ;;
   *)
     echo "install: !!! release ${RELEASE} is up but the app does not open — rolling back !!!" >&2
     if [ -z "${PREV}" ] || [ "${PREV}" = "${TARGET}" ] || [ ! -f "${PREV}/build-info.json" ]; then
@@ -471,7 +464,6 @@ case "${CHECK}" in
       fs.symlinkSync(target, tmp);
       fs.renameSync(tmp, home + '/current');
     " "${HOME_DIR}" "${PREV}"
-    rm -f "${TRIAL}"
     ${SYSTEMCTL} restart patch-server
     wait_serving "${PREV_SHA}"
     "${NODE}" -e "

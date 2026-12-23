@@ -36,8 +36,8 @@ function fakeRelease(root, release, checkExit) {
     join(dir, 'open-check.mjs'),
     // Says what the server would read while it is being checked.
     `const fs = await import('node:fs');
-const trial = process.argv[3] + '/trial-release.json';
-console.log('open check for ${release}; on trial: ' + fs.readFileSync(trial, 'utf8').trim());
+const pending = process.argv[3] + '/open-check-pending';
+console.log('open check for ${release}; pending: ' + fs.readFileSync(pending, 'utf8').trim());
 process.exit(${checkExit});\n`,
   );
   const sha = `sha${release.replace(/\./g, '')}`;
@@ -134,13 +134,18 @@ test('a unit that runs another home is left alone, and nothing is stopped or res
   assert.equal(existsSync(join(root, 'systemctl.log')), false);
 });
 
-test('the release is on trial while it is checked, and no longer once kept or rolled back', () => {
+test('a passed check is no longer pending; a failed one stays pending for the release put back', () => {
   const { root, home } = setup();
-  const onTrial = () => existsSync(join(home, 'trial-release.json'));
+  assert.equal(install(root, home, fakeRelease(root, '1.0.1', 0)).status, 0);
+  assert.ok(!existsSync(join(home, 'open-check-pending')));
+  assert.notEqual(install(root, home, fakeRelease(root, '1.0.2', 1)).status, 0);
+  assert.equal(existsSync(join(home, 'open-check-pending')), process.platform !== 'darwin');
+});
+
+test('while the check runs, the pending mark names the release being checked', () => {
+  const { root, home } = setup();
   const good = install(root, home, fakeRelease(root, '1.0.1', 0));
-  assert.match(good.stdout, /on trial: \{"release":"1\.0\.1"\}/);
-  assert.equal(onTrial(), false);
+  assert.match(good.stdout, /pending: 1\.0\.1\b/);
   const bad = install(root, home, fakeRelease(root, '1.0.2', 1));
-  assert.match(bad.stdout, /on trial: \{"release":"1\.0\.2"\}/);
-  assert.equal(onTrial(), false);
+  assert.match(bad.stdout, /pending: 1\.0\.2\b/);
 });

@@ -14,7 +14,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { hostStageTarget } from '../src/host-lockstep.js';
-import { releaseOnTrial } from '../src/release-trial.js';
+import { releaseOnTrial } from '../src/self-update.js';
 import { VERSION } from '../src/version.js';
 
 describe('hostStageTarget', () => {
@@ -308,9 +308,8 @@ describe('host hello brings a stale host in step', () => {
     }
   });
 
-  const trial = (release: string) =>
-    writeFileSync(join(dir, 'trial-release.json'), JSON.stringify({ release }));
-  const passTrial = () => rmSync(join(dir, 'trial-release.json'));
+  const trial = (release: string) => writeFileSync(join(dir, 'open-check-pending'), `${release}\n`);
+  const passTrial = () => rmSync(join(dir, 'open-check-pending'));
   const settle = () => new Promise((r) => setTimeout(r, 150));
 
   for (const [which, hostVersion] of [
