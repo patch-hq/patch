@@ -5,6 +5,11 @@ import { AWS_SIGN_IN_EXPIRED } from '../bedrockAccounts.js';
 import type { AccountLimitInfo } from '../providerAdapters.js';
 import type { HeldAccount } from './accountChoice.js';
 
+/** The Claude organisation an account draws its credit from, where known. */
+export function organizationOf(a: ClaudeStoredAccount): string | undefined {
+  return a.held?.organizationId ?? a.credential?.organizationId;
+}
+
 /** The stored Claude accounts as the chooser sees them. */
 export function claudeHeldAccounts(
   stored: readonly ClaudeStoredAccount[],
@@ -20,13 +25,16 @@ export function claudeHeldAccounts(
     return {
       id: a.id,
       label: a.label,
-      connected: isBedrock ? !bedrock.signedOut(a.id) : a.credential !== null,
+      connected: isBedrock
+        ? !bedrock.signedOut(a.id)
+        : a.credential !== null || a.held !== undefined,
       signedOut: isBedrock
         ? `${a.label}: ${bedrock.error(a.id) ?? AWS_SIGN_IN_EXPIRED}`
         : `${a.label} is signed out. Sign in again in Settings > Usage.`,
       ...(a.auto !== undefined ? { auto: a.auto } : {}),
-      ...(a.credential?.organizationId !== undefined ? { pool: a.credential.organizationId } : {}),
-      billsDollars: isBedrock || isAnthropicApiKey(a.credential?.accessToken ?? ''),
+      ...(organizationOf(a) !== undefined ? { pool: organizationOf(a)! } : {}),
+      billsDollars:
+        isBedrock || (a.held?.apiKey ?? isAnthropicApiKey(a.credential?.accessToken ?? '')),
       ...(windows?.week?.resetsAt !== undefined ? { weekResetsAt: windows.week.resetsAt } : {}),
       ...(used.length > 0 ? { utilization: Math.max(...used) } : {}),
     };

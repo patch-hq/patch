@@ -73,6 +73,8 @@ export interface HostLink {
   onlineHostIds(): string[];
   /** Is this host's link live? */
   isOnline(hostId: string): boolean;
+  /** The wire protocol an online host said in its hello. */
+  protocolOf(hostId: string): number | undefined;
   /**
    * Send an event to ONE named host. An inbox event (`isInboxEvent`) is written
    * to the server's disk first and throws if that fails; any other event is sent
@@ -91,8 +93,6 @@ export interface HostLink {
    * past the router: the queue's own hand-over.
    */
   setInputRouter?(router: (surfaceId: string, event: RoutedMessage) => boolean): void;
-  /** The wire protocol a host last said it speaks. */
-  protocolOf(hostId: string): number;
   /** Which jobs and subscriptions a person has given full access. Until it is set, none have it. */
   setOutsideGrants?(granted: (jobId: string) => boolean): void;
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
@@ -292,6 +292,11 @@ export class InboundHostLink implements HostLink {
     return this.hosts.get(hostId)?.status === 'online';
   }
 
+  protocolOf(hostId: string): number | undefined {
+    const link = this.hosts.get(hostId);
+    return link?.status === 'online' ? link.protocol : undefined;
+  }
+
   /**
    * Bind an authenticated host socket for ONE host. Frames arriving on it
    * feed `onEvent`; socket close detaches that host only. What the inbox owes
@@ -420,10 +425,6 @@ export class InboundHostLink implements HostLink {
   }
 
   private outsideGranted: (jobId: string) => boolean = () => false;
-
-  protocolOf(hostId: string): number {
-    return this.linkFor(hostId).protocol;
-  }
 
   setOutsideGrants(granted: (jobId: string) => boolean): void {
     this.outsideGranted = granted;

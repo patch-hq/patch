@@ -1,4 +1,3 @@
-import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 // In-process stand-in for the host link: the upstream integration tests inject
 // instead of a real socket. Tests push synthetic host events with `emit` and
 // read what the server forwarded from `sent`.
@@ -49,6 +48,13 @@ export class InProcessHostLink implements HostLink {
     return this.attachedHostId;
   }
 
+  /** Test helper: the protocol this link's hosts said in their hello. */
+  protocol = 20;
+
+  protocolOf(hostId: string): number | undefined {
+    return this.isOnline(hostId) ? this.protocol : undefined;
+  }
+
   /** Test helper: become a different host. */
   setHostId(id: string | null): void {
     this.attachedHostId = id;
@@ -71,10 +77,6 @@ export class InProcessHostLink implements HostLink {
     const ids = new Set(this.extraOnline);
     if (this.attachedHostId !== null) ids.add(this.attachedHostId);
     return [...ids];
-  }
-
-  protocolOf(_hostId: string): number {
-    return WIRE_PROTOCOL_VERSION;
   }
 
   isOnline(hostId: string): boolean {

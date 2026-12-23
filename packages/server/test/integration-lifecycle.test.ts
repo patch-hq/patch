@@ -34,6 +34,9 @@ class WiredHostLink implements HostLink {
   hostId(): string | null {
     return 'd1';
   }
+  protocolOf(): number {
+    return 20;
+  }
   private readonly handlers = new Set<HostEventHandler>();
   private readonly statusHandlers = new Set<(s: 'online' | 'offline') => void>();
   private readonly hostStatusHandlers = new Set<
@@ -119,9 +122,6 @@ class WiredHostLink implements HostLink {
   // `hostId` rather than by "the host".
   onlineHostIds(): string[] {
     return ['d1'];
-  }
-  protocolOf(): number {
-    return 21;
   }
   isOnline(hostId: string): boolean {
     return hostId === 'd1';

@@ -41,6 +41,9 @@ class WiredHostLink implements HostLink {
   hostId(): string | null {
     return 'd1';
   }
+  protocolOf(): number {
+    return 20;
+  }
   private readonly handlers = new Set<HostEventHandler>();
   daemon!: Daemon;
   private gate: HostEventGate | null = null;
@@ -95,9 +98,6 @@ class WiredHostLink implements HostLink {
   // greets and routes per host, so a stand-in link answers per host too.
   onlineHostIds(): string[] {
     return ['d1'];
-  }
-  protocolOf(): number {
-    return 21;
   }
   isOnline(hostId: string): boolean {
     return hostId === 'd1';

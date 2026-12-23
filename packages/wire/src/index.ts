@@ -18,12 +18,13 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`; a subagent is an
  * ordinary chat that names its parent (`subagentOf`); the server states who sent a message a
  * person did not type (`chat.input.source` kind `chat`, `fromApp`); a host restricts a webhook's run
- * unless its `job` source says `access` (21). A peer below the minimum is
+ * unless its `job` source says `access`; a host holds no credential and asks the server for each one as
+ * it uses it (`credential.request`) (both 21). A peer below the minimum is
  * told to update and dropped.
  */
 export const WIRE_PROTOCOL_VERSION = 21;
 export const MIN_HOST_PROTOCOL = 20;
-export const MIN_SERVER_PROTOCOL = 20;
+export const MIN_SERVER_PROTOCOL = 21;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. Below this the
  * server answers `CLOSE_CLIENT_TOO_OLD` and the surface updates itself.

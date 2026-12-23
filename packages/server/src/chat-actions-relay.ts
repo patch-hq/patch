@@ -84,6 +84,12 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     message: `${registry.hostLabel(hostId)} is too old to restrict a chat started by a restricted one. Update it. Nothing was started.`,
   });
 
+  /** Whether the host is known to be new enough to restrict what it is handed. */
+  const restricts = (hostId: string): boolean => {
+    const protocol = hostLink.protocolOf(hostId);
+    return protocol !== undefined && protocol >= RESTRICTING_PROTOCOL;
+  };
+
   const removed = (hostId: string, subject: string): Refusal | undefined =>
     registry.isRegisteredHost(hostId)
       ? undefined
@@ -233,9 +239,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       sender !== undefined && sender.hostId !== fromHostId
         ? notYours(event.sourceChatId)
         : (reach(event.hostId, `computer ${event.hostId}`) ??
-          (event.restricted && hostLink.protocolOf(event.hostId) < RESTRICTING_PROTOCOL
-            ? tooOld(event.hostId)
-            : undefined));
+          (event.restricted && !restricts(event.hostId) ? tooOld(event.hostId) : undefined));
     if (refusal) {
       logger.warn(
         { from: fromHostId, target: event.hostId },

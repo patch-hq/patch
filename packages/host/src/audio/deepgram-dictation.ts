@@ -79,7 +79,13 @@ export class DeepgramDictationSession implements DictationSession {
   }
 
   start(): void {
-    const key = readKey(this.deps.apiKey);
+    void this.connect().catch((err: Error) => this.fail(err.message));
+  }
+
+  private async connect(): Promise<void> {
+    const key = await readKey(this.deps.apiKey);
+    // Closed while the key was on its way.
+    if (this.run.dead) return;
     if (key === undefined) {
       this.fail('The account has no Deepgram key. Add it in Settings → Connected services.');
       return;

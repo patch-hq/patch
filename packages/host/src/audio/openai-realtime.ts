@@ -20,6 +20,7 @@
 // drops the unheard part of its transcript, and the reply written into the chat
 // is cut to the same point.
 
+import { requireKey, type KeySource } from './keySource.js';
 import { prompts } from '../promptStore.js';
 import { ProviderLimitError, providerLimitFrom } from './providerLimits.js';
 import { isRecoverableClose } from './providerClose.js';
@@ -57,7 +58,7 @@ export interface OpenAIRealtimeDeps extends CallDeps {
   /** How it sounds, as `session` fields (`soundConfig` of the OpenAI engine description). */
   soundConfig?: Record<string, unknown>;
   /** OPENAI_REALTIME_API_KEY. The caller refuses to construct this without one. */
-  apiKey: string;
+  apiKey: KeySource;
   /** Realtime model, from the voice agent setup. */
   model: string;
   transcribeModel?: string;
@@ -202,7 +203,8 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   async open(): Promise<void> {
     const url = this.deps.wsUrl ?? realtimeUrl(this.deps.model);
     const Ctor = this.deps.wsCtor ?? (WsImpl as unknown as OpenAIWsCtor);
-    const ws = new Ctor(url, { headers: { Authorization: `Bearer ${this.deps.apiKey}` } });
+    const key = await requireKey(this.deps.apiKey, 'OpenAI');
+    const ws = new Ctor(url, { headers: { Authorization: `Bearer ${key}` } });
     this.ws = ws;
     await new Promise<void>((resolve, reject) => {
       ws.once('open', () => resolve());
