@@ -66,7 +66,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
         (event, sender) => {
           // A device's cloud speech, on the account's key.
           const deps = {
-            key: (p: 'groq' | 'elevenlabs' | 'openai' | 'deepgram') => providerKeys.get(p),
+            key: (p: 'groq' | 'elevenlabs' | 'openai' | 'deepgram') => providerKeys.source(p),
             ttsBackend: (engine: HostTtsEngine) => voice.ready().tts.backends[engine],
             noSpeechThreshold: () => settings.sttNoSpeechThreshold,
             logprobThreshold: () => settings.sttLogprobThreshold,
@@ -82,10 +82,10 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
       ),
       'patch.voice.direct_speak_cancel': (event) => cancelDirectSpeak(event.requestId),
       'patch.voice.direct_flux_open': (event, sender) =>
-        handleFluxOpen(
+        void handleFluxOpen(
           event,
           {
-            key: () => providerKeys.get('deepgram'),
+            key: () => providerKeys.source('deepgram'),
             callOn: (chatId: string) => d.calls.directCallOn(chatId),
             logger,
           },

@@ -254,6 +254,15 @@ if [ -f "${PW_CLI}" ]; then
   fi
 fi
 
+# systemd would make the log as root, and the server could not then rotate it.
+# Made as the server's user: root must not follow a link that user left there.
+LOG="${HOME_DIR}/logs/server.log"
+if [ "${SYSTEM}" = 1 ]; then
+  su -s /bin/sh "${RUN_USER}" -c "umask 077 && touch '${LOG}' && chmod 600 '${LOG}'"
+else
+  touch "${LOG}" && chmod 600 "${LOG}"
+fi
+
 # Run a command line as the user the server runs as.
 as_run_user() {
   if [ "${SYSTEM}" = 1 ]; then su -s /bin/sh "${RUN_USER}" -c "$1"; else sh -c "$1"; fi

@@ -1,37 +1,34 @@
 #!/usr/bin/env node
 // Build this commit's phone update (the JS that ships without a new APK) as
-// release files, signed so an installed app accepts it only if CI built it.
+// release files. The release's sign job signs the manifest (scripts/sign-release.mjs), so an
+// installed app accepts it only if CI built it.
 //
-//   PATCH_UPDATE_SIGNING_KEY=<pem> node scripts/build-mobile-update.mjs \
+//   node scripts/build-mobile-update.mjs \
 //     --version <v> --sha <gitSha> --built-at <iso> --repo <owner/name> --tag <tag> --out <dir>
 //     [--base-url <url>]   where the files are served, if not that release (a test rig)
 //
 // Run by the release workflow. It writes into <dir>:
 //
 //   mobile-update-<key>.<ext>   the bundle and every asset, each a release file
-//   mobile-update.json          the signed manifest, which servers mirror and serve
+//   mobile-update.json          the manifest, which servers mirror and serve once signed
 //
 // The manifest names each file by its GitHub release URL. That is what lets it
-// be signed HERE: a manifest pointing at each server's own address would differ
+// be signed in CI: a manifest pointing at each server's own address would differ
 // per server and could only be signed by the server, and then a server could
 // hand a phone any code at all. Pointing at the release instead, the signed
 // bytes are the same everywhere, the server relays them untouched, and every
 // file is checked against its hash in those bytes (spec/11 § Mobile updates).
 //
-// NO FALLBACK: a missing key, a bundle without this commit's stamps, or a
-// signature the app's own certificate does not accept stops the release.
+// NO FALLBACK: a bundle without this commit's stamps stops the release.
 
 import { execFileSync } from 'node:child_process';
-import { createHash, createPrivateKey, sign, verify, X509Certificate } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isMain } from './lib/is-main.mjs';
 
 const MOBILE = 'apps/mobile';
-export const CERTIFICATE = join(MOBILE, 'certs', 'certificate.pem');
-/** Matches `updates.codeSigningMetadata.keyid` in app.config.ts. */
-export const KEY_ID = 'main';
 
 const MIME = {
   png: 'image/png',
@@ -127,26 +124,6 @@ export function checkStamps(bundle, expected) {
   };
 }
 
-/** `expo-signature` header value for `body`, signed RSA-SHA256 with `keyPem`. */
-export function signManifest(body, keyPem) {
-  const sig = sign('sha256', Buffer.from(body), createPrivateKey(keyPem)).toString('base64');
-  return `sig="${sig}", keyid="${KEY_ID}"`;
-}
-
-/**
- * True when `signature` over `body` verifies against the app's certificate
- * (a PEM string) or a public key.
- */
-export function verifyManifest(body, signature, certificateOrKey) {
-  const sig = /sig="([^"]+)"/.exec(signature)?.[1];
-  if (!sig) return false;
-  const key =
-    typeof certificateOrKey === 'string'
-      ? new X509Certificate(certificateOrKey).publicKey
-      : certificateOrKey;
-  return verify('sha256', Buffer.from(body), key, Buffer.from(sig, 'base64'));
-}
-
 /** The runtime the committed Android project — and so the APK — reports. */
 export function runtimeVersionOf(androidDir = join(MOBILE, 'android')) {
   const strings = readFileSync(join(androidDir, 'app/src/main/res/values/strings.xml'), 'utf8');
@@ -179,9 +156,6 @@ function main() {
   const repo = arg(args, 'repo');
   const tag = arg(args, 'tag');
   const out = arg(args, 'out');
-  const keyPem = process.env.PATCH_UPDATE_SIGNING_KEY;
-  if (!keyPem) throw new Error('PATCH_UPDATE_SIGNING_KEY is not set');
-
   const exportDir = mkdtempSync(join(tmpdir(), 'patch-mobile-update-'));
   try {
     const env = {
@@ -227,19 +201,11 @@ function main() {
     );
     if (!stamps.ok) throw new Error(`MOBILE UPDATE NOT SHIPPABLE: ${stamps.why}`);
 
-    const body = JSON.stringify(manifest);
-    const signature = signManifest(body, keyPem);
-    if (!verifyManifest(body, signature, readFileSync(CERTIFICATE, 'utf8'))) {
-      throw new Error(
-        `PATCH_UPDATE_SIGNING_KEY does not match ${CERTIFICATE}: every installed app would refuse this update`,
-      );
-    }
-
     mkdirSync(out, { recursive: true });
     for (const f of files) copyFileSync(join(exportDir, f.from), join(out, f.name));
     writeFileSync(
       join(out, 'mobile-update.json'),
-      `${JSON.stringify({ platform: 'android', runtimeVersion, ...info, manifest: body, signature }, null, 2)}\n`,
+      `${JSON.stringify({ platform: 'android', runtimeVersion, ...info, manifest: JSON.stringify(manifest) }, null, 2)}\n`,
     );
     console.log(
       `mobile update → ${info.version} (${info.gitSha}) for runtime ${runtimeVersion}: ${files.length} files, id ${manifest.id}`,

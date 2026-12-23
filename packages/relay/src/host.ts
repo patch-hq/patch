@@ -8,6 +8,7 @@
 // about the API changes for the relay, and nothing in it has to know.
 
 import { ed25519 } from '@noble/curves/ed25519';
+import { randomBytes } from '@noble/hashes/utils';
 import { WebSocket as NodeWebSocket } from 'ws';
 import {
   RelaySession,
@@ -45,14 +46,23 @@ const MiB = 1024 * 1024;
 
 /**
  * What the tunnel lets devices hold. A device is nobody until the server behind
- * the tunnel has checked its token, and the tunnel never learns that it has, so
- * every one of these applies to every device.
+ * the tunnel has checked its token and said so (`signedIn`): until then its
+ * place is one a newer device can take, and it has a deadline to earn it.
  */
 export interface TunnelLimits {
-  /** Devices on the channel at once. */
+  /**
+   * Devices on the channel at once. The last place is kept free by giving up the
+   * oldest device that has not signed in; one that has is never given up.
+   */
   devices: number;
   /** How long a device has to complete the encrypted handshake before its place is given up. */
   handshakeMs: number;
+  /**
+   * How long after its handshake a device has to sign in. Only with
+   * `deviceHeader`: a server that is not told which device is which can never
+   * say one signed in.
+   */
+  signInMs: number;
   /** Requests and sockets one device may have open at once. */
   streamsPerDevice: number;
   /** The largest request body, and the largest socket message, a device may send. */
@@ -67,6 +77,7 @@ export interface TunnelLimits {
 export const TUNNEL_LIMITS: TunnelLimits = {
   devices: 16,
   handshakeMs: 10_000,
+  signInMs: 60_000,
   streamsPerDevice: 64,
   bodyBytes: 80 * MiB,
   deviceBufferedBytes: 80 * MiB,
@@ -88,6 +99,12 @@ export interface RelayHostOptions {
    * caller from a local one, since both arrive from loopback.
    */
   relayedHeader?: { name: string; value: string };
+  /**
+   * Set beside `relayedHeader` to an id made for the device the request or
+   * socket came from. The target hands it back to `signedIn` once it has checked
+   * that device's credential.
+   */
+  deviceHeader?: string;
   /** Reconnect backoff to the relay. */
   backoffMs?: { min: number; max: number };
   /**
@@ -134,8 +151,12 @@ interface PendingRequest {
 interface ClientState {
   session: RelaySession | null;
   streams: Map<number, Stream>;
-  /** Runs out on a device that has not completed the handshake. */
-  handshake: Timer;
+  /** Names the device to the target, and is what `signedIn` takes. */
+  id: string;
+  /** The target has checked this device's credential. */
+  proven: boolean;
+  /** Runs out on a device that has not completed the handshake, then on one that has not signed in. */
+  deadline: Timer;
 }
 
 type Say = (type: MsgType, payload?: Uint8Array) => void;
@@ -316,16 +337,21 @@ export class RelayHost {
         const cid = msg.cid;
         if (typeof cid !== 'number') return;
         this.dropClient(cid);
-        if (this.clients.size >= this.limits.devices) {
-          this.closeDevice(cid, `the server already has ${this.limits.devices} devices connected`);
+        const { devices, handshakeMs } = this.limits;
+        if (this.clients.size >= devices && !this.evictUnproven()) {
+          this.closeDevice(cid, `the server already has ${devices} devices connected`);
           return;
         }
-        const handshake = setTimeout(
-          () => this.closeDevice(cid, `no handshake within ${this.limits.handshakeMs} ms`),
-          this.limits.handshakeMs,
-        );
-        handshake.unref();
-        this.clients.set(cid, { session: null, streams: new Map(), handshake });
+        this.clients.set(cid, {
+          session: null,
+          streams: new Map(),
+          id: toBase64Url(randomBytes(16)),
+          proven: false,
+          deadline: this.deadline(cid, handshakeMs, `no handshake within ${handshakeMs} ms`),
+        });
+        // The relay refuses a device past its own cap before this host hears of
+        // it, so a full channel would shut a real device out: keep a place free.
+        if (this.clients.size >= devices) this.evictUnproven(cid);
         return;
       }
       case 'close':
@@ -346,7 +372,11 @@ export class RelayHost {
       try {
         const accepted = serverAccept(this.opts.identity, payload);
         client.session = accepted.session;
-        clearTimeout(client.handshake);
+        clearTimeout(client.deadline);
+        const { signInMs } = this.limits;
+        if (this.opts.deviceHeader) {
+          client.deadline = this.deadline(cid, signInMs, `no sign-in within ${signInMs} ms`);
+        }
         this.ws?.send(withCid(cid, accepted.reply));
         this.emitStatus();
       } catch {
@@ -386,10 +416,12 @@ export class RelayHost {
    * What the target is sent: the headers the tunnel carries from the device, and
    * the mark of a relayed caller, which no device can set or remove.
    */
-  private targetHeaders(fromDevice: HeaderMap = {}): HeaderMap {
+  private targetHeaders(client: ClientState, fromDevice: HeaderMap = {}): HeaderMap {
     const headers = carriedHeaders(Object.entries(fromDevice));
     const mark = this.opts.relayedHeader;
     if (mark) headers[mark.name.toLowerCase()] = mark.value;
+    const device = this.opts.deviceHeader;
+    if (device) headers[device.toLowerCase()] = client.id;
     return headers;
   }
 
@@ -459,7 +491,7 @@ export class RelayHost {
           stream.request = {
             method: head.method,
             path: head.path,
-            headers: new Headers(this.targetHeaders(head.headers)),
+            headers: new Headers(this.targetHeaders(client, head.headers)),
             bytes: 0,
           };
         } catch (e) {
@@ -510,7 +542,7 @@ export class RelayHost {
           const { path, protocols } = parseJson<SocketOpen>(payload);
           if (!isTargetPath(path)) return refuse(`could not open the socket: bad path`);
           target = new NodeWebSocket(this.opts.target.replace(/^http/, 'ws') + path, protocols, {
-            headers: this.targetHeaders(),
+            headers: this.targetHeaders(client),
           });
         } catch (e) {
           return refuse(`could not open the socket: ${e instanceof Error ? e.message : String(e)}`);
@@ -614,9 +646,34 @@ export class RelayHost {
     const c = this.clients.get(cid);
     if (!c) return;
     this.clients.delete(cid);
-    clearTimeout(c.handshake);
+    clearTimeout(c.deadline);
     for (const id of [...c.streams.keys()]) this.endStream(c, id);
     this.emitStatus();
+  }
+
+  /** The target checked this device's credential: it keeps its place from now on. */
+  signedIn(deviceId: string): void {
+    for (const c of this.clients.values()) {
+      if (c.id !== deviceId) continue;
+      c.proven = true;
+      clearTimeout(c.deadline);
+    }
+  }
+
+  private deadline(cid: number, ms: number, reason: string): Timer {
+    const timer = setTimeout(() => this.closeDevice(cid, reason), ms);
+    timer.unref();
+    return timer;
+  }
+
+  /** Give up the place of the longest-waiting device that has not signed in, other than `keep`. */
+  private evictUnproven(keep?: number): boolean {
+    for (const [cid, c] of this.clients) {
+      if (c.proven || cid === keep) continue;
+      this.closeDevice(cid, 'its place was needed, and it had not signed in');
+      return true;
+    }
+    return false;
   }
 
   /** Have the relay close a device, which frees its place on the channel, and say why. */

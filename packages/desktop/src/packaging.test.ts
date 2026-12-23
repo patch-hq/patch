@@ -23,6 +23,7 @@ test('the app carries the server and the host, each where it was staged', () => 
   assert.deepEqual(carried, [
     { from: 'server', to: 'server' },
     { from: 'host', to: 'host' },
+    { from: 'node', to: 'node' },
   ]);
 });
 
@@ -34,7 +35,7 @@ test('stage-resources writes exactly those folders', () => {
 
 test('the first run reads them from the same names', () => {
   for (const { to } of carried) {
-    assert.match(firstRun, new RegExp(`join\\(env\\.resources, '${to}'\\)`), `reads ${to}`);
+    assert.match(firstRun, new RegExp(`join\\(env\\.resources, '${to}'[,)]`), `reads ${to}`);
   }
 });
 

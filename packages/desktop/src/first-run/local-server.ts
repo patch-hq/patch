@@ -1,7 +1,7 @@
 // The server this Mac runs for itself (spec/05 § Desktop first run, "On this
 // Mac"). The release the app carries is started exactly as the box's installer
 // starts one — through its own launcher, against a home of its own — with the
-// app's bundled Node, listening on loopback only. The page the window loads and
+// Node the app carries, listening on loopback only. The page the window loads and
 // the host on this Mac both talk to it there; a phone reaches it through the
 // relay (`PATCH_RELAY_URL`).
 
@@ -31,8 +31,8 @@ export interface LocalServerOptions {
   relayUrl?: string;
   /** Host builds to serve from `downloads/`, for the host on this Mac to install from. */
   hostArtifacts?: string;
-  /** The Node that runs it: in Electron, the app's own with `ELECTRON_RUN_AS_NODE`. */
-  node: { execPath: string; env: Record<string, string> };
+  /** The Node that runs it: the one the app carries (`resources/node`). */
+  nodePath: string;
   startTimeoutMs?: number;
 }
 
@@ -146,7 +146,7 @@ async function seed(from: string, to: string): Promise<void> {
  * account takes. Asked of the server's own launcher, which knows where it is kept.
  */
 export function readLocalSecret(
-  opts: Pick<LocalServerOptions, 'releaseDir' | 'home' | 'node'>,
+  opts: Pick<LocalServerOptions, 'releaseDir' | 'home' | 'nodePath'>,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
@@ -155,9 +155,8 @@ export function readLocalSecret(
       {
         env: {
           PATH: process.env['PATH'] ?? '/usr/bin:/bin',
-          ...opts.node.env,
           PATCH_SERVER_HOME: opts.home,
-          PATCH_NODE: opts.node.execPath,
+          PATCH_NODE: opts.nodePath,
         },
       },
       (err, stdout, stderr) => {
@@ -215,9 +214,8 @@ export async function startLocalServer(opts: LocalServerOptions): Promise<LocalS
     env: {
       PATH: process.env['PATH'] ?? '/usr/bin:/bin',
       HOME: process.env['HOME'] ?? opts.home,
-      ...opts.node.env,
       PATCH_SERVER_HOME: opts.home,
-      PATCH_NODE: opts.node.execPath,
+      PATCH_NODE: opts.nodePath,
       PORT: String(opts.port),
       HOST: '127.0.0.1',
       ...(opts.relayUrl ? { PATCH_RELAY_URL: opts.relayUrl } : {}),
@@ -300,7 +298,7 @@ export async function startLocalService(opts: LocalServiceOptions): Promise<Loca
     serverPlist(
       {
         home: opts.home,
-        node: opts.node,
+        nodePath: opts.nodePath,
         port: opts.port,
         relayUrl: opts.relayUrl,
         appId: opts.appId,

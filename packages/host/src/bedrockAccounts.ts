@@ -270,14 +270,14 @@ export function bedrockCappedWith(
  * new keys either.
  */
 export function claudeAccountsIdentity(
-  accounts: readonly Pick<ClaudeStoredAccount, 'id' | 'credential' | 'bedrock'>[],
+  accounts: readonly Pick<ClaudeStoredAccount, 'id' | 'credential' | 'bedrock' | 'held'>[],
 ): string {
   return JSON.stringify(
     [...accounts]
       .sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))
       .map((a) => ({
         id: a.id,
-        credential: a.credential ?? null,
+        credential: a.credential ?? a.held ?? null,
         bedrock:
           a.bedrock === undefined
             ? null

@@ -3,27 +3,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   NODE_PIN,
+  NODE_SHA256,
   RIPGREP,
   TARGETS,
   assertNodePinMatchesNvmrc,
-  checksumFor,
 } from './fetch-vendor.mjs';
 
-test('the checksum is read from the line naming exactly that file', () => {
-  const sums = [
-    'aaa111  node-v22.1.0-linux-x64.tar.gz',
-    'bbb222  node-v22.1.0-linux-x64.tar.xz',
-    'ccc333  node-v22.1.0-darwin-arm64.tar.gz',
-  ].join('\n');
-  assert.equal(checksumFor(sums, 'node-v22.1.0-linux-x64.tar.gz'), 'aaa111');
-  assert.equal(checksumFor(sums, 'node-v22.1.0-darwin-arm64.tar.gz'), 'ccc333');
-});
-
-test('a file that is not listed is an error, not an empty checksum', () => {
-  assert.throws(
-    () => checksumFor('aaa  other.tar.gz', 'node-v22.1.0-linux-x64.tar.gz'),
-    /not listed/,
-  );
+test('every target has a Node checksum of our own, and none is read from nodejs.org', () => {
+  assert.deepEqual(Object.keys(NODE_SHA256).sort(), Object.keys(TARGETS).sort());
+  for (const sum of Object.values(NODE_SHA256)) assert.match(sum, /^[0-9a-f]{64}$/);
+  const source = readFileSync(new URL('./fetch-vendor.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /SHASUMS/);
 });
 
 test('the pinned Node must stay on the major line .nvmrc names', () => {

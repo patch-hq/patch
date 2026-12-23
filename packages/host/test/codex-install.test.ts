@@ -7,47 +7,42 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { PINS } from '@patch/auth';
 import { codexLauncher, codexTarget, installCodexFromRegistry } from '../src/codexInstall.js';
+import { CODEX_VERSION } from '../src/codexRuntime.js';
 
-const sri = (b: Buffer): string => `sha512-${createHash('sha512').update(b).digest('base64')}`;
+const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
-function fakeRegistry(tarballs: Record<string, Buffer>, tamper?: string) {
-  const asked: string[] = [];
+/** Pins describing `tarballs`, and a fetch that serves `served` (the same, unless tampered). */
+function fakeDownloads(tarballs: Record<string, Buffer>, served = tarballs) {
+  const pins = {
+    version: '1.2.3',
+    packages: Object.fromEntries(
+      Object.entries(tarballs).map(([key, body]) => [
+        key,
+        { url: `https://r.test/${key}.tgz`, bytes: body.length, sha256: sha256(body) },
+      ]),
+    ),
+  };
   const fetchImpl = (async (url: string) => {
-    asked.push(url);
-    const meta = /^https:\/\/r\.test\/@openai\/codex\/(.+)$/.exec(url);
-    if (meta) {
-      const v = meta[1]!;
-      const body = tarballs[v];
-      if (!body) return new Response('not found', { status: 404 });
-      return Response.json({
-        dist: {
-          tarball: `https://r.test/t/${v}.tgz`,
-          integrity: sri(tamper === v ? Buffer.from('x') : body),
-        },
-      });
-    }
-    const t = /\/t\/(.+)\.tgz$/.exec(url);
-    if (t && tarballs[t[1]!]) return new Response(tarballs[t[1]!]);
-    return new Response('nope', { status: 404 });
+    const body = served[/\/([^/]+)\.tgz$/.exec(url)![1]!];
+    return body ? new Response(body) : new Response('nope', { status: 404 });
   }) as unknown as typeof fetch;
-  return { fetchImpl, asked };
+  return { pins, fetchImpl };
 }
 
 describe('installCodexFromRegistry', () => {
   let dir: string;
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('lays down the npm-shaped runtime from both tarballs, checked against their integrity', async () => {
+  it('lays down the npm-shaped runtime from both pinned tarballs', async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-codex-reg-'));
     const unpacked: Array<{ file: string; dest: string }> = [];
-    const { fetchImpl } = fakeRegistry({
-      '1.2.3': Buffer.from('launcher'),
-      '1.2.3-darwin-arm64': Buffer.from('native'),
-    });
     await installCodexFromRegistry(join(dir, 'rt'), '1.2.3', {
-      fetchImpl,
-      registry: 'https://r.test',
+      ...fakeDownloads({
+        launcher: Buffer.from('launcher'),
+        'darwin-arm64': Buffer.from('native'),
+      }),
       platform: 'darwin',
       arch: 'arm64',
       untar: async (file, dest) => {
@@ -62,22 +57,26 @@ describe('installCodexFromRegistry', () => {
     expect(launcher).not.toMatch(/\bnode\b(?!_modules)/);
   });
 
-  it('refuses a tarball that does not match the registry', async () => {
+  it('refuses a tarball that is not the pinned one', async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-codex-reg-'));
-    const { fetchImpl } = fakeRegistry(
-      { '1.2.3': Buffer.from('a'), '1.2.3-linux-x64': Buffer.from('b') },
-      '1.2.3-linux-x64',
-    );
+    const good = { launcher: Buffer.from('a'), 'linux-x64': Buffer.from('b') };
     await expect(
       installCodexFromRegistry(join(dir, 'rt'), '1.2.3', {
-        fetchImpl,
-        registry: 'https://r.test',
+        ...fakeDownloads(good, { ...good, 'linux-x64': Buffer.from('x') }),
         platform: 'linux',
         arch: 'x64',
         untar: async () => undefined,
       }),
-    ).rejects.toThrow(/integrity/);
+    ).rejects.toThrow(/does not match the pin/);
     expect(existsSync(join(dir, 'rt/node_modules/.bin/codex'))).toBe(false);
+  });
+
+  it('pins the version the host runs, for every platform it supports', () => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-codex-reg-'));
+    expect(PINS.codex.version).toBe(CODEX_VERSION);
+    expect(Object.keys(PINS.codex.packages).sort()).toEqual(
+      ['darwin-arm64', 'darwin-x64', 'launcher', 'linux-arm64', 'linux-x64'].sort(),
+    );
   });
 
   it('names a platform Codex does not ship for', () => {
@@ -103,7 +102,6 @@ describe('installCodexFromRegistry', () => {
 // node on PATH. Opt-in: it downloads ~120 MB.
 describe.runIf(process.env['PATCH_CODEX_REGISTRY_LIVE'] === '1')('live registry install', () => {
   it('installs the pinned Codex and it runs', async () => {
-    const { CODEX_VERSION } = await import('../src/codexRuntime.js');
     const root = mkdtempSync(join(tmpdir(), 'patch-codex-live-'));
     try {
       await installCodexFromRegistry(root, CODEX_VERSION);

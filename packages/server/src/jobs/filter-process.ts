@@ -1,16 +1,15 @@
-// The thread JSONata runs on (`./filter.ts`). One evaluation at a time: the
-// parent sends the next only after this one answers, and terminates the thread
+// The process JSONata runs in (`./filter.ts`). One evaluation at a time: the
+// parent sends the next only after this one answers, and kills the process
 // when an answer does not come.
 
-import { parentPort } from 'node:worker_threads';
 import jsonata from 'jsonata';
 import type { FilterAnswer, FilterRequest } from './filter.js';
 
-const port = parentPort;
-if (!port) throw new Error('filter-worker must run as a worker thread');
-const answer = (message: FilterAnswer | 'ready'): void => port.postMessage(message);
+const send = process.send?.bind(process);
+if (!send) throw new Error('filter-process must be forked with an IPC channel');
+const answer = (message: FilterAnswer | 'ready'): void => void send(message);
 
-port.on('message', (request: FilterRequest) => {
+process.on('message', (request: FilterRequest) => {
   let compiled;
   try {
     compiled = jsonata(request.expr);

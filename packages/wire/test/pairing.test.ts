@@ -59,12 +59,12 @@ describe('pairing URI (spec/05 § Canonical QR payload)', () => {
 });
 
 describe('short pairing code (spec/10 § Surface linking)', () => {
-  it('is six characters from the unambiguous alphabet, split slot and secret', async () => {
+  it('is eight characters from the unambiguous alphabet, split slot and secret', async () => {
     const { shortCodeFromBytes, SHORT_CODE_ALPHABET, formatShortCode } =
       await import('../src/pairing.js');
-    const code = shortCodeFromBytes(Uint8Array.from([0, 1, 2, 30, 31, 32, 33]));
+    const code = shortCodeFromBytes(Uint8Array.from([0, 1, 2, 30, 31, 32, 33, 34]));
     expect(code.slot).toHaveLength(3);
-    expect(code.secret).toHaveLength(3);
+    expect(code.secret).toHaveLength(5);
     for (const ch of code.slot + code.secret) expect(SHORT_CODE_ALPHABET).toContain(ch);
     expect(formatShortCode(code)).toBe(`${code.slot}–${code.secret}`);
     expect(SHORT_CODE_ALPHABET).not.toMatch(/[01OIL]/);
@@ -72,17 +72,17 @@ describe('short pairing code (spec/10 § Surface linking)', () => {
 
   it('skips biased bytes and refuses too little randomness', async () => {
     const { shortCodeFromBytes } = await import('../src/pairing.js');
-    expect(() => shortCodeFromBytes(Uint8Array.from([1, 2, 3]))).toThrow(/needs 6 random bytes/);
-    expect(() => shortCodeFromBytes(Uint8Array.from([255, 255, 255, 255, 255, 255, 1]))).toThrow(
-      /usable random bytes/,
-    );
+    expect(() => shortCodeFromBytes(Uint8Array.from([1, 2, 3]))).toThrow(/needs 8 random bytes/);
+    expect(() =>
+      shortCodeFromBytes(Uint8Array.from([255, 255, 255, 255, 255, 255, 255, 1])),
+    ).toThrow(/usable random bytes/);
   });
 
   it('reads what a person types: any case, any dash, spaces', async () => {
     const { parseShortCode } = await import('../src/pairing.js');
-    expect(parseShortCode('7kq-m4x')).toEqual({ slot: '7KQ', secret: 'M4X' });
-    expect(parseShortCode(' 7KQ – M4X ')).toEqual({ slot: '7KQ', secret: 'M4X' });
-    expect(parseShortCode('7KQM4X')).toEqual({ slot: '7KQ', secret: 'M4X' });
+    expect(parseShortCode('7kq-m4x2p')).toEqual({ slot: '7KQ', secret: 'M4X2P' });
+    expect(parseShortCode(' 7KQ – M4X2P ')).toEqual({ slot: '7KQ', secret: 'M4X2P' });
+    expect(parseShortCode('7KQM4X2P')).toEqual({ slot: '7KQ', secret: 'M4X2P' });
   });
 
   it('names the relay whose slot directory resolves a code when none is configured', async () => {
@@ -92,8 +92,9 @@ describe('short pairing code (spec/10 § Surface linking)', () => {
 
   it('says in words why a code cannot be one', async () => {
     const { parseShortCode } = await import('../src/pairing.js');
-    expect(() => parseShortCode('7KQ')).toThrow(/six characters/);
-    expect(() => parseShortCode('7KQ-M40')).toThrow(/never uses/);
+    expect(() => parseShortCode('7KQ')).toThrow(/eight characters/);
+    expect(() => parseShortCode('7KQ-M4X')).toThrow(/from an older Patch/);
+    expect(() => parseShortCode('7KQ-M4X20')).toThrow(/never uses/);
   });
 });
 

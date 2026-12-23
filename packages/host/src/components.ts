@@ -10,9 +10,8 @@
 //     every surface as `host.component_progress`;
 //   - resume: an interrupted download restarts from the bytes already on disk
 //     via a Range request;
-//   - a component counts as installed only once its size AND digest verify
-//     against the digest huggingface.co publishes on its redirect (see
-//     `resolveUpstream` below — NOT the CDN's own ETag);
+//   - a component counts as installed only once every file matches the size and
+//     sha256 this build pins for it (@patch/auth pins.json);
 //   - remove deletes the real bytes.
 //
 // NO FALLBACK: a failed or unverifiable download lands in `failed` carrying the
@@ -21,7 +20,13 @@
 // host restart cannot silently promote unverified bytes to `installed`.
 
 import { createHash } from 'node:crypto';
-import { ReleaseRefused, compareVersions } from '@patch/auth';
+import {
+  PINS,
+  ReleaseRefused,
+  checkPinned,
+  compareVersions,
+  type PinnedDownload,
+} from '@patch/auth';
 import { HOST_KOKORO_VOICES } from '@patch/wire/direct-call';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -49,12 +54,9 @@ import { SPEAKER_COMPONENT_ID, SPEAKER_MODEL_FILE } from './audio/speakerId.js';
 const execFileAsync = promisify(execFile);
 
 /** One file that makes up a component. */
-interface ComponentFile {
+interface ComponentFile extends PinnedDownload {
   /** Path under the component directory. */
   name: string;
-  url: string;
-  /** Approximate size, used for the aggregate total before headers arrive. */
-  bytes: number;
 }
 
 export interface ComponentSpec {
@@ -81,11 +83,16 @@ export interface ComponentSpec {
     /** Which sidecar package — names the artifact's `sidecars/<id>` directory. */
     sidecar: 'kokoro' | 'whisper';
     /** Wheels the sidecar's manifest cannot name (a URL, not a package). */
-    extraWheels?: string[];
+    extraWheels?: PinnedDownload[];
   };
 }
 
-const HF = 'https://huggingface.co';
+/** The pinned file `path` of a model repository. */
+function pinned(files: Record<string, PinnedDownload>, path: string): ComponentFile {
+  const pin = files[path];
+  if (pin === undefined) throw new Error(`no pinned digest for ${path}: add it to pins.json`);
+  return { name: path, ...pin };
+}
 
 /**
  * The catalogue. Sources match `scripts/fetch-models.sh` — the Kokoro TTS
@@ -114,32 +121,17 @@ export const COMPONENT_SPECS: readonly ComponentSpec[] = [
       // Kokoro's misaki G2P needs spaCy's English model, which is published as a
       // wheel URL rather than a package name — so the manifest cannot name it,
       // and without it the first synthesis goes and fetches it mid-call.
-      extraWheels: [
-        'https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl',
-      ],
+      extraWheels: [PINS.spacyEnglish],
     },
     files: [
-      {
-        name: 'config.json',
-        url: `${HF}/hexgrad/Kokoro-82M/resolve/main/config.json`,
-        bytes: 2_351,
-      },
-      {
-        name: 'kokoro-v1_0.pth',
-        url: `${HF}/hexgrad/Kokoro-82M/resolve/main/kokoro-v1_0.pth`,
-        bytes: 327_212_226,
-      },
+      pinned(PINS.kokoro, 'config.json'),
+      pinned(PINS.kokoro, 'kokoro-v1_0.pth'),
       // The voice packs. Kokoro's weights are the model; a voice is what it
       // speaks WITH, and `patch_kokoro_sidecar` refuses a voice it has no pack
       // for (NO SILENT FALLBACK, sidecar.py). Every voice a surface offers
       // (HOST_KOKORO_VOICES) is installed with the model, so a voice a person
-      // can pick is always one the host can speak. Sizes are estimates; the real
-      // size and digest are resolved from the upstream at install.
-      ...HOST_KOKORO_VOICES.map((voice) => ({
-        name: `voices/${voice}.pt`,
-        url: `${HF}/hexgrad/Kokoro-82M/resolve/main/voices/${voice}.pt`,
-        bytes: 523_500,
-      })),
+      // can pick is always one the host can speak.
+      ...HOST_KOKORO_VOICES.map((voice) => pinned(PINS.kokoro, `voices/${voice}.pt`)),
     ],
   },
   {
@@ -150,13 +142,7 @@ export const COMPONENT_SPECS: readonly ComponentSpec[] = [
     label: 'Speaker recognition (voice profiles)',
     bytes: 26_530_550,
     sentinel: SPEAKER_MODEL_FILE,
-    files: [
-      {
-        name: SPEAKER_MODEL_FILE,
-        url: `${HF}/csukuangfj/speaker-embedding-models/resolve/a8055d6daef723a6a4ecf4de233708575bf4994f/${SPEAKER_MODEL_FILE}`,
-        bytes: 26_530_550,
-      },
-    ],
+    files: [{ name: SPEAKER_MODEL_FILE, ...PINS.speaker }],
   },
   {
     id: 'whisper',
@@ -164,50 +150,11 @@ export const COMPONENT_SPECS: readonly ComponentSpec[] = [
     bytes: 1_500_000_000,
     sentinel: 'model.bin',
     runtime: { sidecar: 'whisper' },
-    files: [
-      {
-        name: 'config.json',
-        url: `${HF}/Systran/faster-whisper-medium.en/resolve/main/config.json`,
-        bytes: 2_000,
-      },
-      {
-        name: 'tokenizer.json',
-        url: `${HF}/Systran/faster-whisper-medium.en/resolve/main/tokenizer.json`,
-        bytes: 2_200_000,
-      },
-      {
-        name: 'vocabulary.txt',
-        url: `${HF}/Systran/faster-whisper-medium.en/resolve/main/vocabulary.txt`,
-        bytes: 460_000,
-      },
-      {
-        name: 'model.bin',
-        url: `${HF}/Systran/faster-whisper-medium.en/resolve/main/model.bin`,
-        bytes: 1_527_000_000,
-      },
-    ],
+    files: ['config.json', 'tokenizer.json', 'vocabulary.txt', 'model.bin'].map((path) =>
+      pinned(PINS.whisper, path),
+    ),
   },
 ];
-
-/**
- * The two digest algorithms huggingface.co publishes for a `/resolve/` URL, in
- * the `x-linked-etag` header of the redirect it answers with:
- *   - `sha256` (64 hex) for an LFS/Xet-backed object — the sha256 of the payload;
- *   - `git-blob-sha1` (40 hex) for a small file stored in git directly — the
- *     git blob id, i.e. sha1("blob <byteLength>\0" + payload).
- * Both are verifiable locally, so every file of every component is checked.
- */
-export type DigestAlgo = 'sha256' | 'git-blob-sha1';
-
-export interface FileDigest {
-  algo: DigestAlgo;
-  value: string;
-}
-
-interface ResolvedFile {
-  sizeBytes: number;
-  digest: FileDigest;
-}
 
 /** What `install-state.json` records beside a component's payload. */
 interface InstallRecord {
@@ -215,7 +162,7 @@ interface InstallRecord {
   at: string;
   error?: string;
   /** Per-file digest proved at install time (informational / debuggable). */
-  files?: Record<string, { bytes: number; algo: DigestAlgo; digest: string }>;
+  files?: Record<string, { bytes: number; algo: string; digest: string }>;
 }
 
 const INSTALL_RECORD = 'install-state.json';
@@ -261,6 +208,8 @@ export interface ComponentManagerOptions {
   logger: Logger;
   /** Called when a component settles, so the host self-description is re-sent. */
   onSettled: () => void;
+  /** The catalogue a test installs from; absent ⇒ COMPONENT_SPECS. */
+  specs?: readonly ComponentSpec[];
   /** Injectable for tests; defaults to global fetch. */
   fetchImpl?: typeof fetch;
   /** The key a test signs its release with; absent ⇒ the project's. */
@@ -277,9 +226,11 @@ export interface ComponentManagerOptions {
 export class ComponentManager {
   private readonly inFlight = new Map<string, LiveDownload>();
   private readonly fetchImpl: typeof fetch;
+  private readonly specs: readonly ComponentSpec[];
 
   constructor(private readonly opts: ComponentManagerOptions) {
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.specs = opts.specs ?? COMPONENT_SPECS;
   }
 
   private dir(componentId: string): string {
@@ -287,11 +238,11 @@ export class ComponentManager {
   }
 
   private spec(componentId: string): ComponentSpec {
-    const spec = COMPONENT_SPECS.find((c) => c.id === componentId);
+    const spec = this.specs.find((c) => c.id === componentId);
     if (!spec) {
       throw new ComponentNotOfferedError(
         componentId,
-        COMPONENT_SPECS.map((c) => c.id),
+        this.specs.map((c) => c.id),
       );
     }
     return spec;
@@ -410,7 +361,7 @@ export class ComponentManager {
 
   /** The `components[]` entry set for `host.host`. */
   describe(): HostComponent[] {
-    return COMPONENT_SPECS.map((spec) => {
+    return this.specs.map((spec) => {
       const live = this.inFlight.get(spec.id);
       if (live) {
         return {
@@ -531,71 +482,6 @@ export class ComponentManager {
   }
 
   /**
-   * Ask huggingface.co (NOT the CDN it redirects to) for a file's real size and
-   * its digest, following redirects by hand.
-   *
-   * Why by hand: `redirect: 'follow'` hands back only the FINAL hop's headers,
-   * and for a Xet-backed LFS object the CDN's own `etag` is the Xet content
-   * hash — 64 hex characters that look exactly like a sha256 but are not the
-   * sha256 of the payload, so every comparison against it fails. The only
-   * trustworthy digest is `x-linked-etag` on huggingface.co's own redirect,
-   * which `redirect: 'follow'` consumes and throws away.
-   */
-  private async resolveUpstream(url: string, signal: AbortSignal): Promise<ResolvedFile> {
-    let current = url;
-    let linkedEtag: string | null = null;
-    let linkedSize: number | null = null;
-    for (let hop = 0; hop < 6; hop += 1) {
-      const res = await this.fetchImpl(current, {
-        method: 'HEAD',
-        redirect: 'manual',
-        signal,
-        // Identity encoding or `content-length` is the COMPRESSED length (or
-        // absent entirely) and the ETag comes back weak — neither is usable to
-        // size or verify the file we are about to write.
-        headers: { 'accept-encoding': 'identity' },
-      });
-      // The first hop that carries them is huggingface.co's own answer; later
-      // hops (the CDN) never do, and their `etag` is deliberately ignored.
-      linkedEtag ??= res.headers.get('x-linked-etag');
-      const sizeHeader = res.headers.get('x-linked-size');
-      if (linkedSize === null && sizeHeader !== null && Number(sizeHeader) > 0) {
-        linkedSize = Number(sizeHeader);
-      }
-      if (res.status >= 300 && res.status < 400) {
-        const location = res.headers.get('location');
-        if (location === null) {
-          throw new Error(`HEAD ${current} → HTTP ${res.status} with no location header`);
-        }
-        current = new URL(location, current).toString();
-        continue;
-      }
-      if (!res.ok) {
-        throw new Error(`HEAD ${url} → HTTP ${res.status}`);
-      }
-      const contentLength = Number(res.headers.get('content-length') ?? '0');
-      const sizeBytes = linkedSize ?? (Number.isFinite(contentLength) ? contentLength : 0);
-      if (sizeBytes <= 0) {
-        throw new Error(`${url}: upstream published no size (x-linked-size / content-length)`);
-      }
-      const digest = parseLinkedDigest(linkedEtag);
-      if (digest === null) {
-        // NO FALLBACK: without a digest from the origin there is nothing
-        // honest to verify the bytes against, and the CDN's own etag is not a
-        // digest of the payload. Refuse the install loudly rather than install
-        // unverifiable weights and call them good.
-        throw new Error(
-          `${url}: upstream published no verifiable digest (x-linked-etag${
-            linkedEtag === null ? ' absent' : ` = ${linkedEtag}, unrecognised form`
-          }); refusing to install unverifiable bytes`,
-        );
-      }
-      return { sizeBytes, digest };
-    }
-    throw new Error(`HEAD ${url}: too many redirects`);
-  }
-
-  /**
    * Fetch a component the host's own release publishes: the release manifest,
    * verified against the project key, names a per-target tarball and its sha256.
    * A release or tarball that does not verify fails the install before a byte
@@ -604,7 +490,7 @@ export class ComponentManager {
   private async runHostRelease(
     spec: ComponentSpec,
     control: LiveDownload,
-  ): Promise<Record<string, { bytes: number; algo: DigestAlgo; digest: string }>> {
+  ): Promise<Record<string, { bytes: number; algo: string; digest: string }>> {
     const { serverUrl, target, version, releasePublicKey } = this.opts;
     if (target === undefined) {
       throw new Error(
@@ -664,7 +550,7 @@ export class ComponentManager {
   private async run(
     spec: ComponentSpec,
     control: LiveDownload,
-  ): Promise<Record<string, { bytes: number; algo: DigestAlgo; digest: string }>> {
+  ): Promise<Record<string, { bytes: number; algo: string; digest: string }>> {
     const dir = this.dir(spec.id);
     mkdirSync(dir, { recursive: true });
     if (spec.source === 'host-release') return this.runHostRelease(spec, control);
@@ -676,43 +562,35 @@ export class ComponentManager {
       this.progress(spec.id, 'downloading', received, control.totalBytes);
     };
 
-    // Resolve the real total AND the digest to verify against before streaming,
-    // so the progress a surface renders is the real size rather than the
-    // advertised estimate, and so an unverifiable file fails before any bytes
-    // are written.
-    const resolved: ResolvedFile[] = [];
-    for (const file of spec.files) {
-      resolved.push(await this.resolveUpstream(file.url, control.abort.signal));
-    }
-    control.totalBytes = resolved.reduce((a, r) => a + r.sizeBytes, 0);
+    control.totalBytes = spec.files.reduce((a, f) => a + f.bytes, 0);
     control.receivedBytes = 0;
     emitProgress(0);
 
-    const verified: Record<string, { bytes: number; algo: DigestAlgo; digest: string }> = {};
+    const verified: Record<string, { bytes: number; algo: string; digest: string }> = {};
     let doneBytes = 0;
     let lastEmit = 0;
-    for (const [i, file] of spec.files.entries()) {
+    for (const file of spec.files) {
       if (control.cancelled) throw new Error('install cancelled');
       const target = join(dir, file.name);
       // A file's name can carry a subdirectory (`voices/af_heart.pt`), and the
       // write stream will not create one.
       mkdirSync(dirname(target), { recursive: true });
-      const { sizeBytes: expected, digest } = resolved[i] as ResolvedFile;
+      const expected = file.bytes;
       const already = existsSync(target) ? statSync(target).size : 0;
       if (already === expected) {
         // Full size on disk — that is size, not proof. Hash it: matching bytes
         // are a real resume, non-matching bytes are junk that must be
         // re-downloaded rather than trusted.
-        const actual = await hashFile(target, digest.algo);
-        if (actual === digest.value) {
-          verified[file.name] = { bytes: expected, algo: digest.algo, digest: actual };
+        const actual = await hashFile(target);
+        if (actual === file.sha256) {
+          verified[file.name] = { bytes: expected, algo: 'sha256', digest: actual };
           doneBytes += expected;
           control.receivedBytes = doneBytes;
           emitProgress(doneBytes);
           continue;
         }
         this.opts.logger.warn(
-          { componentId: spec.id, file: file.name, expected: digest.value, actual },
+          { componentId: spec.id, file: file.name, expected: file.sha256, actual },
           'existing full-size file failed digest check — re-downloading',
         );
         rmSync(target, { force: true });
@@ -751,18 +629,20 @@ export class ComponentManager {
       await pipeline(source, out);
 
       const landed = statSync(target).size;
-      if (landed !== expected) {
-        throw new Error(
-          `${file.name}: size mismatch after download (expected ${expected} bytes, got ${landed})`,
-        );
+      const actual = await hashFile(target);
+      try {
+        if (landed !== expected) {
+          throw new ReleaseRefused(
+            `${file.name}: size mismatch after download (expected ${expected} bytes, got ${landed})`,
+          );
+        }
+        checkPinned(file, actual);
+      } catch (err) {
+        // Bytes this build does not accept do not stay on disk.
+        rmSync(target, { force: true });
+        throw err;
       }
-      const actual = await hashFile(target, digest.algo);
-      if (actual !== digest.value) {
-        throw new Error(
-          `${file.name}: digest mismatch (expected ${digest.algo} ${digest.value}, got ${actual})`,
-        );
-      }
-      verified[file.name] = { bytes: expected, algo: digest.algo, digest: actual };
+      verified[file.name] = { bytes: expected, algo: 'sha256', digest: actual };
       doneBytes += expected;
       control.receivedBytes = doneBytes;
       emitProgress(doneBytes);
@@ -809,33 +689,8 @@ export class ComponentManager {
   }
 }
 
-/**
- * Read huggingface.co's `x-linked-etag` as a digest of the payload:
- *   - 64 hex → the LFS object's sha256;
- *   - 40 hex → the git blob id of a small file stored in git directly.
- * Anything else (a weak `W/"…"` etag, an opaque CDN etag) is NOT a digest of
- * these bytes and is rejected — the caller then fails the install rather than
- * comparing against the wrong thing or skipping the check.
- */
-export function parseLinkedDigest(etag: string | null): FileDigest | null {
-  if (etag === null) return null;
-  const cleaned = etag.replace(/^W\//, '').replace(/"/g, '').trim();
-  if (/^[0-9a-f]{64}$/i.test(cleaned)) return { algo: 'sha256', value: cleaned.toLowerCase() };
-  if (/^[0-9a-f]{40}$/i.test(cleaned)) {
-    return { algo: 'git-blob-sha1', value: cleaned.toLowerCase() };
-  }
-  return null;
-}
-
-async function hashFile(path: string, algo: DigestAlgo): Promise<string> {
-  if (algo === 'sha256') {
-    const hash = createHash('sha256');
-    await pipeline(createReadStream(path), hash);
-    return hash.digest('hex');
-  }
-  // git blob id: sha1("blob <byteLength>\0" + contents).
-  const hash = createHash('sha1');
-  hash.update(`blob ${statSync(path).size}\0`);
+async function hashFile(path: string): Promise<string> {
+  const hash = createHash('sha256');
   await pipeline(createReadStream(path), hash);
   return hash.digest('hex');
 }

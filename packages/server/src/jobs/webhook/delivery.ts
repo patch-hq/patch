@@ -6,6 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import { ulid } from 'ulid';
 import type { Logger } from 'pino';
+import type { WireEvent } from '@patch/wire';
 import type { HostLink } from '../../host-link.js';
 import { cappedEvent } from './source.js';
 import type { Subscription } from './subscriptions.js';
@@ -26,6 +27,27 @@ export class SubscriptionDelivery {
 
   /** `request` is the webhook request as the chat is shown it. */
   async deliver(sub: Subscription, request: unknown): Promise<Delivered> {
+    return this.send(sub, sub.line, {
+      source: {
+        kind: 'job',
+        jobId: sub.id,
+        name: sub.line,
+        event: cappedEvent(request),
+        mark: randomBytes(8).toString('hex'),
+      },
+    });
+  }
+
+  /** The server's own words to a subscription's chat, queued like a delivery. */
+  async tell(sub: Subscription, text: string): Promise<Delivered> {
+    return this.send(sub, text, { origin: 'machine' });
+  }
+
+  private async send(
+    sub: Subscription,
+    message: string,
+    from: Pick<Extract<WireEvent, { type: 'chat.input' }>, 'source' | 'origin'>,
+  ): Promise<Delivered> {
     const hostId = await this.o.chatHost(sub.chatId);
     if (hostId === null) {
       this.o.logger.error(
@@ -39,15 +61,9 @@ export class SubscriptionDelivery {
     const accepted = this.o.hostLink.sendTo(hostId, SURFACE_ID, {
       type: 'chat.input',
       chatId: sub.chatId,
-      message: sub.line,
+      message,
       localId,
-      source: {
-        kind: 'job',
-        jobId: sub.id,
-        name: sub.line,
-        event: cappedEvent(request),
-        mark: randomBytes(8).toString('hex'),
-      },
+      ...from,
     });
     if (!accepted) {
       this.o.logger.error(

@@ -443,7 +443,7 @@ export class GroqWhisperBackend implements WhisperBackend {
   }
 
   async transcribe(pcm: Int16Array, opts?: TranscribeOptions): Promise<string> {
-    const apiKey = readKey(this.opts.groqApiKey);
+    const apiKey = await readKey(this.opts.groqApiKey);
     if (apiKey === undefined) {
       throw new Error('The account has no Groq key. Add it in Settings → Connected services.');
     }
@@ -534,7 +534,7 @@ export class GroqWhisperBackend implements WhisperBackend {
    * re-encode. Same model + pinned params as the streaming `transcribe`.
    */
   async transcribeClip(audio: Buffer, format: 'm4a' | 'wav', opts?: ClipOptions): Promise<string> {
-    const apiKey = readKey(this.opts.groqApiKey);
+    const apiKey = await readKey(this.opts.groqApiKey);
     if (apiKey === undefined) {
       throw new Error('The account has no Groq key. Add it in Settings → Connected services.');
     }
