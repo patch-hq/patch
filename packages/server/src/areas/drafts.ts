@@ -100,7 +100,7 @@ export function buildDraftsArea(
     hostLink,
     idGenerator,
     attachmentsDir,
-    media: createMediaLinks(loadLinkSecret(core.secrets), registry),
+    media: createMediaLinks(loadLinkSecret(core.secrets)),
     newChatDraftAttachmentsDir,
     composerAttachments,
     newChatAttachments,

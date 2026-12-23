@@ -192,6 +192,8 @@ export function buildJobsArea(
     });
   }
 
+  const chatHost = async (chatId: string): Promise<string | null> =>
+    (await chatState.open(chatId))?.hostId ?? null;
   // Installed hosts and apps still see a chat's subscriptions as jobs.
   const legacyJobs = withSubscriptionJobs(jobs);
   // The host's RemoteJobsStore RPC.
@@ -199,6 +201,7 @@ export function buildJobsArea(
     link: hostLink,
     jobs: legacyJobs,
     logs: jobLogs,
+    chatHost,
     logger: log.child({ component: 'jobs-rpc-bridge' }),
   });
 
@@ -272,7 +275,7 @@ export function buildJobsArea(
   const delivery = new SubscriptionDelivery({
     hostLink,
     logger: log.child({ component: 'subscription-delivery' }),
-    chatHost: async (chatId) => (await chatState.open(chatId))?.hostId ?? null,
+    chatHost,
   });
   registerWebhookRoutes(app, {
     jobs,
@@ -289,6 +292,7 @@ export function buildJobsArea(
     link: hostLink,
     service: webhookService,
     jobs,
+    chatHost,
     logger: log.child({ component: 'webhooks-rpc-bridge' }),
   });
 

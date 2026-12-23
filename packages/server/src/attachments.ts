@@ -88,6 +88,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import {
+  AUTH_CLOSE_REASONS,
   type AttachmentKind,
   type AttachmentRef,
   type DraftAttachmentRef,
@@ -98,7 +99,7 @@ import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
-import { authed, replyUnauthenticated } from './http/authed.js';
+import { authed } from './http/authed.js';
 import type { MediaLinks } from './media-links.js';
 import { serveContent } from './http/content.js';
 
@@ -441,8 +442,11 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     '/api/chats/:chatId/attachment/:id',
     { logLevel: 'warn' },
     async (req, reply) => {
-      const may = await deps.media.mayRead(req);
-      if (may !== 'ok') return replyUnauthenticated(reply, may === 'expired');
+      const may = deps.media.mayRead(req);
+      if (may !== 'ok') {
+        const error = may === 'expired' ? AUTH_CLOSE_REASONS.expired : 'unauthenticated';
+        return reply.code(401).send({ error });
+      }
       const { chatId, id } = req.params;
       if (!ID_RE.test(id) || chatId.includes('/') || chatId.includes('..')) {
         return reply.code(404).send({ error: 'not found' });
@@ -556,8 +560,11 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     '/api/new-chat-drafts/:draftId/attachment/:id',
     { logLevel: 'warn' },
     async (req, reply) => {
-      const may = await deps.media.mayRead(req);
-      if (may !== 'ok') return replyUnauthenticated(reply, may === 'expired');
+      const may = deps.media.mayRead(req);
+      if (may !== 'ok') {
+        const error = may === 'expired' ? AUTH_CLOSE_REASONS.expired : 'unauthenticated';
+        return reply.code(401).send({ error });
+      }
       const { draftId, id } = req.params;
       if (!ID_RE.test(id) || !isPlainDraftId(draftId)) {
         return reply.code(404).send({ error: 'not found' });

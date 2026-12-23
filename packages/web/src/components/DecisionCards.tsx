@@ -22,9 +22,11 @@ import {
   DECISION_NOTHING_TO_ADD,
   decisionAnswerProblem,
   decisionLabels,
+  offerAccepted,
   type DecisionAction,
   type DecisionView,
 } from '@patch/wire';
+import { acceptOffer } from '@patch/client';
 import { api } from '../api/rest.js';
 import { Markdown } from './Markdown.js';
 import { ImageLightbox } from './ImageLightbox.js';
@@ -181,6 +183,7 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
       setErrors((e) => ({ ...e, [card.id]: message }));
     };
     try {
+      if (offerAccepted(card, action)) await acceptOffer(card.offer!);
       await api.settleDecision(chatId, card.id, action);
     } catch (err) {
       restore(err instanceof Error ? err.message : String(err));

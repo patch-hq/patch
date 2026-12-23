@@ -6,9 +6,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { MIN_SURFACE_PROTOCOL } from '@patch/wire';
 import type { ArtifactLinks } from './artifact-links.js';
-import { authed, authenticate } from './http/authed.js';
 import { createLinks } from './links.js';
-import type { Registry } from './registry.js';
 
 export const MEDIA_LINK_WINDOW_MS = 12 * 60 * 60 * 1000;
 const MAX_PATHS = 200;
@@ -34,20 +32,20 @@ export type MayRead = 'ok' | 'unauthenticated' | 'expired';
 export interface MediaLinks {
   /** A surface credential, or a `?link=` made for exactly this request's path; also a bare
    * address while `oldFileAddresses()`. */
-  mayRead(req: FastifyRequest): Promise<MayRead>;
+  mayRead(req: FastifyRequest): MayRead;
   registerRoutes(app: FastifyInstance, artifacts: ArtifactLinks): void;
 }
 
-export function createMediaLinks(secret: Buffer, registry: Registry): MediaLinks {
+export function createMediaLinks(secret: Buffer): MediaLinks {
   const links = createLinks(secret);
   const resource = (path: string): string => `media|${path}`;
 
   return {
-    async mayRead(req) {
+    mayRead(req) {
+      // A credential that is presented must be good: a link does not rescue it.
       if (req.headers.authorization !== undefined) {
-        const auth = await authenticate(req, registry);
-        if (auth === 'expired') return 'expired';
-        return auth === null ? 'unauthenticated' : 'ok';
+        if (req.caller.kind === 'public' && req.caller.expired) return 'expired';
+        return req.caller.scopes.includes('account') ? 'ok' : 'unauthenticated';
       }
       const { link } = req.query as { link?: unknown };
       // A link that does not open is refused; only an address with none is the old form.
@@ -59,35 +57,33 @@ export function createMediaLinks(secret: Buffer, registry: Registry): MediaLinks
     },
 
     registerRoutes(app, artifacts) {
-      app.post(
-        '/api/media/links',
-        authed(registry, (req, reply) => {
-          const parsed = Body.safeParse(req.body);
-          if (!parsed.success) return reply.code(400).send({ error: 'invalid body' });
-          // The end of the window after this one, so a path keeps one address
-          // for hours and the browser's copy of the file stays usable.
-          const expiresAt =
-            (Math.floor(Date.now() / MEDIA_LINK_WINDOW_MS) + 2) * MEDIA_LINK_WINDOW_MS;
-          const out: Record<string, string> = {};
-          for (const path of parsed.data.paths) {
-            const artifact = ARTIFACT_PATH_RE.exec(path);
-            if (artifact) {
-              out[path] = artifacts.readUrl(artifact[1]!, artifact[2]!, expiresAt);
-            } else if (FILE_PATH_RES.some((re) => re.test(path))) {
-              const token = links.mint({
-                resource: resource(path),
-                scope: 'read',
-                expiresAt,
-                rev: 0,
-              });
-              out[path] = `${path}?link=${token}`;
-            } else {
-              return reply.code(400).send({ error: 'not_a_file_path', path });
-            }
+      // The route table admits the account only.
+      app.post('/api/media/links', (req, reply) => {
+        const parsed = Body.safeParse(req.body);
+        if (!parsed.success) return reply.code(400).send({ error: 'invalid body' });
+        // The end of the window after this one, so a path keeps one address
+        // for hours and the browser's copy of the file stays usable.
+        const expiresAt =
+          (Math.floor(Date.now() / MEDIA_LINK_WINDOW_MS) + 2) * MEDIA_LINK_WINDOW_MS;
+        const out: Record<string, string> = {};
+        for (const path of parsed.data.paths) {
+          const artifact = ARTIFACT_PATH_RE.exec(path);
+          if (artifact) {
+            out[path] = artifacts.readUrl(artifact[1]!, artifact[2]!, expiresAt);
+          } else if (FILE_PATH_RES.some((re) => re.test(path))) {
+            const token = links.mint({
+              resource: resource(path),
+              scope: 'read',
+              expiresAt,
+              rev: 0,
+            });
+            out[path] = `${path}?link=${token}`;
+          } else {
+            return reply.code(400).send({ error: 'not_a_file_path', path });
           }
-          return reply.send({ links: out, expiresAt });
-        }),
-      );
+        }
+        return reply.send({ links: out, expiresAt });
+      });
     },
   };
 }
