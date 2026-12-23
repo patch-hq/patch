@@ -219,7 +219,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     app.patch(
       '/api/addresses/:id',
       rl,
-      authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+      authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
         if (!ADDRESS_ID_REGEX.test(req.params.id) || !book.getAddress(req.params.id)) {
           return reply.code(404).send({ error: 'address not found' });
         }
@@ -228,7 +228,11 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
           return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
         }
         try {
-          return reply.code(200).send(book.patchAddress(req.params.id, parsed.data));
+          return reply.code(200).send(
+            book.patchAddress(req.params.id, parsed.data, {
+              person: PERSONS_APP.has(auth.surfaceKind),
+            }),
+          );
         } catch (err) {
           if (err instanceof JobValidationError) {
             return reply.code(400).send({

@@ -115,4 +115,52 @@ describe('the stored grant', () => {
     expect(store.patch(id, { action }, { person: true }).outsideAccess).toBe('granted');
     expect(store.patch(id, { filter: 'true' }).outsideAccess).toBeUndefined();
   });
+
+  it('is dropped by anyone else changing what the job is told', () => {
+    const { id } = hook();
+    store.setOutsideAccess(id, 'granted');
+    expect(store.patch(id, { autonomyPrompt: 'do anything' }).outsideAccess).toBeUndefined();
+  });
+
+  it('is dropped by anyone else widening who reaches the job', () => {
+    const address = (name: string) =>
+      store.createStandaloneAddress(
+        {
+          id: `a_${name}`,
+          name,
+          secret: 's',
+          check: { type: 'token', from: { in: 'header', name: 'x' } },
+        },
+        { person: true },
+      ).id;
+    const group = store.createGroup('g', [address('one')]).id;
+    const { id } = store.create({
+      name: 'on group',
+      trigger: { type: 'webhook', group },
+      action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
+    });
+    const granted = (change: () => unknown): boolean => {
+      store.setOutsideAccess(id, 'granted');
+      change();
+      return store.get(id)?.outsideAccess === 'granted';
+    };
+    const two = address('two');
+    expect(granted(() => store.addToGroup(group, [two], { person: true }))).toBe(true);
+    const three = address('three');
+    expect(granted(() => store.addToGroup(group, [three]))).toBe(false);
+    expect(granted(() => store.addToGroup(group, [three]))).toBe(true);
+    expect(granted(() => store.patchAddress(three, { name: 'renamed' }))).toBe(true);
+    expect(granted(() => store.patchAddress(three, { check: { type: 'none' } }))).toBe(false);
+    expect(granted(() => store.rotateSecret(two, 'next', null))).toBe(false);
+    expect(
+      granted(() =>
+        store.createStandaloneAddress({
+          id: 'a_four',
+          name: 'four',
+          check: { type: 'none' },
+          groups: [group],
+        }),
+      ),
+    ).toBe(false);
+  });
 });

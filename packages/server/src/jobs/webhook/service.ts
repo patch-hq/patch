@@ -25,7 +25,7 @@ import {
 } from '@patch/wire/jobs';
 import type { JobsInterface } from '../types.js';
 import { JobValidationError } from '../validate.js';
-import type { AddressBook } from './addresses.js';
+import type { AddressBook, ChangedBy } from './addresses.js';
 import type { AccessStore } from './access.js';
 import type { Subscription } from './subscriptions.js';
 import { RequestQueryError, type RequestLog } from './requests.js';
@@ -241,7 +241,10 @@ export class WebhookService {
   }
 
   /** A new webhook on its own, with a generated secret where a check needs one. */
-  createAddress(body: WebhookAddressCreate): { address: WebhookAddressView; secret?: string } {
+  createAddress(
+    body: WebhookAddressCreate,
+    by: ChangedBy = { person: false },
+  ): { address: WebhookAddressView; secret?: string } {
     const { check, preset, handshake: presetHandshake } = this.checkFor(body);
     const handshake = body.handshake ?? presetHandshake;
     if (body.handshake !== undefined && body.check === undefined) {
@@ -254,15 +257,18 @@ export class WebhookService {
       body.secret ??
       (check.type === 'none' || handshake?.type === 'saveSecret' ? undefined : this.makeSecret());
     try {
-      const address = this.deps.jobs.createStandaloneAddress({
-        id: `a_${(this.deps.idGenerator ?? ulid)()}`,
-        name: body.name.trim(),
-        ...(preset !== undefined ? { preset } : {}),
-        ...(secret !== undefined ? { secret } : {}),
-        check,
-        ...(handshake ? { handshake } : {}),
-        ...(body.groups ? { groups: body.groups } : {}),
-      });
+      const address = this.deps.jobs.createStandaloneAddress(
+        {
+          id: `a_${(this.deps.idGenerator ?? ulid)()}`,
+          name: body.name.trim(),
+          ...(preset !== undefined ? { preset } : {}),
+          ...(secret !== undefined ? { secret } : {}),
+          check,
+          ...(handshake ? { handshake } : {}),
+          ...(body.groups ? { groups: body.groups } : {}),
+        },
+        by,
+      );
       return { address, ...(secret !== undefined ? { secret } : {}) };
     } catch (err) {
       throw asServiceError(err);
@@ -310,6 +316,7 @@ export class WebhookService {
   rotate(
     id: string,
     keepOldFor: KeepOldFor = 'none',
+    by: ChangedBy = { person: false },
   ): { address: WebhookAddressView; secret: string } {
     const current = this.resolveAddress(id);
     if (current.check.type === 'none') {
@@ -322,6 +329,7 @@ export class WebhookService {
         current.id,
         secret,
         keep > 0 ? this.nowMs() + keep : null,
+        by,
       );
       return { address, secret };
     } catch (err) {
@@ -349,12 +357,16 @@ export class WebhookService {
   }
 
   /** Put an address in exactly these groups. */
-  setAddressGroups(id: string, groupIds: string[]): WebhookAddressView {
+  setAddressGroups(
+    id: string,
+    groupIds: string[],
+    by: ChangedBy = { person: false },
+  ): WebhookAddressView {
     const a = this.resolveAddress(id);
     const want = new Set(groupIds);
     const have = new Set(a.groups ?? []);
     try {
-      for (const g of want) if (!have.has(g)) this.deps.jobs.addToGroup(g, [a.id]);
+      for (const g of want) if (!have.has(g)) this.deps.jobs.addToGroup(g, [a.id], by);
       for (const g of have) if (!want.has(g)) this.deps.jobs.removeFromGroup(g, [a.id]);
     } catch (err) {
       throw asServiceError(err);

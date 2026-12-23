@@ -17,6 +17,7 @@ import type {
   WebhookAddressView,
   WebhookGroupView,
 } from '@patch/wire/jobs';
+import { isDeepStrictEqual } from 'node:util';
 import {
   closeSync,
   existsSync,
@@ -368,12 +369,15 @@ export class JobStore implements JobsInterface {
   }
 
   /** Change an address; every job on it sees the change. */
-  patchAddress(id: string, patch: WebhookAddressPatch): WebhookAddressView {
+  patchAddress(id: string, patch: WebhookAddressPatch, by = { person: false }): WebhookAddressView {
     const current = this.addresses.get(id);
     if (!current) throw new JobValidationError(`address not found: ${id}`, 'address');
     const check = patch.check ?? current.check;
     this.assertCheckedIfShared(id, check, null);
+    const whoMaySend = (a: typeof current): unknown => [a.check, a.secret, a.handshake];
+    const before = structuredClone(whoMaySend(current));
     const next = this.addresses.patch(id, patch);
+    if (!by.person && !isDeepStrictEqual(before, whoMaySend(next))) this.dropGrantsOnAddress(id);
     return { ...next, jobCount: this.listenersOn(id) };
   }
 
@@ -403,12 +407,34 @@ export class JobStore implements JobsInterface {
     this.addresses.delete(addressId);
   }
 
-  createStandaloneAddress(input: NewAddress): WebhookAddressView {
+  createStandaloneAddress(input: NewAddress, by = { person: false }): WebhookAddressView {
     for (const g of input.groups ?? []) {
       if (!this.groups.get(g)) throw new JobValidationError(`group not found: ${g}`, 'groups');
     }
     const a = this.addresses.create({ ...input, standalone: true });
+    if (!by.person) for (const g of input.groups ?? []) this.dropGrantsOnGroup(g);
     return { ...a, jobCount: 0 };
+  }
+
+  /** Drops the grant of everything an address's requests reach. */
+  private dropGrantsOnAddress(id: string): void {
+    const groups = this.addresses.get(id)?.groups ?? [];
+    this.dropGrants([
+      ...this.jobsOnAddress(id),
+      ...groups.flatMap((g) => this.jobsOnGroup(g)),
+      ...this.subscriptions.onAddress(id, groups),
+    ]);
+  }
+
+  /** Drops the grant of everything listening on a group, when more can now reach it. */
+  private dropGrantsOnGroup(id: string): void {
+    this.dropGrants([...this.jobsOnGroup(id), ...this.subscriptions.onGroup(id)]);
+  }
+
+  private dropGrants(listeners: { id: string; outsideAccess?: OutsideAccess }[]): void {
+    for (const l of listeners) {
+      if (l.outsideAccess !== undefined) this.setOutsideAccess(l.id, null);
+    }
   }
 
   /** Subscriptions and watches belong to a chat and go with what they listen on; any other job is the owner's to move first. */
@@ -429,10 +455,16 @@ export class JobStore implements JobsInterface {
     this.addresses.delete(id);
   }
 
-  rotateSecret(id: string, secret: string, keepOldUntil: number | null): WebhookAddressView {
+  rotateSecret(
+    id: string,
+    secret: string,
+    keepOldUntil: number | null,
+    by = { person: false },
+  ): WebhookAddressView {
     if (!this.addresses.get(id))
       throw new JobValidationError(`address not found: ${id}`, 'address');
     const a = this.addresses.rotate(id, secret, keepOldUntil);
+    if (!by.person) this.dropGrantsOnAddress(id);
     return { ...a, jobCount: this.listenersOn(id) };
   }
 
@@ -525,13 +557,16 @@ export class JobStore implements JobsInterface {
     this.groups.delete(id);
   }
 
-  addToGroup(id: string, addressIds: string[]): WebhookGroupView {
+  addToGroup(id: string, addressIds: string[], by = { person: false }): WebhookGroupView {
+    const members = new Set(this.getGroup(id)?.addresses);
+    const widens = addressIds.some((a) => !members.has(a));
     if (!this.groups.get(id)) throw new JobValidationError(`group not found: ${id}`, 'group');
     this.checkAddresses(addressIds);
     for (const aid of addressIds) {
       const a = this.addresses.get(aid)!;
       if (!a.groups?.includes(id)) this.addresses.setGroups(aid, [...(a.groups ?? []), id]);
     }
+    if (!by.person && widens) this.dropGrantsOnGroup(id);
     return this.groupView(id);
   }
 
@@ -885,8 +920,32 @@ export class JobStore implements JobsInterface {
   }
 }
 
-/** Whether an edit changes what a fire runs, or what reaches it. */
+/**
+ * The fields of a job that change neither what a fire runs, what it is told, nor what reaches it.
+ * Every other field, one added later included, drops the grant when anyone but a person changes it.
+ */
+const KEEPS_GRANT: ReadonlySet<string> = new Set([
+  'name',
+  'enabled',
+  'group',
+  'archived',
+  'concurrency',
+  'timeoutMinutes',
+  'fireBudget',
+  'window',
+  'oneOff',
+  'wakeHost',
+  'ownerChatId',
+  'expiresAt',
+  'expiredAt',
+  'problem',
+  'createdAt',
+  'updatedAt',
+  'outsideAccess',
+]);
+
 function runsDifferently(before: Job, after: Job): boolean {
-  const what = (j: Job): string => JSON.stringify([j.action, j.trigger, j.filter, j.gate ?? null]);
-  return what(before) !== what(after);
+  const what = (j: Job): unknown =>
+    Object.fromEntries(Object.entries(j).filter(([field]) => !KEEPS_GRANT.has(field)));
+  return !isDeepStrictEqual(what(before), what(after));
 }
