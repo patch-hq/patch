@@ -11,6 +11,8 @@ final class Session {
     private let timerQueue = DispatchQueue(label: "patch-screen.session")
     private var control: Control?
     private var title = ""
+    /// Who the banner was last told has the computer.
+    private var drawn: Driver?
     private var tap: InputTap?
     /// Requests for the agent to take the computer back, answered when that is settled.
     private var waiting: [Any] = []
@@ -42,6 +44,7 @@ final class Session {
         control!.show(driver, now: Session.now())
         self.title = title
         let draw = control!.driver
+        drawn = draw
         onMain { Banner.shared.show(driver: draw, title: title) }
         let handingBack = control!.isHandingBack
         if handingBack { waiting.append(id) } else { settle() }
@@ -115,7 +118,11 @@ final class Session {
     private func changed() {
         guard let control else { return }
         let driver = control.driver, title = title
-        DispatchQueue.main.async { Banner.shared.show(driver: driver, title: title) }
+        // Not on every event: redrawing replaces the buttons, which would lose a press in progress.
+        if driver != drawn {
+            drawn = driver
+            DispatchQueue.main.async { Banner.shared.show(driver: driver, title: title) }
+        }
         if !control.isHandingBack { settle() }
         schedule()
     }
