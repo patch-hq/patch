@@ -6,8 +6,8 @@
 //
 // Guessing is bounded two ways. A device learns from the server's first answer
 // whether its guess was right, so every exchange STARTED is a guess: a code
-// answers `MAX_GUESSES` of them and then no more (the person makes another). And
-// a code lives as long as its nonce, five minutes. The secret part is five
+// answers a few from each caller and so many in all (`edge/limits.ts`), and then
+// no more (the person makes another). And a code lives as long as its nonce, five minutes. The secret part is five
 // characters of a 31-letter alphabet (28.6 million possibilities).
 
 import { randomBytes } from 'node:crypto';
@@ -19,13 +19,14 @@ import {
   type TypedCodeServer,
 } from '@patch/auth/typed-code';
 import { shortCodeFromBytes, type ShortCode } from '@patch/wire';
-
-export const MAX_GUESSES = 5;
+import { PAIR_CODE_GUESSES, PAIR_CODE_GUESSES_PER_CALLER } from './edge/limits.js';
 
 interface Entry {
   nonce: string;
   expiresAt: number;
   guesses: number;
+  /** Guesses taken by each caller; no more of them than `guesses`. */
+  callers: Map<string, number>;
   server: TypedCodeServer;
   record: Promise<TypedCodeRecord>;
 }
@@ -47,7 +48,14 @@ export class ShortCodeStore {
       const code = shortCodeFromBytes(randomBytes(32));
       if (this.entries.has(code.slot)) continue;
       const record = registerTypedCode(`${code.slot}${code.secret}`, { slot: code.slot, server });
-      this.entries.set(code.slot, { nonce, expiresAt, guesses: 0, server, record });
+      this.entries.set(code.slot, {
+        nonce,
+        expiresAt,
+        guesses: 0,
+        callers: new Map(),
+        server,
+        record,
+      });
       await record;
       return code;
     }
@@ -64,13 +72,17 @@ export class ShortCodeStore {
   async start(
     slot: string,
     request: string,
+    caller: string,
     nowMs: number,
   ): Promise<{ attempt: string; response: string } | null> {
     this.prune(nowMs);
     const entry = this.entries.get(slot);
-    if (!entry || entry.guesses >= MAX_GUESSES) return null;
+    if (!entry || entry.guesses >= PAIR_CODE_GUESSES) return null;
+    const mine = entry.callers.get(caller) ?? 0;
+    if (mine >= PAIR_CODE_GUESSES_PER_CALLER) return null;
     // Counted before anything is awaited, so starts sent together cannot exceed the limit.
     entry.guesses += 1;
+    entry.callers.set(caller, mine + 1);
     const { state, response } = await answerTypedCode(
       await entry.record,
       { slot, server: entry.server },
