@@ -1485,7 +1485,7 @@ test('chats list: statuses read in the shared human words, never raw', async () 
       const r = await runCli(['chats', 'list'], env);
       assert.equal(r.code, 0, `stderr=${r.stderr}`);
       assert.match(r.stdout, /C1 {2}active {2}Mac is offline/);
-      assert.match(r.stdout, /C2 {2}active {2}Mac is updating/);
+      assert.match(r.stdout, /C2 {2}active {2}Mac is restarting/);
       assert.match(r.stdout, /C3 {2}active {2}Waiting/);
       assert.match(r.stdout, /C4 {2}active {2}Not sent/);
       assert.match(r.stdout, /C5 {2}active {2}running/);

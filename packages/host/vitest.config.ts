@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    globalSetup: ['../../scripts/vitest/tmp-global-setup.ts'],
+    globalSetup: ['../../scripts/vitest/isolate-run.ts'],
     setupFiles: ['./test-setup/accountTimeZone.ts', './test-setup/serverQueue.ts'],
     include: ['test/**/*.test.ts'],
     // I/O-integration suite (spawns real sidecars, boots UDS/WSS). Transient

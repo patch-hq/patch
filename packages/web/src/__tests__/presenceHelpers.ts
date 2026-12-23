@@ -112,7 +112,7 @@ export function reportHost(
     questionExpiry: questionExpiry ?? true,
     questionExpirySeconds: questionExpirySeconds ?? 60,
     harnessMemoryEnabled: true,
-    unsupportedMcpEntries: [],
+    claudeMcp: [],
     keepAwakeOnAc: false,
     mcpTools: {},
     voiceUsage: {

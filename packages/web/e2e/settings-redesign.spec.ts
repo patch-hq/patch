@@ -406,7 +406,6 @@ test.describe('Settings — behaviour', () => {
   }) => {
     server = await stubSettingsApi(page, { preferences: { harnessMcpServers: [PLAYWRIGHT_MCP] } });
     await page.goto(settingsUrl('mcp'));
-    await expect(page.getByTestId('mcp-problems')).toHaveCount(0);
     await expect(page.getByTestId('mcp-server-patch-enabled')).toBeChecked();
     await page.getByTestId('mcp-server-patch-enabled').click({ force: true });
     await expect.poll(() => server.patches).toContainEqual({ patchMcpEnabled: false });
@@ -460,6 +459,65 @@ test.describe('Settings — behaviour', () => {
       "Can't start: npx isn't installed",
     );
     await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);
+  });
+
+  test("MCP: Claude Code's servers are listed per host, switched there, signed in to and edited in place", async ({
+    page,
+  }) => {
+    server = await stubSettingsApi(page, { preferences: { harnessMcpServers: [PLAYWRIGHT_MCP] } });
+    await page.goto(settingsUrl('mcp'));
+    await reportHost(page, {
+      claudeMcp: [
+        {
+          name: 'notes',
+          origin: { file: 'project', folder: '/work/app' },
+          server: { command: 'npx', args: ['notes-mcp'], env: {} },
+          on: true,
+        },
+        {
+          name: 'wiki',
+          origin: { file: 'claude' },
+          server: { command: 'npx', args: ['mcp-remote', 'https://wiki.example.com/mcp'], env: {} },
+          remoteUrl: 'https://wiki.example.com/mcp',
+          on: true,
+        },
+      ],
+      mcpTools: {
+        notes: { tools: [{ name: 'find', description: 'Find a note' }] },
+        wiki: { needsAuth: true },
+      },
+    });
+    const group = page.getByTestId('mcp-claude-d1');
+    await expect(group).toContainText('Claude Code · dev-host');
+    const notes = page.getByTestId('mcp-claude-d1-notes');
+    await expect(notes).toContainText('1 tool');
+    await expect(notes).toContainText('Project app');
+    await expect(notes).toContainText('npx notes-mcp');
+
+    const wiki = page.getByTestId('mcp-claude-d1-wiki');
+    await expect(wiki).toContainText('Needs sign-in');
+    await expect(wiki.getByTestId('mcp-signin')).toBeVisible();
+    await expect(page.getByTestId('mcp-claude-d1-wiki-enabled')).toBeDisabled();
+    await expect(page.getByTestId('mcp-claude-d1-wiki-enabled')).not.toBeChecked();
+
+    await page.getByTestId('mcp-claude-d1-notes-enabled').click({ force: true });
+    await notes.locator('.set-row-open').click();
+    await expect(page.getByTestId('mcp-editor-name')).toBeDisabled();
+    await page.getByTestId('mcp-editor-command').fill('node notes.js');
+    await page.getByTestId('mcp-editor-save').click();
+    await expect
+      .poll(() => wsSent(page))
+      .toEqual([
+        { type: 'host.settings', hostId: 'd1', claudeMcpSet: { name: 'notes', on: false } },
+        {
+          type: 'host.claude_mcp_save',
+          hostId: 'd1',
+          name: 'notes',
+          origin: { file: 'project', folder: '/work/app' },
+          server: { command: 'node', args: ['notes.js'], env: {} },
+        },
+      ]);
+    expect(server.patches).toEqual([]);
   });
 
   test('Memories: search and type filter narrow the list; editing the text saves it', async ({

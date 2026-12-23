@@ -13,7 +13,8 @@ export interface WebhooksDeps {
   daemon: Daemon;
 }
 
-const STATUS: Record<WebhooksError['code'], number> = {
+/** A code this host does not know comes from a newer server: it is passed on, code and message, as a 502. */
+const STATUS: Record<string, number> = {
   not_found: 404,
   invalid_input: 400,
   forbidden: 403,
@@ -44,7 +45,7 @@ export function registerWebhooks(app: FastifyInstance, kit: RouteKit, deps: Webh
       try {
         result = await deps.webhooks.call(op, chatId, args);
       } catch (err) {
-        if (err instanceof WebhooksError) throw refuse(STATUS[err.code], err.code, err);
+        if (err instanceof WebhooksError) throw refuse(STATUS[err.code] ?? 502, err.code, err);
         throw err;
       }
       // A chat that may not use webhooks yet has asked: the user is shown the question in the chat.

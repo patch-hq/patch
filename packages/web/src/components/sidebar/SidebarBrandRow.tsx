@@ -85,7 +85,6 @@ function BrandLockup(): JSX.Element {
           }}
           aria-label={`connection: ${connection === 'connected' ? (hostOnline ? 'connected' : 'host-offline') : connection}`}
           title={connectionSummary(connection, hostStates, getDesktopBridge() ? 'app' : 'browser')}
-          data-tooltip-full
           data-testid="conn-dot"
         />
       </span>

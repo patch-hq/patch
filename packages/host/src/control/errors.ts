@@ -2,7 +2,7 @@ import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import { StartRefused } from '../chat/confinement.js';
 import { ChatNotFoundError } from '../chat/errors.js';
-import { AccountsRpcError } from '../accountsClient.js';
+import { AccountsRpcError, type ServerApiCall, type ServerApiRpc } from '../accountsClient.js';
 import { RemoteRelayError } from '../remote-relay.js';
 
 /** A route's refusal: the status and body the caller is answered with. */
@@ -52,6 +52,28 @@ export function linkFailure(err: unknown, otherStatus: number, timeoutStatus = 5
   const code = err instanceof AccountsRpcError ? err.code : 'internal';
   const status = code === 'link_offline' ? 503 : code === 'timeout' ? timeoutStatus : otherStatus;
   return refuse(status, code, err);
+}
+
+/**
+ * One call to the server over the link, answered with its body. A refusal comes back as the
+ * server worded it (`{error, message}`), so a tool that was refused reads the server's reason.
+ */
+export async function askServer(serverApi: ServerApiRpc, call: ServerApiCall): Promise<unknown> {
+  let ans;
+  try {
+    ans = await serverApi(call);
+  } catch (err) {
+    throw linkFailure(err, 502);
+  }
+  if (ans.status < 400) return ans.body;
+  const said = ans.body as { error?: unknown } | undefined;
+  throw typeof said?.error === 'string'
+    ? new Refusal(ans.status, said as Refusal['body'])
+    : refuse(
+        ans.status,
+        'server_refused',
+        `${call.method} ${call.path}: server answered ${ans.status}`,
+      );
 }
 
 /** A request about one of this host's chats that failed: a refused start says so itself, no such chat is a 404, anything else the caller's input. */

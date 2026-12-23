@@ -8,8 +8,9 @@ import { requirePreferences } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
-import type { McpServerConfig } from '@patch/wire';
-import { McpServerEditor } from '../src/components/settings/McpSection';
+import type { ClaudeMcpEntry, McpServerConfig } from '@patch/wire';
+import { ClaudeMcpEditor } from '../src/components/settings/mcp/ClaudeMcpEditor';
+import { McpServerEditor } from '../src/components/settings/mcp/McpServerEditor';
 import {
   renderRN,
   findHost,
@@ -25,6 +26,9 @@ import { api } from '../src/api/rest';
 import { reportHost, resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
 import { SettingsPageView } from '../src/components/settings/PageView';
+
+const wsMock = { send: vi.fn(), safeSend: vi.fn() };
+vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 mockClientApi({ setPreferences: vi.fn(), setMcpToken: vi.fn(), clearMcpToken: vi.fn() });
 
@@ -91,7 +95,7 @@ describe('MCP page', () => {
       /^mcp-server-[^-]+(-[a-z]+)*$/.test(String(i.props.testID)),
     )
       .map((i) => String(i.props.testID))
-      .filter((id) => !/-(enabled|voice)$/.test(id));
+      .filter((id) => !/-(enabled|voice|summary)$/.test(id));
     expect(rows).toEqual([
       'mcp-server-patch',
       'mcp-server-playwright',
@@ -134,7 +138,6 @@ describe('MCP page', () => {
     expect(textOf(findHost(r.root, byTestId('mcp-server-playwright-problem')))).toBe(
       "Can't start: npx isn't installed",
     );
-    expect(queryHost(r.root, byTestId('mcp-problems'))).toBeNull();
   });
 
   it('tapping a server opens it; Add server opens an empty one', () => {
@@ -332,5 +335,101 @@ describe('tools for the voice', () => {
     const r = render(<McpServerEditor name="home" />);
     await actAsync(() => findHost(r.root, byTestId('mcp-editor-save')).props.onPress());
     expect(api.setMcpToken).not.toHaveBeenCalled();
+  });
+});
+
+describe('Claude Code servers', () => {
+  const NOTES: ClaudeMcpEntry = {
+    name: 'notes',
+    origin: { file: 'project', folder: '/work/app' },
+    server: { command: 'npx', args: ['notes-mcp'], env: {} },
+    on: true,
+  };
+  const WIKI: ClaudeMcpEntry = {
+    name: 'wiki',
+    origin: { file: 'claude' },
+    server: { command: 'npx', args: ['mcp-remote', 'https://wiki.example.com/mcp'], env: {} },
+    remoteUrl: 'https://wiki.example.com/mcp',
+    on: true,
+  };
+
+  beforeEach(() => wsMock.send.mockClear());
+
+  it('is a group per host with servers, each row with its state, scope and address', () => {
+    reportHost('d1', {
+      hostName: 'mac',
+      claudeMcp: [NOTES],
+      mcpTools: { notes: { tools: [{ name: 'a', description: '' }] } },
+    });
+    reportHost('d2', { hostName: 'laptop', claudeMcp: [] });
+    const r = render(<SettingsPageView pageId="mcp" />);
+    expect(textOf(findHost(r.root, byTestId('mcp-claude-d1')))).toContain('Claude Code · mac');
+    expect(queryHost(r.root, byTestId('mcp-claude-d2'))).toBeNull();
+    const row = textOf(findHost(r.root, byTestId('mcp-claude-d1-notes')));
+    expect(row).toContain('1 tool');
+    expect(row).toContain('Project app');
+    expect(row).toContain('npx notes-mcp');
+  });
+
+  it('a switch is that host’s, by name', async () => {
+    reportHost('d1', { hostName: 'mac', claudeMcp: [NOTES] });
+    const r = render(<SettingsPageView pageId="mcp" />);
+    await actAsync(() =>
+      findHost(r.root, byTestId('mcp-claude-d1-notes-enabled')).props.onValueChange(false),
+    );
+    expect(wsMock.send).toHaveBeenCalledWith({
+      type: 'host.settings',
+      hostId: 'd1',
+      claudeMcpSet: { name: 'notes', on: false },
+    });
+  });
+
+  it('a remote server waiting for sign-in has its switch off and disabled, and offers Sign in', () => {
+    reportHost('d1', {
+      hostName: 'mac',
+      claudeMcp: [WIKI],
+      mcpTools: { wiki: { needsAuth: true } },
+    });
+    const r = render(<SettingsPageView pageId="mcp" />);
+    const toggle = findHost(r.root, byTestId('mcp-claude-d1-wiki-enabled'));
+    expect([toggle.props.value, toggle.props.disabled]).toEqual([false, true]);
+    expect(textOf(findHost(r.root, byTestId('mcp-claude-d1-wiki')))).toContain('Needs sign-in');
+    expect(findHost(r.root, byTestId('mcp-signin'))).toBeTruthy();
+  });
+
+  it('tapping a row opens it for that host, in its scope', () => {
+    reportHost('d1', { hostName: 'mac', claudeMcp: [NOTES] });
+    const r = render(<SettingsPageView pageId="mcp" />);
+    findHost(r.root, byTestId('mcp-claude-d1-notes')).props.onPress();
+    expect(routerMock.push).toHaveBeenLastCalledWith({
+      pathname: '/settings/claude-mcp-server',
+      params: { hostId: 'd1', name: 'notes', file: 'project', folder: '/work/app' },
+    });
+  });
+
+  it('the editor saves to that host in the scope it came from, and removes after asking', async () => {
+    reportHost('d1', { hostName: 'mac', claudeMcp: [NOTES] });
+    const r = render(
+      <ClaudeMcpEditor hostId="d1" name="notes" file="project" folder="/work/app" />,
+    );
+    await actAsync(() =>
+      findHost(r.root, byTestId('mcp-editor-command')).props.onChangeText('node notes.js'),
+    );
+    await actAsync(() => findHost(r.root, byTestId('mcp-editor-save')).props.onPress());
+    expect(wsMock.send).toHaveBeenLastCalledWith({
+      type: 'host.claude_mcp_save',
+      hostId: 'd1',
+      name: 'notes',
+      origin: { file: 'project', folder: '/work/app' },
+      server: { command: 'node', args: ['notes.js'], env: {} },
+    });
+    findHost(r.root, byTestId('mcp-editor-remove')).props.onPress();
+    pressAlert('Remove');
+    expect(wsMock.send).toHaveBeenLastCalledWith({
+      type: 'host.claude_mcp_remove',
+      hostId: 'd1',
+      name: 'notes',
+      origin: { file: 'project', folder: '/work/app' },
+    });
   });
 });
