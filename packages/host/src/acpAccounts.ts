@@ -1,11 +1,13 @@
 // The ACP accounts this host was last sent, and what each agent said about them (spec/10 § Backend credentials).
 
-import type { HostAccountEvent, SharedAcpAccount } from '@patch/wire';
+import type { HeldCredentials, HostAccountEvent } from '@patch/wire';
 import type { HeldAccount } from './accounts/accountChoice.js';
 import type { AccountLedger } from './accounts/ledger.js';
 
+type HeldAcpAccount = NonNullable<HeldCredentials['acp']>[number];
+
 export class AcpAccounts {
-  private accounts: SharedAcpAccount[] = [];
+  private accounts: HeldAcpAccount[] = [];
   /** When the agent last completed a turn on each account: the only sign of credit ACP gives. */
   private readonly worked = new Map<string, number>();
 
@@ -22,13 +24,13 @@ export class AcpAccounts {
    * Take the accounts from a snapshot. An account given a new key is a new
    * chance: what was learned about the old key no longer holds.
    */
-  apply(next: readonly SharedAcpAccount[]): boolean {
-    const keys = new Map(this.accounts.map((a) => [a.id, a.apiKey]));
+  apply(next: readonly HeldAcpAccount[]): boolean {
+    const revs = new Map(this.accounts.map((a) => [a.id, a.rev]));
     const changed = JSON.stringify(next) !== JSON.stringify(this.accounts);
     this.accounts = [...next];
     for (const a of next) {
-      const old = keys.get(a.id);
-      if (old !== undefined && old !== a.apiKey) {
+      const old = revs.get(a.id);
+      if (old !== undefined && old !== a.rev) {
         this.ledger.clear(a.id);
         this.worked.delete(a.id);
       }
@@ -37,11 +39,11 @@ export class AcpAccounts {
     return changed;
   }
 
-  forAgent(agentId: string): SharedAcpAccount[] {
+  forAgent(agentId: string): HeldAcpAccount[] {
     return this.accounts.filter((a) => a.agentId === agentId);
   }
 
-  get(accountId: string): SharedAcpAccount | undefined {
+  get(accountId: string): HeldAcpAccount | undefined {
     return this.accounts.find((a) => a.id === accountId);
   }
 

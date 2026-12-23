@@ -245,13 +245,13 @@ describe('LinkDeviceQr — Computer', () => {
     const start = Date.now();
     vi.mocked(api.surfacePairStart)
       .mockResolvedValueOnce({ nonce: 'p', expiresAt: start + 60_000 })
-      .mockResolvedValueOnce({ nonce: 'c1', expiresAt: start + 292_000, code: '7KQ–M4X' })
-      .mockResolvedValue({ nonce: 'c2', expiresAt: start + 900_000, code: '9AB–CDE' });
+      .mockResolvedValueOnce({ nonce: 'c1', expiresAt: start + 292_000, code: '7KQ–M4X2P' })
+      .mockResolvedValue({ nonce: 'c2', expiresAt: start + 900_000, code: '9AB–CDEFG' });
     renderWithClient();
     await waitFor(() => expect(api.surfacePairStart).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByTestId('link-device-computer'));
     await waitFor(() =>
-      expect(screen.getByTestId('link-device-short')).toHaveTextContent('7KQ–M4X'),
+      expect(screen.getByTestId('link-device-short')).toHaveTextContent('7KQ–M4X2P'),
     );
     expect(api.surfacePairStart).toHaveBeenLastCalledWith(true);
     expect(screen.getByTestId('link-device-waiting')).toHaveTextContent(
@@ -260,7 +260,7 @@ describe('LinkDeviceQr — Computer', () => {
     vi.setSystemTime(start + 293_000);
     await vi.advanceTimersByTimeAsync(1500);
     await waitFor(() =>
-      expect(screen.getByTestId('link-device-short')).toHaveTextContent('9AB–CDE'),
+      expect(screen.getByTestId('link-device-short')).toHaveTextContent('9AB–CDEFG'),
     );
     vi.useRealTimers();
   });
@@ -283,7 +283,7 @@ describe('LinkDeviceQr — Computer', () => {
     let release!: (v: { nonce: string; expiresAt: number; code: string }) => void;
     vi.mocked(api.surfacePairStart)
       .mockResolvedValueOnce({ nonce: 'p', expiresAt: start + 60_000 })
-      .mockResolvedValueOnce({ nonce: 'c1', expiresAt: start + 2_000, code: '7KQ–M4X' })
+      .mockResolvedValueOnce({ nonce: 'c1', expiresAt: start + 2_000, code: '7KQ–M4X2P' })
       .mockReturnValueOnce(
         new Promise((r) => {
           release = r;
@@ -293,15 +293,15 @@ describe('LinkDeviceQr — Computer', () => {
     await waitFor(() => expect(api.surfacePairStart).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByTestId('link-device-computer'));
     await waitFor(() =>
-      expect(screen.getByTestId('link-device-short')).toHaveTextContent('7KQ–M4X'),
+      expect(screen.getByTestId('link-device-short')).toHaveTextContent('7KQ–M4X2P'),
     );
     // Past expiry, with the new code slow to arrive: ten more seconds of ticks.
     vi.setSystemTime(start + 3_000);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(api.surfacePairStart).toHaveBeenCalledTimes(3);
-    release({ nonce: 'c2', expiresAt: Date.now() + 900_000, code: '9AB–CDE' });
+    release({ nonce: 'c2', expiresAt: Date.now() + 900_000, code: '9AB–CDEFG' });
     await waitFor(() =>
-      expect(screen.getByTestId('link-device-short')).toHaveTextContent('9AB–CDE'),
+      expect(screen.getByTestId('link-device-short')).toHaveTextContent('9AB–CDEFG'),
     );
     vi.useRealTimers();
   });

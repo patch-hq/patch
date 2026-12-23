@@ -446,6 +446,7 @@ describe('WS hub relay', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(34));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.setDaemonKey({ hostId: 'd1', publicKey: 'pk-d1', issuedAt: 1 });
     const h = await startServer({ registry });
     try {
       const client = await makeAuthedClient(h, user, 'srf-attacker');
@@ -467,12 +468,25 @@ describe('WS hub relay', () => {
         revealTarget: true,
         source,
       });
+      client.send({
+        type: 'patch.spawn',
+        sourceChatId: 'chat_payments',
+        hostId: 'd1',
+        folder: '/w',
+        prompt: 'spoof',
+        requestId: 'r-2',
+        source,
+      });
       await new Promise((r) => setTimeout(r, 100));
       const sent = h.hostLink.sent
         .map((s) => s.event as { type: string; source?: unknown })
-        .filter((e) => e.type === 'chat.input' || e.type === 'patch.send_to');
-      expect(sent.map((e) => e.type).sort()).toEqual(['chat.input', 'patch.send_to']);
-      expect(sent.map((e) => e.source)).toEqual([undefined, undefined]);
+        .filter((e) => ['chat.input', 'patch.send_to', 'patch.spawn'].includes(e.type));
+      expect(sent.map((e) => e.type).sort()).toEqual([
+        'chat.input',
+        'patch.send_to',
+        'patch.spawn',
+      ]);
+      expect(sent.map((e) => e.source)).toEqual([undefined, undefined, undefined]);
       await client.close();
     } finally {
       await h.close();
