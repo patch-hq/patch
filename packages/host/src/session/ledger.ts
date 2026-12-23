@@ -73,6 +73,31 @@ export function isRestrictedEntry(entry: LedgerEntry): boolean {
   return entry.turn.restricted === true || isRestrictedSource(entry.turn.job);
 }
 
+/**
+ * Whether the latest prompted turn of the chat was a restricted one. What follows it, a turn the
+ * agent opens by itself or a process it left running, is restricted until the next one begins.
+ */
+export function latestTurnRestricted(chatDir: string): boolean {
+  if (!existsSync(chatDir)) return false;
+  let latest: LedgerEntry | undefined;
+  for (const file of readdirSync(chatDir).filter((f) => /^session(\..+)?\.json$/.test(f))) {
+    // The ledger is in the order its turns run. One only waiting has not begun, and one withdrawn
+    // unrestricted may never have, so neither lifts anything.
+    const last = readEntries(join(chatDir, file))
+      .reverse()
+      .find(
+        (e) =>
+          e.state !== 'accepted' &&
+          (isRestrictedEntry(e) ||
+            e.took === true ||
+            e.state === 'started' ||
+            e.state === 'completed'),
+      );
+    if (last && (!latest || last.acceptedAt > latest.acceptedAt)) latest = last;
+  }
+  return latest !== undefined && isRestrictedEntry(latest);
+}
+
 /** How many finished entries are kept for dedupe; older ones are still in the chat's log. */
 export const KEPT_FINISHED = 100;
 

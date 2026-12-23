@@ -392,7 +392,7 @@ export class Delegates {
         message: 'You were paused. Carry on from where you stopped.',
         localId: randomUUID(),
         origin: 'machine',
-        ...(this.host.permissionMode.wasRestricted(id) ? { restricted: true as const } : {}),
+        ...(this.host.permissionMode.restrictedNow(id) ? { restricted: true as const } : {}),
       })
       .catch((err: unknown) =>
         this.host.events.backgroundFailure(id, 'patch_delegate: resume failed', err),
@@ -604,7 +604,7 @@ export class Delegates {
 
   /** Deliver a host message into the parent; dropped when the parent is gone. */
   private deliver(parentChatId: string, message: string, from: string): void {
-    const restricted = this.host.permissionMode.wasRestricted(from);
+    const restricted = this.host.permissionMode.restrictedNow(from);
     if (!this.host.startup.ensureLoaded(parentChatId)) {
       this.host.logger.warn(
         { parentChatId },
