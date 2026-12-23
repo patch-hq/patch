@@ -406,7 +406,7 @@ jobs:
   mac:
     needs: [gate]
     if: github.repository == 'patch-hq/patch'
-    runs-on: macos-15
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     # Normally ~10 minutes. Without a limit a hung step held the release queue
     # (one run at a time) for GitHub's default six hours, and every newer
     # release waited behind it until it was cancelled.
