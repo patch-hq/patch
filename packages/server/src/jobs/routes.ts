@@ -26,7 +26,7 @@ import { ADDRESS_ID_REGEX, type AddressBook } from './webhook/addresses.js';
 import { WebhookAddressPatch } from '@patch/wire/jobs';
 import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './types.js';
 import type { OutsideAccess } from '@patch/wire/jobs';
-import { PERSONS_APP } from './outside-access.js';
+import { lastShownTo, PERSONS_APP, shownTo } from './outside-access.js';
 import { JobLogs } from './logs.js';
 import { JOB_ID_REGEX, JOB_LOG_MAX_LIMIT } from './logs.js';
 import type { JobAlerts } from './alerts.js';
@@ -206,14 +206,16 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     const book = deps.addresses;
     app.get(
       '/api/addresses',
-      authed(deps.registry, async () => ({ addresses: book.listAddresses() })),
+      authed(deps.registry, async (_req, _reply, auth) => ({
+        addresses: book.listAddresses().map((a) => shownTo(a, auth)),
+      })),
     );
     app.get(
       '/api/addresses/:id',
-      authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+      authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
         const a = ADDRESS_ID_REGEX.test(req.params.id) ? book.getAddress(req.params.id) : null;
         if (!a) return reply.code(404).send({ error: 'address not found' });
-        return reply.code(200).send(a);
+        return reply.code(200).send(shownTo(a, auth));
       }),
     );
     app.patch(
@@ -228,11 +230,10 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
           return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
         }
         try {
-          return reply.code(200).send(
-            book.patchAddress(req.params.id, parsed.data, {
-              person: PERSONS_APP.has(auth.surfaceKind),
-            }),
-          );
+          const changed = book.patchAddress(req.params.id, parsed.data, {
+            person: PERSONS_APP.has(auth.surfaceKind),
+          });
+          return reply.code(200).send(shownTo(changed, auth));
         } catch (err) {
           if (err instanceof JobValidationError) {
             return reply.code(400).send({
@@ -488,7 +489,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     '/api/jobs/:id/webhooks',
     authed<{ Params: { id: string }; Querystring: { limit?: string } }>(
       deps.registry,
-      async (req, reply) => {
+      async (req, reply, auth) => {
         if (!JOB_ID_REGEX.test(req.params.id)) {
           return reply.code(400).send({ error: 'invalid jobId' });
         }
@@ -504,14 +505,18 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
           ? Math.min(JOB_LOG_MAX_LIMIT, Math.max(1, Number(rawLimit) || 50))
           : 50;
         const t = deps.jobs.get(req.params.id)?.trigger;
-        return reply.code(200).send({
-          webhooks: deps.jobLogs.readWebhooks(req.params.id, limit),
-          // The last request belongs to the address the job listens on.
-          last:
-            t?.type === 'webhook' && t.address !== undefined
-              ? deps.jobLogs.readLast(t.address)
-              : {},
-        });
+        // The last request belongs to the address the job listens on.
+        const last =
+          t?.type === 'webhook' && t.address !== undefined
+            ? lastShownTo(
+                deps.jobLogs.readLast(t.address),
+                deps.addresses?.getAddress(t.address) ?? null,
+                auth,
+              )
+            : {};
+        return reply
+          .code(200)
+          .send({ webhooks: deps.jobLogs.readWebhooks(req.params.id, limit), last });
       },
     ),
   );
