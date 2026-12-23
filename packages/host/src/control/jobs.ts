@@ -200,7 +200,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       throw refuse(400, 'invalid_input', err);
     }
     const { secret, expiresAt } = plan;
-    const job = await jobCall(() => deps.jobs.create(marked(body.chatId, plan.job)));
+    const job = await jobCall(() => deps.jobs.create(marked(req, plan.job)));
     return {
       ok: true,
       id: job.id,

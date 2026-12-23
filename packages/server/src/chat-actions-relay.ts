@@ -191,7 +191,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       respond({ queued: true, targetWasArchived, held: { hostName: registry.hostLabel(ownerId) } });
       return;
     }
-    if (event.restricted && hostLink.protocolOf(ownerId) < RESTRICTING_PROTOCOL) {
+    if (event.restricted && !restricts(ownerId)) {
       refuse({
         code: 'capability_unsupported',
         message: `${registry.hostLabel(ownerId)} is too old to restrict a message from a restricted chat. Update it. Nothing was sent.`,
