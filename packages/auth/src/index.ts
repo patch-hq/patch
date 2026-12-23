@@ -185,9 +185,12 @@ export {
   ReleaseRefused,
   verifyRelease,
   checkReleaseFile,
+  checkPinned,
   checkReleaseIsNewer,
   compareVersions,
   type ReleaseManifest,
   type ReleaseFile,
   type ReleaseHost,
 } from './release.js';
+
+export { PINS, downloadPinned, type PinnedDownload } from './pins.js';

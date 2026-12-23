@@ -97,7 +97,7 @@ test('a typed code that has run out is re-made one request at a time, not every 
     return r.fulfill({
       json: {
         nonce: `c${computerMints}`,
-        code: first ? '7KQ–M4X' : '9AB–CDE',
+        code: first ? '7KQ–M4X2P' : '9AB–CDEFG',
         expiresAt: Date.now() + (first ? 1500 : 300_000),
       },
     });
@@ -105,9 +105,9 @@ test('a typed code that has run out is re-made one request at a time, not every 
   await page.goto(settingsUrl('devices'));
   await page.getByTestId('link-device-open').click();
   await page.getByTestId('link-device-computer').click();
-  await expect(page.getByTestId('link-device-short')).toHaveText('7KQ–M4X');
+  await expect(page.getByTestId('link-device-short')).toHaveText('7KQ–M4X2P');
   // It runs out; the new one takes 3.5s, during which nothing else is asked.
-  await expect(page.getByTestId('link-device-short')).toHaveText('9AB–CDE', { timeout: 15_000 });
+  await expect(page.getByTestId('link-device-short')).toHaveText('9AB–CDEFG', { timeout: 15_000 });
   expect(computerMints).toBe(2);
   expect(overlapped).toBe(false);
 });

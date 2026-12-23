@@ -1,6 +1,6 @@
 // Auth + presence REST endpoints.
 
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { ulid } from 'ulid';
@@ -31,11 +31,12 @@ import type { SpeechEngineStore } from './speech-engines.js';
 import {
   encodePairingUri,
   formatShortCode,
-  parseShortCode,
   SharedSettingsPatch,
   type PairingRelay,
   type WireEvent,
 } from '@patch/wire';
+import { openTypedCode, sealTypedCode } from '@patch/auth/typed-code';
+import { PAIR_SLOT_RE } from '@patch/relay';
 import { join } from 'node:path';
 import { SignInRequestStore, signInCaller, TooManySignInRequestsError } from './signin-requests.js';
 import type { DeviceNetworks } from './device-networks.js';
@@ -124,16 +125,16 @@ const AccountBootstrapBody = z
   })
   .strict();
 
-const PairCodeBody = z
+const PairCodeStartBody = z
+  .object({ slot: z.string().regex(PAIR_SLOT_RE), request: z.string().min(1).max(1024) })
+  .strict();
+const PairCodeFinishBody = z
   .object({
-    code: z.string().min(1),
-    devicePublicKey: z.string().min(1),
-    clientType: ClientTypeSchema,
-    deviceId: DeviceIdSchema,
-    label: z.string().min(1).optional(),
+    attempt: z.string().min(1).max(64),
+    proof: z.string().min(1).max(1024),
+    sealed: z.string().min(1).max(4096),
   })
   .strict();
-
 /** The server's own public address (no trailing slash), or ''. */
 function serverPublicUrl(): string {
   return (process.env['PATCH_PUBLIC_URL'] ?? process.env['PATCH_SERVER_URL'] ?? '').replace(
@@ -153,6 +154,9 @@ const PairCompleteBody = z
     label: z.string().min(1).optional(),
   })
   .strict();
+
+/** What a typed code's device seals with the session key: a pairing without its nonce. */
+const PairCodeDeviceBody = PairCompleteBody.omit({ nonce: true });
 
 const SignInRequestBody = z
   .object({
@@ -518,21 +522,29 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       // reaches this server through the relay: with no relay there is nothing for it to resolve through.
       let shortCode: string | undefined;
       if (wantsShort.data.short) {
-        // Held through the relay channel when the server has one, else at its public address.
-        const claimSlot = deps.relay
-          ? (slot: string, expiresAt: number) => deps.relay!.claimSlot(slot, expiresAt)
-          : deps.directSlots && serverPublicUrl()
-            ? (slot: string, expiresAt: number) => deps.directSlots!.claim(slot, expiresAt)
+        // Held through the relay channel when the server has one, else at its public
+        // address. The code is registered to whichever of the two a device connects to.
+        const publicAddress = serverPublicUrl();
+        const at = deps.relay
+          ? {
+              server: { serverKey: deps.relay.info().serverKey },
+              claim: (slot: string) => deps.relay!.claimSlot(slot, created.expiresAt),
+            }
+          : deps.directSlots && publicAddress
+            ? {
+                server: { server: publicAddress },
+                claim: (slot: string) => deps.directSlots!.claim(slot, created.expiresAt),
+              }
             : null;
-        if (!claimSlot) {
+        if (!at) {
           return reply.code(409).send({
             error:
               'A typed code needs this server to have a public address (PATCH_PUBLIC_URL) or a relay (PATCH_RELAY_URL), and it has neither.',
           });
         }
-        const issued = shortCodes.issue(created.nonce, created.expiresAt, now());
+        const issued = await shortCodes.issue(created.nonce, created.expiresAt, at.server, now());
         try {
-          await claimSlot(issued.slot, created.expiresAt);
+          await at.claim(issued.slot);
         } catch (e) {
           shortCodes.drop(issued.slot);
           return reply.code(502).send({ error: (e as Error).message });
@@ -562,20 +574,19 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // The pairing both routes below end in: the nonce (typed as a short code or
   // scanned) is checked, and the new surface's credential minted.
   const finishPairing = async (
-    reply: FastifyReply,
     input: unknown,
     onPaired?: () => void,
-  ): Promise<FastifyReply> => {
+  ): Promise<{ status: number; body: Record<string, unknown> }> => {
     const account = deps.registry.getAccount();
     if (!account) {
-      return reply.code(400).send({ error: 'no account bootstrapped' });
+      return { status: 400, body: { error: 'no account bootstrapped' } };
     }
     const parsed = PairCompleteBody.safeParse(input);
     if (!parsed.success) {
-      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      return { status: 400, body: { error: 'invalid body', issues: parsed.error.issues } };
     }
     if (!isValidEd25519PublicKey(parsed.data.devicePublicKey)) {
-      return reply.code(400).send({ error: 'invalid devicePublicKey' });
+      return { status: 400, body: { error: 'invalid devicePublicKey' } };
     }
     const surfaceKind = CLIENT_TYPE_TO_SURFACE_KIND[parsed.data.clientType];
     // ClientTypeSchema's enum is exactly CLIENT_TYPE_TO_SURFACE_KIND's key
@@ -583,7 +594,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     // API; defensive-only against the two falling out of sync.
     /* v8 ignore next 3 */
     if (!surfaceKind) {
-      return reply.code(400).send({ error: `unsupported clientType: ${parsed.data.clientType}` });
+      return {
+        status: 400,
+        body: { error: `unsupported clientType: ${parsed.data.clientType}` },
+      };
     }
     const accountPrivateKey = deps.registry.getAccountPrivateKey();
     if (!accountPrivateKey) {
@@ -608,7 +622,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       });
     } catch (e) {
       if (isClientPairingError(e)) {
-        return reply.code(400).send({ error: (e as Error).message });
+        return { status: 400, body: { error: (e as Error).message } };
       }
       throw e;
     }
@@ -626,11 +640,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     });
     deps.disconnectSurface?.(result.surfaceId);
     deps.logger.info({ surfaceId: result.surfaceId, surfaceKind }, 'surface paired');
-    return reply.code(200).send({
-      credential: result.credential,
-      accountId: account.accountId,
-      surfaceId: result.surfaceId,
-    });
+    return {
+      status: 200,
+      body: {
+        credential: result.credential,
+        accountId: account.accountId,
+        surfaceId: result.surfaceId,
+      },
+    };
   };
 
   // ---- POST /api/auth/pair/complete ----
@@ -641,7 +658,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.post(
     '/api/auth/pair/complete',
     { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
-    (req, reply) => finishPairing(reply, req.body),
+    async (req, reply) => {
+      const out = await finishPairing(req.body);
+      return reply.code(out.status).send(out.body);
+    },
   );
 
   // ---- POST /api/auth/renew ----
@@ -733,41 +753,72 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     }),
   );
 
-  // ---- POST /api/auth/pair/code ----
-  // The same, for a device that was given a short code to type (spec/10 § Surface
-  // linking) instead of a nonce. It arrives through the relay's encrypted
-  // session, so the relay never sees the secret half. NO bearer: the typed code
-  // is the capability. Few tries (the per-address limit sees every relayed device
-  // as the one loopback address, so it is a limit on the server as a whole), and a
-  // code is gone after five wrong ones.
+  // ---- POST /api/auth/pair/code/start and /finish ----
+  // The same, for a device that was given a short code to type (spec/10 § Short
+  // pairing code) instead of a nonce. The code never arrives: the two requests
+  // are a key exchange proving the device has it, and what follows the proof is
+  // sealed with the exchange's session key. NO bearer: the code is the
+  // capability. Every start is a guess, and `ShortCodeStore` counts them.
+  const CODE_GONE = 'That code has expired or been used. Make a new one on your other device.';
   app.post(
-    '/api/auth/pair/code',
+    '/api/auth/pair/code/start',
     { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (req, reply) => {
-      const parsed = PairCodeBody.safeParse(req.body);
+      const parsed = PairCodeStartBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      let code;
+      let begun;
       try {
-        code = parseShortCode(parsed.data.code);
+        begun = await shortCodes.start(parsed.data.slot, parsed.data.request, now());
       } catch (e) {
-        return reply.code(400).send({ error: (e as Error).message });
+        deps.logger.warn(
+          { slot: parsed.data.slot, err: (e as Error).message },
+          'pairing code: bad message',
+        );
+        return reply.code(400).send({ error: 'not a pairing-code message' });
       }
-      const redeemed = shortCodes.redeem(code, now());
-      if (!redeemed.ok) {
-        deps.logger.warn({ slot: code.slot, reason: redeemed.reason }, 'pairing code refused');
-        return reply.code(redeemed.reason === 'wrong' ? 400 : 410).send({
-          error:
-            redeemed.reason === 'wrong'
-              ? 'That code is not right. Check it and try again.'
-              : 'That code has expired or been used. Make a new one on your other device.',
-        });
+      if (!begun) return reply.code(410).send({ error: CODE_GONE });
+      return reply.code(200).send(begun);
+    },
+  );
+
+  app.post(
+    '/api/auth/pair/code/finish',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const parsed = PairCodeFinishBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const { code: _typed, ...rest } = parsed.data;
-      return finishPairing(reply, { ...rest, nonce: redeemed.nonce }, () =>
-        shortCodes.consume(code.slot),
+      const proved = await shortCodes.finish(parsed.data.attempt, parsed.data.proof, now());
+      if (!proved.ok) {
+        deps.logger.warn({ reason: proved.reason }, 'pairing code refused');
+        return proved.reason === 'wrong'
+          ? reply.code(400).send({ error: 'That code is not right. Check it and try again.' })
+          : reply.code(410).send({ error: CODE_GONE });
+      }
+      let opened: unknown;
+      try {
+        opened = openTypedCode(proved.sessionKey, 'device', parsed.data.sealed);
+      } catch (e) {
+        deps.logger.warn({ err: (e as Error).message }, 'pairing code: the device key was altered');
+        return reply.code(400).send({ error: 'the message was altered on the way' });
+      }
+      const device = PairCodeDeviceBody.safeParse(opened);
+      if (!device.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: device.error.issues });
+      }
+      const out = await finishPairing({ ...device.data, nonce: proved.nonce }, () =>
+        shortCodes.drop(proved.slot),
       );
+      return reply
+        .code(out.status)
+        .send(
+          out.status === 200
+            ? { sealed: sealTypedCode(proved.sessionKey, 'server', out.body) }
+            : out.body,
+        );
     },
   );
 
