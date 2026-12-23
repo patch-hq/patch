@@ -10,6 +10,7 @@ import {
   generateUserKeypair,
   mintSurfaceCredential,
   mintDaemonKey,
+  verifyHostRegistration,
   renewSurfaceCredential,
   bindDeviceKey,
   InMemoryPairingNonceStore,
@@ -202,6 +203,8 @@ const HostRegisterCompleteBody = z
      * registry records WHICH host took this registration slot.
      */
     publicKey: z.string().min(1),
+    /** `signHostRegistration` over the four fields above. Optional here so its absence is named. */
+    signature: z.string().min(1).optional(),
   })
   .strict();
 
@@ -215,46 +218,30 @@ const HOST_JOIN_CODE_TTL_MS = 15 * 60 * 1000;
 /** How long a slot is kept past its expiry, so a late attempt hears "expired" or "used", not "unknown". */
 const HOST_REGISTER_SLOT_KEEP_MS = 60 * 60 * 1000;
 
-/** Awaiter for a `register/await` long-poll, resolved when complete posts. */
-interface HostRegisterAwaiter {
-  resolve: (daemonKey: string | null) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-
 /**
- * In-memory store for in-flight host registrations. Keyed by nonce. A slot is
- * ONLY ever created by the authenticated `daemon/pair/start` route (spec/10 §
- * Host registration — the window is opened from a linked surface). The
- * scanning host claims its own id at `register/complete`; the store relays
- * the minted `daemonKey` from `complete` to the long-polling `await`.
+ * In-memory store for host registration codes. Keyed by nonce. A slot is ONLY
+ * ever created by an authenticated route (spec/10 § Host registration — the
+ * window is opened from a linked surface). It never holds a credential: the
+ * daemonKey goes out once, in the answer to the request that redeemed the code.
  */
 interface HostRegisterEntry {
-  /**
-   * The hostId bound to this nonce. `null` until the scanning host claims
-   * its own id at `register/complete`.
-   */
-  hostId: string | null;
   expiresAt: number;
-  /** A host has registered with this code. It registers no other, whatever happens to the key. */
-  redeemed?: true;
-  /** The registered host's key, until that host collects it: it is handed over once. */
-  daemonKey?: string;
-  awaiters: HostRegisterAwaiter[];
+  /** Set as the code is redeemed: a code registers exactly one host. */
+  used: boolean;
 }
 
 class HostRegisterStore {
   private readonly entries = new Map<string, HostRegisterEntry>();
 
   /**
-   * Reserve a surface-initiated registration slot with no hostId yet — the
-   * scanning host supplies its id at `register/complete`. This is the ONLY
-   * way to open a registration window, and it is reachable only behind
-   * `authed` on `daemon/pair/start` (H1: an unauthenticated caller can no
-   * longer self-issue a registration nonce).
+   * Reserve a surface-initiated registration slot — the host supplies its id at
+   * `register/complete`. This is the ONLY way to open a registration window,
+   * and it is reachable only behind `authed` (H1: an unauthenticated caller
+   * cannot self-issue a registration nonce).
    */
   putPending(nonce: string, expiresAt: number, nowMs: number): void {
     this.sweep(nowMs);
-    this.entries.set(nonce, { hostId: null, expiresAt, awaiters: [] });
+    this.entries.set(nonce, { expiresAt, used: false });
   }
 
   get(nonce: string, nowMs: number): HostRegisterEntry | undefined {
@@ -267,61 +254,6 @@ class HostRegisterStore {
     for (const [nonce, entry] of this.entries) {
       if (entry.expiresAt + HOST_REGISTER_SLOT_KEEP_MS <= nowMs) this.entries.delete(nonce);
     }
-  }
-
-  /**
-   * Atomically return-and-remove the slot for `nonce` in ONE synchronous step
-   * (M3 TOCTOU: closes the double-spend window before the async mint at
-   * `register/complete`). Returns the slot if present (and removes it); the
-   * caller must `restore` it if the subsequent mint fails so a transient mint
-   * error doesn't burn a legitimate registration window.
-   */
-  take(nonce: string): HostRegisterEntry | undefined {
-    const entry = this.entries.get(nonce);
-    // The route's only call site always `get()`s (peek) the same nonce
-    // immediately before `take()`-ing it, synchronously with no intervening
-    // await — so this can't observe an entry vanishing in between.
-    /* v8 ignore next */
-    if (entry === undefined) return undefined;
-    this.entries.delete(nonce);
-    return entry;
-  }
-
-  /** Re-insert a previously taken slot (failed mint — DoS resistance). */
-  restore(nonce: string, entry: HostRegisterEntry): void {
-    this.entries.set(nonce, entry);
-  }
-
-  /**
-   * The host has registered: hand its key to the request already waiting for it,
-   * or keep it for one TTL for the host to collect. Either way it leaves once.
-   */
-  complete(nonce: string, entry: HostRegisterEntry, daemonKey: string, nowMs: number): void {
-    entry.redeemed = true;
-    entry.expiresAt = nowMs + HOST_REGISTER_NONCE_TTL_MS;
-    this.entries.set(nonce, entry);
-    const [first, ...others] = entry.awaiters.splice(0, entry.awaiters.length);
-    if (first === undefined) {
-      entry.daemonKey = daemonKey;
-      return;
-    }
-    clearTimeout(first.timer);
-    first.resolve(daemonKey);
-    for (const a of others) {
-      clearTimeout(a.timer);
-      a.resolve(null);
-    }
-  }
-
-  /** The registered host's key, the one time it is asked for. */
-  collect(entry: HostRegisterEntry): string | undefined {
-    const key = entry.daemonKey;
-    delete entry.daemonKey;
-    return key;
-  }
-
-  addAwaiter(nonce: string, awaiter: HostRegisterAwaiter): void {
-    this.entries.get(nonce)?.awaiters.push(awaiter);
   }
 }
 
@@ -1376,7 +1308,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
 
   // ---- POST /api/auth/daemon/join/start ----
   // Add a computer or server (spec/10 § Host registration): one command a
-  // person runs on the other machine. It carries a single-use code, good for 15
+  // person runs on the other machine. It carries, in the environment so no
+  // process argument holds it, a single-use code, good for 15
   // minutes, that is the whole authorisation — no paste, no approve. Where the
   // machine fetches from depends on how it can reach this server: its public
   // address when it has one, else the relay (the server is then on a laptop, and
@@ -1426,14 +1359,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       joinProgress.open(created.nonce, expiresAt);
       deps.logger.info({ nonce: created.nonce.slice(0, 8) + '…' }, 'host join code issued');
       const command = publicUrl
-        ? `curl -fsSL ${publicUrl}/api/daemon/install.sh | sh -s -- --join ${created.nonce}`
-        : `curl -fsSL https://github.com/${RELEASE_REPO}/releases/download/${tag}/install-host.sh | sh -s -- --join '${encodePairingUri(
+        ? `curl -fsSL ${publicUrl}/api/daemon/install.sh | PATCH_JOIN_CODE='${created.nonce}' sh`
+        : `curl -fsSL https://github.com/${RELEASE_REPO}/releases/download/${tag}/install-host.sh | PATCH_JOIN_CODE='${encodePairingUri(
             {
               nonce: created.nonce,
               relay: (deps.relay as { info(): PairingRelay }).info(),
               release: tag as string,
             },
-          )}'`;
+          )}' sh`;
       return reply.code(200).send({
         code: created.nonce,
         expiresAt,
@@ -1443,15 +1376,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     }),
   );
 
-  // ---- GET /api/auth/daemon/join/status?code=<code> ----
+  // ---- POST /api/auth/daemon/join/status {code} ----
   // What the machine running the command has reported so far, for the surface
-  // that showed it.
-  app.get(
+  // that showed it. A POST so the code is never in a URL, which request logs keep.
+  app.post(
     '/api/auth/daemon/join/status',
     authed(deps.registry, async (req, reply) => {
-      const code = (req.query as { code?: unknown })?.code;
+      const code = (req.body as { code?: unknown } | undefined)?.code;
       if (typeof code !== 'string' || code.length === 0) {
-        return reply.code(400).send({ error: 'code query param required' });
+        return reply.code(400).send({ error: 'code is required' });
       }
       const entry = joinProgress.get(code, now());
       if (entry === undefined) return reply.code(404).send({ error: 'unknown code' });
@@ -1465,6 +1398,17 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         expiresAt: entry.expiresAt,
       });
     }),
+  );
+
+  // A surface from before the code left the URL. It is told why, not "unknown code".
+  app.get(
+    '/api/auth/daemon/join/status',
+    authed(deps.registry, async (_req, reply) =>
+      reply.code(426).send({
+        error: 'update_required',
+        message: 'Update Patch on this device to follow the install',
+      }),
+    ),
   );
 
   // ---- POST /api/auth/daemon/join/progress ----
@@ -1493,9 +1437,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // The host scanned the QR shown by a linked surface (the ONLY way a
   // registration window is opened — see `daemon/pair/start`, authed-gated)
   // and POSTs its chosen { hostId, label } against that surface-issued nonce.
-  // The SERVER is the credential authority: it MINTS the daemonKey with the
-  // account private key, registers the host identity, and stashes the
-  // credential for the host's long-poll.
+  // The host signs what it submits with its own key. The SERVER is the
+  // credential authority: it MINTS the daemonKey with the account private key,
+  // registers the host identity and answers THIS request with the credential.
+  // Nothing keeps it for anyone to collect later.
   //
   // H1: there is NO self-issued registration nonce. A nonce only exists if an
   // authenticated linked surface created a pending slot at `daemon/pair/start`,
@@ -1513,6 +1458,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
+      const { signature, ...registration } = parsed.data;
+      if (signature === undefined) {
+        return reply.code(400).send({
+          error:
+            'this installer is older than the server: copy a fresh command from Add a computer or server. ' +
+            'If that says the same, the server has not fetched its matching host build yet, so try again in a few minutes',
+          code: 'installer_outdated',
+        });
+      }
       // Any number of hosts may register against one account (spec/01), so a
       // second host is ADDED, not refused. Re-registering an id that is
       // already live IS refused: silently supplanting a running host would
@@ -1529,6 +1483,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!isValidEd25519PublicKey(parsed.data.publicKey)) {
         return reply.code(400).send({ error: 'invalid publicKey' });
       }
+      // The machine redeeming the code proves it holds the key it registers.
+      if (!verifyHostRegistration(registration, signature)) {
+        return reply.code(400).send({ error: 'invalid host signature', code: 'bad_signature' });
+      }
       // Validate the surface-issued slot BEFORE atomically taking it (so a
       // bad/expired/forged nonce never disturbs a legitimate window).
       const peek = hostRegisterStore.get(parsed.data.nonce, now());
@@ -1537,30 +1495,17 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         // reports this verbatim, so it names a cause rather than a status code.
         return reply.code(400).send({ error: 'unknown code', code: 'nonce_unknown' });
       }
-      // A slot that already relayed a daemonKey has been REDEEMED. It is kept
-      // (the host long-polls it for the credential), so it must be refused
-      // here explicitly — otherwise a second host could redeem one code.
-      // Checked before expiry: "already used" is the truer answer for a code
+      // A redeemed slot is kept so it is refused as used. Checked before expiry: "already used" is the truer answer for a code
       // that was used and has since also aged out.
-      if (peek.redeemed) {
+      if (peek.used) {
         return reply.code(400).send({ error: 'code already used', code: 'nonce_used' });
       }
       if (peek.expiresAt <= now()) {
         return reply.code(400).send({ error: 'code expired', code: 'nonce_expired' });
       }
-      // M3 TOCTOU: atomically reserve-and-remove the slot before the async
-      // mint. Concurrent completes race here; exactly one gets the slot back.
-      const entry = hostRegisterStore.take(parsed.data.nonce);
-      // peek (above) found the slot synchronously with no intervening await,
-      // so take() cannot come back empty here — unreachable via the public
-      // API in Node's single-threaded execution model; defensive-only
-      // against a future refactor that adds an await between peek and take.
-      /* v8 ignore next 3 */
-      if (!entry) {
-        return reply.code(400).send({ error: 'unknown nonce' });
-      }
-      // The scanning host claims its own id against the surface-issued slot.
-      entry.hostId = parsed.data.hostId;
+      // M3 TOCTOU: claim the code in the same synchronous step as the checks,
+      // before the async mint. Concurrent completes race here; one wins.
+      peek.used = true;
 
       const accountPrivateKey = deps.registry.getAccountPrivateKey();
       if (!accountPrivateKey) {
@@ -1577,7 +1522,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         });
       } catch (e) {
         // A failed mint must not burn the legitimate registration window.
-        hostRegisterStore.restore(parsed.data.nonce, entry);
+        peek.used = false;
         throw e;
       }
 
@@ -1590,46 +1535,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         reported: false,
       });
       await deps.hostRegistered?.(parsed.data.hostId);
-      hostRegisterStore.complete(parsed.data.nonce, entry, daemonKey, now());
       joinProgress.report(parsed.data.nonce, {
         stage: 'connected',
         hostId: parsed.data.hostId,
         name: parsed.data.label,
       });
       deps.logger.info({ hostId: parsed.data.hostId }, 'host registered');
-      return reply.code(200).send({ ok: true });
+      return reply.code(200).send({ daemonKey });
     },
   );
-
-  // ---- GET /api/auth/daemon/register/await?nonce=<nonce> ----
-  // The host long-polls here after showing the QR; resolves with the
-  // daemonKey once `complete` relays it. 404 unknown nonce, 408 on timeout.
-  app.get('/api/auth/daemon/register/await', async (req, reply) => {
-    const nonce = (req.query as { nonce?: unknown })?.nonce;
-    if (typeof nonce !== 'string' || nonce.length === 0) {
-      return reply.code(400).send({ error: 'nonce query param required' });
-    }
-    const entry = hostRegisterStore.get(nonce, now());
-    if (!entry) {
-      return reply.code(404).send({ error: 'unknown nonce' });
-    }
-    if (entry.redeemed) {
-      const collected = entry.expiresAt > now() ? hostRegisterStore.collect(entry) : undefined;
-      return collected === undefined
-        ? reply.code(410).send({ error: 'code already used or expired' })
-        : reply.code(200).send({ daemonKey: collected });
-    }
-    // Long-poll until complete relays the credential or the nonce TTL elapses.
-    const waitMs = Math.max(0, entry.expiresAt - now());
-    const daemonKey = await new Promise<string | null>((resolve) => {
-      const timer = setTimeout(() => resolve(null), waitMs);
-      hostRegisterStore.addAwaiter(nonce, { resolve: (k) => resolve(k), timer });
-    });
-    if (daemonKey === null) {
-      return reply.code(408).send({ error: 'registration timed out' });
-    }
-    return reply.code(200).send({ daemonKey });
-  });
 
   return { nonceStore };
 }
