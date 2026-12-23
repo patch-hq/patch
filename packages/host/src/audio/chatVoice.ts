@@ -117,6 +117,8 @@ export interface ChatVoice {
    * `open` is false when no call is open on `fromChatId`.
    */
   moveCall(fromChatId: string, chat: string, message?: string): Promise<MoveCallOutcome>;
+  /** The id of the one chat a name or id means to a call on `fromChatId`; rejects with a `ChatLookupError` for none or several. */
+  chatNamed(fromChatId: string, chat: string): Promise<string>;
   /**
    * End the call open on a chat as the agent ending it (`patch_end_call`): an app call held by this
    * host's audio server, or a direct call, whose line is on its device and which ends by its record.
@@ -923,6 +925,8 @@ export function createChatVoice(deps: {
       deps.endDirectCall(directCallId);
       return true;
     },
+
+    chatNamed: async (fromChatId, chat) => (await deps.lookup.resolve(chat, fromChatId)).chatId,
 
     async moveCall(fromChatId, chat, message): Promise<MoveCallOutcome> {
       const [sessionId] = deps.openCallIdsOn(fromChatId);

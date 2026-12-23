@@ -7,6 +7,7 @@ import pino from 'pino';
 import { encode, type WireEvent } from '@patch/wire';
 import { registerChatActionRelay } from '../src/chat-actions-relay.js';
 import type { ChatState } from '../src/chat-state.js';
+import { reachGate } from '../src/reach-gate.js';
 import { meantByHost, readableByHost } from '../src/host-protocol-19.js';
 import type { Registry } from '../src/registry.js';
 import { newLink } from './host-link-fixture.js';
@@ -54,18 +55,19 @@ function setup(protocol: { a: number; b: number }, attachB = true) {
     'chat-a2': { hostId: 'a', name: 'Payments' },
     'chat-b': { hostId: 'b', name: null },
   };
+  const chatState = {
+    open: async (id: string) =>
+      rows[id] ? { chatId: id, status: 'active', ...rows[id] } : undefined,
+  } as unknown as ChatState;
   registerChatActionRelay({
     logger: pino({ level: 'silent' }),
     hostLink: link,
-    chatState: {
-      open: async (id: string) =>
-        rows[id] ? { chatId: id, status: 'active', ...rows[id] } : undefined,
-    } as unknown as ChatState,
+    chatState,
     registry: {
       isRegisteredHost: () => true,
       hostLabel: (id: string) => id,
     } as unknown as Registry,
-    agentsControlChats: () => true,
+    gate: reachGate(chatState, () => true),
   });
   const a = new FakeSocket();
   const b = new FakeSocket();

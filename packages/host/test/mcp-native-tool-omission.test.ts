@@ -7,12 +7,12 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { patchToolsOmittedFor } from '@patch/wire';
 import { buildPatchToolsServer, parseOmitToolsArg } from '../src/mcp.js';
+import { testChatToken } from './helpers/controlDeps.js';
 
 async function toolNames(omitTools: readonly string[]): Promise<string[]> {
   const server = buildPatchToolsServer({
     hostSocketPath: '/nonexistent.sock',
-    chatId: 'c1',
-    localKey: 'k',
+    chatToken: testChatToken('c1'),
     omitTools,
   });
   const [ct, st] = InMemoryTransport.createLinkedPair();

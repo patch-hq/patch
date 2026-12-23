@@ -18,7 +18,7 @@ describe('UdsClient.stream', () => {
     });
     await new Promise<void>((r) => srv.listen(sock, r));
     const got: unknown[] = [];
-    await new UdsClient({ socketPath: sock, localKey: 'k' }).stream('/server-events', (l) => {
+    await new UdsClient({ socketPath: sock, bearer: 'k' }).stream('/server-events', (l) => {
       got.push(l);
       return got.length < 3;
     });
@@ -36,7 +36,7 @@ describe('UdsClient.stream', () => {
     });
     await new Promise<void>((r) => srv.listen(sock, r));
     await assert.rejects(
-      new UdsClient({ socketPath: sock, localKey: 'k' }).stream('/server-events', () => {}),
+      new UdsClient({ socketPath: sock, bearer: 'k' }).stream('/server-events', () => {}),
       /link is offline/,
     );
     srv.close();

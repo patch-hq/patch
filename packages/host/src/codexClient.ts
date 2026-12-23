@@ -133,7 +133,7 @@ export class CodexClient {
       ) => Promise<{ accessToken: string; chatgptAccountId: string }>;
       /** An API-key account's key, handed to app-server at sign-in and written nowhere. */
       apiKey?: () => Promise<string>;
-      /** Added to app-server's environment: a model endpoint's key (`modelEndpoints.ts`). */
+      /** Added to app-server's environment: a model endpoint's key (`modelEndpoints.ts`), the chat's token. */
       env?: Record<string, string>;
       /** Each stderr line, ANSI-stripped and with token-shaped strings redacted. */
       onStderr?: (line: string) => void;

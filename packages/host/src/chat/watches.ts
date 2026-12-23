@@ -5,6 +5,7 @@ import type { RunningItem } from '@patch/wire';
 import { CodexRuntime } from '../codexRuntime.js';
 import { HARNESS_TRAITS } from '../harnesses.js';
 import { DEFAULT_CHECK_IN_MS, type WatchProgress, type WatchRecord } from '../watch.js';
+import { startUnder } from './confinement.js';
 import {
   WatchRefusedError,
   claudeSettingsFiles,
@@ -13,11 +14,11 @@ import {
 } from '../watchConfinement.js';
 import { chatDirOf, patchHomeOf } from '../meta.js';
 import type { ChatPart } from './context.js';
-import { ChatNotFoundError } from './errors.js';
 import { MAX_ENDED_ITEMS } from './running.js';
 
 export type ChatWatchesHost = ChatPart<
-  'lifecycle' | 'intake' | 'startup' | 'watch' | 'permissionMode'
+  'lifecycle' | 'intake' | 'startup' | 'watch' | 'permissionMode',
+  'agentsControlChats'
 >;
 
 /** A chat's durable background tasks (patch_watch): started, listed and stopped for the chat that owns them. */
@@ -72,7 +73,7 @@ export class ChatWatches {
     );
   }
 
-  /** `cwd` defaults to the chat's own folder: most watched commands keep building/testing its project. */
+  /** Runs in the chat's own folder, or in `cwd` where the chat may start work there. */
   start(
     chatId: string,
     opts: {
@@ -86,11 +87,12 @@ export class ChatWatches {
     },
   ): WatchRecord {
     const { host } = this;
-    const state = host.chatState.get(chatId);
-    const meta = host.metaStore.read(chatId);
-    if (!state && !meta) throw new ChatNotFoundError(chatId);
-    const cwd = opts.cwd && opts.cwd.length > 0 ? opts.cwd : (state?.folder ?? meta?.folder);
-    if (!cwd) throw new Error(`startWatch: could not resolve a cwd for chat ${chatId}`);
+    const { folder: cwd } = startUnder(
+      'patch_watch',
+      host.chatState.require(chatId),
+      { folder: opts.cwd },
+      host.opts.agentsControlChats(),
+    );
     const rec = host.watch.start({ ...opts, chatId, cwd });
     host.logger.info({ chatId, taskId: rec.taskId }, 'watch: started');
     return rec;

@@ -13,7 +13,9 @@ type Spawned = Extract<WireEvent, { type: 'chat.spawned' }>;
 
 /** The row of a chat only `chat.spawned` has reported: nothing but where it lives. */
 export function spawnedRow(
-  event: Pick<Spawned, 'chatId' | 'hostId' | 'folder' | 'subagentOf'> & { model?: string },
+  event: Pick<Spawned, 'chatId' | 'hostId' | 'folder' | 'parentChatId' | 'subagentOf'> & {
+    model?: string;
+  },
   jobId: string | null,
   now: number,
 ): ChatSummary {
@@ -54,6 +56,7 @@ export function spawnedRow(
     branches: [rootBranch(event.chatId, now)],
     activeBranchId: rootBranchId(event.chatId),
     chatStatus: { state: 'idle', since: now },
+    ...(event.parentChatId !== undefined ? { parentChatId: event.parentChatId } : {}),
     ...(event.subagentOf !== undefined ? { subagentOf: event.subagentOf } : {}),
   };
 }

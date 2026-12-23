@@ -162,6 +162,13 @@ one's. A directory still on disk when a runner is started is what a crash left: 
 log is kept in `turn-failures/` and it is cleared. An install never prunes a version
 folder a live runner started from.
 
+A process's tools server speaks the control-socket contract of the build that started it
+(§ Control IPC), and the host writes that contract's number in the directory's `turn.json`
+when it starts the process; a directory with none is contract 1. It is part of what the
+process was started with (§ Chat sessions), so a reattached process whose contract is not
+the host's finishes the turn it is in and is replaced before its next message. Until then
+its Patch tool calls are refused.
+
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner and the same host class, which records app-server's JSON-RPC lines in both
 directions. The thread id is read back from that record, so a reattached process neither
@@ -1576,18 +1583,25 @@ mcpServers: {
     command: 'node',
     args: [patchToolsServerPath],
     env: {
-      PATCH_CHAT_ID: chatId,
       PATCH_HOST_SOCKET: '~/.patch/host.sock'
     }
   }
 }
 ```
 
-The SDK launches that script as a child process for the duration of the query. The MCP child reads `PATCH_CHAT_ID` from env on startup and tags every tool call with it. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_HOST_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
+The SDK launches that script as a child process for the duration of the query. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_HOST_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
 
-Auth is the same for every caller of the socket (§ Control IPC): the MCP child is given the key file's path as `PATCH_HOST_LOCAL_KEY_FILE` alongside `PATCH_CHAT_ID`, reads the key from it and presents it as a `Bearer` on each call. Host, MCP child and the agent's query all run as the same user on the same host, so the key is defence in depth over the `0600` socket rather than a trust boundary in itself. The host still identifies the child by the env it set, not by the key.
+The MCP child calls as its chat. The host puts that chat's token in the agent process's environment as `PATCH_CHAT_TOKEN` (§ Control IPC), the MCP child presents it as a `Bearer` on each call, and the host reads the chat from the token. The child never sends a chat id of its own and is never given the local key. A child started without a token exits with an error.
 
-Identity is plumbing, not call-time. Each query gets a fresh MCP child with `PATCH_CHAT_ID` baked into env. The chat agent doesn't pass its own ID, the model doesn't echo it, no header parsing — the MCP child knows which chat it is from the moment it boots.
+The token never appears in a command line, which other local users can read. How it reaches the MCP child depends on the provider:
+
+| Provider   | Delivery                                                                                                                                                                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude     | The agent process's environment, which the MCP child inherits.                                                                                                                                                                                                                        |
+| Codex      | The agent process's environment; the server's config names the variable in `env_vars`, because Codex does not pass its environment to MCP servers otherwise.                                                                                                                          |
+| ACP agents | The agent process's environment, and the server's `env` in the `session/new` request, because whether an ACP agent passes its environment on is the agent's choice. That request travels over the agent's stdin, and the runner's record of it sits under the `0700` turns directory. |
+
+Identity is plumbing, not call-time. The chat agent doesn't pass its own ID and the model doesn't echo it; a tool call cannot name a different caller, because there is no field for one.
 
 Patch writes Claude Code's config only when the user edits or removes one of Claude Code's MCP servers in Settings (§ Claude Code's MCP servers below), and then only that server's entry. Patch's own MCP exists for the lifetime of patch-driven queries.
 
@@ -1658,9 +1672,18 @@ when the CLI is invoked on that host, because the server owns them rather than
 the host: minting a registration code for a new host, renaming a host, and
 revoking one.
 
-Requests carry a `Bearer` local key — a defence-in-depth measure over the OS-level same-host/same-user trust the `0600` socket already provides (cheap to add, closes the case where another local process can reach the socket). When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
+Every request carries a `Bearer`, and the bearer says who is calling. There are two kinds of caller:
 
-The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. The key itself never travels in an environment or an argument: the children the host starts are given the file's path as `PATCH_HOST_LOCAL_KEY_FILE`, and every other caller on that host — the CLI a person runs there — reads the file, which the fixed path under `~/.patch` makes findable without discovery.
+- **The host caller** presents the local key. It is the CLI a person runs in a terminal on that host.
+- **A chat caller** presents that chat's token. It is the chat's agent: its MCP child, and the `patch` CLI run from its shell.
+
+A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). A route that names a different chat as its target (peek, send to, stop, the `/chats/*` routes) is open to both kinds of caller. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
+
+The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. The CLI a person runs there reads the file, which the fixed path under `~/.patch` makes findable without discovery. No agent process is handed it.
+
+A chat's token is `chat.<chatId>.<HMAC-SHA256(secret, chatId)>`. It is derived, so the host keeps no table of tokens and a chat's token is the same every time it is asked for. The secret is minted on the host's first start and kept at `~/.patch/chat-token.secret` (mode `0600`). It is not rotated on each start: a chat's agent process outlives a host restart (§ Host restarts) holding its token in an environment nobody can rewrite, so a new secret would cut every running chat off from its own tools. Replacing the file revokes every token; chats running at that moment are refused (`401`) until their process is restarted.
+
+The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. The token confines a chat exactly where the provider's sandbox stops the agent's shell reading those files. For a chat with no sandbox it stops a tool call impersonating another chat, and nothing more (`10-auth.md` § The authority of a turn).
 
 ## Terminal sessions
 

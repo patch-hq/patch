@@ -475,7 +475,13 @@ export class SessionTurns {
     if (onDisk !== undefined && onDisk.protocol < RUNNER_PROTOCOL) {
       retireTurn(onDisk.dir);
     } else if (onDisk !== undefined && onDisk.state !== 'lost' && onDisk.localId !== undefined) {
-      return this.takeOver(chatId, branchId, session, onDisk.localId, carried);
+      return this.takeOver(
+        chatId,
+        branchId,
+        session,
+        { localId: onDisk.localId, controlContract: onDisk.controlContract },
+        carried,
+      );
     }
     if (!turns.side)
       abandonPendingDecisions(chatDirOf(host.metaStore, chatId), chatId, (e) => host.opts.emit(e));
@@ -490,7 +496,7 @@ export class SessionTurns {
     chatId: string,
     branchId: string,
     session: ChatSession,
-    survivorId: string,
+    left: { localId: string; controlContract: number },
     carried: LedgerEntry | undefined,
   ): Promise<boolean> {
     const turns = this.turnsOf(chatId, branchId);
@@ -502,7 +508,7 @@ export class SessionTurns {
         { uuid: '', fork: undefined },
         new AbortController(),
         undefined,
-        survivorId,
+        left,
       );
       turns.newSessionId = survivor.newSessionId;
       turns.capture = survivor.capture;

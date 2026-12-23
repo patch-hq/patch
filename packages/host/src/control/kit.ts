@@ -20,13 +20,13 @@ export function createRouteKit({ limiter }: RouteKitDeps) {
     entry: D,
     handler: Handler<D>,
     parseBody: typeof parse,
-    before?: () => void,
+    before?: (req: FastifyRequest) => void,
   ): void => {
     app.route({
       method: entry.method,
       url: entry.path,
       handler: async (req, reply) => {
-        before?.();
+        before?.(req);
         return handler({
           params: entry.params ? parseBody(entry.params, req.params) : req.params,
           query: req.query,
@@ -43,19 +43,24 @@ export function createRouteKit({ limiter }: RouteKitDeps) {
      * Registers `entry` at its method and path. The body is parsed against the entry's
      * schema and the params against theirs (a mismatch is a 400 `invalid_input`, params first);
      * query is typed but left as received, for a handler that validates it itself. `before` runs first,
-     * for a refusal that does not depend on the request (a feature switched off).
+     * for a refusal that does not depend on the input (a feature switched off, a caller the route is not for).
      */
     route<D extends RouteDef>(
       app: FastifyInstance,
       entry: D,
       handler: Handler<D>,
-      before?: () => void,
+      before?: (req: FastifyRequest) => void,
     ): void {
       register(app, entry, handler, parse, before);
     },
     /** `route` for the CLI's routes, whose body mismatch is a 400 `bad_request` carrying the field errors. */
-    cliRoute<D extends RouteDef>(app: FastifyInstance, entry: D, handler: Handler<D>): void {
-      register(app, entry, handler, parseCli);
+    cliRoute<D extends RouteDef>(
+      app: FastifyInstance,
+      entry: D,
+      handler: Handler<D>,
+      before?: (req: FastifyRequest) => void,
+    ): void {
+      register(app, entry, handler, parseCli, before);
     },
     /** One slot of `key`'s window, or a 429 saying when the next frees. */
     limit(key: string): void {

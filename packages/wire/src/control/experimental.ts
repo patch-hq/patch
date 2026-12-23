@@ -22,10 +22,3 @@ export const experimentalList = route({
   path: '/internal/experimental',
   result: ExperimentalState,
 });
-
-export const experimentalSet = route({
-  method: 'POST',
-  path: '/internal/experimental',
-  body: z.object({ feature: ExperimentalFeatureSchema, enabled: z.boolean() }).strict(),
-  result: ExperimentalState,
-});

@@ -12,15 +12,22 @@
 // config lives, and be shared by anything that could read it — none of which is
 // true of a value generated on each start. So there is no env var for it. The
 // host generates one on every start, writes it beside the socket at
-// `~/.patch/local.key` mode 0600, and every caller on that host, the children
-// it launches included, reads the file. The fixed
+// `~/.patch/local.key` mode 0600, and the CLI in a person's terminal reads
+// the file. A chat's agent is never handed it: it gets that chat's token. The fixed
 // path under `~/.patch` is what makes it findable without a discovery step.
 //
 // Rotating on each start is deliberate: a stale key from a previous run stops
 // working the moment the host it belonged to is gone.
 
 import { randomBytes } from 'node:crypto';
-import { chmodSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { privateDir } from '@patch/wire/private-dir';
 import { basename, dirname, join } from 'node:path';
 
@@ -68,4 +75,35 @@ export function mintLocalKey(patchHome: string): string {
   }
   chmodSync(path, 0o600);
   return key;
+}
+
+/** Where the secret every chat's token is derived from lives. */
+export function chatTokenSecretPath(patchHome: string): string {
+  return join(patchHome, 'chat-token.secret');
+}
+
+/**
+ * The secret each chat's control-socket token is derived from (`control/caller.ts`): minted on the
+ * host's first start and kept at `<patchHome>/chat-token.secret` (mode 0600).
+ *
+ * Unlike the local key it is not rotated on each start. A chat's agent process outlives a host
+ * restart (spec/02 § Host restarts) holding its token in an environment nobody can rewrite, so a
+ * new secret would cut every running chat off from its own tools.
+ */
+export function chatTokenSecret(patchHome: string): Buffer {
+  const path = chatTokenSecretPath(patchHome);
+  privateDir(patchHome);
+  try {
+    writeFileSync(path, randomBytes(32), { mode: 0o600, flag: 'wx' });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+  }
+  chmodSync(path, 0o600);
+  const secret = readFileSync(path);
+  if (secret.length !== 32) {
+    throw new Error(
+      `${path} is not a 32-byte secret. Remove it and start the host again; chats already running must be restarted to get a new token.`,
+    );
+  }
+  return secret;
 }

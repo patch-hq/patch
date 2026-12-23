@@ -377,6 +377,14 @@ describe('acpMcpServers', () => {
       { type: 'http', name: 'web', url: 'https://x/mcp', headers: [] },
     ]);
   });
+  it('hands Patch’s server the chat token in its environment', () => {
+    expect(acpMcpServers({ mcpServer: patch, chatToken: 'chat.c.mac' }, 'Fake')[0]).toMatchObject({
+      env: [
+        { name: 'PATCH_CHAT_ID', value: 'c' },
+        { name: 'PATCH_CHAT_TOKEN', value: 'chat.c.mac' },
+      ],
+    });
+  });
 
   it('leaves switched-off Patch tools out of Patch’s server and refuses any other', () => {
     const [p] = acpMcpServers(

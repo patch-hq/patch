@@ -321,6 +321,14 @@ follow:
 - The installer states what the host will be able to do on the host, once,
   before it registers.
 
+Within the host, a turn calls Patch as its own chat and no other. Each chat's
+agent holds a token for that chat alone, and the control socket reads the caller
+from it (`02-host.md` § Control IPC), so a Patch tool cannot act as a different
+chat. This is a boundary only as far as the provider's sandbox reaches: the
+host's local key and the secret the tokens derive from are `0600` files of the
+same user, and an agent whose shell can read them can call as anyone. For a chat
+with no sandbox the token stops tool-level impersonation only.
+
 ## Provider keys
 
 Provider keys — the API keys for hosted voice, Groq, Anthropic and the other

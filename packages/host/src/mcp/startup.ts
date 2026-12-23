@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import * as contract from '@patch/wire/control';
 import { buildPatchToolsServer } from './assembly.js';
@@ -24,50 +23,38 @@ export function parseToolPromptOverrides(parsed: unknown): Record<string, string
 }
 
 export async function runPatchToolsServerStdio(): Promise<void> {
-  const chatId = process.env['PATCH_CHAT_ID'];
   const hostSocketPath = process.env['PATCH_HOST_SOCKET'];
-  // This process outlives a host restart and the host mints a new key on every
-  // start, so the file is read on each call.
-  const localKeyFile = process.env['PATCH_HOST_LOCAL_KEY_FILE'];
+  // Inherited from the chat's agent process, never passed in this server's own
+  // config: an MCP server's config is visible to other local users in `ps`.
+  const chatToken = process.env['PATCH_CHAT_TOKEN'];
   // Unset for a turn on the chat's active branch, which has no send-back to make.
   const branchId = process.env['PATCH_BRANCH_ID'];
-  if (!chatId || chatId.length === 0) {
-    throw new Error('patch-tools-server: PATCH_CHAT_ID env var missing (NO FALLBACK)');
-  }
   if (!hostSocketPath || hostSocketPath.length === 0) {
     throw new Error('patch-tools-server: PATCH_HOST_SOCKET env var missing (NO FALLBACK)');
   }
-  // The host always sets this for the children it starts. Missing it means
-  // this process was not started by a host, and every call it makes would be
-  // refused anyway — so it fails here, where the reason is legible.
-  if (!localKeyFile || localKeyFile.length === 0) {
-    throw new Error('patch-tools-server: PATCH_HOST_LOCAL_KEY_FILE env var missing (NO FALLBACK)');
+  // Missing it means this process was not started inside a chat's agent, and
+  // every call it makes would be refused anyway — so it fails here, where the
+  // reason is legible.
+  if (!chatToken || chatToken.length === 0) {
+    throw new Error('patch-tools-server: PATCH_CHAT_TOKEN env var missing (NO FALLBACK)');
   }
-  const currentKey = (): string => {
-    const key = readFileSync(localKeyFile, 'utf8').trim();
-    if (key.length === 0) {
-      throw new Error(`patch-tools-server: ${localKeyFile} is empty (NO FALLBACK)`);
-    }
-    return key;
-  };
   const toolPromptOverrides = parseToolPromptOverrides(
-    await routeRequest(hostSocketPath, currentKey(), contract.toolPrompts, {}),
+    await routeRequest(hostSocketPath, chatToken, contract.toolPrompts, {}),
   );
   // A host with no browser component refuses this (503); that must not stop
   // every other tool from starting, so it is logged and read as "no tabs".
   let tabs: unknown[] = [];
   try {
-    ({ tabs } = await routeRequest(hostSocketPath, currentKey(), contract.browserTabs, {}));
+    ({ tabs } = await routeRequest(hostSocketPath, chatToken, contract.browserTabs, {}));
   } catch (err) {
     console.error(`patch-tools-server: could not list browser tabs: ${(err as Error).message}`);
   }
   const server = buildPatchToolsServer({
     hostSocketPath,
-    chatId,
+    chatToken,
     toolPromptOverrides,
     browserTabsOpen: tabs.length > 0,
     omitTools: parseOmitToolsArg(process.argv.slice(2)),
-    localKey: currentKey,
     ...(branchId && branchId.length > 0 ? { branchId } : {}),
   });
   const transport = new StdioServerTransport();

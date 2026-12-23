@@ -5,6 +5,7 @@ import { prompts } from '../promptStore.js';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
 import { chatStateFromMeta, lastAssistantMessage } from '../chatState.js';
+import { startUnder } from './confinement.js';
 import type { ChatPart } from './context.js';
 import { makePreviewSnippet } from './prompt.js';
 import { MAX_ENDED_ITEMS } from './running.js';
@@ -59,7 +60,6 @@ const DISALLOWED_PATCH_TOOLS = [
   'mcp__patch__patch_view_patch',
   'mcp__patch__patch_view_read',
   'mcp__patch__patch_experimental_list',
-  'mcp__patch__patch_experimental_set',
   // Only a chat the user is in starts agents: nesting is invisible to them.
   'mcp__patch__patch_agent',
   'mcp__patch__patch_agent_list',
@@ -89,7 +89,7 @@ export type DelegatesHost = ChatPart<
   | 'intake'
   | 'running'
   | 'goals',
-  'generateChatId' | 'agentDefaultModel' | 'accountService'
+  'generateChatId' | 'agentDefaultModel' | 'agentsControlChats' | 'accountService'
 >;
 
 /**
@@ -269,7 +269,7 @@ export class Delegates {
     folder?: string;
     /** A stored account id to lock the subagent to. Absent: automatic routing. */
     preferredAccountId?: string;
-    /** Tools withheld from this subagent (SDK tool names or `mcp__…` ids). */
+    /** Tools withheld from this subagent (SDK tool names or `mcp__…` ids), on top of the parent's own switched-off ones. */
     disallowedTools?: string[];
     /** The caller blocks for the result: `result` resolves when the subagent settles and the host does not also deliver it as a `[from]` turn. */
     wait?: boolean;
@@ -277,6 +277,12 @@ export class Delegates {
     callId?: string;
   }): Promise<{ id: string; label: string; result?: Promise<DelegateResult> }> {
     const parent = this.host.chatState.require(opts.parentChatId);
+    const start = startUnder(
+      'patch_agent',
+      parent,
+      { folder: opts.folder, disallowedTools: opts.disallowedTools },
+      this.host.opts.agentsControlChats(),
+    );
     const label = opts.title?.trim() || (makePreviewSnippet(opts.prompt) ?? 'subagent');
     // Allocated here so the waiter is registered before the first turn can settle.
     const chatId = this.host.opts.generateChatId();
@@ -287,16 +293,16 @@ export class Delegates {
     try {
       await this.host.spawner.spawn({
         chatId,
-        folder: opts.folder ?? parent.folder,
+        folder: start.folder,
         name: label,
         ...(model !== undefined ? { model } : {}),
-        permissionMode: parent.permissionMode,
+        permissionMode: start.permissionMode,
         ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
         prompt: opts.prompt,
         subagent: {
           parentChatId: opts.parentChatId,
           label,
-          ...(opts.disallowedTools?.length ? { disallowedTools: opts.disallowedTools } : {}),
+          ...(start.disallowedTools.length ? { disallowedTools: start.disallowedTools } : {}),
           ...(opts.callId !== undefined ? { callId: opts.callId } : {}),
         },
       });

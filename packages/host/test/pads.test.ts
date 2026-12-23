@@ -13,14 +13,13 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { PadClient, bundleDir, PadInputError, type PadRequestInput } from '../src/pads.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'local-secret';
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 const silent = pino({ level: 'silent' });
 
 async function setup(opts: { serverRefuses?: string } = {}) {
@@ -55,8 +54,11 @@ async function setup(opts: { serverRefuses?: string } = {}) {
 }
 
 const cards = (events: WireEvent[]) => events.filter((e) => e.type === 'chat.artifact');
-const post = (app: Awaited<ReturnType<typeof setup>>['app'], payload: Record<string, unknown>) =>
-  app.inject({ method: 'POST', url: '/internal/pad', headers: AUTH, payload });
+const post = (
+  app: Awaited<ReturnType<typeof setup>>['app'],
+  caller: string,
+  payload: Record<string, unknown>,
+) => app.inject({ method: 'POST', url: '/internal/pad', headers: chatAuth(caller), payload });
 
 describe('bundleDir', () => {
   it('reads every file under the folder, skipping dotfiles and node_modules', () => {
@@ -91,9 +93,8 @@ describe('POST /internal/pad', () => {
     const { app, chatId, folder, events, calls } = await setup();
     mkdirSync(join(folder, 'care'));
     writeFileSync(join(folder, 'care', 'index.html'), '<title>Home</title>');
-    const res = await post(app, {
+    const res = await post(app, chatId, {
       op: 'create',
-      callerChatId: chatId,
       dir: 'care',
       name: 'Care screens',
       app: 'Dog Log',
@@ -123,28 +124,26 @@ describe('POST /internal/pad', () => {
     mkdirSync(join(folder, 'care'));
     writeFileSync(join(folder, 'care', 'index.html'), 'x');
     expect(
-      (await post(app, { op: 'update', callerChatId: chatId, padId: 'care-screens', dir: 'care' }))
-        .statusCode,
+      (await post(app, chatId, { op: 'update', padId: 'care-screens', dir: 'care' })).statusCode,
     ).toBe(200);
     expect(
-      (await post(app, { op: 'reply', callerChatId: chatId, padId: 'care-screens', text: 'done' }))
-        .statusCode,
+      (await post(app, chatId, { op: 'reply', padId: 'care-screens', text: 'done' })).statusCode,
     ).toBe(200);
     expect(cards(events).map((c) => (c as { artifactId: string }).artifactId)).toEqual([
       'pad-care-screens',
       'pad-care-screens',
     ]);
     const before = cards(events).length;
-    expect((await post(app, { op: 'list', callerChatId: chatId })).statusCode).toBe(200);
+    expect((await post(app, chatId, { op: 'list' })).statusCode).toBe(200);
     expect(cards(events)).toHaveLength(before);
   });
 
   it('collect needs a padId, reaches the server and stamps no card', async () => {
     const { app, chatId, events, calls } = await setup();
-    const missing = await post(app, { op: 'collect', callerChatId: chatId });
+    const missing = await post(app, chatId, { op: 'collect' });
     expect(missing.statusCode).toBe(400);
     expect(missing.json().message).toMatch(/padId is required/);
-    const res = await post(app, { op: 'collect', callerChatId: chatId, padId: 'care-screens' });
+    const res = await post(app, chatId, { op: 'collect', padId: 'care-screens' });
     expect(res.statusCode).toBe(200);
     expect(calls.at(-1)).toEqual({ op: 'collect', chatId, padId: 'care-screens' });
     expect(cards(events)).toHaveLength(0);
@@ -154,15 +153,13 @@ describe('POST /internal/pad', () => {
     const { app, chatId, folder, events } = await setup();
     mkdirSync(join(folder, 'care'));
     writeFileSync(join(folder, 'care', 'index.html'), 'x');
-    expect(
-      (await post(app, { op: 'create', callerChatId: 'ghost', dir: 'care', name: 'x' })).statusCode,
-    ).toBe(404);
-    const escape = await post(app, { op: 'create', callerChatId: chatId, dir: '../x', name: 'x' });
+    expect((await post(app, 'ghost', { op: 'create', dir: 'care', name: 'x' })).statusCode).toBe(
+      404,
+    );
+    const escape = await post(app, chatId, { op: 'create', dir: '../x', name: 'x' });
     expect(escape.statusCode).toBe(400);
     expect(escape.json().message).toMatch(/inside the chat folder/);
-    expect((await post(app, { op: 'create', callerChatId: chatId, dir: 'care' })).statusCode).toBe(
-      400,
-    ); // no name
+    expect((await post(app, chatId, { op: 'create', dir: 'care' })).statusCode).toBe(400); // no name
     expect(
       cards(events).filter((e) => (e as { artifactId: string }).artifactId.startsWith('pad-')),
     ).toHaveLength(0);
@@ -174,7 +171,7 @@ describe('POST /internal/pad', () => {
     });
     mkdirSync(join(folder, 'care'));
     writeFileSync(join(folder, 'care', 'index.html'), 'x');
-    const res = await post(app, { op: 'update', callerChatId: chatId, padId: 'x', dir: 'care' });
+    const res = await post(app, chatId, { op: 'update', padId: 'x', dir: 'care' });
     expect(res.statusCode).toBe(502);
     expect(res.json().message).toBe('pad "x" belongs to another chat');
     expect(cards(events)).toHaveLength(0);

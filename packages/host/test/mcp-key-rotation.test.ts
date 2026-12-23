@@ -1,9 +1,9 @@
-// The host rotates its local key on every start, but a chat's patch-tools
-// child outlives a host restart. The child must follow the key file, not the
-// value it was launched with, or every call is refused with 401 "bad key".
+// A chat's patch-tools child outlives a host restart holding the token it was
+// started with. The host rotates its local key on every start but keeps the
+// secret the tokens are derived from, so the child's calls are still accepted.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -11,7 +11,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, testChatToken } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
@@ -43,17 +43,14 @@ async function startHost(home: string, socketPath: string, localKey: string) {
 }
 
 describe('patch-tools child across a host restart', () => {
-  it('keeps working after the host mints a new key into the key file', async () => {
+  it('keeps working after the host restarts with a new local key', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-keyrot-'));
     const socketPath = join(home, 'host.sock');
-    const keyFile = join(home, 'local.key');
-    writeFileSync(keyFile, 'key-one');
 
     let app = await startHost(home, socketPath, 'key-one');
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: 'caller-1',
-      localKey: () => readFileSync(keyFile, 'utf8').trim(),
+      chatToken: testChatToken('caller-1'),
     });
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 'test', version: '0.0.0' });
@@ -63,7 +60,6 @@ describe('patch-tools child across a host restart', () => {
     expect(first.isError).toBeFalsy();
 
     await app.close();
-    writeFileSync(keyFile, 'key-two');
     app = await startHost(home, socketPath, 'key-two');
 
     const second = await client.callTool({ name: 'patch_list_chats', arguments: {} });

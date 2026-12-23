@@ -7,7 +7,7 @@ surfaces:
 
 | Surface             | Bind                                                                                         | Auth                                                                           | Used by                      |
 | ------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------- |
-| Loopback HTTP (UDS) | `~/.patch/host.sock`                                                                         | `Bearer <PATCH_HOST_LOCAL_KEY>` (same-host CLI)                                | `patch list` / `patch stop`  |
+| Loopback HTTP (UDS) | `~/.patch/host.sock`                                                                         | `Bearer` of `local.key` or a chat's token                                      | `patch list` / `patch stop`  |
 | Healthz (TCP)       | `:3001/healthz`                                                                              | none — public to the local network only                                        | docker compose healthcheck   |
 | Audio WSS (UDS)     | `~/.patch/run/audio.sock`, `/audio/<sessionId>`; the server reaches it through the host link | one-shot voice token (account-key signature, 5-min expiry, JTI replay-guarded) | the host's own tunnel bridge |
 
@@ -265,7 +265,6 @@ the action layer).
 
 | Var                         | Required                  | Purpose                                                                                                                      |
 | --------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `PATCH_HOST_LOCAL_KEY`      | yes                       | Bearer for the UDS HTTP `/chats*` endpoints.                                                                                 |
 | `PATCH_HOST_SOCKET`         | no (`~/.patch/host.sock`) | UDS path.                                                                                                                    |
 | `PATCH_HOME`                | no (`~/.patch`)           | Override host-local state root (test hook).                                                                                  |
 | `PATCH_DAEMON_HEALTHZ_PORT` | no (off)                  | TCP /healthz port; unset opens no TCP port (socket only). Docker sets it.                                                    |
@@ -302,40 +301,39 @@ auth (per spec/02 "Daemon, MCP child, and `claude` query all run as the
 same user on the same host").
 
 The bin entry is `dist/bin/patch-tools-server.js`. The SDK launches it
-with `PATCH_CHAT_ID` and `PATCH_HOST_SOCKET` baked into env so the
-child knows its identity at boot — no header parsing per spec.
+with `PATCH_HOST_SOCKET` in its env and the chat's `PATCH_CHAT_TOKEN`
+in the agent's, so the host knows which chat is calling from the bearer.
 
 `node patch-tools-server.js --probe` lists registered tools and exits
 without contacting the host — used by the docker compose smoke check.
 
 ### Cross-chat tool catalogue (group 9 task A)
 
-| MCP tool            | UDS endpoint                               | Purpose                                                                |
-| ------------------- | ------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `patch_peek`        | `GET  /internal/peek/:id`                  | Full chat_state snapshot.                                              |
-| `patch_send_to`     | `POST /internal/send-to`                   | Deliver a user-turn message into another chat (idempotent).            |
-| `patch_spawn`       | `POST /internal/spawn`                     | Create a new chat in `folder`. Returns `{ chatId }`.                   |
-| `patch_history`     | `GET  /internal/history/:id?fromSeq&limit` | Paginated history. `limit` defaults 50, max 200.                       |
-| `patch_list_chats`  | `GET /internal/chats?scope=archived        | all`                                                                   | Chat listing matching server REST `/api/chats` filter rules. |
-| `patch_stop`        | `POST /internal/stop/:id`                  | Stop a chat (aborts the SDK query). Idempotent.                        |
-| `patch_snooze`      | `POST /internal/snooze/:id`                | Snooze or unsnooze a chat; needs the Let agents control chats setting. |
-| `patch_job_list`    | `GET  /internal/jobs`                      | List user jobs.                                                        |
-| `patch_job_create`  | `POST /internal/jobs`                      | Create a job (cron/webhook/todoist + spawn/message).                   |
-| `patch_job_update`  | `PATCH /internal/jobs/:id`                 | Partial update.                                                        |
-| `patch_job_delete`  | `DELETE /internal/jobs/:id`                | Delete a job.                                                          |
-| `patch_job_enable`  | `POST /internal/jobs/:id/enable`           | Re-enable a paused job.                                                |
-| `patch_job_disable` | `POST /internal/jobs/:id/disable`          | Pause a job without deleting it.                                       |
+| MCP tool            | UDS endpoint                               | Purpose                                                                                           |
+| ------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `patch_peek`        | `GET  /internal/peek/:id`                  | Full chat_state snapshot.                                                                         |
+| `patch_send_to`     | `POST /internal/send-to`                   | Deliver a user-turn message into another chat (idempotent).                                       |
+| `patch_spawn`       | `POST /internal/spawn`                     | Create a new chat in `folder`. Returns `{ chatId }`.                                              |
+| `patch_history`     | `GET  /internal/history/:id?fromSeq&limit` | Paginated history. `limit` defaults 50, max 200.                                                  |
+| `patch_list_chats`  | `GET /internal/chats?scope=archived        | all`                                                                                              | Chat listing matching server REST `/api/chats` filter rules. |
+| `patch_stop`        | `POST /internal/stop/:id`                  | Stop a chat (aborts the SDK query). Idempotent.                                                   |
+| `patch_snooze`      | `POST /internal/snooze/:id`                | Snooze or unsnooze a chat; needs the Let agents reach other chats, folders and computers setting. |
+| `patch_job_list`    | `GET  /internal/jobs`                      | List user jobs.                                                                                   |
+| `patch_job_create`  | `POST /internal/jobs`                      | Create a job (cron/webhook/todoist + spawn/message).                                              |
+| `patch_job_update`  | `PATCH /internal/jobs/:id`                 | Partial update.                                                                                   |
+| `patch_job_delete`  | `DELETE /internal/jobs/:id`                | Delete a job.                                                                                     |
+| `patch_job_enable`  | `POST /internal/jobs/:id/enable`           | Re-enable a paused job.                                                                           |
+| `patch_job_disable` | `POST /internal/jobs/:id/disable`          | Pause a job without deleting it.                                                                  |
 
 **Rate limits.** `patch_send_to` / `patch_spawn` / `patch_stop` /
 `patch_notify` / `patch_call` are sliding-window rate-limited at 60 calls
-/ 60s per `callerChatId` (the identity baked into the MCP child's
-`PATCH_CHAT_ID`). Read-only tools (`patch_peek`, `patch_history`,
+/ 60s per calling chat (read from its token). Read-only tools (`patch_peek`, `patch_history`,
 `patch_list_chats`, `patch_job_list`) are not rate-limited.
 
 `patch_call` additionally has a per-chat concurrency note (group 12 m4): a
 single chat can accumulate concurrent calls until they resolve — no in-process
 lock today, but the rate limit (60/min) caps the worst case. If multi-call
-fan-out becomes a problem, add a per-`callerChatId` "active call" lock here.
+fan-out becomes a problem, add a per-caller "active call" lock here.
 
 **Validation.** Tool args are zod-validated at the MCP boundary AND the
 host UDS endpoint validates again — defence in depth. NO FALLBACKS:

@@ -2,14 +2,11 @@ import { z } from 'zod';
 import { route } from './route.js';
 
 // Screen control (spec/02 § Screen control, spec/06 § Screen tools): the computer the host runs
-// on, used the way a person does. `chatId` is baked from PATCH_CHAT_ID; every call but status is
-// gated by the host's Screen control mode for that chat.
-
-const chatId = z.string().min(1);
+// on, used the way a person does. Every call but status is gated by the host's Screen control mode
+// for the calling chat.
 
 const ScreenOpenBody = z
   .object({
-    chatId,
     app: z.string().min(1).optional(),
     path: z.string().min(1).optional(),
     url: z.string().min(1).optional(),
@@ -18,7 +15,6 @@ const ScreenOpenBody = z
 
 const ScreenLookBody = z
   .object({
-    chatId,
     app: z.string().min(1).optional(),
     maxChars: z.number().int().min(500).max(500000).optional(),
   })
@@ -28,14 +24,13 @@ export const SCREEN_ACTIONS = ['press', 'focus', 'set_value', 'show_menu', 'rais
 
 const ScreenActBody = z
   .object({
-    chatId,
     ref: z.string().min(1),
     action: z.enum(SCREEN_ACTIONS),
     value: z.string().optional(),
   })
   .strict();
 
-const ScreenShotBody = z.object({ chatId }).strict();
+const ScreenShotBody = z.object({}).strict();
 
 export const SCREEN_POINTER_ACTIONS = [
   'click',
@@ -48,7 +43,6 @@ export const SCREEN_POINTER_ACTIONS = [
 
 const ScreenMouseBody = z
   .object({
-    chatId,
     action: z.enum(SCREEN_POINTER_ACTIONS),
     x: z.number(),
     y: z.number(),
@@ -59,9 +53,9 @@ const ScreenMouseBody = z
   })
   .strict();
 
-const ScreenKeysBody = z.object({ chatId, keys: z.array(z.string().min(1)).min(1) }).strict();
-const ScreenTypeBody = z.object({ chatId, text: z.string().min(1) }).strict();
-const ScreenStatusBody = z.object({ chatId }).strict();
+const ScreenKeysBody = z.object({ keys: z.array(z.string().min(1)).min(1) }).strict();
+const ScreenTypeBody = z.object({ text: z.string().min(1) }).strict();
+const ScreenStatusBody = z.object({}).strict();
 
 const ack = z.object({ ok: z.boolean() }).passthrough();
 const shot = ack.extend({

@@ -146,6 +146,7 @@ describe('the cross-host bridge answers patch.reply.request from its record', ()
       records,
       registry: { isRegisteredHost: () => true } as unknown as Registry,
       activity: {} as ActivityReader,
+      agentsControlChats: () => true,
     } as never);
     const fromHostB = (e: WireEvent) => records.append([e]);
     const ask = (requestId: string, localId: string, targetChatId = 'c-laptop') =>

@@ -52,9 +52,8 @@ export function registerThreadsCommands(program: Command): void {
         if (!id) throw new Error(`unknown thread name: ${name} (try manager)`);
         const t = getTransport(opts);
         if (t.kind === 'uds') {
-          const res = await t.call(sendTo, {
-            body: { chatId: id, message, callerChatId: requireCallerChat('threads send-to') },
-          });
+          requireCallerChat('threads send-to');
+          const res = await t.call(sendTo, { body: { chatId: id, message } });
           if (opts.json) emitJson(res);
           else emitText(`queued → ${id}`);
         } else {

@@ -1,18 +1,16 @@
 // A chat's webhook tools (spec/08 § Webhook tools). Each route carries the
-// calling chat's id (`chatId`, put there by the MCP child, never by the model)
-// and the tool's arguments; the host relays it to the server, which checks the
-// chat against the access list and does the work.
+// tool's arguments; the host relays them with the calling chat's id to the
+// server, which checks the chat against the access list and does the work.
 
 import { z } from 'zod';
 import { WebhookCheck, WebhookHandshake } from '../webhook.js';
 import { route } from './route.js';
 
-const chat = { chatId: z.string().min(1) };
 const name = z.string().min(1);
 const names = z.array(name);
 const keepOldFor = z.enum(['none', '1h', '24h', '7d']);
 
-const body = <S extends z.ZodRawShape>(shape: S) => z.object({ ...chat, ...shape }).strict();
+const body = <S extends z.ZodRawShape>(shape: S) => z.object(shape).strict();
 const post = <B extends z.ZodTypeAny>(op: string, b: B) =>
   route({
     method: 'POST',

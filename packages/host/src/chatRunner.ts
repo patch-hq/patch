@@ -178,6 +178,7 @@ export class Daemon implements ChatContext {
       now: options.now ?? (() => Date.now()),
       generateChatId: options.generateChatId ?? (() => ulid()),
       discoverMcpServers: options.discoverMcpServers ?? (() => []),
+      agentsControlChats: options.agentsControlChats ?? (() => false),
       // A chat on its way to another host is the server's no longer: it refuses what this host still says of it.
       emit: (event) => {
         const chatId = (event as { chatId?: unknown }).chatId;
@@ -260,6 +261,13 @@ export class Daemon implements ChatContext {
       deliver: (chatId, message) => this.watches.deliver(chatId, message),
       dirForChat: (chatId) => chatDirOf(this.metaStore, chatId),
       allChatIds: () => this.startup.liveChatIds(),
+      chatEnv: (chatId) => {
+        const token = this.chatTokenFor(chatId);
+        return {
+          PATCH_CHAT_ID: chatId,
+          ...(token !== undefined ? { PATCH_CHAT_TOKEN: token } : {}),
+        };
+      },
       onPersisted: (chatId) => this.liveChats.add(chatId),
       onChange: (chatId, o) => this.running.changed(chatId, o),
       confine: (chatId, command, cwd) => this.watches.confine(chatId, command, cwd),
@@ -344,6 +352,10 @@ export class Daemon implements ChatContext {
         ? [...server.args, '--toolset=judge']
         : mcpArgsOmitting(server.args, model),
     };
+  }
+
+  chatTokenFor(chatId: string): string | undefined {
+    return this.opts.chatToken?.(chatId);
   }
 
   readonly accounts = new AccountRoute();

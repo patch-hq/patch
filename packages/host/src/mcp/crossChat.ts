@@ -3,7 +3,7 @@ import * as contract from '@patch/wire/control';
 import { CHAT_ID_PARAM, definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerCrossChat(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run, branchId } = ctx;
 
   server.registerTool(
     'patch_peek',
@@ -20,10 +20,9 @@ export function registerCrossChat(ctx: ToolCtx): void {
       },
     },
     async ({ chatId, limit }) => {
-      // callerChatId correlates a cross-host relay to this chat and rate-limits it: the target may not be local.
       return run(contract.peek, {
         params: { id: chatId },
-        query: definedOnly({ limit: limit?.toString(), callerChatId: caller.chatId }),
+        query: definedOnly({ limit: limit?.toString() }),
       });
     },
   );
@@ -65,7 +64,6 @@ export function registerCrossChat(ctx: ToolCtx): void {
         body: definedOnly({
           chatId,
           message,
-          callerChatId: caller.chatId,
           confirmArchived,
           goal,
           voicePrefix,
@@ -87,13 +85,12 @@ export function registerCrossChat(ctx: ToolCtx): void {
       inputSchema: {},
     },
     async () => {
-      const { chatId, branchId } = caller;
       if (!branchId) {
         throw new Error(
           'patch_send_back: this turn is not running on a side branch (NO FALLBACK — there is no parent to send back to)',
         );
       }
-      return run(contract.sendBack, { body: { chatId, branchId } });
+      return run(contract.sendBack, { body: { branchId } });
     },
   );
 }

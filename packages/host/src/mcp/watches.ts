@@ -3,7 +3,7 @@ import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerWatches(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
   server.registerTool(
     'patch_watch_webhook',
@@ -20,8 +20,7 @@ export function registerWatches(ctx: ToolCtx): void {
         for: z.union([z.string(), z.number()]).optional(),
       },
     },
-    async (args) =>
-      run(contract.webhookWatch, { body: definedOnly({ chatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.webhookWatch, { body: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -32,7 +31,7 @@ export function registerWatches(ctx: ToolCtx): void {
         "List this chat's webhook watches: id, the hook it listens on, filter and expiry.",
       inputSchema: {},
     },
-    async () => run(contract.webhookWatchList, { query: { chatId: caller.chatId } }),
+    async () => run(contract.webhookWatchList, {}),
   );
 
   server.registerTool(
@@ -45,7 +44,7 @@ export function registerWatches(ctx: ToolCtx): void {
     },
     async ({ id }) =>
       run(contract.webhookWatchCancel, {
-        body: { chatId: caller.chatId, id },
+        body: { id },
       }),
   );
 
@@ -57,7 +56,7 @@ export function registerWatches(ctx: ToolCtx): void {
         "Read this chat's pending self-wake or loop (next fire time, cadence, cutoff) without changing it. `pending` is null if none. Use this to confirm a loop is armed instead of re-calling patch_loop.",
       inputSchema: {},
     },
-    async () => run(contract.wakeStatus, { body: { chatId: caller.chatId } }),
+    async () => run(contract.wakeStatus, {}),
   );
 
   server.registerTool(
@@ -68,6 +67,6 @@ export function registerWatches(ctx: ToolCtx): void {
         "Cancel this chat's pending self-wake — a one-shot `patch_wake_me` OR a `patch_loop` (stop the loop). No-op if none is pending. Use when the reminder condition is satisfied and you should stop nagging.",
       inputSchema: {},
     },
-    async () => run(contract.wakeCancel, { body: { chatId: caller.chatId } }),
+    async () => run(contract.wakeCancel, {}),
   );
 }

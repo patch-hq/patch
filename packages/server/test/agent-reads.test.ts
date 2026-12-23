@@ -187,6 +187,7 @@ describe('the cross-host bridge answers peek/history itself', () => {
       records: w.records,
       registry: { isRegisteredHost: () => true } as unknown as Registry,
       activity: {} as ActivityReader,
+      agentsControlChats: () => true,
     } as never);
     return {
       sent,
