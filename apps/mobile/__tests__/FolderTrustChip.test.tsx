@@ -7,7 +7,10 @@ import { actSync, byTestId, findHost, queryHost, renderRN } from './testUtils/re
 import { FolderTrustChip } from '../src/components/chat/FolderTrustChip';
 
 const trust = vi.hoisted(() => vi.fn(() => new Promise<void>(() => {})));
-vi.mock('@patch/client', () => ({ trustChatFolder: trust }));
+vi.mock('@patch/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@patch/client')>()),
+  trustChatFolder: trust,
+}));
 
 const row = (folderUntrusted: boolean): ChatRow =>
   ({ chatId: 'c1', folder: '/work/app', folderUntrusted }) as ChatRow;
