@@ -159,6 +159,16 @@ describe('Inbox screen', () => {
     expect(get(r, 'inbox-next').props['disabled']).toBe(true);
   });
 
+  it('hears of a question put, and of one settled elsewhere, while it is open', async () => {
+    const r = await open();
+    expect(has(r, 'inbox-empty')).toBe(true);
+    const decisions = [{ id: 'd1', kind: 'yesno', title: 'Nuts OK?', createdAt: 20 }];
+    await actAsync(() => useChatStore.getState().patchRow('c1', { decisions } as Partial<ChatRow>));
+    expect(hasText(get(r, 'decision-title'), 'Nuts OK?')).toBe(true);
+    await actAsync(() => useChatStore.getState().patchRow('c1', { decisions: [] }));
+    expect(has(r, 'inbox-empty')).toBe(true);
+  });
+
   it('All shows every item, and the choice is kept', async () => {
     seedMixed();
     const r = await open();
