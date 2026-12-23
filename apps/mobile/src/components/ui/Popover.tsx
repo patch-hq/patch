@@ -53,7 +53,7 @@ interface PopoverProps {
 export function Popover(props: PopoverProps): React.ReactElement | null {
   if (!props.of.isOpen) return null;
   return (
-    <InPopoverHost>
+    <InPopoverHost close={props.of.close}>
       <OpenPopover {...props} />
     </InPopoverHost>
   );

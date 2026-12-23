@@ -6,7 +6,7 @@ import React from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { rootBottomInset, useKeyboardHeight } from '../lib/keyboardInset';
+import { useCoveredBottom } from '../lib/keyboardInset';
 import { useStatusBarTone } from '../lib/statusBarTone';
 import { fonts, useTheme } from '../lib/theme';
 import { PopoverHost } from './ui/PopoverHost';
@@ -20,18 +20,16 @@ export function RootFrame({
   children: React.ReactNode;
 }): React.ReactElement {
   const insets = useSafeAreaInsets();
-  const keyboard = useKeyboardHeight();
-  const android = Platform.OS === 'android';
-  const bottom = rootBottomInset(insets.bottom, android ? keyboard : 0);
+  const covered = useCoveredBottom();
   return (
-    <PopoverHost top={insets.top} bottom={android ? bottom : Math.max(insets.bottom, keyboard)}>
+    <PopoverHost>
       <View
         testID="root-frame"
         style={{
           flex: 1,
           backgroundColor: background,
           paddingTop: insets.top,
-          paddingBottom: bottom,
+          paddingBottom: Platform.OS === 'android' ? covered : insets.bottom,
         }}
       >
         {children}
