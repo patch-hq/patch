@@ -86,7 +86,7 @@ Standing rules the user gave mid-chat ("plan first", "ask before X") are checkpo
   judge({
     id: 'goal.judge.record',
     title: 'Judge: judge from the whole record',
-    default: `Judge from the whole record: the goals above, the agent's latest message and, if you have it, the history file. Never say no work has been done when any of them shows work; say what is done and name only what remains. If everything left waits on an outside party (an approval, a reply, a delivery) and the agent has said so, that is a valid pause: mark it waiting and name what is awaited, rather than open, and never tell the agent to repeat an outward-facing action already taken.`,
+    default: `Judge from the whole record: the goals above, the agent's latest message and, if you have it, the history file. Never say no work has been done when any of them shows work; say what is done and name only what remains. If everything left waits on an outside party (an approval, a reply, a delivery) and something is set up to pick the work up again, that is a valid pause: mark it waiting and name what is awaited, rather than open, and never tell the agent to repeat an outward-facing action already taken.`,
   }),
 
   // The `give_verdict` tool the judge answers through.
