@@ -162,6 +162,9 @@ export function handleSpawn(
         folder,
         ...(event.model !== undefined ? { model: event.model } : {}),
         ...(event.prompt !== '' ? { prompt: event.prompt } : {}),
+        // An agent or the CLI wrote the prompt, never the person.
+        origin: 'machine' as const,
+        ...(event.source !== undefined ? { source: event.source } : {}),
         ...(event.name !== undefined ? { name: event.name } : {}),
         ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
         ...(event.hidden ? { hidden: true } : {}),
