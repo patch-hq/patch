@@ -29,7 +29,7 @@ describe('a concurrency slot is held until the chat’s turn ends [real server +
     });
     return {
       status: res.status,
-      json: (await res.json()) as { runs: Run[]; [key: string]: unknown },
+      json: (await res.json()) as { id: string; status: string; inFlight: number; runs: Run[] },
     };
   };
   /** The chats the job has started, in the order they were. */
