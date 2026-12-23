@@ -67,7 +67,7 @@ test('the Mac job is skipped only by a rehearsal that asks for it', () => {
 
 test('signing needs every build to have succeeded, but for the Mac job a rehearsal skipped', () => {
   const sign = condition('sign');
-  const needs = /needs: \[(.*)\]/.exec(jobs.sign)[1].split(', ');
+  const needs = /needs:\s+\[(.*)\]/.exec(jobs.sign)[1].split(', ');
   assert.deepEqual(needs, [
     'gate',
     'server',

@@ -1010,7 +1010,7 @@ jobs:
           for dir in artifacts/*/; do
             name=$(basename "$dir")
             case "$name" in
-              mac-first-run | mac-unsigned) echo "not published: $name"; continue ;;
+              mac-unsigned | mac-first-run) echo "not published: $name"; continue ;;
             esac
             cp -a "$dir". assets/
           done

@@ -101,7 +101,7 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     // Nothing is published unless every surface built and this commit's test
     // run (test.yml) passed; the tests are not re-run here, they run alongside...
     expect(workflow).toMatch(
-      /needs: \[gate, server, host, mac, linux-desktop, android, tv, mobile-update\]/,
+      /needs:\s+\[gate, server, host, mac, mac-sign, mac-verify, linux-desktop, android, tv, mobile-update\]/,
     );
     expect(workflow).not.toMatch(/PATCH_BROWSER_SHARD/);
     // The first-run screenshots are an artifact for reading a failed run, never a release file.
