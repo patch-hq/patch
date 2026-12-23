@@ -40,9 +40,9 @@ export const ROUTES = {
   'POST /api/auth/daemon/pair/start': ['mint'],
   'POST /api/auth/daemon/join/start': ['mint'],
   'GET /api/auth/daemon/join/status': ['account'],
+  'POST /api/auth/daemon/join/status': ['account'],
   'POST /api/auth/daemon/join/progress': 'public',
   'POST /api/auth/daemon/register/complete': 'public',
-  'GET /api/auth/daemon/register/await': 'public',
 
   // Chats
   'POST /api/chats/:chatId/attachment': ['account'],

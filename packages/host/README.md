@@ -64,11 +64,11 @@ install.sh                              the curl | sh bootstrap
 Two routes, both running the same installer:
 
 ```sh
-# 1. one shell command on any host with a shell
-curl -fsSL https://<server>/api/daemon/install.sh | sh -s -- --code <pairing code>
+# 1. one shell command on any host with a shell (copy it from Add a computer or server)
+curl -fsSL https://<server>/api/daemon/install.sh | PATCH_JOIN_CODE='<code>' sh
 
 # 2. from an unpacked artifact (what a surface runs)
-./install --non-interactive --code <pairing code> --server <url>
+PATCH_PAIRING_CODE=<pairing code> ./install --non-interactive --server <url>
 ```
 
 The pairing code comes from an already-linked surface (Settings → Hosts → Add
