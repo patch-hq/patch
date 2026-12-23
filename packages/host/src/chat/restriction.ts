@@ -17,7 +17,8 @@ export function restriction(mode: SdkPermissionMode): {
  * that says nothing gets the restriction.
  */
 export function isRestrictedSource(source: ChatInputSource | undefined): boolean {
-  return source?.kind === 'job' && source.mark !== undefined && source.access !== 'full';
+  if (source?.kind !== 'job') return false;
+  return source.restricted === true || (source.mark !== undefined && source.access !== 'full');
 }
 
 /** Only Claude Code is known to run a folder without the folder's own settings. */

@@ -165,6 +165,15 @@ export class AddressStore {
     return next;
   }
 
+  /** Keep the address when its last listener goes, as one made on its own is kept. */
+  keep(id: string): void {
+    const existing = this.cache.get(id);
+    if (!existing || existing.standalone === true) return;
+    const next: WebhookAddress = { ...existing, standalone: true, updatedAt: this.nowMs() };
+    this.write(next);
+    this.cache.set(id, next);
+  }
+
   /** The groups an address is in. An empty list removes the field. */
   setGroups(id: string, groups: string[]): WebhookAddress {
     const existing = this.cache.get(id);
@@ -304,12 +313,17 @@ export interface AddressBook {
   subscribe(
     chatId: string,
     trigger: JobTriggerInput,
-    rest: { filter: string | null; line: string; expiresAt?: number | undefined },
+    rest: {
+      filter: string | null;
+      line: string;
+      expiresAt?: number | undefined;
+      restricted?: true | undefined;
+    },
   ): Subscription;
   /** Changes a subscription's filter or line. */
   resubscribe(
     sub: Subscription,
-    change: { filter?: string; line?: string },
+    change: { filter?: string; line?: string; restricted?: true | undefined },
     by?: { person: boolean },
   ): Subscription;
   setOutsideAccess(id: string, access: OutsideAccess | null): boolean;

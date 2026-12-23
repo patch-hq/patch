@@ -104,7 +104,12 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
     return d;
   };
 
-  async function run(chatId: string, op: Op, raw: unknown): Promise<unknown> {
+  async function run(
+    chatId: string,
+    op: Op,
+    raw: unknown,
+    restricted: true | undefined,
+  ): Promise<unknown> {
     const parsed = Bodies[op].safeParse(raw ?? {});
     if (!parsed.success) {
       throw new WebhookServiceError(
@@ -225,6 +230,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
             : { kind: 'group', id: body['group'] },
           body['filter'],
           body['description'],
+          restricted,
         );
         return {
           subscription: r.subscription,
@@ -243,6 +249,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         return service.updateSubscription(chatId, body['subscription'], {
           filter: body['filter'],
           description: body['description'],
+          restricted,
         });
       case 'subscriptions':
         return { subscriptions: service.subscriptions(chatId) };
@@ -276,7 +283,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         if (host !== fromHostId) {
           return refuse('forbidden', needsPerson('use webhooks as a chat on another host').message);
         }
-        return run(event.chatId, event.op, event.body).then((result) =>
+        return run(event.chatId, event.op, event.body, event.restricted).then((result) =>
           send({ type: 'patch.webhooks.response', requestId: event.requestId, ok: true, result }),
         );
       })

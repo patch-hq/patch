@@ -176,6 +176,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
       },
     ): Promise<SendToResult> {
       assertServerReads('patch_send_to');
+      const restricted = d.isRestricted(req.sourceChatId);
       return sendTos.call(
         (requestId) => ({
           type: 'patch.send_to',
@@ -188,6 +189,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
           ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
           ...(req.goal !== undefined ? { goal: req.goal } : {}),
           ...(req.confirmArchived ? { confirmArchived: true } : {}),
+          ...(restricted ? { restricted: true as const } : {}),
         }),
         () => `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,
       );

@@ -27,7 +27,10 @@ export function permissionModeChangeLine(mode: PermissionMode, automatic = false
   return automatic ? `Permission mode → ${mode} (set by Claude Code)` : `Permission mode → ${mode}`;
 }
 
-export type PermissionModeHost = ChatPart<never, 'permissionModeDefault'>;
+import { chatDirOf } from './meta.js';
+import { latestTurnRestricted } from './session/ledger.js';
+
+export type PermissionModeHost = ChatPart<'metaStore', 'permissionModeDefault'>;
 
 /**
  * Every chat's permission mode and the host's defaults for new ones. A mode
@@ -37,8 +40,8 @@ export type PermissionModeHost = ChatPart<never, 'permissionModeDefault'>;
 export class ChatPermissionMode {
   private hostDefault: SdkPermissionMode;
   private readonly announcedDegrades = new Set<string>();
-  /** Chats whose turn in hand is a restricted one. */
-  private readonly restricted = new Set<string>();
+  /** Whether each chat's latest prompted turn was a restricted one; absent until asked or told. */
+  private readonly restricted = new Map<string, boolean>();
 
   constructor(private readonly host: PermissionModeHost) {
     this.hostDefault = host.opts.permissionModeDefault ?? 'auto';
@@ -53,18 +56,28 @@ export class ChatPermissionMode {
     return state.permissionMode;
   }
 
-  /** The chat's mode, held to the restriction while a restricted turn runs. */
+  /** The chat's mode, held to the restriction from a restricted turn until the next prompted one. */
   running(chatId: string): SdkPermissionMode {
     const mode = this.of(chatId);
-    return this.restricted.has(chatId) ? restriction(mode).permissionMode : mode;
+    return this.inRestrictedTurn(chatId) ? restriction(mode).permissionMode : mode;
   }
 
+  /**
+   * Whether the latest prompted turn was restricted. It outlasts that turn, since the agent can act
+   * after it, and after a restart it is read from the chat's ledger.
+   */
   inRestrictedTurn(chatId: string): boolean {
-    return this.restricted.has(chatId);
+    let restricted = this.restricted.get(chatId);
+    if (restricted === undefined) {
+      restricted = latestTurnRestricted(chatDirOf(this.host.metaStore, chatId));
+      this.restricted.set(chatId, restricted);
+    }
+    return restricted;
   }
 
-  turnSettled(chatId: string): void {
-    this.restricted.delete(chatId);
+  /** Whether what the chat sends or schedules now is restricted. */
+  restrictedNow(chatId: string): boolean {
+    return this.host.chatState.get(chatId)?.restricted === true || this.inRestrictedTurn(chatId);
   }
 
   /** The host-wide default currently in force. */
@@ -121,8 +134,7 @@ export class ChatPermissionMode {
     accessToken: string,
     restricted = false,
   ): SdkPermissionMode {
-    if (restricted) this.restricted.add(chatId);
-    else this.restricted.delete(chatId);
+    this.restricted.set(chatId, restricted);
     const configured = this.running(chatId);
     const resolved =
       model === undefined ? { mode: configured } : resolvePermissionModeForModel(configured, model);

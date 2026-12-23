@@ -8,6 +8,7 @@ import {
   statSync,
   symlinkSync,
   writeFileSync,
+  readlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -145,6 +146,32 @@ describe('FolderTrust', () => {
       expect(new FolderTrust(home, silent).isTrusted(app)).toBe(true);
     },
   );
+
+  it('still trusts nothing from what is in use after the new list could not be written', () => {
+    mkdirSync(home);
+    const file = join(home, 'trusted-folders.json');
+    writeFileSync(file, '{nope');
+    // A directory where the temporary file goes makes the write fail.
+    mkdirSync(`${file}.patch-tmp`);
+    const app = dir('app');
+    expect(() => new FolderTrust(home, silent).trust(app)).toThrow();
+    const seed = vi.fn(() => [app]);
+    expect(new FolderTrust(home, silent, seed).isTrusted(app)).toBe(false);
+    expect(seed).not.toHaveBeenCalled();
+    expect(readFileSync(file, 'utf8')).toBe('{nope');
+  });
+
+  it('keeps where a link to nothing pointed, and writes a list in its place', () => {
+    mkdirSync(home);
+    const file = join(home, 'trusted-folders.json');
+    const target = join(root, 'gone.json');
+    symlinkSync(target, file);
+    const app = dir('app');
+    new FolderTrust(home, silent).trust(app);
+    const kept = readdirSync(home).find((name) => name.includes('.unreadable-'))!;
+    expect(readlinkSync(join(home, kept))).toBe(target);
+    expect(new FolderTrust(home, silent).isTrusted(app)).toBe(true);
+  });
 
   it('starts with a list it cannot open', () => {
     mkdirSync(join(home, 'trusted-folders.json'), { recursive: true });

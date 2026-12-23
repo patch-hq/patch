@@ -218,6 +218,7 @@ export function handleSendTo(
     ...(event.source !== undefined ? { source: event.source } : {}),
     ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
     ...(event.revealTarget ? { reveal: true } : {}),
+    ...(event.restricted ? { restricted: true } : {}),
   });
   submitWithGoal(daemon, event.goal, input)
     .then(() => answer({ ok: true, queued }))

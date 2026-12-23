@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { markWebhookText, type ChatInputEvent, type JobSource, type WireEvent } from '@patch/wire';
 import type { WebSocket } from 'ws';
 import { HostInbox } from '../src/host-inbox.js';
+import { Job } from '@patch/wire/jobs';
 import { wireFor, withWebhookMark } from '../src/jobs/build.js';
 import type { LiveFire } from '../src/jobs/fire.js';
 import { defaultPromptText } from '../src/prompt-text.js';
 import { needsRestrictingHost, withGrant } from '../src/jobs/outside-access.js';
+import { grantedWork } from '../src/jobs/grants.js';
 import { JobStore } from '../src/jobs/store.js';
 import { EPOCH, newLink } from './host-link-fixture.js';
 
@@ -119,6 +121,45 @@ describe('what leaves for a host', () => {
   });
 });
 
+describe('what a restricted chat sent', () => {
+  const sent: WireEvent = {
+    type: 'chat.input',
+    chatId: 'c1',
+    message: 'm',
+    localId: 'l1',
+    restricted: true,
+  };
+  const got = async (protocol: number): Promise<WireEvent[]> => {
+    const frames: WireEvent[] = [];
+    const inbox = new HostInbox({ logger: pino({ level: 'silent' }) });
+    const link = newLink({ inbox });
+    const socket = {
+      OPEN: 1,
+      readyState: 1,
+      send: (text: string) => frames.push((JSON.parse(text) as { event: WireEvent }).event),
+      on: () => socket,
+      once: () => socket,
+      close: () => undefined,
+      terminate: () => undefined,
+      ping: () => undefined,
+    };
+    link.attach(socket as unknown as WebSocket, 'd1', { ...EPOCH, protocol });
+    frames.length = 0;
+    link.sendTo('d1', '_server', sent);
+    await new Promise((resolve) => setImmediate(resolve));
+    link.close();
+    return frames;
+  };
+
+  it('reaches a host that reads the flag', async () => {
+    expect(await got(21)).toEqual([sent]);
+  });
+
+  it('is withheld from a host that does not', async () => {
+    expect(await got(20)).toEqual([{ type: 'chat.report_seen_request', chatId: 'withheld' }]);
+  });
+});
+
 describe('the stored grant', () => {
   let dir: string;
   let store: JobStore;
@@ -158,6 +199,19 @@ describe('the stored grant', () => {
     rmSync(path);
     reopen();
     expect(readFileSync(join(dir, 'outside-access.json'), 'utf8')).not.toContain(id);
+  });
+
+  it('keeps the address of a restricted job, which an older server does not count', () => {
+    const { id, trigger } = store.create({
+      name: 'restricted',
+      restricted: true,
+      trigger: { type: 'webhook', check: { type: 'none' } },
+      action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
+    });
+    const address = trigger.type === 'webhook' ? trigger.address! : '';
+    expect(store.getAddress(address)?.standalone).toBe(true);
+    store.delete(id);
+    expect(store.getAddress(address)).not.toBeNull();
   });
 
   it('is given once, to what existed at the upgrade', () => {
@@ -230,5 +284,74 @@ describe('the stored grant', () => {
         }),
       ),
     ).toBe(false);
+  });
+});
+
+describe('a job a restricted turn wrote', () => {
+  it('stays restricted through later edits', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'patch-restricted-job-'));
+    const store = new JobStore({ dataDir: dir, logger: pino({ level: 'silent' }) });
+    const job = store.create({
+      name: 'n',
+      trigger: { type: 'cron', expression: '0 9 * * *' },
+      action: { type: 'message', chatId: 'c1', prompt: 'p' },
+      restricted: true,
+    });
+    expect(store.patch(job.id, { name: 'other' }, { person: true }).restricted).toBe(true);
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+// A change here means stored grants no longer match and every job loses full access at the
+// upgrade. Say in `KEEPS_GRANT` what a new field is, or leave it unset on existing jobs.
+describe('what a stored grant is tied to', () => {
+  it('has the same text for a job that exists now', () => {
+    const job = Job.parse({
+      id: 'j_1',
+      name: 'n',
+      enabled: true,
+      trigger: { type: 'cron', expression: '* * * * *' },
+      filter: null,
+      action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    expect(grantedWork(job)).toBe(
+      '{"action":{"folder":"/x","hostId":"d1","prompt":"go","type":"spawn"},"filter":null,"id":"j_1","name":"n","trigger":{"expression":"* * * * *","type":"cron"}}',
+    );
+  });
+
+  it('has been decided for every field a job can have', () => {
+    expect(Object.keys(Job.shape).sort()).toEqual(
+      [
+        'action',
+        'archived',
+        'autonomyPrompt',
+        'concurrency',
+        'createdAt',
+        'enabled',
+        'expiredAt',
+        'expiresAt',
+        'filter',
+        'fireBudget',
+        'gate',
+        'group',
+        'id',
+        'name',
+        'oneOff',
+        'outsideAccess',
+        'ownerChatId',
+        'problem',
+        'queueing',
+        'restricted',
+        'subscription',
+        'timeoutMinutes',
+        'trigger',
+        'updatedAt',
+        'wakeHost',
+        'window',
+      ].sort(),
+    );
   });
 });

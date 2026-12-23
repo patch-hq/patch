@@ -3,7 +3,9 @@ import { planWake, type WakeRecord, type WakeRequest } from '../wake.js';
 import type { ChatPart } from './context.js';
 import { ChatNotFoundError } from './errors.js';
 
-export type ChatWakesHost = ChatPart<'sessionTurns' | 'intake' | 'runs' | 'startup' | 'wake'>;
+export type ChatWakesHost = ChatPart<
+  'sessionTurns' | 'intake' | 'permissionMode' | 'runs' | 'startup' | 'wake'
+>;
 
 /** A chat's self-wake (spec/02 § Self-wake): armed by the agent, delivered back into the same chat. */
 export class ChatWakes {
@@ -22,7 +24,8 @@ export class ChatWakes {
       throw new ChatNotFoundError(chatId);
     }
     const prior = host.wake.peek(chatId) ?? undefined;
-    const plan = planWake(chatId, req, host.now(), prior);
+    const restricted = host.permissionMode.restrictedNow(chatId);
+    const plan = planWake(chatId, { ...req, restricted }, host.now(), prior);
     if ('unchanged' in plan) return { fireAt: plan.unchanged.fireAt, unchanged: true };
     const { rec } = plan;
     host.wake.schedule(rec);
@@ -54,7 +57,7 @@ export class ChatWakes {
    * memory; drops silently if the chat was deleted. The `[wake]` prefix rides in the message (data, not
    * directive) so the agent knows the turn came from its own timer, not the user.
    */
-  async deliver(chatId: string, message: string): Promise<void> {
+  async deliver(chatId: string, message: string, restricted?: true): Promise<void> {
     const { host } = this;
     if (!host.startup.ensureLoaded(chatId)) {
       host.logger.warn({ chatId }, 'wake: chat gone, dropping');
@@ -64,6 +67,12 @@ export class ChatWakes {
     host.emitState(chatId);
     // spec/09 § Whose turn it was — the chat woke ITSELF: the turn runs normally, it just does not ring
     // the doorbell when it ends.
-    await host.intake.sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' });
+    await host.intake.sendInput({
+      chatId,
+      message,
+      localId: randomUUID(),
+      origin: 'machine',
+      ...(restricted ? { restricted } : {}),
+    });
   }
 }

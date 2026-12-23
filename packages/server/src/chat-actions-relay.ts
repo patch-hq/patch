@@ -186,8 +186,16 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
         ...(event.revealTarget ? { reveal: true } : {}),
         ...(event.goal !== undefined ? { goal: event.goal } : {}),
+        ...(event.restricted ? { restricted: true as const } : {}),
       });
       respond({ queued: true, targetWasArchived, held: { hostName: registry.hostLabel(ownerId) } });
+      return;
+    }
+    if (event.restricted && !restricts(ownerId)) {
+      refuse({
+        code: 'capability_unsupported',
+        message: `${registry.hostLabel(ownerId)} is too old to restrict a message from a restricted chat. Update it. Nothing was sent.`,
+      });
       return;
     }
     forward({ ...event, source }, fromHostId, ownerId, targetWasArchived);

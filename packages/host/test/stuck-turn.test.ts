@@ -11,6 +11,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { HIDDEN_IDLE_CLOSE_MS } from '../src/session/ChatSession.js';
 import { createMetaStore } from '../src/meta.js';
+import { ChatPermissionMode } from '../src/permissionMode.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import type { ProviderSession, SessionEvent, SessionMessage } from '../src/providers/session.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
@@ -142,5 +143,41 @@ describe('an agent process nobody is waiting for', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a restricted turn that is over', () => {
+  it('leaves the chat restricted, across a turn of its own and a restart, until a person writes', async () => {
+    const t = await setup();
+    const prompt = async (localId: string, restricted: boolean) => {
+      const n = t.sent.length;
+      const turn = t.daemon.intake.sendInput({
+        chatId: t.chatId,
+        message: localId,
+        localId,
+        ...(restricted ? { restricted: true as const } : {}),
+      });
+      await vi.waitFor(() => expect(t.sent).toHaveLength(n + 1));
+      const uuid = t.sent[n]!.uuid;
+      await t.say({ type: 'started', uuid });
+      await t.speak({ type: 'assistant', content: 'ok', sessionId: 's1' }, { type: 'result' });
+      await t.say({ type: 'completed', uuid });
+      await t.say({ type: 'idle' });
+      await turn;
+    };
+    // A job write is marked from this (`control/jobs.ts`), and a marked script job is refused.
+    const restricted = () => t.daemon.permissionMode.restrictedNow(t.chatId);
+
+    await prompt('l2', true);
+    expect(restricted()).toBe(true);
+    await t.speak({ type: 'assistant', content: 'a background task finished' });
+    expect(restricted()).toBe(true);
+    await t.speak({ type: 'result' });
+    // What a restarted host reads from the ledger.
+    expect(new ChatPermissionMode(t.daemon).restrictedNow(t.chatId)).toBe(true);
+    await prompt('l3', false);
+    expect(restricted()).toBe(false);
+    expect(new ChatPermissionMode(t.daemon).restrictedNow(t.chatId)).toBe(false);
+    t.daemon.shutdown();
   });
 });

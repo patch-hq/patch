@@ -687,7 +687,10 @@ A host with no list writes one from the folders it already uses: those of its
 chats and of its folder registry. The host reads the file when it starts. A
 file it cannot read or parse does not stop it: nothing on it is trusted, an
 error naming the file is logged, and the file is left alone; if a person then
-trusts a folder, it is first renamed to `trusted-folders.json.unreadable-<ms>`.
+trusts a folder, a copy is first kept as `trusted-folders.json.unreadable-<ms>`
+(for a link to nothing, a link to the same place) and the new list replaces the
+original. The original is never moved away first: with no file there, the next
+start would trust every folder in use.
 A change applies from a chat's next message.
 
 Only a person on a surface trusts a folder, from the "Folder not trusted" chip on

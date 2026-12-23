@@ -148,6 +148,32 @@ describe('patch.send_to', () => {
     h.dispose();
   });
 
+  it('carries a restricted sender’s flag to the owning host', async () => {
+    const h = harness({ protocol: 21 });
+    await h.feed(sendFrame({ restricted: true }));
+    expect(h.sent).toMatchObject([{ hostId: 'host-b', event: { restricted: true } }]);
+    h.dispose();
+  });
+
+  it('holds the flag with a message for an offline host', async () => {
+    const h = harness({ online: ['host-a'] });
+    await h.feed(sendFrame({ restricted: true }));
+    expect(h.sent).toContainEqual({
+      hostId: 'host-b',
+      event: expect.objectContaining({ type: 'chat.input', restricted: true }),
+    });
+    h.dispose();
+  });
+
+  it('sends nothing restricted to a host that would not restrict it', async () => {
+    const h = harness({ protocol: 20 });
+    await h.feed(sendFrame({ restricted: true }));
+    expect(h.sent).toMatchObject([
+      { hostId: 'host-a', event: { ok: false, error: { code: 'capability_unsupported' } } },
+    ]);
+    h.dispose();
+  });
+
   it('goes through the server when the owner is the caller’s own host', async () => {
     const h = harness({ chats: { 'chat-local': { hostId: 'host-a' } } });
     await h.feed(sendFrame({ targetChatId: 'chat-local' }));

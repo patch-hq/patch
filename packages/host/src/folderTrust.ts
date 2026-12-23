@@ -1,6 +1,15 @@
 // Which folders' own settings, hooks, skills and instructions a chat loads (spec/04 § Folder trust).
 
-import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, statSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { SettingSource } from '@anthropic-ai/claude-agent-sdk';
@@ -123,15 +132,24 @@ export class FolderTrust {
   }
 
   private save(): void {
-    if (this.damaged) this.setAside();
+    if (this.damaged) this.keepCopy();
     writeFileAtomicSync(this.path, JSON.stringify({ folders: [...this.listed] }, null, 2));
+    this.damaged = false;
   }
 
-  /** Keeps a list that could not be read, under another name, for the person to recover. */
-  private setAside(): void {
+  /**
+   * Keeps a list that could not be read, under another name, for the person to recover. The original
+   * stays until the write replaces it: with no file there, the next start would seed one from
+   * every folder in use.
+   */
+  private keepCopy(): void {
     const kept = `${this.path}.unreadable-${Date.now()}`;
-    renameSync(this.path, kept);
-    this.damaged = false;
+    const dangling =
+      lstatSync(this.path).isSymbolicLink() &&
+      statSync(this.path, { throwIfNoEntry: false }) === undefined;
+    // A link to nothing has no content to copy: what there is to keep is where it pointed.
+    if (dangling) symlinkSync(readlinkSync(this.path), kept);
+    else copyFileSync(this.path, kept);
     this.logger.error(
       { path: this.path, kept },
       `The unreadable trusted folder list was kept as ${kept}; a new ${this.path} is being written.`,

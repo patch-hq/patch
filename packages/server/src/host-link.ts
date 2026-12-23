@@ -20,7 +20,12 @@
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
 import { bindHostSocket, INBOX_RESEND_MS } from './host-socket.js';
-import { needsRestrictingHost, RESTRICTING_PROTOCOL, withGrant } from './jobs/outside-access.js';
+import {
+  carriesRestriction,
+  needsRestrictingHost,
+  RESTRICTING_PROTOCOL,
+  withGrant,
+} from './jobs/outside-access.js';
 
 import {
   encode,
@@ -452,6 +457,13 @@ export class InboundHostLink implements HostLink {
    */
   private forHost(hostId: string, link: HostLinkState, entry: InboxEntry): WireEvent {
     const event = entry.event;
+    if (link.protocol < RESTRICTING_PROTOCOL && carriesRestriction(event)) {
+      return this.withhold(
+        hostId,
+        entry,
+        event as Extract<WireEvent, { type: 'chat.input' | 'chat.spawn_request' }>,
+      );
+    }
     if (
       (event.type !== 'chat.input' && event.type !== 'chat.spawn_request') ||
       event.source?.kind !== 'job'
@@ -459,12 +471,7 @@ export class InboundHostLink implements HostLink {
       return event;
     const stamped = withGrant(event, this.outsideGranted(event.source.jobId));
     if (link.protocol >= RESTRICTING_PROTOCOL) return stamped;
-    if (needsRestrictingHost(stamped)) {
-      this.opts.inbox.withhold(hostId, entry, WITHHELD);
-      // After the caller has recorded what it sent, so the refusal finds it.
-      queueMicrotask(() => void this.refuseOldHost(hostId, event));
-      return WITHHELD;
-    }
+    if (needsRestrictingHost(stamped)) return this.withhold(hostId, entry, event);
     // `access` is not a field an older host reads, and its schema refuses one it does not know.
     const { access: _newer, ...source } = stamped.source as Extract<
       NonNullable<typeof event.source>,
@@ -473,13 +480,26 @@ export class InboundHostLink implements HostLink {
     return { ...stamped, source } as WireEvent;
   }
 
+  private withhold(
+    hostId: string,
+    entry: InboxEntry,
+    run: Extract<WireEvent, { type: 'chat.input' | 'chat.spawn_request' }>,
+  ): WireEvent {
+    this.opts.inbox.withhold(hostId, entry, WITHHELD);
+    // After the caller has recorded what it sent, so the refusal finds it.
+    queueMicrotask(() => void this.refuseOldHost(hostId, run));
+    return WITHHELD;
+  }
+
   /** Said as the host's own refusal would be, so whoever sent it records it. */
   private async refuseOldHost(
     hostId: string,
     run: Extract<WireEvent, { type: 'chat.input' | 'chat.spawn_request' }>,
   ): Promise<void> {
     const name = this.opts.hostName?.(hostId) ?? hostId;
-    const message = `${name} is too old to restrict a run started by outside content. Update it, or give the job full access.`;
+    const message = carriesRestriction(run)
+      ? `${name} is too old to restrict what a restricted chat sent or scheduled. Update it. It was not delivered.`
+      : `${name} is too old to restrict a run started by outside content. Update it, or give the job full access.`;
     this.opts.logger.error(
       { hostId, chatId: run.chatId },
       'host-link: a restricted run was not sent',

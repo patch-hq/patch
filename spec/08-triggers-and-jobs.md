@@ -207,10 +207,26 @@ A run started by webhook text (a webhook job, a chat watch or a subscription: a 
 - The turn never runs in bypass mode: it runs in Auto. A stricter mode stays.
 - A chat the run creates loads none of its folder's hooks, `.mcp.json` servers or allow rules, for as long as it exists, and neither does a chat it spawns. Its `CLAUDE.md` files, rules, skills and commands, Patch's tools and the user's own settings are loaded (the folder's own only where it is trusted, `04-chats-and-folders.md` § Folder trust). Skills and commands are listed to the model as `repo:<name>`; project agents and other project settings are not loaded. A provider that cannot keep the folder's settings out (anything but Claude Code) refuses to create the chat.
 - A delivery into an existing chat changes only that turn's mode. It waits for the running turn instead of joining it, and the process is not restarted, so what the chat already loaded stays loaded.
+- The restriction outlasts the restricted turn: it holds until the next prompted turn begins. A turn the agent opens by itself (a background task of its own finished) inherits it, as does a process it left running. A person's message is prompted and unmarked, so it lifts it. After a host restart this is read from the chat's ledger.
 
 The grant (`outsideAccess`: `granted`, or `upgrade` for those that existed when restriction arrived, which all kept what they could do) is stored on a subscription's record, and for a job in `outside-access.json` beside the job files, never in the job file, so that a server from before the grant still loads the job. A grant holds only while the job or subscription is what was granted: one changed by another server or by hand has none, a deleted one's grant goes with it, and what has no grant on record is restricted. Only `PUT /api/jobs/:id/outside-access` `{ full }` gives or removes it, and only from an app a person drives (web, desktop, phone, screen); a terminal, host or agent is refused with `needs_person`. Anyone else also drops it by changing any job field but those that only file, pause, schedule or limit the job (so the name, which labels its fires, the action, trigger, filter, gate, autonomy prompt, queueing and any field added later drop it), or a subscription's filter or line; by putting an address into a group it listens on; or by changing the name, check, secret or handshake of an address whose requests reach it, rotation included. Reading a secret drops nothing: whoever holds a webhook's secret can send what a granted job acts on.
 
+A server from before `restricted` does not load a job or subscription that says it, so it does not run it at all, and it returns at the next upgrade. So that the older server cannot delete its address with another listener, an address a restricted job or subscription listens on is kept when its last listener goes.
+
 The server states the grant on each run as it leaves (`source.access: 'full'`). A host below wire protocol 21 would ignore the restriction, so it is never handed a restricted run: the run fails with an error saying to update the host.
+
+### What a restricted chat sends or schedules
+
+The restriction follows the work. A chat created restricted, or a restricted turn, marks what it sends or schedules `restricted`, and the turn that starts has the permission mode above. The mark is stored with the queued message or record, so it survives a restart, and nothing removes it.
+
+- `patch_send_to` and a voice call's send, held, queued or waking an archived chat; a goal sent with it, and that goal's later turns.
+- Wakes and loops, background task deliveries, goals, the todo list, a subagent's follow-up and report, and a hook's resubmit. In a chat created restricted, every turn Patch starts.
+- Webhook watches and subscriptions set up or changed: their deliveries are restricted even with full access given.
+- Jobs created or edited: the job keeps `restricted` for good, and every run is restricted even with full access given. A script action or a gate runs a command with no turn to hold back, so such a job is refused. The host knows which chat is writing from the control socket's caller.
+
+A host below wire protocol 21 does not read the mark, so it is never handed marked work: the send or run fails with an error saying to update it.
+
+Not marked: a person's own messages and answers, including a retry or an answer to a card a restricted turn raised; messages from a view, pad or MCP app; how a call ended; a session rotation and the Manager's finished-chat notes; a job written with the `patch` CLI signed in to the server rather than over the host socket.
 
 ## Chat access
 

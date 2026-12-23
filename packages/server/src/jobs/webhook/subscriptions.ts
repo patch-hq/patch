@@ -29,6 +29,8 @@ export interface Subscription {
   grantedFor?: string;
   /** When each request delivered in the last hour arrived, counted against the fire budget. */
   starts?: number[];
+  /** A restricted turn set it up or changed it: its deliveries are restricted whatever is granted. */
+  restricted?: true;
 }
 
 export type ChatStatus = 'active' | 'archived' | 'errored' | 'deleted';

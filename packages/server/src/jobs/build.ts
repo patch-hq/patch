@@ -121,7 +121,9 @@ export function wireFor(
     chatId: d.chatId,
     ...(d.message ? { prompt: d.message } : {}),
     // A goal or loop starts turns with no prompt, and the host still has to know where this came from.
-    ...(d.message || d.source.mark !== undefined ? { source: d.source } : {}),
+    ...(d.message || d.source.mark !== undefined || d.source.restricted
+      ? { source: d.source }
+      : {}),
     localId: d.localId,
     ...(model !== undefined ? { model } : {}),
     ...(hidden !== undefined ? { hidden } : {}),
