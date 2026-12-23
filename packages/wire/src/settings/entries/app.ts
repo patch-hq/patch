@@ -20,7 +20,12 @@ type ExperimentalEntries = {
 export const EXPERIMENTAL_ENTRIES = Object.fromEntries(
   EXPERIMENTAL_FEATURES.map((f) => [
     `experimental-${f.key.slice('experimental'.length).toLowerCase()}`,
-    toggle({ path: f.key satisfies ExperimentalFeatureKey, label: f.label, hint: f.description }),
+    toggle({
+      path: f.key satisfies ExperimentalFeatureKey,
+      label: f.label,
+      hint: f.description,
+      ...('setup' in f ? { setup: f.setup } : {}),
+    }),
   ]),
 ) as ExperimentalEntries;
 

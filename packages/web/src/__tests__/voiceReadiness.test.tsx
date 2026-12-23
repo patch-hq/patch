@@ -11,6 +11,7 @@ import { __setSpeakOpenerForTests, speakInterrupt } from '../lib/speakInterrupt.
 import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
+import { useVoicePickerStore } from '../stores/voicePickerStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { clearHosts, reportHost } from './presenceHelpers.js';
 import { clearCalls } from './helpers/calls.js';
@@ -25,12 +26,13 @@ function host(over: Parameters<typeof reportHost>[1] = {}): void {
 describe('voice readiness is checked when the user engages', () => {
   beforeEach(() => {
     useFeatureSetupStore.getState().close();
+    useVoicePickerStore.getState().close();
     clearHosts();
     useUiStore.setState({ errors: [] });
     clearCalls();
   });
 
-  it('turning on Auto-notify with no usable speech voice opens the setup window, not an error', () => {
+  it('turning on Auto-notify with no usable speech voice says what is missing and opens no window', () => {
     host({ voiceLocal: { whisper: true, parakeet: true, kokoro: false } });
     const update = vi.fn().mockResolvedValue(undefined);
     usePreferencesStore.setState({ update } as never);
@@ -40,8 +42,11 @@ describe('voice readiness is checked when the user engages', () => {
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByTestId('reach-switch'));
-    expect(useUiStore.getState().errors).toEqual([]);
-    expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'readAloud' });
+    expect(useUiStore.getState().errors).toMatchObject([
+      { level: 'info', message: 'Voice needs setup', action: { label: 'Set up' } },
+    ]);
+    expect(useFeatureSetupStore.getState().request).toBeNull();
+    expect(useVoicePickerStore.getState().open).toBe(false);
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -78,14 +83,15 @@ describe('voice readiness is checked when the user engages', () => {
     expect(req?.gap?.message).toMatch(/^Calls need an? (Gemini|OpenAI) key\.$/);
   });
 
-  it('a spoken alert that cannot be spoken is an invitation, not "failed, try again"', async () => {
+  it('a spoken alert that cannot be spoken opens no window and shows no toast', async () => {
     host({ voiceLocal: { whisper: true, parakeet: true, kokoro: false } });
     const opener = vi.fn();
     __setSpeakOpenerForTests(opener as never);
     await speakInterrupt('call1', 'c1', 'The build finished.');
     expect(opener).not.toHaveBeenCalled();
     expect(useUiStore.getState().errors).toEqual([]);
-    expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'readAloud' });
+    expect(useFeatureSetupStore.getState().request).toBeNull();
+    expect(useVoicePickerStore.getState().open).toBe(false);
     __setSpeakOpenerForTests(null);
   });
 });

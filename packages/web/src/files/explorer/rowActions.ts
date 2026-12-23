@@ -13,10 +13,7 @@ import { openFile } from '../openFile.js';
 const ui = () => useUiStore.getState();
 const join = (folder: string, name: string): string => `${folder === '/' ? '' : folder}/${name}`;
 
-async function attempt(
-  title: ErrorTitle,
-  run: () => Promise<unknown>,
-): Promise<void> {
+async function attempt(title: ErrorTitle, run: () => Promise<unknown>): Promise<void> {
   try {
     await run();
   } catch (err) {
@@ -29,7 +26,8 @@ export const markFavourite = (
   path: string,
   kind: FavouriteKind,
   on: boolean,
-): Promise<void> => attempt(errorCopy.title('favouritesNotSaved'), () => setFavourite(hostId, path, kind, on));
+): Promise<void> =>
+  attempt(errorCopy.title('favouritesNotSaved'), () => setFavourite(hostId, path, kind, on));
 
 const favouritesFollow = (hostId: string, from: string, to: string | null): Promise<void> =>
   attempt(errorCopy.title('favouritesNotSaved'), () => moveFavourites(hostId, from, to));
@@ -54,7 +52,8 @@ export async function newFolder(hostId: string, folder: string): Promise<void> {
     placeholder: 'name',
     confirmLabel: 'Create',
   });
-  if (name) await attempt(errorCopy.failed('create'), () => api.hostFileMkdir(hostId, join(folder, name)));
+  if (name)
+    await attempt(errorCopy.failed('create'), () => api.hostFileMkdir(hostId, join(folder, name)));
 }
 
 export async function rename(hostId: string, path: string): Promise<void> {

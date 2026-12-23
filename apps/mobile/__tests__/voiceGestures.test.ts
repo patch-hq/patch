@@ -108,8 +108,9 @@ describe('releaseVoiceNoteIfHeld (release-to-send, hold only)', () => {
 // voice-note triggers (chat-row, Voice tab, Manager row) above, untouched.
 
 describe('startVoiceCall (overlay-on-gesture)', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules();
+    await import('../src/clientPlatform');
   });
 
   it('mounts the call overlay SYNCHRONOUSLY in a connecting state', async () => {

@@ -34,6 +34,7 @@ describe('Experimental features — settings', () => {
       ['hooks', 'experimentalHooks'],
       ['meetings', 'experimentalMeetings'],
       ['computer', 'experimentalComputerUse'],
+      ['read-aloud', 'experimentalReadAloud'],
     ] as const) {
       expect(ids(none)).not.toContain(page);
       expect(ids({ ...none, [key]: true })).toContain(page);

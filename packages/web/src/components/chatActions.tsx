@@ -28,6 +28,7 @@ import {
   isHidden,
   isSnoozed,
   useChatStore,
+  useExperimental,
   archiveLosesGoal,
   clearComposerDraft,
   type ChatRow,
@@ -105,6 +106,7 @@ export function useChatMenu(row: ChatRow): {
   const snoozed = isSnoozed(row);
   const ui = useUiStore.getState();
   const editGoal = (): void => ui.openGoalEditor({ chatId });
+  const readAloudOn = useExperimental('experimentalReadAloud');
   const readAll = useReadAloud((s) => s.readAll);
 
   const openThread = (): void => {
@@ -179,7 +181,7 @@ export function useChatMenu(row: ChatRow): {
     disabled: row.disabled ?? false,
     noTasks: row.todos.length === 0,
     hasThreads: branches.length > 0,
-    readAll,
+    ...(readAloudOn ? { readAll } : {}),
   }).flatMap(({ id, label }) => {
     const action = doing[id];
     return action ? [{ id, label, ...action }] : [];

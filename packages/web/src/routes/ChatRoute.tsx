@@ -9,7 +9,7 @@ import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
-import { type ChatRow, type Connection, useChatStore } from '@patch/client';
+import { type ChatRow, type Connection, useChatStore, useReadEverything } from '@patch/client';
 import { useChatStatus } from '../chat/useChatStatus.js';
 import { AgentRow } from '../components/AgentRow.js';
 import { ChatBar } from '../components/ChatBar.js';
@@ -44,7 +44,8 @@ import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { ChatDecisionCards } from '../components/DecisionCards.js';
-import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
+import { useReadAloud } from '../lib/readAloud.js';
+import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';
 import { useTurnActions } from '../chat/useTurnActions.js';
@@ -110,7 +111,8 @@ function ChatPane({
   // publishes one; a single-root graph shows no switcher).
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY_TIMELINE);
   const pushError = useUiStore((s) => s.pushError);
-  useReadAloudOfFresh(chatId, timeline);
+  const callLive = useVoiceStore((s) => callUpOnChat(s.calls, chatId));
+  useReadEverything(useReadAloud, chatId, timeline, callLive);
   const replaying = useChatStore((s) => s.replaying[chatId] === true);
 
   // A turned-off Speakers thread loses its composer (spec/06); the Manager's flag leaves its chat usable.

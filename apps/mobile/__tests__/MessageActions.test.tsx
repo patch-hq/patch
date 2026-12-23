@@ -27,7 +27,8 @@ import { __lastCopied, __resetClipboard } from './stubs/expo-clipboard';
 import { Text } from 'react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { useSideThreadsStore } from '../src/stores/sideThreadsStore';
-import { DRAFT_TAB_ID } from '@patch/client';
+import { DRAFT_TAB_ID, usePreferencesStore } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 
 beforeEach(() => {
   __resetClipboard();
@@ -38,6 +39,28 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('Read aloud in the message sheet', () => {
+  const open = (on: boolean): ReturnType<typeof renderRN> => {
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalReadAloud: on },
+    });
+    const r = renderRN(<MessageActionsHost />);
+    actSync(() => showMessageActions('hello', 1, undefined, undefined, undefined, 'c1:1'));
+    return r;
+  };
+
+  it('is offered while the feature is on', () => {
+    const r = open(true);
+    expect(findAllHost(r.root, byTestId('message-action-read'))).toHaveLength(1);
+  });
+
+  it('is absent while the feature is off', () => {
+    const r = open(false);
+    expect(findAllHost(r.root, byTestId('message-action-copy'))).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('message-action-read'))).toHaveLength(0);
+  });
 });
 
 describe('MessageLongPress', () => {

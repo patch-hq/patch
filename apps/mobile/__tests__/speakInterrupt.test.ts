@@ -24,6 +24,12 @@ vi.mock('../src/lib/voiceTts', () => ({
   writeTtsPcm: writeTtsMock,
 }));
 
+const { gapMock } = vi.hoisted(() => ({ gapMock: vi.fn() }));
+vi.mock('@patch/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@patch/client')>()),
+  voiceGap: gapMock,
+}));
+
 import { speakInterrupt } from '../src/lib/speakInterrupt';
 
 async function flush(n = 12): Promise<void> {
@@ -34,6 +40,7 @@ let tokenSeq = 0;
 beforeEach(() => {
   installFakeWebSocket();
   vi.clearAllMocks();
+  gapMock.mockReturnValue(null);
   tokenSeq = 0;
   meMock.mockResolvedValue({
     account: { accountId: 'acc1', userPublicKey: 'k', createdAt: 0 },
@@ -65,6 +72,22 @@ describe('speakInterrupt', () => {
     const sent = ws.sent.map((s) => JSON.parse(String(s)) as { type: string; text?: string });
     expect(sent.map((f) => f.type)).toEqual(['audio.session_start', 'audio.speak']);
     expect(sent[1]!.text).toBe('the bus is late');
+  });
+
+  it('an alert that cannot be spoken here opens nothing and shows nothing', async () => {
+    gapMock.mockReturnValue({ message: 'No voice is set up', fix: { page: 'read-aloud' } });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    speakInterrupt('call1', 'c1', 'the bus is late');
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(meMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(useUiStore.getState())).not.toContain('No voice is set up');
+    expect(useUiStore.getState().errors).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      '[speak]',
+      'call1',
+      expect.stringContaining('No voice is set up'),
+    );
   });
 
   it('does nothing while a call is open (the host speaks into it)', async () => {

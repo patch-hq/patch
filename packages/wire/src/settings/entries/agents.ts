@@ -14,7 +14,6 @@ import { choice, custom, local, model, number, prompt, text, time, toggle } from
 import { hourOptions, minutesLabel, offOrCount, permissionModeOptions } from '../choices.js';
 
 const webAndDesktop = ['web'] as const;
-const phoneOnly = ['phone'] as const;
 
 export const AGENT_ENTRIES = {
   'default-model': model({ path: 'defaultModel', label: 'Model for new chats' }),
@@ -90,7 +89,6 @@ export const AGENT_ENTRIES = {
     label: 'Evening',
     options: hourOptions,
   }),
-  'read-aloud-rate': local({ label: 'Read aloud speed', platforms: phoneOnly }),
 
   'goal-model': model({
     path: 'goalModel',

@@ -2958,6 +2958,8 @@ export const SharedSettings = z
     experimentalScreens: z.boolean().default(false),
     /** Whether Views (lasting screens an agent keeps current and the user marks) are offered; Settings → Experimental features. */
     experimentalViews: z.boolean().default(false),
+    /** Whether messages can be read aloud; Settings → Experimental features. */
+    experimentalReadAloud: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
@@ -3458,7 +3460,19 @@ export const EXPERIMENTAL_FEATURES = [
     description:
       'Lasting screens an agent keeps current beside a chat, where you mark each item yes, no or with a note.',
   },
-] as const satisfies readonly { key: keyof SharedSettings; label: string; description: string }[];
+  {
+    key: 'experimentalReadAloud',
+    label: 'Read aloud',
+    description: 'Hear a message, or every new reply, in a voice you choose.',
+    setup: 'voice',
+  },
+] as const satisfies readonly {
+  key: keyof SharedSettings;
+  label: string;
+  description: string;
+  /** What has to be chosen to turn it on: the choice opens, and saving it turns the feature on. */
+  setup?: 'voice';
+}[];
 export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
 
 export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
@@ -3476,6 +3490,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalTasks: false,
   experimentalScreens: false,
   experimentalViews: false,
+  experimentalReadAloud: false,
   introDismissed: false,
   guideStepsDismissed: [],
   agentIdentity: {

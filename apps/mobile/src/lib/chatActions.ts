@@ -34,6 +34,8 @@ interface ChatMenuState {
   noTasks?: boolean;
   /** The chat has side threads to open. */
   hasThreads?: boolean;
+  /** The Read aloud feature is switched on: its item is offered. */
+  readAloud?: boolean;
   /** Read-everything mode is on for this device: Read aloud is ticked. */
   readAll?: boolean;
   /** The Manager's account-wide Auto-notify is on: ticked. */
@@ -87,7 +89,16 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[
   }).filter((i) => ON_PHONE.has(i.id));
   const opens = new Set<ChatMenuItemId>(['tools', 'threads']);
   const items: KebabItem[] = [
-    { id: 'read-all', label: 'Read aloud', section: 'talk', selected: state.readAll ?? false },
+    ...(state.readAloud
+      ? [
+          {
+            id: 'read-all',
+            label: 'Read aloud',
+            section: 'talk' as const,
+            selected: state.readAll ?? false,
+          },
+        ]
+      : []),
     { id: 'new-chat', label: 'New chat', section: 'open' },
   ];
   for (const item of shared.filter((i) => opens.has(i.id))) {
