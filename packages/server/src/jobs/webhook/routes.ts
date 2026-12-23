@@ -4,7 +4,7 @@
 // surfaces call these; a chat's tools reach the same service through the host.
 
 import { needsPerson } from '@patch/wire';
-import { PERSONS_APP } from '../outside-access.js';
+import { PERSONS_APP, shownTo } from '../outside-access.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
@@ -99,14 +99,17 @@ export function registerWebhookManagementRoutes(
     authed<Id>(registry, async (req, reply, auth) => {
       const parsed = WebhookRotate.safeParse(req.body ?? {});
       if (!parsed.success) return invalid(reply, parsed.error);
-      return send(reply, () => service.rotate(req.params.id, parsed.data.keepOldFor, by(auth)));
+      return send(reply, () => {
+        const made = service.rotate(req.params.id, parsed.data.keepOldFor, by(auth));
+        return { ...made, address: shownTo(made.address, auth) };
+      });
     }),
   );
   app.post(
     '/api/addresses/:id/end-previous-secret',
     rl,
-    authed<Id>(registry, async (req, reply) =>
-      send(reply, () => service.endPreviousSecret(req.params.id)),
+    authed<Id>(registry, async (req, reply, auth) =>
+      send(reply, () => shownTo(service.endPreviousSecret(req.params.id), auth)),
     ),
   );
   app.post(
@@ -129,7 +132,7 @@ export function registerWebhookManagementRoutes(
         .safeParse(req.body);
       if (!parsed.success) return invalid(reply, parsed.error);
       return send(reply, () =>
-        service.setAddressGroups(req.params.id, parsed.data.groups, by(auth)),
+        shownTo(service.setAddressGroups(req.params.id, parsed.data.groups, by(auth)), auth),
       );
     }),
   );
@@ -139,24 +142,24 @@ export function registerWebhookManagementRoutes(
     WebhookRequestQuery.safeParse(raw ?? {});
   app.get(
     '/api/addresses/:id/requests',
-    authed<Id>(registry, async (req, reply) => {
+    authed<Id>(registry, async (req, reply, auth) => {
       const q = query(req.query);
       if (!q.success) return invalid(reply, q.error);
-      return sendAsync(reply, () => service.requestsOfAddress(req.params.id, q.data));
+      return sendAsync(reply, () => service.requestsOfAddress(req.params.id, q.data, by(auth)));
     }),
   );
   app.get(
     '/api/webhook-groups/:id/requests',
-    authed<Id>(registry, async (req, reply) => {
+    authed<Id>(registry, async (req, reply, auth) => {
       const q = query(req.query);
       if (!q.success) return invalid(reply, q.error);
-      return sendAsync(reply, () => service.requestsOfGroup(req.params.id, q.data));
+      return sendAsync(reply, () => service.requestsOfGroup(req.params.id, q.data, by(auth)));
     }),
   );
   app.get(
     '/api/webhook-requests/:requestId',
-    authed<{ Params: { requestId: string } }>(registry, async (req, reply) =>
-      send(reply, () => service.getRequest(req.params.requestId)),
+    authed<{ Params: { requestId: string } }>(registry, async (req, reply, auth) =>
+      send(reply, () => service.getRequest(req.params.requestId, by(auth))),
     ),
   );
 

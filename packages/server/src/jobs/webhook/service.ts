@@ -32,6 +32,14 @@ import { RequestQueryError, type RequestLog } from './requests.js';
 
 export type ServiceErrorCode = 'not_found' | 'invalid_input' | 'forbidden' | 'conflict';
 
+/**
+ * The signature a rejected request should have carried would let whoever reads it sign that request,
+ * so only a person is shown it.
+ */
+function withoutSignature<R extends { signature?: unknown }>({ signature: _sig, ...rest }: R): R {
+  return rest as R;
+}
+
 export class WebhookServiceError extends Error {
   constructor(
     readonly code: ServiceErrorCode,
@@ -413,23 +421,33 @@ export class WebhookService {
 
   // ---- the request log ----------------------------------------------------
 
-  async requestsOfAddress(ref: string, query: WebhookRequestQuery): Promise<WebhookRequestPage> {
+  async requestsOfAddress(
+    ref: string,
+    query: WebhookRequestQuery,
+    by: ChangedBy = { person: false },
+  ): Promise<WebhookRequestPage> {
     const a = this.resolveAddress(ref);
-    return this.readLog([a], query);
+    return this.readLog([a], query, by);
   }
 
-  async requestsOfGroup(ref: string, query: WebhookRequestQuery): Promise<WebhookRequestPage> {
+  async requestsOfGroup(
+    ref: string,
+    query: WebhookRequestQuery,
+    by: ChangedBy = { person: false },
+  ): Promise<WebhookRequestPage> {
     const g = this.resolveGroup(ref);
     const addresses = this.deps.jobs.listAddresses().filter((a) => a.groups?.includes(g.id));
-    return this.readLog(addresses, query);
+    return this.readLog(addresses, query, by);
   }
 
   private async readLog(
     addresses: WebhookAddressView[],
     query: WebhookRequestQuery,
+    by: ChangedBy,
   ): Promise<WebhookRequestPage> {
     try {
-      return await this.deps.requests.read(addresses, query);
+      const page = await this.deps.requests.read(addresses, query);
+      return by.person ? page : { ...page, requests: page.requests.map(withoutSignature) };
     } catch (err) {
       if (err instanceof RequestQueryError)
         throw new WebhookServiceError('invalid_input', err.message);
@@ -437,9 +455,10 @@ export class WebhookService {
     }
   }
 
-  getRequest(id: string): WebhookRequest {
-    const r = this.deps.requests.get(id);
-    if (!r) throw new WebhookServiceError('not_found', `no request ${id}`);
+  getRequest(id: string, by: ChangedBy = { person: false }): WebhookRequest {
+    const found = this.deps.requests.get(id);
+    if (!found) throw new WebhookServiceError('not_found', `no request ${id}`);
+    const r = by.person ? found : withoutSignature(found);
     const a = this.deps.jobs.getAddress(r.addressId);
     return a ? { ...r, addressName: a.name } : r;
   }

@@ -1444,7 +1444,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         },
         {
           "path": "show_secret",
-          "description": "Include the secret, and the previous one while it is still accepted. Needs chat access."
+          "description": "Always refused: an existing secret is shown only to the person, in the app. To get a new one, use patch_webhook_rotate_secret."
         }
       ]
     },

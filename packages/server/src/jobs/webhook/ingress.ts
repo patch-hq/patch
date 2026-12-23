@@ -308,9 +308,18 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
             rejected?: WebhookRejection;
             signature?: SignatureDetail;
             reached?: WebhookReached[];
+            /** The secret a handshake handed over, which the address does not hold yet. */
+            offered?: string;
           } = {},
         ): void => {
           const hidden = new Set(proofHeaders(address.check));
+          // A secret is never written to the log, wherever in the request the sender put it.
+          const secrets = [address.secret, address.previousSecret?.secret, extra.offered].filter(
+            (s): s is string => s !== undefined,
+          );
+          const scrub = (text: string): string =>
+            secrets.reduce((out, secret) => out.replaceAll(secret, MASK), text);
+          const body = wreq.raw.toString('utf8');
           try {
             deps.requests.append({
               addressId,
@@ -320,9 +329,9 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
               ...(extra.signature ? { signature: extra.signature } : {}),
               method: wreq.method,
               headers: Object.fromEntries(
-                Object.entries(wreq.headers).map(([k, v]) => [k, hidden.has(k) ? MASK : v]),
+                Object.entries(wreq.headers).map(([k, v]) => [k, hidden.has(k) ? MASK : scrub(v)]),
               ),
-              raw: wreq.raw,
+              raw: scrub(body) === body ? wreq.raw : Buffer.from(scrub(body)),
               reached: extra.reached ?? [],
             });
           } catch (err) {
@@ -351,7 +360,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           // The sender's own handshake, in a window a person or the new address opened.
           deps.jobs.patchAddress(addressId, { secret: offered }, { person: true });
           note(address, wreq, 'handshake');
-          log('handshake');
+          log('handshake', { offered });
           return reply.code(200).send({ status: 'handshake' });
         }
         let verdict = verifyCheck(address.check, address.secret, wreq, at);
