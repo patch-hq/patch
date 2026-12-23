@@ -327,6 +327,41 @@ describe('audio relay: tunnelled over the host link', () => {
     await waitFor(() => (audioCalls.active() === 0 ? true : undefined));
   });
 
+  it('refuses a second socket on a live session, and the first keeps working', async () => {
+    const { sessionId, audioUrl } = await mintToken();
+    const first = new WebSocket(`${serverUrl}${audioUrl}`);
+    const firstLog = new MessageLog(first);
+    await waitOpen(first);
+    await waitFor(() => hostLink.sent.find((s) => s.event.type === 'patch.audio_relay.open'));
+
+    const second = new WebSocket(`${serverUrl}${audioUrl}`);
+    const secondLog = new MessageLog(second);
+    const secondClosed = waitClose(second);
+    const refusal = await secondLog.next();
+    expect(JSON.parse(refusal.data.toString('utf8'))).toMatchObject({
+      type: 'audio.error',
+      code: 'session_not_found',
+      message: `voice session already connected: ${sessionId}`,
+    });
+    expect(await secondClosed).toBe(4400);
+    // The refusal did not close or re-open the host's half.
+    expect(hostLink.sent.filter((s) => s.event.type === 'patch.audio_relay.open')).toHaveLength(1);
+    expect(hostLink.sent.filter((s) => s.event.type === 'patch.audio_relay.close')).toHaveLength(0);
+
+    const pcm = Buffer.from([1, 2, 3, 4]);
+    await hostLink.emit(
+      {
+        type: 'patch.audio_relay.frame',
+        sessionId,
+        data: pcm.toString('base64'),
+        binary: true,
+      } as unknown as WireEvent,
+      HOST_ID,
+    );
+    expect((await firstLog.next()).data.equals(pcm)).toBe(true);
+    first.close();
+  });
+
   it('closing the surface socket tells the host to close its half of the bridge', async () => {
     const { sessionId, audioUrl } = await mintToken();
     const client = new WebSocket(`${serverUrl}${audioUrl}`);

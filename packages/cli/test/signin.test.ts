@@ -15,8 +15,8 @@ function deps(states: string[], calls: string[]) {
         if (path.endsWith('/request')) return { id: 'i1', secret: 's1', expiresAt: 1000 };
         return { credential: 'jwt', surfaceId: 'sf' };
       },
-      get: async (path: string) => {
-        calls.push(`GET ${path}`);
+      get: async (path: string, headers: Record<string, string>) => {
+        calls.push(`GET ${path} ${JSON.stringify(headers)}`);
         return { state: states.shift() };
       },
     },
@@ -31,7 +31,11 @@ test('signInByApproval: waits for approval, then redeems the typed code with no 
     calls[0],
     'POST /api/auth/signin/request {"clientType":"surface-cli","label":"cli"}',
   );
-  assert.equal(calls.filter((c) => c.startsWith('GET')).length, 2);
+  // The secret rides in a header, never in the address a proxy logs.
+  assert.deepEqual(
+    calls.filter((c) => c.startsWith('GET')),
+    Array(2).fill('GET /api/auth/signin/i1/state {"x-signin-secret":"s1"}'),
+  );
   assert.match(calls.at(-1)!, /redeem \{"secret":"s1","code":"123456"\}/);
 });
 

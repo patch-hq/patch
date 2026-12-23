@@ -280,6 +280,7 @@ describe('draft attachments', () => {
         const get = await built.app.inject({
           method: 'GET',
           url: `/api/chats/c1/attachment/${id}`,
+          headers: { authorization: `Bearer ${credential}` },
         });
         expect(get.statusCode).toBe(200);
       } finally {
@@ -491,6 +492,7 @@ describe('draft attachments', () => {
         const get = await built.app.inject({
           method: 'GET',
           url: `/api/chats/c1/attachment/${id}`,
+          headers: { authorization: `Bearer ${credential}` },
         });
         expect(get.statusCode).toBe(200);
         expect(get.rawPayload.equals(PNG)).toBe(true);

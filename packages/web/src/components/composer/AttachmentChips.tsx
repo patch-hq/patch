@@ -4,7 +4,7 @@ import { CloseIcon } from '../icons.js';
 import { ImageAnnotator } from '../ImageAnnotator.js';
 import { ImageLightbox } from '../ImageLightbox.js';
 import type { ComposerAttachments } from './useComposerAttachments.js';
-import { serverUrl } from '../../lib/serverOrigin.js';
+import { ServerFile } from '../ServerFile.js';
 
 /** The attached files as chips, and the preview, markup and sketch overlays opened from them. */
 export function AttachmentChips({ att }: { att: ComposerAttachments }): JSX.Element {
@@ -29,7 +29,9 @@ export function AttachmentChips({ att }: { att: ComposerAttachments }): JSX.Elem
                   title="Preview image"
                   onClick={() => att.setPreviewing(a)}
                 >
-                  <img src={serverUrl(a.previewUrl ?? a.url ?? '')} alt={a.name} />
+                  <ServerFile address={a.previewUrl ?? a.url ?? null}>
+                    {(src) => <img src={src} alt={a.name} />}
+                  </ServerFile>
                 </button>
               ) : (
                 <FileText size={18} aria-hidden />

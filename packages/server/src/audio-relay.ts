@@ -324,6 +324,16 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
         sendAudioError(socket, 'host_unreachable', `${hostId} is offline`);
         return;
       }
+      // One call, one socket: a second one for the same session would take its audio.
+      if (tunnelled.has(sessionId)) {
+        deps.logger.warn({ sessionId, hostId }, 'audio relay: session already connected; refusing');
+        sendAudioError(
+          socket,
+          'session_not_found',
+          `voice session already connected: ${sessionId}`,
+        );
+        return;
+      }
       // The session id is this socket's credential, and it named a live session.
       allowFrames(socket, 'audio');
       signedIn(req.peer);
