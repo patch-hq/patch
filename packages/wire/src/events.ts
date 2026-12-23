@@ -437,6 +437,8 @@ export const ChatErrorCode = openEnum([
   // spec/04 § Folders — a folder-registry edit named a path that is empty or
   // does not exist on that host.
   'folder_invalid',
+  // spec/02 § Claude Code's MCP servers — a change to Claude Code's config was refused (no such server, a file that is not JSON, a file changed under the write).
+  'claude_mcp_failed',
   // spec/04 § Spawn — a spawn naming no model landed on a host that has
   // never read a model catalogue, so it has no last-used model to take. Said
   // out loud; NEVER silently defaulted to a hard-coded model id.
@@ -533,11 +535,9 @@ export const ProviderError = z
 export type ProviderError = z.infer<typeof ProviderError>;
 
 /**
- * Chat error codes that are a connection notice rather than the outcome of a
- * turn. `daemon_unavailable` is invented by the server when the host link drops
- * (spec/04 § Activity) and is emitted out-of-band; a surface says "Host
- * connection lost" and drops it when the host is online again. Keep this list
- * to codes that resolve themselves: a real turn failure here would be erased.
+ * Chat error codes that mean "try later" rather than the outcome of a turn: the
+ * request is held and sent again, and the status line says why. A transcript
+ * never draws one. Keep this list to codes that resolve themselves.
  */
 export const TRANSIENT_CHAT_ERROR_CODES: readonly ChatErrorCode[] = ['daemon_unavailable'];
 
@@ -2720,9 +2720,52 @@ export type McpToolInfo = z.infer<typeof McpToolInfo>;
 /** What the host last read from one MCP server: its tools, or why it could not. */
 export const McpServerTools = z.union([
   z.object({ tools: z.array(McpToolInfo) }).strict(),
+  /** The server refused the read with a 401: it needs a sign-in or a token. */
+  z.object({ needsAuth: z.literal(true) }).strict(),
   z.object({ error: z.string().min(1) }).strict(),
 ]);
 export type McpServerTools = z.infer<typeof McpServerTools>;
+
+/** Where in Claude Code's config one of its MCP servers is written (spec/02 § Claude Code's MCP servers). */
+export const ClaudeMcpOrigin = z
+  .object({
+    /** `settings`: `~/.claude/settings.json`; `claude`: the global `mcpServers` of Claude's config; `project`: that config's entry for `folder`; `mcpjson`: `folder/.mcp.json`. */
+    file: z.enum(['settings', 'claude', 'project', 'mcpjson']),
+    /** The project's folder: present for `project` and `mcpjson`. */
+    folder: z.string().min(1).optional(),
+  })
+  .strict();
+export type ClaudeMcpOrigin = z.infer<typeof ClaudeMcpOrigin>;
+
+/** How one of Claude Code's servers is reached, as its config writes it. */
+export const ClaudeMcpTarget = z.union([
+  z
+    .object({
+      command: z.string().min(1),
+      args: z.array(z.string()),
+      env: z.record(z.string(), z.string()),
+    })
+    .strict(),
+  z.object({ url: z.string().url() }).strict(),
+]);
+export type ClaudeMcpTarget = z.infer<typeof ClaudeMcpTarget>;
+
+/** One MCP server in Claude Code's config, as a host reports it. */
+export const ClaudeMcpEntry = z
+  .object({
+    name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    origin: ClaudeMcpOrigin,
+    /** As written in the file; absent when it has neither a command nor an address. */
+    server: ClaudeMcpTarget.optional(),
+    /** The address it is reached at: its `url`, or the address a stdio `mcp-remote` bridge names. */
+    remoteUrl: z.string().url().optional(),
+    /** This host has it switched on (the default). */
+    on: z.boolean(),
+    /** Why the host cannot load it. */
+    problem: z.string().min(1).optional(),
+  })
+  .strict();
+export type ClaudeMcpEntry = z.infer<typeof ClaudeMcpEntry>;
 
 /** The whole list, names unique. */
 export const McpServerList = z
@@ -2909,16 +2952,14 @@ export const SharedSettings = z
     experimentalHooks: z.boolean().default(false),
     /** Whether the Inbox page is shown; Settings → Experimental features. */
     experimentalInbox: z.boolean(),
-    /** Whether the Triage page is shown; Settings → Experimental features. */
-    experimentalTriage: z.boolean().default(false),
-    /** Whether the Waiting page is shown; Settings → Experimental features. */
-    experimentalWaiting: z.boolean().default(false),
     /** Whether the Tasks grouping is shown (spec/04 § Tasks); Settings → Experimental features. */
     experimentalTasks: z.boolean().default(false),
     /** Whether Screens and TV are offered; Settings → Experimental features. */
     experimentalScreens: z.boolean().default(false),
     /** Whether Views (lasting screens an agent keeps current and the user marks) are offered; Settings → Experimental features. */
     experimentalViews: z.boolean().default(false),
+    /** Whether messages can be read aloud; Settings → Experimental features. */
+    experimentalReadAloud: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
@@ -3205,10 +3246,12 @@ export const SharedSettings = z
      */
     syncPosition: z.boolean(),
     /**
-     * The folders and files pinned in the Files sidebar, by host id (spec/14 §
-     * Files). Absolute paths on that host, in the order the user keeps them.
+     * The favourite folders in Files, by host id (spec/14 § Files). Absolute
+     * paths on that host, in the order the user keeps them.
      */
     filePins: z.record(z.string().min(1), z.array(z.string().min(1))),
+    /** The favourite files, held as `filePins` holds folders. */
+    favouriteFiles: z.record(z.string().min(1), z.array(z.string().min(1))).optional(),
     questionExpiry: z.boolean(),
     questionExpirySeconds: z
       .number()
@@ -3396,9 +3439,11 @@ export const EXPERIMENTAL_FEATURES = [
     label: 'Hooks',
     description: 'The Hooks settings page: scripts that run when things happen in a chat.',
   },
-  { key: 'experimentalInbox', label: 'Inbox', description: 'The Inbox page.' },
-  { key: 'experimentalTriage', label: 'Triage', description: 'Every waiting chat on one page.' },
-  { key: 'experimentalWaiting', label: 'Waiting', description: 'What agents are waiting on.' },
+  {
+    key: 'experimentalInbox',
+    label: 'Inbox',
+    description: 'Every chat and decision waiting on you, on one page.',
+  },
   {
     key: 'experimentalTasks',
     label: 'Tasks',
@@ -3415,7 +3460,19 @@ export const EXPERIMENTAL_FEATURES = [
     description:
       'Lasting screens an agent keeps current beside a chat, where you mark each item yes, no or with a note.',
   },
-] as const satisfies readonly { key: keyof SharedSettings; label: string; description: string }[];
+  {
+    key: 'experimentalReadAloud',
+    label: 'Read aloud',
+    description: 'Hear a message, or every new reply, in a voice you choose.',
+    setup: 'voice',
+  },
+] as const satisfies readonly {
+  key: keyof SharedSettings;
+  label: string;
+  description: string;
+  /** What has to be chosen to turn it on: the choice opens, and saving it turns the feature on. */
+  setup?: 'voice';
+}[];
 export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
 
 export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
@@ -3430,11 +3487,10 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalDictation: false,
   experimentalHooks: false,
   experimentalInbox: false,
-  experimentalTriage: false,
-  experimentalWaiting: false,
   experimentalTasks: false,
   experimentalScreens: false,
   experimentalViews: false,
+  experimentalReadAloud: false,
   introDismissed: false,
   guideStepsDismissed: [],
   agentIdentity: {
@@ -3504,6 +3560,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   autoUpdateHosts: true,
   syncPosition: true,
   filePins: {},
+  favouriteFiles: {},
   questionExpiry: true,
   questionExpirySeconds: QUESTION_EXPIRY_SECONDS_DEFAULT,
   promptOverrides: {},
@@ -4374,13 +4431,8 @@ export const HostInfoEvent = z
      * enabled for chats on this host (spec/14 § Agent behavior).
      */
     harnessMemoryEnabled: z.boolean(),
-    /**
-     * Entries in Claude's own config (`~/.claude.json`, `~/.claude/settings.json`)
-     * this host cannot load as MCP servers, with why (Settings → MCP).
-     */
-    unsupportedMcpEntries: z.array(
-      z.object({ name: z.string().min(1), reason: z.string().min(1) }).strict(),
-    ),
+    /** The MCP servers in Claude Code's own config on this host, every scope (Settings → Tools). */
+    claudeMcp: z.array(ClaudeMcpEntry),
     /**
      * Whether this host holds system sleep off while on AC power, between
      * turns as well as during them (Settings → Hosts).
@@ -6809,6 +6861,11 @@ export const HostSettingsEvent = z
     ...hostIdField,
     /** Hold system sleep off while this host is on AC power (default on). */
     keepAwakeOnAc: z.boolean().optional(),
+    /** Switch one of Claude Code's MCP servers on or off on this host. */
+    claudeMcpSet: z
+      .object({ name: ClaudeMcpEntry.shape.name, on: z.boolean() })
+      .strict()
+      .optional(),
     /** Read every MCP server's tools again now. */
     refreshMcpTools: z.literal(true).optional(),
   })
@@ -6946,6 +7003,29 @@ export const HostFolderAddEvent = z
   })
   .strict();
 export type HostFolderAddEvent = z.infer<typeof HostFolderAddEvent>;
+
+/** Surface → host: change one of Claude Code's MCP servers in that host's Claude config (spec/02). */
+export const HostClaudeMcpSaveEvent = z
+  .object({
+    type: z.literal('host.claude_mcp_save'),
+    ...hostIdField,
+    name: ClaudeMcpEntry.shape.name,
+    origin: ClaudeMcpOrigin,
+    server: ClaudeMcpTarget,
+  })
+  .strict();
+export type HostClaudeMcpSaveEvent = z.infer<typeof HostClaudeMcpSaveEvent>;
+
+/** Surface → host: remove one of Claude Code's MCP servers from that host's Claude config. */
+export const HostClaudeMcpRemoveEvent = z
+  .object({
+    type: z.literal('host.claude_mcp_remove'),
+    ...hostIdField,
+    name: ClaudeMcpEntry.shape.name,
+    origin: ClaudeMcpOrigin,
+  })
+  .strict();
+export type HostClaudeMcpRemoveEvent = z.infer<typeof HostClaudeMcpRemoveEvent>;
 
 /** Surface → host: drop a designated project root on that host. */
 export const HostFolderRemoveEvent = z
@@ -11213,6 +11293,8 @@ export const HOST_ADDRESSED_SURFACE_EVENTS = [
   'host.update',
   'host.folder_add',
   'host.folder_remove',
+  'host.claude_mcp_save',
+  'host.claude_mcp_remove',
   'host.backend_add_account',
   'host.backend_usage_refresh',
   'host.voice_catalog_refresh',
@@ -11324,6 +11406,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   HostRestartingEvent,
   HostUpdateFailedEvent,
   HostFolderAddEvent,
+  HostClaudeMcpSaveEvent,
+  HostClaudeMcpRemoveEvent,
   HostFolderRemoveEvent,
   ServerMoveProgressEvent,
   ServerMoveStartEvent,
@@ -11681,6 +11765,8 @@ export const EVENT_SCHEMAS = {
   'host.update_failed': HostUpdateFailedEvent,
   'host.folder_add': HostFolderAddEvent,
   'host.folder_remove': HostFolderRemoveEvent,
+  'host.claude_mcp_save': HostClaudeMcpSaveEvent,
+  'host.claude_mcp_remove': HostClaudeMcpRemoveEvent,
   'server.move.progress': ServerMoveProgressEvent,
   'server.move.start': ServerMoveStartEvent,
   'server.endpoint': ServerEndpointEvent,

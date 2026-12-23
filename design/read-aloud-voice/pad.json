@@ -1,0 +1,29 @@
+{
+  "screens": [
+    {
+      "id": "index",
+      "name": "Desktop: free voice picked",
+      "path": "index.html"
+    },
+    {
+      "id": "online",
+      "name": "Desktop: online voice picked",
+      "path": "online.html"
+    },
+    {
+      "id": "no-keys",
+      "name": "Desktop: new user, no keys",
+      "path": "no-keys.html"
+    },
+    {
+      "id": "phone",
+      "name": "Phone: free voice picked",
+      "path": "phone.html"
+    },
+    {
+      "id": "phone-online",
+      "name": "Phone: online voice picked",
+      "path": "phone-online.html"
+    }
+  ]
+}

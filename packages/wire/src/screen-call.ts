@@ -10,6 +10,8 @@ import { z } from 'zod';
 /** Page → app: the call the page holds now, or null when it holds none. */
 export const ScreenCallReport = z.object({
   type: z.literal('patch.screen.call'),
+  /** The key the app gave the page (`screenCallKeyScript`); a page given none sends none. */
+  key: z.string().optional(),
   call: z
     .object({
       chatId: z.string().min(1),
@@ -31,6 +33,24 @@ export const ScreenCallReport = z.object({
 });
 export type ScreenCallReport = z.infer<typeof ScreenCallReport>;
 export type ScreenCall = NonNullable<ScreenCallReport['call']>;
+
+/** Day and night on a display (spec/16 § Screens): dark from 19:00 to 07:00 by its own clock. */
+export function displaySchemeAt(now: Date): 'light' | 'dark' {
+  const h = now.getHours();
+  return h >= 19 || h < 7 ? 'dark' : 'light';
+}
+
+/**
+ * The global the app sets, in the page's own frame only, to the key its reports
+ * must carry. The app's message channel is open to every frame in the WebView,
+ * the pages an agent wrote included; the key is what only the display page has.
+ */
+export const SCREEN_CALL_KEY_GLOBAL = 'patchScreenCallKey';
+
+/** The script the app runs in the page's own frame, before the page's, to hand it the key. */
+export function screenCallKeyScript(key: string): string {
+  return `window.${SCREEN_CALL_KEY_GLOBAL} = ${JSON.stringify(key)}; true;`;
+}
 
 /** App → page: a press on the call notification's buttons. */
 export const SCREEN_CALL_ACTIONS = ['stop', 'mute', 'mode', 'resume', 'pause'] as const;

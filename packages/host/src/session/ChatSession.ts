@@ -521,6 +521,9 @@ export class ChatSession {
 
   private handle(from: StartedProcess, event: SessionEvent): MaybeAsync<void> {
     if (from !== this.current) return;
+    // A process whose failure the owner has judged is finished: what it reports after (the message cancelled, idle,
+    // the error again) would undo that judgement. Only its exit is heard.
+    if (this.failureHandled && event.type !== 'exited') return;
     const { ledger, observer } = this.deps;
     switch (event.type) {
       case 'busy':

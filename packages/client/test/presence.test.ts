@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AuthOkHost, HostInfoEvent } from '@patch/wire';
+import { errorCopy, type AuthOkHost, type HostInfoEvent } from '@patch/wire';
 import {
   catalogueHostId,
   defaultHostId,
@@ -17,7 +17,10 @@ import {
   useHostNames,
   usePresenceStore,
 } from '../src/index.js';
+import { linkProven, linkSuspect } from '../src/rest/hold.js';
 import { harness, authOk } from './connection/support.js';
+import { FakeSocket } from '../src/testing/fakeSocket.js';
+import { toasts } from './memory.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -48,7 +51,7 @@ const report = (hostId: string, extra: Record<string, unknown> = {}): HostInfoEv
     questionExpiry: true,
     questionExpirySeconds: 60,
     harnessMemoryEnabled: true,
-    unsupportedMcpEntries: [],
+    claudeMcp: [],
     keepAwakeOnAc: false,
     mcpTools: {},
     voiceUsage: {
@@ -142,14 +145,31 @@ describe('the host roster', () => {
     expect(presence().hosts['a']?.folders).toEqual({ roots: ['/r'], recent: ['/x'] });
   });
 
-  it('names a host by its report, else its registered name, else its id', () => {
-    expect(hostNameOf({ host: { hostName: 'Mac' } as never, registeredName: 'Old' }, 'h')).toBe(
-      'Mac',
-    );
-    expect(hostNameOf({ host: null, registeredName: 'Mac' }, 'h')).toBe('Mac');
-    expect(hostNameOf({ host: null, registeredName: null }, 'h')).toBe('h');
-    expect(hostNameOf(undefined, 'h')).toBe('h');
+  it('names a host by its report, else its registered name, and by nothing else', () => {
+    expect(hostNameOf({ host: { hostName: 'Mac' } as never, registeredName: 'Old' })).toBe('Mac');
+    expect(hostNameOf({ host: null, registeredName: 'Mac' })).toBe('Mac');
+    expect(hostNameOf({ host: null, registeredName: null })).toBeNull();
+    expect(hostNameOf(undefined)).toBeNull();
     presence().setHosts([host('a', false, { registeredName: 'Alpha' })]);
+    let names: Record<string, string> = {};
+    act(() => {
+      create(createElement(() => ((names = useHostNames()), null)));
+    });
+    expect(names).toEqual({ a: 'Alpha' });
+  });
+
+  it('says so, loudly, when the server lists a host with an empty name', () => {
+    presence().setHosts([host('a', false, { registeredName: '' })]);
+    expect(toasts.errors.at(-1)!.title).toEqual(errorCopy.title('hostUnnamed'));
+    expect(hostNameOf(presence().hosts['a'])).toBeNull();
+  });
+
+  it('leaves a host with an empty name out of the names, and says so for either source of the name', () => {
+    presence().setHosts([
+      host('a', false, { registeredName: 'Alpha' }),
+      host('b', false, { host: { hostName: '' } as never }),
+    ]);
+    expect(toasts.errors.at(-1)!.title).toEqual(errorCopy.title('hostUnnamed'));
     let names: Record<string, string> = {};
     act(() => {
       create(createElement(() => ((names = useHostNames()), null)));
@@ -216,17 +236,12 @@ describe('the link', () => {
     expect(hostLinkState(presence())).toBe('unknown');
     presence().noteWsClose({ code: 1006, reason: 'x', at: 1 });
     presence().noteWsClose({ code: 1006, reason: 'x', at: 2 });
-    expect(presence()).toMatchObject({ failedAttempts: 2, dialFailed: true, lastClose: { at: 2 } });
-    presence().setRestarting({ version: '1', at: 1 });
+    expect(presence()).toMatchObject({ failedAttempts: 2, lastClose: { at: 2 } });
     presence().setNextRetryAt(5);
     presence().noteWsOpen('ws://x');
-    expect(presence()).toMatchObject({
-      wsUrl: 'ws://x',
-      everConnected: true,
-      failedAttempts: 0,
-      restarting: null,
-      nextRetryAt: null,
-    });
+    expect(presence()).toMatchObject({ wsUrl: 'ws://x', everConnected: false, failedAttempts: 2 });
+    presence().noteGreeted();
+    expect(presence()).toMatchObject({ everConnected: true, failedAttempts: 0, nextRetryAt: null });
     presence().setUpdateNeeded('apk');
     presence().setAuthRejected('revoked');
     presence().setIdentity('acct', 'surf');
@@ -236,6 +251,37 @@ describe('the link', () => {
       accountId: 'acct',
       surfaceId: 'surf',
     });
+  });
+});
+
+describe('a doubted link', () => {
+  it('is asked to prove itself, and says so when it does', () => {
+    const h = harness({ active: false });
+    registerPresenceEvents(h.conn);
+    const socket = h.greeted();
+    const proven = vi.fn();
+    const off = linkProven.subscribe(proven);
+    linkSuspect.emit();
+    expect(socket.frames.at(-1)).toMatchObject({ type: 'surface.heartbeat' });
+    socket.receive({ type: 'surface.heartbeat_ack' });
+    expect(proven).toHaveBeenCalledOnce();
+    off();
+    h.conn.close();
+  });
+});
+
+describe('the network coming back', () => {
+  it('dials at once and drops the failed dial from when there was none', () => {
+    const h = harness({ active: false });
+    registerPresenceEvents(h.conn);
+    h.opened().drop(1006);
+    usePresenceStore.getState().setHasInternet(false);
+    expect(usePresenceStore.getState().dialFailed).toBe(true);
+    const dials = FakeSocket.instances.length;
+    usePresenceStore.getState().setHasInternet(true);
+    expect(usePresenceStore.getState().dialFailed).toBe(false);
+    expect(FakeSocket.instances).toHaveLength(dials + 1);
+    h.conn.close();
   });
 });
 

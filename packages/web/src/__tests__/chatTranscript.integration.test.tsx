@@ -753,6 +753,20 @@ describe('integration: reconnect catch-up rebuilds transcript (voice turn reconc
 describe('integration: daemon-offline send renders queued then delivers', () => {
   it('shows the offline-queued affordance, then clears it and shows the reply on delivery', async () => {
     const { fake } = await mountApp('/chats/c1', [makeRow('c1')]);
+    usePresenceStore.setState((p) => ({
+      hosts: {
+        ...p.hosts,
+        d1: {
+          hostId: 'd1',
+          online: true,
+          lastSeenAt: null,
+          host: null,
+          registeredName: 'Mac',
+          accounts: {},
+          folders: null,
+        },
+      },
+    }));
     // Host goes offline (link still up).
     act(() => {
       fake.receive({ type: 'host.offline', hostId: 'd1' } as WireEvent);
@@ -783,13 +797,12 @@ describe('integration: daemon-offline send renders queued then delivers', () => 
     // The status frame is a store event, coalesced by one frame like the reply below.
     await waitFor(() => {
       const line = screen.getByTestId('delivery-pending');
-      expect(line).toHaveTextContent(/^Waiting$/);
-      expect(line).toHaveAttribute('data-waiting', 'true');
+      expect(line).toHaveTextContent(/^Sends when Mac is back$/);
     });
     void pending;
     const localId = sentInputs(fake).find((e) => e.message === 'send me later')!.localId;
 
-    // Host comes back — the surface redelivers (spec/12) and the host acks +
+    // Host comes back: the server delivers what it held and the host acks +
     // replies. The queued affordance clears and the reply renders.
     act(() => {
       fake.receive({ type: 'host.online', hostId: 'd1' } as WireEvent);
@@ -817,7 +830,7 @@ describe('integration: daemon-offline send renders queued then delivers', () => 
     // so the bubble lands a tick after the affordance goes. Wait for it rather
     // than reading in the gap between the two.
     await waitFor(() => expect(bubbleTexts()).toEqual(['send me later', 'got it, will do']));
-    // The redelivery went back out on the wire (same localId; host dedups).
-    expect(sentInputs(fake).filter((e) => e.localId === localId).length).toBeGreaterThanOrEqual(2);
+    // The server held it for the host, so the host returning does not send it again.
+    expect(sentInputs(fake).filter((e) => e.localId === localId)).toHaveLength(1);
   });
 });

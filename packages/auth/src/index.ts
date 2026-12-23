@@ -25,6 +25,7 @@ export {
 } from './jwt.js';
 
 export {
+  HOST_KEY_FILE,
   mintDaemonKey,
   verifyDaemonKey,
   type DaemonKeyClaims,

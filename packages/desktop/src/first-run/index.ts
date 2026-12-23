@@ -11,14 +11,18 @@ import { readSaved, welcomeUrl, writeSaved, type SavedConnection } from './conne
 
 export { welcomeUrl };
 export { machineName } from '@patch/wire/machine-name';
+import { appCsp, cspHeader } from '@patch/wire/app-csp';
 import { launchPatch, type Launch, type SetupUi } from './launch.js';
 import { APP_BUNDLE_ID } from '../app-id.js';
-import { freePort, startLocalServer, startLocalService } from './local-server.js';
+import { freePort, readLocalSecret, startLocalServer, startLocalService } from './local-server.js';
 import { serviceControl, type ServiceControl } from './server-service.js';
 import { bringUpLocal } from './setup-local.js';
 import { repointAfterHandover, watchHandover } from './handover.js';
 
 export type { Launch, SetupUi };
+
+/** The Content-Security-Policy of the app's screens when they talk to the server at `server` (an origin). */
+export const appPolicy = (server: string): string => cspHeader(appCsp(server));
 
 export interface FirstRunEnv {
   /** Electron's `userData` directory. */
@@ -54,13 +58,15 @@ async function post(
   origin: string,
   path: string,
   body: unknown,
-  bearer?: string,
+  auth: { bearer: string } | { localSecret: string },
 ): Promise<{ status: number; json: { credential?: string; nonce?: string; error?: string } }> {
   const res = await fetch(`${origin}${path}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+      ...('bearer' in auth
+        ? { authorization: `Bearer ${auth.bearer}` }
+        : { 'x-patch-local-admin': auth.localSecret }),
     },
     body: JSON.stringify(body),
   });
@@ -105,7 +111,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
     deviceId: env.deviceId,
     relayUrl: env.relayUrl,
     installHost: async (origin, credential, name) => {
-      const started = await post(origin, '/api/auth/daemon/pair/start', {}, credential);
+      const started = await post(origin, '/api/auth/daemon/pair/start', {}, { bearer: credential });
       if (started.status !== 200 || !started.json.nonce) {
         throw noInstallCodeFailure(
           `The server gave no pairing code for this computer: ${started.json.error ?? `HTTP ${started.status}`}`,
@@ -142,6 +148,12 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
               : startLocalServer(base);
           },
           call: post,
+          localSecret: () =>
+            readLocalSecret({
+              releaseDir: join(env.resources, 'server'),
+              home: localHome(env.userData),
+              node: { execPath: env.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } },
+            }),
           hostInstalled: env.hostInstalled,
           installHost: env.installHost,
           save: (saved) => {

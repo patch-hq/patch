@@ -87,8 +87,6 @@ button {
 }
 .lbl {
   font-size: 2.4vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
 }
@@ -209,8 +207,6 @@ button {
 }
 .edge .v {
   writing-mode: vertical-rl;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   font-size: 2.4vmin;
   font-weight: 600;
 }
@@ -259,8 +255,6 @@ button {
 }
 .gc .k {
   font-size: 2.3vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
 }
@@ -366,8 +360,6 @@ button {
 }
 .i-c .pill b {
   font-size: 2.1vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
 }
@@ -429,8 +421,6 @@ button {
 }
 .turn .s {
   font-size: 2.3vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
   margin-bottom: 0.8vmin;
@@ -651,8 +641,6 @@ button {
 }
 .grp {
   font-size: 2.4vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
   margin: 1.6vmin 0 -0.4vmin 1vmin;
@@ -766,8 +754,6 @@ button {
 }
 .m .s {
   font-size: 2.3vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
   margin-bottom: 0.8vmin;
@@ -826,8 +812,6 @@ button {
   font-size: 2.7vmin;
   color: var(--voice);
   font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 .dict .tp .num {
   margin-left: auto;
@@ -1023,8 +1007,6 @@ button {
 }
 .rec h3 {
   font-size: 2.4vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
   margin-bottom: 2.4vmin;
@@ -1184,6 +1166,9 @@ button {
   letter-spacing: -0.03em;
   line-height: 1;
 }
+.rg .rn.hours {
+  font-size: 11vmin;
+}
 .rg .rs {
   font-size: 3vmin;
   color: var(--ink-faint);
@@ -1243,8 +1228,6 @@ button {
 }
 .al .l {
   font-size: 3.4vmin;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   opacity: 0.8;
   font-weight: 600;
 }
@@ -1768,4 +1751,612 @@ button:disabled {
 }
 .row .tt {
   overflow-wrap: anywhere;
+}
+/* one chat: large text the reader scrolls, with the talking at its foot */
+.cd {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 2vmin;
+}
+.cd .hd {
+  padding: 3vmin 0 0;
+}
+.cd .hd h1 {
+  font-size: 4.6vmin;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hd .btn.tint {
+  max-width: 42vmin;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.back {
+  max-width: 42vmin;
+  white-space: nowrap;
+  flex: none;
+}
+.thread {
+  position: relative;
+  min-height: 0;
+}
+.thread .msgs {
+  position: absolute;
+  inset: 0;
+  justify-content: flex-start;
+  overflow: hidden auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  gap: 3.6vmin;
+  padding: 4vmin 0 2vmin;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 4vmin);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 4vmin);
+}
+/* A short thread sits at the foot; an auto margin, unlike flex-end, still lets a long one scroll. */
+.thread .msgs > :first-child {
+  margin-top: auto;
+}
+.thread .m {
+  flex: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.thread .m.ag {
+  font-size: 5.6vmin;
+  line-height: 1.32;
+}
+.thread .m.me {
+  max-width: 84%;
+  font-size: 4.8vmin;
+}
+.thread .m > * + * {
+  margin-top: 2vmin;
+}
+.b-h {
+  font-weight: 600;
+}
+.b-li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2vmin;
+}
+.b-li > span {
+  color: var(--accent);
+  min-width: 3vmin;
+}
+.b-pre {
+  font-size: 3.4vmin;
+  white-space: pre-wrap;
+}
+.btn.latest {
+  position: absolute;
+  bottom: 2vmin;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 9vmin;
+  min-width: 0;
+  box-shadow: var(--shadow);
+}
+.btn.latest[hidden],
+.dict .w[hidden] {
+  display: none;
+}
+.foot .acts .btn {
+  height: 12vmin;
+  min-width: 0;
+  padding: 0 2vmin;
+}
+.foot .dict {
+  margin-bottom: 2vmin;
+  padding: 2.4vmin 3.4vmin;
+  gap: 1.4vmin;
+}
+.foot .dict .w {
+  font-size: 4.8vmin;
+  max-height: 20vmin;
+  overflow-y: auto;
+}
+.foot .dict .cs {
+  color: var(--ink-3);
+  letter-spacing: 0;
+}
+/* the timers, over everything but the clock */
+.bar-host {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+}
+.bar-t {
+  display: flex;
+  gap: 1.8vmin;
+  height: 13vmin;
+  padding: 2.4vmin 4.4vmin 0;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.tchip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2vmin;
+  padding: 0 3.4vmin;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.tchip .n {
+  font-size: 3.2vmin;
+  font-weight: 600;
+  max-width: 34vmin;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tchip .tm {
+  font-size: 5.6vmin;
+  font-weight: 400;
+}
+.tchip.paused {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+.tchip.call {
+  background: var(--bg-elevated);
+  border: 2px solid var(--voice);
+  color: var(--ink);
+}
+.barred .pg {
+  top: 31vmin;
+}
+.tm-back {
+  position: absolute;
+  top: 4.4vmin;
+  left: 4.4vmin;
+}
+.cd {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* a page has the room the cards would take, and keeps clear of the Chats tab */
+.pg:not(.full, .carded) {
+  bottom: 4.4vmin;
+}
+.pg.beside:not(.full) {
+  right: 9vmin;
+}
+.cd .hd .btn.tint {
+  flex: none;
+}
+@media (orientation: portrait) {
+  .cd .hd .chip {
+    display: none;
+  }
+}
+
+/* labels are sentence case, large enough to read across a kitchen */
+.edge .v,
+.grp,
+.turn .s,
+.dict .tp {
+  font-size: 3vmin;
+}
+.grp {
+  color: var(--ink-3);
+  margin: 1.6vmin 0 0 1vmin;
+}
+.min-row {
+  padding: 2.6vmin 4vmin;
+  font-size: 3.6vmin;
+}
+.min-row + .min-row {
+  border-top: 1.5px solid var(--line-soft);
+}
+/* an open page's tab is paper, so only timers are solid green */
+.tab {
+  border: 2px solid transparent;
+}
+.tab.on {
+  background: var(--bg-elevated);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.tab.on .x {
+  background: var(--bg-soft);
+}
+.hd .btn.page {
+  max-width: 42vmin;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  flex: none;
+}
+.barred .tabs,
+.barred .hd {
+  padding-top: 2.4vmin;
+}
+.pg {
+  top: 16vmin;
+}
+.barred .pg {
+  top: 26vmin;
+}
+.lst2 {
+  top: 15vmin;
+}
+.barred .lst2 {
+  top: 12.4vmin;
+}
+/* the clock with timers under it */
+.i-a .bar-t {
+  height: auto;
+  max-width: 100%;
+  padding: 0 12vmin;
+  margin-top: 5vmin;
+  flex-wrap: wrap;
+  justify-content: center;
+  overflow: visible;
+}
+.i-a .bar-t .tchip {
+  height: 11vmin;
+}
+.i-a.busy .time {
+  font-size: min(26vmin, 28vw);
+}
+.i-a.busy .gl {
+  margin-top: 4vmin;
+}
+/* above Latest the thread fades out, so the button never sits on words */
+.thread.up .msgs {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 4vmin,
+    #000 calc(100% - 18vmin),
+    transparent calc(100% - 11vmin)
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 4vmin,
+    #000 calc(100% - 18vmin),
+    transparent calc(100% - 11vmin)
+  );
+}
+/* the alarm: a bell in the rings, the name under it */
+.al-c {
+  gap: 4vmin;
+}
+.al-c .pulse {
+  width: 22vmin;
+  margin-bottom: 3vmin;
+}
+.al-c .pulse svg {
+  width: 13vmin;
+  fill: none;
+  stroke: var(--waiting);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.al-c > .w {
+  font-size: min(16vmin, 13vw);
+  max-width: 92vw;
+}
+.al .l {
+  color: var(--ink-3);
+  opacity: 1;
+  font-size: 4vmin;
+  margin-bottom: 2vmin;
+}
+@media (orientation: portrait) {
+  /* the timers share the width, so none starts off the edge until there are too many to read */
+  .bar-host .tchip {
+    flex: 1 1 0;
+    min-width: 21vmin;
+    max-width: 44vmin;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding: 0 2vmin;
+    border-radius: 3.4vmin;
+  }
+  .bar-host .tchip.call {
+    flex-direction: row;
+    gap: 1.4vmin;
+  }
+  .bar-host .tchip .n {
+    font-size: 2.6vmin;
+    max-width: 100%;
+  }
+  .bar-host .tchip .tm {
+    font-size: 4.6vmin;
+    line-height: 1.1;
+  }
+  .i-a .bar-t {
+    padding: 0 6vmin;
+  }
+}
+/* icons: an icon-only button is as wide as it is tall unless it shares a row */
+.ic {
+  width: 1.5em;
+  height: 1.5em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.io .ic {
+  width: 5.6vmin;
+  height: 5.6vmin;
+}
+.back.io {
+  width: 9vmin;
+  padding: 0;
+  justify-content: center;
+}
+.btn.latest.io {
+  width: 9vmin;
+  padding: 0;
+}
+.trow .btn.io {
+  min-width: 18vmin;
+  padding: 0;
+}
+.x.io .ic {
+  width: 3.2vmin;
+  height: 3.2vmin;
+}
+.dismiss-full {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.foot .acts .btn {
+  gap: 1.4vmin;
+  white-space: nowrap;
+}
+@media (orientation: portrait) {
+  .foot .acts .btn:not(.io) {
+    flex-direction: column;
+    gap: 0.4vmin;
+    height: 14vmin;
+    font-size: 3.4vmin;
+  }
+}
+/* hanging up is the same handset, put down */
+.btn.end .ic {
+  transform: rotate(135deg);
+}
+.al-c .pulse .ic {
+  width: 13vmin;
+  height: 13vmin;
+}
+/* one top row: where you are, the timers, and one way on */
+.hd,
+.tabs,
+.cd .hd,
+.barred .hd,
+.barred .tabs {
+  gap: 2vmin;
+  padding-top: 2.4vmin;
+}
+.hd h1,
+.cd .hd h1 {
+  flex: 0 1 auto;
+  min-width: 14vmin;
+  margin-right: 0;
+  font-size: 4.6vmin;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tabs .tab,
+.hd .btn,
+.tabs .back {
+  flex: none;
+}
+.bar-slot {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.bar-host {
+  position: static;
+}
+.bar-host .bar-t {
+  height: 9vmin;
+  padding: 0;
+  gap: 1.4vmin;
+}
+.bar-host .tchip {
+  padding: 0 2.6vmin;
+  gap: 1.4vmin;
+}
+.bar-host .tchip .n {
+  font-size: 2.8vmin;
+  max-width: 24vmin;
+}
+.bar-host .tchip .tm {
+  font-size: 4.2vmin;
+}
+.tabs .back {
+  position: relative;
+}
+.tabs .back .bd {
+  position: absolute;
+  top: -1vmin;
+  right: -1vmin;
+  min-width: 4.4vmin;
+  height: 4.4vmin;
+  border-radius: 999px;
+  background: var(--permission);
+  color: var(--bg-app);
+  font-size: 2.6vmin;
+  line-height: 4.4vmin;
+  text-align: center;
+}
+.pg,
+.barred .pg {
+  top: 13.4vmin;
+}
+.lst2,
+.barred .lst2 {
+  top: 12vmin;
+}
+.pg:not(.full) {
+  left: 2.4vmin;
+  right: 2.4vmin;
+  border-radius: 3vmin;
+}
+.pg:not(.full, .carded) {
+  bottom: 2.4vmin;
+}
+.tabs {
+  padding-left: 2.4vmin;
+  padding-right: 2.4vmin;
+}
+.cd {
+  gap: 1.4vmin;
+  padding-bottom: 2.4vmin;
+}
+.foot .acts .btn,
+.foot .acts .btn:not(.io) {
+  height: 10vmin;
+}
+@media (orientation: landscape) {
+  /* the talk buttons stand beside the words, which have the full height */
+  .cd:not(.talking) {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+    column-gap: 4vmin;
+  }
+  .cd:not(.talking) .hd {
+    grid-column: 1 / -1;
+  }
+  .cd:not(.talking) .foot {
+    align-self: end;
+  }
+  .cd:not(.talking) .acts {
+    flex-direction: column;
+    gap: 2vmin;
+  }
+  .cd:not(.talking) .acts .btn {
+    flex: none;
+    flex-direction: column;
+    gap: 0.6vmin;
+    width: 25vmin;
+    height: 15vmin;
+    font-size: 3vmin;
+    border-radius: 4vmin;
+  }
+  .cd.talking .foot {
+    display: flex;
+    gap: 2vmin;
+    align-items: stretch;
+  }
+  .cd.talking .dict {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+  .cd.talking .acts .btn {
+    flex: none;
+    width: 14vmin;
+    height: auto;
+    min-height: 12vmin;
+    border-radius: 4vmin;
+  }
+}
+@media (orientation: portrait) {
+  /* too narrow for one row: the timers take a slim second one */
+  .hd,
+  .tabs {
+    flex-wrap: wrap;
+    row-gap: 1.4vmin;
+  }
+  .hd h1,
+  .cd .hd h1 {
+    flex: 1 1 0;
+  }
+  .tabs .back {
+    margin-left: auto;
+  }
+  .bar-slot {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .bar-slot:not(:has(.tchip)) {
+    display: none;
+  }
+  .bar-host .bar-t {
+    height: 8vmin;
+  }
+  .bar-host .tchip {
+    flex-direction: row;
+    gap: 1.2vmin;
+    padding: 0 1.4vmin;
+    border-radius: 999px;
+    max-width: none;
+  }
+  .bar-host .tchip .n {
+    font-size: 2.5vmin;
+  }
+  .bar-host .tchip .tm {
+    font-size: 3.4vmin;
+  }
+  .barred .pg {
+    top: 22.8vmin;
+  }
+  .barred .lst2 {
+    top: 21.4vmin;
+  }
+  .foot .acts .btn:not(.io) {
+    flex-direction: row;
+    gap: 1vmin;
+    font-size: 3.1vmin;
+  }
+}
+/* the title gives way before a timer does */
+.hd h1,
+.cd .hd h1 {
+  flex-shrink: 100;
+}
+@media (orientation: landscape) {
+  .bar-slot {
+    flex-basis: auto;
+  }
+}
+.bar-host .tchip.call,
+.i-a .tchip.call {
+  flex: none;
+  min-width: 0;
+  font-size: 3vmin;
+}
+.hd h1,
+.cd .hd h1 {
+  flex-shrink: 10000;
+  font-size: 4.2vmin;
+}
+@media (orientation: landscape) {
+  .bar-host .bar-t {
+    gap: 1vmin;
+  }
+  .bar-host .tchip {
+    padding: 0 2vmin;
+  }
+}
+/* an artifact's card in the thread */
+.msgs .made {
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 2.4vmin;
+  padding: 3vmin 5vmin 3vmin 3.6vmin;
+  font-family: var(--display);
+  font-size: 5vmin;
+}
+.msgs .made .ic {
+  color: var(--accent);
 }

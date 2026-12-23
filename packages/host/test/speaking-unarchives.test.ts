@@ -13,6 +13,7 @@
 // One-way, like the permission case: having declared, the chat stays on the
 // active list until someone archives it by hand.
 
+import { hasOpenDecisions } from '../src/chat/decisions.js';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -236,7 +237,7 @@ describe('a chat that reaches for the user leaves Archived', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(daemon.chatState.get(chatId)?.status).toBe('active');
-      expect(daemon.decisions.hasOpenCard(chatId)).toBe(true);
+      expect(hasOpenDecisions(daemon.chatState.require(chatId))).toBe(true);
     } finally {
       await app.close();
     }

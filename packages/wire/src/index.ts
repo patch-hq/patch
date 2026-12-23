@@ -19,9 +19,9 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * ordinary chat that names its parent (`subagentOf`). A peer below
  * the minimum is told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 19;
-export const MIN_HOST_PROTOCOL = 19;
-export const MIN_SERVER_PROTOCOL = 19;
+export const WIRE_PROTOCOL_VERSION = 20;
+export const MIN_HOST_PROTOCOL = 20;
+export const MIN_SERVER_PROTOCOL = 20;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. Below this the
  * server answers `CLOSE_CLIENT_TOO_OLD` and the surface updates itself.
@@ -29,7 +29,7 @@ export const MIN_SERVER_PROTOCOL = 19;
  * The wire compatibility contract (`compat/contract.json`, spec/03 § Compatibility
  * contract) is reset only when the lowest of the three minimums rises.
  */
-export const MIN_SURFACE_PROTOCOL = 19;
+export const MIN_SURFACE_PROTOCOL = 20;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types
@@ -44,6 +44,8 @@ export interface HealthzResponse {
    * `maxMs` is why calls start late and links drop.
    */
   loopLag: LoopLagSummary;
+  /** A host's `/healthz` only: why it is not dialling its server, when it refuses the address it was given. */
+  serverRefused?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -178,6 +180,11 @@ export interface VersionReport {
     channel?: 'stable' | 'dev' | 'off';
     autoUpdate: boolean;
     updating: boolean;
+    /**
+     * The release this server tried to install and could not; nothing was switched.
+     * Held until a newer release arrives, the server restarts, or "Update everything".
+     */
+    failed?: { version: string; reason: string; at: string };
   };
   /** The SPA mounted by this server, or null when none is mounted. */
   web: WebLayer | null;
@@ -215,6 +222,7 @@ export interface VersionReport {
 }
 
 export * from './agent-return.js';
+export * from './release-repo.js';
 export * from './chat-send.js';
 export * from './delay.js';
 export * from './events.js';
@@ -456,7 +464,7 @@ export function folderGroupKey(hostId: string, folder: string): string {
 
 /**
  * The project's name in a header: its basename, plus the host's name in
- * brackets when a project on another host shares that basename (spec/04 § Name
+ * brackets when a project on another host shares that basename and the host is named (spec/04 § Name
  * — the same rule a chat title follows). A name used on one host carries no host.
  */
 export function projectLabel(
@@ -467,7 +475,8 @@ export function projectLabel(
 ): string {
   const base = folderName(folder);
   const ambiguous = groups.some((g) => g.hostId !== hostId && folderName(g.folder) === base);
-  return ambiguous ? `${base} (${(hostNames[hostId] ?? hostId).trim()})` : base;
+  const host = hostNames[hostId]?.trim();
+  return ambiguous && host ? `${base} (${host})` : base;
 }
 
 /**
@@ -540,3 +549,4 @@ export * from './natural-cron.js';
 export * from './prompts-page.js';
 export * from './chat-summary.js';
 export * from './pads.js';
+export * from './content-sandbox.js';

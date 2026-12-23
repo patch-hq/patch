@@ -1,8 +1,8 @@
 // Pure resolver for the Android share-sheet payload (ACTION_SEND /
 // ACTION_SEND_MULTIPLE — text, images, any file) bridged in via the native
 // PatchShare module (plugins/withShareIntent.js). Kept standalone + pure so it
-// is unit-testable without a native module — same convention as deepLink.ts's
-// resolveDeepLink.
+// is unit-testable without a native module — same convention as linkRouter.ts's
+// routeLink.
 
 import { attachmentKindForMime } from '../stores/composerAttachmentStore';
 

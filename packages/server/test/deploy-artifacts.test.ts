@@ -101,21 +101,28 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     // Nothing is published unless every surface built and this commit's test
     // run (test.yml) passed; the tests are not re-run here, they run alongside...
     expect(workflow).toMatch(
-      /needs: \[gate, server, host, mac, linux-desktop, android, tv, mobile-update\]/,
+      /needs: \[gate, server, proof, host, mac, linux-desktop, android, tv, mobile-update\]/,
     );
+    // `proof` updates the previous release to this one; the relay goes live only once it has.
+    expect(workflow).toMatch(
+      /\n  proof:\n[\s\S]*?uses: \.\/\.github\/workflows\/update-proof\.yml/,
+    );
+    expect(workflow).toMatch(/\n  relay:\n[^\n]*\n    needs: \[gate, proof\]/);
     expect(workflow).not.toMatch(/PATCH_BROWSER_SHARD/);
     // The first-run screenshots are an artifact for reading a failed run, never a release file.
     expect(workflow).not.toMatch(/merge-multiple: true/);
     expect(workflow).toMatch(/mac-first-run\) echo "not published/);
     const tests = read('.github/workflows/test.yml');
     // ...the cheap layers and the reachable unit suites on every PR, and the full
-    // gate on every push to main, behind one required check. There is no merge
-    // queue: PRs merge on their own check, and main's run gates the release.
+    // gate with the desktop first run on every push to main, behind one required
+    // check. There is no merge queue: PRs merge on their own check, and main's
+    // run gates the release.
     expect(tests).toMatch(/pull_request:/);
     expect(tests).toMatch(/^\s*push:\n\s*branches: \[main\]/m);
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --all/);
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --base/);
-    expect(tests).toMatch(/\n  tests:\n[\s\S]*?needs: \[plan, verify, tv\]/);
+    expect(tests).toMatch(/\n  tests:\n[\s\S]*?needs: \[plan, verify, tv, first-run\]/);
+    expect(tests).toMatch(/uses: \.\/\.github\/workflows\/desktop-first-run\.yml/);
     // Main's runs queue rather than cancel: each green one starts a release.
     expect(tests).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
     // The release starts from each green test run on main (workflow_run), so it

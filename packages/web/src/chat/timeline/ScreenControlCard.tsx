@@ -53,7 +53,7 @@ export function ScreenControlCardBody({
   entry: ChatEventEntry;
   chatId: string;
   hostId: string;
-  hostName: string;
+  hostName: string | null;
 }): JSX.Element {
   const resolved = entry.permissionResolved;
   const { seq } = entry;
@@ -79,7 +79,7 @@ export function ScreenControlCardBody({
     mutationFn: () => api.stopComputerUse(hostId),
     onError: (e) => pushError(errorCopy.failed('stop'), { detail: e as Error }),
   });
-  const where = hostName || 'this computer';
+  const on = hostName === null ? '' : ` on ${hostName}`;
   const blocked = screen?.blocked;
 
   let tag: JSX.Element | null = null;
@@ -90,17 +90,17 @@ export function ScreenControlCardBody({
         Needs {blocked.label}
       </Tag>
     ) : null;
-    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` You allow it once on ${where}.` : ''}`;
+    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` You allow it once${on}.` : ''}`;
   } else if (waiting && blocked) {
     tag = (
       <Tag tone="waiting" data-testid="screen-control-tag">
         <span className="sc-dot" aria-hidden />
-        Waiting for {where}
+        Waiting{hostName === null ? '' : ` for ${hostName}`}
       </Tag>
     );
     note = blocked.canOpenSettings
-      ? `On ${where}: ${screenPermissionSteps(blocked.label)}`
-      : `Someone at ${where} has to allow ${blocked.label}.`;
+      ? `${hostName === null ? '' : `On ${hostName}: `}${screenPermissionSteps(blocked.label)}`
+      : `${hostName === null ? 'Someone' : `Someone at ${hostName}`} has to allow ${blocked.label}.`;
   } else if (approved) {
     tag = (
       <Tag tone="accent" data-testid="screen-control-tag">
@@ -120,7 +120,8 @@ export function ScreenControlCardBody({
     <>
       <div className="sc-head">
         <p>
-          <strong>{entry.tool}</strong> on {where}
+          <strong>{entry.tool}</strong>
+          {on}
         </p>
         {tag}
       </div>

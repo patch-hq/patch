@@ -123,7 +123,12 @@ export function applyGoalInput(
     now,
   );
   return prev && !beginsGoal(prev, next)
-    ? { ...next, lastCheck: prev.lastCheck, check: prev.check, checkedTurnId: prev.checkedTurnId }
+    ? {
+        ...next,
+        lastCheck: prev.lastCheck,
+        check: prev.check,
+        checkedTurnId: prev.checkedTurnId,
+      }
     : next;
 }
 
@@ -169,7 +174,11 @@ export function migrateGoalSet(raw: Record<string, unknown>): Record<string, unk
   for (const key of PRE_SET_KEYS) delete rest[key];
   if (typeof goalSet !== 'object' || goalSet === null) return rest;
   const old = goalSet as Record<string, unknown>;
-  if (!('strictness' in old)) return { ...rest, goalSet };
+  if (!('strictness' in old)) {
+    const { askId: _ask, ...current } = old;
+    void _ask;
+    return { ...rest, goalSet: current };
+  }
   const goals = (old['goals'] as Array<Record<string, unknown>>) ?? [];
   if (goals.some((g) => g['outcome'] === 'impossible')) return rest;
   const migrated = {

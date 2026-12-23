@@ -1,12 +1,19 @@
 // Read aloud: assistant messages carry a read button; read-everything speaks new replies.
 
 import { clearCalls, seedCall } from './helpers/calls.js';
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { type ChatEventEntry, useChatStore, usePresenceStore } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+import {
+  type ChatEventEntry,
+  api,
+  useChatStore,
+  usePreferencesStore,
+  usePresenceStore,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { setActiveWs } from '../api/ws.js';
@@ -19,7 +26,12 @@ vi.mock('../api/rest.js', () => ({
   },
 }));
 
-const speak = vi.fn();
+let clip: MockInstance<typeof api.ttsClip>;
+
+const setEnabled = (on: boolean): void =>
+  usePreferencesStore.setState({
+    preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalReadAloud: on },
+  });
 
 function seedChat(timeline: ChatEventEntry[]): void {
   useChatStore.getState().hydrate([
@@ -60,22 +72,13 @@ beforeEach(() => {
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHostOnline('d1', true);
   setActiveWs(null);
-  useReadAloud.setState({ speaking: null, readAll: false });
-  speak.mockReset();
-  vi.stubGlobal(
-    'SpeechSynthesisUtterance',
-    class {
-      constructor(public text: string) {}
-    },
-  );
-  Object.defineProperty(window, 'speechSynthesis', {
-    value: { speak, cancel: vi.fn() },
-    configurable: true,
-  });
+  useReadAloud.setState({ speaking: null, loading: false, readAll: false });
+  setEnabled(true);
+  clip = vi.spyOn(api, 'ttsClip').mockReturnValue(new Promise(() => undefined));
 });
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const TURNS: ChatEventEntry[] = [
@@ -83,43 +86,42 @@ const TURNS: ChatEventEntry[] = [
   { seq: 2, kind: 'message', role: 'assistant', content: 'answer **bold**' },
 ];
 
+const spoken = (): string[] => clip.mock.calls.map((c) => c[1] as string);
+
+const withReply = (content: string): ChatEventEntry[] => [
+  ...TURNS,
+  { seq: 3, kind: 'message', role: 'assistant', content, messageAt: Date.now() },
+];
+
 describe('read aloud', () => {
-  it('shows a read button on assistant messages only, and speaks plain text', () => {
+  it('shows a read button on assistant messages only, and reads plain text', () => {
     seedChat(TURNS);
     renderChat();
     const buttons = screen.getAllByTestId('msg-read-trigger');
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]!);
-    expect(speak).toHaveBeenCalledTimes(1);
-    expect((speak.mock.calls[0]![0] as { text: string }).text).toBe('answer bold');
-    expect(screen.getByTestId('msg-read-trigger').getAttribute('data-state')).toBe('playing');
+    expect(spoken()).toEqual(['answer bold']);
+    expect(screen.getByTestId('msg-read-trigger').getAttribute('data-state')).toBe('loading');
   });
 
-  it('read everything speaks a new reply but not the history', () => {
+  it('has neither the read button nor the menu item while the feature is off', () => {
+    setEnabled(false);
+    seedChat(TURNS);
+    renderChat();
+    expect(screen.queryByTestId('msg-read-trigger')).toBeNull();
+    fireEvent.click(screen.getByTestId('action-more'));
+    expect(screen.queryByTestId('head-menu-read-all')).toBeNull();
+  });
+
+  it('read everything reads a new reply but not the history', () => {
     useReadAloud.setState({ readAll: true });
     seedChat(TURNS);
     renderChat();
-    expect(speak).not.toHaveBeenCalled();
+    expect(clip).not.toHaveBeenCalled();
     act(() => {
-      useChatStore.setState((s) => ({
-        timelines: {
-          ...s.timelines,
-          c1: [
-            ...TURNS,
-            {
-              seq: 3,
-              kind: 'message',
-              role: 'assistant',
-              content: 'fresh',
-              at: 0,
-              messageAt: Date.now(),
-            },
-          ],
-        },
-      }));
+      useChatStore.setState((s) => ({ timelines: { ...s.timelines, c1: withReply('fresh') } }));
     });
-    expect(speak).toHaveBeenCalledTimes(1);
-    expect((speak.mock.calls[0]![0] as { text: string }).text).toBe('fresh');
+    expect(spoken()).toEqual(['fresh']);
   });
 
   it('read everything stays quiet while a call is live on the chat', () => {
@@ -128,24 +130,9 @@ describe('read aloud', () => {
     seedChat(TURNS);
     renderChat();
     act(() => {
-      useChatStore.setState((s) => ({
-        timelines: {
-          ...s.timelines,
-          c1: [
-            ...TURNS,
-            {
-              seq: 3,
-              kind: 'message',
-              role: 'assistant',
-              content: 'fresh',
-              at: 0,
-              messageAt: Date.now(),
-            },
-          ],
-        },
-      }));
+      useChatStore.setState((s) => ({ timelines: { ...s.timelines, c1: withReply('fresh') } }));
     });
-    expect(speak).not.toHaveBeenCalled();
+    expect(clip).not.toHaveBeenCalled();
     clearCalls();
   });
 

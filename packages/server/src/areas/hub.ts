@@ -226,7 +226,12 @@ export function buildHubArea(
     logger: log,
     now,
   });
-  hostLink.onEvent((event, from) => void orphans.heard(event, from));
+  hostLink.onEvent((event, from) => {
+    void orphans.heard(event, from);
+    if (event.type === 'chat.error' && event.error.code === 'chat_not_found' && from !== null) {
+      chatState.hostLacks(event.chatId, from);
+    }
+  });
   core.hostInbox.onPersonChange((hostId, event) => {
     orphans.requested(hostId, event);
     const { chatId } = event as { chatId: string };
@@ -282,6 +287,7 @@ export function buildHubArea(
     tv: devices.tv,
     experimentalScreens: () => settings.current().experimentalScreens,
     agentsControlChats: () => settings.current().agentsControlChats,
+    refuseAway: core.refuseAway,
     hostLink,
     chatState,
     registry,

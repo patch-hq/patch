@@ -1,12 +1,17 @@
 # The test gate (scripts/verify.mjs), split across runners. A change is tested
 # twice:
 #
-#   pull request  the cheap layers (lint, types, the static checks) and the unit,
-#                 contract and integration suites of the packages the diff can
-#                 reach: quick feedback, and the `tests` check a PR needs to merge
-#   push to main  everything: every package's suites and the browser layer in
-#                 four shards. release.yml publishes a commit only when this run
-#                 is green, so a failure here stops the release, not the merges.
+#   pull request  the merge gate: the cheap layers (lint, types, the static
+#                 checks) and the unit, contract and integration suites of the
+#                 packages the diff can reach, sharded so no slice runs much
+#                 past eight minutes. The `tests` check a PR needs to merge
+#   push to main  the release gate: everything above for every package, plus
+#                 the slow layers no PR waits on: the browser layer in four
+#                 shards and the desktop app's first run on a Mac
+#                 (desktop-first-run.yml). release.yml publishes a commit only
+#                 when this run is green, so a failure here stops the release,
+#                 not the merges. A first run GitHub never found a Mac for has
+#                 tested nothing and fails nothing: it is reported, not gated.
 #
 # PRs merge as soon as their own check is green, with no merge queue: a queue
 # re-ran the full gate once per PR and could build only three at a time, so a
@@ -18,8 +23,9 @@
 # A red main stops releases until a fix lands (deploy.md: who fixes it).
 #
 # scripts/ci-plan.mjs decides the slices: one runner each for the cheap layers,
-# the host suites (in two halves), the web suites and the remaining packages,
-# plus the four browser shards on main. No runner repeats another's work.
+# the host suites (in two halves), the server suites (in four), the web suites
+# and the remaining packages, plus the four browser shards on main. No runner
+# repeats another's work.
 #
 # Runs only in the project's public repository: Actions minutes are free there.
 
@@ -74,8 +80,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      # The runners are one shared pool with release.yml: keep a PR to five.
-      max-parallel: ${{ github.event_name == 'pull_request' && 5 || 9 }}
+      # The runners are one shared pool with release.yml. Nine is a PR's whole
+      # matrix in one wave; main's browser shards wait for the first to free.
+      max-parallel: 9
       matrix:
         slice: ${{ fromJSON(needs.plan.outputs.slices) }}
     steps:
@@ -143,7 +150,7 @@ jobs:
         if: failure() && matrix.slice.shard != ''
         uses: actions/upload-artifact@v4
         with:
-          name: browser-test-results-${{ matrix.slice.shard }}
+          name: browser-test-results-${{ strategy.job-index }}
           path: packages/web/test-results
           if-no-files-found: ignore
           retention-days: 7
@@ -180,15 +187,37 @@ jobs:
         working-directory: apps/tv
         run: ./gradlew --no-daemon :app:testDebugUnitTest
 
+  # The packaged desktop app's first run on a fresh Mac. Release gate only.
+  first-run:
+    if: github.repository == 'patch-hq/patch' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/desktop-first-run.yml
+
   # The one check that branch protection and release.yml look at: green only
-  # when the plan and every slice are. Reports on forks too, where the plan is
+  # when the plan and every slice are, and on main the first run too, unless no
+  # Mac was ever assigned to it (macOS capacity): that job ran nothing, so it
+  # is reported rather than gated. Reports on forks too, where the plan is
   # skipped, so it is failed rather than absent there.
   tests:
-    needs: [plan, verify, tv]
+    needs: [plan, verify, tv, first-run]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - run: |
           test "${{ needs.plan.result }}" = success || { echo "plan: ${{ needs.plan.result }}" >&2; exit 1; }
           test "${{ needs.verify.result }}" = success || { echo "verify: ${{ needs.verify.result }}" >&2; exit 1; }
           test "${{ needs.tv.result }}" = success || { echo "tv: ${{ needs.tv.result }}" >&2; exit 1; }
+          expected=${{ github.event_name == 'pull_request' && 'skipped' || 'success' }}
+          result=${{ needs.first-run.result }}
+          if [ "$result" = cancelled ] || [ "$result" = abandoned ]; then
+            runner=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
+              --jq '.jobs[] | select(.name == "first-run / first-run") | .runner_id')
+            if [ "$runner" = 0 ]; then
+              echo "::warning::first-run: no macOS runner was assigned, so this commit has no first-run result"
+              result=$expected
+            fi
+          fi
+          test "$result" = "$expected" || { echo "first-run: $result" >&2; exit 1; }

@@ -181,7 +181,7 @@ test.describe('the approving device', () => {
     await expect(page.getByTestId('signin-prompt-overlay')).toBeVisible();
     await shot(page, 'approve-1-request');
     await page.getByTestId('signin-allow').click();
-    expect(approved).toBe(1);
+    await expect.poll(() => approved).toBe(1);
     await expect(prompt).toHaveCount(0);
     await expect(page.getByTestId('signin-code-value')).toHaveAttribute(
       'aria-label',
@@ -222,7 +222,7 @@ test.describe('the approving device', () => {
     await expect(page.getByTestId('signin-deny')).toHaveClass(/btn-danger/);
     await shot(page, 'approve-4-warning');
     await page.getByTestId('signin-deny').click();
-    expect(denied).toBe(1);
+    await expect.poll(() => denied).toBe(1);
     await expect(page.getByTestId('signin-prompt')).toHaveCount(0);
   });
 
@@ -248,6 +248,6 @@ test.describe('the approving device', () => {
     await page.getByTestId('signin-allow').click();
     await page.getByTestId('signin-cancel').click();
     await expect(page.getByTestId('signin-code')).toHaveCount(0);
-    expect(denied).toBe(1);
+    await expect.poll(() => denied).toBe(1);
   });
 });

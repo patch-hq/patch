@@ -13,25 +13,23 @@
 // anyone quoting it would have to know. The chatId still has to name a chat
 // this account has, and only the host that owns that chat is asked.
 //
-// Cached `immutable` because the sha IS the content: a blob can never change
-// under a reader, so a surface that has fetched one never asks again. That is
-// what makes reopening a chat — or restarting the app entirely — not
-// re-download a single picture or tool result it already holds.
-//
 // NO FALLBACK (mirrors host-files-routes.ts): an offline host is refused up
 // front with a 503 rather than left to time out, a timeout is a 504, and
 // every host refusal keeps its own status. A missing blob is a 404 and can
 // never read as an empty tool result.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import type { HostLink } from './host-link.js';
+import { serveContent } from './http/content.js';
 import type { RecordStore } from './record-store.js';
 import type { Roster } from './roster.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 
 export interface BlobRoutesDeps {
+  refuseAway: RefuseAway;
   logger: Logger;
   roster: Pick<Roster, 'get'>;
   hostLink: HostLink;
@@ -46,6 +44,10 @@ const BRIDGE_SURFACE_ID = 'blob-bridge';
 export const BLOB_TIMEOUT_MS = 15_000;
 /** A content hash, charset-checked before it is used for anything. */
 const SHA_RE = /^[0-9a-f]{64}$/;
+
+/** The sha IS the content: a blob can never change under a reader, so a
+ * surface that has fetched one never asks again, across reopens and restarts. */
+const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 type Response = Extract<WireEvent, { type: 'patch.blob.response' }>;
 type ErrorCode = NonNullable<Response['error']>['code'];
@@ -134,10 +136,6 @@ export function registerBlobRoutes(
       if (!thumb.ok) return reply.code(400).send({ error: 'bad_width', message: thumb.message });
       // `?w=` serves a display-size copy of a still image; the sha stays the
       // content, and (sha, w) the copy, so it is just as immutable.
-      const send = async (bytes: Buffer, mime: string): Promise<Buffer> =>
-        thumb.width !== undefined && isResizable(mime)
-          ? resizeImage(bytes, mime, thumb.width)
-          : bytes;
       const chat = await deps.roster.get(chatId);
       if (!chat) {
         return reply
@@ -147,19 +145,15 @@ export function registerBlobRoutes(
       // A result the server kept itself needs no host at all, online or not.
       const held = await deps.records.readBlob(sha);
       if (held) {
-        const out = await send(held, 'application/json');
-        return reply
-          .code(200)
-          .header('content-type', 'application/json')
-          .header('content-length', String(out.byteLength))
-          .header('cache-control', 'public, max-age=31536000, immutable')
-          .send(out);
+        return serveContent(reply, {
+          body: held,
+          type: 'application/json',
+          cacheControl: IMMUTABLE,
+        });
       }
       const hostId = chat.hostId;
       if (!deps.hostLink.isOnline(hostId)) {
-        return reply
-          .code(503)
-          .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+        return reply.code(503).send(deps.refuseAway(hostId));
       }
 
       const result = await relay.request({ hostId, chatId, sha });
@@ -177,16 +171,16 @@ export function registerBlobRoutes(
           .send({ error: code, message: result.error?.message ?? 'blob fetch failed' });
       }
 
-      const bytes = await send(
-        Buffer.from(result.data, 'base64'),
-        result.mime ?? 'application/octet-stream',
-      );
-      return reply
-        .code(200)
-        .header('content-type', result.mime ?? 'application/octet-stream')
-        .header('content-length', String(bytes.byteLength))
-        .header('cache-control', 'public, max-age=31536000, immutable')
-        .send(bytes);
+      const mime = result.mime ?? 'application/octet-stream';
+      const bytes = Buffer.from(result.data, 'base64');
+      return serveContent(reply, {
+        body:
+          thumb.width !== undefined && isResizable(mime)
+            ? await resizeImage(bytes, mime, thumb.width)
+            : bytes,
+        type: mime,
+        cacheControl: IMMUTABLE,
+      });
     },
   );
 }

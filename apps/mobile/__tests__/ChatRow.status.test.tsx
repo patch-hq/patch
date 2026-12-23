@@ -58,8 +58,7 @@ beforeEach(() => {
 describe('ChatRowItem — server status label', () => {
   it.each([
     ['host_offline', undefined, 'Mac is offline'],
-    ['host_restarting', undefined, 'Mac is updating'],
-    ['queued_offline', undefined, 'Waiting'],
+    ['queued_offline', undefined, 'Mac is offline'],
     ['failed', 'auth', 'Failed'],
     ['failed', 'held_message_expired', 'Not sent'],
   ])('%s %s reads %s', (state, reason, text) => {
@@ -67,6 +66,14 @@ describe('ChatRowItem — server status label', () => {
     useChatStore.setState({ activeChatId: null, chats: { c1: row } });
     const r = renderRN(show(row));
     expect(textOf(findHost(r.root, byTestId('row-status-c1')))).toBe(text);
+  });
+
+  it('draws an updating chat as its icon alone, with no text', () => {
+    const row = makeRow('host_restarting');
+    useChatStore.setState({ activeChatId: null, chats: { c1: row } });
+    const r = renderRN(show(row));
+    expect(queryHost(r.root, byTestId('row-status-c1'))).toBeNull();
+    expect(queryHost(r.root, byTestId('badge-away'))).not.toBeNull();
   });
 
   it('draws the away icon, not the unread dot, for an away chat with unread output', () => {

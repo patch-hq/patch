@@ -192,7 +192,12 @@
 .goal-marker {
   display: inline-flex;
   flex: 0 0 auto;
-  color: var(--goal-working);
+  color: var(--ink-3);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.goal-marker::after {
+  content: attr(data-position);
 }
 .goal-marker.is-met {
   color: var(--goal-met);
@@ -405,7 +410,6 @@ a.drop-target,
   -webkit-line-clamp: 1;
   line-clamp: 1;
 }
-.sb-row .preview.status-label.is-updating,
 .sb-row .preview.status-label.is-interrupted {
   color: var(--waiting);
 }

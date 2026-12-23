@@ -238,6 +238,17 @@ describe('ServerQueue', () => {
       await hostFrame(q, state('running'));
       expect(() => q.enqueue('srf-1', input('L1'))).not.toThrow();
     });
+
+    test('a hand-over that fails says nothing: the queue is holding the message and tries again', async () => {
+      const q = make();
+      await hostFrame(q, state('idle'));
+      (q as unknown as { deps: ServerQueueDeps }).deps.sendTo = () => {
+        throw new Error('socket closed');
+      };
+      q.enqueue('srf-1', input('L1'));
+      expect(injected.filter((e) => e.type === 'chat.error')).toEqual([]);
+      expect(q.hasWaiting('c1')).toBe(true);
+    });
   });
 
   test('takes a side-branch or voice-device message like any other', async () => {
@@ -544,6 +555,19 @@ describe('ServerQueue', () => {
     const q = make({ userWaiting: (chatId) => waiting.push(chatId) });
     await hostFrame(q, state('running'));
     q.enqueue('srf-1', input('L1'));
+    expect(waiting).toEqual(['c1']);
+  });
+
+  // spec/09 § Whose turn it was: only a self-wake, a todo advance or another agent's send is the host's own;
+  // a job's message starts a turn of origin `user`, and a job's chats notify like any other.
+  test('a job message is a turn a person waits on, like their own', async () => {
+    const waiting: string[] = [];
+    const q = make({ userWaiting: (chatId) => waiting.push(chatId) });
+    await hostFrame(q, state('running'));
+    q.enqueue('srf-1', {
+      ...input('J1'),
+      source: { kind: 'job', jobId: 'j', jobName: 'n' },
+    } as never);
     expect(waiting).toEqual(['c1']);
   });
 

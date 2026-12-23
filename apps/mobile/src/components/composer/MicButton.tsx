@@ -7,6 +7,7 @@ import { warmDictation } from '../../lib/dictation';
 import { useLinkDown } from '@patch/client';
 import { useTheme } from '../../lib/theme';
 import { AnchoredMenu } from '../AnchoredMenu';
+import { usePopover } from '../ui/Popover';
 import { ListeningRing } from './ListeningRing';
 import {
   FIELD_BUTTON_SIZE,
@@ -40,13 +41,14 @@ export function MicButton({
   const colors = useTheme();
   const waiting = useLinkDown();
   const router = useRouter();
-  const [menuOpen, setMenuOpen] = React.useState(false);
+  const menu = usePopover();
   const { micState, dictModeOn } = dictation;
   const listening = micState === 'recording' || dictModeOn;
   return (
     <>
       {shown ? (
         <Pressable
+          ref={menu.ref}
           onPressIn={() => {
             // Lands ~350ms before onLongPress: a second chance to warm the audio
             // plane if the mount-time attempt ran before the permission existed.
@@ -61,7 +63,7 @@ export function MicButton({
           onLongPress={() => {
             if (disabled) return;
             if (dictModeOn) dictation.stopDictationMode();
-            else if (micState === 'idle') setMenuOpen(true);
+            else if (micState === 'idle') menu.open();
           }}
           // Never `disabled`: a disabled Pressable lets the tap fall through to the
           // text field, which brings the keyboard up, the thing dictation must never do.
@@ -118,7 +120,7 @@ export function MicButton({
         </Pressable>
       ) : null}
       <AnchoredMenu
-        visible={menuOpen}
+        of={menu}
         items={[
           { id: 'keep-dictating', label: 'Keep dictating', testID: 'mic-menu-keep-dictating' },
           {
@@ -128,13 +130,9 @@ export function MicButton({
           },
         ]}
         onSelect={(id) => {
-          setMenuOpen(false);
           if (id === 'keep-dictating') dictation.startDictMode();
           else if (id === 'dictation-settings') router.push('/settings/dictation' as Href);
         }}
-        onDismiss={() => setMenuOpen(false)}
-        placement="bottom"
-        nonModal
       />
     </>
   );

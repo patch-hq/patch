@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, Text } from 'react-native';
 import { Send, Square } from 'lucide-react-native';
 import { radii, typography, useTheme } from '../../lib/theme';
+import { usePopover } from '../ui/Popover';
 import { SendMenu } from './SendMenu';
 import { SEND_SIZE } from './metrics';
 import type { ComposerEdit } from './useComposerDraft';
@@ -17,7 +18,7 @@ export function SendButton({
   edit: ComposerEdit | undefined;
 }): React.ReactElement {
   const colors = useTheme();
-  const [menuOpen, setMenuOpen] = React.useState(false);
+  const menu = usePopover();
   const circle = {
     width: SEND_SIZE,
     height: SEND_SIZE,
@@ -69,8 +70,9 @@ export function SendButton({
   return (
     <>
       <Pressable
+        ref={menu.ref}
         onPress={send.submit}
-        onLongPress={send.menu ? () => setMenuOpen(true) : undefined}
+        onLongPress={send.menu ? menu.open : undefined}
         disabled={send.sendDisabled}
         style={({ pressed }) => ({
           ...circle,
@@ -89,14 +91,7 @@ export function SendButton({
           <Send size={18} color={colors.onAccent} />
         )}
       </Pressable>
-      {send.menu ? (
-        <SendMenu
-          visible={menuOpen}
-          menu={send.menu}
-          send={send}
-          onDismiss={() => setMenuOpen(false)}
-        />
-      ) : null}
+      {send.menu ? <SendMenu of={menu} menu={send.menu} send={send} /> : null}
     </>
   );
 }

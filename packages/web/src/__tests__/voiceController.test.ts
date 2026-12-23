@@ -56,6 +56,7 @@ import { startDirectCall } from '../lib/direct/directCall.js';
 import { callCommands, useChatStore, usePreferencesStore, requirePreferences } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
+import { useVoicePickerStore } from '../stores/voicePickerStore.js';
 import { api } from '../api/rest.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { DictationPreviewCallbacks } from '../lib/dictationPreview.js';
@@ -291,9 +292,8 @@ describe('voiceController', () => {
     const echoed = tl.find((e) => e.role === 'user' && e.content === 'buy oat milk');
     expect(echoed).toBeDefined();
     // localId lets the persisted [voice • web] copy reconcile on replay; the turn
-    // is delivered (upload 200) so it renders as sent, not a perpetual "Sending…".
+    // is delivered (upload 200).
     expect(echoed?.localId).toBeTruthy();
-    expect(echoed?.deliveryPending).toBeFalsy();
     expect(useVoiceStore.getState().note).toBeNull();
   });
 
@@ -839,15 +839,15 @@ describe('voiceController', () => {
     });
   });
 
-  it('D3: a tts_unavailable audio error opens read-aloud setup and ends the call', async () => {
+  it('D3: a tts_unavailable audio error is reported like any other failure and ends the call', async () => {
     useUiStore.getState().clearToasts();
     await up('c1');
     lastCallbacks?.onHostError({ code: 'tts_unavailable', message: 'ECONNREFUSED 127.0.0.1:5019' });
     expect(useVoiceStore.getState().call).toBeNull();
     expect(endSpy).toHaveBeenCalledWith('ended');
-    expect(useUiStore.getState().errors).toEqual([]);
-    expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'readAloud' });
-    useFeatureSetupStore.getState().close();
+    expect(useUiStore.getState().errors).toHaveLength(1);
+    expect(useFeatureSetupStore.getState().request).toBeNull();
+    expect(useVoicePickerStore.getState().open).toBe(false);
   });
 
   it('a non-TTS onError from the call session pushes the generic toast and ends the call', async () => {

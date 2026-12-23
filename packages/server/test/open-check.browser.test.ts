@@ -1,123 +1,148 @@
-// The post-install open check (release/open-check.mjs) in a real headless
-// browser: it tells a page that mounts from one that stays blank, and the whole
-// script signs in locally first.
-import { afterEach, describe, expect, it } from 'vitest';
+// scripts/open-check.mjs, run as CI runs it, against pages served locally in a real headless
+// browser: it must pass only for a page where the signed-in app shows, and say why otherwise.
+
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { chromium } from 'playwright';
-// @ts-expect-error plain .mjs shipped in the release
-import { checkEntrances, CREDENTIAL_KEY } from '../release/open-check.mjs';
+import { afterAll, test } from 'vitest';
 
-type Handler = (req: IncomingMessage, res: ServerResponse) => void;
+const script = join(import.meta.dirname, '../../../scripts/open-check.mjs');
+
+// The home CI would have: a local-admin token, and the release's own playwright in current/.
+const root = mkdtempSync(join(tmpdir(), 'open-check-'));
+const home = join(root, 'home');
+mkdirSync(join(home, 'data'), { recursive: true });
+mkdirSync(join(home, 'current/server/node_modules'), { recursive: true });
+writeFileSync(join(home, 'data/local-admin.token'), 'secret\n');
+const playwright = dirname(createRequire(import.meta.url).resolve('playwright/package.json'));
+symlinkSync(playwright, join(home, 'current/server/node_modules/playwright'));
+
+// The seed file update-proof.mjs leaves: the chat the app must list.
+const CHAT = 'chat-1234';
+const seed = join(root, 'seed.json');
+writeFileSync(seed, JSON.stringify({ chatId: CHAT }));
+
+// index.html's splash is in #root before any script runs; `script` is what the page then does.
+const page = (script: string) =>
+  `<!doctype html><div id="root"><div id="boot">Loading Patch…</div></div><script>${script}</script>`;
+// What only a signed-in browser gets: the shell at once, and the chat list a moment later, as it
+// arrives once the app has read its data.
+const shell = (after = '') => `
+  const root = document.getElementById('root');
+  if (localStorage.getItem('patch.credential.v1') === 'jwt') {
+    root.replaceChildren(Object.assign(document.createElement('nav'), { textContent: 'Settings' }),
+      Object.assign(document.createElement('main'), { textContent: 'New chat' }));
+    ${after}
+  }`;
+const listChat = `setTimeout(() => {
+  const row = Object.assign(document.createElement('a'), { href: '/app/chat/${CHAT}', textContent: 'update proof' });
+  document.querySelector('nav').append(row);
+}, 300);`;
+const app = shell(listChat);
+const errorPage = `document.getElementById('root').innerHTML =
+  '<nav>Settings</nav><main role="alert"><h2>Something broke</h2></main>';`;
+
 const servers: Server[] = [];
-afterEach(() => {
-  for (const s of servers.splice(0)) s.close();
-});
-
-async function serve(handler: Handler) {
-  const srv = createServer(handler);
-  servers.push(srv);
-  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
-  return {
-    url: `http://127.0.0.1:${(srv.address() as { port: number }).port}`,
-    port: (srv.address() as { port: number }).port,
-  };
+afterAll(() => servers.forEach((s) => s.close()));
+async function serve(html: string, { status = 200, credentialStatus = 200 } = {}) {
+  const server = createServer((req, res) => {
+    if (req.url === '/api/auth/local/credential') {
+      res.statusCode = req.headers['x-patch-local-admin'] === 'secret' ? credentialStatus : 401;
+      return void res.end(JSON.stringify({ credential: 'jwt' }));
+    }
+    res.statusCode = status;
+    res.setHeader('content-type', 'text/html');
+    res.end(html);
+  });
+  servers.push(server);
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-const page = (script: string) => `<!doctype html><div id="root"></div><script>${script}</script>`;
-const html = (res: ServerResponse, body: string) => {
-  res.setHeader('content-type', 'text/html');
-  res.end(body);
-};
-
-describe('open check (browser)', () => {
-  it('mounted passes, blank fails with the reason, a bad status fails', async () => {
-    // Mounts only when signed in, as the real app does.
-    const good = await serve((_q, res) =>
-      html(
-        res,
-        page(
-          `if (localStorage.getItem(${JSON.stringify(CREDENTIAL_KEY)}) === 'jwt') document.getElementById('root').append(document.createElement('main'))`,
-        ),
-      ),
-    );
-    const blank = await serve((_q, res) =>
-      html(res, page(`throw new Error('shell and server disagree')`)),
-    );
-    const gone = await serve((_q, res) => {
-      res.statusCode = 502;
-      res.end('bad gateway');
-    });
-    const results = await checkEntrances({
-      urls: [good.url, blank.url, gone.url],
-      credential: 'jwt',
-      launch: () => chromium.launch(),
-      timeoutMs: 3000,
-    });
-    expect(results[0].ok).toBe(true);
-    expect(results[1].ok).toBe(false);
-    expect(results[1].reason).toMatch(/#root never mounted.*shell and server disagree/);
-    expect(results[2].ok).toBe(false);
-    expect(results[2].reason).toMatch(/answered 502/);
+function run(url: string, path = script) {
+  return new Promise<{ code: number | null; out: string }>((resolve) => {
+    const p = spawn('node', [
+      path,
+      '--home',
+      home,
+      '--url',
+      url,
+      '--seed',
+      seed,
+      '--timeout',
+      '3000',
+    ]);
+    let out = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (out += d));
+    p.on('close', (code) => resolve({ code, out }));
   });
+}
 
-  it('an unreachable entrance is a failure, not a skip', async () => {
-    const [r] = await checkEntrances({
-      urls: ['http://127.0.0.1:9'],
-      credential: 'jwt',
-      launch: () => chromium.launch(),
-      timeoutMs: 2000,
-    });
-    expect(r.ok).toBe(false);
+test('the signed-in app showing is what passes', async () => {
+  const r = await run(await serve(page(app)));
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /The app opens/);
+});
+
+test('it works when started through a symlink', async () => {
+  const link = join(root, 'link.mjs');
+  symlinkSync(script, link);
+  const r = await run(await serve(page(app)), link);
+  assert.equal(r.code, 0, r.out);
+});
+
+const failures: [string, string, RegExp][] = [
+  ['only the loading splash', page(''), /no navigation, main pane and seeded chat.*Loading Patch/],
+  [
+    'a shell whose chat list never shows the seeded chat',
+    page(shell()),
+    /no navigation, main pane and seeded chat/,
+  ],
+  [
+    'a shell that renders and then throws',
+    page(
+      shell(`setTimeout(() => { throw new Error('crashed after the shell'); }, 100); ${listChat}`),
+    ),
+    /uncaught error: crashed after the shell/,
+  ],
+  [
+    'a shell that renders and is then replaced by the error page',
+    page(shell(`setTimeout(() => { ${errorPage} }, 100); ${listChat}`)),
+    /error page: Something broke/,
+  ],
+  [
+    'an error before anything renders',
+    page(`throw new Error('main.tsx threw')`),
+    /uncaught error: main.tsx threw/,
+  ],
+  ['an unhandled rejection', page(`Promise.reject(new Error('lost'))`), /uncaught error: lost/],
+  [
+    'the error boundary screen, which replaces the splash too',
+    page(errorPage),
+    /error page: Something broke/,
+  ],
+];
+for (const [what, html, why] of failures) {
+  test(`${what} fails with the reason`, async () => {
+    const r = await run(await serve(html));
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /The app did not open/);
+    assert.match(r.out, why);
   });
+}
 
-  it('the script signs in locally, loads the entrance, exits 0 when it mounts and 1 when blank', async () => {
-    const pw = dirname(createRequire(import.meta.url).resolve('playwright/package.json'));
-    const root = mkdtempSync(join(tmpdir(), 'open-check-'));
-    const rel = join(root, 'rel');
-    mkdirSync(join(rel, 'server/node_modules'), { recursive: true });
-    symlinkSync(pw, join(rel, 'server/node_modules/playwright'));
-    cpSync(join(__dirname, '../release/open-check.mjs'), join(rel, 'open-check.mjs'));
-    mkdirSync(join(root, 'home/data'), { recursive: true });
-    writeFileSync(join(root, 'home/data/local-admin.token'), 'secret\n');
-
-    let mounts = true;
-    const { url, port } = await serve((req, res) => {
-      if (req.method === 'POST' && req.url === '/api/auth/local/credential') {
-        if (req.headers['x-patch-local-admin'] !== 'secret') {
-          res.statusCode = 401;
-          return void res.end('no');
-        }
-        res.setHeader('content-type', 'application/json');
-        return void res.end(JSON.stringify({ credential: 'jwt' }));
-      }
-      html(
-        res,
-        page(
-          mounts ? `document.getElementById('root').append(document.createElement('main'))` : '',
-        ),
-      );
-    });
-    const run = () =>
-      new Promise<{ code: number | null; out: string }>((resolve) => {
-        const p = spawn('node', [join(rel, 'open-check.mjs'), '--home', join(root, 'home')], {
-          env: { ...process.env, PATCH_PUBLIC_URL: url, HOST: '127.0.0.1', PORT: String(port) },
-        });
-        let out = '';
-        p.stdout.on('data', (d) => (out += d));
-        p.stderr.on('data', (d) => (out += d));
-        p.on('close', (code) => resolve({ code, out }));
-      });
-    const ok = await run();
-    expect(ok.code, ok.out).toBe(0);
-    expect(ok.out).toMatch(/opens\s+http/);
-    mounts = false;
-    const bad = await run();
-    expect(bad.code, bad.out).toBe(1);
-    expect(bad.out).toMatch(/BLANK/);
-  }, 60_000);
+test('a bad status, a refused sign-in and an unreachable server fail', async () => {
+  assert.match((await run(await serve(page(app), { status: 502 }))).out, /answered 502/);
+  const refused = await run(await serve(page(app), { credentialStatus: 403 }));
+  assert.equal(refused.code, 1);
+  assert.match(refused.out, /signing in locally answered 403/);
+  const down = await run('http://127.0.0.1:9');
+  assert.equal(down.code, 1);
+  assert.match(down.out, /The app did not open/);
 });

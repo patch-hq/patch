@@ -15,8 +15,7 @@ import { surfaceIdOf } from './surfaceId';
 //
 // There is no reply path. This is monitoring, not conversation.
 
-import { ensureVoiceReady } from './voiceReadiness';
-import { useChatStore } from '@patch/client';
+import { useChatStore, voiceGap } from '@patch/client';
 import { AnnouncementLog, decodeAudio, rawOf, type AudioEvent } from '@patch/wire/audio';
 import { emitAppEvent } from './appEvents';
 import { pushVoiceError } from './voiceErrors';
@@ -99,11 +98,10 @@ export function speakInterrupt(callId: string, chatId: string, message: string):
     console.info('[speak]', callId, log.summary());
     return;
   }
-  // Cannot speak here right now: say so calmly, with the fix, and open no session.
-  if (
-    !ensureVoiceReady({ feature: 'spoken-alert' }, useChatStore.getState().chats[chatId]?.hostId)
-  ) {
-    log.mark('closed', 'voice not ready on this surface');
+  // Not speakable from here: the notification still arrives, and the gap is only logged.
+  const gap = voiceGap({ feature: 'spoken-alert' }, useChatStore.getState().chats[chatId]?.hostId);
+  if (gap !== null) {
+    log.mark('closed', `cannot speak here: ${gap.message}`);
     console.warn('[speak]', callId, log.summary());
     return;
   }

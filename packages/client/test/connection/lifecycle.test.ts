@@ -9,6 +9,7 @@ import { FakeSocket } from '../../src/testing/fakeSocket.js';
 import {
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_LIVENESS_TIMEOUT_MS,
+  PROBE_TIMEOUT_MS,
 } from '../../src/connection/liveness.js';
 import { CONNECT_TIMEOUT_MS, INITIAL_BACKOFF_MS } from '../../src/connection/reconnect.js';
 import { authOk, harness, setActive } from './support.js';
@@ -24,13 +25,15 @@ afterEach(() => {
 });
 
 describe('dialling', () => {
-  it('says connecting, sends the hello with the credential on open, then says connected', () => {
+  it('sends the hello with the credential on open and says connected only once the server greets', () => {
     const h = harness();
     h.conn.connect();
     expect(h.states).toEqual(['connecting']);
     const socket = h.socket();
     expect(socket.url).toBe('ws://test/ws');
     socket.open();
+    expect(h.states).toEqual(['connecting']);
+    socket.receive(authOk());
     expect(h.states).toEqual(['connecting', 'connected']);
     expect(socket.frames[0]).toMatchObject({ type: 'hello', auth: 'jwt' });
     expect(h.hooks.opened).toHaveBeenCalledWith('ws://test/ws');
@@ -73,7 +76,7 @@ describe('dialling', () => {
   it('ignores errors; the close that follows carries the news', () => {
     const h = harness();
     h.opened().onerror?.({});
-    expect(h.states).toEqual(['connecting', 'connected']);
+    expect(h.states).toEqual(['connecting']);
   });
 });
 
@@ -182,7 +185,7 @@ describe('reconnecting', () => {
 
   it('stays reconnecting through the redials instead of flipping back to connecting', () => {
     const h = harness();
-    h.opened().drop();
+    h.greeted().drop();
     vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
     expect(h.states).toEqual(['connecting', 'connected', 'reconnecting']);
   });
@@ -234,50 +237,135 @@ describe('reconnecting', () => {
   it('an announced restart is redialled every 250 ms for the window, then backs off as an outage', () => {
     const h = harness();
     h.greeted().drop(CLOSE_SERVER_RESTARTING, restartingReason('1.2.4'));
-    expect(h.hooks.restarting).toHaveBeenCalledWith({ version: '1.2.4', at: Date.now() });
+    expect(h.links.at(-1)).toEqual({ state: 'reconnecting', updating: true, dialFailed: false });
     expect(FakeSocket.instances).toHaveLength(2);
     FakeSocket.last.drop();
     vi.advanceTimersByTime(RESTART_RETRY_MS);
     expect(FakeSocket.instances).toHaveLength(3);
     vi.advanceTimersByTime(RESTART_WINDOW_MS);
     FakeSocket.last.drop();
-    expect(h.hooks.restarting).toHaveBeenLastCalledWith(null);
+    expect(h.links.at(-1)).toMatchObject({ updating: false, dialFailed: true });
   });
 
-  it('an unplanned drop is not a restart', () => {
+  it('an unplanned drop is not a restart, and a greeted socket that drops is not a failed dial', () => {
     const h = harness();
     h.greeted().drop(1006);
-    expect(h.hooks.restarting).not.toHaveBeenCalledWith(
-      expect.objectContaining({ at: expect.any(Number) }),
-    );
+    expect(h.links.at(-1)).toEqual({ state: 'reconnecting', updating: false, dialFailed: false });
   });
 
-  it('a link found dead is redialled and says reconnecting at once', () => {
+  it('a server that accepts and drops sockets while restarting never reads connected or ends the notice', () => {
+    const h = harness();
+    h.greeted().drop(CLOSE_SERVER_RESTARTING, restartingReason('1.2.4'));
+    for (let i = 0; i < 5; i++) {
+      FakeSocket.last.open();
+      FakeSocket.last.drop(1006);
+      vi.advanceTimersByTime(RESTART_RETRY_MS);
+    }
+    expect(h.states).toEqual(['connecting', 'connected', 'reconnecting']);
+    expect(h.links.slice(2).every((l) => l.updating)).toBe(true);
+    FakeSocket.last.open();
+    FakeSocket.last.receive(authOk());
+    expect(h.links.at(-1)).toEqual({ state: 'connected', updating: false, dialFailed: false });
+  });
+
+  it('a dial lost before any greeting says the server did not answer, until it greets', () => {
+    const h = harness();
+    h.opened().drop(1006);
+    expect(h.links.at(-1)).toMatchObject({ state: 'reconnecting', dialFailed: true });
+    vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
+    FakeSocket.last.open();
+    expect(h.links.at(-1)).toMatchObject({ dialFailed: true });
+    FakeSocket.last.receive(authOk());
+    expect(h.links.at(-1)).toMatchObject({ state: 'connected', dialFailed: false });
+  });
+
+  it('a dial that failed with no network is forgotten when the network returns, and it dials at once', () => {
+    const h = harness();
+    h.opened().drop(1006);
+    expect(h.links.at(-1)).toMatchObject({ dialFailed: true });
+    const dials = FakeSocket.instances.length;
+    h.conn.networkReturned();
+    expect(h.links.at(-1)).toEqual({ state: 'reconnecting', updating: false, dialFailed: false });
+    expect(FakeSocket.instances).toHaveLength(dials + 1);
+  });
+
+  it('the network returning leaves a live link and a closed connection alone', () => {
+    const h = harness();
+    h.greeted();
+    h.conn.networkReturned();
+    h.conn.close();
+    h.conn.networkReturned();
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it('a link found dead says reconnecting at once and is redialled after the backoff', () => {
     const h = harness();
     const socket = h.greeted();
     expect(h.conn.forceReconnect('looks orphaned')).toBe(true);
     expect(h.states.at(-1)).toBe('reconnecting');
-    expect(FakeSocket.instances).toHaveLength(2);
     expect(socket.readyState).toBe(3);
+    expect(FakeSocket.instances).toHaveLength(1);
     expect(h.conn.forceReconnect('again')).toBe(false);
+    vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it('links found dead one after another back off further each time', () => {
+    const h = harness();
+    h.opened();
+    h.conn.forceReconnect('silent');
+    vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
+    FakeSocket.last.open();
+    h.conn.forceReconnect('silent again');
+    vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
+    expect(FakeSocket.instances).toHaveLength(2);
+    vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
+    expect(FakeSocket.instances).toHaveLength(3);
   });
 });
 
 describe('liveness', () => {
-  it('redials after silence once the server has acked a heartbeat', () => {
+  it('redials after silence', () => {
     const h = harness();
-    const socket = h.greeted();
-    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
-    socket.receive({ type: 'surface.heartbeat_ack' });
+    h.greeted();
     vi.advanceTimersByTime(HEARTBEAT_LIVENESS_TIMEOUT_MS + HEARTBEAT_INTERVAL_MS);
+    expect(h.states.at(-1)).toBe('reconnecting');
+    vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
     expect(FakeSocket.instances).toHaveLength(2);
   });
 
-  it('never judges a server that has not acked: it may not support acks', () => {
+  it('a link asked to prove itself that answers stays up and says it was proven', () => {
     const h = harness();
-    h.greeted();
-    vi.advanceTimersByTime(HEARTBEAT_LIVENESS_TIMEOUT_MS * 3);
+    const socket = h.greeted();
+    h.conn.proveLink();
+    expect(socket.frames.at(-1)).toMatchObject({ type: 'surface.heartbeat' });
+    socket.receive({ type: 'surface.heartbeat_ack' });
+    expect(h.hooks.proven).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(PROBE_TIMEOUT_MS * 2);
     expect(FakeSocket.instances).toHaveLength(1);
+    expect(h.states.at(-1)).toBe('connected');
+  });
+
+  it('a link asked to prove itself that stays silent is dropped and redialled after the backoff', () => {
+    const h = harness({ active: false });
+    const socket = h.greeted();
+    h.conn.proveLink();
+    vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
+    expect(socket.readyState).toBe(3);
+    expect(h.states.at(-1)).toBe('reconnecting');
+    expect(h.hooks.proven).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it('doubts arriving while a probe waits share it', () => {
+    const h = harness({ active: false });
+    const socket = h.greeted();
+    const before = socket.sent.length;
+    for (let i = 0; i < 50; i++) h.conn.proveLink();
+    expect(socket.sent.length - before).toBe(1);
+    socket.receive({ type: 'surface.heartbeat_ack' });
+    expect(h.hooks.proven).toHaveBeenCalledOnce();
   });
 
   it('traffic of any kind keeps the link alive', () => {

@@ -9,10 +9,9 @@ import {
 import { api } from '../../../api/rest';
 import {
   type ChatEventEntry,
-  hostNameOf,
+  useHostName,
   isRunning,
   useChatStore,
-  usePresenceStore,
   usePreferencesStore,
   requirePreferences,
 } from '@patch/client';
@@ -72,7 +71,7 @@ export function ScreenControlPermission({
   const { seq } = entry;
   const approved = resolved === 'approve' && !entry.permissionCancelled;
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
-  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId).trim());
+  const hostName = useHostName(hostId);
   const callRunning = useChatStore(
     (s) =>
       approved &&
@@ -89,7 +88,7 @@ export function ScreenControlPermission({
     screen?.active === true &&
     screen.chatId === chatId &&
     screen.actionLabel?.startsWith('Waiting for') === true;
-  const where = hostName || 'this computer';
+  const on = hostName === null ? '' : ` on ${hostName}`;
   const run = (verb: 'permission' | 'stop', call: () => Promise<{ error?: string }>): void =>
     void call().then(
       (r) => {
@@ -104,12 +103,12 @@ export function ScreenControlPermission({
   let note: string | undefined;
   if (!resolved) {
     chip = blocked ? <StateChip tone="warn">Needs {blocked.label}</StateChip> : undefined;
-    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` You allow it once on ${where}.` : ''}`;
+    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` You allow it once${on}.` : ''}`;
   } else if (waiting && blocked) {
-    chip = <StateChip tone="warn">Waiting for {where}</StateChip>;
+    chip = <StateChip tone="warn">Waiting{hostName === null ? '' : ` for ${hostName}`}</StateChip>;
     note = blocked.canOpenSettings
-      ? `On ${where}: ${screenPermissionSteps(blocked.label)}`
-      : `Someone at ${where} has to allow ${blocked.label}.`;
+      ? `${hostName === null ? '' : `On ${hostName}: `}${screenPermissionSteps(blocked.label)}`
+      : `${hostName === null ? 'Someone' : `Someone at ${hostName}`} has to allow ${blocked.label}.`;
   } else if (approved) {
     chip = <StateChip tone="ok">{callRunning ? 'Ready' : 'Approved'}</StateChip>;
     note = callRunning ? 'The agent is carrying on.' : undefined;
@@ -123,7 +122,7 @@ export function ScreenControlPermission({
       style={{ marginBottom: space.sm }}
     >
       <Row
-        title={`Screen control on ${where}`}
+        title={`Screen control${on}`}
         subtitle={note}
         subtitleTestID="screen-control-note"
         right={chip}

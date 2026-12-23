@@ -11,7 +11,13 @@
 // are always on: a call cannot work without them, and hand-off has its own
 // setting (Settings → Voice calls).
 
-import type { McpServerConfig, McpServerTools, McpToolInfo, ToolGroup } from './events.js';
+import type {
+  ClaudeMcpEntry,
+  McpServerConfig,
+  McpServerTools,
+  McpToolInfo,
+  ToolGroup,
+} from './events.js';
 import { count } from './plural.js';
 
 export interface ToolGroupInfo {
@@ -151,20 +157,23 @@ export const VOICE_ALWAYS_ON_TOOLS = [
 /** What the account's hosts read from one MCP server: its tools from the first host that got them, and every host that could not. */
 export interface McpServerReading {
   tools?: McpToolInfo[];
+  /** A host's read was refused for want of a sign-in or token. */
+  needsAuth?: true;
   failure?: { error: string; hosts: string[] };
 }
 
 /** Each server's reading across the account's hosts, by server name. */
 export function mcpToolsAcrossHosts(
-  hosts: readonly { label: string; mcpTools?: Record<string, McpServerTools> | undefined }[],
+  hosts: readonly { label: string | null; mcpTools?: Record<string, McpServerTools> | undefined }[],
 ): Record<string, McpServerReading> {
   const out: Record<string, McpServerReading> = {};
   for (const h of hosts) {
     for (const [name, read] of Object.entries(h.mcpTools ?? {})) {
       const r = (out[name] ??= {});
       if ('tools' in read) r.tools ??= read.tools;
-      else if (r.failure) r.failure.hosts.push(h.label);
-      else r.failure = { error: read.error, hosts: [h.label] };
+      else if ('needsAuth' in read) r.needsAuth = true;
+      else if (r.failure) r.failure.hosts.push(...(h.label === null ? [] : [h.label]));
+      else r.failure = { error: read.error, hosts: h.label === null ? [] : [h.label] };
     }
   }
   return out;
@@ -174,7 +183,36 @@ export function mcpToolsAcrossHosts(
 export function mcpServerProblem(reading: McpServerReading | undefined): string | null {
   const f = reading?.failure;
   if (!f) return null;
-  return reading.tools ? `${f.error} (on ${f.hosts.join(', ')})` : f.error;
+  return reading.tools && f.hosts.length > 0 ? `${f.error} (on ${f.hosts.join(', ')})` : f.error;
+}
+
+/** A remote server needs the person to sign in: a host was refused and Patch holds no credential for it. */
+export function mcpNeedsSignIn(
+  reading: McpServerReading | undefined,
+  credentialed: boolean,
+): boolean {
+  return !credentialed && reading?.needsAuth === true && reading.tools === undefined;
+}
+
+/** What Settings says under one of Claude Code's servers: why it is unusable, else how many tools it has. */
+export function claudeMcpState(
+  entry: Pick<ClaudeMcpEntry, 'problem' | 'on'>,
+  reading: McpServerReading | undefined,
+  credentialed: boolean,
+): { text: string; error: boolean } {
+  if (entry.problem !== undefined) return { text: entry.problem, error: true };
+  if (mcpNeedsSignIn(reading, credentialed)) return { text: 'Needs sign-in', error: false };
+  const problem = mcpServerProblem(reading);
+  if (problem !== null) return { text: problem, error: true };
+  if (reading?.tools) return { text: count(reading.tools.length, 'tool'), error: false };
+  return { text: entry.on ? 'Reading tools…' : 'Off', error: false };
+}
+
+/** Where one of Claude Code's servers lives, for its row: the user's, or a project's by folder name. */
+export function claudeMcpScope(origin: ClaudeMcpEntry['origin']): string {
+  if (origin.folder === undefined) return 'User';
+  const parts = origin.folder.split(/[\\/]/).filter(Boolean);
+  return `Project ${parts[parts.length - 1] ?? origin.folder}`;
 }
 
 /** What Settings says under an MCP server: how many tools it has and how many are off for the voice. */
@@ -216,7 +254,10 @@ export function voiceToolCount(
   return n;
 }
 
+/** Advice only: the voice has no limit on tools. */
+const VOICE_TOOL_ADVICE = 20;
+
 /** The note under the tool list: the total, and that many tools cost speed and accuracy. */
 export function voiceToolCountNote(count: number): string {
-  return `The voice has ${count} tools. With many it can answer more slowly or pick the wrong one.`;
+  return `The voice has ${count} tools. With more than ${VOICE_TOOL_ADVICE} it can answer more slowly or pick the wrong one.`;
 }

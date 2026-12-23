@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { loadTrustedProxy, type TrustedProxySetting } from './edge/trusted-proxy.js';
 
 export interface ServerConfig {
   port: number;
@@ -28,6 +29,8 @@ export interface ServerConfig {
    * for a server with a public address of its own.
    */
   relayUrl?: string;
+  /** Which proxy header names the caller (`PATCH_TRUSTED_PROXY`, edge/trusted-proxy.ts). */
+  edge: TrustedProxySetting;
   webhooks?: {
     /** Days a request to a webhook stays in its log (`PATCH_WEBHOOK_REQUEST_RETENTION_DAYS`, default 30). */
     requestRetentionDays: number;
@@ -84,59 +87,88 @@ function internalTokenFor(dataDir: string): string {
   return token;
 }
 
-export function loadConfig(opts: LoadConfigOptions = {}): ServerConfig {
-  const port = Number(process.env.PORT ?? '3970');
+/** What the environment says, checked and nothing else: no file is made or written. */
+export interface EnvConfig {
+  port: number;
+  host: string;
+  socketPath?: string;
+  /** The folder `PATCH_DATA_DIR` names, which exists; null when it is unset. */
+  dataDir: string | null;
+  relayUrl?: string;
+  requestRetentionDays: number;
+}
+
+/**
+ * An explicit value that cannot be used stops the boot. The installer's check reads the config through this,
+ * so it answers as the boot would, and what it says is shown in Settings: it names a setting, never its value.
+ */
+export function readEnvConfig(env: NodeJS.ProcessEnv = process.env): EnvConfig {
+  const port = Number(env.PORT ?? '3970');
   if (!Number.isInteger(port) || port <= 0) {
-    throw new Error(`Invalid PORT: ${process.env.PORT}`);
+    throw new Error('Invalid PORT: not a whole number above zero');
   }
-  const host = process.env.HOST ?? '0.0.0.0';
-  const socketPath = process.env.PATCH_SOCKET || undefined;
+  const host = env.HOST ?? '0.0.0.0';
+  const socketPath = env.PATCH_SOCKET || undefined;
   if (socketPath !== undefined && !isAbsolute(socketPath)) {
-    throw new Error(`PATCH_SOCKET must be an absolute path, got ${socketPath}`);
+    throw new Error('PATCH_SOCKET must be an absolute path');
   }
 
-  const dataDirEnv = process.env.PATCH_DATA_DIR;
-  let dataDir: string;
-  if (dataDirEnv) {
-    if (!existsSync(dataDirEnv)) {
+  const dataDir = env.PATCH_DATA_DIR || null;
+  if (dataDir !== null) {
+    if (!existsSync(dataDir)) {
       throw new Error(
-        `PATCH_DATA_DIR=${dataDirEnv} does not exist (refusing to silently create a directory you named).`,
+        `PATCH_DATA_DIR=${dataDir} does not exist (refusing to silently create a directory you named).`,
       );
     }
-    if (!statSync(dataDirEnv).isDirectory()) {
-      throw new Error(`PATCH_DATA_DIR=${dataDirEnv} is not a directory.`);
+    if (!statSync(dataDir).isDirectory()) {
+      throw new Error(`PATCH_DATA_DIR=${dataDir} is not a directory.`);
     }
-    dataDir = dataDirEnv;
-  } else if (opts.allowEphemeralDataDir) {
-    dataDir = mkdtempSync(join(tmpdir(), 'patch-server-data-'));
-  } else {
-    dataDir = join(defaultServerHome(), 'data');
-    mkdirSync(dataDir, { recursive: true });
   }
 
-  const relayUrl = process.env.PATCH_RELAY_URL;
+  const relayUrl = env.PATCH_RELAY_URL;
   if (relayUrl !== undefined && !/^wss?:\/\//.test(relayUrl)) {
-    throw new Error(`PATCH_RELAY_URL must be a ws:// or wss:// address, got ${relayUrl}`);
+    throw new Error('PATCH_RELAY_URL must be a ws:// or wss:// address');
   }
   if (socketPath !== undefined && relayUrl) {
     throw new Error(
       'PATCH_SOCKET cannot be combined with PATCH_RELAY_URL: the relay tunnel needs a TCP port.',
     );
   }
-  const retentionEnv = process.env.PATCH_WEBHOOK_REQUEST_RETENTION_DAYS;
+  const retentionEnv = env.PATCH_WEBHOOK_REQUEST_RETENTION_DAYS;
   const requestRetentionDays = retentionEnv === undefined ? 30 : Number(retentionEnv);
   if (!Number.isInteger(requestRetentionDays) || requestRetentionDays < 1) {
-    throw new Error(
-      `PATCH_WEBHOOK_REQUEST_RETENTION_DAYS must be a whole number of days, got ${retentionEnv}`,
-    );
+    throw new Error('PATCH_WEBHOOK_REQUEST_RETENTION_DAYS must be a whole number of days');
   }
   return {
     port,
     host,
-    webhooks: { requestRetentionDays },
+    ...(socketPath ? { socketPath } : {}),
+    dataDir,
+    ...(relayUrl ? { relayUrl } : {}),
+    requestRetentionDays,
+  };
+}
+
+export function loadConfig(opts: LoadConfigOptions = {}): ServerConfig {
+  const env = readEnvConfig();
+  const { port, host, socketPath, relayUrl } = env;
+  let dataDir = env.dataDir;
+  if (dataDir === null) {
+    if (opts.allowEphemeralDataDir) {
+      dataDir = mkdtempSync(join(tmpdir(), 'patch-server-data-'));
+    } else {
+      dataDir = join(defaultServerHome(), 'data');
+      mkdirSync(dataDir, { recursive: true });
+    }
+  }
+  return {
+    port,
+    host,
+    webhooks: { requestRetentionDays: env.requestRetentionDays },
     ...(socketPath ? { socketPath } : {}),
     internalToken: internalTokenFor(dataDir),
     dataDir,
+    edge: loadTrustedProxy(dataDir, { port, ...(socketPath ? { socketPath } : {}) }),
     ...(relayUrl ? { relayUrl } : {}),
   };
 }

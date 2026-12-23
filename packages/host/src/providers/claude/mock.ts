@@ -775,8 +775,13 @@ export function mockSession(
       if (abort.signal.aborted) await new Promise<void>((resolve) => setImmediate(resolve));
       emit({ type: abort.signal.aborted ? 'cancelled' : 'completed', uuid: message.uuid });
     } catch (error) {
-      // An interrupt ends the message, as the real CLI's does; it is not the provider failing.
-      if (!abort.signal.aborted) throw error;
+      // As the real CLI: a turn that ends in error is said, then its message is reported cancelled, and the process
+      // goes on; only the host closing it ends it. An interrupt ends the message without the provider failing.
+      if (!abort.signal.aborted)
+        emit({
+          type: 'failed',
+          failure: { error: error instanceof Error ? error : new Error(String(error)) },
+        });
       emit({ type: 'cancelled', uuid: message.uuid });
     } finally {
       running = undefined;

@@ -78,7 +78,7 @@ test.describe('tooltips carry their shortcut', () => {
     // The harness's default counts draw no Archived icon; give it one to name.
     await page.route('**/api/chats/counts', (route) =>
       route.fulfill({
-        json: { hidden: 0, archived: 1, snoozed: 0, deleted: 0, automations: 0 },
+        json: { hidden: 0, archived: 1, snoozed: 0, deleted: 0 },
       }),
     );
     await page.goto(FORKED);

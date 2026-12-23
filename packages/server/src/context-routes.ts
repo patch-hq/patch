@@ -14,6 +14,7 @@
 // NO FALLBACK: a chat with no capture is `context: null`, never an empty manifest; a refused or
 // slow host keeps its own status.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
 import type { ChatContextEvent } from '@patch/wire';
 import type { RecordStore } from './record-store.js';
@@ -21,9 +22,11 @@ import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
+import { serveContent } from './http/content.js';
 import type { HostBlobRelay } from './blob-routes.js';
 
 export interface ContextRoutesDeps {
+  refuseAway: RefuseAway;
   registry: Registry;
   roster: Pick<Roster, 'get'>;
   records: Pick<RecordStore, 'latest'>;
@@ -109,9 +112,7 @@ export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesD
       }
       const hostId = chat.hostId;
       if (!deps.hostLink.isOnline(hostId)) {
-        return reply
-          .code(503)
-          .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+        return reply.code(503).send(deps.refuseAway(hostId));
       }
       const result = await deps.relay.request({ hostId, chatId, sha, kind: 'context' });
       if (result === 'timeout') {
@@ -125,16 +126,12 @@ export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesD
           .code(STATUS_BY_CODE[code])
           .send({ error: code, message: result.error?.message ?? 'context fetch failed' });
       }
-      const bytes = Buffer.from(result.data, 'base64');
-      return (
-        reply
-          .code(200)
-          .header('content-type', result.mime ?? 'text/plain; charset=utf-8')
-          .header('content-length', String(bytes.byteLength))
-          // The hash is the content, so it never goes stale, but it is the user's own file.
-          .header('cache-control', 'private, max-age=31536000, immutable')
-          .send(bytes)
-      );
+      return serveContent(reply, {
+        body: Buffer.from(result.data, 'base64'),
+        type: result.mime ?? 'text/plain; charset=utf-8',
+        // The hash is the content, so it never goes stale, but it is the user's own file.
+        cacheControl: 'private, max-age=31536000, immutable',
+      });
     }),
   );
 }

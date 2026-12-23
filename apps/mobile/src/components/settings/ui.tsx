@@ -7,7 +7,7 @@
 import { usePreferencesStore } from '@patch/client';
 import type { SettingsResponse } from '@patch/client';
 import React from 'react';
-import { Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, Switch, Text, TextInput, View, type ViewInstance } from 'react-native';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { Separator, separated } from '../ui/Group';
 import { Row } from '../ui/Row';
@@ -21,6 +21,7 @@ import { Spinner } from '../ui/Spinner';
 type ButtonVariant = 'primary' | 'danger' | 'quiet' | 'ghost';
 
 export function SettingsButton({
+  ref,
   label,
   onPress,
   testID,
@@ -28,6 +29,7 @@ export function SettingsButton({
   disabled = false,
   accessibilityLabel,
 }: {
+  ref?: React.Ref<ViewInstance>;
   label: string;
   onPress: () => void;
   testID?: string;
@@ -48,6 +50,7 @@ export function SettingsButton({
           : colors.ink2;
   return (
     <Pressable
+      ref={ref}
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}

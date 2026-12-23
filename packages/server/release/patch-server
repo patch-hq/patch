@@ -23,6 +23,19 @@ set -eu
 
 REL=$(cd "$(dirname "$0")" && pwd -P)
 
+# `patch-server local-secret` prints the secret that making the account takes.
+# It reads the data folder and nothing else, so it needs no server.env: the
+# desktop app's own server has none.
+if [ "${1:-}" = "local-secret" ]; then
+  PATCH_SERVER_HOME="${PATCH_SERVER_HOME:-$(cd "${REL}/../.." && pwd -P)}"
+  if [ -z "${PATCH_NODE:-}" ]; then
+    if [ -x "${PATCH_SERVER_HOME}/node/bin/node" ]; then PATCH_NODE="${PATCH_SERVER_HOME}/node/bin/node"; else PATCH_NODE=$(command -v node || true); fi
+  fi
+  [ -n "${PATCH_NODE}" ] || { echo "patch-server: no node found" >&2; exit 1; }
+  export PATCH_SERVER_HOME PATCH_DATA_DIR="${PATCH_SERVER_HOME}/data"
+  exec "${PATCH_NODE}" "${REL}/server/dist/scripts/local-secret.js"
+fi
+
 # `patch-server pair` — a person at a shell asking the RUNNING server for a
 # pairing code, so it works without the unit's environment: the home is the one
 # this release is installed in, the node the one the installer provisioned (or
@@ -74,4 +87,7 @@ PATCH_BUILT_AT=$(read_info builtAt)
 PATCH_SERVER_SHA=$(read_info serverSha)
 export PATCH_VERSION PATCH_GIT_SHA PATCH_BUILT_AT PATCH_SERVER_SHA
 
+# `patch-server check` is the installer asking this release whether it can run
+# here: the same environment as the boot, then a script that only reads.
+if [ "${1:-}" = "check" ]; then exec "${PATCH_NODE}" "${REL}/server/dist/scripts/check.js"; fi
 exec "${PATCH_NODE}" "${REL}/server/dist/index.js"

@@ -7,8 +7,13 @@
 
 import { useMemo } from 'react';
 import { create } from 'zustand';
-import type { AuthOkHost, HostAccountEvent, HostInfoEvent } from '@patch/wire';
-import type { LinkState } from '../connection/connection.js';
+import { errorCopy, type AuthOkHost, type HostAccountEvent, type HostInfoEvent } from '@patch/wire';
+import type { LinkState, LinkStatus } from '../connection/connection.js';
+import { createSignal } from '../connection/signal.js';
+import { platform } from '../platform.js';
+
+/** The device had no network and now has one. */
+export const internetReturned = createSignal<void>();
 
 /** The link, or `unauthenticated`: the server refused this surface's credential for good. */
 export type ConnectionState = LinkState | 'unauthenticated';
@@ -58,13 +63,20 @@ export interface HostPresence {
   offlineAt?: number | null;
 }
 
-/** The name a host goes by on screen: its own report, else the registered name, else its id. */
+/**
+ * The one lookup of the name a host goes by on screen: its own report, else the registered name.
+ * Null while the hosts list has not named it; a consumer then shows nothing in its place, never the id.
+ */
 export function hostNameOf(
   p: { host?: { hostName: string } | null; registeredName?: string | null } | undefined,
-  hostId: string,
-): string {
-  return p?.host?.hostName ?? p?.registeredName ?? hostId;
+): string | null {
+  const name = p?.host?.hostName ?? p?.registeredName ?? null;
+  return name === '' ? null : name;
 }
+
+/** `hostId`'s name, or null until the hosts list has it. */
+export const useHostName = (hostId: string): string | null =>
+  usePresenceStore((s) => hostNameOf(s.hosts[hostId]));
 
 /** Whether any host is up; `unknown` until the greeting lands, and again while the link is down. */
 export type HostLinkState = 'unknown' | 'online' | 'offline';
@@ -74,11 +86,17 @@ export function hostLinkState(s: { hostsSeeded: boolean; hostOnline: boolean }):
   return s.hostOnline ? 'online' : 'offline';
 }
 
-/** Every known host's on-screen name, by host id. */
+/** Every named host's on-screen name, by host id; a host the list has not named is absent. */
 export function useHostNames(): Record<string, string> {
   const hosts = usePresenceStore((s) => s.hosts);
   return useMemo(
-    () => Object.fromEntries(Object.entries(hosts).map(([id, h]) => [id, hostNameOf(h, id)])),
+    () =>
+      Object.fromEntries(
+        Object.entries(hosts).flatMap(([id, h]) => {
+          const name = hostNameOf(h);
+          return name === null ? [] : [[id, name]];
+        }),
+      ),
     [hosts],
   );
 }
@@ -141,27 +159,20 @@ interface PresenceState {
   /** True once an `auth.ok` greeting has seeded `hosts`; before that `hostOnline` is unknown, not false. */
   hostsSeeded: boolean;
   failedAttempts: number;
-  /** A dial has failed since a socket was last open: the server was tried and did not answer. A dropped open socket is not one. */
+  /** A socket was lost before the server greeted it since the link was last up: the server was tried and did not answer. A dropped greeted socket is not one. */
   dialFailed: boolean;
-  socketOpen: boolean;
+  /** The server announced a restart and has not greeted since. Owned by the connection, written with `connection`. */
+  updating: boolean;
   lastClose: WsCloseInfo | null;
   /** ms-epoch of the next scheduled dial; null when none is waiting. */
   nextRetryAt: number | null;
   setNextRetryAt(at: number | null): void;
-  /**
-   * Set by a going-away notice (close 4503) and kept until a connection opens or
-   * the surface gives up waiting. `version` is the release the server said it is
-   * restarting into, when it said. Separate from `lastClose`, which the failed
-   * redials during the restart overwrite.
-   */
-  restarting: { version: string | null; at: number } | null;
   /** The server refused this client as too old and it could not update itself; what the person must update. */
   updateNeeded: 'bundle' | 'shell' | 'apk' | null;
   setUpdateNeeded(u: 'bundle' | 'shell' | 'apk' | null): void;
   /** Why the server refused this surface, or null; the sign-in screen says so. */
   authRejected: string | null;
   setAuthRejected(reason: string | null): void;
-  setRestarting(r: { version: string | null; at: number } | null): void;
   /** Whether the device itself has a network, as its OS says. Not whether the server answers. */
   hasInternet: boolean;
   setHasInternet(on: boolean): void;
@@ -169,7 +180,11 @@ interface PresenceState {
   accountId: string | null;
   surfaceId: string | null;
 
-  setConnection(s: ConnectionState): void;
+  /** The one writer of the link: state, updating and dialFailed change together. */
+  setConnection(
+    s: ConnectionState,
+    flags?: Partial<Pick<LinkStatus, 'updating' | 'dialFailed'>>,
+  ): void;
   /** Seed the whole roster from the `auth.ok` greeting, replacing what was there. */
   setHosts(hosts: AuthOkHost[]): void;
   /**
@@ -186,8 +201,10 @@ interface PresenceState {
   setHostAccount(report: HostAccountEvent): void;
   /** One host's folder registry, replaced whole (`folders.list` / `.updated`). */
   setHostFolders(hostId: string, roots: string[], recent: string[]): void;
-  /** A socket reached OPEN: clears the failure counters. */
+  /** A socket reached OPEN: diagnostics only, the server has not greeted it. */
   noteWsOpen(url: string): void;
+  /** The server greeted this device: the first greeting makes the surface connected for good. */
+  noteGreeted(): void;
   /** A socket closed (or a connect attempt failed): records why, counts it. */
   noteWsClose(info: WsCloseInfo): void;
   setIdentity(accountId: string | null, surfaceId: string | null): void;
@@ -242,7 +259,7 @@ function blankHost(hostId: string): HostPresence {
 const anyOnline = (hosts: Record<string, HostPresence>): boolean =>
   Object.values(hosts).some((h) => h.online);
 
-export const usePresenceStore = create<PresenceState>((set) => ({
+export const usePresenceStore = create<PresenceState>((set, get) => ({
   connection: 'connecting',
   authRejected: null,
   hosts: {},
@@ -252,13 +269,14 @@ export const usePresenceStore = create<PresenceState>((set) => ({
   hostsSeeded: false,
   failedAttempts: 0,
   dialFailed: false,
-  socketOpen: false,
+  updating: false,
   lastClose: null,
   nextRetryAt: null,
-  restarting: null,
   hasInternet: true,
   setHasInternet(on) {
+    const returned = on && !get().hasInternet;
     set({ hasInternet: on });
+    if (returned) internetReturned.emit();
   },
   updateNeeded: null,
   setUpdateNeeded(u) {
@@ -269,14 +287,25 @@ export const usePresenceStore = create<PresenceState>((set) => ({
   setAuthRejected(reason) {
     set({ authRejected: reason });
   },
-  setConnection(s) {
-    set(s === 'connected' ? { connection: s } : { connection: s, hostsSeeded: false });
+  setConnection(s, flags) {
+    const link = {
+      connection: s,
+      updating: flags?.updating ?? false,
+      dialFailed: flags?.dialFailed ?? false,
+    };
+    set(s === 'connected' ? link : { ...link, hostsSeeded: false });
   },
   setHosts(list) {
     const hosts: Record<string, HostPresence> = {};
     for (const h of list) {
       const accounts: Record<string, HostAccount> = {};
       for (const a of h.accounts) accounts[a.backendId] = { ...a, seq: 1 };
+      // A registered host always has a name; an empty one is the server's fault and is said, not covered over.
+      if (h.host?.hostName === '' || h.registeredName === '') {
+        platform().toast.error(errorCopy.title('hostUnnamed'), {
+          detail: `Host ${h.hostId} reports an empty name.`,
+        });
+      }
       hosts[h.hostId] = {
         hostId: h.hostId,
         online: h.online,
@@ -351,29 +380,16 @@ export const usePresenceStore = create<PresenceState>((set) => ({
     });
   },
   noteWsOpen(url) {
-    set({
-      wsUrl: url,
-      everConnected: true,
-      failedAttempts: 0,
-      dialFailed: false,
-      socketOpen: true,
-      restarting: null,
-      nextRetryAt: null,
-    });
+    set({ wsUrl: url });
   },
-  setRestarting(r) {
-    set({ restarting: r });
+  noteGreeted() {
+    set({ everConnected: true, failedAttempts: 0, nextRetryAt: null });
   },
   setNextRetryAt(at) {
     set({ nextRetryAt: at });
   },
   noteWsClose(info) {
-    set((s) => ({
-      lastClose: info,
-      failedAttempts: s.failedAttempts + 1,
-      dialFailed: s.dialFailed || !s.socketOpen,
-      socketOpen: false,
-    }));
+    set((s) => ({ lastClose: info, failedAttempts: s.failedAttempts + 1 }));
   },
   setIdentity(accountId, surfaceId) {
     set({ accountId, surfaceId });

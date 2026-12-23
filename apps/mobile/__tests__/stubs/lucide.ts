@@ -25,6 +25,7 @@ export const ArrowLeft = icon('ArrowLeft');
 export const ArrowDown = icon('ArrowDown');
 export const ArrowUp = icon('ArrowUp');
 export const ArrowUpRight = icon('ArrowUpRight');
+export const CheckCheck = icon('CheckCheck');
 export const ArrowRight = icon('ArrowRight');
 export const ArrowRightLeft = icon('ArrowRightLeft');
 export const Camera = icon('Camera');

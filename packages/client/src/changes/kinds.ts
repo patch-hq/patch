@@ -3,7 +3,7 @@
 // does no harm, and says how it reads on screen before the server has taken it.
 
 import type { ChatRow } from '../chat/row.js';
-import { emptyRow } from '../chat/rows.js';
+import { newRow } from '../chat/rows.js';
 import { taskOpFrame, type ChatEffortRequestEvent, type WireEvent } from '@patch/wire';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
 import { untilConnected } from '../rest/hold.js';
@@ -149,8 +149,7 @@ export type ChangeBody<N extends ChangeName> = Parameters<(typeof changeKinds)[N
 
 /** The row a new chat reads as until the server has it. */
 export const pendingChatRow = (spawn: Spawn): ChatRow => ({
-  ...emptyRow(spawn.chatId, spawn.folder),
-  hostId: spawn.hostId,
+  ...newRow(spawn.chatId, spawn.hostId, spawn.folder),
   name: spawn.name ?? null,
   model: spawn.model ?? null,
   ...(spawn.permissionMode ? { permissionMode: spawn.permissionMode } : {}),

@@ -8,7 +8,7 @@
 
 import { usePresenceStore, type HostPresence } from '@patch/client';
 import type { HostInfoEvent } from '@patch/wire';
-import { hostLabel } from '../routes/settings/hostScope.js';
+import { onHost } from '../routes/settings/hostScope.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { dismissAppTask, failAppTask, finishAppTask, startAppTask } from './appTasks.js';
 
@@ -17,13 +17,13 @@ type Component = NonNullable<HostInfoEvent['components']>[number];
 /** What a finished component is called, and where it is used. */
 const READY: Record<string, { message: string; href: string }> = {
   whisper: { message: 'Dictation is ready', href: '/settings/dictation' },
-  kokoro: { message: 'Read aloud is ready', href: '/settings/voice' },
+  kokoro: { message: 'The Kokoro voice is ready', href: '/settings/hosts' },
   voice: { message: 'Voice is ready', href: '/settings/voice' },
 };
 
 const NAME: Record<string, string> = {
   whisper: 'Whisper',
-  kokoro: 'Read aloud voice',
+  kokoro: 'Kokoro voice',
   voice: 'Voice component',
 };
 
@@ -56,7 +56,7 @@ export function syncComponentTasks(hosts: Record<string, HostPresence>): void {
         if (!running) {
           startAppTask({
             id,
-            label: `${NAME[c.id] ?? c.label} on ${hostLabel(host)}`,
+            label: `${NAME[c.id] ?? c.label}${onHost(host)}`,
             href: ready?.href ?? '/settings/hosts',
             doneMessage: ready?.message ?? `${c.label} is ready`,
           });

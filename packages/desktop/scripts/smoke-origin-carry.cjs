@@ -22,6 +22,7 @@ const { registerAppScheme, serveApp } = require(join(dist, 'app-protocol.js'));
 const { APP_ORIGIN } = require(join(dist, 'app-scheme.js'));
 const { BundleStore } = require(join(dist, 'store.js'));
 const { carrySignIn } = require(join(dist, 'origin-carry-electron.js'));
+const { appPolicy } = require(join(dist, '..', 'first-run.cjs'));
 
 registerAppScheme();
 app.disableHardwareAcceleration();
@@ -48,7 +49,10 @@ app.whenReady().then(async () => {
     const shipped = mkdtempSync(join(tmpdir(), 'patch-carry-web-'));
     writeFileSync(join(shipped, 'index.html'), '<!doctype html><title>app</title>');
     writeFileSync(join(shipped, 'version.json'), '{"version":"1.1.1"}');
-    serveApp(new BundleStore(mkdtempSync(join(tmpdir(), 'patch-carry-store-')), shipped));
+    serveApp(
+      new BundleStore(mkdtempSync(join(tmpdir(), 'patch-carry-store-')), shipped),
+      appPolicy('https://server.invalid'),
+    );
 
     // The old window origin: a real loopback listener, used once, then gone.
     const old = http.createServer((_q, r) => r.end('<!doctype html><title>old</title>'));

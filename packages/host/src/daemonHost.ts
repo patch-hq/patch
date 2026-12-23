@@ -6,7 +6,7 @@ import type { HostConfig } from './config.js';
 import type { HostSettings } from './hostSettings.js';
 import type { ChatVoice } from './audio/chatVoice.js';
 import type { createChatLookup } from './audio/chatLookup.js';
-import { discoverClaudeMcpServers, unsupportedClaudeMcpEntries } from './claudeConfigMcp.js';
+import type { Harness } from './harness.js';
 import { resolveDurableTurns, resolveMcpServer } from './bootResolve.js';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -36,8 +36,8 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   hostId: string;
   config: HostConfig;
   logger: Logger;
-  localKey: string;
   settings: HostSettings;
+  harness: Pick<Harness, 'claudeMcp'>;
   hostState: Pick<HostStateStore, 'get' | 'update'>;
   metaStore: DaemonOptions['metaStore'];
   accountService: DaemonOptions['accountService'];
@@ -58,7 +58,7 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
 }
 
 export function createDaemon(d: DaemonHostDeps): Daemon {
-  const { hostId, config, logger, localKey, settings, hostState, metaStore, accountService } = d;
+  const { hostId, config, logger, settings, hostState, metaStore, accountService } = d;
   const { routedBackend, codexSessions, modelCatalog } = d;
   const { claudeAccounts, aiJobs } = d;
   const mcpBin = resolveMcpServer(logger);
@@ -102,12 +102,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       : {}),
     // Whether a chat's provider session can still be resumed, asked of its provider.
     sessionStoreRoot: config.claudeProjectsRoot,
-    discoverMcpServers: (folder) => {
-      for (const u of unsupportedClaudeMcpEntries(folder)) {
-        logger.warn({ server: u.name, reason: u.reason }, 'Claude MCP entry not loaded by Patch');
-      }
-      return discoverClaudeMcpServers(folder);
-    },
+    discoverMcpServers: (folder) => d.harness.claudeMcp.activeFor(folder),
     sessionProbe: (() => {
       const probes: Record<ProviderId, SessionProbe> = {
         claude: createClaudeSessionProbe({ claudeProjectsRoot: config.claudeProjectsRoot }),
@@ -132,7 +127,6 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       args: mcpBin.args,
       env: {
         PATCH_HOST_SOCKET: config.socketPath,
-        PATCH_HOST_LOCAL_KEY: localKey,
         PATCH_HOST_LOCAL_KEY_FILE: localKeyPath(config.patchHome),
       },
     },

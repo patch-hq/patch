@@ -4,12 +4,13 @@
 // stay up.
 
 import React from 'react';
-import { BackHandler, Text, View } from 'react-native';
+import { Appearance, BackHandler, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { randomUUID } from 'expo-crypto';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { WebView } from 'react-native-webview';
-import { fixed } from '../src/lib/theme';
+import { useTheme } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
 import { clearScreenToken, getScreenToken, screenUrl } from '../src/lib/screenMode';
 import { ScreenCallHolder } from '../src/lib/screenCall';
@@ -20,11 +21,13 @@ import {
   updateVoiceAudioService,
 } from '../src/lib/voiceAudioService';
 import { errorCopy } from '@patch/wire';
+import { displaySchemeAt } from '@patch/wire/screen-call';
 import { confirmDestructive, reportFailure } from '../src/lib/dialogs';
 
 export default function ScreenRoute(): React.ReactElement {
   useKeepAwake();
   const router = useRouter();
+  const colors = useTheme();
   const token = getScreenToken();
   const webView = React.useRef<React.ComponentRef<typeof WebView>>(null);
 
@@ -32,15 +35,18 @@ export default function ScreenRoute(): React.ReactElement {
   // service for as long as it holds it (screenCall.ts).
   const [calls] = React.useState(
     () =>
-      new ScreenCallHolder({
-        start: startVoiceAudioService,
-        update: updateVoiceAudioService,
-        stop: stopVoiceAudioService,
-        inject: (script) => webView.current?.injectJavaScript(script),
-        onAction: onVoiceServiceAction,
-        fail: (message) =>
-          useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: message }),
-      }),
+      new ScreenCallHolder(
+        {
+          start: startVoiceAudioService,
+          update: updateVoiceAudioService,
+          stop: stopVoiceAudioService,
+          inject: (script) => webView.current?.injectJavaScript(script),
+          onAction: onVoiceServiceAction,
+          fail: (message) =>
+            useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: message }),
+        },
+        randomUUID(),
+      ),
   );
   React.useEffect(() => () => calls.close(), [calls]);
 
@@ -52,6 +58,18 @@ export default function ScreenRoute(): React.ReactElement {
     ScreenOrientation.unlockAsync().catch(fail);
     return () => {
       ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(fail);
+    };
+  }, []);
+
+  // The page is dark from 19:00 to 07:00; the app's own scheme goes with it, so the status
+  // and navigation bars around the page match it. Leaving gives the scheme back to the OS.
+  React.useEffect(() => {
+    const follow = (): void => Appearance.setColorScheme(displaySchemeAt(new Date()));
+    follow();
+    const every = setInterval(follow, 30_000);
+    return () => {
+      clearInterval(every);
+      Appearance.setColorScheme('unspecified');
     };
   }, []);
 
@@ -93,14 +111,16 @@ export default function ScreenRoute(): React.ReactElement {
       testID="screen-display"
       style={{
         flex: 1,
-        backgroundColor: fixed.displayGround,
+        backgroundColor: colors.paper,
       }}
     >
       <WebView
         ref={webView}
         source={{ uri }}
         onMessage={(e) => calls.onMessage(e.nativeEvent.data)}
-        style={{ flex: 1, backgroundColor: fixed.displayGround }}
+        injectedJavaScriptBeforeContentLoaded={calls.keyScript}
+        injectedJavaScriptBeforeContentLoadedForMainFrameOnly
+        style={{ flex: 1, backgroundColor: colors.paper }}
         javaScriptEnabled
         domStorageEnabled
         mediaPlaybackRequiresUserAction={false}

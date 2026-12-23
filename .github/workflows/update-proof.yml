@@ -1,0 +1,164 @@
+# Does a server that is running the previous release survive being updated to
+# this one? Called by release.yml, which publishes nothing until it is green.
+#
+# On a clean runner it installs the previous published release with that
+# release's own installers (server and host, user systemd), gives it a chat
+# through its API, stops the host, installs the tarball just built over it the
+# way the server's self-update does, and loads /app/ in a real browser.
+#
+# It holds no secret: the only token is the read-only one that lists releases,
+# given to that one step. Nothing that runs release code sees it.
+#
+# Whether a migration runs depends on the release: when the new build declares
+# no newer schema than the previous release wrote, the databases are unchanged
+# and the check proves the data survives the update. A migration is proved only
+# when there is one to run.
+#
+# The hash check below is this job's own. It verifies that the files proved are
+# the files the build made; the signature and hash checks an update performs
+# are self-update's and the mirror's, and are not exercised here.
+
+name: update proof
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: the commit whose scripts this job runs; the one update-proof.yml itself is at
+        type: string
+        required: true
+      tarball-sha256:
+        description: sha256 of the server tarball the build made
+        type: string
+        required: true
+    outputs:
+      tarball_sha256:
+        description: sha256 of the tarball that was installed over the previous release
+        value: ${{ jobs.proof.outputs.tarball_sha256 }}
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    # A step that times out ends the run as "failure"; a job that times out ends it as "cancelled".
+    # The step limits sum to less than this, so a hang is always a failure.
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      tarball_sha256: ${{ steps.verify.outputs.sha256 }}
+    env:
+      URL: http://127.0.0.1:3970
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 2
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            .nvmrc
+      - uses: actions/setup-node@v4
+        timeout-minutes: 2
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        timeout-minutes: 3
+        with:
+          name: server
+          path: ${{ runner.temp }}/new
+      - name: Check the files are the ones the build made
+        timeout-minutes: 1
+        id: verify
+        env:
+          EXPECTED: ${{ inputs.tarball-sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/new"
+          for f in patch-server-[0-9]*.tar.gz patch-server.tar.gz; do
+            [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$EXPECTED" ] || { echo "$f is not the tarball the build made" >&2; exit 1; }
+          done
+          echo "sha256=$EXPECTED" >> "$GITHUB_OUTPUT"
+      - name: Find the previous release
+        timeout-minutes: 2
+        id: prev
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(bash scripts/gh-retry.sh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
+            --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
+          [ -n "$tag" ] || { echo "no published release to update from: this repository always has one, so the list came back empty and nothing was proved" >&2; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "previous release: $tag"
+      - name: Download and verify the previous release
+        timeout-minutes: 5
+        env:
+          TAG: ${{ steps.prev.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/old-server" "$RUNNER_TEMP/old-host"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          get() { curl -fsSL --retry 4 --retry-all-errors -o "$2" "$base/$1"; }
+          cd "$RUNNER_TEMP/old-server"
+          get patch-server.tar.gz patch-server.tar.gz
+          get patch-server.tar.gz.sha256 patch-server.tar.gz.sha256
+          sha256sum -c patch-server.tar.gz.sha256
+          tar -xzf patch-server.tar.gz
+          # The host is checked the way its own installer checks it: the digest in the release's manifest.
+          cd "$RUNNER_TEMP/old-host"
+          get host-latest-linux-x64.json manifest.json
+          read -r file digest < <(node -p "const a = JSON.parse(require('fs').readFileSync('manifest.json', 'utf8')).artifacts.find((x) => x.target === 'linux-x64'); a.file + ' ' + a.sha256")
+          get "$file" "$file"
+          [ "$(sha256sum "$file" | cut -d' ' -f1)" = "$digest" ] || { echo "$file does not match the release's manifest" >&2; exit 1; }
+          tar -xzf "$file"
+      - name: Make user systemd work (linger, XDG_RUNTIME_DIR)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          sudo loginctl enable-linger "$USER"
+          runtime="/run/user/$(id -u)"
+          for _ in $(seq 1 30); do [ -S "$runtime/bus" ] && break; sleep 1; done
+          [ -S "$runtime/bus" ] || { echo "no user bus at $runtime/bus after enabling linger" >&2; ls -la "$runtime" >&2 || true; exit 1; }
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" systemctl --user is-system-running --wait || true
+      - name: Install the previous release and its host, and give it a chat
+        timeout-minutes: 6
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP"/old-server/patch-server-*/install
+          node "$GITHUB_WORKSPACE/scripts/update-proof.mjs" seed "$HOME/.patch-server" "$URL" \
+            "$(echo "$RUNNER_TEMP"/old-host/patch-host-*/install)" "$RUNNER_TEMP/seed.json"
+          systemctl --user stop patch-host.service
+      - name: Install this release over it, as the server's self-update does
+        timeout-minutes: 4
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          home="$HOME/.patch-server"
+          mkdir -p "$home/updates"
+          tar -xzf new/patch-server.tar.gz -C "$home/updates"
+          installer=$(echo "$home"/updates/patch-server-*/install)
+          # self-update's own launch, plus --wait so this step sees how the install ended.
+          systemd-run --user --collect --quiet --wait --pipe --unit=patch-server-update-proof \
+            --setenv=PATH="$PATH" "$installer" --home "$home"
+      - name: The databases are migrated and the data is still there
+        timeout-minutes: 1
+        working-directory: ${{ runner.temp }}
+        run: node "$GITHUB_WORKSPACE/scripts/update-proof.mjs" verify "$HOME/.patch-server" "$URL" "$RUNNER_TEMP/seed.json"
+      # Signs in locally and waits for what only the signed-in app renders (its navigation, its
+      # main pane and the chat the seed made, listed in the sidebar), failing on an uncaught error
+      # or the app's own error page. The loading splash in #root is not the app.
+      - name: The app opens
+        timeout-minutes: 6
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          home="$HOME/.patch-server"
+          node "$home/current/server/node_modules/playwright/cli.js" install chromium
+          node "$GITHUB_WORKSPACE/scripts/open-check.mjs" --home "$home" --url "$URL" --seed "$RUNNER_TEMP/seed.json"
+      - name: Say what the services did
+        timeout-minutes: 1
+        if: failure()
+        run: journalctl --user -u patch-server -u patch-host -u patch-server-update-proof --no-pager -n 200 || true

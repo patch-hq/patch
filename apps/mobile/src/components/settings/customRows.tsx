@@ -11,7 +11,7 @@ import {
   AccountHandover,
 } from './AccountSections';
 import { AcpAccounts, ProviderAccounts } from './ProviderAccounts';
-import { BackgroundAccount, ReadAloudSpeed, SmallJobModels } from './ChatsSection';
+import { BackgroundAccount, SmallJobModels } from './ChatsSection';
 import { ClaudeSettingsJson } from './ClaudeSettingsSection';
 import { ComputerUseList } from './ComputerUseSection';
 import { DeviceLink, DevicesList } from './devices/DevicesList';
@@ -23,7 +23,9 @@ import { IssueReporting } from './IssueReporting';
 import { HostAdd, HostsList } from './HostsSection';
 import { IdentityCloudflare, IdentityStatus } from './AgentIdentitySection';
 import { ManagerFinishedStatus, ManagerAuto, ManagerHome, ManagerSession } from './ManagerRows';
-import { McpBuiltin, McpServers } from './McpSection';
+import { ClaudeMcpGroups } from './mcp/ClaudeMcpGroups';
+import { McpBuiltin } from './mcp/McpBuiltin';
+import { McpServers } from './mcp/McpServers';
 import { MeetingEngineKeys } from './MeetingEngineKeys';
 import { MemoriesBrowser } from './MemoriesSection';
 import { ModelEndpoints } from './ModelEndpoints';
@@ -33,6 +35,7 @@ import {
   NotificationsMaster,
 } from './NotificationsSection';
 import { PromptsEditor } from './PromptsPage';
+import { ReadAloudSpeed, ReadAloudVoice } from './ReadAloudRows';
 import { ProviderKeys } from './ProviderKeys';
 import { ProviderOwnSettings } from './ProviderOwnSettings';
 import { ReportProblem } from './ReportProblemSection';
@@ -75,11 +78,13 @@ export const CUSTOM_ROWS: { [K in PhoneCustomId]: React.ComponentType } = {
   'provider-keys': ProviderKeys,
   'mcp-builtin': McpBuiltin,
   'mcp-servers': McpServers,
+  'mcp-claude': ClaudeMcpGroups,
   'notifications-master': NotificationsMaster,
   'notifications-devices': NotificationsDevices,
   'notifications-os-blocked': NotificationsBlocked,
   'background-account-select': BackgroundAccount,
   'small-job-models-input': SmallJobModels,
+  'read-aloud-voice': ReadAloudVoice,
   'read-aloud-rate': ReadAloudSpeed,
   'memories-browser': MemoriesBrowser,
   'prompts-editor': PromptsEditor,
@@ -129,6 +134,7 @@ export const OWN_CARD: ReadonlySet<PhoneCustomId> = new Set<PhoneCustomId>([
   'model-endpoints',
   'mcp-builtin',
   'mcp-servers',
+  'mcp-claude',
   'hooks-list',
   'computer-hosts',
   'memories-browser',

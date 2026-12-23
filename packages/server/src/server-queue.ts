@@ -45,8 +45,6 @@ export interface QueueItem {
   shown?: boolean;
   /** When it goes in, as last told to surfaces. */
   delivery?: QueueDelivery;
-  /** A hand-over of it failed and was said so; it is tried again silently until it goes. */
-  handFailedSaid?: boolean;
 }
 
 /** How many recently delivered ids are kept per chat, to tell a late control from an unknown one. */
@@ -670,18 +668,6 @@ export class ServerQueue {
         { chatId, err },
         'server-queue: could not hand a message over; it stays queued',
       );
-      // The server keeps trying; a re-send that actually fails is the one thing said (once).
-      if (!item.handFailedSaid) {
-        item.handFailedSaid = true;
-        this.deps.inject({
-          type: 'chat.error',
-          chatId,
-          error: {
-            code: 'daemon_unavailable',
-            message: 'A queued message could not be sent to the host. It will be sent again.',
-          },
-        });
-      }
       return false;
     }
     if (item.shown) {

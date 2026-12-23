@@ -1,0 +1,8 @@
+.fs-modal { max-height: calc(100dvh - 32px); grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.fs-intro { margin: -10px 0 0; font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+.fs-choices { overflow-y: auto; }
+.fs-choice > span { min-width: 0; }
+.fs-hint { font-size: 14px; line-height: 1.45; }
+.fs-voice { display: block; box-sizing: border-box; width: 100%; margin-top: 12px; padding: 9px 10px; font: inherit; font-size: 14px; color: var(--ink); background: var(--bg-elevated); border: 1px solid var(--line); border-radius: var(--radius-md); }
+@font-face { font-family: FrauncesPad; font-weight: 100 900; src: url("fonts/fraunces-latin-full-normal.woff2") format("woff2"); }
+.fs-modal h2 { font-family: FrauncesPad, Georgia, serif; font-size: 24px; font-weight: 500; line-height: 1.2; }

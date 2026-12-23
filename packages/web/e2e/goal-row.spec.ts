@@ -124,11 +124,13 @@ for (const [name, viewport] of [
       await page.screenshot({ path: `${SHOTS}/${name}-timeline.png` });
     });
 
-    test('a chat in the list carries the goal mark', async ({ page }) => {
+    test('a chat in the list shows its place in the set', async ({ page }) => {
       test.skip(viewport.width < 600, 'the list is behind the menu on a phone');
       await page.goto(chat('chat_goal_ember'));
       const marker = page.getByTestId('goal-marker-chat_goal_ember');
-      await expect(marker.getByLabel('working toward a goal')).toBeVisible();
+      await expect(marker).toBeAttached();
+      const content = await marker.evaluate((el) => getComputedStyle(el, '::after').content);
+      expect(content).toBe('"3/4"');
       await noOverflow(page);
     });
 
@@ -141,3 +143,28 @@ for (const [name, viewport] of [
     });
   });
 }
+
+test('needs you: the chat leads the list, its goal mark drops the working orange, and View check answers the pointer', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const dot = page.locator('.goal-dot');
+  const colour = (): Promise<string> => dot.evaluate((el) => getComputedStyle(el).borderTopColor);
+  await page.goto(chat('chat_goal_ember'));
+  await expect(dot).toBeVisible();
+  const working = await colour();
+  const open = page.getByTestId('goal-judge-open').last();
+  await expect(open).toHaveText('View check');
+  const rest = await open.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await open.hover();
+  await expect
+    .poll(() => open.evaluate((el) => getComputedStyle(el).backgroundColor))
+    .not.toBe(rest);
+
+  await page.goto(chat('chat_goal_sequence'));
+  await expect(page.getByTestId('goal-state')).toHaveText('Needs you');
+  expect(await colour()).not.toBe(working);
+  const section = page.getByTestId('status-section-needs-you');
+  await expect(section.getByTestId('chat-row-chat_goal_sequence')).toBeVisible();
+  await expect(page.getByTestId('chat-row-chat_goal_sequence')).toHaveCount(1);
+});

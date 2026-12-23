@@ -3,7 +3,7 @@
 
 import { useAccountKeys, type SettingsResponse } from '@patch/client';
 import React from 'react';
-import { Pressable, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
+import { Pressable } from 'react-native';
 import { AudioLines } from 'lucide-react-native';
 import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import { SpeechToTextEngine } from '@patch/wire/audio';
@@ -17,8 +17,8 @@ import {
   type DictationEngine,
 } from '@patch/wire/audio';
 import type { Open } from '@patch/wire';
-import { radii, space, typography, useTheme } from '../../lib/theme';
-import { Overlay } from '../ui/Overlay';
+import { useTheme } from '../../lib/theme';
+import { Popover, PopoverNote, usePopover } from '../ui/Popover';
 import { Row } from '../ui/Row';
 import { saveSettings } from '@patch/client';
 import { SetupLine } from './SetupLine';
@@ -28,63 +28,25 @@ const DICTATION_LABELS = pickerLabels<DictationEngine>(pickerProviders('dictatio
 
 const LIVE_HINT = 'Live: words appear as you speak';
 
-/**
- * The Live mark on each engine that transcribes word by word as you speak: an
- * icon, whose words open in a small popover above it when it is tapped.
- */
+/** The Live mark on each engine that transcribes word by word as you speak: an icon that says so when tapped. */
 function LiveMark(): React.ReactElement {
   const colors = useTheme();
-  const { width, height } = useWindowDimensions();
-  const ref = React.useRef<ViewInstance>(null);
-  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
-  const bubble = 240;
+  const hint = usePopover();
   return (
     <>
       <Pressable
-        ref={ref}
+        ref={hint.ref}
         testID="dictation-live-chip"
         accessibilityRole="button"
         accessibilityLabel={LIVE_HINT}
         hitSlop={6}
-        onPress={() => ref.current?.measureInWindow((x, y, w) => setAt({ x: x + w / 2, y }))}
+        onPress={hint.open}
       >
         <AudioLines size={14} color={colors.red} />
       </Pressable>
-      <Overlay
-        testID="dictation-live-popover"
-        name="dictation hint"
-        visible={at !== null}
-        onClose={() => setAt(null)}
-        place="free"
-        dim={false}
-      >
-        {at !== null ? (
-          <View
-            testID="dictation-live-popover"
-            style={{
-              position: 'absolute',
-              left: Math.min(Math.max(space.md, at.x - bubble / 2), width - bubble - space.md),
-              bottom: height - at.y + space.xs,
-              width: bubble,
-              alignItems: 'center',
-            }}
-          >
-            <Text
-              style={{
-                ...typography.meta,
-                color: colors.paperRaised,
-                backgroundColor: colors.ink,
-                borderRadius: radii.radius,
-                overflow: 'hidden',
-                paddingHorizontal: space.sm,
-                paddingVertical: space.xs,
-              }}
-            >
-              {LIVE_HINT}
-            </Text>
-          </View>
-        ) : null}
-      </Overlay>
+      <Popover of={hint} testID="dictation-live-popover" name="dictation hint">
+        <PopoverNote>{LIVE_HINT}</PopoverNote>
+      </Popover>
     </>
   );
 }

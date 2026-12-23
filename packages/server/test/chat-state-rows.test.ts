@@ -621,29 +621,32 @@ describe('ChatState chat.spawned is idempotent', () => {
   });
 });
 
-// spec/08 § Action, spec/14 § Sidebar — the Automations group. A chat's
-// jobId comes from the injected `jobChatLinks` lookup (server-owned, keyed
-// at dispatch time — see `jobs/chat-links.ts`), NOT from the wire event,
-// since an old host never sends one.
-describe('ChatState job-chat links (Automations group)', () => {
-  function fakeLinks(map: Record<string, string>): { get: (chatId: string) => string | null } {
-    return { get: (chatId) => map[chatId] ?? null };
+// spec/08 § Action, spec/04 § Chat query — the automation filter. A chat's
+// jobId is what the spawn sent for it said, told to ChatState when the spawn
+// was sent, NOT from the wire event, since an old host never sends one.
+describe('ChatState job-spawned chats (automation filter)', () => {
+  async function rigWith(spawns: Record<string, string>) {
+    const reg = await stateRig();
+    for (const [chatId, jobId] of Object.entries(spawns)) {
+      reg.state.expectSpawn(chatId, { jobId, owesFirstTurn: false });
+    }
+    return reg;
   }
 
-  it('chat.spawned tags jobId from the injected jobChatLinks lookup', async () => {
-    const reg = await stateRig({ jobChatLinks: fakeLinks({ auto1: 'j_1' }) });
+  it('chat.spawned tags jobId from the spawn the server sent', async () => {
+    const reg = await rigWith({ auto1: 'j_1' });
     await reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'auto1', folder: '/a' });
     expect(reg.get('auto1')?.jobId).toBe('j_1');
   });
 
-  it('a chat with no link gets jobId: null', async () => {
-    const reg = await stateRig({ jobChatLinks: fakeLinks({}) });
+  it('a chat no job spawned gets jobId: null', async () => {
+    const reg = await rigWith({});
     await reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'plain', folder: '/a' });
     expect(reg.get('plain')?.jobId).toBeNull();
   });
 
   it('jobId is preserved across chat.state updates', async () => {
-    const reg = await stateRig({ jobChatLinks: fakeLinks({ auto1: 'j_1' }) });
+    const reg = await rigWith({ auto1: 'j_1' });
     await reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'auto1', folder: '/a' });
     await reg.observe({
       type: 'chat.state',
@@ -657,8 +660,8 @@ describe('ChatState job-chat links (Automations group)', () => {
     expect(reg.get('auto1')?.jobId).toBe('j_1');
   });
 
-  it('list({ automationsOnly: true }) returns only job-spawned chats, active or archived, never deleted', async () => {
-    const reg = await stateRig({ jobChatLinks: fakeLinks({ a1: 'j_1', a2: 'j_2', a3: 'j_3' }) });
+  it('the automation filter on all returns only job-spawned chats, active or archived, never deleted', async () => {
+    const reg = await rigWith({ a1: 'j_1', a2: 'j_2', a3: 'j_3' });
     await reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'a1', folder: '/a' });
     await reg.observe({
       type: 'chat.state',
@@ -700,21 +703,8 @@ describe('ChatState job-chat links (Automations group)', () => {
       status: 'active',
       folder: '/a',
     });
-    const rows = await reg.list({ section: 'automations' });
+    const rows = await reg.list({ section: 'all', filters: { automation: 'any' } });
     expect(rows.map((c) => c.chatId)).toEqual(['a1', 'a2']);
-  });
-
-  it('a special thread never appears under automationsOnly', async () => {
-    const reg = await stateRig({ jobChatLinks: fakeLinks({ thread_manager: 'j_1' }) });
-    await reg.observe({
-      type: 'chat.spawned',
-      hostId: 'd1',
-      chatId: 'thread_manager',
-      folder: '/x',
-    });
-    expect(
-      (await reg.list({ section: 'automations' })).some((c) => c.chatId === 'thread_manager'),
-    ).toBe(false);
   });
 });
 

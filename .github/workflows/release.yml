@@ -84,6 +84,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
+      tarball_sha256: ${{ steps.tarball.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -100,6 +101,9 @@ jobs:
           echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
       - name: Build the server and web release
         run: pnpm run build:server
+      # What the update proof checks the artifact against, and publish checks the release against.
+      - id: tarball
+        run: echo "sha256=$(sha256sum dist/server/patch-server-[0-9]*.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       # The host's own bootstrap, under its own name in every release: what an
       # Add a computer or server command fetches when the server has no public
       # address (spec/11 § Host installation).
@@ -115,6 +119,20 @@ jobs:
             dist/server/patch-server.tar.gz.sha256
             dist/server/install.sh
             dist/server/install-host.sh
+
+  # Settled before anything is published: the previous release, updated to this
+  # one, still opens. See update-proof.yml. It is given no secrets.
+  proof:
+    needs: [gate, server]
+    if: github.repository == 'patch-hq/patch'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/update-proof.yml
+    with:
+      # The scripts the proof runs come from the same commit as update-proof.yml
+      # itself (github.sha), not from the commit being released, which can be older.
+      ref: ${{ github.sha }}
+      tarball-sha256: ${{ needs.server.outputs.tarball_sha256 }}
 
   host:
     needs: [gate]
@@ -390,7 +408,7 @@ jobs:
   mac:
     needs: [gate]
     if: github.repository == 'patch-hq/patch'
-    runs-on: macos-15
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     # Normally ~10 minutes. Without a limit a hung step held the release queue
     # (one run at a time) for GitHub's default six hours, and every newer
     # release waited behind it until it was cancelled.
@@ -506,7 +524,11 @@ jobs:
           # 65536 fd limit ran out (EMFILE) once the bundle grew. Lift the kernel ceiling first so
           # the ulimit takes, and print what applied. No fallback: if this fails the run says so.
           sudo sysctl -w kern.maxfiles=1048576 kern.maxfilesperproc=1048000
-          ulimit -n 1000000
+          # A self-hosted runner's launchd hard limit can sit below 1000000 and refuses a higher
+          # soft limit, so take the most the runner allows.
+          hard="$(ulimit -Hn)"
+          if [ "$hard" = unlimited ] || [ "$hard" -gt 1000000 ]; then hard=1000000; fi
+          ulimit -n "$hard"
           echo "fd limit for signing: $(ulimit -n)"
           # electron-builder wants the name without its "Developer ID Application: " prefix.
           export CSC_NAME="${IDENTITY#Developer ID Application: }" APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8"
@@ -803,10 +825,12 @@ jobs:
   # connection once (both ends redial). Then /healthz has to answer every time,
   # not once, and the relay's behaviour tests run against the live address. Only
   # main deploys: a run dispatched on another branch must not put that branch live.
+  # It waits for the update proof, so a release the proof stops deploys nothing; the
+  # change rides on the next release, which compares with the last one published.
   #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that can deploy Workers
   relay:
     if: github.repository == 'patch-hq/patch' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
-    needs: [gate]
+    needs: [gate, proof]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -859,14 +883,22 @@ jobs:
             echo
             sleep 3
           done
-          node packages/relay-worker/test/run.mjs wss://relay.patchhq.dev
+          # A fresh deploy can answer 500 while Cloudflare rolls its Durable Objects
+          # over (run 51222563394: the same suite passed minutes later). Three tries,
+          # a minute apart; a relay that is really broken still fails all three.
+          for attempt in 1 2 3; do
+            if node packages/relay-worker/test/run.mjs wss://relay.patchhq.dev; then exit 0; fi
+            echo "live relay suite failed (attempt $attempt of 3)"
+            [ "$attempt" -lt 3 ] && sleep 60
+          done
+          exit 1
 
   # Only main publishes. A run dispatched on another branch builds, signs,
   # notarises and checks everything, and publishes nothing — how a change to the
   # release itself is proved before it merges.
   publish:
     if: github.repository == 'patch-hq/patch' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
-    needs: [gate, server, host, mac, linux-desktop, android, tv, mobile-update]
+    needs: [gate, server, proof, host, mac, linux-desktop, android, tv, mobile-update]
     runs-on: ubuntu-latest
     steps:
       # Each artifact into its own folder, then only the release's own into
@@ -886,6 +918,12 @@ jobs:
             esac
             cp -a "$dir". assets/
           done
+          # The server files published are the bytes the update proof ran.
+          for f in assets/patch-server-[0-9]*.tar.gz assets/patch-server.tar.gz; do
+            [ "$(sha256sum "$f" | cut -d' ' -f1)" = "${{ needs.proof.outputs.tarball_sha256 }}" ] || { echo "$f is not the tarball the update proof ran" >&2; exit 1; }
+          done
+          # A server refuses an update whose published checksum is wrong.
+          (cd assets && for f in patch-server*.sha256; do sha256sum -c "$f"; done)
           ls assets | grep -E '^[0-9]+-.*\.png$' && { echo "a first-run screenshot is in the release files" >&2; exit 1; } || true
       - name: Publish the release
         env:

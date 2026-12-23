@@ -143,7 +143,7 @@ export function GoalSheet({
                   router.push(`/chats/${current.judgeChatId}` as Href);
                 }}
               >
-                <Text style={{ ...typography.label, color: colors.leaf }}>Open</Text>
+                <Text style={{ ...typography.label, color: colors.leaf }}>View check</Text>
               </Pressable>
             ) : null}
           </View>

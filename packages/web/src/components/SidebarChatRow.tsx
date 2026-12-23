@@ -40,6 +40,7 @@ import {
   chatStatusLabel,
   errorCopy,
   formatWakeAt,
+  goalFraction,
   goalSetOpen,
   rowBack,
   deriveBadge,
@@ -71,7 +72,6 @@ export const ChatRowView = memo(function ChatRowView({
   deleted,
   snoozed,
   hidden,
-  automations,
   project,
 }: {
   row: ChatRow;
@@ -94,12 +94,6 @@ export const ChatRowView = memo(function ChatRowView({
    */
   /** The archive chip was clicked — hold this chat's row in place. */
   /** Release the hold: Undo was clicked, or the archive failed. */
-  /**
-   * Rows in the Automations section (spec/14 § Sidebar) — a duplicate view of
-   * a chat that also lives elsewhere (often Hidden), not a distinct list
-   * of its own, so it never takes part in multi-select.
-   */
-  automations?: boolean;
 }): JSX.Element {
   const badge = useSettled(deriveBadge(row), ROW_SETTLE_MS);
   const goalSet = row.goalSet;
@@ -113,6 +107,7 @@ export const ChatRowView = memo(function ChatRowView({
     serverLabel &&
     !archived &&
     !deleted &&
+    serverLabel.kind !== 'updating' &&
     !(project !== undefined && serverLabel.kind === 'failed')
       ? serverLabel
       : null;
@@ -123,9 +118,8 @@ export const ChatRowView = memo(function ChatRowView({
   // Stable and context-free: a row must not re-render just because the location changed.
   const menu = useContextMenu();
   // Multi-select (spec/14 § Sidebar → Selecting multiple rows). Only ordinary
-  // list rows take part, not the Archived/Deleted/Automations
-  // sections, aren't things you bulk-archive.
-  const selectable = !archived && !deleted && !snoozed && !hidden && !automations;
+  // list rows take part; the cold-storage sections have their own views.
+  const selectable = !archived && !deleted && !snoozed && !hidden;
   const isSelected = useSelectionStore((s) => s.selected.includes(row.chatId));
   // spec/04 § Name: title is the AI-generated name; until it lands, the folder
   // basename, then "New chat" (never the raw ULID or first message).
@@ -436,7 +430,6 @@ export const ChatRowView = memo(function ChatRowView({
           menu.openAt(e);
         }}
         title={title}
-        data-tooltip-full
       >
         {badge === 'signin' ? (
           // Waiting for sign-in carries its Sign in action on the row too
@@ -481,9 +474,8 @@ export const ChatRowView = memo(function ChatRowView({
                   ? `Goal: ${goalSet.goals[Math.min(goalSet.current, goalSet.goals.length - 1)]!.title}`
                   : undefined
               }
-            >
-              <Target size={12} aria-label={goalMet ? 'goal met' : 'working toward a goal'} />
-            </span>
+              data-position={goalSet ? goalFraction(goalSet) : undefined}
+            />
           </span>
         ) : (
           <span className="name">{title}</span>

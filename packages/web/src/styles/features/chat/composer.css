@@ -765,20 +765,6 @@
   white-space: nowrap;
 }
 
-/* spec/20-hooks.md § On the user's message — the "Checking…" send-button
-   state. Same slot as .send-btn, no fill, so it reads as a pending version of
-   the same control rather than a new one. */
-.composer-checking-btn {
-  background: var(--bg-soft);
-  color: var(--text-muted);
-  cursor: default;
-  font-size: var(--text-min);
-  /* .send-btn is a fixed 40px square; the label needs to grow the button. */
-  width: auto;
-  min-width: 40px;
-  padding: 0 var(--space-md);
-  white-space: nowrap;
-}
 /* In the composer row it reads as the quiet crumb its neighbours are. */
 .composer-actions .chat-account {
   display: inline-flex;

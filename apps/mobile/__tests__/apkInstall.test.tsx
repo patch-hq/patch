@@ -109,7 +109,7 @@ describe('stageApk (background download)', () => {
     expect(notes[0]!.content.title).toBe('Patch 1.2.3 is ready to install');
     expect(
       resolveNotificationAction(notes[0]!.content.data as Record<string, unknown>, {}).action,
-    ).toEqual({ type: 'install', url: NEEDS_INSTALL.url, version: '1.2.3' });
+    ).toEqual({ type: 'install' });
     // A later poll finds it staged and notified: nothing more happens.
     await stageApk(NEEDS_INSTALL.url, '1.2.3');
     expect(FileSystem.__downloads).toHaveLength(1);
@@ -195,15 +195,45 @@ describe('refreshPublishedApk', () => {
     expect(usePublishedApkStore.getState().error).toBe('android-latest.json returned HTTP 502');
   });
 
-  // A phone reaching its server through the relay has no address to download
-  // from: it hears of a new build from the install notification instead.
-  it('reads nothing on a route through the relay', async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    const { setRoute } = await import('../src/config');
-    setRoute({ kind: 'relay', relay: { url: 'wss://relay.test', channel: 'c', serverKey: 'k' } });
-    await refreshPublishedApk();
-    expect(fetchSpy).not.toHaveBeenCalled();
+  describe('on a route through the relay', () => {
+    async function read(extra: Record<string, string>): Promise<void> {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => ({
+          status: 200,
+          ok: true,
+          json: async () => ({
+            version: '1.1.4100',
+            gitSha: 'abc1234',
+            builtAt: '2026-12-22T10:00:00.000Z',
+            file: 'patch-1.1.4100.apk',
+            runtimeVersion: 'another',
+            ...extra,
+          }),
+        })),
+      );
+      const { setRoute } = await import('../src/config');
+      setRoute({ kind: 'relay', relay: { url: 'wss://relay.test', channel: 'c', serverKey: 'k' } });
+      await refreshPublishedApk();
+    }
+
+    it('downloads the APK from the release the server names', async () => {
+      await read({ releaseTag: 'dev-1.1.4100' });
+      expect(usePublishedApkStore.getState().apk?.url).toBe(
+        'https://github.com/patch-hq/patch/releases/download/dev-1.1.4100/patch-1.1.4100.apk',
+      );
+    });
+
+    it.each([
+      {},
+      { releaseTag: '../../evil/repo' },
+      { releaseTag: 'dev-1', file: 'patch-voice-1.1.4100.apk' },
+      { releaseTag: 'dev-1', file: 'other.apk' },
+    ])('offers nothing for %o', async (extra) => {
+      await read(extra);
+      expect(usePublishedApkStore.getState().apk).toBeNull();
+      expect(usePublishedApkStore.getState().error).not.toBeNull();
+    });
   });
 });
 

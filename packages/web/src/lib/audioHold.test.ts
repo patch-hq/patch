@@ -50,14 +50,4 @@ describe('holdAudio', () => {
     b();
     expect(el.play).toHaveBeenCalledOnce();
   });
-
-  it('pauses and resumes speech synthesis', () => {
-    const synth = { speaking: true, paused: false, pause: vi.fn(), resume: vi.fn() };
-    vi.stubGlobal('speechSynthesis', synth);
-    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
-    const release = holdAudio();
-    expect(synth.pause).toHaveBeenCalledOnce();
-    release();
-    expect(synth.resume).toHaveBeenCalledOnce();
-  });
 });

@@ -1,6 +1,7 @@
 // The one REST request layer. A non-2xx answer is thrown as an ApiError; nothing is swallowed.
 // A call whose credential ran out renews it once and asks again. A request that got no answer at all holds
-// until the link returns and goes again (`holdUntilReached`), so no caller sees a network failure.
+// until the link returns and goes again (`holdUntilReached`); the caller sees it fail only when the link proves
+// to be working, so the server is there and not answering.
 
 import { holdUntilReached } from './hold.js';
 import { SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
@@ -51,6 +52,8 @@ export interface RequestOptions {
   /** Sent as multipart/form-data. */
   form?: { fields?: Record<string, string>; parts: UploadPart[] };
   signal?: AbortSignal | undefined;
+  /** Ceiling on one attempt, from sending to the answer. Waiting for the link is not counted, and `signal` then ends only that wait. */
+  timeoutMs?: number;
   /** The answer is read as it arrives. */
   stream?: boolean;
   /** The request outlives the page that sent it (a save on the way out). */
@@ -89,7 +92,22 @@ async function readBody(res: Response): Promise<unknown> {
 }
 
 function attempt(path: string, init: RequestOptions): Promise<Response> {
-  return holdUntilReached(() => attemptOnce(path, init), init.signal);
+  const { timeoutMs } = init;
+  return holdUntilReached(
+    () =>
+      timeoutMs === undefined ? attemptOnce(path, init) : attemptWithin(timeoutMs, path, init),
+    init.signal,
+  );
+}
+
+function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<Response> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), ms);
+  return attemptOnce(path, { ...init, signal: abort.signal })
+    .catch((e: unknown) => {
+      throw abort.signal.aborted ? new Error(`no answer within ${ms / 1000}s`) : e;
+    })
+    .finally(() => clearTimeout(timer));
 }
 
 async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {

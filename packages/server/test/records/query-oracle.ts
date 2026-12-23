@@ -25,8 +25,6 @@ export function inSection(c: ChatSummary, section: ChatSection, clock: QueryCloc
       return deleted;
     case 'all':
       return !deleted;
-    case 'automations':
-      return !deleted && c.jobId !== null;
     case 'archived':
       return c.status === 'archived';
     case 'hidden':

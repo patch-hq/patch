@@ -11,36 +11,25 @@
 # checks the download's digest, not its signature, and nothing built here is
 # published. No secrets are needed.
 #
-# Only for changes that can affect the first run, and by hand: a macOS runner is
-# the scarce kind in the account's shared pool.
+# Part of the release gate: test.yml calls it on every push to main, so no
+# commit is published until the first run passes on it, unless GitHub never
+# assigns the job a Mac (test.yml § tests). Never on a PR: a macOS
+# runner is the scarce kind in the account's shared pool, and main's runs
+# queue one at a time. Runs by hand too, to try a branch before it merges.
 
 name: desktop-first-run
 
 on:
-  pull_request:
-    paths:
-      - 'packages/desktop/**'
-      - 'packages/web/src/routes/WelcomeRoute.tsx'
-      - 'packages/web/src/components/ClaudeSignIn.tsx'
-      - 'packages/host/src/claudeInstall.ts'
-      - 'packages/host/src/codexInstall.ts'
-      - 'packages/host/src/codexRuntime.ts'
-      - 'packages/host/installer/**'
-      - 'packages/server/src/settings-routes.ts'
-      - '.github/workflows/desktop-first-run.yml'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: desktop-first-run-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   first-run:
     if: github.repository == 'patch-hq/patch'
-    runs-on: macos-15
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

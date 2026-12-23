@@ -3,11 +3,11 @@
 import { describe, it, expect } from 'vitest';
 import { needsAttention } from '../src/lib/needsAttention.js';
 import type { ChatRow } from '../src/chat/row.js';
-import { emptyRow } from '../src/chat/rows.js';
+import { newRow } from '../src/chat/rows.js';
 
 function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
   return {
-    ...emptyRow(overrides.chatId, '~/proj'),
+    ...newRow(overrides.chatId, 'h1', '~/proj'),
     chatStatus: { state: 'idle', since: 0 },
     readSeq: 5,
     lastSeq: 5,

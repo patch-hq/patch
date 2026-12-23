@@ -1,6 +1,7 @@
 // What the server knows of a chat beyond its row, and how the row's status reads it. Only a chat with
 // something going on has facts held; any other is at rest, and says so by holding none.
 
+import { isDeepStrictEqual } from 'node:util';
 import type { ChatStateEvent, ChatStatusInfo, PersonField } from '@patch/wire';
 import type { Logger } from 'pino';
 import {
@@ -35,11 +36,15 @@ export const NO_LOOKUPS: StatusLookups = {
   heldFields: () => new Set(),
 };
 
-const AT_REST_HOST = JSON.stringify(AT_REST);
-
-/** True when the facts say nothing is going on, so none need keeping. */
-export function isAtRest(facts: ChatStatusFacts): boolean {
-  return facts.heldExpired === null && JSON.stringify(facts.host) === AT_REST_HOST;
+/**
+ * True when the facts say nothing is going on, so none need keeping. A host states its facts in its own key
+ * order and with fields of its own (`lastEnd`, `waitingForConnection`), so they are read by value.
+ */
+export function isAtRest({ host, heldExpired }: ChatStatusFacts): boolean {
+  const { lastEnd, waitingForConnection, ...rest } = host;
+  return (
+    heldExpired === null && !lastEnd && !waitingForConnection && isDeepStrictEqual(rest, AT_REST)
+  );
 }
 
 /** A chat's facts when none are held: the host's are at rest, and a held message that expired is read from the status it caused. */

@@ -1,0 +1,423 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`dispatcher characterisation > an away host > a backlog goes out a few at a time, each answer releasing the next 1`] = `
+[
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"buffered","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"buffered","id":"id3"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"fdde7aaf6d3d2adc","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"buffered","id":"id5"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"92a85f7e8a943004","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"buffered","id":"id7"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"0a02bcd030689857","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"buffered","id":"id9"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id3","hidden":false,"permissionMode":"auto"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id6","prompt":"go 3","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id5","hidden":false,"permissionMode":"auto"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id8","prompt":"go 4","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id7","hidden":false,"permissionMode":"auto"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","chatId":"id4","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id10","prompt":"go 5","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id9","hidden":false,"permissionMode":"auto"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"fdde7aaf6d3d2adc","action":{"type":"spawn","chatId":"id6","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"92a85f7e8a943004","action":{"type":"spawn","chatId":"id8","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"0a02bcd030689857","action":{"type":"spawn","chatId":"id10","hostId":"d1","folder":"/work"}}",
+]
+`;
+
+exports[`dispatcher characterisation > an away host > a buffered fire over the limit moves into the queue when the host returns 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"queued","id":"id3"}",
+]
+`;
+
+exports[`dispatcher characterisation > an away host > a fire the host never answers is sent again, then recorded as a dispatch-error 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"no answer from host d1 within 20000ms — the fire was sent but never confirmed","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+]
+`;
+
+exports[`dispatcher characterisation > an away host > buffers, drops the oldest past the cap, announces the outage once, labels what ran late 1`] = `
+[
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"buffered","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"buffered","id":"id3"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"host d1 stayed away and more than 2 fires of this job were waiting for it, so this, the oldest, was dropped","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"fdde7aaf6d3d2adc","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"buffered","id":"id5"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"host d1 stayed away and more than 2 fires of this job were waiting for it, so this, the oldest, was dropped","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"92a85f7e8a943004","action":{"type":"message"}}",
+  "result {"status":"buffered","id":"id7"}",
+  "outage {"hostId":"d1","jobNames":["nightly"],"dueAt":1767614400000,"due":"12:00 UTC"}",
+  "outage {"hostId":null,"jobNames":["nightly"],"dueAt":1767614400000,"due":"12:00 UTC"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id6","prompt":"go 3","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id5","hidden":false,"permissionMode":"auto","name":"nightly — ran late (due 12:00 UTC)"}",
+  "host-back "d1"",
+  "frame {"type":"chat.input","chatId":"chat-x","message":"[Ran late (due 12:00 UTC): its host was offline.]\\n\\nping 4","localId":"job-j_00000000000000000000000012-id7","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "host-back null",
+]
+`;
+
+exports[`dispatcher characterisation > an away host > only the host that is back receives its own buffered fires 1`] = `
+[
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"buffered","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d2","folder":"/w"}}",
+  "result {"status":"buffered","id":"id3"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+]
+`;
+
+exports[`dispatcher characterisation > append and shared chats > an append job moves to the next generation after its count, and keeps it across a restart 1`] = `
+[
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 1","localId":"job-j_00000000000000000000000012-id1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id1"}",
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 2","localId":"job-j_00000000000000000000000012-id2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id2"}",
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012-g1","message":"update 3","localId":"job-j_00000000000000000000000012-id3","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id3"}",
+  "-- restart",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"unconfirmed across a restart: the fire was sent to host d1 but the server restarted before it answered","action":{"type":"continue","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"unconfirmed across a restart: the fire was sent to host d1 but the server restarted before it answered","action":{"type":"continue","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"fdde7aaf6d3d2adc","error":"unconfirmed across a restart: the fire was sent to host d1 but the server restarted before it answered","action":{"type":"continue","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012-g1","message":"update 4","localId":"job-j_00000000000000000000000012-id4","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id4"}",
+]
+`;
+
+exports[`dispatcher characterisation > append and shared chats > followActivity moves on once the chat has finished its turn 1`] = `
+[
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 1","localId":"job-j_00000000000000000000000012-id1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id1"}",
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 2","localId":"job-j_00000000000000000000000012-id2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id2"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"no answer from host d1 within 20000ms — the fire was sent but never confirmed","action":{"type":"continue","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"no answer from host d1 within 20000ms — the fire was sent but never confirmed","action":{"type":"continue","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012-g1","message":"update 3","localId":"job-j_00000000000000000000000012-id3","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id3"}",
+]
+`;
+
+exports[`dispatcher characterisation > append and shared chats > shareKey joins the chat another job owns, and refuses when two tie 1`] = `
+[
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000013-sub","message":"x","localId":"job-j_00000000000000000000000012-id1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"shareKey: subject \\"sub\\" has live chats in several jobs (jobchat-j_00000000000000000000000013-sub, jobchat-j_00000000000000000000000014-sub) at the same generation, so the fire will not guess which to join","action":{"type":"continue"}}",
+  "result {"status":"rejected","id":"id2"}",
+]
+`;
+
+exports[`dispatcher characterisation > chat failures after the fact > a chat that fails after landing is written against the job that holds its slot 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"chat-error","trigger":"cron","error":"chat id2 failed: provider_down: provider_down","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
+]
+`;
+
+exports[`dispatcher characterisation > chat failures after the fact > with no slot it is attributed through the job the chat was spawned for, with no trigger it cannot know 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"webhook","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"chat-error","error":"chat id2 failed: provider_down: provider_down","action":{"type":"spawn","chatId":"id2","hostId":"d1"}}",
+]
+`;
+
+exports[`dispatcher characterisation > concurrency > a chat that holds on a rate limit keeps its slot, a refused fire gives its slot back 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"queued","id":"id3"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"host d1 refused the action: folder_not_found: folder_not_found","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id3","hidden":false,"permissionMode":"auto"}",
+]
+`;
+
+exports[`dispatcher characterisation > concurrency > a chat that never finishes loses its slot at the bound, and a job bound is honoured 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"queued","id":"id3"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767618000000,"jobId":"j_00000000000000000000000012","status":"slot-timeout","trigger":"cron","error":"chat id2 held a concurrency slot for 3600000ms without finishing — the chat was stopped and the slot released so the job's queue could move","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.stop_request","chatId":"id2"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id3","hidden":false,"permissionMode":"auto"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"no answer from host d1 within 20000ms — the fire was sent but never confirmed","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id6","prompt":"go 3","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id5","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id5"}",
+  "row {"ts":1767618060000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"fdde7aaf6d3d2adc","action":{"type":"spawn","chatId":"id6","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767618360000,"jobId":"j_00000000000000000000000012","status":"slot-timeout","trigger":"cron","error":"chat id6 held a concurrency slot for 300000ms without finishing — the chat was stopped and the slot released so the job's queue could move","action":{"type":"spawn","chatId":"id6","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.stop_request","chatId":"id6"}",
+]
+`;
+
+exports[`dispatcher characterisation > concurrency > a continue into its own running chat skips the queue, and removing the limit releases the queue 1`] = `
+[
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 1","localId":"job-j_00000000000000000000000012-id1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id1"}",
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 2","localId":"job-j_00000000000000000000000012-id2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id2"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go 3","source":{"kind":"job","jobId":"j_00000000000000000000000013","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000013-id3","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id3"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000013","status":"queued","trigger":"cron","payloadDigest":"92a85f7e8a943004","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"queued","id":"id5"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id8","prompt":"go 5","source":{"kind":"job","jobId":"j_00000000000000000000000013","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000013-id7","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id7"}",
+]
+`;
+
+exports[`dispatcher characterisation > concurrency > a keyed queue limits each subject on its own 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go a","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"ee8ae7447ddce1ea","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"queued","id":"id3"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id6","prompt":"go b","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id5","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id5"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"ee8ae7447ddce1ea","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go a","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id3","hidden":false,"permissionMode":"auto"}",
+]
+`;
+
+exports[`dispatcher characterisation > concurrency > fires beyond the limit queue, and a chat finishing releases the next in order 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"queued","id":"id3"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"fdde7aaf6d3d2adc","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"queued","id":"id5"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id3","hidden":false,"permissionMode":"auto"}",
+]
+`;
+
+exports[`dispatcher characterisation > delivery and outcomes > a continue into a chat the mirror has, with a changed model 1`] = `
+[
+  "frame {"type":"chat.model_request","chatId":"jobchat-j_00000000000000000000000012","model":"new-model"}",
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"again","localId":"job-j_00000000000000000000000012-id1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id1"}",
+]
+`;
+
+exports[`dispatcher characterisation > delivery and outcomes > a continue refused for a missing session is not resent, a missing chat is a dispatch-error, and a chat the roster lost is spawned again 1`] = `
+[
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 1","localId":"job-j_00000000000000000000000012-id1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"continue","chatId":"jobchat-j_00000000000000000000000012","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 2","localId":"job-j_00000000000000000000000012-id2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id2"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"host d1 refused the action: chat_not_found: chat_not_found","action":{"type":"continue","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"jobchat-j_00000000000000000000000012","prompt":"update 3","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id3","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id3"}",
+]
+`;
+
+exports[`dispatcher characterisation > delivery and outcomes > a continue spawns its chat once, then delivers into it 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"jobchat-j_00000000000000000000000012","prompt":"update 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"continue","hostId":"d1","folder":"/work"}}",
+  "result {"status":"queued","id":"id2"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"continue","chatId":"jobchat-j_00000000000000000000000012","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 2","localId":"job-j_00000000000000000000000012-id2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 3","localId":"job-j_00000000000000000000000012-id3","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id3"}",
+]
+`;
+
+exports[`dispatcher characterisation > delivery and outcomes > a keyed continue that renders empty is refused without a fire 1`] = `
+[
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"f41c00b7fbccb500","error":"action.key \\"{{payload.who}}\\" rendered empty for this payload, so the fire names no subject — a keyed ensure will not fall back to the job-wide chat","action":{"type":"continue"}}",
+]
+`;
+
+exports[`dispatcher characterisation > delivery and outcomes > a message into a chat is acked, then refused 1`] = `
+[
+  "frame {"type":"chat.input","chatId":"chat-x","message":"ping 1","localId":"job-j_00000000000000000000000012-id1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"message","chatId":"chat-x","hostId":"d1"}}",
+  "frame {"type":"chat.input","chatId":"chat-x","message":"ping 2","localId":"job-j_00000000000000000000000012-id2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
+  "result {"status":"sent","id":"id2"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"host d1 refused the action: chat_busy: chat_busy","action":{"type":"message","hostId":"d1"}}",
+]
+`;
+
+exports[`dispatcher characterisation > delivery and outcomes > a spawn is sent, then recorded ok when the host says it spawned 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
+]
+`;
+
+exports[`dispatcher characterisation > delivery and outcomes > a spawn the host refuses, by its chat id 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"host d1 refused the action: folder_not_found: folder_not_found","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id3","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id3"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"host d1 refused the action: backend_unavailable: backend_unavailable","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+]
+`;
+
+exports[`dispatcher characterisation > delivery and outcomes > a webhook fire carries its request and the job autonomy, a skill-only job its payload 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"p","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY","event":{"payload":{"n":1}}},"localId":"job-j_00000000000000000000000012-id1","hidden":true,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"/triage\\n\\n{\\n  \\"payload\\": {\\n    \\"n\\": 2\\n  }\\n}","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id3","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id3"}",
+]
+`;
+
+exports[`dispatcher characterisation > follows and one-off jobs > a settled run fires its followers by outcome, and a one-off retires on its first ok 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"host d1 refused the action: folder_not_found: folder_not_found","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go ","source":{"kind":"job","jobId":"j_00000000000000000000000014","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000014-id3","hidden":false,"permissionMode":"auto"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id6","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id5","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id5"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","chatId":"id6","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id8","prompt":"go ","source":{"kind":"job","jobId":"j_00000000000000000000000013","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000013-id7","hidden":false,"permissionMode":"auto"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id10","prompt":"go ","source":{"kind":"job","jobId":"j_00000000000000000000000014","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000014-id9","hidden":false,"permissionMode":"auto"}",
+  "retired ["j_00000000000000000000000012"]",
+]
+`;
+
+exports[`dispatcher characterisation > gates > a gate in flight when the server restarts is lost 1`] = `
+[
+  "frame {"type":"job.exec_request","hostId":"d1","jobId":"j_00000000000000000000000012","fireId":"id1","folder":"/work","command":"check.sh","timeoutMs":60000,"payload":{"payload":{"n":1}}}",
+  "result {"status":"gating","id":"id1"}",
+  "-- restart",
+]
+`;
+
+exports[`dispatcher characterisation > gates > a gate that holds, faults, says nothing, or cannot be asked writes a row and no fire 1`] = `
+[
+  "frame {"type":"job.exec_request","hostId":"d1","jobId":"j_00000000000000000000000012","fireId":"id1","folder":"/work","command":"check.sh","timeoutMs":60000,"payload":{"payload":{"n":1}}}",
+  "result {"status":"gating","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"gate-held","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","exitCode":1,"output":"not today","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"job.exec_request","hostId":"d1","jobId":"j_00000000000000000000000012","fireId":"id2","folder":"/work","command":"check.sh","timeoutMs":60000,"payload":{"payload":{"n":2}}}",
+  "result {"status":"gating","id":"id2"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"gate-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"gate exited 1, which means hold, but printed no reason on stdout — a hold must say why, so this is a fault rather than a quiet week","action":{"type":"spawn","exitCode":1,"hostId":"d1","folder":"/work"}}",
+  "frame {"type":"job.exec_request","hostId":"d1","jobId":"j_00000000000000000000000012","fireId":"id3","folder":"/work","command":"check.sh","timeoutMs":60000,"payload":{"payload":{"n":3}}}",
+  "result {"status":"gating","id":"id3"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"gate-error","trigger":"cron","payloadDigest":"fdde7aaf6d3d2adc","error":"bad","action":{"type":"spawn","exitCode":2,"output":"trace","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"gate-error","trigger":"cron","payloadDigest":"92a85f7e8a943004","error":"gate host d1 is offline, so the gate could not be asked","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"rejected","id":"id4"}",
+]
+`;
+
+exports[`dispatcher characterisation > gates > a gate that passes hands its output to the action 1`] = `
+[
+  "frame {"type":"job.exec_request","hostId":"d1","jobId":"j_00000000000000000000000012","fireId":"id1","folder":"/work","command":"check.sh","timeoutMs":60000,"payload":{"payload":{"n":1}}}",
+  "result {"status":"gating","id":"id1"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id3","prompt":"found 3 photos","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id2","hidden":false,"permissionMode":"auto"}",
+]
+`;
+
+exports[`dispatcher characterisation > restarts > a queued fire and a held slot survive, and a finished chat releases the queue 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"queued","id":"id3"}",
+  "-- restart",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id3","hidden":false,"permissionMode":"auto"}",
+]
+`;
+
+exports[`dispatcher characterisation > restarts > a restart with the host already online flushes what was buffered 1`] = `
+[
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"buffered","id":"id1"}",
+  "-- restart",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+]
+`;
+
+exports[`dispatcher characterisation > restarts > a slot whose chat the server cannot vouch for is kept, and a working one too 1`] = `
+[
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"queued","id":"id3"}",
+  "-- restart",
+  "-- restart",
+]
+`;
+
+exports[`dispatcher characterisation > restarts > buffered fires and an announced outage survive, and the outage is not announced twice 1`] = `
+[
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"buffered","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "result {"status":"buffered","id":"id1"}",
+  "outage {"hostId":"d1","jobNames":["nightly"],"dueAt":1767614400000,"due":"12:00 UTC"}",
+  "-- restart",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto","name":"nightly — ran late (due 12:00 UTC)"}",
+  "host-back "d1"",
+  "row {"ts":1767615180000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"no answer from host d1 within 20000ms — the fire was sent but never confirmed","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+]
+`;
+
+exports[`dispatcher characterisation > run window > a fire outside the window is held, a manual one is not, and the window opening releases it 1`] = `
+[
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","hostId":"d1"}}",
+  "result {"status":"queued","id":"id1"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id3","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id2","hidden":false,"permissionMode":"auto"}",
+  "result {"status":"sent","id":"id2"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"manual","payloadDigest":"04c57bf832af4f48","error":"no answer from host d1 within 20000ms — the fire was sent but never confirmed","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id5","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id4","hidden":false,"permissionMode":"auto"}",
+  "row {"ts":1767691820000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"no answer from host d1 within 20000ms — the fire was sent but never confirmed","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+]
+`;
+
+exports[`dispatcher characterisation > run window > a held fire whose job is gone is dropped, and one that survives a restart is released 1`] = `
+[
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","hostId":"d1"}}",
+  "result {"status":"queued","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000013","status":"queued","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"spawn","hostId":"d1"}}",
+  "result {"status":"queued","id":"id2"}",
+  "-- restart",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000013","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000013-id3","hidden":false,"permissionMode":"auto"}",
+]
+`;
+
+exports[`dispatcher characterisation > script actions > a script is answered ok, announcing a chat, and another fails 1`] = `
+[
+  "frame {"type":"job.exec_request","hostId":"d1","jobId":"j_00000000000000000000000012","fireId":"id1","folder":"/work","command":"tick.sh","timeoutMs":60000,"payload":{"payload":{"n":1}}}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","fireId":"id1","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"script","chatId":"c-9","exitCode":0,"output":"did it\\npatch:chat c-9\\n\\nwarn","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"job.exec_request","hostId":"d1","jobId":"j_00000000000000000000000012","fireId":"id2","folder":"/work","command":"tick.sh","timeoutMs":60000,"payload":{"payload":{"n":2}}}",
+  "result {"status":"sent","id":"id2"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","fireId":"id2","status":"dispatch-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"boom","action":{"type":"script","exitCode":3,"hostId":"d1","folder":"/work"}}",
+]
+`;
+
+exports[`dispatcher characterisation > script actions > a script nobody answers is a dispatch-error, and its late result is a late row 1`] = `
+[
+  "frame {"type":"job.exec_request","hostId":"d1","jobId":"j_00000000000000000000000012","fireId":"id1","folder":"/work","command":"tick.sh","timeoutMs":60000,"payload":{"payload":{"n":1}}}",
+  "result {"status":"sent","id":"id1"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","fireId":"id1","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"no answer from host d1 within 80000ms — the fire was sent but never confirmed","action":{"type":"script","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","fireId":"id1","late":true,"status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"script","exitCode":0,"output":"finally","hostId":"d1","folder":"/work"}}",
+]
+`;
+
+exports[`dispatcher characterisation > script actions > a script result after a restart is recorded against its fire 1`] = `
+[
+  "frame {"type":"job.exec_request","hostId":"d1","jobId":"j_00000000000000000000000012","fireId":"id1","folder":"/work","command":"tick.sh","timeoutMs":60000,"payload":{"payload":{"n":1}}}",
+  "result {"status":"sent","id":"id1"}",
+  "-- restart",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","fireId":"id1","late":true,"status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"script","exitCode":0,"output":"after restart","hostId":"d1","folder":"/work"}}",
+]
+`;

@@ -22,19 +22,17 @@ export { type SortBy, type Value } from './roster-keys.js';
 export type Phase = 'pinned' | 'rest' | 'any';
 export type Lead = 'state' | 'folder' | 'job' | 'ids';
 
-/** A set of chats in one state: whether they are snoozed (0 either, 1 yes, 2 no), only pinned, only job runs. */
+/** A set of chats in one state: whether they are snoozed (0 either, 1 yes, 2 no), and whether only pinned. */
 export interface Part {
   state: 'special' | 'normal' | 'hidden' | 'archived' | 'deleted';
   snooze: 0 | 1 | 2;
   pinned: 0 | 1;
-  job: 0 | 1;
 }
 
 const part = (state: Part['state'], over: Partial<Part> = {}): Part => ({
   state,
   snooze: 0,
   pinned: 0,
-  job: 0,
   ...over,
 });
 
@@ -46,11 +44,6 @@ const SECTION_PARTS: Record<ChatSection, Part[]> = {
   snoozed: [part('normal', { snooze: 1 })],
   archived: [part('archived')],
   deleted: [part('deleted')],
-  automations: [
-    part('normal', { job: 1 }),
-    part('hidden', { job: 1 }),
-    part('archived', { job: 1 }),
-  ],
   all: [part('special'), part('normal'), part('hidden'), part('archived')],
 };
 
@@ -99,7 +92,6 @@ const WHERE = [
   'state = :state',
   `(:snooze = 0 OR (:snooze = 1 AND ${SNOOZED}) OR (:snooze = 2 AND NOT ${SNOOZED}))`,
   '(:onlyPinned = 0 OR pinned = 1)',
-  '(:onlyJob = 0 OR job_id IS NOT NULL)',
   `(:folders IS NULL OR (state <> 'special' AND folder IN (SELECT value FROM json_each(:folders))))`,
   '(:hosts IS NULL OR host_id IN (SELECT value FROM json_each(:hosts)))',
   '(:filterPinned IS NULL OR coalesce(pinned, 0) = :filterPinned)',

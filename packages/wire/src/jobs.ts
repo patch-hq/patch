@@ -208,7 +208,7 @@ const jobActionAccountField = { preferredAccountId: z.string().min(1).optional()
  * but drawn only in the sidebar's Hidden section (spec/04 § Hidden, spec/08 ##
  * Action). Omitted/false — the default — means a job's chat lands in
  * the sidebar exactly like one the user started, so a run that stops on a
- * QUESTION is visible and answerable without hunting through `▸ Automations`.
+ * QUESTION is visible and answerable without hunting through Hidden.
  * Set it for a job whose chats are pure background noise.
  *
  * On `spawn` that is every fire (every fire makes a chat). On `ensure` it is
@@ -749,6 +749,12 @@ export const Concurrency = z.number().int().min(1);
 /** How long a fire's chat may hold its concurrency slot — whole minutes, at least one. */
 export const TimeoutMinutes = z.number().int().min(1);
 
+/** Fires every job may start in a rolling hour unless it sets its own `fireBudget` (spec/08 § Fire budget). */
+export const DEFAULT_FIRE_BUDGET = 120;
+
+/** A job's own fire budget: fires it may start in a rolling hour. */
+export const FireBudget = z.number().int().min(1).max(100_000);
+
 /**
  * How a job's fires relate to one another (spec/08 § Queueing). Three modes:
  *
@@ -827,6 +833,12 @@ export const Job = z
     timeoutMinutes: TimeoutMinutes.optional(),
     /** Parallel / queue / append (`Queueing`). Not combinable with `concurrency`. */
     queueing: Queueing.optional(),
+    /**
+     * Fires this job may start in a rolling hour (spec/08 § Fire budget). A fire
+     * past it switches the job off. OPTIONAL: absent is `DEFAULT_FIRE_BUDGET`,
+     * so only a job that sets its own carries the key.
+     */
+    fireBudget: FireBudget.optional(),
     /**
      * This job does its thing once and then retires itself (spec/08
      * § One-off jobs). The first of its fires to settle `ok` leaves the job
@@ -1030,6 +1042,8 @@ export const JobCreateBody = z
     /** `null` is accepted so the editor's one body shape serves create and patch. */
     window: RunWindow.nullable().optional(),
     queueing: Queueing.optional(),
+    /** Fires the job may start in a rolling hour (spec/08 § Fire budget). */
+    fireBudget: FireBudget.optional(),
     /** Retire this job after its first successful fire (spec/08 § One-off jobs). */
     oneOff: z.boolean().optional(),
     /** Wake the host before each fire (spec/08 § Wake host). */
@@ -1071,6 +1085,8 @@ export const JobPatchBody = z
     window: RunWindow.nullable().optional(),
     /** `null` removes the queueing mode (back to parallel); omitted leaves it. */
     queueing: Queueing.nullable().optional(),
+    /** `null` goes back to the default budget; omitted leaves it. */
+    fireBudget: FireBudget.nullable().optional(),
     /**
      * Make the job one-off, or make an existing one recurring again (spec/08
      * § One-off jobs). Clearing it does NOT un-expire an already-retired job —

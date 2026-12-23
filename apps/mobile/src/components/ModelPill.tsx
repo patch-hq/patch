@@ -1,11 +1,12 @@
 // The closed model control: a pill naming the model a chat is on. `compact` is
 // the composer's icon-and-short-name form; the full pill sits in a screen header.
 import React from 'react';
-import { Pressable, Text } from 'react-native';
+import { Pressable, Text, type ViewInstance } from 'react-native';
 import { ChevronDown, Cpu } from 'lucide-react-native';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
 
 export function ModelPill({
+  ref,
   testID,
   label,
   compact,
@@ -14,6 +15,7 @@ export function ModelPill({
   highlighted,
   onPress,
 }: {
+  ref?: React.Ref<ViewInstance>;
   testID: string;
   label: string;
   compact: boolean;
@@ -25,6 +27,7 @@ export function ModelPill({
   const colors = useTheme();
   return (
     <Pressable
+      ref={ref}
       testID={testID}
       accessibilityLabel="model"
       accessibilityRole="button"

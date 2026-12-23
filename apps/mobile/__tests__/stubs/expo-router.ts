@@ -64,6 +64,9 @@ export function useRootNavigationState(): { key: string } | undefined {
   return _rootNavReady ? { key: 'stack-root' } : undefined;
 }
 
+/** The imperative router, the same object `useRouter()` hands out. */
+export const router = routerMock;
+
 export function useRouter(): typeof routerMock {
   return routerMock;
 }

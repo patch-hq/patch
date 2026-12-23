@@ -3,7 +3,7 @@
 // night, runs in the morning".
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -104,6 +104,7 @@ describe('dispatcher run window', () => {
   let disp: JobDispatcher;
   const build = (): JobDispatcher =>
     new JobDispatcher({
+      timeZone: () => 'UTC',
       dataDir: dir,
       logs: new JobLogs(dir),
       hostLink: link,
@@ -113,7 +114,17 @@ describe('dispatcher run window', () => {
         return () => `id${++n}`;
       })(),
       nowMs: () => now,
-      jobs: { expireOneOff: () => null, get: (id) => stored.get(id) ?? null },
+      jobs: {
+        expireOneOff: () => null,
+        get: (id) => stored.get(id) ?? null,
+        list: () => [...stored.values()],
+        disable: (id) => {
+          const job = stored.get(id);
+          if (!job) throw new Error(`no job ${id}`);
+          return job;
+        },
+        onChange: () => () => undefined,
+      },
     });
 
   beforeEach(async () => {
@@ -132,7 +143,7 @@ describe('dispatcher run window', () => {
     now = at(8);
     expect((await disp.dispatch(makeJob(), {}, 'webhook')).status).toBe('sent');
     expect(spawns(link)).toBe(1);
-    expect(existsSync(join(dir, 'held'))).toBe(false);
+    expect(disp.heldCount(JOB_ID)).toBe(0);
   });
 
   it('outside the window a fire is held, then runs when the window opens', async () => {
@@ -149,7 +160,7 @@ describe('dispatcher run window', () => {
     await disp.settled();
     expect(spawns(link)).toBe(1);
     expect(disp.heldCount(JOB_ID)).toBe(0);
-    expect(readdirSync(join(dir, 'held'))).toEqual([]);
+    expect(readdirSync(join(dir, 'fires'))).toHaveLength(1);
   });
 
   it('releases held fires in arrival order', async () => {
@@ -221,12 +232,23 @@ describe('dispatcher run window', () => {
   it('releases fires held in the same millisecond in the order they arrived (default ids)', async () => {
     disp.close();
     disp = new JobDispatcher({
+      timeZone: () => 'UTC',
       dataDir: dir,
       logs: new JobLogs(dir),
       hostLink: link,
       logger: silentLogger,
       nowMs: () => now,
-      jobs: { expireOneOff: () => null, get: (id) => stored.get(id) ?? null },
+      jobs: {
+        expireOneOff: () => null,
+        get: (id) => stored.get(id) ?? null,
+        list: () => [...stored.values()],
+        disable: (id) => {
+          const job = stored.get(id);
+          if (!job) throw new Error(`no job ${id}`);
+          return job;
+        },
+        onChange: () => () => undefined,
+      },
     });
     const job = makeJob({
       action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },

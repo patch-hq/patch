@@ -90,6 +90,7 @@ export function buildChatsArea(
   registerChatSearchRoutes(app, { registry, store: core.store });
   // Where a tool-output body comes from once a reader opens that row of a replay.
   const blobDeps = {
+    refuseAway: core.refuseAway,
     logger: log.child({ component: 'blob-routes' }),
     roster: core.store.roster,
     hostLink,
@@ -100,6 +101,7 @@ export function buildChatsArea(
   registerBlobRoutes(app, blobDeps, hostBlobs);
   // What a chat's agent was handed, and the text of the files in it, relayed from the host.
   registerContextRoutes(app, {
+    refuseAway: core.refuseAway,
     registry,
     roster: core.store.roster,
     records: core.store.records,

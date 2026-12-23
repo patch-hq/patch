@@ -1,6 +1,6 @@
 // Reachability, as a chain: this device → the Patch server → each host.
 
-import { useCallback, useEffect, useState, type JSX } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import {
   diagnoseReachability,
   probeErrorFailure,
@@ -10,6 +10,7 @@ import {
   type Reachability,
   type ServerProbe,
   useLinkDown,
+  usePresenceStore,
 } from '@patch/client';
 import { getActiveWs } from '../../api/ws.js';
 import { BUILD_INFO } from '../../lib/buildInfo.js';
@@ -57,12 +58,18 @@ export function ConnectionRows(): JSX.Element {
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const restart = useRestartLocalHost();
 
+  const hasInternet = usePresenceStore((s) => s.hasInternet);
+  // Checks overlap (a server probe can outlast a change of connection), so only
+  // the newest one's answer is shown.
+  const latest = useRef(0);
   const check = useCallback(() => {
-    void diagnoseReachability({ hasInternet: () => navigator.onLine, probeServer }).then((r) => {
+    const id = ++latest.current;
+    void diagnoseReachability({ hasInternet: () => hasInternet, probeServer }).then((r) => {
+      if (id !== latest.current) return;
       setReach(r);
       setCheckedAt(Date.now());
     });
-  }, []);
+  }, [hasInternet]);
   const linkDown = useLinkDown();
   useEffect(check, [check, linkDown]);
 

@@ -5,7 +5,7 @@
 
 import {
   Outbox,
-  phaseOf,
+  filesOnChat,
   Refused,
   TryLater,
   type OutboxChange,
@@ -13,11 +13,11 @@ import {
   type OutboxTurn,
 } from '@patch/outbox';
 import { ApiError } from '../rest/request.js';
+import { attachmentsApi } from '../rest/endpoints/attachments.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
 import { changeLanded } from '../changes/landed.js';
 import { errorCopy, isTransientChatError, type WireEvent } from '@patch/wire';
 import { useChatStore } from '../chat/store.js';
-import type { ChatEventEntry } from '../chat/types.js';
 import { deliveryPlatform, platform } from '../platform.js';
 import { useToolsStore } from '../stores/toolsStore.js';
 
@@ -64,13 +64,17 @@ export const outbox = new Outbox({
     platform().toast.error(errorCopy.failed('send'), {
       detail: `${key} is unreadable: ${error.message}`,
     }),
-  promote: (entry) => deliveryPlatform().outbox.promote(entry),
-  upload: (entry, file) =>
+  promote: (entry, signal) => deliveryPlatform().outbox.promote(entry, signal),
+  upload: (entry, file, signal) =>
     deliveryPlatform()
-      .outbox.upload(entry, file)
+      .outbox.upload(entry, file, signal)
       .catch((e: unknown) => {
         throw asOutboxFailure(e, 'host', false);
       }),
+  unwanted: (entry, ref) =>
+    void attachmentsApi
+      .detachAttachments(entry.chatId, [ref.id])
+      .catch((e: Error) => console.error('draft attachment release:', e.message)),
   send: (event, entry) => {
     deliveryPlatform().send(event as WireEvent);
     if (entry.interrupt) {
@@ -101,34 +105,7 @@ export const outbox = new Outbox({
   release: (entry) => deliveryPlatform().outbox.release?.(entry),
 });
 
-/** The transcript row an entry is drawn as, from what the outbox holds. */
-function rowPatch(entry: OutboxEntry): Partial<ChatEventEntry> {
-  const refs = entry.files.flatMap((f) => (f.ref ? [f.ref] : []));
-  const upload = { done: refs.length, total: entry.files.length };
-  switch (phaseOf(entry)) {
-    case 'notSent':
-      return entry.failure?.stage === 'upload'
-        ? { upload: { ...upload, failed: true }, deliveryPending: false }
-        : { upload: undefined, deliveryPending: false, deliveryFailed: true };
-    case 'uploading':
-      return {
-        upload: { ...upload, failed: false },
-        deliveryPending: false,
-        deliveryFailed: false,
-      };
-    default:
-      return {
-        upload: undefined,
-        localAttachments: undefined,
-        attachments: refs,
-        held: phaseOf(entry) === 'held',
-        deliveryPending: true,
-        deliveryFailed: false,
-      };
-  }
-}
-
-/** Draw the entry's row, adding it when the transcript does not hold it yet. */
+/** Draw the entry's bubble, adding it when the transcript does not hold it yet; where it stands is `useDeliveryState`'s to say. */
 export function echo(entry: OutboxEntry): void {
   const chats = useChatStore.getState();
   const { chatId, localId } = entry;
@@ -137,28 +114,30 @@ export function echo(entry: OutboxEntry): void {
     chats.beginRetryAttempt(chatId, entry.retryOfSeq);
     return;
   }
-  const shown = chats.timelines[chatId]?.some((e) => e.localId === localId);
+  const shown = chats.timelines[chatId]?.find((e) => e.localId === localId);
+  const resolved = filesOnChat(entry);
   if (!shown) {
-    const resolved = entry.files.every((f) => f.ref);
     chats.addLocalMessage(
       chatId,
       entry.text,
       localId,
-      entry.folder,
       resolved ? entry.files.map((f) => f.ref!) : undefined,
       resolved
         ? undefined
         : { localAttachments: deliveryPlatform().outbox.localAttachments(entry) },
     );
+  } else if (resolved && shown.localAttachments) {
+    chats.patchLocalMessage(chatId, localId, {
+      attachments: entry.files.map((f) => f.ref!),
+      localAttachments: undefined,
+    });
   }
-  chats.patchLocalMessage(chatId, localId, rowPatch(entry));
 }
 
 function mirror(change: OutboxChange): void {
   const chats = useChatStore.getState();
   if (change.type === 'remove') {
-    if (change.delivered) chats.clearDelivery(change.lane, change.localId);
-    else chats.removeLocalMessage(change.lane, change.localId);
+    if (!change.delivered) chats.removeLocalMessage(change.lane, change.localId);
     return;
   }
   const { entry } = change;
@@ -192,8 +171,10 @@ useChatStore.subscribe((state, prev) => {
 export function observeDelivery(event: WireEvent): void {
   if (event.type === 'chat.input_ack' || event.type === 'chat.queued') {
     outbox.ack(event.chatId, event.localId);
-  } else if (event.type === 'chat.error' && !isTransientChatError(event.error.code)) {
-    outbox.refused(event.chatId);
+  } else if (event.type === 'chat.error') {
+    // A try-later answer is not a refusal: the turn waits for its host and goes again.
+    if (isTransientChatError(event.error.code)) outbox.tryLater(event.chatId);
+    else outbox.refused(event.chatId);
   }
 }
 

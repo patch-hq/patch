@@ -14,13 +14,7 @@ import {
   screenPermissionSteps,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
-import {
-  type ChatEventEntry,
-  hostNameOf,
-  useChatStore,
-  usePresenceStore,
-  useNow,
-} from '@patch/client';
+import { type ChatEventEntry, useHostName, useChatStore, useNow } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { imageDataUri } from '../chat/timeline/tools/blobs.js';
 import { ImageLightbox } from './ImageLightbox.js';
@@ -56,7 +50,7 @@ export function ScreenControlBar({ chatId }: { chatId: string }): JSX.Element | 
   // A call left without a result by an interrupted turn is not running; nor is one still
   // waiting on its permission card.
   const turnRunning = useChatStore((s) => s.chats[chatId]?.chatStatus?.state === 'running');
-  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId).trim());
+  const hostName = useHostName(hostId);
   const pushError = useUiStore((s) => s.pushError);
   const [watching, setWatching] = useState(false);
   const call = turnRunning ? runningScreenCall(timeline) : undefined;

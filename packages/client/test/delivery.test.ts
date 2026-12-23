@@ -3,6 +3,7 @@ import type { OutboxFile } from '@patch/outbox';
 import { errorCopy, type WireEvent } from '@patch/wire';
 import {
   callCommands,
+  deliveryStateOf,
   echo,
   hostReturned,
   observeDelivery,
@@ -22,6 +23,7 @@ import {
 import { seedChats } from '../src/testing/seedChats.js';
 import { NOT_CONNECTED_MESSAGE } from '../src/connection/connection.js';
 import { harness } from './connection/support.js';
+import { attachmentsApi } from '../src/rest/endpoints/attachments.js';
 import { memory, platformBase, toasts, wire } from './memory.js';
 
 const answer = (requestId: string, chatId?: string) =>
@@ -252,32 +254,46 @@ describe('the outbox', () => {
   const settle = async () => {
     await vi.advanceTimersByTimeAsync(0);
   };
+  const stateOf = (localId: string) =>
+    deliveryStateOf(outbox.get('c1', localId), false, null, null, Date.now());
 
   beforeEach(() => {
     useChatStore.setState({ timelines: {} });
   });
 
   it('draws a pending row at once, sends the turn, and clears the row when the host acks it', async () => {
-    const localId = await sendTurn({ chatId: 'c1', text: 'hi', files: [] });
+    const localId = (await sendTurn({ chatId: 'c1', text: 'hi', files: [] }))!;
     await settle();
     expect(wire.sent).toMatchObject([{ type: 'chat.input', chatId: 'c1', message: 'hi', localId }]);
-    expect(timeline()[0]).toMatchObject({ localId, deliveryPending: true, held: false });
+    expect(timeline()[0]).toMatchObject({ localId });
+    expect(stateOf(localId).phase).toBe('sending');
     observeDelivery({ type: 'chat.input_ack', chatId: 'c1', localId } as WireEvent);
     expect(outbox.list()).toEqual([]);
     await settle();
     expect(wire.released).toEqual([localId]);
     expect(timeline()[0]).toMatchObject({ localId });
-    expect(timeline()[0]!.deliveryPending).toBeFalsy();
+    expect(stateOf(localId).phase).toBe('delivered');
   });
 
   it('draws what is still uploading, then the refs once uploaded, and a failed upload as such', async () => {
+    let land!: () => void;
+    vi.spyOn(platformBase.delivery!.outbox, 'upload').mockReturnValueOnce(
+      new Promise(
+        (r) => (land = () => r({ id: 'k1', name: 'a.png', mimeType: 'image/png', kind: 'image' })),
+      ),
+    );
     const localId = (await sendTurn({ chatId: 'c1', text: 'pic', files: [file()] }))!;
-    expect(timeline()[0]).toMatchObject({ localId, upload: { done: 0, total: 1, failed: false } });
+    expect(stateOf(localId)).toMatchObject({
+      phase: 'uploading',
+      upload: { done: 0, total: 1, failed: false },
+    });
     expect(timeline()[0]!.localAttachments).toEqual([
       { name: 'a.png', kind: 'image', uri: 'file:///a.png' },
     ]);
+    land();
     await settle();
-    expect(timeline()[0]).toMatchObject({ deliveryPending: true, attachments: [{ id: 'k1' }] });
+    expect(stateOf(localId).phase).toBe('sending');
+    expect(timeline()[0]).toMatchObject({ attachments: [{ id: 'k1' }] });
     expect(timeline()[0]!.localAttachments).toBeUndefined();
 
     const up = vi
@@ -285,8 +301,32 @@ describe('the outbox', () => {
       .mockRejectedValueOnce(new Error('no'));
     const bad = (await sendTurn({ chatId: 'c1', text: 'bad', files: [file({ key: 'k2' })] }))!;
     await settle();
-    expect(timeline().find((e) => e.localId === bad)).toMatchObject({ upload: { failed: true } });
+    expect(stateOf(bad)).toMatchObject({ phase: 'notSent', upload: { failed: true } });
     up.mockRestore();
+  });
+
+  it('takes a file off the chat’s draft when it lands after its turn was discarded', async () => {
+    const detach = vi
+      .spyOn(attachmentsApi, 'detachAttachments')
+      .mockResolvedValueOnce({ ok: true })
+      .mockRejectedValueOnce(new Error('down'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const id of ['k1', 'k2']) {
+      let land!: () => void;
+      vi.spyOn(platformBase.delivery!.outbox, 'upload').mockReturnValueOnce(
+        new Promise(
+          (r) => (land = () => r({ id, name: 'a.png', mimeType: 'image/png', kind: 'image' })),
+        ),
+      );
+      const localId = (await sendTurn({ chatId: 'c1', text: 'pic', files: [file()] }))!;
+      outbox.discard('c1', localId);
+      land();
+      await settle();
+      expect(detach).toHaveBeenLastCalledWith('c1', [id]);
+    }
+    expect(said).toHaveBeenCalledWith('draft attachment release:', 'down');
+    detach.mockRestore();
+    said.mockRestore();
   });
 
   it('moves the files a new-chat draft holds onto the chat before it uploads the rest', async () => {
@@ -294,6 +334,25 @@ describe('the outbox', () => {
     await sendTurn({ chatId: 'c1', text: 'new', files: [file()], draftId: 'd1' });
     await settle();
     expect(promote).toHaveBeenCalledOnce();
+    promote.mockRestore();
+  });
+
+  it('draws a file already uploaded to a new-chat draft from its local copy until it is on the chat', async () => {
+    const ref = { id: 'k1', name: 'a.png', mimeType: 'image/png', kind: 'image' as const };
+    let moved!: () => void;
+    const promote = vi
+      .spyOn(platformBase.delivery!.outbox, 'promote')
+      .mockReturnValueOnce(new Promise((r) => (moved = () => r({ k1: ref }))));
+    await sendTurn({ chatId: 'c1', text: 'new', files: [file({ ref })], draftId: 'd1' });
+    await settle();
+    expect(timeline()[0]!.attachments).toBeUndefined();
+    expect(timeline()[0]!.localAttachments).toEqual([
+      { name: 'a.png', kind: 'image', uri: 'file:///a.png' },
+    ]);
+    moved();
+    await settle();
+    expect(timeline()[0]).toMatchObject({ attachments: [ref] });
+    expect(timeline()[0]!.localAttachments).toBeUndefined();
     promote.mockRestore();
   });
 
@@ -307,9 +366,10 @@ describe('the outbox', () => {
     }))!;
     await settle();
     expect(wire.sent).toEqual([]);
-    expect(timeline()[0]).toMatchObject({ localId: held, held: true });
+    // The hook check is the outbox's hold; it is not a state of its own.
+    expect(stateOf(held).phase).toBe('sending');
     outbox.block('c1', held, 'no');
-    expect(timeline()[0]).toMatchObject({ deliveryFailed: true });
+    expect(stateOf(held)).toMatchObject({ phase: 'notSent', line: 'no' });
     outbox.discard('c1', held);
     expect(timeline()).toEqual([]);
   });
@@ -408,7 +468,7 @@ describe('redelivery', () => {
     expect(wire.sent.filter((e) => e.type === 'call.command')).toHaveLength(1);
   });
 
-  it('sends again, on a host returning, only what belongs to that host', async () => {
+  it('on a host returning, sends again only the permission answers of that host, and releases only its held turns', async () => {
     const h = setup();
     const socket = h.greeted({
       hosts: [{ hostId: 'h1', online: true, lastSeenAt: 1, host: null, accounts: [] }],
@@ -424,12 +484,31 @@ describe('redelivery', () => {
     socket.receive({ type: 'host.offline', hostId: 'h1', reason: 'gone' });
     socket.receive({ type: 'host.online', hostId: 'h1' });
     const sent = wire.sent as Array<{ type: string; chatId?: string; requestId?: string }>;
-    expect(sent.filter((e) => e.type === 'chat.input').map((e) => e.chatId)).toEqual(['c1']);
+    // What is in flight waits for its answer; the host coming back does not send it again.
+    expect(sent.filter((e) => e.type === 'chat.input')).toEqual([]);
     expect(
       sent.filter((e) => e.type === 'chat.permission_response').map((e) => e.requestId),
     ).toEqual(['r1', 'r3']);
     expect(sent.filter((e) => e.type === 'call.command')).toHaveLength(1);
     expect(hostReturned).toBeDefined();
+
+    wire.sent = [];
+    for (const chatId of ['c1', 'c2']) {
+      observeDelivery({
+        type: 'chat.error',
+        chatId,
+        error: { code: 'daemon_unavailable' },
+      } as WireEvent);
+    }
+    expect(outbox.stats(true).waiting).toBe(2);
+    socket.receive({ type: 'host.offline', hostId: 'h1', reason: 'gone' });
+    socket.receive({ type: 'host.online', hostId: 'h1' });
+    expect(
+      (wire.sent as Array<{ type: string; chatId?: string }>)
+        .filter((e) => e.type === 'chat.input')
+        .map((e) => e.chatId),
+    ).toEqual(['c1']);
+    expect(outbox.stats(true).waiting).toBe(1);
   });
 
   it('drops the delivery timers, not the turns, when the connection ends', async () => {

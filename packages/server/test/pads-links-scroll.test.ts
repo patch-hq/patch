@@ -1,6 +1,10 @@
 // Pads — a tall screen scrolls (wheel, touch) in View and Edit mode, and a link in a screen
 // opens outside the Pad's frame instead of replacing the screen.
 
+// Names the browser gives the functions Playwright runs in the page.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+declare const location: any;
+
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -173,7 +177,6 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
     ['a link', '#lnk', 'https://example.com/ref'],
     ['a link whose target is _self', '#blank', 'https://example.org/two'],
     ['a form submit', '#go', 'https://example.net/search?'],
-    ['a script setting location', '#jsnav', 'https://example.com/js'],
     ['window.open', '#jsopen', 'https://example.com/open'],
   ];
   for (const [name, sel, url] of gestures) {
@@ -190,6 +193,21 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
       await ctx.close();
     });
   }
+
+  it('view: a script setting location is refused, says so, and the screen is put back', async () => {
+    const { ctx, p, design, frameUrl } = await open(
+      { viewport: { width: 900, height: 600 } },
+      'view',
+    );
+    await design.locator('#jsnav').click({ noWaitAfter: true });
+    await expect
+      .poll(() => p.locator('#toast').textContent())
+      .toContain('tried to go to https://example.com');
+    await design.locator('#lnk').waitFor();
+    expect(p.url()).toBe(frameUrl);
+    expect(p.context().pages()).toHaveLength(1);
+    await ctx.close();
+  });
 
   it('edit: the layer owns the pointer, so a link tap leaves the screen where it was', async () => {
     const { ctx, p, design, frameUrl } = await open(
@@ -223,9 +241,8 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
     const popup = p.waitForEvent('popup', { timeout: 5000 });
     await design.locator('#lnk').click({ noWaitAfter: true });
     await popup;
-    await p
-      .locator('#frame')
-      .evaluate((f: HTMLIFrameElement) => f.contentWindow!.location.reload());
+    await p.locator('#screens button:not(.add-screen)').first().click();
+    await design.locator('body').evaluate(() => location.reload());
     await design.locator('#lnk').waitFor();
     await ctx.close();
   });

@@ -4,7 +4,7 @@
 import type { Schema } from './schema.js';
 import type { Sqlite } from './sqlite.js';
 
-function userVersion(db: Sqlite): number {
+export function userVersion(db: Sqlite): number {
   return Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
 }
 
@@ -25,22 +25,26 @@ function inTransaction(db: Sqlite, work: () => void): void {
   }
 }
 
-export function migrate(db: Sqlite, schema: Schema): void {
+/** Why this build cannot open a database at `version` (0 is a new one), or null when it can. */
+export function schemaProblem(version: number, schema: Schema): string | null {
   const newest = schema.migrations.at(-1)?.version ?? schema.baselineVersion;
-  let current = userVersion(db);
-  if (current > newest) {
-    throw new Error(`database is at schema ${current}, this build only knows ${newest}`);
+  if (version > newest) return `database is at schema ${version}, this build only knows ${newest}`;
+  if (version !== 0 && version < schema.oldestVersion) {
+    return `database is at schema ${version}, this build can only upgrade from ${schema.oldestVersion}`;
   }
+  return null;
+}
+
+export function migrate(db: Sqlite, schema: Schema): void {
+  let current = userVersion(db);
+  const problem = schemaProblem(current, schema);
+  if (problem) throw new Error(problem);
   if (current === 0) {
     inTransaction(db, () => {
       schema.baseline(db);
       db.exec(`PRAGMA user_version = ${schema.baselineVersion}`);
     });
     current = schema.baselineVersion;
-  } else if (current < schema.oldestVersion) {
-    throw new Error(
-      `database is at schema ${current}, this build can only upgrade from ${schema.oldestVersion}`,
-    );
   }
   for (const migration of schema.migrations.filter((m) => m.version > current)) {
     const before = tablePages(db);

@@ -14,9 +14,6 @@ export interface ScreenChats {
   idle: ChatRow[];
 }
 
-/** How many idle chats the compact list holds. */
-export const IDLE_LIMIT = 8;
-
 /** The active chats, grouped; most recent activity first within each group. */
 export function groupForScreen(all: ChatRow[]): ScreenChats {
   const g = groupChats(all);
@@ -35,7 +32,7 @@ export function groupForScreen(all: ChatRow[]): ScreenChats {
   return {
     waiting: waiting.sort(byActivity),
     working: working.sort(byActivity),
-    idle: idle.sort(byActivity).slice(0, IDLE_LIMIT),
+    idle: idle.sort(byActivity),
   };
 }
 
@@ -63,37 +60,59 @@ export function stateLabel(r: ChatRow): string {
 }
 
 export interface ThreadItem {
-  kind: 'me' | 'agent' | 'tool';
-  who?: string;
+  /** Stays the same while the item grows or older ones load above it. */
+  key: string;
+  kind: 'me' | 'agent' | 'tool' | 'artifact';
+  /** A message's markdown, the line for a run of tool calls, or an artifact's title. */
   text: string;
+  artifactId?: string;
 }
 
-const THREAD_ITEMS = 6;
+/** A page the chat published, which the screen can open. */
+export interface ChatArtifact {
+  artifactId: string;
+  title: string;
+  url: string;
+}
 
-/** The chat's latest turns, with each run of tool calls folded into one line. */
-export function threadItems(
-  entries: readonly ChatEventEntry[],
-  limit = THREAD_ITEMS,
-): ThreadItem[] {
+/** The chat's artifacts, the one published last at the end. */
+export function chatArtifacts(entries: readonly ChatEventEntry[]): ChatArtifact[] {
+  return entries
+    .filter((e) => e.kind === 'artifact' && e.artifactRef?.kind === 'artifact')
+    .sort((a, b) => a.seq! - b.seq!)
+    .map((e) => ({ artifactId: e.artifactId!, title: e.artifactTitle!, url: e.artifactUrl! }));
+}
+
+/** The chat's turns, oldest first, with each run of tool calls folded into one line. */
+export function threadItems(entries: readonly ChatEventEntry[]): ThreadItem[] {
   const items: ThreadItem[] = [];
   let tools = 0;
+  let toolKey = '';
   const flush = (): void => {
-    if (tools > 0) items.push({ kind: 'tool', text: `Used ${count(tools, 'tool')}` });
+    if (tools > 0) items.push({ key: toolKey, kind: 'tool', text: `Used ${count(tools, 'tool')}` });
     tools = 0;
   };
-  for (const e of entries) {
+  entries.forEach((e, i) => {
+    const key = `${e.seq ?? `new${i}`}`;
     if (e.kind === 'tool_call') {
+      if (tools === 0) toolKey = `t${key}`;
       tools += 1;
-      continue;
+      return;
     }
-    if (e.kind !== 'message' || (e.role !== 'user' && e.role !== 'assistant')) continue;
-    const text = stripMarkdown(e.content ?? '').trim();
-    if (text === '') continue;
+    if (e.kind === 'artifact' && e.artifactRef?.kind === 'artifact') {
+      flush();
+      const artifactId = e.artifactId!;
+      items.push({ key: `a${artifactId}`, kind: 'artifact', text: e.artifactTitle!, artifactId });
+      return;
+    }
+    if (e.kind !== 'message' || (e.role !== 'user' && e.role !== 'assistant')) return;
+    const text = (e.content ?? '').trim();
+    if (text === '') return;
     flush();
-    items.push(e.role === 'user' ? { kind: 'me', text } : { kind: 'agent', text });
-  }
+    items.push({ key, kind: e.role === 'user' ? 'me' : 'agent', text });
+  });
   flush();
-  return items.slice(-limit);
+  return items;
 }
 
 export interface CallTurn {

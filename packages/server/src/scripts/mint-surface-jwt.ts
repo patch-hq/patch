@@ -4,7 +4,7 @@
 // forced into reject-path-only coverage because there was no fixture/CLI
 // that produced a fully-bootstrapped surface JWT. With this script,
 // web/desktop/mobile/device surfaces can all be exercised end-to-end:
-//   1) generate (or reuse) a user keypair persisted alongside registry.json
+//   1) generate (or reuse) the user keypair at --keypair
 //   2) bootstrap the singleton account in /data/registry.json if absent
 //   3) mint a surface-bound EdDSA-JWT signed by the user private key
 //   4) upsert the surface into the registry
@@ -14,25 +14,19 @@
 //
 // Invocation:
 //   pnpm --filter @patch/server fixtures:mint-surface-jwt \
-//     --account dev-tom --surface mock-device-1 --kind device
+//     --account dev-tom --surface mock-device-1 --kind device \
+//     --data-dir /path/data --keypair /path/fixtures/user-keypair.json
 //
 // NO FALLBACKS: invalid arguments crash; missing data dir crashes; the
 // script never silently picks a default for required fields.
 //
-// IMPORTANT: this script writes a private key seed to disk
-// (`<dataDir>/.user-keypair.json`). It is for the DOCKER TEST STACK ONLY —
+// IMPORTANT: this script writes a private key seed to disk (`--keypair`). It is for the DOCKER TEST STACK ONLY —
 // production user identities live in the user's Claude OAuth bundle.
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-import {
-  generateUserKeypair,
-  loadUserIdentity,
-  mintSurfaceCredential,
-  type SurfaceKind,
-  type UserKeypair,
-} from '@patch/auth';
+import { existsSync, writeFileSync, statSync } from 'node:fs';
+import { mintSurfaceCredential, type SurfaceKind } from '@patch/auth';
 import { Registry } from '../registry.js';
+import { loadOrCreateKeypair } from './fixture-keypair.js';
 
 const AUDIO_KINDS = ['web', 'desktop', 'mobile', 'device'] as const;
 type AudioKind = (typeof AUDIO_KINDS)[number];
@@ -44,6 +38,7 @@ interface CliArgs {
   ttl: number;
   output: string | null;
   dataDir: string;
+  keypair: string;
 }
 
 function fail(msg: string): never {
@@ -96,6 +91,9 @@ function parseArgs(argv: string[]): CliArgs {
     fail(`data dir is not a directory: ${dataDir}`);
   }
 
+  const keypair = args.get('keypair');
+  if (!keypair) fail('--keypair <file> is required (keep it outside --data-dir)');
+
   return {
     account: account!,
     surface: surface!,
@@ -103,6 +101,7 @@ function parseArgs(argv: string[]): CliArgs {
     ttl,
     output: args.get('output') ?? null,
     dataDir: dataDir!,
+    keypair: keypair!,
   };
 }
 
@@ -114,49 +113,6 @@ function parseArgs(argv: string[]): CliArgs {
  */
 function toSurfaceKind(audio: AudioKind): SurfaceKind {
   return audio === 'device' ? 'voice-device' : audio;
-}
-
-const KEYPAIR_FILE = '.user-keypair.json';
-
-interface StoredKeypair {
-  accountLabel: string;
-  publicKey: string;
-  privateKey: string;
-  createdAt: number;
-}
-
-function loadOrCreateKeypair(dataDir: string, accountLabel: string): UserKeypair {
-  const path = join(dataDir, KEYPAIR_FILE);
-  if (existsSync(path)) {
-    const raw = readFileSync(path, 'utf8');
-    const parsed = JSON.parse(raw) as StoredKeypair;
-    if (parsed.accountLabel !== accountLabel) {
-      fail(
-        `keypair at ${path} is bound to account="${parsed.accountLabel}", refusing to mint for account="${accountLabel}"`,
-      );
-    }
-    // Re-derive to verify integrity — loadUserIdentity throws on bad seed.
-    const reloaded = loadUserIdentity(parsed.privateKey);
-    if (reloaded.publicKey !== parsed.publicKey) {
-      fail(`keypair file ${path} corrupted (publicKey mismatch)`);
-    }
-    return { publicKey: parsed.publicKey, privateKey: parsed.privateKey };
-  }
-  // First-time setup. Atomic write.
-  const kp = generateUserKeypair();
-  const tmp = `${path}.tmp.${process.pid}.${Date.now()}`;
-  const stored: StoredKeypair = {
-    accountLabel,
-    publicKey: kp.publicKey,
-    privateKey: kp.privateKey,
-    createdAt: Date.now(),
-  };
-  mkdirSync(dataDir, { recursive: true });
-  writeFileSync(tmp, JSON.stringify(stored, null, 2), { encoding: 'utf8', mode: 0o600 });
-  // Atomic publish via rename — readers see the keypair only after the
-  // rename completes, never a partial write.
-  renameSync(tmp, path);
-  return kp;
 }
 
 export interface MintFixtureResult {
@@ -182,12 +138,13 @@ export async function mintSurfaceFixture(args: {
   kind: AudioKind;
   ttlSeconds?: number;
   dataDir: string;
+  keypairFile: string;
 }): Promise<MintFixtureResult> {
   if (!(AUDIO_KINDS as readonly string[]).includes(args.kind)) {
     throw new Error(`invalid kind: ${args.kind}`);
   }
   const surfaceKind = toSurfaceKind(args.kind);
-  const keypair = loadOrCreateKeypair(args.dataDir, args.account);
+  const keypair = loadOrCreateKeypair(args.keypairFile, args.account);
   const registry = Registry.load(args.dataDir);
   // Dev/test fixture: seed the registry with this script's own keypair so it
   // can mint credentials. Idempotent across re-runs (bootstrap throws once set).
@@ -215,7 +172,7 @@ export async function mintSurfaceFixture(args: {
     accountPublicKey: keypair.publicKey,
     surfaceId: args.surface,
     surfaceKind,
-    keypairFile: join(args.dataDir, KEYPAIR_FILE),
+    keypairFile: args.keypairFile,
   };
 }
 
@@ -227,6 +184,7 @@ async function main(): Promise<void> {
     kind: args.kind,
     ttlSeconds: args.ttl,
     dataDir: args.dataDir,
+    keypairFile: args.keypair,
   });
   const out = JSON.stringify(
     {

@@ -1,56 +1,52 @@
 import React from 'react';
 import { isLogged } from '@patch/wire/rows';
-import { Clock, CloudOff, X } from 'lucide-react-native';
+import { Clock, X } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
-import { WAITING_BUBBLE_TEXT } from '@patch/wire';
-import { notSentDetail, notSentReason } from '@patch/outbox';
 import {
   type ChatEventEntry,
+  type DeliveryState,
   discardChange,
   outbox,
   sendAgain,
-  useLinkDown,
-  useQueueStats,
 } from '@patch/client';
 import { space, textMin, useTheme } from '../../../lib/theme';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { SideThreadMarkers } from './SideThreadMarkers';
 
-/** An outgoing turn's state: upload progress, then a retry for a failed delivery or the pending line. */
-function DeliveryState({
+const row = {
+  alignSelf: 'flex-end',
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: space.sm,
+  marginTop: 2,
+} as const;
+
+/** The one line under a message this phone has not finished sending: its upload, what it waits for, or why it is not sent. */
+function DeliveryLine({
   chatId,
-  entry,
-  hostOnline,
+  localId,
+  state,
 }: {
   chatId: string;
-  entry: ChatEventEntry;
-  hostOnline: boolean;
+  localId: string;
+  state: DeliveryState;
 }): React.ReactElement | null {
   const colors = useTheme();
-  const linkDown = useLinkDown();
-  const localId = entry.localId;
-  if (!localId) return null;
-  if (entry.upload) {
-    if (!entry.upload.failed) {
+  const [showDetails, setShowDetails] = React.useState(false);
+  if (state.upload && (state.phase === 'uploading' || state.phase === 'notSent')) {
+    const { done, total, failed } = state.upload;
+    if (!failed) {
       return (
         <Text
           testID="upload-status"
           style={{ alignSelf: 'flex-end', marginTop: 2, color: colors.ink3, fontSize: textMin }}
         >
-          {`Uploading ${entry.upload.done}/${entry.upload.total}`}
+          {`Uploading ${done}/${total}`}
         </Text>
       );
     }
     return (
-      <View
-        style={{
-          alignSelf: 'flex-end',
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: space.sm,
-          marginTop: 2,
-        }}
-      >
+      <View style={row}>
         <Text testID="upload-status" style={{ color: colors.red, fontSize: textMin }}>
           Not uploaded
         </Text>
@@ -75,87 +71,13 @@ function DeliveryState({
       </View>
     );
   }
-  if (entry.held && !linkDown) {
+  if (state.phase === 'notSent') {
     return (
-      <View
-        style={{
-          alignSelf: 'flex-end',
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: space.sm,
-          marginTop: 2,
-        }}
-      >
-        <Text testID="hook-checking" style={{ color: colors.ink3, fontSize: textMin }}>
-          Checking…
-        </Text>
-        <Pressable
-          testID="hook-cancel"
-          accessibilityRole="button"
-          accessibilityLabel="Cancel message"
-          onPress={() => outbox.discard(chatId, localId)}
-          hitSlop={8}
-        >
-          <X size={14} color={colors.ink3} />
-        </Pressable>
-      </View>
-    );
-  }
-  if (entry.deliveryFailed || (entry.deliveryPending && !entry.transcribing)) {
-    return <Unsent chatId={chatId} localId={localId} hostOnline={hostOnline} />;
-  }
-  if (!entry.transcribing) return null;
-  return (
-    <View
-      style={{
-        alignSelf: 'flex-end',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-        marginTop: 2,
-      }}
-    >
-      <View testID="delivery-pending-icon">
-        <Clock size={textMin} color={colors.ink3} />
-      </View>
-      <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
-        Transcribing…
-      </Text>
-    </View>
-  );
-}
-
-/** A turn the outbox still holds: waiting for the link or the host, or not sent with its reason and what to do. */
-function Unsent({
-  chatId,
-  localId,
-  hostOnline,
-}: {
-  chatId: string;
-  localId: string;
-  hostOnline: boolean;
-}): React.ReactElement | null {
-  const colors = useTheme();
-  const linkDown = useLinkDown();
-  useQueueStats();
-  const turn = outbox.turn(chatId, localId);
-  const reason = turn ? notSentReason(turn) : null;
-  const detail = turn ? notSentDetail(turn) : null;
-  const [showDetails, setShowDetails] = React.useState(false);
-  const row = {
-    alignSelf: 'flex-end',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 2,
-  } as const;
-  if (reason !== null) {
-    return (
-      <View style={{ ...row, gap: space.sm }}>
+      <View style={row}>
         <Text testID="delivery-not-sent" style={{ color: colors.red, fontSize: textMin }}>
-          {`Not sent: ${reason}`}
+          {state.line ? `Not sent: ${state.line}` : 'Not sent'}
         </Text>
-        {detail !== null ? (
+        {state.detail !== null ? (
           <Pressable
             testID="delivery-details-toggle"
             accessibilityRole="button"
@@ -165,9 +87,9 @@ function Unsent({
             <Text style={{ color: colors.red, fontSize: textMin }}>Details</Text>
           </Pressable>
         ) : null}
-        {detail !== null && showDetails ? (
+        {state.detail !== null && showDetails ? (
           <Text testID="delivery-details" style={{ color: colors.ink3, fontSize: textMin }}>
-            {detail}
+            {state.detail}
           </Text>
         ) : null}
         <Pressable
@@ -191,17 +113,29 @@ function Unsent({
       </View>
     );
   }
+  if (state.phase !== 'waiting') return null;
   return (
-    <View style={row}>
+    <View style={{ ...row, gap: 4 }}>
       <View testID="delivery-pending-icon">
-        {linkDown ? (
-          <CloudOff size={textMin} color={colors.ink3} />
-        ) : (
-          <Clock size={textMin} color={colors.ink3} />
-        )}
+        <Clock size={textMin} color={colors.ink3} />
       </View>
       <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
-        {linkDown ? "Sends when you're back online" : hostOnline ? 'Sending…' : WAITING_BUBBLE_TEXT}
+        {state.line}
+      </Text>
+    </View>
+  );
+}
+
+/** A voice note awaiting its words. */
+function Transcribing(): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <View style={{ ...row, gap: 4 }}>
+      <View testID="delivery-pending-icon">
+        <Clock size={textMin} color={colors.ink3} />
+      </View>
+      <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
+        Transcribing…
       </Text>
     </View>
   );
@@ -211,16 +145,19 @@ function Unsent({
 export function MessageFooter({
   chatId,
   entry,
-  hostOnline,
+  delivery,
 }: {
   chatId: string;
   entry: ChatEventEntry;
-  hostOnline: boolean;
+  delivery: DeliveryState | null;
 }): React.ReactElement {
   return (
     <>
       {isLogged(entry) ? <SideThreadMarkers chatId={chatId} seq={entry.seq} /> : null}
-      <DeliveryState chatId={chatId} entry={entry} hostOnline={hostOnline} />
+      {entry.transcribing ? <Transcribing /> : null}
+      {delivery && entry.localId ? (
+        <DeliveryLine chatId={chatId} localId={entry.localId} state={delivery} />
+      ) : null}
       {entry.hookAdvise && entry.hookAdvise.length > 0 ? (
         <View testID="hook-advise-group" style={{ marginTop: space.xs }}>
           {entry.hookAdvise.map((a) => (

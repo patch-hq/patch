@@ -71,7 +71,7 @@
 //      already-uploaded files rather than uploading again."
 //
 // NO FALLBACK: a missing/invalid credential → 401; an unknown chat/draft →
-// 404; the host being silent → 504; a host-side write failure → 502. The
+// 404; the host offline → 503 `host_offline` with its id; the host being silent → 504; a host-side write failure → 502. The
 // attachment is NEVER silently dropped.
 
 import {
@@ -97,9 +97,11 @@ import {
 import type { Registry } from './registry.js';
 import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
+import type { RefuseAway } from './host-away-refusal.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 import { authed } from './http/authed.js';
+import { serveContent } from './http/content.js';
 
 const STORE_REQUEST_TIMEOUT_MS = 30_000;
 /** Reject files larger than this before spending a host round-trip on them. */
@@ -125,73 +127,6 @@ function isPlainDraftId(draftId: string | undefined): draftId is string {
 /** `image/*` → inline picture; everything else → file chip (spec § Composer). */
 function kindForMime(mime: string): AttachmentKind {
   return mime.toLowerCase().startsWith('image/') ? 'image' : 'file';
-}
-
-/** RFC 5987 ext-value: percent-encode everything outside attr-char. */
-function encodeRFC5987(value: string): string {
-  return encodeURIComponent(value).replace(
-    /['()*]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-}
-
-/**
- * What the serve-back is willing to echo back as a Content-Type, and therefore
- * what it will render `inline`.
- *
- * The stored `mimeType` is whatever the uploader's multipart part CLAIMED, and
- * the serve-back is unauthenticated and sits on the SPA's own origin — the one
- * holding the surface credential. Reflecting that claim verbatim with `inline`
- * meant a file uploaded as `text/html` was a program running in that origin.
- * `artifacts.ts` next door spells out the same danger and answers it with a
- * sandbox CSP; this route had nothing.
- *
- * So: a short allow-list of types that are DATA in every renderer, echoed as
- * given; anything else is served as `application/octet-stream` with
- * `attachment`, which downloads rather than renders. `nosniff` rides on every
- * response so the browser cannot recover a richer type from the bytes.
- *
- * SVG is the awkward one and gets its own answer. It IS a real image — the
- * transcript renders image attachments with `<img src>`, so downgrading it would
- * just show a broken picture — but it is also a scriptable DOCUMENT when you
- * navigate straight at it, which is exactly what this route's URL is. Script in
- * an SVG never runs inside an `<img>`, so keeping the type costs nothing there,
- * and the sandbox CSP covers the navigation case by putting the document in an
- * opaque origin that cannot read the SPA's credential. A CSP on a subresource
- * response is ignored, so the `<img>` path is untouched.
- */
-const INLINE_SAFE_MIME = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/jpg',
-  'image/gif',
-  'image/webp',
-  'image/avif',
-  'image/bmp',
-  'image/x-icon',
-  'image/vnd.microsoft.icon',
-  'image/heic',
-  'image/heif',
-  'application/pdf',
-  'text/plain',
-]);
-
-interface ServedType {
-  type: string;
-  disposition: 'inline' | 'attachment';
-  /** Set only where the type is renderable but scriptable on navigation. */
-  csp?: string;
-}
-
-function servedContentType(mimeType: string): ServedType {
-  // Strip any parameters (`text/html; charset=utf-8`) before deciding.
-  const base = (mimeType.split(';')[0] ?? '').trim().toLowerCase();
-  if (base === 'image/svg+xml') return { type: base, disposition: 'inline', csp: 'sandbox' };
-  if (INLINE_SAFE_MIME.has(base)) return { type: base, disposition: 'inline' };
-  if (base.startsWith('video/') || base.startsWith('audio/')) {
-    return { type: base, disposition: 'inline' };
-  }
-  return { type: 'application/octet-stream', disposition: 'attachment' };
 }
 
 interface AttachmentSidecar {
@@ -226,39 +161,25 @@ function deleteStoredFile(dir: string, id: string): void {
   }
 }
 
-/** Stream a stored attachment back, with the hardened content-type handling
- *  (`servedContentType`) shared by the composer-draft and new-chat-draft GETs. */
+/** Stream a stored attachment back. `mimeType` is whatever the uploader's
+ *  multipart part claimed. */
 async function sendStored(
   reply: import('fastify').FastifyReply,
   dataPath: string,
   sidecar: AttachmentSidecar,
   width?: number,
 ): Promise<import('fastify').FastifyReply> {
-  const served = servedContentType(sidecar.mimeType);
   const thumb =
     width !== undefined && isResizable(sidecar.mimeType)
       ? await resizeImage(readFileSync(dataPath), sidecar.mimeType, width)
       : undefined;
-  return (
-    reply
-      .code(200)
-      .header('content-type', served.type)
-      .header('content-length', String(thumb ? thumb.byteLength : statSync(dataPath).size))
-      // Never let the browser recover a richer (scriptable) type from the
-      // bytes after we have decided what this is.
-      .header('x-content-type-options', 'nosniff')
-      .headers(served.csp ? { 'content-security-policy': served.csp } : {})
-      // `inline` so images render in-page; anything not on the safe list
-      // downloads instead. The filename rides either way.
-      // A header value can't carry chars past U+00FF (Node throws), so
-      // `filename` gets an ASCII stand-in and `filename*` the real name.
-      .header(
-        'content-disposition',
-        `${served.disposition}; filename="${sidecar.name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; ` +
-          `filename*=UTF-8''${encodeRFC5987(sidecar.name)}`,
-      )
-      .send(thumb ?? createReadStream(dataPath))
-  );
+  if (!thumb) reply.header('content-length', statSync(dataPath).size);
+  return serveContent(reply, {
+    body: thumb ?? createReadStream(dataPath),
+    type: sidecar.mimeType,
+    cacheControl: 'private, no-cache',
+    filename: sidecar.name,
+  });
 }
 
 function multipartError(reply: import('fastify').FastifyReply, message: string): unknown {
@@ -270,6 +191,9 @@ export interface AttachmentRoutesDeps {
   registry: Registry;
   roster: Roster;
   hostLink: HostLink;
+  /** The host is known to be gone, as opposed to restarting or between two sockets. */
+  isHostOffline: (hostId: string) => boolean;
+  refuseAway: RefuseAway;
   idGenerator: () => string;
   /** Root the server writes its serving-copies under: `<dir>/<chatId>/<id>`. */
   attachmentsDir: string;
@@ -440,8 +364,10 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
 
       // NO SILENT FALLBACK (mirrors /voice/note): an attachment for an unknown
       // chatId must be rejected, not stored-then-orphaned.
-      if (!(await deps.roster.get(chatId))) {
-        return reply.code(404).send({ error: `chat not found: ${chatId}` });
+      const chat = await deps.roster.get(chatId);
+      if (!chat) return reply.code(404).send({ error: `chat not found: ${chatId}` });
+      if (deps.isHostOffline(chat.hostId)) {
+        return reply.code(503).send(deps.refuseAway(chat.hostId));
       }
 
       const id = deps.idGenerator();
@@ -686,8 +612,10 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         if (!chatId || chatId.length === 0) {
           return reply.code(400).send({ error: 'chatId is required' });
         }
-        if (!(await deps.roster.get(chatId))) {
-          return reply.code(404).send({ error: `chat not found: ${chatId}` });
+        const chat = await deps.roster.get(chatId);
+        if (!chat) return reply.code(404).send({ error: `chat not found: ${chatId}` });
+        if (deps.isHostOffline(chat.hostId)) {
+          return reply.code(503).send(deps.refuseAway(chat.hostId));
         }
         const attachments = deps.newChatAttachments.get(draftId);
         const srcDir = join(deps.newChatDraftAttachmentsDir, draftId);

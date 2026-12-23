@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   McpServerConfig,
   mcpServerSummary,
+  claudeMcpScope,
+  claudeMcpState,
+  mcpNeedsSignIn,
   mcpToolsAcrossHosts,
   mcpServerProblem,
   voiceToolCount,
@@ -168,6 +171,19 @@ describe('mcpToolsAcrossHosts', () => {
     expect(mcpServerProblem(readings['x'])).toBe('no npx (on a, c)');
   });
 
+  it('leaves a host that is not named out of the hosts it lists', () => {
+    const readings = mcpToolsAcrossHosts([
+      { label: null, mcpTools: { x: { error: 'no npx' } } },
+      { label: 'b', mcpTools: { x: ok } },
+    ]);
+    expect(mcpServerProblem(readings['x'])).toBe('no npx');
+    expect(
+      mcpServerProblem(
+        mcpToolsAcrossHosts([{ label: null, mcpTools: { x: { error: 'e' } } }])['x'],
+      ),
+    ).toBe('e');
+  });
+
   it('says the problem plainly when no host got the tools, and has none when all did', () => {
     const failed = mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: { error: 'e' } } }]);
     expect(mcpServerProblem(failed['x'])).toBe('e');
@@ -188,5 +204,45 @@ describe('Screens and TV groups follow the experiment', () => {
       0,
     );
     expect(on - off).toBe(hidden);
+  });
+});
+
+describe('Claude Code server rows', () => {
+  const refused = mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: { needsAuth: true } } }])['x'];
+  const ok = mcpToolsAcrossHosts([
+    { label: 'a', mcpTools: { x: { tools: [{ name: 't', description: '' }] } } },
+  ])['x'];
+
+  it('needs sign-in only while refused and holding no credential', () => {
+    expect(mcpNeedsSignIn(refused, false)).toBe(true);
+    expect(mcpNeedsSignIn(refused, true)).toBe(false);
+    expect(mcpNeedsSignIn(ok, false)).toBe(false);
+    expect(mcpNeedsSignIn(undefined, false)).toBe(false);
+  });
+
+  it('states why a server is unusable before anything else', () => {
+    expect(claudeMcpState({ problem: 'sends custom headers', on: true }, ok, true)).toEqual({
+      text: 'sends custom headers',
+      error: true,
+    });
+    expect(claudeMcpState({ on: true }, refused, false)).toEqual({
+      text: 'Needs sign-in',
+      error: false,
+    });
+    expect(claudeMcpState({ on: true }, ok, false)).toEqual({ text: '1 tool', error: false });
+    expect(claudeMcpState({ on: true }, undefined, false).text).toBe('Reading tools…');
+    expect(claudeMcpState({ on: false }, undefined, false).text).toBe('Off');
+    expect(
+      claudeMcpState(
+        { on: true },
+        mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: { error: 'no npx' } } }])['x'],
+        false,
+      ),
+    ).toEqual({ text: 'no npx', error: true });
+  });
+
+  it('names the scope by the project folder', () => {
+    expect(claudeMcpScope({ file: 'claude' })).toBe('User');
+    expect(claudeMcpScope({ file: 'project', folder: '/work/app/' })).toBe('Project app');
   });
 });

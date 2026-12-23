@@ -44,7 +44,7 @@ export function buildSupportArea(
     registry,
     presence: core.presence,
     deviceLogs: deps.deviceLogs,
-    hostLog: { registry, hostLink, hostFiles: deps.hostFiles },
+    hostLog: { registry, hostLink, hostFiles: deps.hostFiles, refuseAway: core.refuseAway },
     hosts: () =>
       deps.hub.hosts().map((h) => ({
         hostId: h.hostId,

@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { ChevronDown } from 'lucide-react-native';
 import {
   hostNameOf,
+  useHostName,
   usePresenceStore,
   withAction,
   withActionKind,
@@ -10,11 +11,10 @@ import {
   withModel,
   type JobDraft,
 } from '@patch/client';
-import { errorCopy, folderName } from '@patch/wire';
+import { folderName } from '@patch/wire';
 import { useAccountChoice } from '../../lib/useAccountChoice';
 import { useRosterRows } from '../../stores/rosterIndex';
 import { useFolderStore } from '../../stores/folderStore';
-import { useUiStore } from '../../stores/uiStore';
 import { buildRecentFolders } from '../../lib/folderPicker';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { FolderPickerSheet } from '../FolderPickerSheet';
@@ -41,11 +41,15 @@ function FolderPicker({ draft, update }: SectionProps) {
   const pickerHosts = React.useMemo(
     () =>
       Object.values(hosts)
-        .map((h) => ({ hostId: h.hostId, name: hostNameOf(h, h.hostId), online: h.online }))
+        .flatMap((h) => {
+          const name = hostNameOf(h);
+          return name === null ? [] : [{ hostId: h.hostId, name, online: h.online }];
+        })
         .sort((x, y) => x.name.localeCompare(y.name)),
     [hosts],
   );
   const { action } = draft;
+  const selectedHost = useHostName(action.type === 'message' ? '' : action.hostId);
   if (action.type === 'message') return null;
   const { hostId, folder } = action;
   return (
@@ -73,7 +77,7 @@ function FolderPicker({ draft, update }: SectionProps) {
         >
           {folder === ''
             ? 'Choose a folder…'
-            : `${folderName(folder)}${hostId ? ` · ${hostNameOf(hosts[hostId], hostId)}` : ''}`}
+            : `${folderName(folder)}${selectedHost === null ? '' : ` · ${selectedHost}`}`}
         </Text>
         <ChevronDown size={14} color={colors.ink3} />
       </Pressable>
@@ -84,13 +88,8 @@ function FolderPicker({ draft, update }: SectionProps) {
         currentHostId={hostId || null}
         selected={hostId && folder ? { hostId, folder } : null}
         onPick={(id, picked) => {
-          const h = hosts[id];
-          if (h && !h.online) {
-            useUiStore
-              .getState()
-              .pushError(errorCopy.title('hostOffline'), { detail: hostNameOf(h, id) });
-            return;
-          }
+          // An offline host is listed as offline and cannot be chosen.
+          if (hosts[id]?.online === false) return;
           update((d) => withAction(d, { hostId: id, folder: picked }));
           setOpen(false);
         }}

@@ -731,8 +731,8 @@ installer does not carry. The host downloads them on demand,
 per host, driven from the app. The VAD model stays off this list — it is ~2 MB
 and ships in the artifact (§ Installation). Two entry points:
 
-- Settings → Hosts → components lists each optional component with its size and
-  state (`not installed`, `downloading`, `installed`, `failed`) and install and
+- Settings → Hosts → components (always shown: dictation, alerts and Read aloud use
+  them as well as calls) lists each optional component with its size and state (`not installed`, `downloading`, `installed`, `failed`) and install and
   remove controls.
 - Starting a meeting on a host with no speech set up asks which route to take
   (§ Speech set-up). Pressing the mic on a host whose voice components are missing asks once —
@@ -1540,11 +1540,11 @@ mcpServers: {
 
 The SDK launches that script as a child process for the duration of the query. The MCP child reads `PATCH_CHAT_ID` from env on startup and tags every tool call with it. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_HOST_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
 
-Auth is the same for every caller of the socket (§ Control IPC): the MCP child is given `PATCH_HOST_LOCAL_KEY` alongside `PATCH_CHAT_ID` and presents it as a `Bearer` on each call. Host, MCP child and the agent's query all run as the same user on the same host, so the key is defence in depth over the `0600` socket rather than a trust boundary in itself. The host still identifies the child by the env it set, not by the key.
+Auth is the same for every caller of the socket (§ Control IPC): the MCP child is given `PATCH_HOST_LOCAL_KEY_FILE`, the key's path, alongside `PATCH_CHAT_ID`, and presents the file's current value as a `Bearer` on each call. Host, MCP child and the agent's query all run as the same user on the same host, so the key is defence in depth over the `0600` socket rather than a trust boundary in itself. The host still identifies the child by the env it set, not by the key.
 
 Identity is plumbing, not call-time. Each query gets a fresh MCP child with `PATCH_CHAT_ID` baked into env. The chat agent doesn't pass its own ID, the model doesn't echo it, no header parsing — the MCP child knows which chat it is from the moment it boots.
 
-No mutation of `~/.claude.json`. The user's agent config stays untouched. Patch's MCP exists for the lifetime of patch-driven queries.
+Patch writes Claude Code's config only when the user edits or removes one of Claude Code's MCP servers in Settings (§ Claude Code's MCP servers below), and then only that server's entry. Patch's own MCP exists for the lifetime of patch-driven queries.
 
 No tool-surface scoping. Every chat gets every tool. A coding chat can in principle call `patch_spawn` or `patch_job_create`; nothing in its prompt will steer it there.
 
@@ -1554,14 +1554,27 @@ A group of Patch's own tools switched off for agents (`agentToolGroupsOff`, Sett
 
 By default a fresh host adds nothing beyond `patch` itself — Settings → MCP seeds a host with the `playwright` + `chrome-devtools` pair `disabled`, so nothing but `patch` reaches a chat until a user turns one on.
 
-Two more sources feed the same `mcpServers` option, both merged in by the host rather than left to the SDK (which does not merge them itself):
+Every query sets `strictMcpConfig`, so Claude Code adds no server of its own: a chat's tools are `patch`, the servers in Settings → Tools (MCP) that are switched on, and Claude Code's servers shown there and switched on. The SDK is handed these inline; a chat's private `CLAUDE_CONFIG_DIR` (`claudeSpawn.ts`) holds only its transcript, trust and links to the user's skills and settings, so it never carried the user's `mcpServers`.
 
-- The host's own list (Settings → MCP, `harnessMcpServers` in `host.json`) — servers the USER told Patch to add, editable through Patch's own settings tools, never by hand-editing a file. Only the `enabled` entries reach a chat.
-- Claude Code's own config — servers the user already told the `claude` CLI to add, outside Patch entirely: `~/.claude/settings.json` → `mcpServers`, `~/.claude.json`'s global and per-project `mcpServers`, and a project's `.mcp.json`, the last gated on that project already appearing in `~/.claude.json`'s `enabledMcpjsonServers` (i.e. a human has trust-approved it on this host at some point — an unapproved `.mcp.json` entry is not one Claude's own process would run unattended either, so Patch doesn't run it unattended). Read-only, same as the "no mutation" rule above.
+The host's own list (Settings → MCP, `harnessMcpServers`) is the servers the USER told Patch to add, editable through Patch's own settings tools. Only the `enabled` entries reach a chat. A server in it is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` and `voiceOff`; `enabled` is the agent's switch.
 
-A server in the host's list is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` (the voice has its tools) and `voiceOff` (the tool names turned off for it); `enabled` is the agent's switch. Servers Claude Code's own config names are the agent's only.
+### Claude Code's MCP servers
 
-Merge order into a chat's `mcpServers`: `patch`, then Claude Code's own discovered servers, then the host's enabled list — a name in both wins from the host's list, since that is the one the user can see and edit inside Patch.
+The servers the user already told the `claude` CLI to add are shown, per host, in Settings → Tools (MCP) and are the host's to read:
+
+- `~/.claude/settings.json` → `mcpServers` (user scope);
+- the global `mcpServers` and each `projects[<folder>].mcpServers` in Claude Code's global config (user and project scope). That file is `.claude.json` in the real `CLAUDE_CONFIG_DIR` when one is set, else `~/.claude.json`;
+- a project's `.mcp.json`, only for names in that project's `enabledMcpjsonServers` (a human trust-approved it in the `claude` CLI; an unapproved entry is not one Claude's own process would run unattended).
+
+The host reads every scope and every project, not one folder, and reports the list in its description (`claudeMcp`, `03-wire-protocol.md`). Each entry carries its name, its origin (which file, and which project), the command or address it is reached by, whether the host has it switched on, and why it cannot be loaded when it cannot (SSE transport, custom headers, no command or address). An entry that cannot be loaded is shown with the reason and is never handed to a chat. The host reads the files again when a chat starts and when one of them changes (a file watcher, with changes compared by content because Claude Code rewrites its global config constantly), and announces only a change in the servers.
+
+A stdio entry that runs `mcp-remote <url>` is a remote server at that URL. It is never started: Patch reaches the URL itself, and the sign-in a bridge would have opened in a browser is Patch's own, run by the server with the credential shared by every host (`01-server.md` § Settings, `mcpOAuth`). Patch holds one sign-in per address, so a second bridge to an address with its own environment or flags (a second account through `MCP_REMOTE_CONFIG_DIR`) is shown as unusable rather than borrowing the first one's account; a bridge run with `--transport sse…` is unsupported like an SSE entry.
+
+A server is switched on or off per host and name (`claudeMcpOff` in `host.json`, changed by `host.settings`'s `claudeMcpSet`). It starts on; Patch never writes Claude's files to switch one. What a chat in folder F gets from Claude Code's config is: the user-scope servers, the servers of F's project, and F's trusted `.mcp.json` servers, the later overriding the earlier by name (project over user); minus the ones switched off, the ones that cannot be loaded, and a remote one that needs sign-in and has no credential. A name in the host's own list wins over the same name here. This is one rule, `activeFor` in `claudeMcp/index.ts`, used for a chat's agent and for MCP Apps; Claude Code's servers are the agent's only, never the voice's.
+
+A remote server needs sign-in when the host's read of it was refused (HTTP 401) and Patch holds no credential for its address (`mcpOAuth` or `mcpTokens`). Such a server is not handed to a chat; signing in (a click, never automatic) makes the credential appear in the snapshot and the server joins the next message with no further step. The host reads a remote server's tools with a plain HTTP request; nothing opens a browser.
+
+Editing. The user can change or remove one of these servers. `host.claude_mcp_save` and `host.claude_mcp_remove` name the server, its origin and, for a save, the new command or address. The host reads the file, changes only that server's entry (every other key, and any key of the entry the editor does not own, is kept as it was), and writes it back the way Claude Code does: under Claude Code's own lock (`<file>.lock`, taken with `proper-lockfile`, which Claude Code uses around its writes), to a temporary file in the same directory renamed over it, with the same mode. A file that does not parse is refused and left as it is. A save of an entry that is a bridge keeps the bridge's shape. A failed write is refused to the surface that asked, with why. Adding a server to Claude Code's config is not done from Patch. A chat that is running takes the change with its next message, since its servers are handed to it then.
 
 ## Control IPC (local CLI ↔ host)
 
@@ -1584,6 +1597,8 @@ Merge order into a chat's `mcpServers`: `patch`, then Claude Code's own discover
 | `/claude-settings`               | GET  | This host's Claude Code settings.json text and memory entries                  |
 | `/claude-settings/memory/delete` | POST | Delete one memory entry                                                        |
 | `/claude-settings`               | POST | Replace settings.json with `{text}`; text that is not a JSON object is refused |
+| `/claude-mcp/save`               | POST | Change one of Claude Code's MCP servers in its config                          |
+| `/claude-mcp/remove`             | POST | Remove one of Claude Code's MCP servers from its config                        |
 | `/update`                        | POST | Apply an available host update                                                 |
 
 Below the chat endpoints, the socket carries every host-scoped control of
@@ -1600,7 +1615,7 @@ revoking one.
 
 Requests carry a `Bearer` local key — a defence-in-depth measure over the OS-level same-host/same-user trust the `0600` socket already provides (cheap to add, closes the case where another local process can reach the socket). When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
 
-The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. It passes the current value as `PATCH_HOST_LOCAL_KEY` in the environment of the children it starts, and every other caller on that host — the CLI a person runs there — reads the file, which the fixed path under `~/.patch` makes findable without discovery.
+The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. Every caller on that host reads the file: the children it starts are given only its path, as `PATCH_HOST_LOCAL_KEY_FILE`, because a value in their launch config shows in the process list; the CLI a person runs there finds it at the fixed path under `~/.patch` without discovery.
 
 ## Terminal sessions
 

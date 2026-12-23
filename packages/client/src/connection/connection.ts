@@ -4,7 +4,6 @@ import {
   HistoryLedger,
   encode,
   isDurable,
-  restartingVersion,
   type WireEvent,
 } from '@patch/wire';
 import { connectionPlatform, credentialPlatform } from '../platform.js';
@@ -39,13 +38,25 @@ const CORE_EVENT_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 export type LinkState = 'connecting' | 'connected' | 'reconnecting' | 'offline';
+
+/**
+ * The link as the connection derives it, published whole: it is the one writer of these three facts.
+ * `connected` means the server has greeted this device. `updating`: the server announced a restart and
+ * the greeting has not come yet. `dialFailed`: a socket was lost before any greeting since the link was last up.
+ */
+export interface LinkStatus {
+  state: LinkState;
+  updating: boolean;
+  dialFailed: boolean;
+}
 export type AuthOk = EventOf<'auth.ok'>;
 
 /** What a feature may learn of the link. Wire events are owned through the registry; these are the connection's own facts. */
 export interface LinkHooks {
   /** `connect()` was called. */
   started?(): void;
-  state?(state: LinkState): void;
+  link?(link: LinkStatus): void;
+  /** A socket reached OPEN. Not a connection: the server has not greeted it. */
   opened?(url: string): void;
   /**
    * Every socket close, including a failed dial and a teardown. `current`: it was the live socket, not one already
@@ -58,8 +69,9 @@ export interface LinkHooks {
     current: boolean;
     dropped: boolean;
   }): void;
-  restarting?(restart: { version: string | null; at: number } | null): void;
   retryAt?(at: number | null): void;
+  /** The open socket answered `proveLink`. */
+  proven?(): void;
   /** The server greeted us: the connection has started the heartbeat, announced the open chat and resumed the feed. */
   authenticated?(ok: AuthOk): void;
   /** The feed holds nothing this device can continue from: reload the chat index. */
@@ -96,7 +108,8 @@ export class Connection {
   private focusSource: (() => string | null) | null = null;
   private ws: WebSocket | null = null;
   private closed = true;
-  private state: LinkState | null = null;
+  private link: LinkStatus | null = null;
+  private greeted = false;
   private stopActive: (() => void) | null = null;
   private serverVersion: string | undefined;
   private serverTooOld = false;
@@ -120,11 +133,12 @@ export class Connection {
     this.liveness = new Liveness({
       ...link,
       dead: () => this.forceReconnect('no traffic from the server'),
+      alive: () => this.emit('proven'),
     });
     this.redial = new Redial({
       dial: () => this.dial(),
       retryAt: (at) => this.emit('retryAt', at),
-      restartOver: () => this.emit('restarting', null),
+      restartOver: () => this.publish({ updating: false }),
       dialTimedOut: () => {
         console.warn('[patch] connect attempt timed out, redialling');
         this.reconnectNow();
@@ -133,7 +147,7 @@ export class Connection {
     this.credentials = new Credentials({
       isClosed: () => this.closed,
       end: () => this.end(),
-      reconnecting: () => this.setState('reconnecting'),
+      reconnecting: () => this.publish({ state: 'reconnecting' }),
       redialNow: () => this.reconnectNow(),
       redialLater: () => this.redial.schedule(),
     });
@@ -197,7 +211,7 @@ export class Connection {
   connect(): void {
     if (this.stopActive !== null) return;
     this.closed = false;
-    this.state = null;
+    this.link = null;
     this.emit('started');
     this.dial();
     this.stopActive = connectionPlatform().appActive.subscribe((active) =>
@@ -216,7 +230,7 @@ export class Connection {
     this.stopActive = null;
     this.ws?.close();
     this.ws = null;
-    this.setState('offline');
+    this.publish({ state: 'offline' });
     this.emit('stopped');
   }
 
@@ -235,23 +249,34 @@ export class Connection {
   reconnectNow(): void {
     if (this.closed) return;
     this.redial.redialNow();
-    this.liveness.stop();
-    const existing = this.ws;
-    this.ws = null;
-    try {
-      existing?.close();
-    } catch {
-      // Closing a socket that already died can throw; it is being replaced either way.
-    }
+    this.abandonSocket();
     this.dial();
   }
 
-  /** The socket looks open but nothing is coming back: redial, which re-registers this surface and redelivers what is pending. */
+  /** The device has a network again: a dial that failed without one says nothing about the server, so dial afresh. */
+  networkReturned(): void {
+    if (this.closed || this.isOpen) return;
+    this.publish({ dialFailed: false });
+    this.reconnectNow();
+  }
+
+  /** Something suggests the link is gone (a request got no answer): it must answer a heartbeat or be dropped. */
+  proveLink(): void {
+    this.liveness.probe();
+  }
+
+  /**
+   * The socket looks open but nothing is coming back: drop it and redial after the backoff, which re-registers
+   * this surface and redelivers what is pending. Waiting matters: a server too slow to answer is not helped by a
+   * fresh dial and everything that follows it.
+   */
   forceReconnect(reason: string): boolean {
     if (!this.isOpen) return false;
     console.warn(`[patch] forcing WS reconnect: ${reason}`);
-    this.setState('reconnecting');
-    this.reconnectNow();
+    this.publish({ state: 'reconnecting' });
+    this.abandonSocket();
+    this.options.ledger.socketClosed();
+    this.redial.schedule();
     return true;
   }
 
@@ -294,10 +319,34 @@ export class Connection {
       this.options.ledger.dropWatch(this.feed.held());
   }
 
-  private setState(state: LinkState): void {
-    if (this.state === state) return;
-    this.state = state;
-    this.emit('state', state);
+  private publish(change: Partial<LinkStatus>): void {
+    const prev = this.link;
+    const next: LinkStatus = {
+      state: 'connecting',
+      updating: false,
+      dialFailed: false,
+      ...prev,
+      ...change,
+    };
+    if (
+      prev?.state === next.state &&
+      prev.updating === next.updating &&
+      prev.dialFailed === next.dialFailed
+    )
+      return;
+    this.link = next;
+    this.emit('link', next);
+  }
+
+  private abandonSocket(): void {
+    this.liveness.stop();
+    const existing = this.ws;
+    this.ws = null;
+    try {
+      existing?.close();
+    } catch {
+      // Closing a socket that already died can throw; it is being replaced either way.
+    }
   }
 
   private emit<K extends keyof LinkHooks>(
@@ -317,7 +366,9 @@ export class Connection {
       return;
     }
     // Once connected and dropped the surface stays reconnecting/offline through the redials.
-    if (this.state !== 'reconnecting' && this.state !== 'offline') this.setState('connecting');
+    if (this.link?.state !== 'reconnecting' && this.link?.state !== 'offline')
+      this.publish({ state: 'connecting' });
+    this.greeted = false;
     const url = platform.socketUrl();
     const ws = new WebSocket(url);
     this.ws = ws;
@@ -331,7 +382,6 @@ export class Connection {
       this.redial.clearDialWatch();
       this.liveness.inbound();
       ws.send(encode(platform.hello(credential)));
-      this.setState('connected');
       this.emit('opened', url);
     };
 
@@ -371,20 +421,24 @@ export class Connection {
 
     if (this.credentials.atClose(close.code, close.reason)) return;
     if (this.serverTooOld) {
-      this.setState('offline');
+      this.publish({ state: 'offline' });
       this.redial.schedule(TOO_OLD_RETRY_MS);
       return;
     }
     if (close.code === CLOSE_CLIENT_TOO_OLD) {
-      this.setState('offline');
+      this.publish({ state: 'offline' });
       const { retryMs } = connectionPlatform().clientUpdate.tooOld();
       if (retryMs === null) this.end();
       else this.redial.schedule(retryMs);
       return;
     }
-    this.setState('reconnecting');
-    if (close.code === CLOSE_SERVER_RESTARTING) {
-      this.emit('restarting', { version: restartingVersion(close.reason), at: Date.now() });
+    const restarting = close.code === CLOSE_SERVER_RESTARTING;
+    this.publish({
+      state: 'reconnecting',
+      ...(restarting ? { updating: true } : {}),
+      ...(this.greeted ? {} : { dialFailed: true }),
+    });
+    if (restarting) {
       this.redial.restarting();
       this.dial();
       return;
@@ -399,7 +453,7 @@ export class Connection {
     this.liveness.stop();
     this.ws?.close();
     this.ws = null;
-    this.setState('offline');
+    this.publish({ state: 'offline' });
     this.emit('stopped');
   }
 
@@ -426,6 +480,8 @@ export class Connection {
     platform.report.endCondition(SERVER_TOO_OLD);
     this.serverVersion = ok.serverVersion;
     this.redial.greeted();
+    this.greeted = true;
+    this.publish({ state: 'connected', updating: false, dialFailed: false });
     credentialPlatform()
       .ensureDeviceKey()
       .catch((error: unknown) =>
@@ -443,7 +499,7 @@ export class Connection {
   private route(event: WireEvent): void {
     switch (event.type) {
       case 'surface.heartbeat_ack':
-        return this.liveness.acked();
+        return;
       case 'auth.ok':
         return this.authenticated(event);
       case 'auth.revoked':

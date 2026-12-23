@@ -170,7 +170,6 @@ function normalise(raw: Array<Record<string, unknown>>): JobShape[] {
 
 export default function Jobs(): React.ReactElement {
   const router = useRouter();
-  const triageOn = useExperimental('experimentalTriage');
   const inboxOn = useExperimental('experimentalInbox');
   const colors = useTheme();
   // The status-bar strip matches this screen's white top bar (spec/15 § Safe area).
@@ -197,7 +196,13 @@ export default function Jobs(): React.ReactElement {
   // hostId until it has reported one — same source and shape as the job
   // editor's own `hostNames` (spec/15 § Jobs screen).
   const hostNames = React.useMemo(
-    () => Object.fromEntries(Object.entries(hosts).map(([id, h]) => [id, hostNameOf(h, id)])),
+    () =>
+      Object.fromEntries(
+        Object.entries(hosts).flatMap(([id, h]) => {
+          const name = hostNameOf(h);
+          return name === null ? [] : [[id, name]];
+        }),
+      ),
     [hosts],
   );
 
@@ -327,26 +332,6 @@ export default function Jobs(): React.ReactElement {
               >
                 <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
                   Inbox
-                </Text>
-              </Pressable>
-            ) : null}
-            {triageOn ? (
-              <Pressable
-                onPress={() => router.push('/triage' as Href)}
-                testID="triage-open"
-                accessibilityRole="button"
-                accessibilityLabel="Triage"
-                style={{
-                  paddingVertical: space.xs,
-                  paddingHorizontal: space.sm,
-                  marginRight: space.sm,
-                  borderRadius: radii.radius,
-                  borderWidth: 1,
-                  borderColor: colors.divider,
-                }}
-              >
-                <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
-                  Triage
                 </Text>
               </Pressable>
             ) : null}

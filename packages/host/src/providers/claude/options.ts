@@ -34,6 +34,8 @@ import {
 // → `assistant_delta` envelopes → live `chat.message_delta` fan-out.
 export const SHARED_OPTS = {
   includePartialMessages: true as const,
+  // Claude Code adds no MCP server of its own: a chat has Patch's `patch` server and the servers Settings shows (spec/02 § MCP server).
+  strictMcpConfig: true as const,
 };
 
 /**

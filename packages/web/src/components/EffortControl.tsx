@@ -14,13 +14,7 @@ import { type JSX } from 'react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { Brain } from 'lucide-react';
 import { type EffortLevel, modelSupportsEffort, errorCopy } from '@patch/wire';
-import {
-  hostNameOf,
-  isRunning,
-  useChatStore,
-  usePendingConfirm,
-  usePresenceStore,
-} from '@patch/client';
+import { useHostName, isRunning, useChatStore, usePendingConfirm } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { MenuButton } from './MenuButton.js';
 import { getActiveWs } from '../api/ws.js';
@@ -44,12 +38,15 @@ export function EffortControl({ chatId }: { chatId: string }): JSX.Element | nul
 function Control({ chatId }: { chatId: string }): JSX.Element {
   const row = useChatStore((s) => s.chats[chatId])!;
   const pushError = useUiStore((s) => s.pushError);
-  const hostLabel = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId).trim());
+  const hostLabel = useHostName(row.hostId);
   // spec/04 § Effort — held as pending until the host confirms it on `chat.state`.
   const pending = usePendingConfirm<EffortLevel | null>({
     settled: (value) => row.effort === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
-    onFail: () => pushError(errorCopy.title('effortNotSwitched'), { detail: hostLabel }),
+    onFail: () =>
+      pushError(errorCopy.title('effortNotSwitched'), {
+        ...(hostLabel ? { detail: hostLabel } : {}),
+      }),
   });
 
   const current = pending.shown(row.effort);

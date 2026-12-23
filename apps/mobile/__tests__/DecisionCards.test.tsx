@@ -16,7 +16,12 @@ import {
 import { api } from '../src/api/rest';
 import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
 import { useChatStore } from '@patch/client';
-import { DecisionCards, refOpener, useDecisionPending } from '../src/components/chat/DecisionCards';
+import {
+  DecisionCard,
+  DecisionCards,
+  refOpener,
+  useDecisionPending,
+} from '../src/components/chat/DecisionCards';
 import { DecisionRecordCard } from '../src/components/chat/timeline/DecisionRecordCard';
 import { MessageBubble } from '../src/components/chat/timeline/MessageBubble';
 import {
@@ -255,14 +260,20 @@ describe('DecisionCards', () => {
     expect(api.settleDecision).toHaveBeenCalledWith('c1', 'a', { action: 'dismiss' });
   });
 
-  it('names its chat when given one, and not otherwise', () => {
-    seed([card({ id: 'a' })]);
-    const named = renderRN(<DecisionCards chatId="c1" chatName="Christmas shopping" />);
-    expect(hasText(findHost(named.root, byTestId('decision-chat')), 'Christmas shopping')).toBe(
-      true,
+  it('listed in the Inbox, heads the card with its chat in place of a position', async () => {
+    const card = { id: 'x', kind: 'yesno', title: 'Nuts OK?', createdAt: 1 } as DecisionView;
+    const onOpenChat = vi.fn();
+    const r = renderRN(
+      <DecisionCard
+        chatId="c1"
+        card={card}
+        listed={{ chatName: 'Christmas', at: 1, onOpenChat }}
+      />,
     );
-    const plain = renderRN(<DecisionCards chatId="c1" />);
-    expect(plain.root.findAll((n) => n.props.testID === 'decision-chat')).toHaveLength(0);
+    expect(hasText(findHost(r.root, byTestId('inbox-title')), 'Christmas')).toBe(true);
+    expect(r.root.findAll((n) => n.props.testID === 'decision-position')).toHaveLength(0);
+    findHost(r.root, byTestId('inbox-open-chat')).props.onPress();
+    expect(onOpenChat).toHaveBeenCalled();
   });
 
   it('arrows step through the cards, keeping what was typed on each', () => {
@@ -319,6 +330,74 @@ describe('DecisionCards', () => {
     seed([card({ id: 'a' })]);
     useChatStore.getState().applyEvent({ type: 'chat.state', chatId: 'c1' } as never);
     expect(useChatStore.getState().chats.c1!.decisions).toHaveLength(1);
+  });
+});
+
+describe('a card that arrives goes last and leaves the card being read in view', () => {
+  const shown = (r: ReturnType<typeof renderRN>, title: string, position: string): void => {
+    expect(hasText(findHost(r.root, byTestId('decision-title')), title)).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('decision-position')), position)).toBe(true);
+  };
+  const arrive = (decisions: DecisionView[]): void =>
+    act(() =>
+      useChatStore.getState().applyEvent({ type: 'chat.state', chatId: 'c1', decisions } as never),
+    );
+  const [a, b, c] = [card({ id: 'a' }), card({ id: 'b' }), card({ id: 'c' })];
+
+  it('on the first card', () => {
+    seed([a, b]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    arrive([a, b, c]);
+    shown(r, 'Title a', '1 of 3');
+  });
+
+  it('on a later card, with the new one after it', () => {
+    seed([a, b]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, 'decision-next');
+    arrive([a, b, c]);
+    shown(r, 'Title b', '2 of 3');
+    press(r, 'decision-next');
+    shown(r, 'Title c', '3 of 3');
+  });
+
+  it('while an earlier card is settled elsewhere', () => {
+    seed([a, b]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, 'decision-next');
+    arrive([b, c]);
+    shown(r, 'Title b', '1 of 2');
+  });
+
+  it.each([
+    ['answering', 'decision-yes'],
+    ['dismissing', 'decision-dismiss'],
+  ])('just after %s a card', async (_how, testId) => {
+    seed([a, b]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, testId);
+    await flushMicrotasks();
+    arrive([b, c]);
+    shown(r, 'Title b', '1 of 2');
+    press(r, 'decision-next');
+    shown(r, 'Title c', '2 of 2');
+  });
+
+  it('when a reconnect resends every card as new objects', () => {
+    seed([a, b]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, 'decision-next');
+    arrive([{ ...a }, { ...b }, { ...c }]);
+    shown(r, 'Title b', '2 of 3');
+  });
+
+  it('after a reload, oldest first with the newest last', () => {
+    seed([a, b, c]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    shown(r, 'Title a', '1 of 3');
+    press(r, 'decision-next');
+    press(r, 'decision-next');
+    shown(r, 'Title c', '3 of 3');
   });
 });
 

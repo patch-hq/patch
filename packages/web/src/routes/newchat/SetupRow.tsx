@@ -100,11 +100,10 @@ export function SetupRow({
             <span className="new-chat-setup-label">Host</span>
             <div className="new-chat-setup-row new-chat-hosts" data-testid="new-chat-hosts">
               <HostPicker
-                hosts={f.hosts.map((m) => ({
-                  hostId: m.hostId,
-                  label: hostNameOf(m, m.hostId),
-                  online: m.online,
-                }))}
+                hosts={f.hosts.flatMap((m) => {
+                  const label = hostNameOf(m);
+                  return label === null ? [] : [{ hostId: m.hostId, label, online: m.online }];
+                })}
                 selected={f.pickerHostId}
                 onSelect={f.chooseMachine}
                 testId="new-chat-host"

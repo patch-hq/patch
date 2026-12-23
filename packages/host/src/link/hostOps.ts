@@ -1,8 +1,10 @@
 import { statSync } from 'node:fs';
-import type { ChatErrorCode, WireEvent } from '@patch/wire';
+import type { ChatErrorCode, ClaudeMcpOrigin, ClaudeMcpTarget, WireEvent } from '@patch/wire';
 import { chatErrorFrame } from './chatCommands.js';
 import { expandHome } from '../expandHome.js';
 import type { FolderRegistry } from '../folders.js';
+import type { ClaudeMcp } from '../claudeMcp/index.js';
+import { ClaudeMcpWriteError } from '../claudeMcp/write.js';
 import type { HostStateStore } from '../hostState.js';
 
 /** Where the result of an operation is announced: one server peer, or every surface. */
@@ -23,7 +25,7 @@ export function refuseHostOp(
 /** A refused host operation, with the wire error code the link reports it under. */
 export class HostOpError extends Error {
   constructor(
-    readonly code: 'folder_invalid',
+    readonly code: 'folder_invalid' | 'claude_mcp_failed',
     message: string,
   ) {
     super(message);
@@ -42,6 +44,7 @@ export interface HostOpsDeps {
   hostId: string;
   folderRegistry: FolderRegistry;
   hostStateStore: Pick<HostStateStore, 'update'>;
+  claudeMcp: Pick<ClaudeMcp, 'write'>;
   logger: { info: (obj: object, msg: string) => void };
 }
 
@@ -51,7 +54,22 @@ export function createHostOps(deps: HostOpsDeps) {
   const announceFolders = (announce: Announce): void =>
     announce({ type: 'folders.updated', hostId, ...folderRegistry.snapshot() });
 
+  /** Change or remove one of Claude Code's servers; a refused write is a refused operation. */
+  const claudeMcpWrite = async (...args: Parameters<ClaudeMcp['write']>): Promise<void> => {
+    try {
+      await deps.claudeMcp.write(...args);
+    } catch (err) {
+      if (!(err instanceof ClaudeMcpWriteError)) throw err;
+      throw new HostOpError('claude_mcp_failed', err.message);
+    }
+  };
+
   return {
+    claudeMcp: {
+      save: (origin: ClaudeMcpOrigin, name: string, server: ClaudeMcpTarget) =>
+        claudeMcpWrite(origin, name, server),
+      remove: (origin: ClaudeMcpOrigin, name: string) => claudeMcpWrite(origin, name, null),
+    },
     folders: {
       add(rawPath: string, announce: Announce, policy: FolderPolicy): void {
         const path = expandHome(rawPath);

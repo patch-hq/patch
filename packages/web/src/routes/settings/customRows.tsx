@@ -21,7 +21,9 @@ import {
   ManagerHomeRow,
   ManagerSessionRow,
 } from './ManagerRows.js';
-import { McpBuiltinGroup, McpServersGroup } from './McpGroups.js';
+import { ClaudeMcpGroups } from './mcp/ClaudeMcpGroups.js';
+import { McpBuiltinGroup } from './mcp/McpBuiltinGroup.js';
+import { McpServersGroup } from './mcp/McpServersGroup.js';
 import { MemoryBrowser } from './MemoriesRows.js';
 import { MeetingEngineKeysRow, MeetingNamesRow } from './MeetingsRows.js';
 import { ModelEndpoints } from './ModelEndpoints.js';
@@ -46,7 +48,7 @@ import { TvGroup } from './TvGroup.js';
 import { ReleaseChannelRow, UpdatesHostsRows, UpdatesStatusRows } from './UpdatesRows.js';
 import { ElevenLabsModelRow, VoiceAgentRows } from './VoiceAgentGroup.js';
 import { VoiceDevicesRows } from './VoiceDevicesRows.js';
-import { CallSoundVolumeRow, TtsVoiceRow, VoiceUsageRows } from './VoiceRows.js';
+import { CallSoundVolumeRow, ReadAloudVoiceRow, TtsVoiceRow, VoiceUsageRows } from './VoiceRows.js';
 
 type Custom = ComponentType | { group: ComponentType };
 
@@ -75,6 +77,7 @@ export const CUSTOM_ROWS = {
 
   'mcp-builtin': { group: McpBuiltinGroup },
   'mcp-servers': { group: McpServersGroup },
+  'mcp-claude': { group: ClaudeMcpGroups },
 
   'notifications-master': NotificationsMasterRow,
   'notifications-devices': NotificationsDevicesRows,
@@ -101,6 +104,7 @@ export const CUSTOM_ROWS = {
   'voice-usage': VoiceUsageRows,
   'call-sound-volume': CallSoundVolumeRow,
   'tts-voice': TtsVoiceRow,
+  'read-aloud-voice': ReadAloudVoiceRow,
   'tts-elevenlabs-model': speechModel,
 
   'dictation-engines': DictationEnginesRows,

@@ -1150,10 +1150,10 @@ describe('WS hub relay', () => {
     }
   });
 
-  it('relays chat.spawned enriched with jobId for a job-spawned chat (spec/14 § Sidebar — Automations)', async () => {
-    // The Automations sidebar group must go `working` the instant a job's
-    // spawn round-trips — that means the LIVE `chat.spawned` frame, not just
-    // a later REST refetch, needs to carry the jobId.
+  it('relays chat.spawned enriched with jobId for a job-spawned chat (spec/08 § Action)', async () => {
+    // A surface filtering by job must see a run the instant its spawn
+    // round-trips — that means the LIVE `chat.spawned` frame, not just a
+    // later REST refetch, needs to carry the jobId.
     const user = generateUserKeypair(() => new Uint8Array(32).fill(77));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });

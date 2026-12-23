@@ -51,6 +51,21 @@ case "$SERVER_URL" in
   @@*|'') echo "patch install: no server URL. Pass --server <url> or set PATCH_SERVER_URL." >&2; exit 64 ;;
 esac
 
+# What is downloaded from the server is run, and the host then sends it its key:
+# the address is TLS, or on this computer. The installer applies the same rule
+# (src/serverAddress.ts); it is repeated here because this runs before it exists.
+SERVER_HOST=$(printf '%s' "$SERVER_URL" | sed -n 's|^http://\(\[[^]]*\]\)\{0,1\}\([^:/]*\).*$|\1\2|p')
+case "$SERVER_URL" in
+  relay|https://*) ;;
+  *)
+    if ! printf '%s' "$SERVER_HOST" | grep -Eq '^(localhost|\[::1\]|127(\.[0-9]{1,3}){3})$' \
+      && [ "${PATCH_ALLOW_PLAIN_HTTP_SERVER:-}" != "1" ]; then
+      echo "patch install: server address $SERVER_URL is refused: it is unencrypted and not on this computer, so what is installed and this host's key would cross the network readable. Use an https:// address. To allow this address anyway, run this again with PATCH_ALLOW_PLAIN_HTTP_SERVER=1 set." >&2
+      exit 78
+    fi
+    ;;
+esac
+
 case "$(uname -s)" in
   Darwin) OS=darwin ;;
   Linux) OS=linux ;;

@@ -37,7 +37,7 @@ import { useAmbiguousHostLabel } from '../lib/hostLabel';
 import { compactTime } from '../lib/compactTime';
 import type { CardPos } from '../lib/chatList';
 import { CardRule, cardGap, cardSlice } from './chats/Card';
-import { chatStatusLabel, deriveBadge, rowBack } from '@patch/wire';
+import { chatStatusLabel, deriveBadge, goalFraction, rowBack } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 import { confirmArchive } from '../lib/confirmArchive';
 import { setChatHidden, toggleArchive, togglePin, unsnoozeChat } from '../lib/chatRowActions';
@@ -228,7 +228,7 @@ function ChatRowView({
   row,
   position = 'only',
   project,
-  trailing = compactTime(row.lastUserActivity),
+  trailing = row.goalSet ? goalFraction(row.goalSet) : compactTime(row.lastUserActivity),
   selection,
   onLongPress,
 }: Props): React.ReactElement {
@@ -413,7 +413,7 @@ function ChatRowView({
             ) : null}
             {note !== null ? (
               <RowChangeNote chatId={row.chatId} note={note} />
-            ) : statusLabel ? (
+            ) : statusLabel && statusLabel.kind !== 'updating' ? (
               <Text
                 testID={`row-status-${row.chatId}`}
                 numberOfLines={1}
@@ -421,11 +421,9 @@ function ChatRowView({
                   ...typography.meta,
                   marginTop: 2,
                   color:
-                    statusLabel.kind === 'updating'
-                      ? colors.waiting
-                      : statusLabel.kind === 'failed' || statusLabel.kind === 'not_sent'
-                        ? colors.red
-                        : colors.ink3,
+                    statusLabel.kind === 'failed' || statusLabel.kind === 'not_sent'
+                      ? colors.red
+                      : colors.ink3,
                 }}
               >
                 {statusLabel.text}

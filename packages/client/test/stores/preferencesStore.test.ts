@@ -64,6 +64,22 @@ describe('load', () => {
     expect(s.preferences?.addressWord).toBe('pushed');
   });
 
+  it('a read still out when a save is answered keeps the saved preferences', async () => {
+    let answer!: (r: SettingsResponse) => void;
+    settings.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const slow = usePreferencesStore.getState().load();
+    const preferences = { ...DEFAULT_SHARED_SETTINGS, addressWord: 'saved' };
+    setPreferences.mockResolvedValueOnce({ preferences });
+    await usePreferencesStore.getState().update({ addressWord: 'saved' });
+    answer(response(1, 'before the save'));
+    await slow;
+
+    const s = usePreferencesStore.getState();
+    expect(s.preferences?.addressWord).toBe('saved');
+    expect(s.shared?.version).toBe(1);
+    expect(s.details).toMatchObject({ devices: [] });
+  });
+
   it('a newer read replaces the held state, and a push older than it is ignored', async () => {
     usePreferencesStore.getState().apply(shared(1, 'old'));
     settings.mockResolvedValueOnce(response(2, 'new'));

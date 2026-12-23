@@ -1,10 +1,11 @@
-import { hostNameOf, usePlacesStore, usePresenceStore, useNavStore } from '@patch/client';
+import { usePlacesStore, useHostName, usePresenceStore, useNavStore } from '@patch/client';
 import { Search, Server } from 'lucide-react';
 import type { JSX } from 'react';
 import { MenuButton } from '../../components/MenuButton.js';
 import { shortcutTitle, useActionGlyphs } from '../../lib/shortcuts.js';
 import { useFilesUiStore } from '../filesUiStore.js';
 import { ChangedList } from './ChangedList.js';
+import { Favourites } from './Favourites.js';
 import { FileTree } from './FileTree.js';
 import { FolderMenu } from './FolderMenu.js';
 import { HostSwitch } from './HostSwitch.js';
@@ -46,13 +47,13 @@ function PathCrumbs({ hostId, root }: { hostId: string; root: string }): JSX.Ele
   );
 }
 
-/** The sidebar in Files mode: host, find, Changed, then the tree (spec/14 § Files). */
+/** The sidebar in Files mode: host, find, Favourites, recent agent edits, then the tree (spec/14 § Files). */
 export function FilesSidebar(): JSX.Element {
   const findGlyphs = useActionGlyphs('quickOpen');
   const hostId = useExplorerHost();
   const root = useExplorerRoot(hostId);
   const hosts = usePresenceStore((s) => s.hosts);
-  const hostName = hostId ? hostNameOf(hosts[hostId], hostId) : 'No host';
+  const hostName = useHostName(hostId ?? '');
   const several = Object.keys(hosts).length > 1;
   return (
     <div className="fx-exp" data-testid="files-sidebar">
@@ -89,6 +90,7 @@ export function FilesSidebar(): JSX.Element {
           <Search size={15} aria-hidden />
         </button>
       </div>
+      {hostId ? <Favourites hostId={hostId} /> : null}
       {hostId ? <ChangedList hostId={hostId} /> : null}
       {hostId && root ? (
         <>

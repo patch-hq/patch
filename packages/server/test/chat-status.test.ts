@@ -10,6 +10,7 @@ import {
   deriveStatus,
   emptyFacts,
   factsOnHostSnapshot,
+  isFinished,
   isAllowedTransition,
   turnPhase,
   nextStatus,
@@ -17,6 +18,7 @@ import {
   type ChatStatusFacts,
   type HostFacts,
 } from '../src/chat-status.js';
+import { isAtRest } from '../src/chat-facts.js';
 import { stateRig, type StateRig } from './helpers/chat-state-rig.js';
 import type { AwayHost } from '../src/chat-status.js';
 
@@ -547,5 +549,64 @@ describe('deriveStatus: what the turn is parked on and how the last one ended', 
     );
     expect(b.since).toBe(5);
     expect(b.lastEnd).toEqual({ turnId: 't2', cause: 'completed' });
+  });
+});
+
+describe('isFinished', () => {
+  const finished = (state: string): boolean => isFinished({ state });
+
+  test('a chat that is idle or failed has finished; every other status still owes its work', () => {
+    expect(['idle', 'failed'].filter(finished)).toEqual(['idle', 'failed']);
+    for (const s of [
+      'running',
+      'queued_offline',
+      'waiting_for_user',
+      'paused',
+      'waiting_for_sign_in',
+      'host_restarting',
+      'host_offline',
+    ]) {
+      expect(finished(s), s).toBe(false);
+    }
+  });
+
+  test('no status is unknown, not finished', () => {
+    expect(isFinished(undefined)).toBe(false);
+  });
+});
+
+describe('isAtRest', () => {
+  test('a host stating nothing is going on is at rest, in whatever order and with whatever empty fields it says it', () => {
+    const {
+      turns,
+      requests,
+      pending,
+      owed,
+      retrying,
+      declaredQuestion,
+      toolSince,
+      failed,
+      accountId,
+    } = AT_REST;
+    const stated = {
+      accountId,
+      failed,
+      lastEnd: null,
+      pending,
+      turns,
+      requests,
+      owed,
+      retrying,
+      declaredQuestion,
+      toolSince,
+    };
+    expect(isAtRest({ host: stated, heldExpired: null })).toBe(true);
+    expect(isAtRest({ host: { ...stated, pending: 1 }, heldExpired: null })).toBe(false);
+    expect(
+      isAtRest({
+        host: { ...stated, lastEnd: { turnId: 't', cause: 'completed' } },
+        heldExpired: null,
+      }),
+    ).toBe(false);
   });
 });

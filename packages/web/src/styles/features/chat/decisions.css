@@ -364,16 +364,6 @@
 .decision-wrap .decision {
   max-height: 62vh;
 }
-.dc-chat {
-  align-self: flex-start;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-  text-decoration: none;
-}
-.dc-chat:hover {
-  color: var(--ink);
-  text-decoration: underline;
-}
 .dc-error {
   margin: 0;
   color: var(--danger);
@@ -443,20 +433,6 @@
 }
 .dc-record.dismissed .r-answer {
   color: var(--ink-3);
-}
-
-/* The Waiting view's deck of every open card across chats. */
-.waiting-decisions {
-  padding: var(--space-md) 28px 0;
-}
-.waiting-decisions .decision {
-  max-width: none;
-  max-height: none;
-}
-@media (max-width: 700px) {
-  .waiting-decisions {
-    padding: var(--space-md) var(--space-lg) 0;
-  }
 }
 
 /* The deck's wrapper only keeps focus on the deck; it takes no part in the layout. */

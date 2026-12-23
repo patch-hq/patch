@@ -155,7 +155,6 @@ beforeEach(async () => {
       ...DEFAULT_SHARED_SETTINGS,
       ...EXPERIMENTAL_ON,
       experimentalInbox: true,
-      experimentalTriage: true,
     },
   });
 });

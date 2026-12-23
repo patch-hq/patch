@@ -1,3 +1,5 @@
+import { makeRefuseAway } from '../host-away-refusal.js';
+import type { Peer } from '../edge/index.js';
 import type WebSocket from 'ws';
 import type { SurfaceConnections } from '../areas/connections.js';
 import type { DeviceNetworks } from '../device-networks.js';
@@ -30,7 +32,7 @@ export interface WsPieces {
   hostPresence: HostPresence;
   terminals: TerminalRoutes;
   history: ChatHistory;
-  connect: (socket: WebSocket, reqId: string, address: string) => void;
+  connect: (socket: WebSocket, reqId: string, peer: Peer) => void;
 }
 
 export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
@@ -97,6 +99,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   const surfaceFrames = new SurfaceFrames({
     logger,
     registry,
+    refuseAway: makeRefuseAway(registry, chatState),
     presence,
     activity: deps.activity,
     speechEngines: deps.speechEngines,
@@ -134,7 +137,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     autoUpdateHosts: deps.autoUpdateHosts,
   });
   const tooOld = new TooOldLog();
-  const connect = (socket: WebSocket, reqId: string, address: string): void =>
+  const connect = (socket: WebSocket, reqId: string, peer: Peer): void =>
     onConnect(
       {
         logger,
@@ -183,7 +186,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
       },
       socket,
       reqId,
-      address,
+      peer,
     );
 
   const unsubs = [

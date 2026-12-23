@@ -2,14 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { useMarkChatRead } from '../chat/useMarkChatRead.js';
-import { api, emptyRow, useChatStore } from '@patch/client';
+import { api, newRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { serverRead } from '@patch/client/testing';
 
 const readChats = vi.spyOn(api, 'readChats');
 
 function seed(extra: object): void {
-  useChatStore.setState({ chats: { c1: { ...emptyRow('c1', '/p'), ...extra } } });
+  useChatStore.setState({ chats: { c1: { ...newRow('c1', 'h1', '/p'), ...extra } } });
 }
 
 const setHidden = (hidden: boolean): void => {

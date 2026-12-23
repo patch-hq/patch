@@ -3,7 +3,7 @@
 // the page's own: the bytes, their previews and uploads in flight, and the hook check of a turn held across a reload.
 
 import { attachmentFile } from './attachmentFile.js';
-import { type OutboxEntry, type OutboxFile, type OutboxTurn } from '@patch/outbox';
+import { filesOnChat, type OutboxEntry, type OutboxFile, type OutboxTurn } from '@patch/outbox';
 import type { HookRunResult } from '@patch/wire/hooks';
 import { errorCopy, type AttachmentRef } from '@patch/wire';
 import { outbox, sendTurn, useChatStore, type OutboxPlatform } from '@patch/client';
@@ -21,20 +21,31 @@ const toRef = (r: AttachmentRef): AttachmentRef => ({
 });
 
 /** Uploads still running when Send raced them, by file key — in memory only. */
-const inFlight = new Map<string, Promise<AttachmentRef>>();
+const inFlight = new Map<
+  string,
+  Pick<OutgoingFile, 'endUpload'> & { ref: Promise<AttachmentRef> }
+>();
+
+/** The attach-time upload of `file`, given up when `signal` says the turn no longer wants it. */
+function racedUpload(file: OutboxFile, signal: AbortSignal): Promise<AttachmentRef> | undefined {
+  const raced = inFlight.get(file.key);
+  if (raced?.endUpload) signal.addEventListener('abort', raced.endUpload, { once: true });
+  return raced?.ref;
+}
+
 /** Thumbnails of files not yet uploaded, by blob key. */
 const previews = new Map<string, string>();
 
 export const webOutboxPlatform: OutboxPlatform = {
   // Attach-time uploads still running when Send raced them land on the draft
   // first, so the move to the chat carries every file that has one.
-  promote: async (entry) => {
-    await Promise.allSettled(entry.files.map((f) => inFlight.get(f.key)));
-    const { refs } = await api.promoteNewChatDraftAttachments(entry.draftId!, entry.chatId);
+  promote: async (entry, signal) => {
+    await Promise.allSettled(entry.files.map((f) => racedUpload(f, signal)));
+    const { refs } = await api.promoteNewChatDraftAttachments(entry.draftId!, entry.chatId, signal);
     return Object.fromEntries(refs.map((r) => [r.id, r]));
   },
-  upload: async (entry, file) => {
-    const raced = inFlight.get(file.key);
+  upload: async (entry, file, signal) => {
+    const raced = racedUpload(file, signal);
     if (raced) {
       // Consumed, so a Retry uploads afresh rather than meeting the same outcome.
       inFlight.delete(file.key);
@@ -48,11 +59,13 @@ export const webOutboxPlatform: OutboxPlatform = {
       const { ref } = await api.uploadAttachment(
         entry.chatId,
         attachmentFile(bytes, small === bytes ? undefined : small),
+        signal,
       );
       return toRef(ref);
     } catch (err) {
       // An upload raced from the composer has said why it failed already; this one is the outbox's own.
-      useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: err as Error });
+      if (!signal.aborted)
+        useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: err as Error });
       throw err;
     }
   },
@@ -111,7 +124,7 @@ async function store(
           if (f.previewUrl) previews.set(source, f.previewUrl);
         }
         const key = f.ref?.id ?? `${source ?? f.name}`;
-        if (f.refPromise) inFlight.set(key, f.refPromise);
+        if (f.refPromise) inFlight.set(key, { ref: f.refPromise, endUpload: f.endUpload });
         return {
           key,
           name: f.name,
@@ -184,7 +197,7 @@ export async function resumeOutbox(): Promise<void> {
         ...(f.ref ? { ref: f.ref } : {}),
       });
     }
-    if (entry.files.some((f) => f.source && !f.ref)) {
+    if (!filesOnChat(entry)) {
       useChatStore.getState().patchLocalMessage(entry.chatId, entry.localId, {
         localAttachments: webOutboxPlatform.localAttachments(entry),
       });

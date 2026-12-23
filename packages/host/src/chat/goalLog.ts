@@ -44,7 +44,11 @@ export class GoalLog {
     this.record(
       chatId,
       where,
-      { verdict, judgeChatId, ...(message !== undefined ? { message } : {}) },
+      {
+        verdict,
+        judgeChatId,
+        ...(message !== undefined ? { message } : {}),
+      },
       message ?? verdict,
     );
   }

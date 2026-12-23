@@ -18,6 +18,7 @@
 // and every host refusal keeps its own status — a save can never read as
 // having landed when it did not.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
@@ -25,9 +26,11 @@ import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { authed, type AuthedCaller } from './http/authed.js';
+import { serveContent } from './http/content.js';
 import { HOST_LOG_DEFAULT_LINES, readHostLog } from './host-log.js';
 
 export interface HostFilesRoutesDeps {
+  refuseAway: RefuseAway;
   logger: Logger;
   registry: Registry;
   hostLink: HostLink;
@@ -155,9 +158,7 @@ export function registerHostFilesRoutes(
       return null;
     }
     if (!deps.hostLink.isOnline(hostId)) {
-      await reply
-        .code(503)
-        .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+      await reply.code(503).send(deps.refuseAway(hostId));
       return null;
     }
     const body = build();
@@ -219,14 +220,11 @@ export function registerHostFilesRoutes(
       if (type === undefined || res.dataBase64 === undefined) {
         return reply.code(415).send({ error: 'binary', message: `${path} is not an image or PDF` });
       }
-      return reply
-        .code(200)
-        .header('Content-Type', type)
-        .header('X-Content-Type-Options', 'nosniff')
-        .header('Content-Security-Policy', 'sandbox')
-        .header('Cache-Control', 'private, no-cache')
-        .header('ETag', `"${res.version}"`)
-        .send(Buffer.from(res.dataBase64, 'base64'));
+      return serveContent(reply.header('etag', `"${res.version}"`), {
+        body: Buffer.from(res.dataBase64, 'base64'),
+        type,
+        cacheControl: 'private, no-cache',
+      });
     }),
   );
 
@@ -289,7 +287,12 @@ export function registerHostFilesRoutes(
             .send({ error: 'invalid_input', message: 'lines must be a positive integer' });
         }
         const out = await readHostLog(
-          { registry: deps.registry, hostLink: deps.hostLink, hostFiles: { request } },
+          {
+            registry: deps.registry,
+            hostLink: deps.hostLink,
+            hostFiles: { request },
+            refuseAway: deps.refuseAway,
+          },
           req.params.hostId,
           lines,
           auth.surfaceId,

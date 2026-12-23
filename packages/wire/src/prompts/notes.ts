@@ -162,6 +162,19 @@ Last reply:
     slots: [{ name: 'roster', meaning: 'every chat that is open', required: true }],
   }),
   note({
+    id: 'note.open-cards',
+    title: 'Note: the cards still open (to the agent)',
+    noteLabel: { text: 'Open cards' },
+    default: `These cards are still open: {cards}. First withdraw any that this message answers.`,
+    slots: [
+      {
+        name: 'cards',
+        meaning: "each open card's id and title, and the items left on a todo",
+        required: true,
+      },
+    ],
+  }),
+  note({
     id: 'note.skill-rerun',
     title: 'Note: a skill run a second time',
     noteLabel: { text: 'Skill /', prefix: true },

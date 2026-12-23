@@ -30,11 +30,13 @@ export default defineConfig({
     },
   ],
   test: {
+    globalSetup: ['../../scripts/vitest/isolate-run.ts'],
     include: ['__tests__/**/*.test.ts', '__tests__/**/*.test.tsx'],
     environment: 'node',
     setupFiles: [
       '__tests__/testUtils/reactActEnvironment.ts',
       '__tests__/testUtils/modelCatalogReset.ts',
+      '__tests__/testUtils/popoverInPlace.ts',
       'src/clientPlatform.ts',
       '__tests__/testUtils/seedPreferences.ts',
     ],

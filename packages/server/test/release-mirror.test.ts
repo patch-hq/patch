@@ -341,6 +341,38 @@ describe('startReleaseMirror', () => {
   });
 });
 
+describe('stopping the mirror', () => {
+  it('a check under way when it stops does not go on to afterCheck, and none begins', async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      await gate;
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+    let afterChecks = 0;
+    const stop = startReleaseMirror(
+      {
+        repo: 'o/r',
+        downloadsDir: dir,
+        fetchImpl,
+        channel: () => 'stable',
+        afterCheck: async () => {
+          afterChecks += 1;
+        },
+      },
+      10,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    stop();
+    release?.();
+    await new Promise((r) => setTimeout(r, 80));
+    expect(calls).toBe(1);
+    expect(afterChecks).toBe(0);
+  });
+});
+
 describe('talking to GitHub', () => {
   const listing = (rels: Release[], etag = '"v1"') =>
     new Response(JSON.stringify(rels), { status: 200, headers: { etag } });

@@ -2,7 +2,7 @@ import { api, useNavStore, usePlacesStore, useSearchStore } from '@patch/client'
 import { FileText, Folder, Server } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
-import { hostNameOf, usePresenceStore } from '@patch/client';
+import { useHostName } from '@patch/client';
 import { useFilesUiStore } from './filesUiStore.js';
 import { openFile } from './openFile.js';
 import { normalizeTypedPath, pathErrorText } from './typedPath.js';
@@ -96,7 +96,7 @@ function Box({
   const [query, setQuery] = useState('');
   const [at, setAt] = useState(0);
   const home = usePlacesStore((s) => s.byHost[hostId]?.home ?? '/');
-  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
+  const hostName = useHostName(hostId);
   const { names, content } = useSearchStore();
   const truncated = names.truncated || content.truncated;
   const error = names.error ?? content.error;

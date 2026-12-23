@@ -42,6 +42,11 @@ function fakeRelease(root, release, gitSha = `sha${release.replace(/\./g, '')}`)
     "const k=['PATCH_DATA_DIR','PATCH_DOWNLOADS_DIR','PATCH_WEB_DIST','PATCH_VERSION','PATCH_GIT_SHA','PATCH_BUILT_AT','PATCH_SERVER_SHA','NODE_ENV'];" +
       'console.log(JSON.stringify(Object.fromEntries(k.map((n)=>[n,process.env[n]]))));\n',
   );
+  mkdirSync(join(dir, 'server/dist/scripts'), { recursive: true });
+  writeFileSync(
+    join(dir, 'server/dist/scripts/check.js'),
+    "console.log('patch-server check: ok');\n",
+  );
   writeFileSync(join(dir, 'web/index.html'), '<script src="assets/index-abc.js"></script>');
   writeFileSync(
     join(dir, 'build-info.json'),
@@ -83,7 +88,16 @@ test('--public-url and --host are written to a first install only', () => {
   const rel = fakeRelease(root, '0.1.1');
   const r = spawnSync(
     'sh',
-    [join(rel, 'install'), '--home', home, '--no-service', '--public-url', 'https://patch.example', '--host', '0.0.0.0'],
+    [
+      join(rel, 'install'),
+      '--home',
+      home,
+      '--no-service',
+      '--public-url',
+      'https://patch.example',
+      '--host',
+      '0.0.0.0',
+    ],
     { encoding: 'utf8' },
   );
   assert.equal(r.status, 0, r.stderr);
@@ -91,8 +105,22 @@ test('--public-url and --host are written to a first install only', () => {
   assert.match(env, /^PATCH_PUBLIC_URL=https:\/\/patch\.example$/m);
   assert.match(env, /^HOST=0\.0\.0\.0$/m);
   // A later install does not rewrite what a person may have edited.
-  spawnSync('sh', [join(fakeRelease(root, '0.1.2'), 'install'), '--home', home, '--no-service', '--public-url', 'https://other.example'], { encoding: 'utf8' });
-  assert.match(readFileSync(join(home, 'server.env'), 'utf8'), /^PATCH_PUBLIC_URL=https:\/\/patch\.example$/m);
+  spawnSync(
+    'sh',
+    [
+      join(fakeRelease(root, '0.1.2'), 'install'),
+      '--home',
+      home,
+      '--no-service',
+      '--public-url',
+      'https://other.example',
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.match(
+    readFileSync(join(home, 'server.env'), 'utf8'),
+    /^PATCH_PUBLIC_URL=https:\/\/patch\.example$/m,
+  );
 });
 
 test('an emptied PORT is refused, loudly', () => {
@@ -107,9 +135,30 @@ test('an emptied PORT is refused, loudly', () => {
 
 test('--system is refused to anyone but root', { skip: process.getuid?.() === 0 }, () => {
   const { root, home } = scratch();
-  const r = spawnSync('sh', [join(fakeRelease(root, '0.1.1'), 'install'), '--home', home, '--system'], { encoding: 'utf8' });
+  const r = spawnSync(
+    'sh',
+    [join(fakeRelease(root, '0.1.1'), 'install'), '--home', home, '--system'],
+    { encoding: 'utf8' },
+  );
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /--system needs root/);
+});
+
+test("`patch-server local-secret` runs against a home with no server.env, as the desktop app's server has", () => {
+  const { root, home } = scratch();
+  const rel = fakeRelease(root, '0.1.1');
+  mkdirSync(join(rel, 'server/dist/scripts'), { recursive: true });
+  writeFileSync(
+    join(rel, 'server/dist/scripts/local-secret.js'),
+    'console.log(process.env.PATCH_DATA_DIR);\n',
+  );
+  mkdirSync(home, { recursive: true });
+  const r = spawnSync('sh', [join(rel, 'patch-server'), 'local-secret'], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, PATCH_SERVER_HOME: home, PATCH_NODE: process.execPath },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), join(home, 'data'));
 });
 
 test('`patch-server pair` runs the pair script against the install, with server.env loaded', () => {
@@ -118,9 +167,13 @@ test('`patch-server pair` runs the pair script against the install, with server.
   mkdirSync(join(rel, 'server/dist/scripts'), { recursive: true });
   writeFileSync(
     join(rel, 'server/dist/scripts/pair.js'),
-    "console.log(JSON.stringify({ args: process.argv.slice(2), home: process.env.PATCH_SERVER_HOME, data: process.env.PATCH_DATA_DIR, url: process.env.PATCH_PUBLIC_URL }));\n",
+    'console.log(JSON.stringify({ args: process.argv.slice(2), home: process.env.PATCH_SERVER_HOME, data: process.env.PATCH_DATA_DIR, url: process.env.PATCH_PUBLIC_URL }));\n',
   );
-  spawnSync('sh', [join(rel, 'install'), '--home', home, '--no-service', '--public-url', 'https://patch.example'], { encoding: 'utf8' });
+  spawnSync(
+    'sh',
+    [join(rel, 'install'), '--home', home, '--no-service', '--public-url', 'https://patch.example'],
+    { encoding: 'utf8' },
+  );
   const r = spawnSync(join(home, 'current/patch-server'), ['pair', '--json'], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH },
@@ -145,7 +198,7 @@ test('installs into versions/, points current at it, and lays out the home', () 
   assert.equal(basename(readlinkSync(join(home, 'current'))), '0.1.1');
 });
 
-test('an upgrade swaps current and keeps only the two releases before it', () => {
+test('an upgrade swaps current and keeps the release it replaced, which the old server runs from', () => {
   const { root, home } = scratch();
   install(fakeRelease(root, '0.1.1'), home);
   for (const v of ['0.1.1', '0.1.2', '0.1.3', '0.1.4', '0.1.5']) {
@@ -153,19 +206,23 @@ test('an upgrade swaps current and keeps only the two releases before it', () =>
     assert.equal(r.status, 0, r.stderr);
   }
   assert.equal(basename(readlinkSync(join(home, 'current'))), '0.1.5');
-  assert.deepEqual(readdirSync(join(home, 'versions')).sort(), ['0.1.3', '0.1.4', '0.1.5']);
+  assert.deepEqual(readdirSync(join(home, 'versions')).sort(), ['0.1.4', '0.1.5']);
 });
 
 const installAsync = (rel, home) =>
   new Promise((resolve) => {
-    const c = spawn('sh', [join(rel, 'install'), '--home', home, '--no-service'], { encoding: 'utf8' });
+    const c = spawn('sh', [join(rel, 'install'), '--home', home, '--no-service'], {
+      encoding: 'utf8',
+    });
     let err = '';
     c.stderr.on('data', (d) => (err += d));
     c.on('close', (status) => resolve({ status, stderr: err }));
   });
 
 const isComplete = (dir) =>
-  ['server/dist/index.js', 'web/index.html', 'build-info.json'].every((f) => existsSync(join(dir, f)));
+  ['server/dist/index.js', 'web/index.html', 'build-info.json'].every((f) =>
+    existsSync(join(dir, f)),
+  );
 
 test('two concurrent installs of the same release leave a complete release behind current', async () => {
   // 7 Oct: two deploys built the same release and installed together; one's
@@ -174,7 +231,11 @@ test('two concurrent installs of the same release leave a complete release behin
     const { root, home } = scratch();
     const a = fakeRelease(join(root, 'a'), '0.1.9');
     const b = fakeRelease(join(root, 'b'), '0.1.9');
-    const rs = await Promise.all([installAsync(a, home), installAsync(b, home), installAsync(a, home)]);
+    const rs = await Promise.all([
+      installAsync(a, home),
+      installAsync(b, home),
+      installAsync(a, home),
+    ]);
     for (const r of rs) assert.equal(r.status, 0, r.stderr);
     assert.ok(isComplete(join(home, 'current')), 'current resolves to a complete release');
     assert.ok(isComplete(join(home, 'versions/0.1.9')));
@@ -211,6 +272,22 @@ test('the launcher runs the release against the home, stamped from build-info', 
   assert.equal(env.PATCH_VERSION, '0.1.7');
   assert.equal(env.PATCH_GIT_SHA, 'abc1234');
   assert.equal(env.NODE_ENV, 'production');
+});
+
+test('`patch-server check` runs in the environment the boot gets', () => {
+  const { root, home } = scratch();
+  const rel = fakeRelease(root, '0.1.8', 'def5678');
+  cpSync(join(rel, 'server/dist/index.js'), join(rel, 'server/dist/scripts/check.js'));
+  install(rel, home);
+  install(rel, home);
+  const run = (args) =>
+    JSON.parse(
+      spawnSync(join(home, 'current/patch-server'), args, {
+        encoding: 'utf8',
+        env: { ...process.env, PATCH_SERVER_HOME: home, PATCH_NODE: process.execPath },
+      }).stdout,
+    );
+  assert.deepEqual(run(['check']), run([]));
 });
 
 test('the launcher refuses to run outside the unit (no home, no node)', () => {

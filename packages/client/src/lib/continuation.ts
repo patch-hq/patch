@@ -5,11 +5,12 @@ import type { ChatRow } from '../chat/row.js';
 export function continuationChange(
   earlier: Pick<ChatRow, 'model' | 'hostId'> | undefined,
   later: Pick<ChatRow, 'model' | 'hostId'> | undefined,
-  hostName: (hostId: string) => string,
+  hostName: (hostId: string) => string | null,
 ): string | null {
   if (!earlier || !later) return null;
   if (earlier.hostId !== later.hostId) {
-    return `${hostName(earlier.hostId)} → ${hostName(later.hostId)}`;
+    const [from, to] = [hostName(earlier.hostId), hostName(later.hostId)];
+    return from === null || to === null ? null : `${from} → ${to}`;
   }
   if (earlier.model && later.model && earlier.model !== later.model) {
     return `${compactModelLabel(earlier.model)} → ${compactModelLabel(later.model)}`;

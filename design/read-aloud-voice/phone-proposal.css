@@ -1,0 +1,11 @@
+.scrim { position: fixed; inset: 0; background: rgba(27,24,19,.42); display: flex; align-items: flex-end; justify-content: center; }
+.sheet { width: 100%; max-width: 480px; max-height: 88%; display: flex; flex-direction: column; background: var(--paper-raised); border-radius: 20px 20px 0 0; padding: 22px 16px 24px; gap: 14px; }
+.sheet h2 { margin: 0; font: 500 22px/1.2 Fraunces, serif; }
+.sheet .intro { margin: -6px 0 0; color: var(--ink2); }
+.opts { overflow-y: auto; display: grid; gap: 10px; }
+.opt { display: grid; grid-template-columns: 20px 1fr; gap: 12px; padding: 14px; border: 1px solid var(--divider); border-radius: 12px; }
+.opt.on { border-color: var(--leaf); background: var(--accent-tint); }
+.opt input { margin: 3px 0 0; accent-color: var(--leaf); width: 18px; height: 18px; }
+.opt b { display: block; font-weight: 600; } .opt small { display: block; font-size: 14px; color: var(--ink3); margin-top: 2px; }
+.opt select, .opt .key { width: 100%; margin-top: 12px; padding: 11px 10px; font: inherit; color: var(--ink); background: var(--paper-raised); border: 1px solid var(--divider); border-radius: 10px; }
+.go { flex: none; height: 50px; border-radius: 12px; background: var(--leaf); color: var(--on-accent); font-weight: 600; text-align: center; }
