@@ -34,3 +34,47 @@ test('localTarget: the socket if there is one, else loopback for a wildcard bind
     port: 3970,
   });
 });
+
+// A fake browser whose page answers with the next status in `statuses`.
+function fakeBrowser(statuses, counter) {
+  return async () => ({
+    newContext: async () => ({
+      addInitScript: async () => {},
+      newPage: async () => ({
+        on: () => {},
+        goto: async () => {
+          const status = statuses[Math.min(counter.n++, statuses.length - 1)];
+          return { ok: () => status < 400, status: () => status };
+        },
+        waitForFunction: async () => {},
+      }),
+      close: async () => {},
+    }),
+    close: async () => {},
+  });
+}
+
+test('checkEntrances: an entrance that 502s just after a restart is retried, not rejected', async () => {
+  const counter = { n: 0 };
+  const results = await checkEntrances({
+    urls: ['https://a.example'],
+    credential: 'c',
+    launch: fakeBrowser([502, 502, 200], counter),
+    retryDelayMs: 1,
+  });
+  assert.deepEqual(results, [{ url: 'https://a.example', ok: true }]);
+  assert.equal(counter.n, 3);
+});
+
+test('checkEntrances: an entrance that stays broken is still a failure, naming the attempts', async () => {
+  const counter = { n: 0 };
+  const results = await checkEntrances({
+    urls: ['https://a.example'],
+    credential: 'c',
+    launch: fakeBrowser([502], counter),
+    retryDelayMs: 1,
+  });
+  assert.equal(results[0].ok, false);
+  assert.match(results[0].reason, /answered 502.*after 3 attempts/);
+  assert.equal(counter.n, 3);
+});
