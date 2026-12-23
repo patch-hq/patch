@@ -9,7 +9,6 @@ import {
   stateLabel,
   stateOf,
   threadItems,
-  IDLE_LIMIT,
 } from '../screen/chats.js';
 import { type ChatEventEntry, type ChatRow } from '@patch/client';
 
@@ -49,13 +48,13 @@ describe('groupForScreen', () => {
     expect(g.idle.map((r) => r.chatId)).toEqual(['a']);
     expect(activeCount(g)).toBe(3);
   });
-  it('orders each group by latest activity and keeps the idle list short', () => {
-    const many = Array.from({ length: IDLE_LIMIT + 4 }, (_, i) =>
+  it('orders each group by latest activity and leaves no idle chat out', () => {
+    const many = Array.from({ length: 30 }, (_, i) =>
       row(`i${i}`, { state: 'idle', lastUpdated: i }),
     );
     const g = groupForScreen(many);
-    expect(g.idle).toHaveLength(IDLE_LIMIT);
-    expect(g.idle[0]!.chatId).toBe(`i${IDLE_LIMIT + 3}`);
+    expect(g.idle).toHaveLength(30);
+    expect(g.idle[0]!.chatId).toBe('i29');
   });
   it('leaves archived chats out', () => {
     const g = groupForScreen([row('x', { status: 'archived' })]);

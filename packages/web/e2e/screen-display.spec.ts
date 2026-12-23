@@ -1106,3 +1106,26 @@ test('the chat list stays where it was scrolled when a chat changes', async ({ p
   await expect(page.locator('.big-row')).toHaveCount(1);
   expect(await list.evaluate((e) => e.scrollTop)).toBeGreaterThan(600);
 });
+
+for (const [way, size] of [
+  ['landscape', { width: 1333, height: 800 }],
+  ['portrait', { width: 800, height: 1333 }],
+] as const) {
+  test(`a timer of many hours stays inside its ring (${way})`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    const s = await open(page);
+    s.screen([], null);
+    const ms = 12 * 3_600_000;
+    s.timers([timerOf('t1', 'Turkey', { endsAt: Date.now() + ms, totalMs: ms })]);
+    const left = page.locator('.rg .rn');
+    await expect(left).toHaveText(/^1[12]:\d\d:\d\d$/);
+    await page.screenshot({ path: info.outputPath('hours.png') });
+    const wide = await left.evaluate((e) => {
+      const r = document.createRange();
+      r.selectNodeContents(e);
+      return r.getBoundingClientRect().width;
+    });
+    const ring = (await page.locator('.rg').boundingBox())!.width;
+    expect(wide).toBeLessThan(ring * 0.84);
+  });
+}

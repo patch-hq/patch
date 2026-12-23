@@ -1166,6 +1166,9 @@ button {
   letter-spacing: -0.03em;
   line-height: 1;
 }
+.rg .rn.hours {
+  font-size: 11vmin;
+}
 .rg .rs {
   font-size: 3vmin;
   color: var(--ink-faint);

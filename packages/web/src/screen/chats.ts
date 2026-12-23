@@ -14,9 +14,6 @@ export interface ScreenChats {
   idle: ChatRow[];
 }
 
-/** How many idle chats the compact list holds. */
-export const IDLE_LIMIT = 8;
-
 /** The active chats, grouped; most recent activity first within each group. */
 export function groupForScreen(all: ChatRow[]): ScreenChats {
   const g = groupChats(all);
@@ -35,7 +32,7 @@ export function groupForScreen(all: ChatRow[]): ScreenChats {
   return {
     waiting: waiting.sort(byActivity),
     working: working.sort(byActivity),
-    idle: idle.sort(byActivity).slice(0, IDLE_LIMIT),
+    idle: idle.sort(byActivity),
   };
 }
 
