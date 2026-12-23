@@ -125,7 +125,9 @@ export class Gate {
       fire,
       `gate host ${fire.gate.hostId} did not answer the gate, so the fire was not dispatched`,
     );
-    this.o.logger.error(
+    // A warning, like an offline host: the run log carries the fault, and a host
+    // that is slow or gone is the user's to look at, not a Patch bug to auto-file.
+    this.o.logger.warn(
       { jobId: fire.job.id, fireId, hostId: fire.gate.hostId },
       'jobs: gate unanswered, fire not dispatched',
     );
