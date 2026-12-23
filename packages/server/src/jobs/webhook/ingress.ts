@@ -5,7 +5,7 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
-import { WebhookTrigger, type WebhookLastRequest } from '@patch/wire/jobs';
+import { DEFAULT_FIRE_BUDGET, WebhookTrigger, type WebhookLastRequest } from '@patch/wire/jobs';
 import { evaluateFilter, filterContext, FilterError } from '../filter.js';
 import { digestPayload, type JobLogs } from '../logs.js';
 import { ADDRESS_ID_REGEX, type AddressBook } from './addresses.js';
@@ -194,6 +194,24 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
     }
     if (!passed)
       return { outcome: { jobId: sub.id, status: 'filter-rejected' }, handled: 'filtered-out' };
+    const budget = deps.jobs.subscriptions.spend(sub.id);
+    // Ended while this request was being read: by the request that passed the budget, or its chat.
+    if (budget === 'gone')
+      return { outcome: { jobId: sub.id, status: 'budget-reached' }, handled: 'error' };
+    if (budget === 'over') {
+      // Ended first, so requests already on their way in are told nothing twice.
+      deps.jobs.unsubscribe(sub.id);
+      deps.logger.error(
+        { subscription: sub.id, chatId: sub.chatId, budget: DEFAULT_FIRE_BUDGET },
+        'webhook: fire budget reached, subscription ended',
+      );
+      const kind = sub.expiresAt === undefined ? 'subscription' : 'watch';
+      await deps.delivery.tell(
+        sub,
+        `Your ${kind} "${sub.line}" has ended: fire budget reached. It delivered ${DEFAULT_FIRE_BUDGET} requests in the last hour and another arrived. Subscribe again, with a narrower filter, if that many is not wanted.`,
+      );
+      return { outcome: { jobId: sub.id, status: 'budget-reached' }, handled: 'error' };
+    }
     return {
       outcome: { jobId: sub.id, status: await deps.delivery.deliver(sub, payload) },
       handled: 'fired',

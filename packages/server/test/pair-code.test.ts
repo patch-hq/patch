@@ -21,7 +21,12 @@ import { createRelayServer } from '@patch/relay/server';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { MAX_GUESSES, ShortCodeStore } from '../src/short-codes.js';
+import {
+  PAIR_CODE_GUESSES as CODE_GUESSES,
+  PAIR_CODE_GUESSES_PER_CALLER as MAX_GUESSES,
+} from '../src/edge/limits.js';
+import { PairSlotFullError } from '@patch/relay';
+import { ShortCodeStore } from '../src/short-codes.js';
 import type { RelayService } from '../src/relay-service.js';
 
 let dir: string;
@@ -126,10 +131,18 @@ async function setup(
       headers: { authorization: `Bearer ${bearer}` },
       payload: body as object,
     });
-  const post: Post = async (url, payload) => {
-    const res = await app.inject({ method: 'POST', url, payload: payload as object });
-    return { status: res.statusCode, body: res.json() };
-  };
+  const postFrom =
+    (remoteAddress: string): Post =>
+    async (url, payload) => {
+      const res = await app.inject({
+        method: 'POST',
+        url,
+        remoteAddress,
+        payload: payload as object,
+      });
+      return { status: res.statusCode, body: res.json() };
+    };
+  const post = postFrom('127.0.0.1');
   // What a device connects to: the relay's server key, or the public address.
   const at = (): TypedCodeServer =>
     opts.relay === false
@@ -137,7 +150,8 @@ async function setup(
       : { serverKey: 'k' };
   const redeem = (code: string, extra: Record<string, unknown> = {}) =>
     typeCode(post, at(), code, extra);
-  return { app, claimed, start, redeem, post, registry };
+  const redeemFrom = (address: string, code: string) => typeCode(postFrom(address), at(), code);
+  return { app, claimed, start, redeem, redeemFrom, post, registry };
 }
 
 describe('POST /api/auth/pair/start with a short code', () => {
@@ -213,6 +227,50 @@ describe('a server with a public address and no relay channel', () => {
       for (let i = 0; i < MAX_GUESSES; i++) expect((await redeem(miss(code))).status).toBe(0);
       expect((await redeem(miss(code))).status).toBe(410);
       expect((await redeem(code)).status).toBe(410);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('keeps the code for its owner when a stranger has used up their own guesses', async () => {
+    process.env['PATCH_PUBLIC_URL'] = 'https://patch.example.test';
+    const { app, start, redeem, redeemFrom } = await setup({ relay: false });
+    try {
+      const { code } = (await start()).json() as { code: string };
+      for (let i = 0; i < MAX_GUESSES; i++) await redeemFrom('203.0.113.9', miss(code));
+      expect((await redeemFrom('203.0.113.9', code)).status).toBe(410);
+      expect((await redeem(code)).status).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('answers only so many guesses of one code in all, however many callers make them', async () => {
+    const store = new ShortCodeStore();
+    const at = { serverKey: 'k' };
+    const code = await store.issue('n', 60_000, at, 0);
+    const { request } = await beginTypedCode(`${code.slot}${code.secret}`);
+    for (let i = 0; i < CODE_GUESSES; i++) {
+      expect(await store.start(code.slot, request, `caller-${i}`, 0)).not.toBeNull();
+    }
+    expect(await store.start(code.slot, request, 'one-more', 0)).toBeNull();
+  });
+
+  it('makes a code in another slot when the directory’s slot is full', async () => {
+    process.env['PATCH_PUBLIC_URL'] = 'https://patch.example.test';
+    const asked: string[] = [];
+    const { app, start } = await setup({
+      relay: false,
+      claim: (slot) => {
+        asked.push(slot);
+        return asked.length === 1 ? Promise.reject(new PairSlotFullError()) : Promise.resolve();
+      },
+    });
+    try {
+      const res = await start();
+      expect(res.statusCode).toBe(200);
+      expect(asked).toHaveLength(2);
+      expect(parseShortCode((res.json() as { code: string }).code).slot).toBe(asked[1]);
     } finally {
       await app.close();
     }
@@ -464,7 +522,7 @@ describe('ShortCodeStore', () => {
     );
     expect(new Set(codes.map((c) => c.slot)).size).toBe(50);
     const { request } = await beginTypedCode('ZZZZZZZZ');
-    expect(await store.start(codes[0]!.slot, request, 1000)).toBeNull();
+    expect(await store.start(codes[0]!.slot, request, 'a', 1000)).toBeNull();
   });
 
   it('answers no more than five starts, however many arrive at once', async () => {
@@ -472,7 +530,7 @@ describe('ShortCodeStore', () => {
     const { slot } = await store.issue('n', 1000, at, 0);
     const { request } = await beginTypedCode('ZZZZZZZZ');
     const answers = await Promise.all(
-      Array.from({ length: 20 }, () => store.start(slot, request, 0)),
+      Array.from({ length: 20 }, () => store.start(slot, request, 'a', 0)),
     );
     expect(answers.filter((a) => a !== null)).toHaveLength(MAX_GUESSES);
   });

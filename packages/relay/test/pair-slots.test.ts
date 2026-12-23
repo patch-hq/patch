@@ -4,7 +4,13 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { channelFor, generateServerIdentity, toBase64Url } from '../src/crypto.js';
-import { claimPairSlot, lookupPairSlot, relayHttpUrl, signPairSlot } from '../src/pair-slots.js';
+import {
+  claimPairSlot,
+  lookupPairSlot,
+  PAIR_SLOT_MAX_SERVERS,
+  relayHttpUrl,
+  signPairSlot,
+} from '../src/pair-slots.js';
 import { external, startRelay, type TestRelay } from './target.js';
 
 let relay: TestRelay;
@@ -96,6 +102,32 @@ describe('pairing-slot directory', () => {
     const channels = (await lookupPairSlot(relay.url, slot)).servers.map((s) => s.channel);
     expect(channels).toEqual(
       expect.arrayContaining([channelFor(a.publicKey), channelFor(b.publicKey)]),
+    );
+  });
+
+  it('never pushes a held claim out: a full slot refuses the next server', async () => {
+    const mine = generateServerIdentity();
+    const slot = randomSlot();
+    await claimPairSlot(relay.url, mine, slot, soon());
+    for (let i = 0; i < PAIR_SLOT_MAX_SERVERS - 1; i++) {
+      await claimPairSlot(relay.url, generateServerIdentity(), slot, soon());
+    }
+    await expect(claimPairSlot(relay.url, generateServerIdentity(), slot, soon())).rejects.toThrow(
+      /HTTP 409/,
+    );
+    await claimPairSlot(relay.url, mine, slot, soon()); // its own claim, renewed
+    const held = (await lookupPairSlot(relay.url, slot)).servers;
+    expect(held.map((s) => s.channel)).toContain(channelFor(mine.publicKey));
+  });
+
+  it.skipIf(external)('refuses an address that claims too many slots in a minute', async () => {
+    await relay.close();
+    relay = await startRelay({ slotClaimsPerMinute: 2 });
+    const server = generateServerIdentity();
+    await claimPairSlot(relay.url, server, randomSlot(), soon());
+    await claimPairSlot(relay.url, server, randomSlot(), soon());
+    await expect(claimPairSlot(relay.url, server, randomSlot(), soon())).rejects.toThrow(
+      /HTTP 429/,
     );
   });
 
