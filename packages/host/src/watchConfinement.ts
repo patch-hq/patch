@@ -9,7 +9,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { HarnessId, PermissionMode } from '@patch/wire';
+import type { PermissionMode } from '@patch/wire';
+import type { HarnessTraits } from './harnesses.js';
 
 export class WatchRefusedError extends Error {
   constructor(reason: string) {
@@ -24,7 +25,7 @@ export interface WatchLaunch {
 }
 
 export interface WatchChat {
-  harness: HarnessId;
+  sandbox: HarnessTraits['watchSandbox'];
   mode: PermissionMode;
   /** The chat's folder: the only place a sandboxed command may write. */
   folder: string;
@@ -77,7 +78,7 @@ export function watchLaunch(chat: WatchChat, command: string, cwd: string): Watc
   if (chat.mode === 'plan') {
     throw new WatchRefusedError('this chat is in plan mode, which is read-only.');
   }
-  if (chat.harness === 'claude') {
+  if (chat.sandbox === 'refused-when-on') {
     const sandboxed = claudeSandboxSource(chat.claudeSettings());
     if (sandboxed !== undefined) {
       throw new WatchRefusedError(
@@ -87,7 +88,7 @@ export function watchLaunch(chat: WatchChat, command: string, cwd: string): Watc
     return plain;
   }
   if (chat.mode === 'bypassPermissions') return plain;
-  if (chat.harness === 'codex' && (chat.mode === 'default' || chat.mode === 'acceptEdits')) {
+  if (chat.sandbox === 'codex' && (chat.mode === 'default' || chat.mode === 'acceptEdits')) {
     const { executable, home } = chat.codex();
     return {
       argv: [

@@ -18,7 +18,7 @@ const temp = (): string => realpathSync(mkdtempSync(join(tmpdir(), 'patch-confin
 
 function chat(over: Partial<WatchChat> = {}): WatchChat {
   return {
-    harness: 'claude',
+    sandbox: 'refused-when-on',
     mode: 'default',
     folder: '/work',
     claudeSettings: () => [],
@@ -29,15 +29,15 @@ function chat(over: Partial<WatchChat> = {}): WatchChat {
 
 describe('watchLaunch', () => {
   it('refuses a plan-mode chat, whichever agent it runs', () => {
-    for (const harness of ['claude', 'codex'] as const) {
-      expect(() => watchLaunch(chat({ harness, mode: 'plan' }), 'ls', '/work')).toThrow(
+    for (const sandbox of ['refused-when-on', 'codex', 'none'] as const) {
+      expect(() => watchLaunch(chat({ sandbox, mode: 'plan' }), 'ls', '/work')).toThrow(
         WatchRefusedError,
       );
     }
   });
 
   it('puts a Codex chat that is not on bypass inside the Codex sandbox on its folder', () => {
-    const run = watchLaunch(chat({ harness: 'codex' }), 'make test', '/work/sub');
+    const run = watchLaunch(chat({ sandbox: 'codex' }), 'make test', '/work/sub');
     expect(run.argv.slice(0, 9)).toEqual([
       'env',
       'CODEX_HOME=/opt/empty',
@@ -53,7 +53,7 @@ describe('watchLaunch', () => {
   });
 
   it('runs a Codex bypass chat plainly', () => {
-    const run = watchLaunch(chat({ harness: 'codex', mode: 'bypassPermissions' }), 'ls', '/work');
+    const run = watchLaunch(chat({ sandbox: 'codex', mode: 'bypassPermissions' }), 'ls', '/work');
     expect(run.argv).toEqual(['sh', '-c', 'ls']);
   });
 

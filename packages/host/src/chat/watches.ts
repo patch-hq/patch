@@ -43,7 +43,7 @@ export class ChatWatches {
     const folder = host.chatState.get(chatId)!.folder;
     return watchLaunch(
       {
-        harness,
+        sandbox: HARNESS_TRAITS[harness].watchSandbox,
         mode: host.permissionMode.of(chatId),
         folder,
         claudeSettings: () =>
