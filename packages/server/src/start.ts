@@ -21,6 +21,7 @@ import { githubTokenProblem } from './github-api.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
 import { createSelfUpdater, releaseKept } from './self-update.js';
 import { UpdateControl } from './update-control.js';
+import { startLogRotation } from './log-rotation.js';
 import { portInUseMessage } from './port-holder.js';
 import { activatedFd } from './socket-activation.js';
 import { decideBoot, readEnded } from './server-move/marker.js';
@@ -311,6 +312,7 @@ export async function startServer(
   // releases it mirrors (self-update.ts).
   const downloadsDir = process.env.PATCH_DOWNLOADS_DIR ?? '/app/downloads';
   const home = process.env.PATCH_SERVER_HOME;
+  if (home) startLogRotation(home, app.log);
   const running = process.env.PATCH_VERSION;
   // Release checks go to api.github.com, which allows 60 requests an hour without a token.
   const noToken = githubTokenProblem();

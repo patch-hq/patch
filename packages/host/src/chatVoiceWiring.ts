@@ -51,7 +51,7 @@ export interface ChatVoiceWiringDeps {
   switchDirectCall: (callId: string, chatId: string) => void;
   replies: VoiceDeps['replies'];
   voiceLedger: VoiceDeps['ledger'];
-  providerKeys: { get(id: string): string | undefined };
+  providerKeys: { get(id: 'elevenlabs'): Promise<string | undefined> };
   notePlanCredits: (plan: PlanCredits) => void;
   publishHost: () => void;
   logger: Logger;
@@ -164,7 +164,7 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     logger,
     onCosted: deps.publishHost,
     lookupRealCharge: async (conversationId) => {
-      const apiKey = deps.providerKeys.get('elevenlabs');
+      const apiKey = await deps.providerKeys.get('elevenlabs');
       if (!apiKey)
         throw new Error(
           'The account has no ElevenLabs key. Set it in Settings → Connected services.',

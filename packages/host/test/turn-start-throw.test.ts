@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { setMcpOAuthCredentials } from '../src/mcpClient.js';
+import { setMcpOAuthCredentials } from './helpers/mcpCredentials.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';

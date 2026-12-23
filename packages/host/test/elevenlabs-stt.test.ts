@@ -217,6 +217,7 @@ describe('ElevenLabs dictation', () => {
     open.push(fake);
     const { s, events } = session(fake, '');
     s.start();
+    await until(() => events.some((e) => e.type === 'audio.error'), 'error');
     expect(events.find((e) => e.type === 'audio.error')).toMatchObject({
       code: 'elevenlabs_unavailable',
     });

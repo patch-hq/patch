@@ -23,6 +23,8 @@ export function buildSettingsArea(
     keyStore: platformKeyStore({ accountDir, dataDir: core.serverDir, keysDir: defaultKeysDir() }),
     sendToHost: (hostId, event) => hostLink.sendTo(hostId, SETTINGS_SURFACE, event),
     onlineHostIds: () => hostLink.onlineHostIds(),
+    hostProtocol: (hostId) => hostLink.protocolOf(hostId),
+    chatHost: (chatId) => chatState.held(chatId)?.hostId,
     broadcast: (event) => void connections.sendToAll(event),
     hostName: (hostId) => registry.hostLabel(hostId),
     hostGone: (hostId) => chatState.hostGonePhrase(hostId, registry.hostLabel(hostId)),
@@ -37,7 +39,7 @@ export function buildSettingsArea(
   settings.onAccountStates(() => chatState.accountStatesChanged());
   settings.startCredentialRefresh();
 
-  hostLink.onEvent((event) => settings.handleHostEvent(event));
+  hostLink.onEvent((event, fromHostId) => settings.handleHostEvent(event, fromHostId));
   hostLink.onHostStatus((hostId, status) => {
     if (status === 'online') settings.hostOnline(hostId);
     else settings.hostOffline(hostId);

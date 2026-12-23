@@ -1,4 +1,4 @@
-// `install --join <code>` (spec/10 § Host registration, spec/11 § Host
+// `PATCH_JOIN_CODE=<code> ./install` (spec/10 § Host registration, spec/11 § Host
 // installation): the code from an Add a computer or server command, redeemed
 // against the server's own address or through its relay, with the installer's
 // stages reported back.
@@ -79,8 +79,6 @@ function fakeServer(known: string) {
         : { status: 404, json: { error: 'unknown code' } };
     }
     if (path.startsWith('/api/auth/daemon/register/complete'))
-      return { status: 200, json: { ok: true } };
-    if (path.startsWith('/api/auth/daemon/register/await'))
       return { status: 200, json: { daemonKey: 'DKEY' } };
     return { status: 404, json: {} };
   };
@@ -95,12 +93,11 @@ function fakeServer(known: string) {
   return { calls, fetchImpl, handle };
 }
 
-function ctx(home: string, argv: string[], over: Partial<InstallerContext> = {}) {
+function ctx(home: string, argv: string[], over: Partial<InstallerContext> = {}, join?: string) {
   const out: string[] = [];
   const err: string[] = [];
   const c: InstallerContext = {
     artifactDir: artifact(),
-    env: { HOME: home, PATH: '/usr/bin:/bin' },
     argv,
     io: { out: (l) => out.push(l), err: (l) => err.push(l) },
     platform: 'linux',
@@ -109,11 +106,17 @@ function ctx(home: string, argv: string[], over: Partial<InstallerContext> = {})
     provisionSandbox: async () => {},
     runStatePollMs: 1,
     ...over,
+    env: {
+      HOME: home,
+      PATH: '/usr/bin:/bin',
+      ...over.env,
+      ...(join === undefined ? {} : { PATCH_JOIN_CODE: join }),
+    },
   };
   return { c, out, err };
 }
 
-describe('--join code', () => {
+describe('the join code', () => {
   it('is a bare nonce, or a pairing code naming a relay', () => {
     expect(parseJoinCode('abc')).toEqual({ nonce: 'abc' });
     const relay = { url: 'wss://r.example', channel: 'ch', serverKey: 'pk' };
@@ -128,16 +131,52 @@ describe('--join code', () => {
   });
 });
 
+describe('a code is never taken as an argument', () => {
+  it.each([['--join'], ['--code']])('refuses %s, contacting nobody', async (flag) => {
+    const home = mkTmp('patch-home-');
+    const s = fakeServer('CODE1');
+    const o = ops();
+    const { c, err } = ctx(home, [flag, 'CODE1', '--server', 'https://patch.example'], {
+      fetchImpl: s.fetchImpl,
+      serviceOps: o,
+    });
+    expect((await runInstaller(c)).code).toBe(64);
+    expect(err.join('\n')).toContain('Copy a fresh command');
+    expect(s.calls).toEqual([]);
+    expect(o.defs).toHaveLength(0);
+  });
+
+  it('keeps the code out of every URL and out of the service’s environment', async () => {
+    const home = mkTmp('patch-home-');
+    const s = fakeServer('SECRETCODE');
+    const o = ops();
+    const { c } = ctx(
+      home,
+      ['--server', 'https://patch.example'],
+      { fetchImpl: s.fetchImpl, serviceOps: o },
+      'SECRETCODE',
+    );
+    expect((await runInstaller(c)).code).toBe(0);
+    expect(s.calls.map((x) => x.path).join(' ')).not.toContain('SECRETCODE');
+    expect(JSON.stringify(o.defs[0]!.env)).not.toContain('SECRETCODE');
+  });
+});
+
 describe('a join over the server’s own address', () => {
   it('redeems the code, reports its stages in order, and installs', async () => {
     const home = mkTmp('patch-home-');
     const s = fakeServer('CODE1');
     const o = ops();
-    const { c, out } = ctx(home, ['--join', 'CODE1', '--server', 'https://patch.example'], {
-      fetchImpl: s.fetchImpl,
-      serviceOps: o,
-      env: { HOME: home, PATH: '/usr/bin:/bin', PATCH_JOIN_DOWNLOAD_BYTES: '83886080' },
-    });
+    const { c, out } = ctx(
+      home,
+      ['--server', 'https://patch.example'],
+      {
+        fetchImpl: s.fetchImpl,
+        serviceOps: o,
+        env: { PATCH_JOIN_DOWNLOAD_BYTES: '83886080' },
+      },
+      'CODE1',
+    );
     const res = await runInstaller(c);
     expect(res.code).toBe(0);
     const stages = s.calls
@@ -159,10 +198,12 @@ describe('a join over the server’s own address', () => {
     const home = mkTmp('patch-home-');
     const s = fakeServer('OTHER');
     const o = ops();
-    const { c, err } = ctx(home, ['--join', 'STALE', '--server', 'https://patch.example'], {
-      fetchImpl: s.fetchImpl,
-      serviceOps: o,
-    });
+    const { c, err } = ctx(
+      home,
+      ['--server', 'https://patch.example'],
+      { fetchImpl: s.fetchImpl, serviceOps: o },
+      'STALE',
+    );
     const res = await runInstaller(c);
     expect(res.code).toBe(75);
     expect(err.join('\n')).toContain('expired');
@@ -176,10 +217,12 @@ describe('a join over the server’s own address', () => {
     o.start = async () => {
       throw new Error('systemd refused');
     };
-    const { c } = ctx(home, ['--join', 'CODE2', '--server', 'https://patch.example'], {
-      fetchImpl: s.fetchImpl,
-      serviceOps: o,
-    });
+    const { c } = ctx(
+      home,
+      ['--server', 'https://patch.example'],
+      { fetchImpl: s.fetchImpl, serviceOps: o },
+      'CODE2',
+    );
     expect((await runInstaller(c)).code).toBe(69);
     const failed = s.calls.find((x) => (x.body as { stage?: string })?.stage === 'failed');
     expect((failed!.body as { message: string }).message).toContain('systemd refused');
@@ -195,29 +238,34 @@ describe('a join through the relay', () => {
     const o = ops();
     let closed = false;
     const uri = encodePairingUri({ nonce: 'CODE3', relay, release: 'dev-1.2.3' });
-    const { c } = ctx(home, ['--join', uri], {
-      serviceOps: o,
-      relayConnect: async (r) => {
-        expect(r).toEqual(relay);
-        return {
-          fetch: async (path: string, init?: { body?: string | Uint8Array | null }) => {
-            const out = await s.handle(
-              path,
-              init?.body ? JSON.parse(String(init.body)) : undefined,
-            );
-            return {
-              status: out.status,
-              statusText: '',
-              headers: { 'content-type': 'application/json' },
-              body: new TextEncoder().encode(JSON.stringify(out.json)),
-            };
-          },
-          close: () => {
-            closed = true;
-          },
-        } as never;
+    const { c } = ctx(
+      home,
+      [],
+      {
+        serviceOps: o,
+        relayConnect: async (r) => {
+          expect(r).toEqual(relay);
+          return {
+            fetch: async (path: string, init?: { body?: string | Uint8Array | null }) => {
+              const out = await s.handle(
+                path,
+                init?.body ? JSON.parse(String(init.body)) : undefined,
+              );
+              return {
+                status: out.status,
+                statusText: '',
+                headers: { 'content-type': 'application/json' },
+                body: new TextEncoder().encode(JSON.stringify(out.json)),
+              };
+            },
+            close: () => {
+              closed = true;
+            },
+          } as never;
+        },
       },
-    });
+      uri,
+    );
     const res = await runInstaller(c);
     expect(res.code).toBe(0);
     expect(closed).toBe(true);
@@ -241,12 +289,17 @@ describe('a join through the relay', () => {
   it('says what to do when the relay cannot be reached', async () => {
     const home = mkTmp('patch-home-');
     const o = ops();
-    const { c, err } = ctx(home, ['--join', encodePairingUri({ nonce: 'N', relay })], {
-      serviceOps: o,
-      relayConnect: async () => {
-        throw new Error('relay refused');
+    const { c, err } = ctx(
+      home,
+      [],
+      {
+        serviceOps: o,
+        relayConnect: async () => {
+          throw new Error('relay refused');
+        },
       },
-    });
+      encodePairingUri({ nonce: 'N', relay }),
+    );
     expect((await runInstaller(c)).code).toBe(75);
     expect(err.join('\n')).toMatch(/relay refused[\s\S]*Patch is open/);
     expect(o.defs).toHaveLength(0);

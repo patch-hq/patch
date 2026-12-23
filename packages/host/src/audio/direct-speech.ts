@@ -4,6 +4,7 @@
 // server to here. Each request names its engine and model and runs on exactly
 // that; a failure names the engine and is never answered by another.
 
+import { readKey, type KeySource } from './keySource.js';
 import type { Logger } from 'pino';
 import {
   DEEPGRAM_STT_MODEL,
@@ -36,7 +37,7 @@ const DEFAULT_SCRIBE_MODEL = 'scribe_v2';
 
 export interface DirectSpeechDeps {
   /** The key this host holds for a provider right now, read per request. */
-  key: (provider: 'groq' | 'elevenlabs' | 'openai' | 'deepgram') => string | undefined;
+  key: (provider: 'groq' | 'elevenlabs' | 'openai' | 'deepgram') => KeySource;
   /**
    * The host's own speech engine for a direct call that names one (Gemini,
    * Deepgram, DeepInfra, Cartesia, Google Cloud): the same engine, key and
@@ -71,9 +72,9 @@ const KEY_NAME = {
   deepgram: 'Deepgram',
 } as const;
 
-function needKey(deps: DirectSpeechDeps, provider: keyof typeof KEY_NAME): string {
-  const k = deps.key(provider);
-  if (k === undefined || k === '') {
+async function needKey(deps: DirectSpeechDeps, provider: keyof typeof KEY_NAME): Promise<string> {
+  const k = await readKey(deps.key(provider));
+  if (k === undefined) {
     throw new DirectSpeechError(
       'key_missing',
       `The account has no ${KEY_NAME[provider]} key. Add it in Settings → Connected services.`,
@@ -107,7 +108,7 @@ export async function directTranscribe(
   if (req.engine === 'groq' || req.engine === 'openai') {
     // Groq's endpoint is OpenAI's: the same form, the same answer.
     const groq = req.engine === 'groq';
-    const key = needKey(deps, req.engine);
+    const key = await needKey(deps, req.engine);
     form.append('language', 'en');
     form.append('temperature', '0');
     const model = req.model ?? (groq ? DEFAULT_GROQ_MODEL : DEFAULT_OPENAI_STT_MODEL);
@@ -154,7 +155,7 @@ export async function directTranscribe(
     }
   }
   if (req.engine === 'deepgram') {
-    const key = needKey(deps, 'deepgram');
+    const key = await needKey(deps, 'deepgram');
     const url = `${DEEPGRAM_LISTEN_URL}?${new URLSearchParams({
       model: req.model ?? DEEPGRAM_STT_MODEL,
       language: 'en',
@@ -174,7 +175,7 @@ export async function directTranscribe(
     }
     return text.trim();
   }
-  const key = needKey(deps, 'elevenlabs');
+  const key = await needKey(deps, 'elevenlabs');
   form.append('model_id', req.model ?? DEFAULT_SCRIBE_MODEL);
   const res = await providerFetch('ElevenLabs', f, `${ELEVENLABS_URL}/v1/speech-to-text`, {
     method: 'POST',
@@ -274,7 +275,7 @@ export async function* directSpeakStream(
   if (isHostTtsEngine(req.engine)) {
     raw = hostSpeak({ ...req, engine: req.engine }, deps, signal);
   } else if (req.engine === 'elevenlabs') {
-    const key = needKey(deps, 'elevenlabs');
+    const key = await needKey(deps, 'elevenlabs');
     const tags = req.model.startsWith('eleven_v3') ? audioTags(req.sound.tone) : '';
     const settings = elevenLabsVoiceSettings(req.sound);
     const res = await providerFetch(
@@ -294,7 +295,7 @@ export async function* directSpeakStream(
     );
     raw = bodyChunks(res);
   } else {
-    const key = needKey(deps, 'openai');
+    const key = await needKey(deps, 'openai');
     const res = await providerFetch('OpenAI', f, OPENAI_SPEECH_URL, {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
