@@ -30,6 +30,8 @@ describe('the content type table', () => {
     ['image/svg+xml', 'image/svg+xml', true, true],
     ['video/mp4', 'video/mp4', false, true],
     ['audio/wav', 'audio/wav', false, true],
+    ['audio/x+xml', 'audio/x+xml', true, false],
+    ['VIDEO/x+XML; charset=utf-8', 'VIDEO/x+XML; charset=utf-8', true, false],
     ['application/pdf', 'application/pdf', false, true],
     ['Application/PDF', 'Application/PDF', false, true],
     ['application/pdf+html', 'application/pdf+html', true, false],
