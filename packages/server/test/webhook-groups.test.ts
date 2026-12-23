@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { needsPerson, type WireEvent } from '@patch/wire';
+import { DEFAULT_FIRE_BUDGET } from '@patch/wire/jobs';
 import type { WebhookRequestPage } from '@patch/wire/jobs';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -111,6 +112,36 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
     const bearer = (secret: string) => ({ ...JSON_HEADERS, authorization: `Bearer ${secret}` });
     return { built, link, api, send, rpc, spawns, makeAddress, bearer, notices };
   }
+
+  it('ends a subscription that passes the fire budget, and tells its chat once', async () => {
+    const { built, link, api, send, makeAddress, bearer } = await setup();
+    try {
+      const { address, secret } = await makeAddress('Flood');
+      await api('PUT', '/api/webhook-access', { mode: 'any', chatIds: [] });
+      const sub = built.jobs.subscribe(
+        'c1',
+        { type: 'webhook', address: address.id },
+        { filter: null, line: 'Parcels' },
+      );
+      const inputs = () =>
+        link.sent.flatMap((s) =>
+          s.event.type === 'chat.input' && s.event.localId.startsWith(`sub-${sub.id}-`)
+            ? [s.event]
+            : [],
+        );
+      // Filled directly: the ingress limit would refuse 120 requests from one caller in a minute.
+      for (let i = 0; i < DEFAULT_FIRE_BUDGET; i++) built.jobs.subscriptions.spend(sub.id);
+      const over = await send(`/api/webhooks/${address.id}`, { n: 1 }, bearer(secret));
+      expect(over.json()).toMatchObject({ status: 'budget-reached' });
+      expect(built.jobs.subscriptions.get(sub.id)).toBeUndefined();
+      await send(`/api/webhooks/${address.id}`, { n: 2 }, bearer(secret));
+      expect(inputs()).toHaveLength(1);
+      expect(inputs()[0]?.message).toContain('fire budget reached');
+      expect(inputs()[0]).not.toHaveProperty('source');
+    } finally {
+      await built.app.close();
+    }
+  });
 
   describe('re-arming a handshake', () => {
     const notion = { type: 'saveSecret', field: 'verification_token' } as const;
