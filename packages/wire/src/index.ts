@@ -180,6 +180,11 @@ export interface VersionReport {
     channel?: 'stable' | 'dev' | 'off';
     autoUpdate: boolean;
     updating: boolean;
+    /**
+     * The release this server tried to install and could not; nothing was switched.
+     * Held until a newer release arrives, the server restarts, or "Update everything".
+     */
+    failed?: { version: string; reason: string; at: string };
   };
   /** The SPA mounted by this server, or null when none is mounted. */
   web: WebLayer | null;
