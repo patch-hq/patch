@@ -17,6 +17,7 @@ const RETIRED = new Set<string>([
   'sweepSpeak',
   'chatNameInterval',
   'linkSummaryPrompt',
+  'backup',
 ]);
 
 /** Settings with their own commands or editors, not a single value to set. */
