@@ -8,7 +8,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '@patch/client';
+import { newRow, useChatStore } from '@patch/client';
 import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { WireEvent } from '@patch/wire';
@@ -28,7 +28,6 @@ function renderChat(chatId: string) {
 
 const artifact = (chatId: string): WireEvent => ({
   type: 'chat.artifact',
-  hostId: 'h1',
   chatId,
   artifactId: 'abc123',
   title: 'Bristol bus times',
@@ -43,8 +42,11 @@ describe('ChatRoute — artifact card', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     useChatStore.getState().show('c-art');
+    useChatStore.getState().adoptRow(newRow('c-art', 'h1', '/x'));
     useChatStore.getState().show('c-art2');
+    useChatStore.getState().adoptRow(newRow('c-art2', 'h1', '/x'));
     useChatStore.getState().show('c-art4');
+    useChatStore.getState().adoptRow(newRow('c-art4', 'h1', '/x'));
   });
   afterEach(() => {
     delete (window as unknown as { patch?: unknown }).patch;

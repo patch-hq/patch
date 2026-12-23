@@ -10,10 +10,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { seedCall } from './helpers/calls.js';
 
-import { STORE_BATCH_MS, useChatStore } from '@patch/client';
+import { STORE_BATCH_MS, newRow, useChatStore } from '@patch/client';
 const PERM = {
   type: 'chat.permission_request',
-  hostId: 'h1',
   chatId: 'c1',
   requestId: 'req-1',
   request: { tool: 'Bash', args: { command: 'rm -rf build' }, description: 'Bash: rm -rf build' },
@@ -31,7 +30,9 @@ describe('ws permission-during-voice', () => {
     useVoiceStore.setState({ note: null, call: null, permission: null });
     useChatStore.getState()._reset();
     useChatStore.getState().show('c1');
+    useChatStore.getState().adoptRow(newRow('c1', 'h1', '/x'));
     useChatStore.getState().show('c2');
+    useChatStore.getState().adoptRow(newRow('c2', 'h1', '/x'));
   });
   afterEach(() => {
     vi.unstubAllGlobals();
