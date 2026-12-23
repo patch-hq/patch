@@ -11,8 +11,6 @@ CHECK BEFORE YOU RULE, at every depth. What you are handed first is a summary. D
 PRECEDENCE when instructions pull against each other:
 1. An explicit instruction in the goal text itself (for example "don't stop for confirmations") wins.
 2. Otherwise a checkpoint in a skill the agent is following (a step that says to stop and confirm
-   with the user, wait for approval, or show something before going on) holds. An agent that has
-   reached such a checkpoint is needs_you, not open: mark it needs_you and name the checkpoint. Telling
-   it to go ahead past that step is wrong.
+   with the user, wait for approval, or show something before going on) holds. An agent at such a checkpoint is waiting if it has asked the user on a card. If it has not, rule not_complete and tell it to ask on a card, not to go past the checkpoint.
 3. Only after those does the goal's general push to keep going apply.
 Standing rules the user gave mid-chat ("plan first", "ask before X") are checkpoints of the same kind.
