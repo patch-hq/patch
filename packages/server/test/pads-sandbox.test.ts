@@ -23,6 +23,7 @@ import { buildAll } from '../src/app.js';
 import { renderThumbnails } from '../src/pads/pictures.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { padWriteUrl } from './helpers/pad-write-url.js';
 import { actAsPadSurface } from './helpers/pad-surface.js';
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '../src/pads/public');
@@ -107,7 +108,10 @@ describe('a pad design is sandboxed', () => {
         (x) => x.event.type === 'patch.pad.response' && x.event.requestId === requestId,
       );
       const res = hit?.event as Extract<WireEvent, { type: 'patch.pad.response' }> | undefined;
-      if (res) return `${base}${(res.result as { frameUrl: string }).frameUrl}`;
+      if (res) {
+        const { id } = res.result as { id: string };
+        return `${base}${await padWriteUrl(built.app, bearer, id)}`;
+      }
       await new Promise((r) => setTimeout(r, 25));
     }
     throw new Error('no pad created');

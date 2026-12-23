@@ -14,6 +14,7 @@ import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { padWriteUrl } from './helpers/pad-write-url.js';
 import { actAsPadSurface } from './helpers/pad-surface.js';
 
 const FORGED_BATCH = 'abcdef012345';
@@ -79,7 +80,8 @@ describe('a pad is sent by the surface framing its editor', () => {
             e.type === 'patch.pad.response' && e.requestId === requestId,
         );
     await expect.poll(response).toBeDefined();
-    const frameUrl = `${base}${(response()!.result as { frameUrl: string }).frameUrl}`;
+    const { id } = response()!.result as { id: string };
+    const frameUrl = `${base}${await padWriteUrl(built.app, bearer, id)}`;
     const change = await fetch(`${frameUrl}api/changes`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

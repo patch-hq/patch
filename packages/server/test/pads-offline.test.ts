@@ -9,11 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { Browser, Page } from 'playwright';
-import { generateUserKeypair } from '@patch/auth';
+import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { padWriteUrl } from './helpers/pad-write-url.js';
 
 const home = (title: string) =>
   `<!doctype html><html><head><title>${title}</title><link rel="stylesheet" href="look.css"></head>
@@ -26,12 +27,19 @@ describe('pad editor offline', () => {
   let built: Awaited<ReturnType<typeof buildAll>>;
   let link: InProcessHostLink;
   let base: string;
+  let bearer: string;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-pad-offline-'));
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    bearer = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+    });
     link = new InProcessHostLink();
     built = await buildAll({ logger: false, registry, hostLink: link });
     await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
@@ -66,7 +74,10 @@ describe('pad editor offline', () => {
         (x) => x.event.type === 'patch.pad.response' && x.event.requestId === requestId,
       );
       const res = hit?.event as Extract<WireEvent, { type: 'patch.pad.response' }> | undefined;
-      if (res) return `${base}${(res.result as { frameUrl: string }).frameUrl}`;
+      if (res) {
+        const { id } = res.result as { id: string };
+        return `${base}${await padWriteUrl(built.app, bearer, id)}`;
+      }
       await new Promise((r) => setTimeout(r, 25));
     }
     throw new Error('no pad created');
