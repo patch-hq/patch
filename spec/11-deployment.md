@@ -118,7 +118,8 @@ unit (a launchd agent on macOS, § Server on a Mac), and reports whether
 settled before the swap: the installer runs the copy's `patch-server check`
 first, as the user the server runs as, and a release that cannot run here
 (code or native modules that do not load, a config the server would refuse, a
-database whose schema this build can neither open nor upgrade) stops the install
+database whose schema this build can neither open nor upgrade, locked secrets
+whose key the key store cannot give) stops the install
 with one reason and nothing changed — `current`, the running server and the
 hosts stay as they were. The check only reads: it opens each database without
 touching its `-wal` or `-shm`, reads a version from the header whatever the
