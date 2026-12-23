@@ -152,3 +152,18 @@ describe('asking for one credential', () => {
     }
   });
 });
+
+describe('the shared Claude Code settings', () => {
+  const text = JSON.stringify({ env: { TOKEN: 'secret-in-env' }, cleanupPeriodDays: 7 });
+
+  it('reach a protocol 21 host without their env, which is asked for', async () => {
+    service.update({ claudeSettingsJson: text });
+    service.hostOnline('d1');
+    const snapshot = JSON.stringify(lastSnapshot());
+    expect(snapshot).not.toContain('secret-in-env');
+    expect(snapshot).toContain('cleanupPeriodDays');
+    expect(lastSnapshot()).toHaveProperty('held.claudeEnv.rev');
+    const reply = await ask({ kind: 'claudeEnv', id: 'claudeEnv' });
+    expect(JSON.parse(reply.value!)).toEqual({ TOKEN: 'secret-in-env' });
+  });
+});

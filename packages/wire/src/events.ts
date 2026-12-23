@@ -4013,6 +4013,8 @@ export const HeldCredentials = z
     anthropicWorkspaceId: z.string().regex(ANTHROPIC_WORKSPACE_ID).optional(),
     endpointKeys: z.array(z.object({ id: z.string().min(1), rev: z.string() }).strict()).optional(),
     /** MCP servers with a saved token or sign-in, by URL. */
+    /** The shared Claude Code settings have an `env` block, not sent with them. */
+    claudeEnv: z.object({ rev: z.string() }).strict().optional(),
     mcp: z
       .array(
         z.object({ urlDigest: z.string().min(1), rev: z.string(), token: z.boolean() }).strict(),
@@ -4031,6 +4033,8 @@ export const CredentialKind = z.enum([
   'mcp',
   /** A whole MCP server definition (command, arguments, environment, address), by name. */
   'mcpServer',
+  /** The `env` block of the shared Claude Code settings. */
+  'claudeEnv',
 ]);
 export type CredentialKind = z.infer<typeof CredentialKind>;
 
