@@ -150,11 +150,11 @@ describe('what a restricted chat sent', () => {
   };
 
   it('reaches a host that reads the flag', async () => {
-    expect(await got(22)).toEqual([sent]);
+    expect(await got(21)).toEqual([sent]);
   });
 
   it('is withheld from a host that does not', async () => {
-    expect(await got(21)).toEqual([{ type: 'chat.report_seen_request', chatId: 'withheld' }]);
+    expect(await got(20)).toEqual([{ type: 'chat.report_seen_request', chatId: 'withheld' }]);
   });
 });
 

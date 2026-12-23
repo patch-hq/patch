@@ -149,7 +149,7 @@ describe('patch.send_to', () => {
   });
 
   it('carries a restricted sender’s flag to the owning host', async () => {
-    const h = harness({ protocol: 22 });
+    const h = harness({ protocol: 21 });
     await h.feed(sendFrame({ restricted: true }));
     expect(h.sent).toMatchObject([{ hostId: 'host-b', event: { restricted: true } }]);
     h.dispose();
@@ -166,7 +166,7 @@ describe('patch.send_to', () => {
   });
 
   it('sends nothing restricted to a host that would not restrict it', async () => {
-    const h = harness({ protocol: 21 });
+    const h = harness({ protocol: 20 });
     await h.feed(sendFrame({ restricted: true }));
     expect(h.sent).toMatchObject([
       { hostId: 'host-a', event: { ok: false, error: { code: 'capability_unsupported' } } },

@@ -23,7 +23,6 @@ import { bindHostSocket, INBOX_RESEND_MS } from './host-socket.js';
 import {
   carriesRestriction,
   needsRestrictingHost,
-  RESTRICTED_CARRY_PROTOCOL,
   RESTRICTING_PROTOCOL,
   withGrant,
 } from './jobs/outside-access.js';
@@ -458,7 +457,7 @@ export class InboundHostLink implements HostLink {
    */
   private forHost(hostId: string, link: HostLinkState, entry: InboxEntry): WireEvent {
     const event = entry.event;
-    if (link.protocol < RESTRICTED_CARRY_PROTOCOL && carriesRestriction(event)) {
+    if (link.protocol < RESTRICTING_PROTOCOL && carriesRestriction(event)) {
       return this.withhold(
         hostId,
         entry,

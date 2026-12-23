@@ -221,7 +221,7 @@ The restriction follows the work. A chat created restricted, or a restricted tur
 - Webhook watches and subscriptions set up or changed: their deliveries are restricted even with full access given.
 - Jobs created or edited: the job keeps `restricted` for good, and every run is restricted even with full access given. A script action or a gate runs a command with no turn to hold back, so such a job is refused. A job write is told by the chat id the `patch` CLI sends over the host socket.
 
-A host below wire protocol 22 does not read the mark, so it is never handed marked work: the send or run fails with an error saying to update it.
+A host below wire protocol 21 does not read the mark, so it is never handed marked work: the send or run fails with an error saying to update it.
 
 Not marked: a person's own messages and answers, including a retry or an answer to a card a restricted turn raised; messages from a view, pad or MCP app; how a call ended; a session rotation and the Manager's finished-chat notes; a job written with the `patch` CLI signed in to the server rather than over the host socket.
 

@@ -7,9 +7,6 @@ export const PERSONS_APP: ReadonlySet<string> = new Set(['web', 'desktop', 'mobi
 
 /** The first protocol on which a host restricts a run. An older one would run it unrestricted. */
 export const RESTRICTING_PROTOCOL = 21;
-/** The first protocol on which a host reads `restricted` on what a chat sends or schedules. */
-export const RESTRICTED_CARRY_PROTOCOL = 22;
-
 /** Whether a restricted chat or turn sent or scheduled this. */
 export function carriesRestriction(event: WireEvent): boolean {
   if (event.type === 'chat.input' && event.restricted) return true;
