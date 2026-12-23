@@ -67,8 +67,9 @@ async function setup(opts: { hostLink?: InProcessHostLink } = {}) {
     )
       .json()
       .hosts.map((h: { hostId: string }) => h.hostId);
-  /** The host the Manager's chat row names. */
+  /** The host the Manager's chat row names; a later call moves it as a move does. */
   const managerOn = async (hostId: string) => {
+    if (await built.chatState.rehome('thread_manager', hostId, '/m')) return;
     await built.store.roster.upsert(chatRow('thread_manager', { hostId, folder: '/m' }));
   };
   return { registry, built, url, surfaceJwt, daemonKey, remove, hostIds, managerOn };

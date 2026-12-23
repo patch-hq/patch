@@ -735,7 +735,7 @@ describe('WS hub relay', () => {
         permissionMode: 'auto',
         lastUpdated: 2,
       });
-      await h.hostLink.emit(turnStarted('chat-1'));
+      await h.hostLink.emit(turnStarted('chat-1', undefined, 'd1'));
       await new Promise((r) => setTimeout(r, 50));
       expect(seen).toEqual(['idle', 'running']);
       await c.close();
