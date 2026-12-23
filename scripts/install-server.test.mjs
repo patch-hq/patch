@@ -20,10 +20,11 @@ const SCRIPT = join(TEMPLATE, 'install-server.sh');
 
 function fakeTarball(root, { release = '0.1.1', corrupt = false } = {}) {
   const dir = join(root, 'build', `patch-server-${release}`);
-  mkdirSync(join(dir, 'server/dist'), { recursive: true });
+  mkdirSync(join(dir, 'server/dist/scripts'), { recursive: true });
   mkdirSync(join(dir, 'web'), { recursive: true });
   for (const f of ['patch-server', 'install', 'server.env.example']) cpSync(join(TEMPLATE, f), join(dir, f));
   writeFileSync(join(dir, 'server/dist/index.js'), 'console.log("up")\n');
+  writeFileSync(join(dir, 'server/dist/scripts/check.js'), "console.log('patch-server check: ok');\n");
   writeFileSync(join(dir, 'web/index.html'), '<script src="assets/index-abc.js"></script>');
   writeFileSync(
     join(dir, 'build-info.json'),

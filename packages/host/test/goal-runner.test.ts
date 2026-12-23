@@ -85,49 +85,59 @@ describe('a check', () => {
     expect(state(h, h.chatId).goalSet!.check).toBeNull();
   });
 
-  it('posts what only the user can do as a card, which marks the chat as needing them', async () => {
-    let n = 0;
-    const h = await started(() =>
-      ++n === 1
-        ? { outcome: 'needs_you', asks: ['Turn on wireless debugging', 'Check the close button'] }
-        : verdict('complete'),
-    );
-    await stop(h);
-    const cards = () => state(h, h.chatId).decisions.filter((d) => d.status === 'open');
-    await until(() => cards().length === 1, 'the card');
-    expect(cards()[0]!.items!.map((i) => i.text)).toEqual([
-      'Turn on wireless debugging',
-      'Check the close button',
-    ]);
-    const facts = h.events.flatMap((e) =>
-      e.type === 'host.chat_facts' ? e.chats.filter((c) => c.chatId === h.chatId) : [],
-    );
-    expect(facts.at(-1)!.declaredQuestion).toBe(true);
-    expect(h.events).toContainEqual(
-      expect.objectContaining({ line: expect.objectContaining({ needsUser: true }) }),
-    );
-    expect(state(h, h.chatId).goalSet!.lastCheck!.result).toBe('waiting');
-    await tick(100);
-    expect(h.judged).toHaveLength(1);
+  describe('with a card open', () => {
+    const ask = (h: Awaited<ReturnType<typeof started>>, title: string) =>
+      h.daemon.decisions.post(h.chatId, [{ card: { kind: 'yesno', title }, images: [] }])[0]!;
+    const open = (h: Awaited<ReturnType<typeof started>>) =>
+      state(h, h.chatId).decisions.filter((d) => d.status === 'open');
 
-    // Answered with a message, not the card: the goal is checked again and the card goes.
-    await stop(h, 'both done', 'L2');
-    await until(() => state(h, h.chatId).goalSet?.endedAt !== undefined, 'the next check');
-    expect(cards()).toEqual([]);
+    it('is still made after a completed turn, and the judge reads the open title', async () => {
+      const h = await started(() => verdict('waiting', 'their answer'));
+      ask(h, 'Send it?');
+      await stop(h);
+      await until(() => h.judged.length === 1, 'the check');
+      expect(h.daemon.goals.reads.status(h.chatId)).toMatchObject({ waitingOnUser: ['Send it?'] });
+    });
+
+    it('sends nothing for a waiting verdict, and the card is what shows the chat needs the user', async () => {
+      const h = await started(() => verdict('waiting', 'the answer to the card'));
+      ask(h, 'Send it?');
+      await stop(h);
+      await until(() => state(h, h.chatId).goalSet?.lastCheck?.result === 'waiting', 'waiting');
+      await tick(100);
+      expect(h.prompts).toHaveLength(1);
+      expect(h.daemon.stateEvent.needsUser(h.chatId)).toBe(true);
+    });
+
+    it('leaves an unrelated card open when the goal completes', async () => {
+      const h = await started(() => verdict('complete'));
+      ask(h, 'Anything else?');
+      await stop(h);
+      await until(() => state(h, h.chatId).goalSet?.endedAt !== undefined, 'the goal to complete');
+      expect(open(h).map((d) => d.title)).toEqual(['Anything else?']);
+    });
+
+    it('is not voided by a card posted while the judge is running', async () => {
+      const h = await started(() => {
+        ask(h, 'A late question?');
+        return verdict('complete');
+      });
+      await stop(h);
+      await until(() => state(h, h.chatId).goalSet?.endedAt !== undefined, 'the goal to complete');
+      expect(open(h)).toHaveLength(1);
+    });
   });
 
-  it('refuses needs_you with nothing asked, and takes the card back when the goal is cleared', async () => {
+  it('refuses a needs_you verdict, which no longer exists', async () => {
     const replies: string[] = [];
     const h = await started((_statement, tool) => {
-      replies.push(tool.reply!({ outcome: 'needs_you' }).text);
-      return { outcome: 'needs_you', asks: ['Sign the form'] };
+      replies.push(tool.reply!({ outcome: 'needs_you', asks: ['Sign the form'] }).text);
+      return verdict('complete');
     });
     await stop(h);
-    const open = () => state(h, h.chatId).decisions.filter((d) => d.status === 'open').length;
-    await until(() => open() === 1, 'the card');
-    expect(replies[0]).toContain('asks');
-    await h.daemon.goals.setProse(h.chatId, null);
-    expect(open()).toBe(0);
+    await until(() => state(h, h.chatId).goalSet?.endedAt !== undefined, 'the verdict');
+    expect(replies[0]).toContain('outcome must be one of complete, not_complete, waiting');
+    expect(state(h, h.chatId).decisions).toEqual([]);
   });
 
   it('starts the next goal when one completes', async () => {

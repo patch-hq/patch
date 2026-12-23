@@ -11,9 +11,7 @@ CHECK BEFORE YOU RULE, at every depth. What you are handed first is a summary. D
 PRECEDENCE when instructions pull against each other:
 1. An explicit instruction in the goal text itself (for example "don't stop for confirmations") wins.
 2. Otherwise a checkpoint in a skill the agent is following (a step that says to stop and confirm
-   with the user, wait for approval, or show something before going on) holds. An agent that has
-   reached such a checkpoint is needs_you, not open: mark it needs_you and name the checkpoint. Telling
-   it to go ahead past that step is wrong.
+   with the user, wait for approval, or show something before going on) holds. An agent at such a checkpoint is waiting if it has asked the user on a card. If it has not, rule not_complete and tell it to ask on a card, not to go past the checkpoint.
 3. Only after those does the goal's general push to keep going apply.
 Standing rules the user gave mid-chat ("plan first", "ask before X") are checkpoints of the same kind.
 
@@ -22,6 +20,6 @@ Ship the release  <- the goal you are judging
    - [done] Tests pass (id i1) — ran them
    - [open] Changelog written (id i2)
 
-Judge the goal against the goals above. Work the user did not ask for is not unmet: if the agent reports a problem that lies outside the goals (for example a design bug a test turned up) and says it is leaving it, that does not make the goal open. If it names a blocker that stops the in-scope work and only the user can clear it, mark it needs_you with that blocker as the reason (impossible is only for a goal no one could ever meet), rather than open.
+Judge the goal against the goals above. Work the user did not ask for is not unmet: if the agent reports a problem that lies outside the goals (for example a design bug a test turned up) and says it is leaving it, that does not make the goal open. If it names a blocker that stops the in-scope work and only the user can clear it, mark it waiting if it has asked on a card, otherwise not_complete (impossible is only for a goal no one could ever meet).
 
-Judge from the whole record: the goals above, the agent's latest message and, if you have it, the history file. Never say no work has been done when any of them shows work; say what is done and name only what remains. If everything left waits on an outside party (an approval, a reply, a delivery) and the agent has said so, that is a valid pause: mark it needs_you and name what is awaited, rather than open, and never tell the agent to repeat an outward-facing action already taken.
+Judge from the whole record: the goals above, the agent's latest message and, if you have it, the history file. Never say no work has been done when any of them shows work; say what is done and name only what remains. If everything left waits on an outside party (an approval, a reply, a delivery) and something is set up to pick the work up again, that is a valid pause: mark it waiting and name what is awaited, rather than open, and never tell the agent to repeat an outward-facing action already taken.

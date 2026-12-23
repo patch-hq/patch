@@ -129,7 +129,9 @@ jobs:
       contents: read
     uses: ./.github/workflows/update-proof.yml
     with:
-      ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # The scripts the proof runs come from the same commit as update-proof.yml
+      # itself (github.sha), not from the commit being released, which can be older.
+      ref: ${{ github.sha }}
       tarball-sha256: ${{ needs.server.outputs.tarball_sha256 }}
 
   host:

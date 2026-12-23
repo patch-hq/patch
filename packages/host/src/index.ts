@@ -511,7 +511,6 @@ async function startHost(
     hostId: selfHostId,
     config,
     logger,
-    localKey,
     settings,
     harness,
     hostState: hostStateStore,

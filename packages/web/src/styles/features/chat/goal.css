@@ -1,9 +1,4 @@
-/* Goal UI (spec/04 § Goals): goal rows in the status list, the goal editor, the Needs you card. */
-.status-row[data-phase='needs_you'] .status-pill {
-  color: var(--amber);
-  border-color: var(--amber);
-  background: var(--amber-tint);
-}
+/* Goal UI (spec/04 § Goals): goal rows in the status list and the goal editor. */
 .g-list {
   list-style: none;
   margin: 0;
@@ -95,8 +90,7 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.goal-state.you,
-.goal-lab.you {
+.goal-state.you {
   background: var(--permission-tint);
   color: var(--permission);
 }

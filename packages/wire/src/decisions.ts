@@ -247,21 +247,14 @@ export function formatTickTurn(title: string, item: string, left: number): strin
   return `${TICKED_TAG}${item}\n${left === 0 ? 'All done on' : `${left} left on`}: ${title}`;
 }
 
-/**
- * The turn a note on a to-do card becomes. A note does not settle the card, so the turn says it is
- * still open and how the agent takes it back once the note answers it.
- */
+/** The turn a note on a to-do card becomes; the card stays open, which the open-cards reminder says. */
 export function formatTodoReplyTurn(
-  card: Pick<DecisionView, 'id' | 'title' | 'context'>,
-  left: number,
+  card: Pick<DecisionView, 'title' | 'context'>,
   note: string,
 ): string {
   const lines = [`${ANSWER_TAG}${card.title}`];
   if (card.context) lines.push(`Context:\n${card.context}`);
-  lines.push(
-    `Still open: card ${card.id}, ${left} ${left === 1 ? 'item' : 'items'} left. If this reply settles it, withdraw the card with patch_decisions.`,
-    `Reply: ${note.trim()}`,
-  );
+  lines.push(`Reply: ${note.trim()}`);
   return lines.join('\n');
 }
 

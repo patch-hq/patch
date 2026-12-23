@@ -24,7 +24,7 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: the commit being released, for the scripts this job runs
+        description: the commit whose scripts this job runs; the one update-proof.yml itself is at
         type: string
         required: true
       tarball-sha256:
@@ -147,20 +147,17 @@ jobs:
         timeout-minutes: 1
         working-directory: ${{ runner.temp }}
         run: node "$GITHUB_WORKSPACE/scripts/update-proof.mjs" verify "$HOME/.patch-server" "$URL" "$RUNNER_TEMP/seed.json"
-      # What this proves today: /app/ is served and loads in a real browser. open-check.mjs
-      # counts any child of #root, and index.html ships a loading splash there, so it
-      # does not yet prove the app mounted.
-      - name: The page is served and loads
+      # Signs in locally and waits for what only the signed-in app renders (its navigation, its
+      # main pane and the chat the seed made, listed in the sidebar), failing on an uncaught error
+      # or the app's own error page. The loading splash in #root is not the app.
+      - name: The app opens
         timeout-minutes: 6
         working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
           home="$HOME/.patch-server"
           node "$home/current/server/node_modules/playwright/cli.js" install chromium
-          set -a; . "$home/server.env"; set +a
-          # By its real path: the script runs only when it is the file node was given, not a link to it.
-          release=$(readlink -f "$home/current")
-          PATCH_PUBLIC_URL="$URL" PATCH_SERVER_HOME="$home" node "$release/open-check.mjs" --home "$home"
+          node "$GITHUB_WORKSPACE/scripts/open-check.mjs" --home "$home" --url "$URL" --seed "$RUNNER_TEMP/seed.json"
       - name: Say what the services did
         timeout-minutes: 1
         if: failure()
