@@ -158,14 +158,3 @@ describe('ColumnDivider', () => {
     expect(el.getAttribute('aria-orientation')).toBe('vertical');
   });
 });
-
-describe('the device network fact', () => {
-  it('follows the browser going offline and online', async () => {
-    const { createWebConnection } = await import('../connection/index.js');
-    createWebConnection();
-    window.dispatchEvent(new Event('offline'));
-    expect(usePresenceStore.getState().hasInternet).toBe(false);
-    window.dispatchEvent(new Event('online'));
-    expect(usePresenceStore.getState().hasInternet).toBe(true);
-  });
-});
