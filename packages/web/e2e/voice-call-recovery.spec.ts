@@ -187,6 +187,12 @@ test('a call that moves to a chat on another host dials it there at once, and ne
   await page.getByTestId('call-btn').click();
   const bar = page.getByTestId('voice-bar');
   await expect(bar).toHaveAttribute('data-state', 'live');
+  // The line itself is up once the page has answered a heartbeat on it.
+  await page.waitForFunction(() =>
+    (
+      window as unknown as { __audioSockets: Array<{ sent: Array<{ type: string }> }> }
+    ).__audioSockets.some((s) => s.sent.some((f) => f.type === 'audio.heartbeat')),
+  );
   await page.evaluate(() => {
     const states: string[] = [];
     (window as unknown as { __states: string[] }).__states = states;
