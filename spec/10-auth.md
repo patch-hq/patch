@@ -262,6 +262,8 @@ The first snapshot a protocol 21 host applies removes what earlier versions stor
 
 **Older hosts.** A host below protocol 21 has no way to ask, so it is still sent every credential in `secrets` (never a refresh token) and stores them as before. This ends when `MIN_HOST_PROTOCOL` is raised to 21.
 
+A host or its agent reading the shared settings over the API (`GET /api/settings/shared`) is shown what its snapshot would tell it: MCP definitions and addresses as stand-ins, and the Claude Code settings without `env`.
+
 ## Renewal
 
 A surface credential lasts 90 days. When one has run out the server closes its `hello` with 4401 `credential expired`, after an `auth.expired` frame that states the server's protocol, and the surface (phone, web or desktop) keeps its pairing: it renews the credential with `POST /api/auth/renew` and connects with the new one. The request carries the credential, the time in unix seconds and the device key's signature over both (`renewalProofMessage` in `@patch/wire`); no bearer is needed, since the credential has run out. The server checks its own signature on the credential (its expiry aside), that the device signature is by the key the credential is bound to (`surface_pubkey`), that the time is within five minutes of its own, and that the surface is still on the account and not revoked. It answers a fresh credential for the same surface, bound to the same key. A copied credential alone renews nothing. A REST call that meets an expired credential is answered 401 `credential expired`, which does not sign the surface out either.
