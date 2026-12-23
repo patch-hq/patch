@@ -19,6 +19,7 @@
 // conversation silently, how to add it and have the voice agent speak, and
 // whether the line is quiet. Everything else is the same on every provider.
 
+import type { SpeakerStamp } from '@patch/wire';
 import type { SpeakerGate } from './deviceVoice.js';
 import { withVoiceToolEdits } from './voiceToolEdits.js';
 import {
@@ -413,8 +414,8 @@ export class VoiceAgentCall {
   }
 
   /** Where a hand-off came from, and who spoke it on a shared device. */
-  private source(): VoiceTurnSource {
-    const speaker = this.opts.gate.stamp();
+  private source(asked?: SpeakerStamp): VoiceTurnSource {
+    const speaker = this.opts.gate.judge(asked);
     return speaker === undefined ? this.opts.source : { ...this.opts.source, speaker };
   }
 
@@ -439,7 +440,11 @@ export class VoiceAgentCall {
    * tool that fails answers with the failure, which is also shown on the call
    * bar; nothing is answered as if it had worked.
    */
-  async runTool(name: string, args: Record<string, unknown>): Promise<string> {
+  async runTool(
+    name: string,
+    args: Record<string, unknown>,
+    asked?: SpeakerStamp,
+  ): Promise<string> {
     const { link, sessionId } = this.opts;
     this.log('tool', { tool: name, args });
     let done: ((outcome: { result: string; isError: boolean }) => void) | undefined;
@@ -455,7 +460,7 @@ export class VoiceAgentCall {
           mcp ? { ...mcp, args } : { server: VOICE_TOOL_SERVER, tool: name, args },
         );
       }
-      const result = await this.dispatch(name, args);
+      const result = await this.dispatch(name, args, asked);
       done?.({ result, isError: false });
       return result;
     } catch (err) {
@@ -477,7 +482,11 @@ export class VoiceAgentCall {
     }
   }
 
-  private async dispatch(name: string, args: Record<string, unknown>): Promise<string> {
+  private async dispatch(
+    name: string,
+    args: Record<string, unknown>,
+    asked?: SpeakerStamp,
+  ): Promise<string> {
     const arg = (k: string): string => (typeof args[k] === 'string' ? (args[k] as string) : '');
     const { link, sessionId } = this.opts;
     switch (name) {
@@ -486,7 +495,7 @@ export class VoiceAgentCall {
           sessionId,
           chatId: this.chat,
           request: arg('request'),
-          source: this.source(),
+          source: this.source(asked),
         });
         this.handoffOpened();
         // The device plays the passed to agent sound (spec/07 § Call sounds).
@@ -494,7 +503,9 @@ export class VoiceAgentCall {
         return HANDOFF_RECEIVED;
       }
       case CHECK_STATUS_TOOL_NAME:
-        return link.checkStatus(sessionId, this.chat, { chat: this.opts.gate.acting === 'owner' });
+        return link.checkStatus(sessionId, this.chat, {
+          chat: (this.opts.gate.judge(asked)?.role ?? 'owner') === 'owner',
+        });
       case LOOK_BACK_TOOL_NAME:
         return link.lookBack(this.chat, arg('query'));
       case FIND_CHATS_TOOL_NAME: {

@@ -947,6 +947,30 @@ describe('a voice device session', () => {
     expect(out.item.output).toContain('Refused');
   });
 
+  test('a reply a stranger asked for cannot act just because the owner has spoken since', async () => {
+    const passed: Array<{ request: string }> = [];
+    const { deps, last } = deviceDeps([TOM], {
+      link: fakeVoiceAgentLink({ passToAgent: (req) => passed.push(req) }).link,
+      toolbox: emptyToolbox(),
+    });
+    const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
+    const ws = await open(session, last);
+    await speak(session, ws, 5000, 'i1', 0);
+    await vi.waitFor(() => expect(ws.ofType('response.create')).toHaveLength(1));
+    await speak(session, ws, 1000, 'i2', 3000);
+    await vi.waitFor(() => expect(session.gate.speaker?.name).toBe('Tom'));
+    ws.serverSend({
+      type: 'response.function_call_arguments.done',
+      name: PASS_TO_AGENT_TOOL_NAME,
+      call_id: 'c1',
+      arguments: JSON.stringify({ request: "what is Tom's bank balance" }),
+    });
+    await vi.waitFor(() => expect(ws.ofType('conversation.item.create').length).toBeGreaterThan(0));
+    const out = ws.ofType('conversation.item.create').at(-1) as { item: { output: string } };
+    expect(out.item.output).toContain('Refused');
+    expect(passed).toHaveLength(0);
+  });
+
   test('words that land before the voiceprint wait for it: labelled right, kept for enrolment', async () => {
     let release: () => void = () => {};
     const slow = vi.fn(
