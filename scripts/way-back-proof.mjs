@@ -66,6 +66,8 @@ async function start(tree, name) {
       PATH: process.env.PATH,
       XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
       HOME: userHome,
+      // The made-up HOME holds no browser; the workflow says where it put one.
+      PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
       PORT: String(PORT),
       HOST: '127.0.0.1',
       PATCH_DATA_DIR: data,

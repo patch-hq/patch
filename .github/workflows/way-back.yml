@@ -14,6 +14,8 @@ jobs:
   proof:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/ms-playwright
     permissions:
       contents: read
     steps:
@@ -48,9 +50,10 @@ jobs:
             pnpm --filter-prod '@patch/host^...' build
             pnpm --filter @patch/host build
           done
-          cd "$GITHUB_WORKSPACE"
-          # Sending a Pad draws it in a browser.
-          node packages/server/node_modules/playwright/cli.js install --with-deps chromium
+          # Sending a Pad draws it in a browser; each release wants its own build of it.
+          for tree in "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE"; do
+            node "$tree/packages/server/node_modules/playwright/cli.js" install --with-deps chromium
+          done
       - name: Old server, new server, old server again, on one data folder
         run: node scripts/way-back-proof.mjs "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/way-back"
       - name: Say what the servers logged
