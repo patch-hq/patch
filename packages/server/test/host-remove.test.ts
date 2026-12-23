@@ -70,6 +70,8 @@ async function setup(opts: { hostLink?: InProcessHostLink } = {}) {
   /** The host the Manager's chat row names. */
   const managerOn = async (hostId: string) => {
     await built.store.roster.upsert(chatRow('thread_manager', { hostId, folder: '/m' }));
+    // Written under the server's held rows, so any copy it has read is dropped.
+    built.chatState.release('thread_manager');
   };
   return { registry, built, url, surfaceJwt, daemonKey, remove, hostIds, managerOn };
 }
