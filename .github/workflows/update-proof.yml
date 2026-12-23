@@ -24,7 +24,7 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: the commit being released, for the scripts this job runs
+        description: the commit whose scripts this job runs; the one update-proof.yml itself is at
         type: string
         required: true
       tarball-sha256:
