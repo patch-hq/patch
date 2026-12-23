@@ -244,6 +244,7 @@ describe('a host through its link', () => {
       ['PUT', '/api/hosts/host-a/files/content', 'PUT /api/hosts/:hostId/files/content', {}],
       ['POST', '/api/jobs', 'POST /api/jobs', {}],
       ['POST', '/api/hosts/rename', 'POST /api/hosts/rename', {}],
+      ['DELETE', '/api/memories/m1', 'DELETE /api/memories/:id', undefined],
       ['GET', '/api/chats/some-chat', 'GET /api/chats/:id', undefined],
       ['POST', '/api/chats/some-chat/disable', 'POST /api/chats/:id/disable', { disabled: true }],
     ] as const) {

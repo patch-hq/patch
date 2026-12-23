@@ -6,6 +6,8 @@ import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { MintVoiceTokenOptions, VoiceTokenClaims } from '@patch/auth';
 import { authed } from '../http/authed.js';
+import { replyForbidden } from '../caller/authority.js';
+import { isVoiceOnly } from '../caller/caller.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import { z } from 'zod';
@@ -102,10 +104,12 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       }
       // A voice agent setup for one session is a narrower thing than the account's
       // voice setting, so whoever may change that setting may ask for it: a person's
-      // surface. A device's credential is held by its host.
+      // surface. A device's credential is held by its host, and a voice-only app
+      // only makes calls.
       if (parsed.data.agent && caller.kind === 'device') {
         return reply.code(403).send(needsPerson('choose the voice agent for a session'));
       }
+      if (parsed.data.agent && isVoiceOnly(caller)) return replyForbidden(req, reply);
       const sessionId = opts.sessionIdFactory
         ? opts.sessionIdFactory()
         : randomBytes(12).toString('hex');
