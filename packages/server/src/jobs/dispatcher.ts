@@ -8,7 +8,7 @@
 import { join } from 'node:path';
 import { monotonicFactory } from 'ulid';
 import type { ChatStatusInfo, WireEvent } from '@patch/wire';
-import { holdsWork } from '../chat-status.js';
+import { isFinished } from '../chat-status.js';
 import { defaultPromptText } from '../prompt-text.js';
 import { Append } from './append.js';
 import { FireBudget } from './budget.js';
@@ -360,9 +360,9 @@ export class JobDispatcher {
     this.drain(scopeOf(f));
   }
 
-  /** A held slot lasts until its chat stops holding work. */
+  /** A held slot lasts until a status says its chat has finished. */
   private chatChanged(chatId: string, status: ChatStatusInfo | undefined): void {
-    if (holdsWork(status)) return;
+    if (!isFinished(status)) return;
     const f = this.store.get(this.store.slots.take(chatId, 1)[0]?.[0] ?? '');
     if (f && f.state !== 'held') this.releaseSlot(f);
   }
@@ -376,10 +376,7 @@ export class JobDispatcher {
     if (chats.length === 0) return;
     this.enqueue(async () => {
       await this.o.chatsReady?.(chats);
-      for (const chatId of chats) {
-        const status = this.o.chatStatus?.status(chatId);
-        if (status !== undefined) this.chatChanged(chatId, status);
-      }
+      for (const chatId of chats) this.chatChanged(chatId, this.o.chatStatus?.status(chatId));
     });
   }
 
