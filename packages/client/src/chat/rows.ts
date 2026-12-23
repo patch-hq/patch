@@ -121,6 +121,7 @@ export function mergeSnapshotRow(existing: ChatRow | undefined, r: RowInput): Ch
     ...(live
       ? {
           chatStatus: existing.chatStatus,
+          decisions: existing.decisions,
           permissionMode: existing.permissionMode,
           lastUpdated: existing.lastUpdated,
           hidden: existing.hidden,

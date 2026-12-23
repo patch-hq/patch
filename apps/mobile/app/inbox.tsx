@@ -17,13 +17,13 @@ import {
   inboxQueue,
   lastAssistantMessage,
   openChat,
+  useChatRows,
   useChatStore,
   useExperimental,
   useReportsStore,
   visibleReports,
 } from '@patch/client';
 import { getWs } from '../src/api/ws';
-import { useRosterRows } from '../src/stores/rosterIndex';
 import { useUiStore } from '../src/stores/uiStore';
 import { useGoBack } from '../src/lib/goBack';
 import { deriveChatTitle } from '../src/lib/labels';
@@ -127,7 +127,7 @@ function Inbox({
 }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const chats = useRosterRows();
+  const chats = useChatRows();
   const reports = useReportsStore(useShallow(visibleReports));
   const loadError = useReportsStore((s) => s.loadError);
   const [mode, setMode] = React.useState<InboxMode>(loadInboxMode);

@@ -41,6 +41,7 @@ export function rowFromServer(c: ChatSummaryRow): RowInput {
     statusDeclared: c.statusDeclared,
     statusItems: c.statusItems,
     todos: c.todos,
+    decisions: c.decisions,
     ...(c.lastMessagePreview !== undefined ? { lastMessagePreview: c.lastMessagePreview } : {}),
     ...(c.lastSeq !== undefined ? { lastSeq: c.lastSeq } : {}),
   };

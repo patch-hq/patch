@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatSummaryRow } from '@patch/wire';
 import { drawnRow, rowFromServer } from '../src/lib/chatRows.js';
+import { mergeSnapshotRow } from '../src/chat/rows.js';
 
 const base = {
   chatId: 'c1',
@@ -53,6 +54,15 @@ describe('rowFromServer', () => {
       lastMessagePreview: 'hi',
       disabled: true,
     });
+  });
+
+  it('carries the questions the chat has open, so a fresh load shows them', () => {
+    const decisions = [{ id: 'd1', kind: 'yesno', title: 'Nuts OK?', createdAt: 2 }];
+    const asked = { ...base, decisions } as unknown as ChatSummaryRow;
+    expect(drawnRow(asked).decisions).toEqual(decisions);
+    // A list older than what the row last heard does not bring a settled one back.
+    const settled = { ...drawnRow(base), decisions: [], lastUpdated: 5 };
+    expect(mergeSnapshotRow(settled, rowFromServer(asked)).decisions).toEqual([]);
   });
 
   it('draws a full row', () => {
