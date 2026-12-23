@@ -120,12 +120,12 @@ export function turnPhase(
 }
 
 /**
- * Whether a chat still owes the work it was given. Only idle and failed are finished: a chat paused until a
+ * Whether a chat has finished the work it was given. Only idle and failed are finished: a chat paused until a
  * reset, waiting on a question, a sign-in or its away host will carry on, so what holds a place for it keeps it.
  * No status at all is unknown, not finished.
  */
-export function holdsWork(status: { state: string } | undefined): boolean {
-  return status !== undefined && status.state !== 'idle' && status.state !== 'failed';
+export function isFinished(status: { state: string } | undefined): boolean {
+  return status?.state === 'idle' || status?.state === 'failed';
 }
 
 /**
