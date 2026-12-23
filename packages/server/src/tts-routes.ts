@@ -82,12 +82,19 @@ export function registerTtsRoutes(app: FastifyInstance, deps: TtsRoutesDeps): vo
             .code(404)
             .send({ error: 'chat_not_found', message: `chat not found: ${chatId}` });
         }
-        const hostId = speakerFor(chat.hostId, deps.hosts());
+        const hosts = deps.hosts();
+        const hostId = speakerFor(chat.hostId, hosts);
         if (hostId === undefined) {
+          const downloading = hosts.find(
+            (h) =>
+              h.online &&
+              h.host?.components.some((c) => c.id === 'kokoro' && c.state === 'downloading'),
+          )?.host;
           return reply.code(503).send({
             error: 'voice_unavailable',
-            message:
-              'No computer that is online has your voice. Choose a voice in Settings → Read aloud.',
+            message: downloading
+              ? `Your voice is still downloading to ${downloading.hostName}.`
+              : 'No computer that is online has your voice. Choose another in Settings → Read aloud, or bring one that has it online.',
           });
         }
         const requestId = deps.idGenerator();
@@ -106,17 +113,22 @@ export function registerTtsRoutes(app: FastifyInstance, deps: TtsRoutesDeps): vo
         });
         if (result === 'timeout') {
           deps.logger.warn({ chatId, hostId }, 'tts: host did not answer in time');
-          return reply
-            .code(504)
-            .send({
-              error: 'host_timeout',
-              message: 'The computer reading aloud did not answer in time',
-            });
+          return reply.code(504).send({
+            error: 'host_timeout',
+            message: 'The computer reading aloud did not answer in time',
+          });
         }
         if (!result.ok || result.data === undefined) {
           const code = result.error?.code ?? 'internal';
+          if (code === 'unavailable') {
+            const at = hosts.find((h) => h.hostId === hostId)?.host?.hostName ?? 'that computer';
+            return reply.code(503).send({
+              error: code,
+              message: `Your voice is not ready on ${at}. Settings → Read aloud shows what it needs.`,
+            });
+          }
           return reply
-            .code(code === 'unavailable' ? 503 : 502)
+            .code(502)
             .send({ error: code, message: result.error?.message ?? 'read aloud failed' });
         }
         return serveContent(reply, {

@@ -27,7 +27,7 @@ function onlineReports(hosts: Record<string, HostPresence>): HostReport[] {
   return Object.values(hosts).flatMap((h) => (h.online && h.host ? [h.host] : []));
 }
 
-const names = (at: HostReport[]): string => at.map((h) => h.hostName).join(', ');
+const names = (at: HostReport[]): string => at.map((h) => h.hostName).join(' and ');
 
 /** A computer Kokoro can be downloaded to. */
 export interface DownloadTarget {
@@ -80,7 +80,7 @@ export function useSilentAlertsLine(): string | null {
   const silent = onlineReports(hosts).filter((h) => !hostCanSpeak({ ...h, ttsBackend }));
   return silent.length === 0
     ? null
-    : `Not installed on ${names(silent)}, so alerts from chats there are silent.`;
+    : `Not installed on ${names(silent)}, so alerts from chats there are silent. Install it in Settings → Hosts.`;
 }
 
 function sizeLabel(bytes: number): string {
@@ -92,7 +92,7 @@ function kokoro(online: HostReport[]): Pick<VoiceChoice, 'needs' | 'hint'> {
   if (ready.length > 0) {
     return {
       needs: { kind: 'nothing' },
-      hint: () => `Free and private. Already on ${names(ready)}, which reads for every chat.`,
+      hint: () => `Free and private. Already on ${names(ready)}, so there is nothing to download.`,
     };
   }
   const downloading = online.filter((h) =>
@@ -168,8 +168,10 @@ export function useVoiceChoices(): VoiceChoice[] {
 }
 
 /**
- * Save a choice and turn Read aloud on with it, after what it needs: the key stored, the download
- * started. False when any step was refused, which has been said; throws when the key was refused.
+ * Take the picker's next step with a choice: store the key it needs, or save it and turn Read aloud
+ * on, starting its download first. True once saved. False when there is more to do: the key is in
+ * and its voices can now be chosen, or a step was refused, which has been said. Throws when the key
+ * was refused.
  */
 export async function saveVoiceChoice(
   choice: VoiceChoice,
@@ -180,6 +182,7 @@ export async function saveVoiceChoice(
     usePreferencesStore
       .getState()
       .apply(await api.setProviderKey(choice.needs.id, given.key.trim()));
+    return false;
   }
   if (choice.needs.kind === 'download') {
     if (given.target === undefined) throw new Error('No computer to download the voice to');

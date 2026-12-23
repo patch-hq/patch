@@ -2,13 +2,7 @@
 // fix when there is one, its name, whether it keeps its Mac awake, its version
 // and removing it.
 
-import {
-  usePresenceStore,
-  useChatStore,
-  type HostPresence,
-  useExperimental,
-  archLabel,
-} from '@patch/client';
+import { usePresenceStore, useChatStore, type HostPresence, archLabel } from '@patch/client';
 import { SPECIAL_THREAD_IDS, errorCopy, hostIssues, type HostIssue } from '@patch/wire';
 import type { JSX } from 'react';
 import { useState } from 'react';
@@ -26,7 +20,6 @@ import { Note, Row, useSettingsNav } from './ui.js';
 
 export function HostDetails({ host }: { host: HostPresence }): JSX.Element {
   const report = host.host;
-  const voice = useExperimental('experimentalCalls');
   return (
     <div className="hs-body" data-testid={`host-detail-${host.hostId}`}>
       {report ? (
@@ -48,7 +41,7 @@ export function HostDetails({ host }: { host: HostPresence }): JSX.Element {
             </Row>
           ) : null}
           <VersionRow host={host} />
-          {voice ? <HostComponents host={host} /> : null}
+          <HostComponents host={host} />
         </>
       ) : (
         <Note testid={`host-${host.hostId}-unreported`}>

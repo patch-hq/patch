@@ -181,7 +181,9 @@ describe('what settings say', () => {
         host('c', 'not-installed', { online: false }),
         host('d', '', { host: null }),
       ]),
-    ).toBe('Not installed on a, so alerts from chats there are silent.');
+    ).toBe(
+      'Not installed on a, so alerts from chats there are silent. Install it in Settings → Hosts.',
+    );
     expect(show([host('b', 'installed', { kokoro: true })])).toBeNull();
     expect(show([host('a', 'not-installed')], 'openai')).toBeNull();
   });
@@ -231,11 +233,17 @@ describe('saveVoiceChoice', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('stores the key first, and turns nothing on when it is refused', async () => {
+  it('stores a key and stays open for the voice; nothing is on until that is chosen', async () => {
     const { deepgram } = choose([]);
     const setKey = vi.spyOn(api, 'setProviderKey').mockResolvedValue({} as never);
-    await saveVoiceChoice(deepgram!, { ...given, voice: undefined, key: ' k ' }, send);
+    expect(await saveVoiceChoice(deepgram!, { ...given, key: ' k ' }, send)).toBe(false);
     expect(setKey).toHaveBeenCalledWith('deepgram', 'k');
+    expect(save).not.toHaveBeenCalled();
+    await saveVoiceChoice(
+      choose([], { deepgram: true }).deepgram!,
+      { ...given, voice: undefined },
+      send,
+    );
     expect(save).toHaveBeenCalledWith({ ttsBackend: 'deepgram', experimentalReadAloud: true });
     save.mockClear();
     setKey.mockRejectedValue(new Error('too short'));

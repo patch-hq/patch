@@ -26,7 +26,8 @@ export function appCsp(server?: string): Record<string, string[]> {
     // Composer attachment previews are shown from URL.createObjectURL(blob)
     // before upload.
     'img-src': ["'self'", ...from, 'data:', 'blob:'],
-    'media-src': ["'self'", ...from],
+    // Read aloud plays the clips it fetched from URL.createObjectURL(blob).
+    'media-src': ["'self'", ...from, 'blob:'],
     'frame-src': ["'self'", ...from],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],

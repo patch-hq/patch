@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from 'react';
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, TTS_CLIP_MAX_CHARS } from '@patch/wire';
 import { loggedOf } from '@patch/wire/rows';
 import type { ChatEventEntry } from '../chat/types.js';
 import { platform } from '../platform.js';
@@ -16,11 +16,13 @@ import { plainSpeech } from './plainSpeech.js';
 const READ_ALL_KEY = 'patch.readAll';
 /** A reply counts as new only this long after the host stamped it, so a replay never reads history. */
 const FRESH_MS = 60_000;
+/** A clip takes no further sentence past this; a longer sentence is a clip of its own. */
+const CLIP_CHARS = 150;
 
 export interface ClipPlayer {
-  /** Play one clip; settles when it has finished, rejects when it cannot play. */
+  /** Play one clip, the next of the same message unless `stop` came between; settles at its end. */
   play(wav: ArrayBuffer): Promise<void>;
-  /** Stop and release the clip. Its `play` need not settle. */
+  /** Stop and release everything: called at the end of every message. A `play` cut short need not settle. */
   stop(): void;
 }
 
@@ -46,38 +48,46 @@ export function chatIdOfKey(key: string): string {
   return key.slice(0, at);
 }
 
-/** Cut speech into clips of at most `max` characters, at sentence ends wherever a sentence fits. */
-export function speechClips(text: string, max: number): string[] {
+/**
+ * Cut speech into clips of whole sentences. Clips are short because nothing is heard until the
+ * first is made, and a slow host takes half as long to make a clip as the clip lasts.
+ */
+export function speechClips(text: string): string[] {
   const clips: string[] = [];
   let clip = '';
   for (const sentence of text.split(/(?<=[.!?])\s+/)) {
-    for (let at = 0; at < sentence.length; at += max) {
-      const part = sentence.slice(at, at + max);
-      if (clip !== '' && clip.length + 1 + part.length > max) {
-        clips.push(clip);
-        clip = '';
-      }
-      clip = clip === '' ? part : `${clip} ${part}`;
+    if (clip !== '' && clip.length + 1 + sentence.length > CLIP_CHARS) {
+      clips.push(clip);
+      clip = '';
+    }
+    clip = clip === '' ? sentence : `${clip} ${sentence}`;
+    while (clip.length > TTS_CLIP_MAX_CHARS) {
+      clips.push(clip.slice(0, TTS_CLIP_MAX_CHARS));
+      clip = clip.slice(TTS_CLIP_MAX_CHARS);
     }
   }
   if (clip !== '') clips.push(clip);
   return clips;
 }
 
-export function createReadAloud(player: ClipPlayer, clipChars: number): ReadAloudStore {
+export function createReadAloud(player: ClipPlayer): ReadAloudStore {
   /** Bumped by every speak and stop, so a late clip for a replaced request is dropped. */
   let generation = 0;
+  /** Whether somebody pressed the message being read. Read everything never cuts one off. */
+  let pressed = false;
   const store = create<ReadAloudState>((set, get) => ({
     speaking: null,
     loading: false,
     readAll: platform().storage.getString(READ_ALL_KEY) === '1',
     speak(key, markdown, opts) {
+      if (opts?.quiet && pressed && get().speaking !== null) return;
+      pressed = !opts?.quiet;
       player.stop();
       const mine = ++generation;
       set({ speaking: key, loading: true });
       const read = async (): Promise<void> => {
         const chatId = chatIdOfKey(key);
-        const clips = speechClips(plainSpeech(markdown), clipChars);
+        const clips = speechClips(plainSpeech(markdown));
         if (clips.length === 0) throw new Error('Nothing to read in that message');
         const fetchClip = (i: number): Promise<ArrayBuffer> => {
           const wav = api.ttsClip(chatId, clips[i]!);
@@ -98,12 +108,11 @@ export function createReadAloud(player: ClipPlayer, clipChars: number): ReadAlou
       read()
         .catch((e: unknown) => {
           if (generation !== mine) return;
-          player.stop();
           if (opts?.quiet) console.error('Read aloud skipped', e);
           else platform().toast.error(errorCopy.failed('read aloud'), { detail: problemText(e) });
         })
         .finally(() => {
-          if (generation === mine) set({ speaking: null, loading: false });
+          if (generation === mine) get().stop();
         });
     },
     stop() {
@@ -117,9 +126,11 @@ export function createReadAloud(player: ClipPlayer, clipChars: number): ReadAlou
       set({ readAll: on });
     },
   }));
-  usePreferencesStore.subscribe((now, before) => {
-    if (before.preferences?.experimentalReadAloud && !now.preferences?.experimentalReadAloud) {
-      store.getState().stop();
+  // Off is off: turning the feature on again never resumes Read everything on this device.
+  usePreferencesStore.subscribe(({ preferences }) => {
+    const { speaking, readAll, setReadAll } = store.getState();
+    if (preferences?.experimentalReadAloud === false && (readAll || speaking !== null)) {
+      setReadAll(false);
     }
   });
   return store;
