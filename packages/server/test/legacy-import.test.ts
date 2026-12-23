@@ -106,7 +106,7 @@ describe('legacy import', () => {
     const dir = oldDataDir();
     writeFileSync(join(dir, 'inflight', `${JOB}-job-${JOB}-bad.json`), '{trunc', 'utf8');
     const log = { warn: vi.fn(), error: vi.fn(), info: vi.fn() };
-    const legacy = readLegacyFires(dir, log as never);
+    const legacy = readLegacyFires(dir, log as never, 1000);
     legacy.retire();
     expect(log.error).not.toHaveBeenCalled();
     expect(log.warn).toHaveBeenCalledWith(
@@ -114,7 +114,10 @@ describe('legacy import', () => {
       'jobs: unreadable old inflight record',
     );
     expect(legacy.fires.some((f) => f.id === 'fh')).toBe(true);
-    expect(existsSync(join(dir, 'inflight.migrated', `${JOB}-job-${JOB}-bad.json`))).toBe(true);
+    expect(legacy.unimportable).toMatchObject([{ dir: 'inflight', jobId: JOB }]);
+    expect(existsSync(join(dir, 'inflight.migrated-1000', `${JOB}-job-${JOB}-bad.json`))).toBe(
+      true,
+    );
   });
 
   it('turns each old directory into fires and renames it', () => {
