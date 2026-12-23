@@ -144,6 +144,30 @@ describe('pad editor in a browser', () => {
     await ctx.close();
   });
 
+  it('phone: a double-tap on text is finished inside the design, so the keyboard can rise', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ ...pw.devices['Pixel 7'] });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    const design = page.frameLocator('#frame');
+    await design.locator('#t').waitFor();
+    const box = (await design.locator('#t').boundingBox())!;
+    const at = [box.x + 10, box.y + box.height / 2] as const;
+    await page.touchscreen.tap(...at);
+    await page.touchscreen.tap(...at);
+    await expect.poll(() => design.locator('#t').getAttribute('contenteditable')).not.toBe(null);
+    // Android shows the keyboard only for a focus made under the document's own tap.
+    const tapped = await design
+      .locator('#t')
+      .evaluate(
+        () =>
+          (navigator as unknown as { userActivation: { hasBeenActive: boolean } }).userActivation
+            .hasBeenActive,
+      );
+    expect(tapped).toBe(true);
+    await ctx.close();
+  });
+
   it('desktop: double-clicking a group steps into the element under the pointer, without editing the whole group', async () => {
     const html = `<!doctype html><html><body style="margin:0;font:20px system-ui">
 <div id="g" style="margin:40px;padding:20px;width:400px"><h2 id="gh" style="margin:0 0 20px">Heading</h2><p id="gp" style="margin:0">Inner text</p></div></body></html>`;
