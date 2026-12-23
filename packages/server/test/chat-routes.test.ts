@@ -810,7 +810,7 @@ describe('chat REST routes', () => {
         chatId: 'c-one',
         artifactId: 'a-1',
         title: 'Page',
-        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+        url: '/api/chats/c-one/artifact/a-1',
         path: 'a.html',
         ref: { kind: 'artifact', chatId: 'c-one', artifactId: 'a-1' },
         updatedAt: 10,
@@ -826,7 +826,7 @@ describe('chat REST routes', () => {
       expect(found.statusCode).toBe(200);
       expect(found.json()).toMatchObject({
         artifactId: 'a-1',
-        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+        url: '/api/chats/c-one/artifact/a-1',
       });
       expect((await get('nope')).statusCode).toBe(404);
     } finally {

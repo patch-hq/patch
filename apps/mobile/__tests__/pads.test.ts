@@ -56,15 +56,14 @@ describe('pads helpers', () => {
   it('openArtifactTarget routes Pad cards to the Pad and others to the viewer', () => {
     const pushRoute = vi.fn();
     const viewer = vi.fn();
-    const abs = (p: string) => `https://s${p}`;
-    openArtifactTarget('/pads/p1', 'Pad', { pushRoute, viewer }, abs);
+    openArtifactTarget('/pads/p1', 'Pad', { pushRoute, viewer });
     expect(pushRoute).toHaveBeenCalledWith('/pads/p1');
     expect(viewer).not.toHaveBeenCalled();
-    openArtifactTarget('/api/x', 'Doc', { pushRoute, viewer }, abs);
-    expect(viewer).toHaveBeenCalledWith('https://s/api/x', 'Doc', undefined);
+    openArtifactTarget('/api/x', 'Doc', { pushRoute, viewer });
+    expect(viewer).toHaveBeenCalledWith('/api/x', 'Doc', undefined);
     const key = { kind: 'artifact' as const, chatId: 'c', artifactId: 'a' };
-    openArtifactTarget('/api/x', 'Doc', { pushRoute, viewer }, abs, key);
-    expect(viewer).toHaveBeenLastCalledWith('https://s/api/x', 'Doc', key);
+    openArtifactTarget('/api/x', 'Doc', { pushRoute, viewer }, key);
+    expect(viewer).toHaveBeenLastCalledWith('/api/x', 'Doc', key);
   });
 });
 

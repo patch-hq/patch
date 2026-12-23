@@ -498,7 +498,7 @@ The host owns the file (the agent runs there); the server owns the public origin
 | Type                              | Payload                                                                                                                                                                                                                                                     |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `patch.artifact.publish_request`  | `{requestId, chatId, artifactId, title, path, html?, raw?}` — host → server; the body travels once. Exactly one of `html` (a page) or `raw` (`{contentType, base64}`, served byte-for-byte — an image `view_file` result) is set.                           |
-| `patch.artifact.publish_response` | `{requestId, ok, url?, error?}` — server → host. `url` is where the page is now served, including its `?sig=` signature. Both frames stay between host and server.                                                                                          |
+| `patch.artifact.publish_response` | `{requestId, ok, url?, error?}` — server → host. `url` is where the page is now served, as a bare path with no link on it. Both frames stay between host and server.                                                                                        |
 | `patch.pad.request`               | `{requestId, op, chatId, padId?, name?, app?, device?, files?, text?}` — host → server; `op` is `create`, `update`, `reply` or `list`. `files` is the Pad's whole file set (`{path, base64}[]`). Stays between host and server (`14-design-web.md` § Pads). |
 | `patch.pad.response`              | `{requestId, ok, result?, error?}` — server → host, to the host that asked. `error.code` is `invalid_input`, `not_found` or `internal`.                                                                                                                     |
 
@@ -707,7 +707,7 @@ contract:update` adds them to the contract, and the diff goes in the same
 change. A new field is optional; a new setting uses `.default(...)`. A field
 is never renamed or re-used — a breaking change is a new field or a new event.
 
-The wire protocol is version 19. Breaking on purpose means raising a minimum. `MIN_HOST_PROTOCOL`,
+The wire protocol is version 21. `MIN_SURFACE_PROTOCOL` is 21: a surface reads stored files by a link it asks for (`01-server.md` § Links). `MIN_HOST_PROTOCOL` and `MIN_SERVER_PROTOCOL` are 19. Breaking on purpose means raising a minimum. `MIN_HOST_PROTOCOL`,
 `MIN_SERVER_PROTOCOL` and `MIN_SURFACE_PROTOCOL` (sent as `hello.protocol`)
 say which peers are still supported; the server closes a surface below the
 minimum with "client too old". Once the lowest of them is above the contract's

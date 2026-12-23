@@ -5,14 +5,17 @@
 //   - `?link=`: a link from `links.ts`. A signed-in browser that opened the bare
 //     address is given one that may also save the page's state; "anyone with the
 //     link" sharing gives one that may only read.
-//   - `?sig=`: what the chat card carries, signed over (chat, artifact).
-// The bare address carries neither, so it needs sign-in.
+//   - `?sig=`: permanent, signed over (chat, artifact); what a chat card carries
+//     and what opens only while `oldFileAddresses()`.
+// The bare address carries neither, so it needs sign-in: a surface asks for a
+// link with its credential before it loads one.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { createLinks, type LinkRefusal, type LinkScope } from './links.js';
+import { oldFileAddresses } from './media-links.js';
 import type { SealedStore } from './sealed-store.js';
 import { ARTIFACT_LINK_SECRET } from './server-secrets.js';
 
@@ -53,8 +56,10 @@ export function artifactPath(chatId: string, artifactId: string): string {
 }
 
 export interface ArtifactLinks {
-  /** The in-app link handed back at publish. */
+  /** The address a publish hands back, for the chat card. */
   appUrl(chatId: string, artifactId: string): string;
+  /** The address with a read link on it, for a surface's image, video or download. */
+  readUrl(chatId: string, artifactId: string, expiresAt: number): string;
   /**
    * What the request may do: a signed-in caller and the in-app link may write, a link has its
    * own scope. A credential that is presented must be good: a link does not rescue it.
@@ -152,9 +157,11 @@ export function createArtifactLinks(artifactsDir: string, secret: Buffer): Artif
       if ('scope' in verdict) return verdict;
       return { refused: verdict.refused === 'invalid' ? 'unauthenticated' : verdict.refused };
     }
-    return typeof sig === 'string' && same(sig, appSig(chatId, artifactId))
-      ? { scope: 'write' }
-      : { refused: 'unauthenticated' };
+    if (!oldFileAddresses() || typeof sig !== 'string' || !same(sig, appSig(chatId, artifactId))) {
+      return { refused: 'unauthenticated' };
+    }
+    // Turning sharing off ends the `?sig=` address too: the counter has moved.
+    return readShare(chatId, artifactId).rev === 0 ? { scope: 'write' } : { refused: 'revoked' };
   }
 
   function movedShare(
@@ -225,7 +232,11 @@ export function createArtifactLinks(artifactsDir: string, secret: Buffer): Artif
 
   return {
     appUrl: (chatId, artifactId) =>
-      `${artifactPath(chatId, artifactId)}?sig=${appSig(chatId, artifactId)}`,
+      oldFileAddresses()
+        ? `${artifactPath(chatId, artifactId)}?sig=${appSig(chatId, artifactId)}`
+        : artifactPath(chatId, artifactId),
+    readUrl: (chatId, artifactId, expiresAt) =>
+      linkUrl(chatId, artifactId, 'read', expiresAt, readShare(chatId, artifactId).rev),
     access,
     movedShare,
     registerRoutes,
