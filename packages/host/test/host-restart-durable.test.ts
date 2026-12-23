@@ -126,6 +126,7 @@ describe('a host restart keeps the other long-running work going', () => {
         deliver: (_c, m) => void delivered.push(m),
         dirForChat: () => dir,
         allChatIds: () => ['c'],
+        confine: (_c, command, cwd) => ({ argv: ['sh', '-c', command], cwd }),
         now: () => Date.now(),
         logger: silent,
         pollMs: 25,

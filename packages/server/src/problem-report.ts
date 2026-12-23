@@ -17,7 +17,7 @@ import {
 import type { DeviceLogPuller } from './device-log-routes.js';
 import { authed } from './http/authed.js';
 import { readHostLogTail, type HostLogDeps } from './host-log.js';
-import { scrubFields, scrubUncut } from './issue-scrub.js';
+import { allowedText, scrubFields, scrubUncut } from './issue-scrub.js';
 import { configuredPublicUrl } from './public-url.js';
 import type { ClientBuildInfo, PresenceTracker } from './presence.js';
 import type { Registry, SurfaceRecord } from './registry.js';
@@ -77,11 +77,11 @@ function escapeRe(s: string): string {
 }
 
 /**
- * One log made safe to publish: a JSON line keeps only its structural fields,
- * ids become short salted pseudonyms (so one call can still be followed across
- * files), known names and local hostnames are removed, then the issue
- * scrubber's rules. A line that is not JSON has no fields to choose between
- * and is scrubbed as text.
+ * One log made safe to publish: a JSON line keeps only its structural fields and
+ * a line of text passes only in a shape known to carry no content (`allowedText`).
+ * Then ids become short salted pseudonyms (so one call can still be followed
+ * across files), known names and local hostnames are removed, and the issue
+ * scrubber's rules apply.
  */
 export function scrubLog(content: string, opts: ScrubOptions): string {
   const pseudonym = (id: string): string =>
@@ -104,14 +104,15 @@ export function scrubLog(content: string, opts: ScrubOptions): string {
   return content
     .split('\n')
     .map((line) => {
-      let out = line;
-      if (out.startsWith('{')) {
+      let out: string | undefined;
+      if (line.startsWith('{')) {
         try {
-          out = JSON.stringify(scrubFields(JSON.parse(out), pseudonym));
+          out = JSON.stringify(scrubFields(JSON.parse(line), pseudonym));
         } catch {
-          // Not JSON after all: scrubbed as text below.
+          // Not JSON after all: treated as text below.
         }
       }
+      out ??= allowedText(line);
       if (domainRe) out = out.replace(domainRe, '<host>');
       if (nameRe) out = out.replace(nameRe, '<name>');
       out = out.replace(LOCAL_HOST, '<host>');

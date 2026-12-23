@@ -35,7 +35,12 @@ import type { Timer } from '@patch/wire';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
 import { authed } from './http/authed.js';
-import { allowFrames, CLOSE_PRE_SIGN_IN_OVERFLOW, PRE_SIGN_IN_FRAMES } from './edge/index.js';
+import {
+  allowFrames,
+  CLOSE_PRE_SIGN_IN_OVERFLOW,
+  PRE_SIGN_IN_FRAMES,
+  signedIn,
+} from './edge/index.js';
 
 /** A TV is a screen too: it is shown the same pages, cards and timers. */
 const isScreenKind = (kind: DeviceSurfaceKind): boolean => kind === 'screen' || kind === 'tv';
@@ -351,6 +356,7 @@ export function registerDeviceControlRoute(
       .then(
         ({ deviceId, label, accountId, kind }) => {
           allowFrames(socket, 'device');
+          signedIn(req.peer);
           let helloed = false;
           const handle = (data: Buffer): void => {
             let frame;

@@ -8,6 +8,7 @@
 
 import { readdirSync, utimesSync } from 'node:fs';
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { generateUserKeypair, verifyHostRegistration } from '@patch/auth';
 import {
   lstatSync,
   readlinkSync,
@@ -164,11 +165,9 @@ describe('the authority notice (spec/10 § The authority of a turn)', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'https://s', '--code', 'abc'],
-      fetchImpl: (async (url: string) =>
-        String(url).includes('/register/complete')
-          ? new Response('{"ok":true}')
-          : new Response('{"daemonKey":"k"}')) as unknown as typeof fetch,
+      argv: ['--non-interactive', '--server', 'https://s'],
+      env: { PATCH_PAIRING_CODE: 'abc' },
+      fetchImpl: (async () => new Response('{"daemonKey":"k"}')) as unknown as typeof fetch,
     });
     await runInstaller(ctx);
     const { out } = streams(ctx);
@@ -287,8 +286,7 @@ describe('the service unit', () => {
 describe('pairing failures are named, not lumped together', () => {
   const identity = {
     hostId: 'd1',
-    publicKey: 'pk',
-    privateKey: 'sk',
+    ...generateUserKeypair(),
     createdAt: '2026-01-01T00:00:00.000Z',
   };
   const redeem = (status: number, body: unknown): ReturnType<typeof redeemPairingCode> =>
@@ -319,6 +317,16 @@ describe('pairing failures are named, not lumped together', () => {
   it('a code the server never issued is reported as unrecognised', async () => {
     const r = await redeem(400, { error: 'unknown code', code: 'nonce_unknown' });
     expect(r).toMatchObject({ ok: false, kind: 'code_unknown' });
+  });
+
+  it('a server from before the signature is reported as older than the installer', async () => {
+    const r = await redeem(400, { error: 'invalid body' });
+    expect((r as { message: string }).message).toContain('older than this installer');
+  });
+
+  it('an accepted code with no credential in the answer is an error', async () => {
+    const r = await redeem(200, { ok: true });
+    expect(r).toMatchObject({ ok: false, kind: 'server_error' });
   });
 
   it('an unreachable server is reported as unreachable, naming the address', async () => {
@@ -362,19 +370,19 @@ describe('pairing failures are named, not lumped together', () => {
       identity,
       label: 'm',
       fetchImpl: (async (url: string, init?: RequestInit) => {
-        if (String(url).includes('register/complete')) {
-          seen = JSON.parse(String(init?.body));
-          return new Response('{"ok":true}', { status: 200 });
-        }
+        if (String(url).includes('register/complete')) seen = JSON.parse(String(init?.body));
         return new Response('{"daemonKey":"k"}', { status: 200 });
       }) as unknown as typeof fetch,
     });
-    expect(seen).toEqual({
+    const registration = {
       nonce: 'the-code',
       hostId: 'd1',
       label: 'm',
-      publicKey: 'pk',
-    });
+      publicKey: identity.publicKey,
+    };
+    const { signature, ...rest } = seen as Record<string, string>;
+    expect(rest).toEqual(registration);
+    expect(verifyHostRegistration(registration, signature!)).toBe(true);
   });
 });
 
@@ -385,7 +393,8 @@ describe('a host that cannot reach the server', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'https://s', '--code', 'abc'],
+      argv: ['--non-interactive', '--server', 'https://s'],
+      env: { PATCH_PAIRING_CODE: 'abc' },
       fetchImpl: (async () => {
         throw new Error('connect ECONNREFUSED');
       }) as unknown as typeof fetch,
@@ -453,7 +462,8 @@ describe('re-running the installer WITH a code on a host already registered', ()
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'https://s', '--code', 'c'],
+      argv: ['--non-interactive', '--server', 'https://s'],
+      env: { PATCH_PAIRING_CODE: 'c' },
       // 409 is the server saying "a host is already registered".
       fetchImpl: (async () =>
         new Response('a host is already registered', {
@@ -481,7 +491,8 @@ describe('an install whose service does not stay up', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'https://s', '--code', 'c'],
+      argv: ['--non-interactive', '--server', 'https://s'],
+      env: { PATCH_PAIRING_CODE: 'c' },
       fetchImpl: (async () =>
         new Response(JSON.stringify({ daemonKey: 'k' }), {
           status: 200,
@@ -763,11 +774,12 @@ describe('what the install puts on the host', () => {
 
 describe('installer plumbing', () => {
   it('parses flags and falls back to the documented env vars', () => {
-    const a = parseArgs(['--code', 'c', '--server', 'https://s', '--non-interactive'], {});
-    expect(a).toMatchObject({ code: 'c', serverUrl: 'https://s', nonInteractive: true });
+    const a = parseArgs(['--server', 'https://s', '--non-interactive'], {});
+    expect(a).toMatchObject({ serverUrl: 'https://s', nonInteractive: true });
+    expect(() => parseArgs(['--code', 'c'], {})).toThrow('no longer taken on the command line');
     const b = parseArgs([], { PATCH_PAIRING_CODE: 'x' });
     expect(b).toMatchObject({ code: 'x' });
-    expect(() => parseArgs(['--code'], {})).toThrow('--code needs a value');
+    expect(() => parseArgs(['--server'], {})).toThrow('--server needs a value');
     expect(() => parseArgs(['--nope'], {})).toThrow('unknown option: --nope');
   });
 
@@ -861,7 +873,6 @@ describe('a host added with only a pairing code', () => {
     const fetchImpl = (async (url: string) => {
       if (String(url).includes('/register/complete')) {
         completes += 1;
-        return new Response('{"ok":true}', { status: 200 });
       }
       return new Response(JSON.stringify(body), { status: 200 });
     }) as unknown as typeof fetch;
@@ -875,7 +886,8 @@ describe('a host added with only a pairing code', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'https://s', '--code', 'abc'],
+      argv: ['--non-interactive', '--server', 'https://s'],
+      env: { PATCH_PAIRING_CODE: 'abc' },
       fetchImpl: server.fetchImpl,
     });
     const res = await runInstaller(ctx);
@@ -897,7 +909,8 @@ describe('a host added with only a pairing code', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'https://new', '--code', 'abc'],
+      argv: ['--non-interactive', '--server', 'https://new'],
+      env: { PATCH_PAIRING_CODE: 'abc' },
       fetchImpl: server.fetchImpl,
     });
     const res = await runInstaller(ctx);
@@ -935,7 +948,7 @@ describe('a host added with only a pairing code', () => {
     const res = await runInstaller(ctx);
     expect(res.code).toBe(64);
     expect(ops.registered).toBe(0);
-    expect(streams(ctx).err).toContain('--code <code>');
+    expect(streams(ctx).err).toContain('run the command it shows');
   });
 });
 

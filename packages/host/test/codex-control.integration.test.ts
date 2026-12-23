@@ -55,7 +55,7 @@ it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
         authMethod: 'existing',
       });
       expect(accounts.report().activeAccountId).toBe('expired-account');
-      const { client } = await accounts.clientFor('expired-account', 'chatgpt');
+      const client = await accounts.processClient('expired-account');
       expect((await client.request('account/read')).account.type).toBe('chatgpt');
       const models = await accounts.models();
       const model = models.find((m) => /mini|luna/.test(m.id)) ?? models[0]!;

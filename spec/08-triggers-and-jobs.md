@@ -194,6 +194,8 @@ A subscription is how a chat waits for a webhook it does not own: a chat watch o
 
 A delivery is a `chat.input` to the chat's host, sent through the server's message queue (`04-chats-and-folders.md` § Message queueing): the queue holds it while the host is away, delivers it in order and keeps it until the host acknowledges it. A subscription has no buffer, cap or resend of its own.
 
+A subscription or watch is held to the fire budget a job has by default (§ Fire budget): 120 requests delivered in a rolling hour, counted on its record so a restart keeps it; filtered-out requests do not count. The request that would pass it is not delivered: the subscription ends, its chat is told once in words that begin `fire budget reached`, and the request log shows `budget-reached`.
+
 A delivery shows in the chat as an inbound row from the webhook, marked Automatic, with the subscription's line as its summary; the payload is shown only when the row is opened.
 
 The delivery says what it is, so no surface reads the message's text to find out. The dispatcher puts `webhook: { sender, line }` on the `job` source of the `chat.input` for a subscription, or a `patch_watch_webhook` watch, delivering a request (`sender` is the webhook that took it, `line` the subscription's line or the watch's name); every such request carries `webhook: { id, name }` beside its payload, so a subscription on one webhook names the sender as a group's does. The host writes the turn as a `trigger` line with source `job` (as before) and a `webhook: { sender, line }` field. It keeps `jobTrigger`, so the message is still a job fire. The row reads "<Sender> webhook", Automatic, summary the line, and opens to the payload. The row is the same after the chat unsubscribes.
@@ -220,7 +222,7 @@ Anything that ends or changes a subscription without the chat asking is said to 
 
 Optional JSONata expression applied to the trigger payload. Returns truthy → action fires. Returns falsy → action skipped (logged as `filter rejected`, not a run).
 
-A filter is evaluated on its own thread, one at a time, bounded to 500 ms and 64 MB. One that runs past either is stopped and is a filter error saying which; so is one that arrives while 1000 are already waiting.
+A filter is evaluated in its own process, one at a time, bounded to 500 ms and a 256 MB heap. One that runs past either is stopped and is a filter error saying which; so is one that arrives while 1000 are already waiting.
 
 ```json
 "filter": "payload.action = 'closed' and payload.pull_request.merged = true and payload.pull_request.base.ref = 'main'"

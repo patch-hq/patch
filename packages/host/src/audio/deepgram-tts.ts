@@ -20,7 +20,7 @@
 import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import type { TtsVoice } from '@patch/wire';
-import { readKey, type KeySource } from './keySource.js';
+import { hasKey, readKey, type KeySource } from './keySource.js';
 import { socketReply, type SocketEvent } from './socket-reply.js';
 import {
   bodyBytes,
@@ -96,6 +96,12 @@ function readDeepgram(data: Buffer, isBinary: boolean): SocketEvent {
   return { kind: 'ignore' };
 }
 
+function missingKey(): DeepgramTtsError {
+  return new DeepgramTtsError(
+    'Deepgram is selected for speech but the account has no Deepgram key. Set it in Settings → Connected services.',
+  );
+}
+
 export class DeepgramTtsBackend implements TtsBackend {
   readonly id = 'deepgram' as const;
   private readonly fetchImpl: typeof fetch;
@@ -111,17 +117,15 @@ export class DeepgramTtsBackend implements TtsBackend {
   }
 
   isReady(): boolean {
-    return readKey(this.opts.apiKey) !== undefined;
+    return hasKey(this.opts.apiKey);
   }
 
   async close(): Promise<void> {}
 
-  private key(): string {
-    const key = readKey(this.opts.apiKey);
+  private async key(): Promise<string> {
+    const key = await readKey(this.opts.apiKey);
     if (key === undefined) {
-      throw new DeepgramTtsError(
-        'Deepgram is selected for speech but the account has no Deepgram key. Set it in Settings → Connected services.',
-      );
+      throw missingKey();
     }
     return key;
   }
@@ -150,7 +154,7 @@ export class DeepgramTtsBackend implements TtsBackend {
   /** Deepgram's Aura-2 voices, from its model list; its documented default first, then English. */
   async listVoices(): Promise<TtsVoice[]> {
     const res = await providerFetch('Deepgram', this.fetchImpl, `${this.apiUrl}/v1/models`, {
-      headers: { authorization: `Token ${this.key()}` },
+      headers: { authorization: `Token ${await this.key()}` },
     });
     const body = (await res.json()) as { tts?: DeepgramModel[] };
     if (!Array.isArray(body.tts)) {
@@ -163,7 +167,7 @@ export class DeepgramTtsBackend implements TtsBackend {
   }
 
   async synthesize(text: string, voice?: string, _opts?: SynthOptions): Promise<TtsSynthesis> {
-    const key = this.key();
+    const key = await this.key();
     const model = DeepgramTtsBackend.voice(voice);
     const abort = new AbortController();
     const res = await providerFetch(
@@ -189,13 +193,13 @@ export class DeepgramTtsBackend implements TtsBackend {
 
   /** One socket for the whole reply: sentences in as they are written, audio out as one stream. */
   openReply(voice?: string, _opts?: SynthOptions): TtsReply {
-    const key = this.key();
+    if (!hasKey(this.opts.apiKey)) throw missingKey();
     const model = DeepgramTtsBackend.voice(voice);
     return socketReply({
       label: 'Deepgram',
       provider: 'deepgram',
       url: `${this.wsUrl}?model=${encodeURIComponent(model)}&${AUDIO_PARAMS}`,
-      headers: { authorization: `Token ${key}` },
+      headers: async () => ({ authorization: `Token ${await this.key()}` }),
       speak: (sentence) => ({ type: 'Speak', text: sentence }),
       end: { type: 'Flush' },
       close: { type: 'Close' },
