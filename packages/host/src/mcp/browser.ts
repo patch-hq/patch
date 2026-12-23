@@ -12,7 +12,7 @@ type BodyKey<D extends RouteDef> = D extends { body: infer B extends z.ZodTypeAn
   : never;
 
 export function registerBrowser(ctx: ToolCtx): void {
-  const { server, run, call, caller, enableBrowserTools } = ctx;
+  const { server, run, call, branchId, enableBrowserTools } = ctx;
   // A tool whose arguments are forwarded as the route's body. They may be looser than the
   // body (the host validates it), but every one must name a field of it.
   const browserTool = <D extends RouteDef, S extends Record<string, z.ZodTypeAny>>(
@@ -49,7 +49,7 @@ export function registerBrowser(ctx: ToolCtx): void {
     },
     async ({ url, profile }) => {
       const res = await run(contract.browserOpen, {
-        body: definedOnly({ chatId: caller.chatId, url, profile }),
+        body: definedOnly({ url, profile }),
       });
       enableBrowserTools();
       return res;
@@ -175,7 +175,7 @@ export function registerBrowser(ctx: ToolCtx): void {
     },
     async ({ tabId, ...rest }) => {
       const res = await call(contract.browserMouse, {
-        body: definedOnly({ chatId: caller.chatId, tabId, ...rest }),
+        body: definedOnly({ tabId, ...rest }),
       });
       return screenshotResult(res);
     },
@@ -194,7 +194,7 @@ export function registerBrowser(ctx: ToolCtx): void {
     },
     async ({ tabId, keys }) => {
       const res = await call(contract.browserKey, {
-        body: { chatId: caller.chatId, tabId, keys },
+        body: { tabId, keys },
       });
       return screenshotResult(res);
     },
@@ -220,10 +220,9 @@ export function registerBrowser(ctx: ToolCtx): void {
     async ({ tabId, reason, callbackPort, timeoutSeconds, share }) =>
       run(contract.browserHandoff, {
         body: definedOnly({
-          chatId: caller.chatId,
           tabId,
           reason,
-          branchId: caller.branchId,
+          branchId,
           share,
           callbackPort,
           timeoutSeconds,

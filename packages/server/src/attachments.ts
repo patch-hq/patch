@@ -29,11 +29,10 @@
 //
 //   2. `GET /api/chats/:chatId/attachment/:id` — mirrors the public APK
 //      download static-serve (`app.ts` `/api/download/:name`): streams the
-//      stored file back with its mime type. Unauthenticated (like the
-//      download route) so an `<img src>` in the chat stream can load it
-//      without a bearer header the browser can't attach; the ULID `id` is
-//      unguessable and the route is path-traversal-safe (id is
-//      charset-validated, never a filename).
+//      stored file back with its mime type. Needs a surface credential, or the
+//      `?link=` (media-links.ts) an `<img src>` carries in place of the header
+//      it cannot attach. Path-traversal-safe (id is charset-validated, never a
+//      filename).
 //
 //   3. `DELETE /api/chats/:chatId/attachment/:id` — step 3 of 3. Removes a
 //      chip BEFORE it was ever sent: only valid while `id` is still in that
@@ -89,6 +88,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import {
+  AUTH_CLOSE_REASONS,
   type AttachmentKind,
   type AttachmentRef,
   type DraftAttachmentRef,
@@ -100,6 +100,7 @@ import type { HostLink } from './host-link.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 import { authed } from './http/authed.js';
+import type { MediaLinks } from './media-links.js';
 import { serveContent } from './http/content.js';
 
 const STORE_REQUEST_TIMEOUT_MS = 30_000;
@@ -202,6 +203,8 @@ export interface AttachmentRoutesDeps {
   composerAttachments: DraftAttachmentStore;
   /** Registers an attach/remove onto a not-yet-spawned new-chat draft. */
   newChatAttachments: DraftAttachmentStore;
+  /** Who may read a stored file back. */
+  media: Pick<MediaLinks, 'mayRead'>;
 }
 
 export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentRoutesDeps): void {
@@ -439,6 +442,11 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     '/api/chats/:chatId/attachment/:id',
     { logLevel: 'warn' },
     async (req, reply) => {
+      const may = deps.media.mayRead(req);
+      if (may !== 'ok') {
+        const error = may === 'expired' ? AUTH_CLOSE_REASONS.expired : 'unauthenticated';
+        return reply.code(401).send({ error });
+      }
       const { chatId, id } = req.params;
       if (!ID_RE.test(id) || chatId.includes('/') || chatId.includes('..')) {
         return reply.code(404).send({ error: 'not found' });
@@ -552,6 +560,11 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     '/api/new-chat-drafts/:draftId/attachment/:id',
     { logLevel: 'warn' },
     async (req, reply) => {
+      const may = deps.media.mayRead(req);
+      if (may !== 'ok') {
+        const error = may === 'expired' ? AUTH_CLOSE_REASONS.expired : 'unauthenticated';
+        return reply.code(401).send({ error });
+      }
       const { draftId, id } = req.params;
       if (!ID_RE.test(id) || !isPlainDraftId(draftId)) {
         return reply.code(404).send({ error: 'not found' });

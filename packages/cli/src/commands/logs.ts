@@ -42,9 +42,9 @@ export function registerLogsCommands(program: Command): void {
           if (
             opts.server === undefined &&
             config.hostSocket !== null &&
-            config.daemonLocalKey !== null
+            config.hostBearer !== null
           ) {
-            await tailThroughHost(opts, config.hostSocket, config.daemonLocalKey, limit);
+            await tailThroughHost(opts, config.hostSocket, config.hostBearer, limit);
             return;
           }
           let bearer: string | null = null;
@@ -108,10 +108,10 @@ export function registerLogsCommands(program: Command): void {
 async function tailThroughHost(
   opts: CommonOpts,
   socketPath: string,
-  localKey: string,
+  bearer: string,
   limit: number,
 ): Promise<void> {
-  const uds = new UdsClient({ socketPath, localKey });
+  const uds = new UdsClient({ socketPath, bearer });
   const ac = new AbortController();
   process.on('SIGINT', () => ac.abort());
   let count = 0;

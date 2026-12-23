@@ -2,13 +2,14 @@
 // server says where the page is served.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render as rtlRender, screen, fireEvent, act } from '@testing-library/react';
+import { render as rtlRender, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import { api } from '../api/rest.js';
 import { ArtifactPane } from '../components/ArtifactPane.js';
 import * as newWindow from '../lib/newWindow.js';
 import { useChatStore } from '@patch/client';
+import { mediaApi } from '../../../client/dist/rest/endpoints/media.js';
 import { refreshArtifact } from '../lib/artifactRefresh.js';
 import type { WireEvent } from '@patch/wire';
 
@@ -50,25 +51,29 @@ describe('ArtifactPane', () => {
     expect(await screen.findByTestId('artifact-pane-error')).toHaveTextContent('gone');
   });
 
-  it('shows title and file, and loads the signed artifact URL in a sandboxed frame', async () => {
+  it('shows title and file, and loads the linked artifact page in a sandboxed frame', async () => {
     render(pane);
     await screen.findByTestId('artifact-pane-frame');
     expect(screen.getByTestId('artifact-pane-address')).toHaveTextContent('Bus times');
     expect(screen.getByTestId('artifact-pane-address')).toHaveTextContent('out/buses.html');
     const frame = screen.getByTestId('artifact-pane-frame') as HTMLIFrameElement;
-    expect(frame.src).toContain(url);
+    // The stored `?sig=` opens nothing and is dropped.
+    expect(frame.src).toContain(`/api/chats/${chatId}/artifact/abc?link=write`);
+    expect(frame.src).not.toContain('sig=');
     expect(frame.getAttribute('sandbox')).toContain('allow-scripts');
     // A title attribute would pop a native tooltip while hovering the page itself.
     expect(frame.hasAttribute('title')).toBe(false);
     expect(frame.getAttribute('aria-label')).toBe('Bus times');
   });
 
-  it('opens in the real browser at the address that needs sign-in', async () => {
+  it('opens in the real browser with the link that can save the page state', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     render(pane);
     await screen.findByTestId('artifact-pane-frame');
     fireEvent.click(screen.getByTestId('artifact-pane-external'));
-    expect(String(open.mock.calls[0]![0])).toMatch(/\/api\/chats\/chat_a\/artifact\/abc$/);
+    expect(String(open.mock.calls[0]![0])).toMatch(
+      /\/api\/chats\/chat_a\/artifact\/abc\?link=write$/,
+    );
     open.mockRestore();
   });
 
@@ -80,7 +85,37 @@ describe('ArtifactPane', () => {
     act(() => refreshArtifact(`/api/chats/${chatId}/artifact/other?sig=s`));
     expect(set).not.toHaveBeenCalled();
     act(() => refreshArtifact(url));
-    expect(set).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
+  });
+
+  it('asks for a new link on reload', async () => {
+    render(pane);
+    const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
+    vi.mocked(mediaApi.viewArtifact).mockResolvedValue({
+      url: `/api/chats/${chatId}/artifact/abc?link=again`,
+    });
+    fireEvent.click(screen.getByTestId('artifact-pane-reload'));
+    await waitFor(() => expect(frame.src).toContain('link=again'));
+  });
+
+  it('shows why the server refused a link, and frames nothing', async () => {
+    vi.mocked(mediaApi.viewArtifact).mockRejectedValue(new Error('artifact not found'));
+    render(pane);
+    expect(await screen.findByTestId('file-link-error')).toHaveTextContent('artifact not found');
+    expect(screen.queryByTestId('artifact-pane-frame')).toBeNull();
+    expect(screen.getByTestId('artifact-pane-external')).toBeDisabled();
+  });
+
+  it('reloads with a new link once sharing is turned off', async () => {
+    vi.spyOn(api, 'getArtifactShare').mockResolvedValue({ url: '/api/chats/c/artifact/a?link=s' });
+    vi.spyOn(api, 'setArtifactShare').mockResolvedValue({ url: null });
+    render(pane);
+    await screen.findByTestId('artifact-pane-frame');
+    fireEvent.click(screen.getByTestId('artifact-pane-share'));
+    await screen.findByTestId('artifact-share-url');
+    vi.mocked(mediaApi.viewArtifact).mockClear();
+    fireEvent.click(screen.getByTestId('artifact-share-toggle'));
+    await waitFor(() => expect(mediaApi.viewArtifact).toHaveBeenCalledWith(chatId, 'abc'));
   });
 });
 

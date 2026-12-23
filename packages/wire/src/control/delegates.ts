@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { route } from './route.js';
 
-/** `chatId` is the parent: a delegate is always created under the chat that asked. */
+// The calling chat is the parent: a delegate is always created under, and reached by, the chat that asked.
+
 const DelegateStartBody = z
   .object({
-    chatId: z.string().min(1),
     prompt: z.string().min(1),
     title: z.string().min(1).max(60).optional(),
     model: z.string().min(1).optional(),
@@ -18,16 +18,13 @@ const DelegateStartBody = z
 
 const DelegateSendBody = z
   .object({
-    chatId: z.string().min(1),
     id: z.string().min(1),
     message: z.string().min(1),
     wait: z.boolean().optional(),
   })
   .strict();
 
-const DelegateListQuery = z.object({ chatId: z.string().min(1) }).strict();
-
-const DelegateStopBody = z.object({ chatId: z.string().min(1), id: z.string().min(1) }).strict();
+const DelegateStopBody = z.object({ id: z.string().min(1) }).strict();
 
 const delegateAnswer = z.object({ id: z.string() }).passthrough();
 
@@ -48,7 +45,6 @@ export const delegateSend = route({
 export const delegateList = route({
   method: 'GET',
   path: '/internal/delegate',
-  query: DelegateListQuery,
   result: z.object({ delegates: z.array(z.unknown()) }),
 });
 

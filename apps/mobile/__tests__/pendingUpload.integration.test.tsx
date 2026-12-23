@@ -33,6 +33,7 @@ import {
   byType,
   hasText,
 } from './testUtils/render';
+import { serveLinks } from './testUtils/mediaLinks';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
@@ -376,6 +377,7 @@ describe('a pending message draws its attachments from the local copies', () => 
   it('a file chip opens nothing until it has uploaded, then opens the served copy', async () => {
     const { Linking } = await import('react-native');
     const openSpy = vi.spyOn(Linking, 'openURL');
+    serveLinks();
     const r = renderRN(<ChatDetailScreen />);
     attach(['doc.pdf'], 'file');
     await send(r);
@@ -403,8 +405,9 @@ describe('a pending message draws its attachments from the local copies', () => 
     );
     expect(chip().props['disabled']).toBe(false);
     actSync(() => chip().props['onPress']());
+    await flush();
     expect(openSpy).toHaveBeenCalledWith(
-      expect.stringContaining('/api/chats/c1/attachment/id-doc'),
+      expect.stringContaining('/api/chats/c1/attachment/id-doc?link=read'),
     );
     openSpy.mockRestore();
   });

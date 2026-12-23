@@ -4,6 +4,7 @@
 import {
   LIST_CHATS_DEFAULT_LIMIT,
   type ChatQuery,
+  type ChatSummary,
   type PatchListChatsRequestEvent,
   type PatchListChatsResponseEvent,
 } from '@patch/wire';
@@ -20,18 +21,20 @@ const SCOPES: Record<NonNullable<PatchListChatsRequestEvent['scope']> | 'current
 export async function answerListChats(
   deps: QueryDeps,
   event: PatchListChatsRequestEvent,
+  sees: (row: ChatSummary) => boolean = () => true,
 ): Promise<PatchListChatsResponseEvent> {
   const page = await runQuery(deps, SCOPES[event.scope ?? 'current'], {
     limit: event.limit ?? LIST_CHATS_DEFAULT_LIMIT,
     ...(event.cursor === undefined ? {} : { cursor: event.cursor }),
   });
   if ('error' in page) throw new Error(page.error);
+  const chats = page.chats.filter(sees);
   return {
     type: 'patch.list_chats.response',
     sourceChatId: event.sourceChatId,
-    chatCount: page.chats.length,
+    chatCount: chats.length,
     ...(event.limit !== undefined && page.nextCursor !== null ? { next: page.nextCursor } : {}),
-    chats: page.chats.map((c) => ({
+    chats: chats.map((c) => ({
       chatId: c.chatId,
       hostId: c.hostId,
       name: c.name,

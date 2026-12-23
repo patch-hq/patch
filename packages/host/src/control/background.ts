@@ -13,6 +13,7 @@ import {
   watchOutput,
   watchStop,
 } from '@patch/wire/control';
+import { callerChat } from './caller.js';
 import { refuse, viaChat } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -47,8 +48,9 @@ export function registerBackground(
   const { daemon } = deps;
   const { limit } = kit;
 
-  kit.route(app, wake, async ({ body }) => {
-    const { chatId, message, in: inDelay, at, every, notAfter } = body;
+  kit.route(app, wake, async ({ body, req }) => {
+    const chatId = callerChat(req);
+    const { message, in: inDelay, at, every, notAfter } = body;
     limit(`wake:${chatId}`);
     const res = await viaChat(() =>
       daemon.wakes.schedule(chatId, {
@@ -83,37 +85,30 @@ export function registerBackground(
   });
 
   // Reads the chat's pending self-wake without re-arming it.
-  kit.route(app, wakeStatus, async ({ body: { chatId } }) => {
-    const rec = daemon.wake.peek(chatId);
+  kit.route(app, wakeStatus, async ({ req }) => {
+    const rec = daemon.wake.peek(callerChat(req));
     return { ok: true, pending: rec ? wakeSummary(rec) : null };
   });
 
-  kit.route(app, wakeCancel, async ({ body: { chatId } }) => {
-    return { ok: true, cancelled: daemon.wakes.cancel(chatId) };
+  kit.route(app, wakeCancel, async ({ req }) => {
+    return { ok: true, cancelled: daemon.wakes.cancel(callerChat(req)) };
   });
 
-  kit.route(app, watch, async ({ body }) => {
-    // ownedByGoal comes only from a pre-18 tool server; nothing reads it now.
-    const { chatId, command, description, timeoutSec, ownedByGoal: _ignored, ...optional } = body;
-    void _ignored;
+  kit.route(app, watch, async ({ body, req }) => {
+    const chatId = callerChat(req);
     limit(`watch:${chatId}`);
-    const rec = await viaChat(() =>
-      daemon.watches.start(chatId, { command, description, timeoutSec, ...optional }),
-    );
+    const rec = await viaChat(() => daemon.watches.start(chatId, body));
     return { ok: true, taskId: rec.taskId };
   });
 
   // Every watch this chat has running or recently ended.
-  kit.route(app, watchList, async ({ query }) => {
-    const chatId = query.chatId;
-    if (!chatId) throw refuse(400, 'invalid_input', 'chatId is required');
-    return { tasks: daemon.watches.list(chatId) };
-  });
+  kit.route(app, watchList, async ({ req }) => ({
+    tasks: daemon.watches.list(callerChat(req)),
+  }));
 
   // A task's combined stdout+stderr.
-  kit.route(app, watchOutput, async ({ params, query }) => {
-    const chatId = query.chatId;
-    if (!chatId) throw refuse(400, 'invalid_input', 'chatId is required');
+  kit.route(app, watchOutput, async ({ params, query, req }) => {
+    const chatId = callerChat(req);
     const tail = query.tail !== undefined ? Number(query.tail) : undefined;
     if (tail !== undefined && (!Number.isInteger(tail) || tail < 0)) {
       throw refuse(400, 'invalid_input', 'tail must be a non-negative integer');
@@ -126,9 +121,9 @@ export function registerBackground(
   });
 
   // Kills a running task's process group outright.
-  kit.route(app, watchStop, async ({ params, body: { chatId } }) => ({
+  kit.route(app, watchStop, async ({ params, req }) => ({
     ok: true,
-    stopped: daemon.watches.stop(chatId, params.taskId),
+    stopped: daemon.watches.stop(callerChat(req), params.taskId),
   }));
 
   // set / update / cancel / list timers.

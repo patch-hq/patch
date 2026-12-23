@@ -71,6 +71,8 @@ import {
 import {
   RecentVoice,
   VOICE_MATCH_THRESHOLD,
+  VOICE_TRUSTED_DEVICES_MAX,
+  VoiceProfileAccess,
   VOICE_PROFILES_MAX,
   VOICEPRINT_DIM,
   VoiceProfile,
@@ -439,6 +441,10 @@ export const ChatErrorCode = openEnum([
   'folder_invalid',
   // spec/02 § Claude Code's MCP servers — a change to Claude Code's config was refused (no such server, a file that is not JSON, a file changed under the write).
   'claude_mcp_failed',
+  // spec/04 § Folder trust — a chat's folder could not be trusted; the message says why.
+  'folder_trust_failed',
+  // spec/04 § Folder trust — a chat's folder could not be untrusted; the message says why.
+  'folder_untrust_failed',
   // spec/04 § Spawn — a spawn naming no model landed on a host that has
   // never read a model catalogue, so it has no last-used model to take. Said
   // out loud; NEVER silently defaulted to a hard-coded model id.
@@ -505,6 +511,9 @@ export const ChatErrorCode = openEnum([
   // spec/01 § Host inbox — the server could not write a message to its disk, so
   // it did not accept it. Nothing was sent; the sender may try again.
   'input_not_saved',
+  // spec/16 § Who is speaking — words heard by a screen that does not trust everyone, sent with
+  // no press. It cannot tell who spoke, so nothing was sent.
+  'speaker_not_trusted',
   // spec/01 § Host outbox — the server would not record an entry a host sent for this
   // chat; it was set aside in the server's dead-letter file and the chat carries on.
   'record_refused',
@@ -2205,6 +2214,18 @@ export const ChatStateEvent = z
     /** Folder the chat is pinned to. */
     folder: z.string().min(1).optional(),
     /**
+     * The chat's folder is there and not trusted, so it runs without the
+     * folder's own settings, hooks, skills and instructions (spec/04 § Folder
+     * trust). ABSENT ⇒ unchanged; a host older than folder trust never sends it.
+     */
+    folderUntrusted: z.boolean().optional(),
+    /**
+     * Untrusting would leave the chat's folder untrusted: false while a folder
+     * above it or its repository grants the trust. ABSENT ⇒ unchanged; a host
+     * that cannot untrust never sends it.
+     */
+    folderCanUntrust: z.boolean().optional(),
+    /**
      * ms epoch when the chat was last pinned. Drives sidebar ordering
      * (spec/04: most-recent-pinned at top). `null` for non-pinned chats;
      * absent ⇒ unchanged.
@@ -2928,24 +2949,6 @@ export const MANAGER_WAKE_INTERVAL_CHOICES = [5, 15, 30, 60, 120, 240, 480, 1440
 /** `SharedSettings.backgroundAccount` when no account is named. */
 export const BACKGROUND_ACCOUNT_AUTO = 'auto';
 
-/** Scheduled backups of the chat database and its blobs. An empty `directory` is `backups` in the data folder. */
-export const BackupSettings = z
-  .object({
-    enabled: z.boolean(),
-    everyHours: z.number().int().min(1).max(720),
-    directory: z.string().trim(),
-    /** How many snapshots to keep; older ones are removed. Blobs are never removed. */
-    keep: z.number().int().min(1).max(1000),
-  })
-  .strict();
-export type BackupSettings = z.infer<typeof BackupSettings>;
-export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
-  enabled: true,
-  everyHours: 24,
-  directory: '',
-  keep: 14,
-};
-
 /** Stored in settings.json and read by nothing. Optional and never written, so a file that still holds them parses; `settings-strip.mjs` removes them. */
 const UNREAD_SETTINGS = {
   sweepMessagesPerChat: z.number().int().positive().optional(),
@@ -2954,6 +2957,16 @@ const UNREAD_SETTINGS = {
   sweepSpeak: z.boolean().optional(),
   chatNameInterval: z.number().int().nonnegative().optional(),
   linkSummaryPrompt: z.string().min(1).optional(),
+  // The built-in backups, removed: their snapshots stay on disk untouched.
+  backup: z
+    .object({
+      enabled: z.boolean(),
+      everyHours: z.number().int().min(1).max(720),
+      directory: z.string().trim(),
+      keep: z.number().int().min(1).max(1000),
+    })
+    .strict()
+    .optional(),
 };
 
 export const SharedSettings = z
@@ -2996,7 +3009,7 @@ export const SharedSettings = z
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
     guideStepsDismissed: z.array(z.string().min(1).max(40)).max(32).default([]),
     // ---- server-acted preferences ----
-    /** Whether an agent may snooze another chat (`patch_snooze`). Off until the person allows it; an agent cannot switch it on. */
+    /** Whether an agent may act beyond its own lineage and folder: reach a chat it did not start and that did not start it, start a chat outside its folder or on another computer, read another computer's log. Off until a person allows it on a surface; an agent cannot switch it on. */
     agentsControlChats: z.boolean().default(false),
     /** Public metadata served at `/agent` for this deployment's Web Bot Auth identity. */
     agentIdentity: z
@@ -3068,8 +3081,6 @@ export const SharedSettings = z
     specialThreadModel: z.string().min(1),
     rotationEnabled: z.boolean(),
     rotationTime: TimeOfDay,
-    /** Settings → Server. Defaulted so a snapshot from an older server still reads. */
-    backup: BackupSettings.default(DEFAULT_BACKUP_SETTINGS),
     suppressProviderSwitchWarning: z.boolean(),
     providerContextVerbosity: ContextNotesVerbosity,
     // ---- applied on every host ----
@@ -3094,6 +3105,14 @@ export const SharedSettings = z
     voiceProfiles: z.array(VoiceProfile).max(VOICE_PROFILES_MAX),
     /** How sure a voice match must be (cosine similarity); Settings offers relaxed, normal and strict. */
     voiceMatchThreshold: z.number().min(0.5).max(0.99),
+    /**
+     * Voice devices and screens (by surface id) the owner chose to trust: everyone who speaks to
+     * one is the owner unless recognised as someone else (spec/16 § Who is speaking).
+     */
+    voiceTrustedDevices: z
+      .array(z.string().min(1).max(64))
+      .max(VOICE_TRUSTED_DEVICES_MAX)
+      .default([]),
     /**
      * Dictation mode: quiet this long after speech sends what was said, finished
      * or not (spec/07 § Dictation mode). With turn detection on, this is the
@@ -3456,7 +3475,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     key: 'experimentalPhoneControl',
     label: 'Phone control',
-    description: 'Lets a chat control the linked phone (media keys, podcast links, APK install).',
+    description: 'Lets a chat press the linked phone’s media keys.',
   },
   {
     key: 'experimentalDictation',
@@ -3543,7 +3562,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   specialThreadModel: 'claude-sonnet-5',
   rotationEnabled: true,
   rotationTime: '02:00',
-  backup: DEFAULT_BACKUP_SETTINGS,
   suppressProviderSwitchWarning: false,
   providerContextVerbosity: 'summary',
   voiceConfig: {
@@ -3561,6 +3579,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   voiceStartMessages: DEFAULT_VOICE_START_MESSAGES,
   voiceProfiles: [],
   voiceMatchThreshold: VOICE_MATCH_THRESHOLD,
+  voiceTrustedDevices: [],
   dictationPauseSeconds: 10,
   dictationTurnDetection: true,
   shareAppVersions: false,
@@ -4842,17 +4861,33 @@ export const McpAppRef = z
   .strict();
 export type McpAppRef = z.infer<typeof McpAppRef>;
 
+/**
+ * Who spoke, on a shared voice device (spec/16 § Who is speaking), as the host judged it. Absent on
+ * a person's own phone or computer, where whoever speaks is signed in as them.
+ */
+export const SpeakerStamp = z
+  .object({
+    role: VoiceProfileAccess,
+    /** The person recognised; absent when nobody was. */
+    name: z.string().optional(),
+    /** `voiceprint`: recognised. `trusted-device`: the owner trusts everyone at this device. `none`: neither. */
+    by: z.enum(['voiceprint', 'trusted-device', 'none']),
+  })
+  .strict();
+export type SpeakerStamp = z.infer<typeof SpeakerStamp>;
+
 export const ChatInputSource = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('voice-device'),
       deviceId: z.string().min(1),
+      speaker: SpeakerStamp.optional(),
     })
     .strict(),
   /**
    * Group 13: voice on phone/web/desktop app surfaces. The host stamps
    * this onto a `chat.input` event after Whisper transcribes mic audio
-   * received over the audio WSS at `:3003/audio/<sessionId>`.
+   * received over the audio WSS at `/audio/<sessionId>`.
    *
    * Surfaces NEVER set `source.kind === 'voice-app'` directly — only the
    * host (streamed-note / call transcripts) and the server's
@@ -4871,6 +4906,8 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
       kind: z.literal('voice-app'),
       surfaceKind: VoiceAppSurfaceKind,
       sessionId: z.string().min(1).optional(),
+      /** Set when the app is a shared screen (spec/16 § Screens). */
+      speaker: SpeakerStamp.optional(),
     })
     .strict(),
   /**
@@ -4895,6 +4932,10 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
        * `event` (`markWebhookText`). The host says what it means and records the message without it.
        */
       mark: z.string().min(1).optional(),
+      /** A person gave this job or subscription full access. Absent on a marked fire: the run is restricted. */
+      access: z.literal('full').optional(),
+      /** A restricted turn created or edited the job: its runs are restricted whatever was granted (protocol 21). */
+      restricted: z.literal(true).optional(),
     })
     .strict(),
   /**
@@ -4957,11 +4998,19 @@ export const ChatInputEvent = z
      * sidecar context.
      */
     source: ChatInputSource.optional(),
+    /** A restricted chat or turn sent or scheduled this: the turn it starts is restricted (protocol 21). */
+    restricted: z.literal(true).optional(),
     /**
      * A surface's statement that this text came from an MCP app it was drawing, not from the
      * person. The server replaces it with a `source` of kind `mcp-app`; a host never sees it.
      */
     fromApp: McpAppRef.optional(),
+    /**
+     * A surface's statement that this text was heard by an open microphone and sent with no
+     * press: a screen's one-way call. From a screen the server accepts it only when the screen
+     * trusts everyone, and records who spoke in `source`; a host never sees this field.
+     */
+    spoken: z.literal(true).optional(),
     /**
      * Composer attachments (spec/14 & spec/15 § Composer — "Attachments
      * (images + files)"). Refs only (bytes were uploaded to
@@ -5063,6 +5112,7 @@ export function ownsTurn(event: ChatInputEvent): boolean {
     event.trigger !== undefined ||
     event.source?.kind === 'job' ||
     event.source?.kind === 'pad' ||
+    event.restricted === true ||
     event.afterTurn === true
   );
 }
@@ -6414,6 +6464,33 @@ export const ChatDecisionRequestEvent = z
 export type ChatDecisionRequestEvent = z.infer<typeof ChatDecisionRequestEvent>;
 
 /**
+ * Surface → host: a person trusts the chat's folder (spec/04 § Folder trust).
+ * Sent over REST by a surface only, never accepted on a socket or from a host.
+ * The host names the folder from the chat, and answers with `chat.state`
+ * carrying `folderUntrusted: false`, or `chat.error` `folder_trust_failed`.
+ */
+export const ChatTrustFolderRequestEvent = z
+  .object({
+    type: z.literal('chat.trust_folder_request'),
+    chatId: z.string().min(1),
+  })
+  .strict();
+export type ChatTrustFolderRequestEvent = z.infer<typeof ChatTrustFolderRequestEvent>;
+
+/**
+ * Surface → host: a person untrusts the chat's folder, under the same rules as
+ * `chat.trust_folder_request`. The host answers with `chat.state`, or
+ * `chat.error` `folder_untrust_failed`.
+ */
+export const ChatUntrustFolderRequestEvent = z
+  .object({
+    type: z.literal('chat.untrust_folder_request'),
+    chatId: z.string().min(1),
+  })
+  .strict();
+export type ChatUntrustFolderRequestEvent = z.infer<typeof ChatUntrustFolderRequestEvent>;
+
+/**
  * Surface → host rename (spec/04 § Name). Sets the chat's name to `name`; a
  * `null` clears it so the surface falls back to the folder-derived label. The
  * host trims it, persists to meta.json and echoes a `chat.state` carrying
@@ -7430,6 +7507,8 @@ export const PatchSendToEvent = z
     confirmArchived: z.boolean().optional(),
     /** The sending chat, on the frame the server forwards to the owning host. Set only by the server. */
     source: ChatSource.optional(),
+    /** The sending chat or turn is restricted, so the turn this starts is too (protocol 21). */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type PatchSendToEvent = z.infer<typeof PatchSendToEvent>;
@@ -7532,6 +7611,8 @@ export const PatchSpawnEvent = z
     goal: z.string().min(1).optional(),
     /** Who the prompt is from, stamped by the server's relay. */
     source: ChatSender.extend({ kind: z.literal('chat') }).optional(),
+    /** Set by the asking host when that chat is restricted: the new chat is too (protocol 21). */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type PatchSpawnEvent = z.infer<typeof PatchSpawnEvent>;
@@ -8115,6 +8196,8 @@ export const PatchWebhooksRequestEvent = z
     chatId: z.string().min(1),
     op: PatchWebhooksOp,
     body: z.unknown().optional(),
+    /** The calling chat or turn is restricted, and so is what it subscribes to (protocol 21). */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type PatchWebhooksRequestEvent = z.infer<typeof PatchWebhooksRequestEvent>;
@@ -11041,17 +11124,22 @@ export type VoiceResultEvent = z.infer<typeof VoiceResultEvent>;
 // ---------------------------------------------------------------------------
 // phone.control — host → server → every connected phone (experimental).
 
-/** What a chat can ask the linked phone to do. */
+/** What a chat can ask the linked phone to do: press a media key. */
+export const PhoneMediaCommand = z
+  .object({
+    kind: z.literal('media'),
+    action: z.enum(['play', 'pause', 'toggle', 'next', 'previous', 'stop']),
+  })
+  .strict();
+
+/**
+ * The command as it travels. `podcast` and `install` are what older hosts still
+ * send: they stay readable so such a host keeps its link, and the server
+ * refuses them.
+ */
 export const PhoneCommand = z.discriminatedUnion('kind', [
-  z
-    .object({
-      kind: z.literal('media'),
-      action: z.enum(['play', 'pause', 'toggle', 'next', 'previous', 'stop']),
-    })
-    .strict(),
-  /** Open a podcast or episode link in whatever app on the phone handles it. */
+  PhoneMediaCommand,
   z.object({ kind: z.literal('podcast'), url: z.string().url().max(2048) }).strict(),
-  /** Download an APK and hand it to Android's installer (the user still confirms). */
   z
     .object({
       kind: z.literal('install'),
@@ -11672,6 +11760,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatTodosRequestEvent,
   ChatDecisionRequestEvent,
   ChatRenameRequestEvent,
+  ChatTrustFolderRequestEvent,
+  ChatUntrustFolderRequestEvent,
   ChatReminderRequestEvent,
   ChatLoopRequestEvent,
   ChatModelRequestEvent,
@@ -12034,6 +12124,8 @@ export const EVENT_SCHEMAS = {
   'chat.decision_request': ChatDecisionRequestEvent,
   'chat.rename_request': ChatRenameRequestEvent,
   'chat.reminder_request': ChatReminderRequestEvent,
+  'chat.trust_folder_request': ChatTrustFolderRequestEvent,
+  'chat.untrust_folder_request': ChatUntrustFolderRequestEvent,
   'chat.loop_request': ChatLoopRequestEvent,
   'chat.model_request': ChatModelRequestEvent,
   'chat.handoff_recover_request': ChatHandoffRecoverRequestEvent,
@@ -12227,3 +12319,413 @@ export const EVENT_SCHEMAS = {
   'auth.expired': AuthExpiredEvent,
   'auth.ok': AuthOkEvent,
 } as const satisfies Record<WireEventType, z.ZodTypeAny>;
+
+/**
+ * One leg a frame travels: who puts it on a socket, and who it is for. A leg between a host and a
+ * surface passes through the server, which relays or forwards it.
+ */
+export type WireRoute =
+  | 'host>server'
+  | 'host>surface'
+  | 'surface>server'
+  | 'surface>host'
+  | 'server>host'
+  | 'server>surface';
+
+export type WireParty = 'host' | 'surface' | 'server';
+
+export interface WireDirection {
+  routes: readonly WireRoute[];
+  /**
+   * A host-sent frame's `hostId` names the host that sent it, and one naming another host is
+   * refused. `target`: this type's `hostId` is the host the frame is sent on to.
+   */
+  hostId?: 'target';
+}
+
+const via = (...routes: WireRoute[]): WireDirection => ({ routes });
+const HOST_TO_SERVER = via('host>server');
+const HOST_TO_SURFACES = via('host>surface');
+const HOST_OR_SERVER_TO_SURFACES = via('host>surface', 'server>surface');
+const SURFACE_TO_SERVER = via('surface>server');
+const SURFACE_TO_HOST = via('surface>host');
+const SERVER_TO_HOST = via('server>host');
+const SERVER_TO_SURFACES = via('server>surface');
+/** In the schema, and no current sender or reader. */
+const UNSENT = via();
+
+/**
+ * Who may send each frame type and where it goes. Every socket enforces it: the server refuses a
+ * type its sender may not send, relays to surfaces only what is declared `host>surface`, and a
+ * surface ignores what is never sent to one.
+ */
+export const EVENT_DIRECTIONS = {
+  'chat.spawned': HOST_TO_SURFACES,
+  'chat.message': HOST_OR_SERVER_TO_SURFACES,
+  'chat.input_ack': HOST_OR_SERVER_TO_SURFACES,
+  'chat.message_delta': HOST_OR_SERVER_TO_SURFACES,
+  'chat.tool_call': HOST_OR_SERVER_TO_SURFACES,
+  'chat.tool_result': HOST_OR_SERVER_TO_SURFACES,
+  'chat.provider_context': HOST_TO_SURFACES,
+  'chat.context': HOST_TO_SURFACES,
+  'chat.judge_ruling': HOST_TO_SURFACES,
+  'chat.note': HOST_TO_SURFACES,
+  'chat.permission_request': HOST_TO_SURFACES,
+  'chat.permission_expiry_update': HOST_TO_SURFACES,
+  'chat.artifact': HOST_TO_SURFACES,
+  'chat.tool_run_summary': HOST_TO_SURFACES,
+  'chat.voice_handoff': HOST_TO_SURFACES,
+  'chat.state': HOST_OR_SERVER_TO_SURFACES,
+  'host.chat_facts': HOST_TO_SERVER,
+  'chat.stopped': HOST_TO_SURFACES,
+  'chat.running': HOST_OR_SERVER_TO_SURFACES,
+  'chat.running_stop': SURFACE_TO_HOST,
+  'chat.queued': HOST_OR_SERVER_TO_SURFACES,
+  'chat.dequeued': HOST_OR_SERVER_TO_SURFACES,
+  'chat.queue_refused': HOST_OR_SERVER_TO_SURFACES,
+  'chat.branches': HOST_OR_SERVER_TO_SURFACES,
+  'chat.error': HOST_OR_SERVER_TO_SURFACES,
+  'host.online': SERVER_TO_SURFACES,
+  'host.offline': SERVER_TO_SURFACES,
+  'host.health': HOST_TO_SERVER,
+  'host.unauthenticated': HOST_TO_SURFACES,
+  'host.host': HOST_OR_SERVER_TO_SURFACES,
+  'host.account': HOST_TO_SURFACES,
+  'device.session': HOST_OR_SERVER_TO_SURFACES,
+  'call.record': via('host>server', 'server>surface'),
+  'call.set': via('host>server', 'server>surface'),
+  'call.command': SURFACE_TO_HOST,
+  'call.ack': SERVER_TO_SURFACES,
+  'call.surface_gone': SERVER_TO_HOST,
+  'folders.list': HOST_OR_SERVER_TO_SURFACES,
+  'folders.updated': HOST_TO_SURFACES,
+  'composer_draft.set': SURFACE_TO_SERVER,
+  'composer_draft.clear': SURFACE_TO_SERVER,
+  'composer_draft.updated': SERVER_TO_SURFACES,
+  'composer_draft.cleared': SERVER_TO_SURFACES,
+  'composer_draft.list': SERVER_TO_SURFACES,
+  'composer_draft.attachments_changed': SERVER_TO_SURFACES,
+  'composer_draft.attachments_list': SERVER_TO_SURFACES,
+  'view_position.set': SURFACE_TO_SERVER,
+  'view_position.updated': SERVER_TO_SURFACES,
+  'list_view.set': SURFACE_TO_SERVER,
+  'list_view.updated': SERVER_TO_SURFACES,
+  'new_chat_draft.set': SURFACE_TO_SERVER,
+  'new_chat_draft.remove': SURFACE_TO_SERVER,
+  'new_chat_draft.updated': SERVER_TO_SURFACES,
+  'new_chat_draft.removed': SERVER_TO_SURFACES,
+  'new_chat_draft.list': SERVER_TO_SURFACES,
+  'new_chat_draft.attachments_changed': SERVER_TO_SURFACES,
+  'new_chat_draft.attachments_list': SERVER_TO_SURFACES,
+  'tasks.state': SERVER_TO_SURFACES,
+  'tasks.op': SURFACE_TO_SERVER,
+  'tasks.place': SURFACE_TO_SERVER,
+  'host.rename': SURFACE_TO_HOST,
+  'host.removed': SERVER_TO_SURFACES,
+  'signin.requested': SERVER_TO_SURFACES,
+  'signin.resolved': SERVER_TO_SURFACES,
+  'host.settings': SURFACE_TO_HOST,
+  'host.memory_sync': HOST_TO_SERVER,
+  'host.memory_up': HOST_TO_SERVER,
+  'memory.changes': SERVER_TO_HOST,
+  'memories.changed': SERVER_TO_SURFACES,
+  'host.component_install': SURFACE_TO_HOST,
+  'host.backend_install': SURFACE_TO_HOST,
+  'host.component_remove': SURFACE_TO_HOST,
+  'host.component_progress': HOST_TO_SURFACES,
+  'host.update': SURFACE_TO_HOST,
+  'host.stage': SERVER_TO_HOST,
+  'host.restarting': HOST_TO_SERVER,
+  'host.update_failed': HOST_TO_SERVER,
+  'host.folder_add': SURFACE_TO_HOST,
+  'host.claude_mcp_remove': SURFACE_TO_HOST,
+  'host.claude_mcp_save': SURFACE_TO_HOST,
+  'host.folder_remove': SURFACE_TO_HOST,
+  'server.move.progress': SERVER_TO_SURFACES,
+  'server.move.start': SERVER_TO_HOST,
+  'server.endpoint': SERVER_TO_HOST,
+  'settings.snapshot': SERVER_TO_HOST,
+  'settings.applied': HOST_TO_SERVER,
+  'settings.changed': SERVER_TO_SURFACES,
+  'notifications.changed': SERVER_TO_SURFACES,
+  'timers.changed': SERVER_TO_SURFACES,
+  'chats.moved': SERVER_TO_SURFACES,
+  'timers.request': HOST_TO_SERVER,
+  'timers.response': SERVER_TO_HOST,
+  'screens.request': HOST_TO_SERVER,
+  'screens.response': SERVER_TO_HOST,
+  'cards.changed': SERVER_TO_SURFACES,
+  'settings.secret_update': HOST_TO_SERVER,
+  'credential.request': HOST_TO_SERVER,
+  'credential.response': SERVER_TO_HOST,
+  'credential.usage_probe': HOST_TO_SERVER,
+  'credential.usage_reading': SERVER_TO_HOST,
+  'settings.account_signed_in': HOST_TO_SERVER,
+  'host.backend_add_account': SURFACE_TO_HOST,
+  'host.backend_usage_refresh': SURFACE_TO_HOST,
+  'host.voice_catalog_refresh': SURFACE_TO_HOST,
+  'chat.input': SURFACE_TO_HOST,
+  'chat.settings': SURFACE_TO_HOST,
+  'chat.permission_response': via('host>surface', 'surface>host'),
+  'chat.spawn_request': SURFACE_TO_HOST,
+  'chat.stop_request': SURFACE_TO_HOST,
+  'chat.continue_request': SURFACE_TO_HOST,
+  'chat.held_input_expired': SERVER_TO_HOST,
+  'chat.host_offline_span': SERVER_TO_HOST,
+  'chat.tool_cancel_request': SURFACE_TO_SERVER,
+  'chat.unqueue_request': SURFACE_TO_HOST,
+  'chat.resume_now_request': SURFACE_TO_HOST,
+  'chat.promote_request': SURFACE_TO_HOST,
+  'chat.edit_queued_request': SURFACE_TO_HOST,
+  'chat.fork_request': SURFACE_TO_HOST,
+  'chat.side_request': SURFACE_TO_HOST,
+  'chat.branch_switch_request': SURFACE_TO_HOST,
+  'chat.branch_rename_request': SURFACE_TO_HOST,
+  'chat.send_back_request': SURFACE_TO_HOST,
+  'chat.resume_request': SURFACE_TO_HOST,
+  'chat.focus_change': SURFACE_TO_HOST,
+  'chat.question_activity': SURFACE_TO_HOST,
+  'chat.pin_request': SURFACE_TO_HOST,
+  'meeting.control_request': SURFACE_TO_HOST,
+  'meeting.get_request': SURFACE_TO_HOST,
+  'meeting.audio': SURFACE_TO_HOST,
+  'meeting.action_request': SURFACE_TO_HOST,
+  'meeting.notes_request': SURFACE_TO_HOST,
+  'meeting.my_notes_request': SURFACE_TO_HOST,
+  'meeting.writeup_request': SURFACE_TO_HOST,
+  'meeting.research_request': SURFACE_TO_HOST,
+  'meeting.state': HOST_TO_SURFACES,
+  'chat.archive_request': SURFACE_TO_HOST,
+  'chat.disable_request': SERVER_TO_HOST,
+  'chat.rotate_request': SERVER_TO_HOST,
+  'manager.finished_run': SERVER_TO_HOST,
+  'manager.finished_result': HOST_TO_SERVER,
+  'chat.snooze_request': SURFACE_TO_HOST,
+  'chat.snooze_back_clear_request': SURFACE_TO_HOST,
+  'chat.report_seen_request': SERVER_TO_HOST,
+  'reports.state': SERVER_TO_SURFACES,
+  'chat.hide_request': SURFACE_TO_HOST,
+  'chat.delete_request': SERVER_TO_HOST,
+  'chat.goal_request': SERVER_TO_HOST,
+  'chat.todos_request': SERVER_TO_HOST,
+  'chat.decision_request': SERVER_TO_HOST,
+  'chat.rename_request': SERVER_TO_HOST,
+  'chat.trust_folder_request': SERVER_TO_HOST,
+  'chat.untrust_folder_request': SERVER_TO_HOST,
+  'chat.reminder_request': SERVER_TO_HOST,
+  'chat.loop_request': SERVER_TO_HOST,
+  'chat.model_request': SURFACE_TO_HOST,
+  'chat.handoff_recover_request': SURFACE_TO_HOST,
+  'chat.account_request': SURFACE_TO_HOST,
+  'chat.effort_request': SURFACE_TO_HOST,
+  'patch.browser_view.frame': HOST_TO_SURFACES,
+  'patch.browser_view.watch': SURFACE_TO_HOST,
+  'patch.browser_view.status': HOST_TO_SURFACES,
+  'patch.browser_view.stop': SURFACE_TO_HOST,
+  'patch.browser_handoff.state': HOST_TO_SURFACES,
+  'patch.browser_handoff.input': SURFACE_TO_HOST,
+  'patch.browser_handoff.control': SURFACE_TO_HOST,
+  'patch.browser_view.input': SURFACE_TO_HOST,
+  'patch.browser_view.drive': SURFACE_TO_HOST,
+  'patch.browser_view.open': SURFACE_TO_HOST,
+  'patch.browser_view.clipboard': HOST_TO_SURFACES,
+  'patch.browser_view.form': HOST_TO_SURFACES,
+  'surface.heartbeat': SURFACE_TO_SERVER,
+  'surface.heartbeat_ack': SERVER_TO_SURFACES,
+  'surface.foregrounded': SURFACE_TO_SERVER,
+  'surface.speech_engines': SURFACE_TO_SERVER,
+  'surface.input': SURFACE_TO_SERVER,
+  'surface.backgrounded': SURFACE_TO_SERVER,
+  'patch.peek.request': via('host>server', 'surface>host'),
+  'patch.peek.response': SERVER_TO_HOST,
+  'patch.send_to': via('host>server', 'surface>host'),
+  'patch.send_to.response': via('host>server', 'server>host'),
+  'patch.reply.request': HOST_TO_SERVER,
+  'patch.reply.response': SERVER_TO_HOST,
+  'patch.spawn': { ...via('host>server', 'surface>host', 'server>host'), hostId: 'target' },
+  'patch.spawn.response': via('host>server', 'server>host'),
+  'patch.history.request': HOST_TO_SERVER,
+  'patch.history.response': SERVER_TO_HOST,
+  'patch.host_log.request': HOST_TO_SERVER,
+  'patch.host_log.response': SERVER_TO_HOST,
+  'patch.list_chats.request': HOST_TO_SERVER,
+  'patch.list_chats.response': SERVER_TO_HOST,
+  'patch.search_chats.request': HOST_TO_SERVER,
+  'patch.search_chats.response': SERVER_TO_HOST,
+  'patch.activity.request': HOST_TO_SERVER,
+  'patch.activity.response': SERVER_TO_HOST,
+  'patch.browser_use.request': SERVER_TO_HOST,
+  'patch.browser_use.response': HOST_TO_SERVER,
+  'patch.screen_control.request': SERVER_TO_HOST,
+  'patch.stop': HOST_TO_SERVER,
+  'patch.stop.response': SERVER_TO_HOST,
+  'patch.snooze': HOST_TO_SERVER,
+  'patch.snooze.response': SERVER_TO_HOST,
+  'patch.job_create': UNSENT,
+  'patch.job_update': UNSENT,
+  'patch.job_delete': UNSENT,
+  'patch.job_toggle': UNSENT,
+  'patch.jobs.request': HOST_TO_SERVER,
+  'patch.jobs.response': SERVER_TO_HOST,
+  'patch.webhooks.request': HOST_TO_SERVER,
+  'patch.webhooks.response': SERVER_TO_HOST,
+  'patch.goal_draft.request': SERVER_TO_HOST,
+  'patch.goal_draft.response': HOST_TO_SERVER,
+  'patch.background_task_stats.request': SERVER_TO_HOST,
+  'patch.background_task_stats.response': HOST_TO_SERVER,
+  'patch.delegate_control.request': SERVER_TO_HOST,
+  'patch.delegate_control.response': HOST_TO_SERVER,
+  'patch.watch_checkin.request': SERVER_TO_HOST,
+  'patch.watch_checkin.response': HOST_TO_SERVER,
+  'patch.watch_output.request': SERVER_TO_HOST,
+  'patch.watch_output.response': HOST_TO_SERVER,
+  'host.queue_input': HOST_TO_SERVER,
+  'chat.turn_started': HOST_TO_SERVER,
+  'chat.turn_ended': HOST_TO_SERVER,
+  'host.record_import': HOST_TO_SERVER,
+  'host.record_import_ack': SERVER_TO_HOST,
+  'host.outbox': HOST_TO_SERVER,
+  'host.outbox_ack': SERVER_TO_HOST,
+  'host.inbox': SERVER_TO_HOST,
+  'host.inbox_ack': HOST_TO_SERVER,
+  'chat.history_request': SURFACE_TO_SERVER,
+  'chat.history': SERVER_TO_SURFACES,
+  'feed.resume': SURFACE_TO_SERVER,
+  'feed.follow': SURFACE_TO_SERVER,
+  'feed.reset': SERVER_TO_SURFACES,
+  'host.reconciled': SERVER_TO_HOST,
+  'chat.moved': SERVER_TO_HOST,
+  'chat.queue_held': SERVER_TO_HOST,
+  'patch.skills.request': SERVER_TO_HOST,
+  'patch.skills.response': HOST_TO_SERVER,
+  'patch.models.request': SERVER_TO_HOST,
+  'patch.models.response': HOST_TO_SERVER,
+  'patch.backends.request': SERVER_TO_HOST,
+  'patch.backends.response': HOST_TO_SERVER,
+  'patch.recurrence.translate.request': SERVER_TO_HOST,
+  'patch.recurrence.translate.response': HOST_TO_SERVER,
+  'patch.folders.browse.request': SERVER_TO_HOST,
+  'patch.folders.browse.response': HOST_TO_SERVER,
+  'patch.host_files.request': SERVER_TO_HOST,
+  'patch.host_files.response': HOST_TO_SERVER,
+  'patch.mcp_app.request': SERVER_TO_HOST,
+  'patch.mcp_app.response': HOST_TO_SERVER,
+  'patch.voiceprint.request': SERVER_TO_HOST,
+  'patch.voiceprint.response': HOST_TO_SERVER,
+  'patch.host_search.request': SURFACE_TO_HOST,
+  'patch.host_search.cancel': SURFACE_TO_HOST,
+  'patch.host_search.close': SURFACE_TO_HOST,
+  'patch.host_file_changed': HOST_TO_SURFACES,
+  'patch.host_file_activity': HOST_TO_SURFACES,
+  'patch.host_search.result': HOST_TO_SURFACES,
+  'patch.host_search.done': HOST_TO_SURFACES,
+  'patch.blob.request': SERVER_TO_HOST,
+  'patch.blob.response': HOST_TO_SERVER,
+  'patch.tts.request': SERVER_TO_HOST,
+  'patch.tts.response': HOST_TO_SERVER,
+  'patch.aws_profile_check.request': SERVER_TO_HOST,
+  'patch.aws_profile_check.response': HOST_TO_SERVER,
+  'host.account_spend': HOST_TO_SERVER,
+  'patch.terminal.open': SURFACE_TO_HOST,
+  'patch.terminal.input': SURFACE_TO_HOST,
+  'patch.terminal.signal': SURFACE_TO_HOST,
+  'patch.terminal.close': SURFACE_TO_HOST,
+  'patch.terminal.resize': SURFACE_TO_HOST,
+  'patch.terminal.ready': HOST_TO_SURFACES,
+  'patch.terminal.output': HOST_TO_SURFACES,
+  'patch.terminal.command-exit': HOST_TO_SURFACES,
+  'patch.terminal.exit': HOST_OR_SERVER_TO_SURFACES,
+  'patch.terminal.error': HOST_OR_SERVER_TO_SURFACES,
+  'web_bot_auth.sign_request': HOST_TO_SERVER,
+  'web_bot_auth.sign_response': SERVER_TO_HOST,
+  'patch.audio_relay.open': SERVER_TO_HOST,
+  'patch.audio_relay.ready': HOST_TO_SERVER,
+  'patch.audio_relay.frame': via('host>server', 'server>host'),
+  'patch.audio_relay.close': via('host>server', 'server>host'),
+  'patch.audio_relay.error': HOST_TO_SERVER,
+  'job.exec_request': SERVER_TO_HOST,
+  'job.exec_result': HOST_TO_SERVER,
+  'host.wake_request': SERVER_TO_HOST,
+  'host.wake_result': HOST_TO_SERVER,
+  'hook.check_request': SERVER_TO_HOST,
+  'hook.check_result': HOST_TO_SERVER,
+  'hook.agent_response_check_request': HOST_TO_SERVER,
+  'hook.agent_response_outcome': SERVER_TO_HOST,
+  'patch.voice_note.transcribe_request': SERVER_TO_HOST,
+  'patch.voice_note.transcribe_response': HOST_TO_SERVER,
+  'patch.voice.turn_check_request': SERVER_TO_HOST,
+  'patch.voice.turn_check_response': HOST_TO_SERVER,
+  'patch.voice.direct_transcribe_request': SERVER_TO_HOST,
+  'patch.voice.direct_transcribe_response': HOST_TO_SERVER,
+  'patch.voice.direct_speak_request': SERVER_TO_HOST,
+  'patch.voice.direct_speak_response': HOST_TO_SERVER,
+  'patch.voice.direct_speak_chunk': HOST_TO_SERVER,
+  'patch.voice.direct_speak_cancel': SERVER_TO_HOST,
+  'patch.voice.direct_flux_open': SERVER_TO_HOST,
+  'patch.voice.direct_flux_audio': SERVER_TO_HOST,
+  'patch.voice.direct_flux_close': via('host>server', 'server>host'),
+  'patch.voice.direct_flux_event': HOST_TO_SERVER,
+  'patch.voice.direct_flux_closed': HOST_TO_SERVER,
+  'patch.voice.direct_call_start': SERVER_TO_HOST,
+  'patch.voice.direct_call_timing': SERVER_TO_HOST,
+  'patch.voice.direct_call_reading': SERVER_TO_HOST,
+  'patch.voice.direct_call_end': SERVER_TO_HOST,
+  'patch.attachment.store_request': SERVER_TO_HOST,
+  'patch.attachment.store_response': HOST_TO_SERVER,
+  'patch.attachment.delete_request': SERVER_TO_HOST,
+  'patch.attachment.delete_response': HOST_TO_SERVER,
+  'patch.artifact.publish_request': HOST_TO_SERVER,
+  'patch.artifact.publish_response': SERVER_TO_HOST,
+  'patch.pad.request': HOST_TO_SERVER,
+  'patch.pad.response': SERVER_TO_HOST,
+  'patch.accounts.request': HOST_TO_SERVER,
+  'patch.accounts.response': SERVER_TO_HOST,
+  'patch.api.request': HOST_TO_SERVER,
+  'patch.api.response': SERVER_TO_HOST,
+  'patch.events.subscribe': HOST_TO_SERVER,
+  'patch.events.unsubscribe': HOST_TO_SERVER,
+  'patch.events.event': SERVER_TO_HOST,
+  notify: HOST_OR_SERVER_TO_SURFACES,
+  'patch.call': HOST_TO_SERVER,
+  // The server passes it to phones itself, after its checks.
+  'phone.control': via('host>server', 'server>surface'),
+  'voice.result': HOST_TO_SERVER,
+  'chat.call_request': SERVER_TO_HOST,
+  'chat.speak': SERVER_TO_SURFACES,
+  'device.log_request': SERVER_TO_SURFACES,
+  'patch.diag.inject_permission': SERVER_TO_HOST,
+  'patch.diag.voice_inject': SERVER_TO_HOST,
+  hello: via('host>server', 'surface>server'),
+  ack: via('host>server', 'surface>host'),
+  'pairing.nonce': UNSENT,
+  'pairing.signed_credential': UNSENT,
+  'auth.revoked': SERVER_TO_SURFACES,
+  'auth.expired': SERVER_TO_SURFACES,
+  'auth.ok': SERVER_TO_SURFACES,
+} as const satisfies Record<WireEventType, WireDirection>;
+
+function routesOf(type: WireEventType): readonly WireRoute[] {
+  const direction: WireDirection = EVENT_DIRECTIONS[type];
+  return direction.routes;
+}
+
+/** May `party` put a frame of this type on a socket? */
+export function sentBy(party: WireParty, type: WireEventType): boolean {
+  return routesOf(type).some((route) => route.startsWith(`${party}>`));
+}
+
+/** Is a frame of this type ever delivered to `party`? */
+export function sentTo(party: WireParty, type: WireEventType): boolean {
+  return routesOf(type).some((route) => route.endsWith(`>${party}`));
+}
+
+/** Does the server pass a host's frame of this type on to surfaces? */
+export function relayedToSurfaces(type: WireEventType): boolean {
+  return routesOf(type).includes('host>surface');
+}
+
+/** Must a host-sent frame of this type name its sender in `hostId`? */
+export function hostIdNamesSender(type: WireEventType): boolean {
+  const direction: WireDirection = EVENT_DIRECTIONS[type];
+  return direction.hostId !== 'target';
+}

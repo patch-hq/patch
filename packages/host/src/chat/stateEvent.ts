@@ -25,7 +25,8 @@ export type StateEventHost = ChatPart<
   | 'specialThread'
   | 'pending'
   | 'permissions'
-  | 'intake',
+  | 'intake'
+  | 'folderTrust',
   'hostId' | 'accountService' | 'turnSpokenInCall'
 >;
 
@@ -163,6 +164,9 @@ export class StateEventBuilder {
       name: s.name,
       preview: s.preview,
       folder: s.folder,
+      // Always said, so a surface drops its chip the moment the folder is trusted.
+      folderUntrusted: h.folderTrust.isUntrusted(s.folder),
+      folderCanUntrust: h.folderTrust.canUntrust(s.folder),
       // The model the NEXT turn runs on; also the acknowledgement of a `chat.model_request`.
       ...(s.model !== undefined ? { model: s.model } : {}),
       // Omitted off the Claude backend, where "overridable but unset" would be a false reading.

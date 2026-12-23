@@ -55,6 +55,7 @@ function setup() {
     now: () => 1_700_000_000_000,
     generateChatId: () => ids.shift()!,
   });
+  daemon.folderTrust.trust(folder);
   const contexts = (): ChatContextEvent[] =>
     events.filter((e): e is ChatContextEvent => e.type === 'chat.context');
   return { daemon, sdk, events, folder, contexts };

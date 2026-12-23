@@ -24,7 +24,13 @@ describe('auto memory', () => {
       mkdirSync(memory, { recursive: true });
       writeFileSync(join(memory, 'MEMORY.md'), text);
     }
-    const { files } = readUserFiles({ configDir: real, chatConfigDir: chat, cwd, home: root });
+    const { files } = readUserFiles({
+      configDir: real,
+      chatConfigDir: chat,
+      cwd,
+      projectFolder: cwd,
+      home: root,
+    });
     const paths = files.filter((f) => f.origin === 'auto memory').map((f) => f.path);
     expect(paths).toEqual([join(chat, 'projects', encodeProjectDir(cwd), 'memory', 'MEMORY.md')]);
   });

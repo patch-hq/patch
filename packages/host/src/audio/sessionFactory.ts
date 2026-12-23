@@ -24,7 +24,7 @@ import { isManagerCall } from './chatLookup.js';
 import type { Refusal } from './closeCodes.js';
 import { DeepgramDictationSession } from './deepgram-dictation.js';
 import type { DictationSession } from './dictation.js';
-import { appSpeakerInstruction } from './deviceVoice.js';
+import { appSpeakerInstruction, SpeakerGate, UNKNOWN_DEVICE } from './deviceVoice.js';
 import { ElevenLabsDictationSession } from './elevenlabs-dictation.js';
 import { openElevenLabsAgent } from './elevenlabs-agent.js';
 import { openGeminiLive } from './gemini-live.js';
@@ -129,10 +129,16 @@ export function buildSession(
     surface: plan.surface,
     backend: plan.dictationEngine ?? plan.backend,
   });
+  // One judgement of who is speaking for the whole session, whatever engine runs it.
+  const gate = new SpeakerGate(
+    plan.shared ? (deps.deviceVoice?.() ?? UNKNOWN_DEVICE) : undefined,
+    init.surfaceId,
+    (event, fields, level) => sessionLog[level ?? 'info'](fields ?? {}, `speaker: ${event}`),
+  );
   try {
     return plan.backend === 'local'
-      ? buildOwn(deps, plan, init, io, hooks, sessionLog)
-      : buildHosted(deps, plan, init, io, hooks, table, sessionLog);
+      ? buildOwn(deps, plan, init, io, hooks, sessionLog, gate)
+      : buildHosted(deps, plan, init, io, hooks, table, sessionLog, gate);
   } catch (err) {
     // The VAD comes from the voice component, which an installed host may not have.
     if (err instanceof VoiceComponentMissingError) {
@@ -155,6 +161,7 @@ function buildOwn(
   io: SessionIo,
   hooks: SessionHooks,
   log: Logger,
+  gate: SpeakerGate,
 ): Built | Refusal {
   const { sessionId } = init;
   const base = { logger: log, sendAudio: io.sendAudio };
@@ -222,6 +229,7 @@ function buildOwn(
       logger: log,
       sendAudio: io.sendAudio,
       sendBinary: io.sendNative,
+      gate,
       submitUserTurn: deps.submitUserTurn,
       ...(deps.getPendingPermission ? { getPendingPermission: deps.getPendingPermission } : {}),
       ...(deps.resolvePermission ? { resolvePermission: deps.resolvePermission } : {}),
@@ -249,6 +257,7 @@ function buildHosted(
   hooks: SessionHooks,
   table: SessionTable,
   log: Logger,
+  gate: SpeakerGate,
 ): Built | Refusal {
   const { agent, backend, tone } = plan;
   const managerCall = isManagerCall(init.chatId);
@@ -278,21 +287,20 @@ function buildHosted(
   if (choiceRefusal !== null)
     return { code: `${agent.provider}_unavailable`, message: choiceRefusal };
 
-  const device = plan.surface === 'device' ? deps.deviceVoice?.() : undefined;
   if (
-    device !== undefined &&
+    plan.shared &&
     backend !== 'openai' &&
-    device.profiles().some((p) => p.voiceprint !== undefined)
+    gate.device?.profiles().some((p) => p.voiceprint !== undefined)
   ) {
     log.warn(
       { backend },
-      'voice profiles are not applied on this engine; switch the device to OpenAI to use them',
+      'voice profiles are not applied on this engine, so only a trusted device acts for its speakers',
     );
   }
   // What follows the voice instructions: on an app, the prompt of the account's owner, who is
-  // speaking. (OpenAI adds who is speaking on a device itself, as it recognises them mid-call.)
+  // speaking. (On a shared device the call adds who is speaking itself, as the gate judges it.)
   const extra =
-    !device && deps.people
+    !plan.shared && deps.people
       ? [appSpeakerInstruction(deps.people().profiles, deps.people().guestPrompt)]
       : [];
 
@@ -331,7 +339,8 @@ function buildHosted(
   const open = (at: SessionInit, carry?: CallCarry): VoiceSessionLike => {
     if (!deps.makeTimeline) throw new Error('audio server: hosted voice needs makeTimeline');
     const common = {
-      timeline: deps.makeTimeline(at),
+      gate,
+      timeline: deps.makeTimeline(at, () => gate.stamp()),
       logger: log,
       sendAudio: io.sendAudio,
       sendBinary: io.sendHosted,
@@ -354,7 +363,9 @@ function buildHosted(
       case 'cascade':
         return openCascade(deps, plan, at, common, extra, managerCall, io, log, hooks);
       case 'openai':
+        // A shared screen is relayed: who is speaking is judged from the audio, here.
         if (
+          !plan.shared &&
           DIRECT_PROVIDER_SURFACES.includes(at.surfaceKind) &&
           !modeRequiresAddress(at.mode ?? 'call')
         ) {
@@ -373,7 +384,6 @@ function buildHosted(
           ...common,
           apiKey: needKey(deps.openaiApiKey, 'OpenAI'),
           model: model(),
-          ...(device ? { device } : {}),
           extra,
           ...(deps.openaiWsCtor ? { wsCtor: deps.openaiWsCtor } : {}),
           ...(deps.openaiWsUrl ? { wsUrl: deps.openaiWsUrl } : {}),
@@ -411,6 +421,7 @@ function buildHosted(
             table,
             log,
             hooks.onFatal,
+            gate,
           ),
         }
       : {}),
@@ -436,6 +447,7 @@ function openCascade(
   plan: VoicePlan,
   init: SessionInit,
   common: {
+    gate: SpeakerGate;
     timeline: Parameters<typeof openCascadeCall>[1]['timeline'];
     link: VoiceAgentLink;
     toolbox: VoiceToolbox;
@@ -464,6 +476,7 @@ function openCascade(
     logger: log,
     sendAudio: io.sendAudio,
     sendBinary: io.sendHosted,
+    gate: common.gate,
     timeline: common.timeline,
     link: common.link,
     toolbox: common.toolbox,

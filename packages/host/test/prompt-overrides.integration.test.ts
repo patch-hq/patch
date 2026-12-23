@@ -22,6 +22,7 @@ import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import { withSessions } from './support/sessions.js';
+import { testChatToken } from './helpers/controlDeps.js';
 
 afterEach(resetPrompts);
 
@@ -118,8 +119,7 @@ describe('a tool description', () => {
     });
     const server = buildPatchToolsServer({
       hostSocketPath: '/dev/null',
-      chatId: 'c',
-      localKey: 'k',
+      chatToken: testChatToken('c'),
       toolPromptOverrides: prompts.editsWithPrefix('tool.', 'tools.'),
     });
     const [c, s] = InMemoryTransport.createLinkedPair();

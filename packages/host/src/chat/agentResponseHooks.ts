@@ -8,7 +8,7 @@ import type { ChatPart } from './context.js';
 const BLOCK_LOOP_LIMIT = 3;
 const BLOCK_PREFIX = '[hook: blocked]';
 
-export type AgentResponseHooksHost = ChatPart<'lifecycle' | 'intake', 'hostId'>;
+export type AgentResponseHooksHost = ChatPart<'lifecycle' | 'intake' | 'permissionMode', 'hostId'>;
 
 /**
  * Hooks on the agent's response (spec/20-hooks.md): at every settle the server is asked which hooks
@@ -122,6 +122,9 @@ export class AgentResponseHooks {
         message: buildBlockMessage(blocking),
         localId: randomUUID(),
         origin: 'machine',
+        ...(this.host.permissionMode.restrictedNow(event.chatId)
+          ? { restricted: true as const }
+          : {}),
         hookTrigger: { hooks: blocking.map((b) => ({ hookId: b.hookId, hookName: b.hookName })) },
       })
       .catch((err: unknown) =>

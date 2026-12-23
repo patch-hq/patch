@@ -38,14 +38,23 @@ const APP =
   process.env['PATCH_DESKTOP_APP'] ??
   resolve(__dirname, '../../release/mac-arm64/Patch.app/Contents/MacOS/Patch');
 const RESOURCES = resolve(APP, '../../Resources');
+/** The Node the app carries: what runs its server. The app's own binary cannot (RunAsNode is off). */
+const NODE = join(RESOURCES, 'node', 'bin', 'node');
+/** A copy of the app Playwright can drive: the shipped one refuses the Node inspector. */
+let DRIVEN = APP;
 const BARE_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
 const SHOTS = process.env['PATCH_E2E_SHOTS'];
 const ACCOUNT_HOME = userInfo().homedir;
 
-test.beforeAll(() => {
+test.beforeAll(async () => {
   if (!existsSync(APP)) {
     throw new Error(`No packaged app at ${APP}. Build it: node scripts/dist.cjs --dir`);
   }
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- a CommonJS helper shared with the node tests
+  const { inspectableCopy } = require('../inspectable-copy.cjs') as {
+    inspectableCopy(executable: string): Promise<string>;
+  };
+  DRIVEN = await inspectableCopy(APP);
 });
 
 function blankComputer(): { home: string; userData: string } {
@@ -58,7 +67,7 @@ function blankComputer(): { home: string; userData: string } {
 let launches = 0;
 async function launch(c: { home: string; userData: string }): Promise<ElectronApplication> {
   const app = await electron.launch({
-    executablePath: APP,
+    executablePath: DRIVEN,
     env: {
       HOME: c.home,
       PATH: BARE_PATH,
@@ -225,22 +234,18 @@ async function throwawayServer(): Promise<{ code: string; stop: () => void; orig
     // read waits for a prompt nobody answers and the server never listens.
     HOME: process.env['HOME'] ?? home,
     PATCH_SERVER_HOME: home,
-    PATCH_NODE: APP,
-    ELECTRON_RUN_AS_NODE: '1',
+    PATCH_NODE: NODE,
     PORT: String(port),
     HOST: '127.0.0.1',
   };
   const launcher = join(RESOURCES, 'server', 'patch-server');
   const logPath = join(home, 'logs', 'e2e-server.log');
-  // The very first run of the unsigned app on a CI runner is held up by macOS before any
+  // The first run of an unsigned binary on a CI runner is held up by macOS before any
   // code runs. Take that wait here, alone and timed, so the server's own start-up is measured
   // without it and a hang is told apart from a slow first launch.
   const warmStart = Date.now();
-  execFileSync(APP, ['-e', '0'], {
-    env: { PATH: BARE_PATH, HOME: home, ELECTRON_RUN_AS_NODE: '1' },
-    timeout: 170_000,
-  });
-  console.log(`app warm-up took ${Date.now() - warmStart}ms`);
+  execFileSync(NODE, ['-e', '0'], { env: { PATH: BARE_PATH, HOME: home }, timeout: 170_000 });
+  console.log(`node warm-up took ${Date.now() - warmStart}ms`);
   const log = openSync(logPath, 'w');
   const child: ChildProcess = spawn('/bin/sh', [launcher], { env, stdio: ['ignore', log, log] });
   const origin = `http://127.0.0.1:${port}`;

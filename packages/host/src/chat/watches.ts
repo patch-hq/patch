@@ -1,11 +1,25 @@
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { privateDir } from '@patch/wire/private-dir';
 import type { RunningItem } from '@patch/wire';
+import { CodexRuntime } from '../codexRuntime.js';
+import { HARNESS_TRAITS } from '../harnesses.js';
 import { DEFAULT_CHECK_IN_MS, type WatchProgress, type WatchRecord } from '../watch.js';
+import { startUnder } from './confinement.js';
+import {
+  WatchRefusedError,
+  claudeSettingsFiles,
+  watchLaunch,
+  type WatchLaunch,
+} from '../watchConfinement.js';
+import { chatDirOf, patchHomeOf } from '../meta.js';
 import type { ChatPart } from './context.js';
-import { ChatNotFoundError } from './errors.js';
 import { MAX_ENDED_ITEMS } from './running.js';
 
-export type ChatWatchesHost = ChatPart<'lifecycle' | 'intake' | 'startup' | 'watch'>;
+export type ChatWatchesHost = ChatPart<
+  'lifecycle' | 'intake' | 'startup' | 'watch' | 'permissionMode',
+  'agentsControlChats'
+>;
 
 /** A chat's durable background tasks (patch_watch): started, listed and stopped for the chat that owns them. */
 export class ChatWatches {
@@ -21,7 +35,45 @@ export class ChatWatches {
     this.checkIn = cfg;
   }
 
-  /** `cwd` defaults to the chat's own folder: most watched commands keep building/testing its project. */
+  /** What a watch in this chat runs as; throws `WatchRefusedError` when it may not run at all. */
+  confine(chatId: string, command: string, cwd: string): WatchLaunch {
+    const { host } = this;
+    // The harness and mode of a chat that is not in memory would read as the defaults.
+    if (!host.startup.ensureLoaded(chatId)) throw new WatchRefusedError('the chat is gone.');
+    const harness = host.chatState.harnessOf(chatId);
+    const folder = host.chatState.get(chatId)!.folder;
+    return watchLaunch(
+      {
+        sandbox: HARNESS_TRAITS[harness].watchSandbox,
+        mode: host.permissionMode.of(chatId),
+        folder,
+        claudeSettings: () =>
+          claudeSettingsFiles(
+            folder,
+            HARNESS_TRAITS[harness].configDir(chatDirOf(host.metaStore, chatId)),
+          ),
+        codex: () => {
+          const patchHome = patchHomeOf(host.metaStore);
+          const runtime = new CodexRuntime(join(patchHome, 'backends/codex'));
+          const executable =
+            process.env['PATCH_CODEX_EXECUTABLE'] ??
+            (runtime.version === null ? undefined : runtime.executable);
+          if (executable === undefined) {
+            throw new WatchRefusedError('the Codex sandbox is not installed on this host.');
+          }
+          const home = join(patchHome, 'run', 'codex-sandbox');
+          privateDir(patchHome);
+          privateDir(join(patchHome, 'run'));
+          privateDir(home);
+          return { executable, home };
+        },
+      },
+      command,
+      cwd,
+    );
+  }
+
+  /** Runs in the chat's own folder, or in `cwd` where the chat may start work there. */
   start(
     chatId: string,
     opts: {
@@ -35,12 +87,14 @@ export class ChatWatches {
     },
   ): WatchRecord {
     const { host } = this;
-    const state = host.chatState.get(chatId);
-    const meta = host.metaStore.read(chatId);
-    if (!state && !meta) throw new ChatNotFoundError(chatId);
-    const cwd = opts.cwd && opts.cwd.length > 0 ? opts.cwd : (state?.folder ?? meta?.folder);
-    if (!cwd) throw new Error(`startWatch: could not resolve a cwd for chat ${chatId}`);
-    const rec = host.watch.start({ ...opts, chatId, cwd });
+    const { folder: cwd } = startUnder(
+      'patch_watch',
+      host.chatState.require(chatId),
+      { folder: opts.cwd },
+      host.opts.agentsControlChats(),
+    );
+    const restricted = host.permissionMode.restrictedNow(chatId);
+    const rec = host.watch.start({ ...opts, chatId, cwd, restricted });
     host.logger.info({ chatId, taskId: rec.taskId }, 'watch: started');
     return rec;
   }
@@ -116,12 +170,18 @@ export class ChatWatches {
    * Deliver a watch's completion into its chat as a new turn. Lazy-hydrates a chat that's on disk but
    * not in memory; drops silently if the chat was deleted.
    */
-  async deliver(chatId: string, message: string): Promise<void> {
+  async deliver(chatId: string, message: string, restricted?: true): Promise<void> {
     const { host } = this;
     if (!host.startup.ensureLoaded(chatId)) {
       host.logger.warn({ chatId }, 'watch: chat gone, dropping completion');
       return;
     }
-    await host.intake.sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' });
+    await host.intake.sendInput({
+      chatId,
+      message,
+      localId: randomUUID(),
+      origin: 'machine',
+      ...(restricted ? { restricted } : {}),
+    });
   }
 }

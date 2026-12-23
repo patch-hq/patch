@@ -88,6 +88,7 @@ vi.mock('../src/registration.js', async (importOriginal) => {
 });
 import { registerHost } from '../src/registration.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
+import { chatToken } from '../src/control/caller.js';
 
 /**
  * The turn this test started has answered. A host sends no activity (the
@@ -482,7 +483,9 @@ interface Boot {
   fakeServer: FakeServer;
   home: string;
   localKey: string;
-  audioPort: number;
+  /** The headers of a control call made as `chatId`. */
+  chatAuth(chatId: string): { authorization: string };
+  audioSocket: string;
   healthzPort: number;
   /** A voice token signed by the account key whose public half is in this host's host.key. */
   voiceToken(claims: Omit<MintVoiceTokenOptions, 'privateKey'>): Promise<string>;
@@ -565,7 +568,11 @@ async function answerDirectly(boot: Awaited<ReturnType<typeof bootMain>>): Promi
     type: 'settings.snapshot',
     hostId: 'd1',
     version: 1,
-    settings: { ...DEFAULT_SHARED_SETTINGS, callMode: 'direct' },
+    settings: {
+      ...DEFAULT_SHARED_SETTINGS,
+      callMode: 'direct',
+      voiceTrustedDevices: ['device-9', 'device-paired-1', 'surface-disk-only', 'surface-mobile-1'],
+    },
     secrets: { claude: [], codex: [], providerKeys: {} },
   } as WireEvent);
   await boot.fakeServer.waitForFrame((e) => e.type === 'settings.applied' && e.version === 1);
@@ -622,7 +629,6 @@ async function bootMain(
   const fakeServer = await startFakeServer();
   if (opts.release) fakeServer.serveRelease(opts.release);
   const healthzPort = await freePort();
-  const audioPort = await freePort();
 
   // Pre-write a valid (genuinely EdDSA-signed) host.key so boot skips the
   // QR-registration flow by default — individual tests override this.
@@ -649,7 +655,6 @@ async function bootMain(
     PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
     SDK_BACKEND: 'mock',
     PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
-    PATCH_DAEMON_AUDIO_PORT: String(audioPort),
     KOKORO_BACKEND: 'mock',
     VAD_BACKEND: 'mock',
     PATCH_VOICE_MAX_SESSIONS: '4',
@@ -712,12 +717,19 @@ async function bootMain(
   // The server has reconciled ownership with this host (`host.reconciled`): turns may start.
   ready.daemon.startup.resumeAfterReconciliation();
 
+  // A chat's token is derived from the secret the host keeps beside that key.
+  const chatTokenSecret = readFileSync(join(home, 'chat-token.secret'));
+  const chatAuth = (chatId: string) => ({
+    authorization: `Bearer ${chatToken(chatTokenSecret, chatId)}`,
+  });
+
   return {
     ready,
     fakeServer,
     home,
     localKey,
-    audioPort,
+    chatAuth,
+    audioSocket: join(home, 'run', 'audio.sock'),
     healthzPort,
     voiceToken: async (claims: Omit<MintVoiceTokenOptions, 'privateKey'>): Promise<string> =>
       (await mintVoiceToken({ privateKey: user.privateKey, ...claims })).token,
@@ -1179,9 +1191,8 @@ describe('src/index.ts main() — full host boot', () => {
       const notifyPushRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { callerChatId: 'chat-main-1', channel: 'push', message: 'a push notify' },
+        headers: boot.chatAuth('chat-main-1'),
+        payload: { channel: 'push', message: 'a push notify' },
       });
       expect(notifyPushRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame((e) => e.type === 'notify' && e.channel === 'push');
@@ -1189,9 +1200,8 @@ describe('src/index.ts main() — full host boot', () => {
       const notifyRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { callerChatId: 'chat-main-1', channel: 'speakers', message: 'hello speakers' },
+        headers: boot.chatAuth('chat-main-1'),
+        payload: { channel: 'speakers', message: 'hello speakers' },
       });
       expect(notifyRes.statusCode).toBe(200);
       await boot.fakeServer.waitForFrame((e) => e.type === 'notify' && e.channel === 'speakers');
@@ -1201,10 +1211,8 @@ describe('src/index.ts main() — full host boot', () => {
       const notifySpeakersRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        headers: { authorization: `Bearer ${boot.localKey}` },
+        headers: boot.chatAuth('chat-main-1'),
         payload: {
-          callerChatId: 'chat-main-1',
           channel: 'speakers',
           message: 'ring ring',
           deviceId: 'device-paired-1',
@@ -1298,7 +1306,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       const { chatId } = spawnRes.json() as { chatId: string };
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/dev-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/dev-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1420,7 +1428,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       const { chatId } = spawnRes.json() as { chatId: string };
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/call-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/call-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1504,7 +1512,7 @@ describe('src/index.ts main() — full host boot', () => {
       const chatA = await spawn();
       const chatB = await spawn();
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/stay-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/stay-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1579,7 +1587,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       expect(boot.ready.daemon.chatState.loaded(chatId)).toBeUndefined();
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/disk-only-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/disk-only-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1639,7 +1647,7 @@ describe('src/index.ts main() — full host boot', () => {
         payload: { folder: makeFolder(), model: 'claude-opus-5' },
       });
       const { chatId } = spawnRes.json() as { chatId: string };
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/perm-call-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/perm-call-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1698,7 +1706,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       const { chatId } = spawnRes.json() as { chatId: string };
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/mobile-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/mobile-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1942,7 +1950,6 @@ describe('src/index.ts main() — full host boot', () => {
     const hostCwd = mkdtempSync(join(tmpdir(), 'patch-badkey-cwd-'));
     const fakeServer = await startFakeServer();
     const healthzPort = await freePort();
-    const audioPort = await freePort();
     const previousCwd = process.cwd();
     const savedEnv: Record<string, string | undefined> = {};
     const setEnv = (env: Record<string, string>): void => {
@@ -1967,7 +1974,6 @@ describe('src/index.ts main() — full host boot', () => {
       PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
       SDK_BACKEND: 'mock',
       PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
-      PATCH_DAEMON_AUDIO_PORT: String(audioPort),
       KOKORO_BACKEND: 'mock',
       VAD_BACKEND: 'mock',
       PATCH_VOICE_MAX_SESSIONS: '4',
@@ -2014,7 +2020,6 @@ describe('src/index.ts main() — full host boot', () => {
     const healthzPort = (holder.address() as AddressInfo).port;
     const liveSocket = createServer();
     await new Promise<void>((r) => liveSocket.listen(socketPath, () => r()));
-    const audioPort = await freePort();
     const previousCwd = process.cwd();
     const env: Record<string, string> = {
       PATCH_HOME: home,
@@ -2025,7 +2030,6 @@ describe('src/index.ts main() — full host boot', () => {
       PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
       SDK_BACKEND: 'mock',
       PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
-      PATCH_DAEMON_AUDIO_PORT: String(audioPort),
       KOKORO_BACKEND: 'mock',
       VAD_BACKEND: 'mock',
       CLAUDE_OAUTH_NO_KEYCHAIN: '1',
@@ -3350,11 +3354,16 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       // The roster update is an inbound WS frame: let it land before asking.
       await new Promise((r) => setTimeout(r, 150));
       const folder = makeFolder();
+      const mgr = await boot.ready.daemon.spawner.spawn({
+        folder,
+        model: 'claude-opus-5',
+        permissionMode: 'bypassPermissions',
+      });
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder, host: 'host-b', callerChatId: 'mgr', model: 'claude-opus-5' },
+        headers: boot.chatAuth(mgr),
+        payload: { folder, host: 'host-b', model: 'claude-opus-5' },
       });
       const req = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.spawn' && e.hostId === 'host-b',
@@ -3364,7 +3373,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       boot.fakeServer.send({
         type: 'patch.spawn.response',
         requestId: req.requestId!,
-        sourceChatId: 'mgr',
+        sourceChatId: mgr,
         hostId: 'host-b',
         folder,
         ok: true,
@@ -3387,11 +3396,16 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       // The roster update is an inbound WS frame: let it land before asking.
       await new Promise((r) => setTimeout(r, 150));
       const folder = makeFolder();
+      const mgr = await boot.ready.daemon.spawner.spawn({
+        folder,
+        model: 'claude-opus-5',
+        permissionMode: 'bypassPermissions',
+      });
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: boot.chatAuth(mgr),
+        payload: { folder, host: 'host-b' },
       });
       const req = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.spawn' && e.hostId === 'host-b',
@@ -3399,7 +3413,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       boot.fakeServer.send({
         type: 'patch.spawn.response',
         requestId: req.requestId!,
-        sourceChatId: 'mgr',
+        sourceChatId: mgr,
         hostId: 'host-b',
         folder,
         ok: false,
@@ -3416,7 +3430,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       boot.fakeServer.send({
         type: 'patch.spawn.response',
         requestId: req.requestId!,
-        sourceChatId: 'mgr',
+        sourceChatId: mgr,
         hostId: 'host-b',
         folder,
         ok: true,
@@ -3556,11 +3570,10 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: { authorization: `Bearer ${boot.localKey}` },
+        headers: boot.chatAuth('mgr'),
         payload: {
           chatId: 'chat-on-host-b',
           message: 'hi from here',
-          callerChatId: 'mgr',
         },
       });
       const req = (await boot.fakeServer.waitForFrame(
@@ -3594,11 +3607,10 @@ describe('src/index.ts main() — cross-host patch_send_to', () => {
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: { authorization: `Bearer ${boot.localKey}` },
+        headers: boot.chatAuth('mgr'),
         payload: {
           chatId: 'chat-on-host-b',
           message: 'hi from here',
-          callerChatId: 'mgr',
         },
       });
       const req = (await boot.fakeServer.waitForFrame(
@@ -3677,6 +3689,7 @@ function captureSender(): { sent: WireEvent[]; sender: (e: WireEvent) => void } 
 }
 
 describe('handleSkillsRequest', () => {
+  const trusting = { isTrusted: () => true };
   // The listing now includes the HOST's own skills (`~/.claude`), which apply
   // in every folder — so these cases must run against an empty home rather than
   // against whatever this developer happens to have installed.
@@ -3701,6 +3714,7 @@ describe('handleSkillsRequest', () => {
       },
       sender,
       silent,
+      trusting,
     );
     expect(sent[0]).toMatchObject({ ok: false, error: { code: 'folder_not_found' } });
   });
@@ -3712,6 +3726,7 @@ describe('handleSkillsRequest', () => {
       { type: 'patch.skills.request', requestId: 'r2', folder, hostId: 'd1' },
       sender,
       silent,
+      trusting,
     );
     expect(sent[0]).toMatchObject({ ok: true, skills: [] });
   });
@@ -3729,6 +3744,7 @@ describe('handleSkillsRequest', () => {
       { type: 'patch.skills.request', requestId: 'r3', folder, hostId: 'd1' },
       sender,
       silent,
+      trusting,
     );
     expect(sent[0]).toMatchObject({ ok: true, skills: ['alpha', 'zeta'] });
   });
@@ -3744,6 +3760,7 @@ describe('handleSkillsRequest', () => {
         { type: 'patch.skills.request', requestId: 'r4', folder, hostId: 'd1' },
         sender,
         silent,
+        trusting,
       );
       expect(sent[0]).toMatchObject({ ok: false, error: { code: 'internal' } });
     } finally {
@@ -4096,7 +4113,7 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
         payload: { folder, model: 'claude-opus-5' },
       });
       const { chatId } = spawnRes.json() as { chatId: string };
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/dict-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/dict-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -4152,7 +4169,7 @@ describe('src/index.ts main() — provider keys set from Settings (spec/02 § Pr
     sessionId: string,
     chatId: string,
   ): Promise<{ first: AudioEvent; close: () => void }> {
-    const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/${sessionId}`);
+    const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/${sessionId}`);
     await new Promise<void>((resolve, reject) => {
       ws.once('open', () => resolve());
       ws.once('error', reject);
@@ -4600,10 +4617,7 @@ describe('handleServerEvent', () => {
       sender,
       silent,
     );
-    expect(spy).toHaveBeenCalledWith(chatId, {
-      message: 'check on the build',
-      every: '5m',
-    });
+    expect(spy).toHaveBeenCalledWith(chatId, { message: 'check on the build', every: '5m' }, true);
     expect(daemon.wake.peek(chatId)?.every).toBe(5 * 60_000);
     expect(sent).toHaveLength(0);
   });
@@ -4924,8 +4938,8 @@ describe('src/index.ts main() — cross-host patch_stop', () => {
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/stop/chat-on-host-b',
-        headers: { authorization: `Bearer ${boot.localKey}` },
-        payload: { callerChatId: 'mgr' },
+        headers: boot.chatAuth('mgr'),
+        payload: {},
       });
       const req = (await boot.fakeServer.waitForFrame(
         (e) => e.type === 'patch.stop' && e.targetChatId === 'chat-on-host-b',

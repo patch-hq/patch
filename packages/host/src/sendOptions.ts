@@ -60,6 +60,8 @@ export interface SpawnChatOptions {
    * `meta.spawnedByChatId` and announced as `parentChatId` on `chat.spawned`.
    */
   spawnedByChatId?: string;
+  /** Outside content asked for this chat (`isRestrictedSource`). */
+  restricted?: boolean;
 }
 
 /**
@@ -80,6 +82,7 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
         ? { voicePrefix }
         : {}),
     ...(event.source !== undefined ? { source: event.source } : {}),
+    ...(event.restricted ? { restricted: true as const } : {}),
     ...(event.reveal ? { fromAgent: true } : {}),
     ...(event.drawnAtSeq !== undefined ? { deliverDrawn: event.drawnAtSeq } : {}),
     ...(event.fork ? { fork: event.fork } : {}),
@@ -139,6 +142,7 @@ export function sendOptionsToChatInput(req: SendInputOptions): ChatInputEvent {
     message: req.message,
     localId: req.localId,
     ...(req.source !== undefined ? { source: req.source } : {}),
+    ...(req.restricted ? { restricted: true as const } : {}),
     ...(req.voicePrefix !== undefined && voicePrefixForSource(req.source) !== req.voicePrefix
       ? { voicePrefix: req.voicePrefix }
       : {}),
@@ -255,6 +259,8 @@ export interface SendInputOptions {
   jobTrigger?: boolean;
   /** The job's fire, from `chat.input.source`, so a turn handed back to the queue keeps it: the host draws and frames the turn from it. */
   job?: JobSource;
+  /** A restricted chat or turn sent or scheduled this (spec/08 § Outside content). */
+  restricted?: true;
   /** The Pad, view or MCP app that wrote this, from `chat.input.source`: the host draws and frames the turn from it. */
   panel?: PanelSource;
   /** The chat that sent this, as the server stamped it (`source` kind `chat`): the host draws and frames the turn from it. */

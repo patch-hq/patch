@@ -22,11 +22,13 @@
 // of the accounts, so one sent without them would sign every host out — and no
 // secret can be written over the file that still holds them.
 
+import type { SettingsChangedEvent } from '@patch/wire';
 import * as accounts from './accounts.js';
 import * as acp from './acp.js';
 import * as credentials from './credentials.js';
 import { Bedrock } from './bedrock.js';
 import { Grants } from './grant.js';
+import { heldSettingsView } from './held.js';
 import { UsageProbe } from './usage-probe.js';
 import { HostEvents } from './host-events.js';
 import { Renewal } from './renewal.js';
@@ -79,6 +81,9 @@ export class SharedSettingsService {
     this.snapshots.onAccountStates(...a);
   readonly hostStates: Snapshots['hostStates'] = (...a) => this.snapshots.hostStates(...a);
   readonly changedEvent: Snapshots['changedEvent'] = (...a) => this.snapshots.changedEvent(...a);
+  /** `changedEvent` as a host or its agent may read it (spec/10 § Credentials on a host). */
+  readonly heldView = (): SettingsChangedEvent =>
+    heldSettingsView(this.snapshots.changedEvent(), this.store.secrets);
   readonly hostOnline = (hostId: string): void => {
     this.snapshots.hostOnline(hostId);
     if (this.store.heldHosts.has(hostId)) this.probe.sendHeld(hostId);

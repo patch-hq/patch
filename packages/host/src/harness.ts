@@ -8,6 +8,7 @@ import type { Daemon } from './chatRunner.js';
 import type { HostSettings } from './hostSettings.js';
 import { ClaudeMcp } from './claudeMcp/index.js';
 import { claudePaths, type ClaudePaths } from './claudeMcp/read.js';
+import type { FolderTrust } from './folderTrust.js';
 import type { HostStateStore } from './hostState.js';
 import {
   mcpConnectionKey,
@@ -25,6 +26,7 @@ export interface HarnessDeps {
   logger: Logger;
   settings: HostSettings;
   hostState: Pick<HostStateStore, 'get' | 'update'>;
+  folderTrust: Pick<FolderTrust, 'isTrusted' | 'onChange'>;
   /** Where Claude Code keeps its config; the environment's by default. */
   claudePaths?: ClaudePaths;
   daemon: () => Pick<Daemon, 'setHarnessConfig'>;
@@ -58,6 +60,7 @@ export function createHarness(deps: HarnessDeps) {
   const claudeMcp = new ClaudeMcp({
     paths: deps.claudePaths ?? claudePaths(),
     logger,
+    trusted: (folder) => deps.folderTrust.isTrusted(folder),
     off: () => deps.hostState.get().claudeMcpOff ?? [],
     setOff: (names) => deps.hostState.update({ claudeMcpOff: names }),
     patchNames: () => new Set(settings.harnessMcpServers.map((s) => s.name)),
@@ -67,6 +70,9 @@ export function createHarness(deps: HarnessDeps) {
       void readOnce(false).then(deps.announce);
     },
   });
+
+  // A folder trusted or untrusted changes which `.mcp.json` files are read.
+  deps.folderTrust.onChange(() => claudeMcp.refresh());
 
   /** Servers Settings shows that the voice does not read: Claude Code's, and a remote one of Patch's waiting on a sign-in. */
   const probed = new Map<string, McpServerTools>();

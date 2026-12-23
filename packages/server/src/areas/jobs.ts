@@ -27,6 +27,8 @@ import { registerWebhookManagementRoutes } from '../jobs/webhook/routes.js';
 import { attachWebhooksRpcBridge } from '../jobs/webhook/rpc-bridge.js';
 import { WebhookService } from '../jobs/webhook/service.js';
 import { registerJobsDiagRoutes } from '../dev-diag.js';
+import { defaultKeysDir, platformKeyStore } from '../secrets-key/index.js';
+import { openCheckPending } from '../self-update.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
 import { promptTextFrom } from '../prompt-text.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
@@ -44,12 +46,21 @@ export function openJobStore(
   core: CoreArea,
 ): JobsInterface & AddressBook {
   if (opts.jobsStore) return opts.jobsStore;
+  const home = process.env['PATCH_SERVER_HOME'];
   const store = new JobStore({
     dataDir: core.accountDir,
+    addressKeyStore: () =>
+      platformKeyStore({
+        accountDir: core.accountDir,
+        dataDir: core.serverDir,
+        keysDir: defaultKeysDir(),
+      }),
+    keepPlainSecrets: home !== undefined && openCheckPending(home),
     logger: core.log.child({ component: 'job-store' }),
     // Tests pass a registry rather than a data dir and must not accumulate fs watchers.
     watch: opts.jobsWatch ?? opts.dataDir !== undefined,
   });
+  store.grantAtUpgrade(core.accountDir);
   app.addHook('onClose', async () => store.close());
   return store;
 }
@@ -196,6 +207,9 @@ export function buildJobsArea(
     (await chatState.open(chatId))?.hostId ?? null;
   // Installed hosts and apps still see a chat's subscriptions as jobs.
   const legacyJobs = withSubscriptionJobs(jobs);
+  hostLink.setOutsideGrants?.(
+    (id) => (jobs.subscriptions.get(id) ?? jobs.get(id))?.outsideAccess !== undefined,
+  );
   // The host's RemoteJobsStore RPC.
   const detachJobsBridge = attachJobsRpcBridge({
     link: hostLink,
@@ -210,6 +224,7 @@ export function buildJobsArea(
     registry,
     jobs: legacyJobs,
     addresses: jobs,
+    setOutsideAccess: (id, access) => jobs.setOutsideAccess(id, access),
     roster: core.store.roster,
     jobLogs,
     jobAlerts,

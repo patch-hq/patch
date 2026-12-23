@@ -24,11 +24,10 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'k'.repeat(64);
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 const silent = pino({ level: 'silent' });
 
 type ServerCall = { method: string; path: string; body?: unknown };
@@ -80,8 +79,8 @@ describe('a chat that reaches for the user leaves Archived', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'push', message: 'done', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'push', message: 'done' },
       });
       expect(res.statusCode).toBe(200);
       const state = daemon.chatState.get(chatId);
@@ -103,8 +102,8 @@ describe('a chat that reaches for the user leaves Archived', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'push', message: 'done', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'push', message: 'done' },
       });
       expect(res.statusCode).toBe(200);
       expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
@@ -119,11 +118,10 @@ describe('a chat that reaches for the user leaves Archived', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/report',
-        headers: AUTH,
+        headers: chatAuth(chatId),
         payload: {
           title: 'the backup has been failing silently since Tuesday',
           body: '- last good run: Monday 02:00',
-          callerChatId: chatId,
         },
       });
       expect(res.statusCode).toBe(200);
@@ -168,8 +166,8 @@ describe('a chat that reaches for the user leaves Archived', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/report',
-        headers: AUTH,
-        payload: { title: 'x', body: 'y', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { title: 'x', body: 'y' },
       });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ ok: true, id: 'rep-1' });
@@ -188,8 +186,8 @@ describe('a chat that reaches for the user leaves Archived', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/report',
-        headers: AUTH,
-        payload: { title: 'x', body: 'y', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { title: 'x', body: 'y' },
       });
       expect(res.statusCode).toBe(400);
       expect(JSON.stringify(res.json())).toMatch(/over 120/);
@@ -206,8 +204,8 @@ describe('a chat that reaches for the user leaves Archived', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/report',
-        headers: AUTH,
-        payload: { title: 'something', body: 'b', callerChatId: 'chat-nope' },
+        headers: chatAuth('chat-nope'),
+        payload: { title: 'something', body: 'b' },
       });
       expect(res.statusCode).toBe(404);
       expect((res.json() as { error: string }).error).toBe('chat_not_found');
@@ -222,7 +220,7 @@ describe('a chat that reaches for the user leaves Archived', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/decide',
-        headers: AUTH,
+        headers: chatAuth(chatId),
         payload: {
           cards: [
             {
@@ -231,7 +229,6 @@ describe('a chat that reaches for the user leaves Archived', () => {
               items: ['grant Screen Recording to Foreman Observer'],
             },
           ],
-          callerChatId: chatId,
         },
       });
       expect(res.statusCode).toBe(200);

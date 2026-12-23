@@ -5,11 +5,12 @@
 // answered: there is nothing per device to choose.
 
 import type { JSX } from 'react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { problemText, usePreferencesStore } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { voiceDeviceState } from '@patch/wire/audio';
 import { Row } from './ui.js';
+import { VoiceTrustRow } from './VoiceTrust.js';
 import { useDevices, type LinkedDevice } from './DevicesRows.js';
 import { serverOrigin } from '../../lib/serverOrigin.js';
 import { Tag } from '../../components/Tag.js';
@@ -30,8 +31,10 @@ function Connect({
   name,
   token,
   server,
+  surfaceId,
   onDone,
 }: {
+  surfaceId: string;
   name: string;
   token: string;
   server: string;
@@ -81,6 +84,7 @@ function Connect({
           {copied === 'token' ? 'Copied' : 'Copy token'}
         </button>
       </Row>
+      <VoiceTrustRow surfaceId={surfaceId} />
       <Row title={name}>
         <button type="button" className="btn" data-testid="voice-device-add-close" onClick={onDone}>
           Done
@@ -98,6 +102,7 @@ export function VoiceDevicesRows(): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState<{
+    surfaceId: string;
     name: string;
     token: string;
     server: string;
@@ -112,6 +117,7 @@ export function VoiceDevicesRows(): JSX.Element {
       const res = await api.addDevice('voice-device', label);
       // The server's public address when it has one, else the one this browser reached it by.
       setConnecting({
+        surfaceId: res.surfaceId,
         name: label,
         token: res.token,
         server: res.serverUrl ?? serverOrigin(),
@@ -133,27 +139,31 @@ export function VoiceDevicesRows(): JSX.Element {
       {devices?.map((d) => {
         const st = voiceDeviceState(d);
         return (
-          <Row
-            key={d.surfaceId}
-            title={d.label}
-            {...(d.fwVersion ? { sub: `Firmware ${d.fwVersion}` } : {})}
-            testid={`device-${d.surfaceId}`}
-          >
-            <Tag
-              {...(st.state === 'on' ? { tone: 'accent' as const } : {})}
-              data-testid={`device-${d.surfaceId}-state`}
+          <Fragment key={d.surfaceId}>
+            <Row
+              title={d.label}
+              {...(d.fwVersion ? { sub: `Firmware ${d.fwVersion}` } : {})}
+              testid={`device-${d.surfaceId}`}
             >
-              {st.text}
-            </Tag>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              data-testid={`device-revoke-${d.surfaceId}`}
-              onClick={() => revoke(d.surfaceId)}
-            >
-              Revoke
-            </button>
-          </Row>
+              <Tag
+                {...(st.state === 'on' ? { tone: 'accent' as const } : {})}
+                data-testid={`device-${d.surfaceId}-state`}
+              >
+                {st.text}
+              </Tag>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                data-testid={`device-revoke-${d.surfaceId}`}
+                onClick={() => revoke(d.surfaceId)}
+              >
+                Revoke
+              </button>
+            </Row>
+            {connecting?.surfaceId === d.surfaceId ? null : (
+              <VoiceTrustRow surfaceId={d.surfaceId} />
+            )}
+          </Fragment>
         );
       })}
       {connecting !== null ? (
@@ -161,6 +171,7 @@ export function VoiceDevicesRows(): JSX.Element {
           name={`Connect ${connecting.name}`}
           token={connecting.token}
           server={connecting.server}
+          surfaceId={connecting.surfaceId}
           onDone={() => setConnecting(null)}
         />
       ) : naming ? (

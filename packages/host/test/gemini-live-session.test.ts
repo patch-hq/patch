@@ -660,7 +660,7 @@ describe('GeminiLiveSession — pass to agent', () => {
     await vi.waitFor(() =>
       expect(ws.sent.filter((s) => s.includes('toolResponse'))).toHaveLength(3),
     );
-    expect(link.checkStatus).toHaveBeenCalledWith('sess-1', 'chat-1');
+    expect(link.checkStatus).toHaveBeenCalledWith('sess-1', 'chat-1', { chat: true });
     expect(link.lookBack).toHaveBeenCalledWith('chat-1', 'dentist');
     expect(link.switchChat).toHaveBeenCalledWith('sess-1', 'chat-1', 'x', undefined);
     const results = (

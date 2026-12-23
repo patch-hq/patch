@@ -32,7 +32,7 @@ function setup() {
     },
   };
   const router = new AudioSessionRouter();
-  router.record('x', 'h1');
+  router.record('x', 'h1', 's1');
   const calls = registerAudioRelayRoute(app as never, {
     logger: { warn() {}, info() {}, error() {} } as never,
     router,

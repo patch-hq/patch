@@ -104,7 +104,12 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
     return d;
   };
 
-  async function run(chatId: string, op: Op, raw: unknown): Promise<unknown> {
+  async function run(
+    chatId: string,
+    op: Op,
+    raw: unknown,
+    restricted: true | undefined,
+  ): Promise<unknown> {
     const parsed = Bodies[op].safeParse(raw ?? {});
     if (!parsed.success) {
       throw new WebhookServiceError(
@@ -123,9 +128,14 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       }
       case 'get': {
         const a = service.resolveAddress(body['webhook']);
-        // Secrets are only given to a chat that asks for them and has access.
-        if (body['showSecret'] === true) service.requireAccess(chatId);
-        return info(a, body['showSecret'] === true);
+        // An existing secret is a person's only: holding one sends as the sender.
+        if (body['showSecret'] === true) {
+          throw new WebhookServiceError(
+            'forbidden',
+            needsPerson("see a webhook's existing secret (rotate it to get a new one)").message,
+          );
+        }
+        return info(a, false);
       }
       case 'create': {
         service.requireAccess(chatId);
@@ -153,13 +163,13 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       case 'update': {
         service.requireAccess(chatId);
         const a = service.resolveAddress(body['webhook']);
-        return info(jobs.patchAddress(a.id, updatePatch(service, a, body)), true);
+        return info(jobs.patchAddress(a.id, updatePatch(service, a, body)), false);
       }
       case 'rotate': {
         service.requireAccess(chatId);
         const r = service.rotate(body['webhook'], body['keepOldFor']);
         return {
-          webhook: info(r.address, true),
+          webhook: info(r.address, false),
           secret: r.secret,
           ...(r.address.previousSecret
             ? { oldSecretValidUntil: new Date(r.address.previousSecret.until).toISOString() }
@@ -168,7 +178,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       }
       case 'end_previous_secret': {
         service.requireAccess(chatId);
-        return info(service.endPreviousSecret(body['webhook']), true);
+        return info(service.endPreviousSecret(body['webhook']), false);
       }
       case 'delete': {
         service.requireAccess(chatId);
@@ -225,6 +235,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
             : { kind: 'group', id: body['group'] },
           body['filter'],
           body['description'],
+          restricted,
         );
         return {
           subscription: r.subscription,
@@ -243,6 +254,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         return service.updateSubscription(chatId, body['subscription'], {
           filter: body['filter'],
           description: body['description'],
+          restricted,
         });
       case 'subscriptions':
         return { subscriptions: service.subscriptions(chatId) };
@@ -276,7 +288,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         if (host !== fromHostId) {
           return refuse('forbidden', needsPerson('use webhooks as a chat on another host').message);
         }
-        return run(event.chatId, event.op, event.body).then((result) =>
+        return run(event.chatId, event.op, event.body, event.restricted).then((result) =>
           send({ type: 'patch.webhooks.response', requestId: event.requestId, ok: true, result }),
         );
       })

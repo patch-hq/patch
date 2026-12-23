@@ -164,7 +164,7 @@ and `patch-server pair` follows `PATCH_SOCKET`.
 
 ## Server on a Mac
 
-On a Mac the server is its own launchd service, like the host (`02-host.md`
+On a Mac the server is its own launchd service, run by the Node the app carries (§ Desktop app hardening), like the host (`02-host.md`
 § Desktop app and the local host). Choosing "This computer" in the desktop
 app's first run (`05-surfaces.md` § Desktop first run) installs the server
 release the app carries into an install home laid out as in § Server
@@ -790,19 +790,24 @@ than the one the server runs. A publisher that omits `release` asserts nothing.
 
 ## Desktop code signing
 
-The shell is signed with the project's signing identity rather than an Apple
-Developer ID. Signing is what makes the update path work: the updater refuses to
-apply an update to an adhoc-signed app, and it requires only that an update carry
-the same certificate. Notarisation stays off, and builds are installed by direct
-copy so nothing is quarantined. A publish refuses to proceed when the identity is
-missing or the built bundle is adhoc.
+The Mac app is signed with the project's Apple Developer ID and notarised. Signing is what makes the update path work: the updater refuses to apply an update to an adhoc-signed app, and it requires that an update carry the same signer. The app is signed without `disable-library-validation`, so everything it loads must carry the same Team ID, and a signature without one (a self-signed certificate) is refused by the build. A publish refuses to proceed when the identity is missing or the built bundle is adhoc.
 
 Certificate setup and the failure modes around it are in `docs/desktop-packaging.md`.
+
+## Desktop app hardening
+
+A person gives the app their microphone, camera and Accessibility permissions, so no other program may run its own code as the app.
+
+- The app is built on a supported Electron major (one of the latest three stable ones). The build asks the registry which those are and fails on an older one, or if it cannot ask.
+- Electron fuses: `RunAsNode`, `NODE_OPTIONS` and the Node inspect arguments are off; embedded asar integrity validation and only-load-from-asar are on. The build reads the fuses back from the packaged app and fails on any that differs.
+- Because the app cannot be run as Node, it carries its own Node (a pinned nodejs.org build, checked against its published checksum) in its resources. That Node runs this computer's server, and on a Mac is signed with its own entitlements, without the microphone or camera.
+- The Mac app needs macOS 13 or later. The update feed says so, so an older Mac is not offered an app it cannot start.
 
 ## Backup
 
 - The key to `secrets.json` is not in the data directory (Keychain on a Mac, a systemd credential in `<home>/keys/` on Linux; 01-server.md § Settings), so a backup of `data/` alone holds the secrets only in locked form. Restoring it on a machine without the key is not an error: the server states that the secrets cannot be read and the person signs in to their accounts again. There is no command to export the key. Back up `data/` as before; `keys/` is useless on another machine, because a credential only decrypts on the machine and user that made it.
 - `~/.patch-server/data` is the server's only stateful directory (`01-server.md` § Data folder), Patch's record of every chat included. Snapshot it off-host nightly (the reference deployment uses restic).
+- The server takes no backups of its own. Snapshots that an earlier release's built-in backups made stay where they are, in `backups/` under each account folder (or the folder set for them), until someone removes them; they hold readable chats.
 - Provider session files and project folders live on each host. Each host is backed up on its own; a server snapshot does not carry them, and a chat whose provider session is lost stays readable from the server's record.
 
 ## Website

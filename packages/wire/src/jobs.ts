@@ -795,8 +795,18 @@ export const Queueing = z.discriminatedUnion('mode', [
 ]);
 export type Queueing = z.infer<typeof Queueing>;
 
+/**
+ * A person's grant of full access to what outside content starts: given by them, or kept from
+ * before runs were restricted. Absent: restricted.
+ */
+export const OutsideAccess = z.enum(['granted', 'upgrade']);
+export type OutsideAccess = z.infer<typeof OutsideAccess>;
+
 export const Job = z
   .object({
+    outsideAccess: OutsideAccess.optional(),
+    /** A restricted turn created or edited it: every run is restricted. Set, never cleared. */
+    restricted: z.literal(true).optional(),
     id: z.string().min(1),
     name: z.string().min(1),
     enabled: z.boolean(),
@@ -1064,6 +1074,8 @@ export const JobCreateBody = z
     expiresAt: z.number().int().optional(),
     /** A chat's subscription (spec/08 § Subscriptions). */
     subscription: z.boolean().optional(),
+    /** Set by the host for a restricted turn (spec/08 § Outside content). */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type JobCreateBody = z.infer<typeof JobCreateBody>;
@@ -1118,6 +1130,8 @@ export const JobPatchBody = z
     autonomyPrompt: z.string().min(1).nullable().optional(),
     /** Move or clear (`null`) the expiry (spec/08 § Chat watches). */
     expiresAt: z.number().int().nullable().optional(),
+    /** Set by the host for a restricted turn; nothing takes it away. */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type JobPatchBody = z.infer<typeof JobPatchBody>;
@@ -1141,7 +1155,8 @@ export interface JobsInterface {
   list(): Job[];
   get(id: string): Job | null;
   create(body: JobCreateBody): Job;
-  patch(id: string, body: JobPatchBody): Job;
+  /** `person`: a person on a surface made the change. Anyone else's edit of what runs drops the grant. */
+  patch(id: string, body: JobPatchBody, by?: { person: boolean }): Job;
   delete(id: string): boolean;
   enable(id: string): Job;
   disable(id: string): Job;

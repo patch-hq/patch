@@ -97,6 +97,12 @@ export interface HarnessTraits {
   readonly sessionBoundToAccount: boolean;
   /** Does the host-wide out-of-credit aggregate describe this provider's accounts? */
   readonly hostCreditAggregate: boolean;
+  /**
+   * How a `patch_watch` command is held to this provider's sandbox (watchConfinement.ts):
+   * `refused-when-on`, its settings can turn one on that the host cannot run a command in;
+   * `codex`, the host runs the command in Codex's own; `none`, there is nothing to run it in.
+   */
+  readonly watchSandbox: 'refused-when-on' | 'codex' | 'none';
   /** Can a chat's session move to another host with the chat? */
   readonly sessionMovable: boolean;
   /** Does the host build this provider's account report itself, rather than a bare connected flag? */
@@ -138,6 +144,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     },
     sessionBoundToAccount: true,
     hostCreditAggregate: true,
+    watchSandbox: 'refused-when-on',
     sessionMovable: true,
     buildsAccountReport: true,
     signedOutMessage: (hostId) =>
@@ -169,6 +176,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionLostCode: 'claude_session_invalid',
     sessionBoundToAccount: false,
     hostCreditAggregate: false,
+    watchSandbox: 'codex',
     sessionMovable: false,
     buildsAccountReport: false,
     signedOutMessage: (_hostId, reason) => reason,
@@ -200,6 +208,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionLostCode: 'claude_session_invalid',
     sessionBoundToAccount: false,
     hostCreditAggregate: false,
+    watchSandbox: 'none',
     sessionMovable: false,
     buildsAccountReport: false,
     signedOutMessage: (_hostId, reason) => reason,

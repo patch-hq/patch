@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
-import { latestMacYml, signedManifest, signTargets } from './mac-sign.mjs';
+import { appSigning, latestMacYml, signedManifest, signTargets } from './mac-sign.mjs';
 
 test('signs inside out, and leaves each main executable to its bundle', () => {
   const app = join(mkdtempSync(join(tmpdir(), 'mac-sign-')), 'Patch.app');
@@ -45,6 +45,14 @@ test('the update feed names the zip first', () => {
   const yml = latestMacYml('1.2.3', [{ name: 'a.zip', sha512: 's', size: 4 }], 'now');
   assert.equal(
     yml,
-    "version: 1.2.3\nfiles:\n  - url: a.zip\n    sha512: s\n    size: 4\npath: a.zip\nsha512: s\nreleaseDate: 'now'\n",
+    "version: 1.2.3\nfiles:\n  - url: a.zip\n    sha512: s\n    size: 4\npath: a.zip\nsha512: s\nreleaseDate: 'now'\nminimumSystemVersion: '22.0.0'\n",
   );
+});
+
+test("the server's Node is signed without the app's microphone and camera", () => {
+  const node = appSigning('/x/Patch.app', '/x/Patch.app/Contents/Resources/node/bin/node');
+  assert.equal(node.identifier, 'dev.patchhq.app.node');
+  assert.match(node.entitlements, /entitlements\.node\.plist$/);
+  const other = appSigning('/x/Patch.app', '/x/Patch.app/Contents/Resources/bin/patch-audio');
+  assert.match(other.entitlements, /entitlements\.mac\.plist$/);
 });

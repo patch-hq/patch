@@ -18,6 +18,7 @@ import type { ProviderKeyStore } from '../providerKeys.js';
 import type { CredentialBroker } from '../credentialBroker.js';
 import type { SdkBackend } from '../sdkBackend.js';
 import type { ClaudeAccounts, HostSettings, Lifecycle, Port } from './types.js';
+import { withFolderTrust, type FolderTrust } from '../folderTrust.js';
 
 export interface AccountsDeps {
   patchHome: string;
@@ -30,6 +31,7 @@ export interface AccountsDeps {
   claudeAccounts: ClaudeAccounts;
   state: AccountState;
   sdkBackend: SdkBackend;
+  folderTrust: FolderTrust;
   claudeHome: string;
   send: Port['send'];
   /** Tell the surfaces this host's description changed. */
@@ -121,11 +123,14 @@ export function assembleAccounts(d: AccountsDeps) {
     modelEndpoints,
     acp,
     providerAdapters,
-    routedBackend: {
-      run: (opts) => adapterForModel(providerAdapters, opts.model).run(opts),
-      openChatSession: (opts) =>
-        adapterForModel(providerAdapters, opts.model).openChatSession(opts),
-    } satisfies SdkBackend,
+    routedBackend: withFolderTrust(
+      {
+        run: (opts) => adapterForModel(providerAdapters, opts.model).run(opts),
+        openChatSession: (opts) =>
+          adapterForModel(providerAdapters, opts.model).openChatSession(opts),
+      },
+      d.folderTrust,
+    ),
     accountService: createAccountService({
       adapters: providerAdapters,
       state: d.state,

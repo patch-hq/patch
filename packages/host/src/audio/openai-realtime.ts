@@ -21,7 +21,8 @@
 // is cut to the same point.
 
 import { requireKey, type KeySource } from './keySource.js';
-import { prompts } from '../promptStore.js';
+import type { SpeakerStamp } from '@patch/wire';
+import { lowerStamp } from './deviceVoice.js';
 import { ProviderLimitError, providerLimitFrom } from './providerLimits.js';
 import { isRecoverableClose } from './providerClose.js';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
@@ -32,7 +33,6 @@ import {
   realtimeUsageTokens,
   type RealtimeUsage,
 } from './openai-session-config.js';
-import type { DeviceVoiceDeps } from './deviceVoice.js';
 import { SpeakerRecognition } from './openai-speaker.js';
 import type { VoiceTurnWriter } from './voice-session-like.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
@@ -63,8 +63,6 @@ export interface OpenAIRealtimeDeps extends CallDeps {
   model: string;
   transcribeModel?: string;
   voice?: string;
-  /** A voice device's session: the spoken-aloud prompt and who is speaking (spec/16). */
-  device?: DeviceVoiceDeps;
   /** Test seam: substitute the WebSocket constructor. */
   wsCtor?: OpenAIWsCtor;
   /** Test seam: override the connect URL. */
@@ -111,6 +109,12 @@ export function upsample16kTo24k(pcm: Int16Array): Int16Array {
   return out;
 }
 
+/** A response.create, and who the reply was asked for. */
+interface ResponseRequest {
+  msg: Record<string, unknown>;
+  asked: SpeakerStamp | undefined;
+}
+
 class OpenAIRealtimeAdapter implements EngineAdapter {
   readonly label = 'openai-realtime';
   readonly errorCode = 'openai_unavailable';
@@ -143,36 +147,26 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   /** From the moment a response.create is sent until its response.done: Realtime allows one. */
   private responseInFlight = false;
   /** Replies asked for while another was going, sent in order as each finishes. */
-  private responseQueue: Record<string, unknown>[] = [];
+  private responseQueue: ResponseRequest[] = [];
   /** The response.create sent and not yet answered by response.created, to requeue if refused. */
-  private unconfirmed?: Record<string, unknown>;
+  private unconfirmed?: ResponseRequest;
+  /** Who the reply now going was asked for, on a shared device: its tool calls are judged by it. */
+  private replyAsked?: SpeakerStamp;
 
   constructor(
     private readonly host: VoiceCall,
     private readonly deps: OpenAIRealtimeDeps,
   ) {
-    this.speakers = new SpeakerRecognition(deps.device, (event, fields, level) =>
-      host.log(event, fields, level),
-    );
+    this.speakers = new SpeakerRecognition(host.gate);
   }
 
   private instructions(): string {
-    const history = this.speakers.historyAllowed();
-    return this.host.instructions(history ? this.startContext : '', [
-      ...(this.deps.extra ?? []),
-      ...this.speakers.instruction(),
-    ]);
+    return this.host.instructions(this.startContext);
   }
 
   /** The tools this speaker may use (`handoff` and history change with who is speaking). */
   private declaredTools(): DeclaredTool[] {
-    const history = this.speakers.historyAllowed();
-    return this.host.declareTools({
-      provider: 'openai',
-      handoff: this.speakers.effectiveHandoff(this.deps.handoff ?? 'auto'),
-      lookBack: history,
-      switchChat: history,
-    });
+    return this.host.declareTools({ provider: 'openai' });
   }
 
   /** The parts of the session that change with who is speaking. */
@@ -318,13 +312,6 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     return null;
   }
 
-  /** The chat's activity is its history: not for someone who may not hear it. */
-  acceptsPush(opts: { handoffSettled?: boolean }): boolean {
-    if (this.speakers.historyAllowed() || opts.handoffSettled === true) return true;
-    this.host.log('a chat reply was not pushed: this speaker may not hear the chat');
-    return false;
-  }
-
   // --- what OpenAI sends -------------------------------------------------------------
 
   private onWsMessage(data: Buffer | string): void {
@@ -407,7 +394,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       case 'response.function_call_arguments.done':
         if (ev.call_id && ev.name) {
           this.responseHadToolCall = true;
-          void this.handleToolCall(ev.call_id, ev.name, ev.arguments ?? '{}');
+          void this.handleToolCall(ev.call_id, ev.name, ev.arguments ?? '{}', this.replyAsked);
         }
         return;
       case 'response.done':
@@ -449,8 +436,8 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
   }
 
   /** Ask for the reply to what was just said. One response at a time: with one still going, this one follows it. */
-  private askForReply(): void {
-    this.requestResponse({ type: 'response.create' });
+  private askForReply(asked?: SpeakerStamp): void {
+    this.requestResponse({ type: 'response.create' }, asked);
   }
 
   /**
@@ -458,23 +445,34 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
    * request made during one (a tool result, a push, a hand-off answer) waits its turn.
    * Plain "reply to the conversation" requests coalesce: one reply covers every item added.
    */
-  private requestResponse(msg: Record<string, unknown>): void {
+  private requestResponse(
+    msg: Record<string, unknown>,
+    asked: SpeakerStamp | undefined = this.host.gate.stamp(),
+  ): void {
     if (this.host.closed) return;
     if (this.responseInFlight) {
       const plain = msg['response'] === undefined;
-      if (!(plain && this.responseQueue.some((q) => q['response'] === undefined))) {
-        this.responseQueue.push(msg);
-      }
+      const waiting = plain
+        ? this.responseQueue.find((q) => q.msg['response'] === undefined)
+        : undefined;
+      if (!waiting) this.responseQueue.push({ msg, asked });
+      // One reply answers both, so it may do what the lesser of the two may.
+      else if (waiting.asked && asked) waiting.asked = lowerStamp(waiting.asked, asked);
       return;
     }
+    this.send({ msg, asked });
+  }
+
+  private send(request: ResponseRequest): void {
     this.responseInFlight = true;
-    this.unconfirmed = msg;
-    this.sendJson(msg);
+    this.unconfirmed = request;
+    this.replyAsked = request.asked;
+    this.sendJson(request.msg);
   }
 
   private sendNextResponse(): void {
     const next = this.responseQueue.shift();
-    if (next) this.requestResponse(next);
+    if (next && !this.host.closed) this.send(next);
   }
 
   private onReplyText(delta: string): void {
@@ -569,7 +567,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
     turn.set(this.speakers.label(text));
     turn.finish();
     // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-    this.deps.link.answerPermission(this.host.call.chatId, text);
+    this.host.answerPermission(text);
     this.releaseHeldReply();
     if (this.host.getState() === 'transcribing') this.host.setState('thinking');
   }
@@ -615,7 +613,12 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
 
   // --- tools ----------------------------------------------------------------------------
 
-  private async handleToolCall(callId: string, name: string, rawArgs: string): Promise<void> {
+  private async handleToolCall(
+    callId: string,
+    name: string,
+    rawArgs: string,
+    asked: SpeakerStamp | undefined,
+  ): Promise<void> {
     let args: Record<string, unknown> = {};
     try {
       args = JSON.parse(rawArgs) as Record<string, unknown>;
@@ -630,26 +633,22 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
       // The chat reads in order: what the user said, what the voice said, then the hand-off.
       this.finishReply();
     }
-    let result: string;
-    if (name === PASS_TO_AGENT_TOOL_NAME && this.speakers.refusesHandoff()) {
-      // Decided here, not by the model: the tool is withdrawn for such a speaker, and a
-      // call that arrives anyway (a race with a speaker change) never reaches the agent.
-      this.host.log('hand-off refused, speaker not recognised', { args }, 'warn');
-      result = prompts.text('voice.speaker.handoff-refused');
-    } else {
-      const led =
-        name === PASS_TO_AGENT_TOOL_NAME
-          ? this.speakers.handoffRequest(String(args['request'] ?? ''))
-          : null;
-      result = (await this.host.callTool(name, led === null ? args : { ...args, request: led }))
-        .result;
-    }
+    const led =
+      name === PASS_TO_AGENT_TOOL_NAME
+        ? this.speakers.handoffRequest(String(args['request'] ?? ''), asked)
+        : null;
+    const { result } = await this.host.callTool(
+      name,
+      led === null ? args : { ...args, request: led },
+      asked,
+    );
     if (this.host.closed) return;
     this.sendJson({
       type: 'conversation.item.create',
       item: { type: 'function_call_output', call_id: callId, output: JSON.stringify({ result }) },
     });
-    this.askForReply();
+    // The reply to a result is still the asker's.
+    this.askForReply(this.host.gate.judge(asked));
   }
 
   // --- the end ----------------------------------------------------------------------------

@@ -793,7 +793,7 @@ describe('jobs REST routes', () => {
         headers: { authorization: `Bearer ${jwt}` },
       });
       expect(before.statusCode).toBe(200);
-      registry.revoke('srf-revoked');
+      registry.revokeSurface('srf-revoked');
       const after = await built.app.inject({
         method: 'GET',
         url: '/api/jobs',
@@ -1442,5 +1442,45 @@ describe('jobs REST routes', () => {
         await store.close();
       }
     });
+  });
+});
+
+describe('outside access grant', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-jobs-grant-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it.each([
+    ['terminal', 403],
+    ['web', 200],
+  ] as const)('a %s credential gets %i', async (surfaceKind, status) => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(21));
+    const registry = Registry.load(dir);
+    registry.bootstrapAccount({ keypair: user });
+    const surface = { surfaceId: 'srf', surfaceKind, label: 'x' };
+    registry.upsertSurface({ ...surface, issuedAt: 1 });
+    const jwt = await mintSurfaceCredential({ userPrivateKey: user.privateKey, ...surface });
+    const built = await buildAll({ logger: false, registry, hostLink: new InProcessHostLink() });
+    try {
+      const job = built.jobs.create({
+        name: 'hook',
+        trigger: { type: 'cron', expression: '0 9 * * *' },
+        action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
+      });
+      const res = await built.app.inject({
+        method: 'PUT',
+        url: `/api/jobs/${job.id}/outside-access`,
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { full: true },
+      });
+      expect(res.statusCode).toBe(status);
+      if (status === 403) expect(res.json()).toMatchObject({ error: 'needs_person' });
+    } finally {
+      await built.app.close();
+    }
   });
 });

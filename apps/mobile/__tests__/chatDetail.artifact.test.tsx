@@ -19,7 +19,9 @@ import {
   byTestId,
   hasText,
   textOf,
+  flush,
 } from './testUtils/render';
+import { serveLinks } from './testUtils/mediaLinks';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
@@ -65,6 +67,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   __resetArtifactViewer();
   __resetLinkingOpenedUrls();
+  serveLinks();
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
@@ -105,24 +108,30 @@ describe('Artifact card', () => {
     expect(cell.borderRadius).toBeLessThan(999);
   });
 
-  it('tapping the card opens the artifact full-screen with an Open in browser action', () => {
+  it('tapping the card opens the artifact full-screen with an Open in browser action', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     const r = renderRN(<ChatDetailScreen />);
     expect(queryHost(r.root, byTestId('artifact-viewer'))).toBeNull();
 
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
 
     expect(hasText(findHost(r.root, byTestId('artifact-viewer-title')), 'Bristol bus times')).toBe(
       true,
     );
     const webview = findHost(r.root, byTestId('artifact-viewer-webview'));
-    expect(webview.props.source.uri).toBe(`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1`);
+    expect(webview.props.source.uri).toBe(
+      `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?link=write`,
+    );
 
     actSync(() => findHost(r.root, byTestId('artifact-viewer-open-browser')).props.onPress());
-    expect(__getLinkingOpenedUrls()).toEqual([`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1`]);
+    await flush();
+    expect(__getLinkingOpenedUrls()).toEqual([
+      `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?link=write`,
+    ]);
   });
 
-  it('a published artifact opens in the browser at the address that needs sign-in', () => {
+  it('a published artifact opens in the browser at the address that needs sign-in', async () => {
     useChatStore.getState().applyEvent({
       ...artifactEvent('a1', 'Bristol bus times', 1),
       url: '/api/chats/c1/artifact/a1?sig=s',
@@ -130,8 +139,11 @@ describe('Artifact card', () => {
     });
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
     const webview = findHost(r.root, byTestId('artifact-viewer-webview'));
-    expect(webview.props.source.uri).toBe(`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?sig=s`);
+    expect(webview.props.source.uri).toBe(
+      `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?link=write`,
+    );
     actSync(() => findHost(r.root, byTestId('artifact-viewer-open-browser')).props.onPress());
     expect(__getLinkingOpenedUrls()).toEqual([`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1`]);
   });
@@ -174,10 +186,11 @@ describe('Artifact card', () => {
     expect(queryHost(r.root, byTestId('artifact-viewer-share'))).toBeNull();
   });
 
-  it('shows a spinner while the page loads and an error if the load fails', () => {
+  it('shows a spinner while the page loads and an error if the load fails', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
     const webview = findHost(r.root, byTestId('artifact-viewer-webview'));
     expect(webview.props.startInLoadingState).toBe(true);
     expect(queryHost(r.root, byTestId('artifact-viewer-error'))).toBeNull();
@@ -189,10 +202,11 @@ describe('Artifact card', () => {
     expect(queryHost(r.root, byTestId('artifact-viewer-webview'))).toBeNull();
   });
 
-  it('an HTTP error status from the page is shown as an error', () => {
+  it('an HTTP error status from the page is shown as an error', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
     actSync(() =>
       findHost(r.root, byTestId('artifact-viewer-webview')).props.onHttpError({
         nativeEvent: { statusCode: 503 },
@@ -201,17 +215,21 @@ describe('Artifact card', () => {
     expect(hasText(findHost(r.root, byTestId('artifact-viewer-error')), 'HTTP 503')).toBe(true);
   });
 
-  it('republishing the artifact on show reloads the viewer; another artifact does not', () => {
+  it('republishing the artifact on show reloads the viewer; another artifact does not', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    await flush();
     const before = findHost(r.root, byTestId('artifact-viewer-webview'));
     actSync(() => useChatStore.getState().applyEvent(artifactEvent('a2', 'Other', 2)));
     expect(findHost(r.root, byTestId('artifact-viewer-webview'))).toBe(before);
     actSync(() => useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 3)));
+    await flush();
     const after = findHost(r.root, byTestId('artifact-viewer-webview'));
     expect(after).not.toBe(before);
-    expect(after.props.source.uri).toBe(`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1`);
+    expect(after.props.source.uri).toBe(
+      `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?link=write`,
+    );
   });
 
   it('a Pad card opens the Pad screen, from the card and from its row in the sheet, never the viewer', () => {
@@ -272,14 +290,15 @@ describe('Artifact status', () => {
     expect(rowTitles(r)).toEqual(['Garden plan', 'Bristol bus times']);
   });
 
-  it('a tap on a row in the sheet opens the artifact', () => {
+  it('a tap on a row in the sheet opens the artifact', async () => {
     useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byTestId('status-chip-artifact')).props.onPress());
     actSync(() => findHost(r.root, byTestId('artifact-list-row')).props.onPress());
+    await flush();
     expect(queryHost(r.root, byTestId('status-sheet'))).toBeNull();
     expect(findHost(r.root, byTestId('artifact-viewer-webview')).props.source.uri).toBe(
-      `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1`,
+      `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?link=write`,
     );
   });
 
@@ -292,7 +311,7 @@ describe('Artifact status', () => {
     expect(rowTitles(r)).toEqual(['Bristol bus times v2']);
   });
 
-  it('lists two hundred a page at a time, searchable, and opens the one tapped', () => {
+  it('lists two hundred a page at a time, searchable, and opens the one tapped', async () => {
     for (let i = 1; i <= 200; i++) {
       useChatStore
         .getState()
@@ -308,9 +327,10 @@ describe('Artifact status', () => {
     const rows = findAllHost(r.root, byTestId('artifact-list-row'));
     expect(rows).toHaveLength(1);
     actSync(() => rows[0]!.props.onPress());
+    await flush();
     expect(queryHost(r.root, byTestId('artifact-list'))).toBeNull();
     expect(findHost(r.root, byTestId('artifact-viewer-webview')).props.source.uri).toBe(
-      `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a2`,
+      `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a2?link=write`,
     );
   });
 });

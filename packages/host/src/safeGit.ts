@@ -7,7 +7,7 @@
 // (git-lfs) obey settings in the repository. The host therefore runs none, from
 // any config scope: a file that needs one may read as changed.
 
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 
 export type GitCommand = 'cat-file' | 'config' | 'rev-list' | 'rev-parse' | 'status' | 'worktree';
 
@@ -23,8 +23,8 @@ const OVERRIDES = ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'core.hooks
 
 const FILTER_KEYS = '^filter\\..*\\.(clean|smudge|process|required)$';
 
-function exec(folder: string, args: string[], maxBuffer: number): Promise<GitResult> {
-  const env = {
+function hardenedEnv(): NodeJS.ProcessEnv {
+  return {
     ...process.env,
     // No index refresh on the side, so no hook event.
     GIT_OPTIONAL_LOCKS: '0',
@@ -33,6 +33,10 @@ function exec(folder: string, args: string[], maxBuffer: number): Promise<GitRes
     GIT_ALLOW_PROTOCOL: '',
     PATCH_GIT_EMPTY: '',
   };
+}
+
+function exec(folder: string, args: string[], maxBuffer: number): Promise<GitResult> {
+  const env = hardenedEnv();
   return new Promise((resolve, reject) => {
     execFile(
       'git',
@@ -82,4 +86,16 @@ export async function gitOutput(folder: string, args: [GitCommand, ...string[]])
   const r = await git(folder, args);
   if (r.code !== 0) throw new Error(`git ${args[0]} in ${folder}: ${r.stderr.trim()}`);
   return r.stdout.toString('utf8');
+}
+
+/**
+ * The repository's worktrees, for the one caller that cannot wait. Listing them reads no work tree,
+ * so no filter driver is involved and none has to be looked up first.
+ */
+export function worktreeListSync(folder: string): string {
+  return execFileSync('git', ['-C', folder, ...OVERRIDES, 'worktree', 'list', '--porcelain'], {
+    env: hardenedEnv(),
+    encoding: 'utf8',
+    maxBuffer: MAX_BUFFER,
+  });
 }

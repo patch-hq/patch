@@ -16,7 +16,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, testChatToken } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
@@ -92,8 +92,7 @@ describeRealBrowser('agent browser tools — MCP to Chromium', () => {
     await app.listen({ path: socketPath });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: 'caller-1',
-      localKey: LOCAL_KEY,
+      chatToken: testChatToken('caller-1'),
     });
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     client = new Client({ name: 'test', version: '0.0.0' });

@@ -4,7 +4,16 @@
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderRN, actSync, findHost, findAllHost, byTestId, textOf } from './testUtils/render';
+import {
+  renderRN,
+  actSync,
+  findHost,
+  findAllHost,
+  byTestId,
+  textOf,
+  flush,
+} from './testUtils/render';
+import { serveLinks } from './testUtils/mediaLinks';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
 import { __setLocalSearchParams } from './stubs/expo-router';
@@ -55,6 +64,7 @@ const block = (v: unknown) => [{ type: 'text', text: JSON.stringify(v) }];
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  serveLinks();
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
@@ -78,12 +88,13 @@ beforeEach(async () => {
 });
 
 describe('view_file tool row', () => {
-  it('shows the image itself for a live content-block-array result', () => {
+  it('shows the image itself for a live content-block-array result', async () => {
     emitViewFile('image', block(ack('image')));
     const r = renderRN(<ChatDetailScreen />);
+    await flush();
     const card = findHost(r.root, byTestId('view-file'));
     const img = findHost(card, (n) => n.type === 'Image');
-    expect(img.props.source).toEqual({ uri: `${DEFAULT_SERVER_URL}${URL_PATH}` });
+    expect(img.props.source).toEqual({ uri: `${DEFAULT_SERVER_URL}${URL_PATH}?link=read` });
   });
 
   it('also accepts the MCP envelope shape', () => {
@@ -107,7 +118,7 @@ describe('view_file tool row', () => {
     expect(findAllHost(r.root, byTestId('artifact-viewer'))).toHaveLength(1);
   });
 
-  it('gives a downloadable file a card with its size that opens the download link', () => {
+  it('gives a downloadable file a card with its size that opens the download link', async () => {
     emitViewFile('file', block({ ...ack('file'), name: 'Report Q3.docx', size: 48213 }));
     const r = renderRN(<ChatDetailScreen />);
     const card = findHost(r.root, byTestId('view-file'));
@@ -116,7 +127,8 @@ describe('view_file tool row', () => {
     __resetLinkingOpenedUrls();
     const viewersBefore = findAllHost(r.root, byTestId('artifact-viewer')).length;
     actSync(() => card.props.onPress());
-    expect(__getLinkingOpenedUrls()).toEqual([`${DEFAULT_SERVER_URL}${URL_PATH}`]);
+    await flush();
+    expect(__getLinkingOpenedUrls()).toEqual([`${DEFAULT_SERVER_URL}${URL_PATH}?link=read`]);
     expect(findAllHost(r.root, byTestId('artifact-viewer'))).toHaveLength(viewersBefore);
   });
 
@@ -129,17 +141,19 @@ describe('view_file tool row', () => {
   // spec/04 § History — blobs: the ack carries the picture's real pixel size,
   // so the card is the shape of the image and its height is settled before a
   // byte of it loads. Nothing below it moves when it lands.
-  it('holds the image at its own aspect ratio when the ack says what size it is', () => {
+  it('holds the image at its own aspect ratio when the ack says what size it is', async () => {
     emitViewFile('image', block({ ...ack('image'), width: 390, height: 844 }));
     const r = renderRN(<ChatDetailScreen />);
+    await flush();
     const img = findHost(findHost(r.root, byTestId('view-file')), (n) => n.type === 'Image');
     expect(img.props.style).toMatchObject({ width: '100%', aspectRatio: 390 / 844 });
     expect(img.props.style.height).toBeUndefined();
   });
 
-  it('falls back to a fixed height only when the header was not one we parse', () => {
+  it('falls back to a fixed height only when the header was not one we parse', async () => {
     emitViewFile('image', block(ack('image')));
     const r = renderRN(<ChatDetailScreen />);
+    await flush();
     const img = findHost(findHost(r.root, byTestId('view-file')), (n) => n.type === 'Image');
     expect(img.props.style).toMatchObject({ width: '100%', height: 320 });
   });

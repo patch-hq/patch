@@ -25,8 +25,13 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import { WatchScheduler, readProgress, WATCH_OUTPUT_MAX_BYTES } from '../src/watch.js';
+import type { WatchLaunch } from '../src/watchConfinement.js';
 
 const silent = pino({ level: 'silent' });
+
+function plainLaunch(_chatId: string, command: string, cwd: string): WatchLaunch {
+  return { argv: ['sh', '-c', command], cwd };
+}
 
 function makeDeps(overrides: Partial<Parameters<typeof mkScheduler>[0]> = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'patch-watch-')));
@@ -47,7 +52,12 @@ function makeDeps(overrides: Partial<Parameters<typeof mkScheduler>[0]> = {}) {
       mkdirSync(dir, { recursive: true });
       return dir;
     },
+    chatEnv: (chatId: string) => ({
+      PATCH_CHAT_ID: chatId,
+      PATCH_CHAT_BEARER: `chat.${chatId}.mac`,
+    }),
     allChatIds: () => [...seenChatIds],
+    confine: plainLaunch,
     now: () => Date.now(),
     logger: silent,
     pollMs: 25,
@@ -871,6 +881,35 @@ describe('WatchScheduler — timeout, progress and stall nudge', () => {
       expect(depsB.delivered[0]!.message).toMatch(/restarted after a reboot/);
       expect(depsB.delivered[0]!.message).not.toMatch(/NOT been re-run/);
       schedulerB.stop('c-rerun', rec.taskId);
+    } finally {
+      schedulerB.dispose();
+    }
+  });
+
+  it("gives the command its chat's id and token, at the start and again at a re-run after a reboot", async () => {
+    const depsA = makeDeps();
+    const schedulerA = mkScheduler(depsA);
+    const rec = schedulerA.start({
+      chatId: 'c-env',
+      command: 'echo "$PATCH_CHAT_ID $PATCH_CHAT_BEARER"; sleep 30',
+      description: 'calls patch',
+      timeoutSec: 600,
+      cwd: depsA.home,
+    });
+    schedulerA.dispose();
+    await flushUntil(() => readProgress(rec.outputFile).lastLine === 'c-env chat.c-env.mac');
+    process.kill(-rec.pid, 'SIGKILL');
+    const depsB = makeDeps({
+      home: depsA.home,
+      dirForChat: depsA.dirForChat,
+      chatEnv: (chatId: string) => ({ PATCH_CHAT_ID: chatId, PATCH_CHAT_BEARER: 'after-reboot' }),
+      allChatIds: () => ['c-env'],
+      bootTime: () => Date.now() + 1000,
+    });
+    const schedulerB = mkScheduler(depsB);
+    try {
+      await flushUntil(() => readProgress(rec.outputFile).lastLine === 'c-env after-reboot');
+      schedulerB.stop('c-env', rec.taskId);
     } finally {
       schedulerB.dispose();
     }

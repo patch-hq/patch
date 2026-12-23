@@ -1013,12 +1013,12 @@ describe('JobDispatcher', () => {
     await disp.dispatch(
       job,
       { payload: { event_data: { id: 'taskA', content: 'build it' } } },
-      'webhook',
+      'cron',
     );
     await disp.dispatch(
       job,
       { payload: { event_data: { id: 'taskA', content: 'no, blue' } } },
-      'webhook',
+      'cron',
     );
     expect(link.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(1);
     const inputs = link.sent.filter((s) => s.event.type === 'chat.input');

@@ -21,6 +21,7 @@ import {
   type AudioEvent,
 } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -51,8 +52,8 @@ interface Surface {
   closes: Array<{ code: number; reason: string }>;
 }
 
-async function connect(port: number, sessionId: string): Promise<Surface> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+async function connect(port: string, sessionId: string): Promise<Surface> {
+  const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
   const s: Surface = { ws, events: [], closes: [] };
   ws.on('message', (data: Buffer | string, isBinary: boolean) => {
     if (!isBinary) s.events.push(decodeAudio(data as string | Buffer));
@@ -74,7 +75,7 @@ const until = async (check: () => boolean, ms = 4000): Promise<void> => {
 };
 
 describe('audio server — video and spend guards', () => {
-  let server: (AudioServerHandle & { port: number }) | undefined;
+  let server: (AudioServerHandle & { port: string }) | undefined;
   afterEach(async () => {
     instances = [];
     if (server) await server.close();
@@ -83,7 +84,7 @@ describe('audio server — video and spend guards', () => {
 
   async function start(
     limits: CostLimits = { warnUsd: 100 },
-  ): Promise<AudioServerHandle & { port: number }> {
+  ): Promise<AudioServerHandle & { port: string }> {
     const handle = await startAudioServer(
       audioServerOptions(keys.publicKey, {
         makeTimeline: () => ({ userSaid() {}, beginReply: () => ({ set() {}, finish() {} }) }),
@@ -105,7 +106,7 @@ describe('audio server — video and spend guards', () => {
         } as unknown as new (url: string) => WsSocket,
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     return server;
   }
 
@@ -115,7 +116,7 @@ describe('audio server — video and spend guards', () => {
   }
 
   async function dial(
-    port: number,
+    port: string,
     sessionId: string,
     role: 'voice-call' | 'voice-note' = 'voice-call',
   ) {

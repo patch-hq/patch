@@ -6,6 +6,8 @@ import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { MintVoiceTokenOptions, VoiceTokenClaims } from '@patch/auth';
 import { authed } from '../http/authed.js';
+import { replyForbidden } from '../caller/authority.js';
+import { isVoiceOnly } from '../caller/caller.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import { z } from 'zod';
@@ -30,13 +32,15 @@ export interface VoiceTokenRouteOpts {
   mintVoice: MintVoice;
   /** Whether a host is connected — scopes a `draft:<hostId>` dictation preview (no chat yet). */
   isHostOnline: (hostId: string) => boolean;
+  /** The wire protocol the host speaks, while it is linked: what of a voice token it can read. */
+  hostProtocol: (hostId: string) => number | undefined;
   /**
    * Records which host this session belongs to, so the `/audio/:sessionId`
    * relay (`audio-relay.ts`) knows where to send it — the chat's OWN host,
    * which a surface reaching only the server otherwise has no way to name
    * (spec/07 § Voice is a per-host capability).
    */
-  recordSessionHost: (sessionId: string, hostId: string) => void;
+  recordSessionHost: (sessionId: string, hostId: string, surfaceId: string) => void;
   /** A session was minted for this surface on this chat, so it holds a call there until the host says so. */
   noteSession?: (surfaceId: string, chatId: string) => void;
   /** Test hook: deterministic clock. */
@@ -46,6 +50,13 @@ export interface VoiceTokenRouteOpts {
   /** Test hook: deterministic JTI factory (group 14, DX m2). */
   jtiFactory?: () => string;
 }
+
+/** The first host protocol that reads a voice token's `shared` claim. */
+const SPEAKER_VERDICT_PROTOCOL = 21;
+
+/** A host not linked right now has not said what it reads: it is told, and an older one refuses the token. */
+const readsShared = (protocol: number | undefined): boolean =>
+  protocol === undefined || protocol >= SPEAKER_VERDICT_PROTOCOL;
 
 const MintRequestBody = z
   .object({
@@ -102,10 +113,12 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       }
       // A voice agent setup for one session is a narrower thing than the account's
       // voice setting, so whoever may change that setting may ask for it: a person's
-      // surface. A device's credential is held by its host.
+      // surface. A device's credential is held by its host, and a voice-only app
+      // only makes calls.
       if (parsed.data.agent && caller.kind === 'device') {
         return reply.code(403).send(needsPerson('choose the voice agent for a session'));
       }
+      if (parsed.data.agent && isVoiceOnly(caller)) return replyForbidden(req, reply);
       const sessionId = opts.sessionIdFactory
         ? opts.sessionIdFactory()
         : randomBytes(12).toString('hex');
@@ -116,13 +129,19 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
         sessionId,
         chatId: parsed.data.chatId,
         ...(parsed.data.agent ? { agent: parsed.data.agent } : {}),
+        // A screen or a voice device is spoken into by whoever is near it, so the host is told to
+        // judge who speaks. A host before protocol 21 refuses a claim it does not know, and judges
+        // nobody.
+        ...(caller.kind === 'device' && readsShared(opts.hostProtocol(chat.hostId))
+          ? { shared: true as const }
+          : {}),
         nowMs: now,
         ...(opts.jtiFactory ? { jti: opts.jtiFactory() } : {}),
       });
       // The chat's own host, so `/audio/:sessionId` (audio-relay.ts) knows where
       // to send this session — a surface reaching only the server has no other
       // way to name it (spec/07 § Voice is a per-host capability).
-      opts.recordSessionHost(sessionId, chat.hostId);
+      opts.recordSessionHost(sessionId, chat.hostId, identity.surfaceId);
       opts.noteSession?.(identity.surfaceId, parsed.data.chatId);
       opts.logger.info(
         {

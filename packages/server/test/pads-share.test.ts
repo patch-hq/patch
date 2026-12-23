@@ -28,6 +28,12 @@ describe('pad sharing', () => {
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     const bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-test',
@@ -119,7 +125,7 @@ describe('pad sharing', () => {
       ).toBe(403);
       // Sending is not a link's to do at all.
       expect((await built.app.inject({ method: 'POST', url: `${url}api/send` })).statusCode).toBe(
-        404,
+        403,
       );
       expect(
         (await built.app.inject({ method: 'POST', url: `/api/pads/${id}/send` })).statusCode,

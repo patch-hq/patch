@@ -550,6 +550,7 @@ jobs:
             /packages/host/src/installer/service/ops.ts
             /packages/host/installer/host-entitlements.plist
             /packages/desktop/build/entitlements.mac.plist
+            /packages/desktop/build/entitlements.node.plist
             /packages/desktop/scripts/notarize.cjs
             /release/
             /.nvmrc
@@ -632,6 +633,24 @@ jobs:
           APP="$RUNNER_TEMP/app/Patch.app"
           codesign --verify --deep --strict "$APP"
           codesign -dv "$APP" 2>&1 | grep -q 'Identifier=dev.patchhq.app'
+          # The app no longer disables library validation, so every native addon it (and its
+          # server's Node) loads must carry the same Team ID: load each one to prove it.
+          NODE="$APP/Contents/Resources/node/bin/node"
+          codesign --verify --strict "$NODE"
+          # The server's modules carry other platforms' addons too, which no Mac loads.
+          loaded=0
+          while IFS= read -r -d '' addon; do
+            kind=$(file -b "$addon")
+            case "$kind" in
+              Mach-O*arm64*) ;;
+              *) echo "not an Apple silicon addon, not loaded: $addon"; continue ;;
+            esac
+            echo "loading $addon"
+            "$NODE" -e 'process.dlopen({ exports: {} }, require("node:path").resolve(process.argv[1]))' "$addon"
+            loaded=$((loaded + 1))
+          done < <(find "$APP/Contents/Resources" -name '*.node' -type f -print0)
+          echo "loaded $loaded addons"
+          test "$loaded" -gt 0
           # Notarised and stapled: Gatekeeper accepts it as a download.
           ASSESS=$(spctl --assess --type execute -vv "$APP" 2>&1)
           echo "$ASSESS"

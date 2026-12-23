@@ -13,6 +13,8 @@ export interface RemoteHostDeps extends Pick<LinkPort, 'emit' | 'isLinkOnline'> 
   /** The server's address as configured: where its public web-bot-auth directory is named, never dialled from here. */
   configuredServerUrl: string;
   logger: Logger;
+  /** Whether what a chat does now is held to the outside-content restriction. */
+  isRestricted: (chatId: string) => boolean;
 }
 
 interface Target {
@@ -111,7 +113,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
     failReplies: (message: string): void => replies.failAll('host_not_registered', message),
     spawnViaServer: (req: RemoteSpawnRequest): Promise<{ chatId: string }> => {
       assertServerReads('patch_spawn');
-      return spawns.spawn(req);
+      return spawns.spawn(d.isRestricted(req.sourceChatId) ? { ...req, restricted: true } : req);
     },
     webBotAuth: webBotAuthFromServer(d.configuredServerUrl, (url, directoryUrl) =>
       signatures
@@ -174,6 +176,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
       },
     ): Promise<SendToResult> {
       assertServerReads('patch_send_to');
+      const restricted = d.isRestricted(req.sourceChatId);
       return sendTos.call(
         (requestId) => ({
           type: 'patch.send_to',
@@ -186,6 +189,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
           ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
           ...(req.goal !== undefined ? { goal: req.goal } : {}),
           ...(req.confirmArchived ? { confirmArchived: true } : {}),
+          ...(restricted ? { restricted: true as const } : {}),
         }),
         () => `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,
       );

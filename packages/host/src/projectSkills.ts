@@ -1,8 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { prompts, type PromptStore } from './promptStore.js';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { parseFrontmatterFields } from './claudeSettings.js';
+import { upward } from './folderTrust.js';
 
 export interface FoundSkill {
   name: string;
@@ -14,16 +15,16 @@ export interface FoundSkill {
  * Every `.claude/skills` directory a chat in `folder` can draw on, nearest
  * first: the folder's own, then each ancestor's (a chat in `projects/app`
  * still sees the repo root's skills), then the host's `~/.claude/skills`.
+ * With no `folder` (`projectFolder`), the host's alone.
  */
-export function skillDirs(folder: string, home = process.env['HOME'] ?? homedir()): string[] {
-  const dirs: string[] = [];
-  let dir = resolve(folder);
-  for (;;) {
-    dirs.push(join(dir, '.claude', 'skills'));
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
+export function skillDirs(
+  folder: string | undefined,
+  home = process.env['HOME'] ?? homedir(),
+): string[] {
+  const dirs =
+    folder === undefined
+      ? []
+      : upward(resolve(folder)).map((dir) => join(dir, '.claude', 'skills'));
   dirs.push(join(home, '.claude', 'skills'));
   return [...new Set(dirs)];
 }
@@ -34,7 +35,7 @@ export function skillDirs(folder: string, home = process.env['HOME'] ?? homedir(
  * a renamed or new skill is seen on the very next turn. Symlinks are followed.
  */
 export function discoverSkills(
-  folder: string,
+  folder: string | undefined,
   home = process.env['HOME'] ?? homedir(),
 ): FoundSkill[] {
   const found = new Map<string, FoundSkill>();
@@ -88,7 +89,7 @@ export function skillCatalogueText(
  * Fingerprint of the skills a chat in `folder` can see: name, file, mtime and
  * description. Any add, remove, rename or edit changes it.
  */
-function skillsFingerprint(folder: string, home: string): string {
+function skillsFingerprint(folder: string | undefined, home: string): string {
   return discoverSkills(folder, home)
     .map((s) => `${s.name}\0${s.file}\0${statSync(s.file).mtimeMs}\0${s.description}`)
     .join('\n');
@@ -101,7 +102,7 @@ function skillsFingerprint(folder: string, home: string): string {
  * and is retried on the next check.
  */
 export function skillsReloader(
-  folder: string,
+  folder: string | undefined,
   reload: () => Promise<unknown>,
   home = process.env['HOME'] ?? homedir(),
 ): () => Promise<void> {

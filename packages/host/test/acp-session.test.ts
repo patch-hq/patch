@@ -306,6 +306,7 @@ describe('a chat on an ACP model', () => {
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-1',
     });
+    daemon.folderTrust.trust(t.cwd); // an ACP agent starts only in a trusted folder
     const chatId = await daemon.spawner.spawn({
       folder: t.cwd,
       model: 'acp/fake/fake-pro',

@@ -741,18 +741,21 @@ chat with near-identical copies. A different path is a different artifact.
 
 Serving. `GET /api/chats/:chatId/artifact/:artifactId` returns the stored
 HTML (`01-server.md` § Endpoints). Never public: it needs a surface bearer, or a
-signed link. A plain `<webview>`/`<iframe>`/`<img>` cannot attach a bearer
-header, so the URL the server returns at publish (and which the card carries)
-ends `?sig=<HMAC>` — a signature over (chat, artifact) under a server-held
-secret, so knowing or guessing the ids is not enough. A missing, wrong or
-tampered signature is a 401, never a fallback to open access. A page or a `raw` image/file is served as content
+link (`01-server.md` § Links), so knowing or guessing the ids is not enough. The
+URL the server returns at publish, and which the card carries, is that bare
+address once `MIN_SURFACE_PROTOCOL` is 21. A plain `<webview>`/`<iframe>`/`<img>`
+cannot attach a bearer header, so a surface asks for a link with its credential
+before it loads one. A missing, wrong or tampered link is a 401, never a
+fallback to open access. While a surface below protocol 21 may connect, the
+publish URL also carries `?sig=`, which opens the artifact and may save its
+state until sharing is turned off for it; from then on it answers
+`link_revoked`. A page or a `raw` image/file is served as content
 (`01-server.md` § Serving content): sandboxed into an opaque origin, so
 agent-authored script can neither read the SPA's stored credential nor make
 same-origin API calls with it, while a `target=_blank` link still opens a
 working page. The content-type of a `raw` publish is agent-chosen and goes
 through the same type table as every other content route. An unknown id is a 404;
-nothing is generated on the fly. A card published before signing existed
-carries an unsigned URL and 401s until the file is republished.
+nothing is generated on the fly.
 
 Storage. The opaque origin makes `localStorage` throw, so the server injects a
 shim at the top of every served HTML artifact that replaces `localStorage` with
@@ -760,17 +763,19 @@ a synchronous key-value map (and `sessionStorage` with an in-memory one). The
 map is seeded from the artifact's stored state, inlined at serve time, and
 written back (debounced, and on `pagehide`) with `PUT
 /api/chats/:chatId/artifact/:artifactId/storage` using the same query the page
-was opened with. Saving needs a bearer, the in-app link or a link with write
-scope; a page opened by a share link, which only reads, is served a shim that
+was opened with. Saving needs a bearer or a link with write
+scope; a page opened by a link that only reads (a share link, or the one a
+surface shows it with) is served a shim that
 keeps its state for the visit and never calls the server, and a `PUT` with such
 a link is a 403 `link_read_only`. State is per artifact (shared by every link
 to it), a JSON object of strings capped at 512 KB; a failed save is logged to
 the console and fires a `storage-error` event on `window`, never swallowed.
 `GET` on the same path returns the state.
 
-Sharing. An artifact needs sign-in by default. The in-app link (`?sig=`) stays on
-the chat card for the signed-in user's own surfaces; everything that leaves the
-app gets the bare address instead: the `patch_artifact` tool hands the agent
+Sharing. An artifact needs sign-in by default. A surface shows a picture, video,
+file or frame by a read link it asks for (`POST /api/media/links`,
+`01-server.md` § Links), and no link sits in a transcript. Everything that leaves
+the app gets the bare address: the `patch_artifact` tool hands the agent
 `/api/chats/:chatId/artifact/:artifactId` with no query, and the tab's open in
 the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
@@ -792,12 +797,6 @@ surface bearer. The share's expiry and the counter are kept beside the artifact
 opened, and turning sharing off mends it. A share address of the earlier form
 (`?share=<token>`) is redirected to its `?link=`, which lasts thirty days from
 when it was shared.
-
-Still to do. The in-app `?sig=` link is permanent, may write, and sits in every
-transcript, because pictures, videos, files and frames use it directly as their
-address on every client. It goes, together with the bare attachment address
-(`15-design-mobile.md` § Composer), when every surface fetches the media it
-shows with a link minted for it.
 
 A published page stays current on its own: when the file it was published from
 changes on disk (the agent's Edit or Write, or a save from the editor), the host
@@ -839,7 +838,7 @@ both in `03-wire-protocol.md`.
 
 ## MCP Apps
 
-A tool result from an MCP server whose tool declares `_meta.ui.resourceUri` (SEP-1865) is drawn as that server's HTML template in a frame under the tool's row, outside any collapsed run. The chat's host is the MCP client: it reads the template and runs the tool calls the app makes. The frame is `sandbox="allow-scripts"` with an opaque origin and a CSP built from the template's declared domains. It speaks JSON-RPC over postMessage: `ui/initialize`, `tools/call` (same server, app-visible tools), `ui/message` (sent into the chat as the app's message, naming its server and tool, never as the person's: `04-chats-and-folders.md` § Messages not from the person), `ui/open-link`, size changes and theme changes. A tool with no UI draws nothing extra; a template that cannot load shows its error. Web and desktop only; mobile does not draw apps yet.
+A tool result from an MCP server whose tool declares `_meta.ui.resourceUri` (SEP-1865) is drawn as that server's HTML template in a frame under the tool's row, outside any collapsed run. The chat's host is the MCP client: it reads the template and runs the tool calls the app makes. The frame is `sandbox="allow-scripts"` with an opaque origin and a CSP built from the template's declared domains. It speaks JSON-RPC over postMessage: `ui/initialize`, `tools/call` (same server, app-visible tools), `ui/message` (Patch shows the text above the frame with Send and Discard, and only the person's Send puts it into the chat; one waits at a time; it arrives as the app's message, naming its server and tool, never as the person's: `04-chats-and-folders.md` § Messages not from the person), `ui/open-link`, size changes and theme changes. A tool with no UI draws nothing extra; a template that cannot load shows its error. Web and desktop only; mobile does not draw apps yet.
 
 ## Triage
 
@@ -901,7 +900,7 @@ The agent keeps working on a Pad. `patch_pad_update` replaces a Pad's files with
 
 Pad cards. Creating, updating or replying stamps a card into the owning chat (a `chat.artifact` whose id is `pad-<padId>`): a picture of the first screen, its name and screen count, its badge, and Open. Updating the same Pad refreshes the one card.
 
-Access. The editor and the Pad's files load in a frame that cannot attach a bearer header, so they are reached by a link (`01-server.md` § Links); the Pads page, creation, rename, deletion and Send need a surface bearer. A signed-in surface is handed the editor's address each time it asks for the Pad: a link that may write, lasting between twelve and twenty-four hours. A surface keeps the address it opened the Pad with, so an open editor is not reloaded when the server starts handing out the next one; when the editor's link has run out or been turned off its calls are refused, it tells the surface (`pad:relink`), and the surface loads the address the Pad has now, with whatever was queued kept for that page. With it the editor reads the Pad's state and records, edits and removes changes. The editor frames the design from a second address whose link may only read, so the design never holds, and cannot learn from its own address or its referrer, a link that writes. Send is not a link's to do: it becomes a turn in the chat, so the editor asks the surface that frames it (`pad:send`, answered `pad:sent`), and the surface calls `POST /api/pads/:id/send` with its own credential. The surface acts only on a message from its editor frame's own window; the phone, whose WebView gives every frame the same channel to the app, takes only messages carrying a key that the script it put in the editor's page holds. A surface says it can send (`pad:host`) when the editor first reports its state; until one has, Send is off and says that sending needs the Patch app, up to date. A Send made offline, or before a surface has said it can send, is kept and asked of the surface when it can. The pictures a sent batch names in its chat message have their own read link, lasting seven days. The thumbnails Patch's own lists show have a link that reads thumbnails and nothing else. A link that is not one, has expired or was turned off is a 401 that says which, as a short page to a browser; a link that reads, used to write, is a 403. A design is agent-written and never runs in Patch's origin: every file of a Pad is served sandboxed, so the design runs in an opaque origin with no reach into the app's storage, its credential or its API. The server puts a frame half at the top of every design page; it is the only code that touches the design's document. The editor is Patch's own page: it owns the pointer, the keyboard, the note boxes and Send, forwards input to the frame half, and the frame half picks, edits, draws the marks (selection, handles, pins, strokes) and reports each change. They talk by messages alone. The editor takes a message only from its own frame, only of a listed type and shape, with every text and list capped; a frame message can record, move or remove a pending change and steer what is selected or shown, and nothing it says can Send, share or delete. A link or form in a design opens outside the Pad; a design that sends its own frame elsewhere is refused by the browser (the editor's page allows the frame only this server's pages), the editor says so and puts the screen back. Pictures and thumbnails are drawn by a browser that loads the Pad from the server itself and can reach that Pad's files and nothing else.
+Access. The editor and the Pad's files load in a frame that cannot attach a bearer header, so they are reached by a link (`01-server.md` § Links); the Pads page, creation, rename, deletion and Send need a surface bearer. A signed-in surface is handed the editor's address each time it asks for the Pad: a link that may write, lasting between twelve and twenty-four hours. A surface keeps the address it opened the Pad with, so an open editor is not reloaded when the server starts handing out the next one; when the editor's link has run out or been turned off its calls are refused, it tells the surface (`pad:relink`), and the surface loads the address the Pad has now, with whatever was queued kept for that page. With it the editor reads the Pad's state and records, edits and removes changes. The Pad that the agent's tools return (`patch_pad_create`, `update`, `reply`, `list`, `collect`) carries an address whose link may only read: it opens the shared view and the design's files, so neither the agent nor its host holds a way to post a change that would reach the chat as Tom's turn. The editor frames the design from a second address whose link may only read, so the design never holds, and cannot learn from its own address or its referrer, a link that writes. Send is not a link's to do: it becomes a turn in the chat, so the editor asks the surface that frames it (`pad:send`, answered `pad:sent`), and the surface calls `POST /api/pads/:id/send` with its own credential. The surface acts only on a message from its editor frame's own window; the phone, whose WebView gives every frame the same channel to the app, takes only messages carrying a key that the script it put in the editor's page holds. A surface says it can send (`pad:host`) when the editor first reports its state; until one has, Send is off and says that sending needs the Patch app, up to date. A Send made offline, or before a surface has said it can send, is kept and asked of the surface when it can. The pictures a sent batch names in its chat message have their own read link, lasting seven days. The thumbnails Patch's own lists show have a link that reads thumbnails and nothing else. A link that is not one, has expired or was turned off is a 401 that says which, as a short page to a browser; a link that reads, used to write, is a 403. A design is agent-written and never runs in Patch's origin: every file of a Pad is served sandboxed, so the design runs in an opaque origin with no reach into the app's storage, its credential or its API. The server puts a frame half at the top of every design page; it is the only code that touches the design's document. The editor is Patch's own page: it owns the pointer, the keyboard, the note boxes and Send, forwards input to the frame half, and the frame half picks, edits, draws the marks (selection, handles, pins, strokes) and reports each change. They talk by messages alone. The editor takes a message only from its own frame, only of a listed type and shape, with every text and list capped; a frame message can record, move or remove a pending change and steer what is selected or shown, and nothing it says can Send, share or delete. A link or form in a design opens outside the Pad; a design that sends its own frame elsewhere is refused by the browser (the editor's page allows the frame only this server's pages), the editor says so and puts the screen back. Pictures and thumbnails are drawn by a browser that loads the Pad from the server itself and can reach that Pad's files and nothing else.
 
 Offline. The editor opens and keeps the edits it holds; a Pad's design does not render offline, deliberately, because a sandboxed frame is outside the service worker, so the stage says "Opens when you're back online" and the design loads when the connection returns.
 
@@ -1107,12 +1106,13 @@ From anywhere: one box that takes a file name, a line of text or a typed absolut
 
 The first row of a chat tab's content, 44px on one vertical centre-line. The chat's name and status badge live on its tab, not here. Left to right:
 
+- Folder trust — only while the chat's folder is untrusted (`04-chats-and-folders.md` § Folder trust): a chip reading `Folder not trusted`, the folder path on hover, with a `Trust` button in it. The button reads `Trusting…` until the host confirms; a failure is a `Trust folder failed` toast.
 - Where — the folder basename, then the host name, separated by `·` (full folder path on hover). A segment is drawn only where its value is known, together with its separator; the line is absent when neither is known and for special threads (Manager / Speakers). A pill naming what the chat is parked on (`Needs your approval`, `Needs your answer`, `Needs you: sign in`; inline indigo pill with `!`) follows, only while the server says the chat is waiting on the user — the same `--permission` indigo the sidebar's `permission` badge uses, because it is the same state. `working` has no mark here: the sidebar badge and the transcript's "Thinking…" dots already say it. On the Manager, a settings gear (labelled "Manager settings", opens Settings → Manager) and the reach switch follow.
 - Folder button and tool buttons, on the right — the folder button switches the sidebar to Files rooted at the chat's folder (§ Files); Browser and Terminal each toggle that tool's tab (§ Opening things) and are lit while open. They show icon and label, and drop their labels in a group narrower than about 640px.
 - Call, first of the actions: the chat's call control (`07-voice-app.md` § 2. Voice call), a quiet 32px phone icon like the other actions. While a call is on this chat it is lit in the live colour and pressing it ends the call; while a call is live on another chat, or held by another device, it is not lit and pressing it moves that call here (`07-voice-app.md` § A call stays on its chat); otherwise it starts a call. Its right-click menu is Call, Video call, Hands-free and Voice settings, offered only when no call is live. The bar sits under the tab strip, so on the desktop's overlay title bar it never meets the window controls. Disabled while the host is offline, unless a call is on this chat.
 - Read everything aloud — a toggle. It reads each new reply in the background, so a reply it cannot read (the host cannot speak, the clip fails) is skipped and logged, never shown as an error: only a Read aloud the user pressed on a message reports a failure. The same holds on the phone.
 - Archive / unarchive — toggles `archived` (`04-chats-and-folders.md` § Chat model); the tooltip carries `⌘ ⌥ A`. While the chat is archived the icon reads as active and names Unarchive. Regular chats only. Archiving the chat on screen moves the tab on (§ Opening things).
-- More (`⋯`) — an anchored menu, dismissing on click-off and Esc. For a regular chat: Tools (opens the Tools sidebar for this chat, § Tools panel), Set goal…, Loop or wake…, Threads (when the chat has side threads, § Side threads panel), Zen mode, Copy chat ID, Snooze (opens the Snooze sheet, § Snooze sheet; on a snoozed chat it reads `Unsnooze` and acts directly), Hide, Move to… (a dialog: host, then folder there; it opens the new linked chat's draft on the new-chat screen — `04-chats-and-folders.md` § Moving to another host) and Delete (danger colour) last, a recoverable soft-delete. A special thread has no Archive, Snooze, Hide, Move or Delete and gains Clear context (`06-threads-manager-speakers.md` § Session rotation), so the menu stays the one door to Tools.
+- More (`⋯`) — an anchored menu, dismissing on click-off and Esc. For a regular chat: Tools (opens the Tools sidebar for this chat, § Tools panel), Set goal…, Loop or wake…, Threads (when the chat has side threads, § Side threads panel), Zen mode, Copy chat ID, Snooze (opens the Snooze sheet, § Snooze sheet; on a snoozed chat it reads `Unsnooze` and acts directly), Hide, Untrust folder (only where it would take effect, `04-chats-and-folders.md` § Folder trust), Move to… (a dialog: host, then folder there; it opens the new linked chat's draft on the new-chat screen — `04-chats-and-folders.md` § Moving to another host) and Delete (danger colour) last, a recoverable soft-delete. A special thread has no Archive, Snooze, Hide, Move or Delete and gains Clear context (`06-threads-manager-speakers.md` § Session rotation), so the menu stays the one door to Tools.
 
 A chat is renamed from its tab's right-click menu. Opening a chat in a new window is the tab's, and every openable's, right-click menu (§ Opening things).
 

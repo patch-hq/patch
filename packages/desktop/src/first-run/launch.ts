@@ -6,6 +6,7 @@
 
 import { RelayConnection, type WebSocketCtor } from '@patch/relay';
 import { startBridge, type Bridge } from '@patch/relay/bridge';
+import { addBridgeKeyToFetch, newBridgeKey, publishBridgeKey } from '@patch/wire/bridge-key';
 import WebSocket from 'ws';
 import { appUrl, originOf, readSaved, writeSaved, type SavedConnection } from './connection.js';
 import { describeFailure } from './failure.js';
@@ -55,6 +56,8 @@ export interface Launch {
 export interface LaunchOptions {
   /** Where the remembered connection lives. */
   file: string;
+  /** This user's `~/.patch`, where a relay bridge's key is published. */
+  patchHome: string;
   ui: SetupUi;
   /** What the server calls this app in its list of devices. */
   label: string;
@@ -76,12 +79,18 @@ export interface LaunchOptions {
 
 async function bridgeFor(
   saved: SavedConnection & { connection: { mode: 'relay' } },
+  patchHome: string,
 ): Promise<Bridge> {
   const relay = saved.connection.relay;
   const connection = RelayConnection.to(relay, {
     WebSocket: WebSocket as unknown as WebSocketCtor,
   });
-  return startBridge({ connect: () => connection.session(), port: saved.connection.port });
+  const { port } = saved.connection;
+  const key = newBridgeKey();
+  const bridge = await startBridge({ connect: () => connection.session(), port, key });
+  publishBridgeKey(patchHome, port, key.value);
+  addBridgeKeyToFetch(patchHome);
+  return bridge;
 }
 
 /** Everything a remembered connection needs running on this Mac, and the page it leads to. */
@@ -99,7 +108,10 @@ async function resume(saved: SavedConnection, opts: LaunchOptions): Promise<Laun
     };
   }
   if (connection.mode === 'relay') {
-    const bridge = await bridgeFor(saved as SavedConnection & { connection: { mode: 'relay' } });
+    const bridge = await bridgeFor(
+      saved as SavedConnection & { connection: { mode: 'relay' } },
+      opts.patchHome,
+    );
     return {
       appUrl: appUrl(bridge.origin, saved.credential),
       mode: 'relay',

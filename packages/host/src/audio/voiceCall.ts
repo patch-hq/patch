@@ -7,9 +7,11 @@
 // its provider's protocol; it tells the call what happened through the
 // `VoiceCall` it is given.
 
+import type { SpeakerStamp } from '@patch/wire';
 import type { AudioSessionMode, AudioVideoFrameEvent, VoiceHandoff } from '@patch/wire/audio';
 import { ChatLookupError } from './chatLookup.js';
 import { CallFailure } from './callFailure.js';
+import { mayUseTool, SpeakerGate } from './deviceVoice.js';
 import { Keepalive } from './keepalive.js';
 import {
   MANAGER_QUICK_TOOLS,
@@ -46,6 +48,8 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   private micQueue: Array<() => void | Promise<void>> = [];
   private setupWaiter?: { resolve: () => void; reject: (err: Error) => void };
   private readonly keepalive: Keepalive;
+  /** Who is speaking and what that lets them have (deviceVoice.ts). */
+  readonly gate: SpeakerGate;
 
   constructor(
     readonly init: SessionInit,
@@ -55,7 +59,9 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     this.now = deps.now ?? Date.now;
     this.startedAt = this.now();
     this.mode = init.mode ?? 'call';
+    this.gate = deps.gate ?? SpeakerGate.unwired(init.surfaceKind, init.surfaceId);
     this.call = new VoiceAgentCall({
+      gate: this.gate,
       link: deps.link,
       sessionId: init.sessionId,
       chatId: init.chatId,
@@ -202,16 +208,20 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     return startContext;
   }
 
-  /** The instructions the voice is given: the setup's, or the Manager's, the tone, then the chat. */
+  /**
+   * The instructions the voice is given: the setup's, or the Manager's, who is speaking, the tone,
+   * then the chat. Only the owner's carry the chat and the Manager's own prompt.
+   */
   instructions(startContext: string, extra: string[] = this.deps.extra ?? []): string {
-    const manager = this.deps.manager;
+    const owner = this.gate.role === 'owner';
+    const manager = owner ? this.deps.manager : undefined;
     return voiceAgentInstructions({
       instructions: manager
         ? managerHostedInstruction(manager.voicePrompt?.(), manager.managerPrompt?.())
         : this.deps.instructions,
-      extra,
+      extra: [...extra, ...this.gate.instruction()],
       ...(this.deps.tone !== undefined ? { tone: this.deps.tone } : {}),
-      startContext,
+      startContext: owner ? startContext : '',
     });
   }
 
@@ -222,13 +232,15 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     lookBack?: boolean;
     switchChat?: boolean;
   }): DeclaredTool[] {
-    return this.call.tools({
-      provider: opts.provider,
-      handoff: opts.handoff ?? this.deps.handoff ?? 'auto',
-      lookBack: opts.lookBack ?? true,
-      switchChat: opts.switchChat ?? true,
-      ...(this.deps.manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
-    });
+    return this.call
+      .tools({
+        provider: opts.provider,
+        handoff: opts.handoff ?? this.deps.handoff ?? 'auto',
+        lookBack: opts.lookBack ?? true,
+        switchChat: opts.switchChat ?? true,
+        ...(this.deps.manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
+      })
+      .filter((t) => mayUseTool(this.gate.role, t.name));
   }
 
   /**
@@ -342,9 +354,20 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
   // --- tools -------------------------------------------------------------------------
 
   /** The voice called a tool: Patch's own, a Manager call's quick tool, or an MCP server's. */
-  async callTool(name: string, args: Record<string, unknown>): Promise<ToolOutcome> {
+  async callTool(
+    name: string,
+    args: Record<string, unknown>,
+    /** Who the reply making this call was asked for, from an engine that asks for its replies. */
+    asked?: SpeakerStamp,
+  ): Promise<ToolOutcome> {
+    // Decided here, not by the model: a tool call that arrives anyway never runs.
+    const refused = this.gate.refusal(name, asked);
+    if (refused !== null) {
+      this.log('tool refused for this speaker', { tool: name, args }, 'warn');
+      return { result: refused, isError: true };
+    }
     if (this.call.handles(name))
-      return { result: await this.call.runTool(name, args), isError: false };
+      return { result: await this.call.runTool(name, args, asked), isError: false };
     const manager = this.deps.manager;
     if (!manager || !MANAGER_QUICK_TOOL_NAMES.has(name)) {
       this.failure.report(
@@ -366,6 +389,11 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     }
   }
 
+  /** A spoken yes or no answers a waiting permission, from the owner alone. */
+  answerPermission(words: string): void {
+    if (this.gate.acting === 'owner') this.deps.link.answerPermission(this.call.chatId, words);
+  }
+
   // --- the rest of VoiceSessionLike ----------------------------------------------------
 
   engineCosting(): EngineCosting {
@@ -380,7 +408,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     text: string,
     opts: { handoffSettled?: boolean; afterHangup?: string } = {},
   ): boolean {
-    if (this.adapter.acceptsPush?.(opts) === false) return false;
+    if (!this.call.mayPush(opts.handoffSettled === true)) return false;
     this.call.push(text, opts);
     return true;
   }

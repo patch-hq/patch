@@ -87,10 +87,16 @@ describe('ChatDecisionCards', () => {
     expect(screen.getByTestId('decision-next')).toHaveProperty('disabled', true);
   });
 
-  it('lays out the title, context, image, refs and draft', () => {
+  it('lays out the title, context, image, refs and draft', async () => {
     render(<ChatDecisionCards chatId="c1" decisions={[yesno]} />);
     expect(screen.getByTestId('decision-context').textContent).toContain('£64');
     expect(screen.getAllByTestId('decision-image')).toHaveLength(1);
+    await waitFor(() =>
+      expect(screen.getByTestId('decision-image').querySelector('img')).toHaveAttribute(
+        'src',
+        '/api/chats/c1/artifact/a?link=test',
+      ),
+    );
     const refs = screen.getAllByTestId('decision-ref');
     expect(refs[0]!.getAttribute('href')).toBe('https://example.com/p');
     expect(refs[0]!.getAttribute('target')).toBe('_blank');

@@ -2,47 +2,47 @@
   "chats list": [
     {
       "method": "GET",
-      "path": "/internal/chats?callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+      "path": "/internal/chats"
     }
   ],
   "chats list --archived only": [
     {
       "method": "GET",
-      "path": "/internal/chats?scope=archived&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+      "path": "/internal/chats?scope=archived"
     }
   ],
   "chats list --archived include": [
     {
       "method": "GET",
-      "path": "/internal/chats?scope=all&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+      "path": "/internal/chats?scope=all"
     }
   ],
   "chats peek 01ARZ3NDEKTSV4RRFFQ69G5FAV --limit 5": [
     {
       "method": "GET",
-      "path": "/internal/peek/01ARZ3NDEKTSV4RRFFQ69G5FAV?callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY&limit=5"
+      "path": "/internal/peek/01ARZ3NDEKTSV4RRFFQ69G5FAV?limit=5"
     }
   ],
   "chats history 01ARZ3NDEKTSV4RRFFQ69G5FAV --from-seq 3 --limit 4": [
     {
       "method": "GET",
-      "path": "/internal/history/01ARZ3NDEKTSV4RRFFQ69G5FAV?callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY&fromSeq=3&limit=4"
+      "path": "/internal/history/01ARZ3NDEKTSV4RRFFQ69G5FAV?fromSeq=3&limit=4"
     }
   ],
   "chats get 01ARZ3NDEKTSV4RRFFQ69G5FAV": [
     {
       "method": "GET",
-      "path": "/internal/chats?scope=all&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+      "path": "/internal/chats?scope=all"
     }
   ],
   "chats peek 01ARZ3": [
     {
       "method": "GET",
-      "path": "/internal/chats?scope=all&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+      "path": "/internal/chats?scope=all"
     },
     {
       "method": "GET",
-      "path": "/internal/peek/01ARZ3NDEKTSV4RRFFQ69G5FAV?callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+      "path": "/internal/peek/01ARZ3NDEKTSV4RRFFQ69G5FAV"
     }
   ],
   "chats spawn /tmp --prompt hi --name n --hidden --account acc --model m --dangerously-skip-permissions": [
@@ -67,7 +67,6 @@
       "body": {
         "chatId": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
         "message": "hello",
-        "callerChatId": "01BX5ZZKBKACTAV9WEVGEMMVRY",
         "confirmArchived": true
       }
     }
@@ -120,7 +119,7 @@
   "list --active": [
     {
       "method": "GET",
-      "path": "/internal/chats?scope=all&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+      "path": "/internal/chats?scope=all"
     }
   ],
   "send 01ARZ3NDEKTSV4RRFFQ69G5FAV hello": [
@@ -129,15 +128,14 @@
       "path": "/internal/send-to",
       "body": {
         "chatId": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-        "message": "hello",
-        "callerChatId": "01BX5ZZKBKACTAV9WEVGEMMVRY"
+        "message": "hello"
       }
     }
   ],
   "history 01ARZ3NDEKTSV4RRFFQ69G5FAV --limit 2": [
     {
       "method": "GET",
-      "path": "/internal/history/01ARZ3NDEKTSV4RRFFQ69G5FAV?callerChatId=cli"
+      "path": "/internal/history/01ARZ3NDEKTSV4RRFFQ69G5FAV"
     }
   ],
   "stop 01ARZ3NDEKTSV4RRFFQ69G5FAV": [
@@ -161,7 +159,7 @@
   "threads list": [
     {
       "method": "GET",
-      "path": "/internal/chats?callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+      "path": "/internal/chats"
     }
   ],
   "threads send-to manager hello": [
@@ -170,15 +168,14 @@
       "path": "/internal/send-to",
       "body": {
         "chatId": "thread_manager",
-        "message": "hello",
-        "callerChatId": "01BX5ZZKBKACTAV9WEVGEMMVRY"
+        "message": "hello"
       }
     }
   ],
   "activity --since 1000 --until 2000 --messages-cursor 5 --sessions --sessions-cursor 6 --limit 7": [
     {
       "method": "GET",
-      "path": "/internal/activity?since=1000&until=2000&messagesCursor=5&includeSessions=true&sessionsCursor=6&limit=7&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
+      "path": "/internal/activity?since=1000&until=2000&messagesCursor=5&includeSessions=true&sessionsCursor=6&limit=7"
     }
   ],
   "jobs list": [

@@ -7,12 +7,12 @@ import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
+import { testChatToken } from './helpers/controlDeps.js';
 
 async function listTools() {
   const server = buildPatchToolsServer({
     hostSocketPath: '/dev/null',
-    chatId: 'test-chat',
-    localKey: 'test-key',
+    chatToken: testChatToken('test-chat'),
   });
   const [c, s] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0.0.0' });

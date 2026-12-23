@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { delegateList, delegateSend, delegateStart, delegateStop } from '@patch/wire/control';
 import type { Daemon } from '../chatRunner.js';
-import { parse, refuse, viaChat } from './errors.js';
+import { callerChat } from './caller.js';
+import { refuse, viaChat } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import type { RouteKit } from './kit.js';
 import { spawnAccount } from './spawn.js';
@@ -24,8 +25,9 @@ export function registerDelegates(app: FastifyInstance, kit: RouteKit, deps: Del
   };
 
   // Creates a durable subagent chat under the caller.
-  kit.route(app, delegateStart, async ({ body, reply }) => {
-    const { chatId, prompt, title, model, folder, account, disallowedTools, wait, callId } = body;
+  kit.route(app, delegateStart, async ({ body, req, reply }) => {
+    const chatId = callerChat(req);
+    const { prompt, title, model, folder, account, disallowedTools, wait, callId } = body;
     if (daemon.delegates.isDelegate(chatId)) {
       throw refuse(
         403,
@@ -54,10 +56,10 @@ export function registerDelegates(app: FastifyInstance, kit: RouteKit, deps: Del
   });
 
   // A follow-up to one of the caller's own subagents.
-  kit.route(app, delegateSend, async ({ body: { chatId, id, message, wait }, reply }) => {
+  kit.route(app, delegateSend, async ({ body: { id, message, wait }, req, reply }) => {
     try {
       const { result } = await daemon.delegates.send({
-        parentChatId: chatId,
+        parentChatId: callerChat(req),
         id,
         message,
         ...(wait ? { wait } : {}),
@@ -73,15 +75,13 @@ export function registerDelegates(app: FastifyInstance, kit: RouteKit, deps: Del
   });
 
   // Every subagent the caller has created.
-  kit.route(app, delegateList, async ({ query }) => {
-    const input = parse(delegateList.query, query);
-    const delegates = daemon.delegates.listAll(input.chatId);
-    return { delegates };
-  });
+  kit.route(app, delegateList, async ({ req }) => ({
+    delegates: daemon.delegates.listAll(callerChat(req)),
+  }));
 
   // Stops one of the caller's own subagents.
-  kit.route(app, delegateStop, async ({ body: input }) => {
-    const stopped = await daemon.delegates.stop(input.chatId, input.id);
+  kit.route(app, delegateStop, async ({ body: input, req }) => {
+    const stopped = await daemon.delegates.stop(callerChat(req), input.id);
     return { ok: true, stopped };
   });
 }

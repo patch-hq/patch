@@ -691,6 +691,11 @@ async function buildTarget(t, ctx) {
   );
   await bundle(
     esb,
+    join(DAEMON, 'src', 'bin', 'mcp-pool-proxy.ts'),
+    join(outDir, 'bin', 'mcp-pool-proxy.js'),
+  );
+  await bundle(
+    esb,
     join(DAEMON, 'src', 'bin', 'turn-runner.ts'),
     join(outDir, 'bin', 'turn-runner.js'),
   );

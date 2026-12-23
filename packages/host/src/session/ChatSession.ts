@@ -19,7 +19,7 @@ import type {
   SessionMessage,
 } from '../providers/session.js';
 import type { Ledger, LedgerEntry, TurnMeta } from './ledger.js';
-import { messageUuid } from './ledger.js';
+import { isRestrictedEntry, messageUuid } from './ledger.js';
 import { specHash, type SessionSpec } from './spec.js';
 import { andThen, type MaybeAsync } from './maybeAsync.js';
 
@@ -94,7 +94,7 @@ export interface ChatSessionDeps {
   /** Start the process. Called only with no process running; `abort` is fired by a stop that comes before it is up. */
   start(abort: AbortController, go: { accountId: string | undefined }): Promise<StartedProcess>;
   /** The live-changeable settings the chat wants now. */
-  wantedLive(): LiveSettings;
+  wantedLive(entry: LedgerEntry): LiveSettings;
   /** What a process must have been started with to be given this message. */
   wantedSpec(entry: LedgerEntry): SessionSpec;
   /** Whether the chat's log already holds this localId. */
@@ -457,11 +457,11 @@ export class ChatSession {
   private flush(launched = false): void {
     const proc = this.current!;
     const owed = this.deps.ledger.in('accepted');
-    if (owed.length > 0) this.applyLive(proc);
     let handed = 0;
     for (const entry of owed) {
       if (!(launched && handed === 0) && this.needsOther(entry, proc)) break;
       if (this.mustHold(entry, proc)) break;
+      this.applyLive(proc, entry);
       const working = this.deps.ledger.in('handed', 'started').length > 0;
       const said = (working ? entry.turn.whileWorking : entry.turn.whenIdle) ?? '';
       const after = entry.turn.after ?? '';
@@ -478,14 +478,19 @@ export class ChatSession {
 
   /** The agent is working on something and cannot take this message into it: it waits in the ledger for the agent to be idle. */
   private mustHold(entry: LedgerEntry, proc: StartedProcess): boolean {
-    if (entry.mode === 'now' || this.deps.ledger.in('handed', 'started').length === 0) return false;
+    const working = this.deps.ledger.in('handed', 'started');
+    if (working.length === 0) return false;
+    // A restricted turn is neither joined nor joins; a person's "now" still cuts one short.
+    if (isRestrictedEntry(entry)) return true;
+    if (entry.mode === 'now') return false;
+    if (working.some(isRestrictedEntry)) return true;
     const { takes } = proc.provider;
     return !takes.steer || (entry.mode === 'afterTurn' && !takes.afterTurn);
   }
 
   /** A model or permission mode changed since the process last heard of it: it is told before the next message. */
-  private applyLive(proc: StartedProcess): void {
-    const want = this.deps.wantedLive();
+  private applyLive(proc: StartedProcess, entry: LedgerEntry): void {
+    const want = this.deps.wantedLive(entry);
     const changed: LiveSettings = {
       ...(want.model !== undefined && want.model !== proc.live.model ? { model: want.model } : {}),
       ...(want.permissionMode !== undefined && want.permissionMode !== proc.live.permissionMode

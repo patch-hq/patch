@@ -2,7 +2,8 @@
   "app": {
     ".": "dev.patchhq.app",
     "Contents/Frameworks/Patch Helper.app": "dev.patchhq.app.helper",
-    "Contents/Resources/bin/patch-audio": "patch-audio"
+    "Contents/Resources/bin/patch-audio": "patch-audio",
+    "Contents/Resources/node/bin/node": "dev.patchhq.app.node"
   },
   "host": {
     "Patch Host.app": "io.github.patch-hq.host",

@@ -2,6 +2,7 @@ import { Daemon } from '../chatRunner.js';
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import { FolderRegistry } from '../folders.js';
+import type { FolderTrust } from '../folderTrust.js';
 import { draftGoalFor } from '../goalDraft.js';
 import { ModelCatalog } from '../modelCatalog.js';
 
@@ -11,6 +12,7 @@ export async function handleSkillsRequest(
   event: import('@patch/wire').PatchSkillsRequestEvent,
   sender: (e: WireEvent) => void,
   logger: Logger,
+  folderTrust: Pick<FolderTrust, 'isTrusted'>,
 ): Promise<void> {
   const { readdirSync, existsSync, statSync, readFileSync } = await import('node:fs');
   const { resolve: pathResolve, join } = await import('node:path');
@@ -52,7 +54,10 @@ export async function handleSkillsRequest(
   try {
     // Project skills first, so the project's copy wins.
     const paths: Record<string, string> = {};
-    for (const [name, file] of skillDirs(folder, home).flatMap(skillsIn)) {
+    for (const [name, file] of skillDirs(
+      folderTrust.isTrusted(folder) ? folder : undefined,
+      home,
+    ).flatMap(skillsIn)) {
       paths[name] ??= file;
     }
     const names = Object.keys(paths).sort();

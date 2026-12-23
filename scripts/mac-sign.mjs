@@ -36,6 +36,7 @@ import { isMain } from './lib/is-main.mjs';
 
 const REPO_ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..');
 const APP_ENTITLEMENTS = join(REPO_ROOT, 'packages/desktop/build/entitlements.mac.plist');
+const NODE_ENTITLEMENTS = join(REPO_ROOT, 'packages/desktop/build/entitlements.node.plist');
 const HOST_ENTITLEMENTS = join(REPO_ROOT, 'packages/host/installer/host-entitlements.plist');
 
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' });
@@ -85,6 +86,16 @@ function codesign(path, { identifier, entitlements } = {}) {
     process.env.IDENTITY,
     path,
   ]);
+}
+
+/**
+ * What one file in the app is signed with. The Node that runs this Mac's server gets its
+ * own, smaller entitlements (no microphone or camera), as after-pack.cjs signs it.
+ */
+export function appSigning(app, path) {
+  return path === join(app, 'Contents', 'Resources', 'node', 'bin', 'node')
+    ? { identifier: 'dev.patchhq.app.node', entitlements: NODE_ENTITLEMENTS }
+    : { entitlements: APP_ENTITLEMENTS };
 }
 
 /**
@@ -168,7 +179,9 @@ export function latestMacYml(version, files, releaseDate) {
   );
   return (
     `version: ${version}\nfiles:\n${entries.join('')}` +
-    `path: ${files[0].name}\nsha512: ${files[0].sha512}\nreleaseDate: '${releaseDate}'\n`
+    `path: ${files[0].name}\nsha512: ${files[0].sha512}\nreleaseDate: '${releaseDate}'\n` +
+    // The Darwin version of macOS 13, as dist.cjs writes it: an older Mac keeps its app.
+    "minimumSystemVersion: '22.0.0'\n"
   );
 }
 
@@ -232,7 +245,7 @@ async function signApp(from, out, hostOut, manifest) {
   }
   copyFileSync(join(hostOut, 'host-latest-darwin-arm64.json'), join(carried, 'host-latest.json'));
 
-  for (const path of signTargets(app)) codesign(path, { entitlements: APP_ENTITLEMENTS });
+  for (const path of signTargets(app)) codesign(path, appSigning(app, path));
   codesign(app, { entitlements: APP_ENTITLEMENTS });
   run('codesign', ['--verify', '--deep', '--strict', app]);
   checkRequirements(app, 'app');

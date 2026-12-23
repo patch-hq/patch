@@ -36,9 +36,11 @@ describe('sign-in by approval', () => {
       expect.stringMatching(
         /^POST .*\/api\/auth\/signin\/request .*"clientType":"surface-web".*"label":"Laptop"/,
       ),
-      'GET /api/auth/signin/s1/state?secret=sec ',
+      'GET /api/auth/signin/s1/state ',
       'POST /api/auth/signin/s1/redeem {"secret":"sec","code":"123456"}',
     ]);
+    const [, poll] = fetchMock.mock.calls[1]!;
+    expect(new Headers(poll.headers as HeadersInit).get('x-signin-secret')).toBe('sec');
   });
 });
 

@@ -8,7 +8,7 @@ import { harnessOfSessionId, HARNESS_TRAITS } from '../harnesses.js';
 import { chatDirOf } from '../meta.js';
 import type { SdkRunOptions } from '../sdkBackend.js';
 import type { LedgerEntry } from '../session/ledger.js';
-import type { SessionSpec } from '../session/spec.js';
+import { CONTROL_CONTRACT, type SessionSpec } from '../session/spec.js';
 import type { StartedProcess } from '../session/ChatSession.js';
 import { CapabilityUnsupportedError } from './errors.js';
 import type { ChatContext, ChatOpts } from './context.js';
@@ -57,24 +57,25 @@ export function wantedSpec(
     resumeSessionId:
       fork?.fromSessionId ?? host.branches.ownSessionOf(chatId, track) ?? liveSessionId,
     fork,
-    settingSources: undefined,
+    settingSources: host.folderTrust.settingSources(state.folder),
     effort: state.effort,
     agent: parseAcpModel(state.model)?.agentId,
+    controlContract: CONTROL_CONTRACT,
   };
 }
 
 /**
  * Get the credential and start the branch's process, for a first message that may fork, or take over the
- * runner a previous host left (`survivorId`).
+ * runner a previous host left (`survivor`, as its directory records it).
  */
 export async function startProcess(
   host: ProcessHost,
   req: RunRequest,
   branch: ProcessBranch,
-  first: { uuid: string; fork: LedgerEntry['turn']['fork'] },
+  first: { uuid: string; fork: LedgerEntry['turn']['fork']; restricted: boolean },
   abort: AbortController,
   accountId: string | undefined,
-  survivorId?: string,
+  survivor?: { localId: string; controlContract: number },
 ): Promise<
   StartedProcess & {
     newSessionId: string | undefined;
@@ -84,7 +85,7 @@ export async function startProcess(
   }
 > {
   const { chatId } = req;
-  const { state, oauth } = await host.preflight.clearStart(req, accountId, survivorId);
+  const { state, oauth } = await host.preflight.clearStart(req, accountId, survivor?.localId);
   const harness: HarnessId = host.chatState.harnessOf(chatId);
   const { fork } = first;
   if (chatId === SPECIAL_THREAD_IDS.manager && !modelHasCapability(state.model, 'systemPrompt'))
@@ -110,12 +111,17 @@ export async function startProcess(
     fork,
     prompt: '',
     abort,
-    durableId: survivorId ?? randomUUID(),
+    durableId: survivor?.localId ?? randomUUID(),
     capture: (input) => {
       captured = input;
     },
   };
-  const permissionMode = host.permissionMode.forTurn(chatId, state.model, oauth.accessToken);
+  const permissionMode = host.permissionMode.forTurn(
+    chatId,
+    state.model,
+    oauth.accessToken,
+    first.restricted,
+  );
   const opts: SdkRunOptions = await buildSdkOptions(host, subject, {
     state,
     oauth,
@@ -140,6 +146,7 @@ export async function startProcess(
     spec: {
       ...wantedSpec(host, chatId, branch.track, undefined, undefined),
       resumeSessionId: minted ?? resumeId,
+      controlContract: survivor?.controlContract ?? CONTROL_CONTRACT,
     },
     live: { ...(state.model !== undefined ? { model: state.model } : {}), permissionMode },
     ...(oauth.expiresAt !== undefined ? { credentialExpiresAt: oauth.expiresAt } : {}),

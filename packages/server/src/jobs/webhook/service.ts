@@ -4,6 +4,7 @@
 // (a chat's tools), so the rules cannot differ between them. A chat's call
 // carries its id and is checked against the access list; the user's does not.
 
+import { withoutSecrets } from './redact.js';
 import { randomBytes } from 'node:crypto';
 import { ulid } from 'ulid';
 import {
@@ -25,7 +26,7 @@ import {
 } from '@patch/wire/jobs';
 import type { JobsInterface } from '../types.js';
 import { JobValidationError } from '../validate.js';
-import type { AddressBook } from './addresses.js';
+import type { AddressBook, ChangedBy } from './addresses.js';
 import type { AccessStore } from './access.js';
 import type { Subscription } from './subscriptions.js';
 import { RequestQueryError, type RequestLog } from './requests.js';
@@ -241,7 +242,10 @@ export class WebhookService {
   }
 
   /** A new webhook on its own, with a generated secret where a check needs one. */
-  createAddress(body: WebhookAddressCreate): { address: WebhookAddressView; secret?: string } {
+  createAddress(
+    body: WebhookAddressCreate,
+    by: ChangedBy = { person: false },
+  ): { address: WebhookAddressView; secret?: string } {
     const { check, preset, handshake: presetHandshake } = this.checkFor(body);
     const handshake = body.handshake ?? presetHandshake;
     if (body.handshake !== undefined && body.check === undefined) {
@@ -254,15 +258,18 @@ export class WebhookService {
       body.secret ??
       (check.type === 'none' || handshake?.type === 'saveSecret' ? undefined : this.makeSecret());
     try {
-      const address = this.deps.jobs.createStandaloneAddress({
-        id: `a_${(this.deps.idGenerator ?? ulid)()}`,
-        name: body.name.trim(),
-        ...(preset !== undefined ? { preset } : {}),
-        ...(secret !== undefined ? { secret } : {}),
-        check,
-        ...(handshake ? { handshake } : {}),
-        ...(body.groups ? { groups: body.groups } : {}),
-      });
+      const address = this.deps.jobs.createStandaloneAddress(
+        {
+          id: `a_${(this.deps.idGenerator ?? ulid)()}`,
+          name: body.name.trim(),
+          ...(preset !== undefined ? { preset } : {}),
+          ...(secret !== undefined ? { secret } : {}),
+          check,
+          ...(handshake ? { handshake } : {}),
+          ...(body.groups ? { groups: body.groups } : {}),
+        },
+        by,
+      );
       return { address, ...(secret !== undefined ? { secret } : {}) };
     } catch (err) {
       throw asServiceError(err);
@@ -310,6 +317,7 @@ export class WebhookService {
   rotate(
     id: string,
     keepOldFor: KeepOldFor = 'none',
+    by: ChangedBy = { person: false },
   ): { address: WebhookAddressView; secret: string } {
     const current = this.resolveAddress(id);
     if (current.check.type === 'none') {
@@ -322,6 +330,7 @@ export class WebhookService {
         current.id,
         secret,
         keep > 0 ? this.nowMs() + keep : null,
+        by,
       );
       return { address, secret };
     } catch (err) {
@@ -349,12 +358,16 @@ export class WebhookService {
   }
 
   /** Put an address in exactly these groups. */
-  setAddressGroups(id: string, groupIds: string[]): WebhookAddressView {
+  setAddressGroups(
+    id: string,
+    groupIds: string[],
+    by: ChangedBy = { person: false },
+  ): WebhookAddressView {
     const a = this.resolveAddress(id);
     const want = new Set(groupIds);
     const have = new Set(a.groups ?? []);
     try {
-      for (const g of want) if (!have.has(g)) this.deps.jobs.addToGroup(g, [a.id]);
+      for (const g of want) if (!have.has(g)) this.deps.jobs.addToGroup(g, [a.id], by);
       for (const g of have) if (!want.has(g)) this.deps.jobs.removeFromGroup(g, [a.id]);
     } catch (err) {
       throw asServiceError(err);
@@ -401,23 +414,38 @@ export class WebhookService {
 
   // ---- the request log ----------------------------------------------------
 
-  async requestsOfAddress(ref: string, query: WebhookRequestQuery): Promise<WebhookRequestPage> {
+  async requestsOfAddress(
+    ref: string,
+    query: WebhookRequestQuery,
+    by: ChangedBy = { person: false },
+  ): Promise<WebhookRequestPage> {
     const a = this.resolveAddress(ref);
-    return this.readLog([a], query);
+    return this.readLog([a], query, by);
   }
 
-  async requestsOfGroup(ref: string, query: WebhookRequestQuery): Promise<WebhookRequestPage> {
+  async requestsOfGroup(
+    ref: string,
+    query: WebhookRequestQuery,
+    by: ChangedBy = { person: false },
+  ): Promise<WebhookRequestPage> {
     const g = this.resolveGroup(ref);
     const addresses = this.deps.jobs.listAddresses().filter((a) => a.groups?.includes(g.id));
-    return this.readLog(addresses, query);
+    return this.readLog(addresses, query, by);
   }
 
   private async readLog(
     addresses: WebhookAddressView[],
     query: WebhookRequestQuery,
+    by: ChangedBy,
   ): Promise<WebhookRequestPage> {
     try {
-      return await this.deps.requests.read(addresses, query);
+      return await this.deps.requests.read(
+        addresses,
+        query,
+        by.person
+          ? undefined
+          : (r) => withoutSecrets(r, addresses.find((a) => a.id === r.addressId) ?? null),
+      );
     } catch (err) {
       if (err instanceof RequestQueryError)
         throw new WebhookServiceError('invalid_input', err.message);
@@ -425,10 +453,11 @@ export class WebhookService {
     }
   }
 
-  getRequest(id: string): WebhookRequest {
-    const r = this.deps.requests.get(id);
-    if (!r) throw new WebhookServiceError('not_found', `no request ${id}`);
-    const a = this.deps.jobs.getAddress(r.addressId);
+  getRequest(id: string, by: ChangedBy = { person: false }): WebhookRequest {
+    const found = this.deps.requests.get(id);
+    if (!found) throw new WebhookServiceError('not_found', `no request ${id}`);
+    const a = this.deps.jobs.getAddress(found.addressId);
+    const r = by.person ? found : withoutSecrets(found, a);
     return a ? { ...r, addressName: a.name } : r;
   }
 
@@ -470,6 +499,7 @@ export class WebhookService {
     target: Target,
     filter: string,
     description: string,
+    restricted?: true,
   ): { subscription: WebhookSubscription; pending: boolean; target: { id: string; name: string } } {
     const resolved =
       target.kind === 'webhook' ? this.resolveAddress(target.id) : this.resolveGroup(target.id);
@@ -478,7 +508,7 @@ export class WebhookService {
       sub = this.deps.jobs.subscribe(
         chatId,
         { type: 'webhook', [target.kind === 'webhook' ? 'address' : 'group']: resolved.id },
-        { filter, line: description },
+        { filter, line: description, restricted },
       );
     } catch (err) {
       throw asServiceError(err);
@@ -493,7 +523,11 @@ export class WebhookService {
   updateSubscription(
     chatId: string,
     id: string,
-    change: { filter?: string | undefined; description?: string | undefined },
+    change: {
+      filter?: string | undefined;
+      description?: string | undefined;
+      restricted?: true | undefined;
+    },
   ): WebhookSubscription {
     const sub = this.subscriptionOf(chatId, id);
     try {
@@ -501,6 +535,7 @@ export class WebhookService {
         this.deps.jobs.resubscribe(sub, {
           ...(change.filter !== undefined ? { filter: change.filter } : {}),
           ...(change.description !== undefined ? { line: change.description } : {}),
+          restricted: change.restricted,
         }),
       );
     } catch (err) {

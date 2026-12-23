@@ -91,6 +91,12 @@ export const jobsApi = {
     request<{ subscriptions: import('@patch/wire/jobs').WebhookSubscriptionRow[] }>(
       '/api/webhook-subscriptions',
     ),
+  /** A person's grant or revocation of full access to what outside content starts. */
+  setOutsideAccess: (id: string, full: boolean) =>
+    request<{ full: boolean }>(`/api/jobs/${encodeURIComponent(id)}/outside-access`, {
+      method: 'PUT',
+      body: { full },
+    }),
   unsubscribeWebhook: (id: string) =>
     request<{ state: 'gone' }>(`/api/webhook-subscriptions/${encodeURIComponent(id)}`, {
       method: 'DELETE',

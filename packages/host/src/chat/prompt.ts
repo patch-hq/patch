@@ -17,6 +17,7 @@ import {
 } from '@patch/wire/rows';
 import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
 import type { ChatState } from '../chatState.js';
+import type { FolderTrust } from '../folderTrust.js';
 import { prefixKeepingCommandFirst } from '../leadCommand.js';
 import { noteBlock, noteFor, splitLeadingNotes } from '../notes.js';
 import { discoverSkills } from '../projectSkills.js';
@@ -100,6 +101,7 @@ export interface PromptInput {
 
 export interface PromptHost {
   now(): number;
+  readonly folderTrust: Pick<FolderTrust, 'isTrusted'>;
   /** The host's own rewrite of the input, when it has one. */
   rewrite(): string | undefined;
   /** A side branch's conclusion owed to this turn (spec/04 § Send back). */
@@ -130,14 +132,15 @@ const LEADING_COMMAND = /^\/([A-Za-z0-9][\w:-]*)(?=\s|$)/;
  * left to Claude Code's own expansion. In-memory, so the first run after a
  * host restart counts as a first run.
  */
-function skillRerunNote(state: ChatState, message: string): string | undefined {
+function skillRerunNote(host: PromptHost, state: ChatState, message: string): string | undefined {
   const name = LEADING_COMMAND.exec(message)?.[1];
   if (name === undefined) return undefined;
   if (!state.skillsRun.has(name)) {
     state.skillsRun.add(name);
     return undefined;
   }
-  const skill = discoverSkills(state.folder).find((s) => s.name === name);
+  const folder = host.folderTrust.isTrusted(state.folder) ? state.folder : undefined;
+  const skill = discoverSkills(folder).find((s) => s.name === name);
   if (skill === undefined) return undefined;
   return skillRerunBlock(name, readFileSync(skill.file, 'utf8'));
 }
@@ -154,7 +157,7 @@ export function skillRerunBlock(name: string, content: string): string {
 function reminders(host: PromptHost, state: ChatState, input: PromptInput): string[] {
   const out: string[] = [];
   const now = host.now();
-  const rerun = skillRerunNote(state, input.message);
+  const rerun = skillRerunNote(host, state, input.message);
   if (rerun !== undefined) out.push(rerun);
   // spec/02 § Task list — the user edited the list from a surface; the agent's own TodoWrite
   // state cannot be written from out here, so it is told once per edit.
