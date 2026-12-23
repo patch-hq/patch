@@ -177,10 +177,9 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
         }
         throw e;
       }
+      const event = isHostSide(caller) ? shared.heldView() : shared.changedEvent();
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- dropping `type` from the broadcast event shape, not using it
-      const { type: _type, ...state } = isHostSide(caller)
-        ? shared.heldView()
-        : shared.changedEvent();
+      const { type: _type, ...state } = event;
       // A voice-only app is shown the settings a call reads and no more (spec/07 § What its credential can do).
       if (isVoiceOnly(caller)) {
         return reply
