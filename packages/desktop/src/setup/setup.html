@@ -741,7 +741,7 @@
                   maxlength="1"
                   autocomplete="off"
                   spellcheck="false"
-                  aria-label="Character 1 of 6"
+                  aria-label="Character 1 of 8"
                   placeholder=" "
                 /><input
                   type="text"
@@ -752,7 +752,7 @@
                   maxlength="1"
                   autocomplete="off"
                   spellcheck="false"
-                  aria-label="Character 2 of 6"
+                  aria-label="Character 2 of 8"
                   placeholder=" "
                 /><input
                   type="text"
@@ -763,7 +763,7 @@
                   maxlength="1"
                   autocomplete="off"
                   spellcheck="false"
-                  aria-label="Character 3 of 6"
+                  aria-label="Character 3 of 8"
                   placeholder=" "
                 /><span class="sep">–</span
                 ><input
@@ -775,7 +775,7 @@
                   maxlength="1"
                   autocomplete="off"
                   spellcheck="false"
-                  aria-label="Character 4 of 6"
+                  aria-label="Character 4 of 8"
                   placeholder=" "
                 /><input
                   type="text"
@@ -786,7 +786,7 @@
                   maxlength="1"
                   autocomplete="off"
                   spellcheck="false"
-                  aria-label="Character 5 of 6"
+                  aria-label="Character 5 of 8"
                   placeholder=" "
                 /><input
                   type="text"
@@ -797,7 +797,29 @@
                   maxlength="1"
                   autocomplete="off"
                   spellcheck="false"
-                  aria-label="Character 6 of 6"
+                  aria-label="Character 6 of 8"
+                  placeholder=" "
+                /><input
+                  type="text"
+                  id="c6"
+                  data-testid="code-6"
+                  class="cbox"
+                  inputmode="text"
+                  maxlength="1"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Character 7 of 8"
+                  placeholder=" "
+                /><input
+                  type="text"
+                  id="c7"
+                  data-testid="code-7"
+                  class="cbox"
+                  inputmode="text"
+                  maxlength="1"
+                  autocomplete="off"
+                  spellcheck="false"
+                  aria-label="Character 8 of 8"
                   placeholder=" "
                 />
               </div>
@@ -1004,9 +1026,9 @@
       });
 
       // ---- Add to my Patch ----
-      // Six characters from the alphabet Patch uses (no 0, O, 1, I or L), in boxes.
+      // Eight characters from the alphabet Patch uses (no 0, O, 1, I or L), in boxes.
       const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-      const boxes = [0, 1, 2, 3, 4, 5].map((i) => $('c' + i));
+      const boxes = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => $('c' + i));
       // What the other computer is told to run; no code is in it, it prints one.
       const INSTALL_COMMAND =
         'curl -fsSL https://github.com/patch-hq/patch/releases/latest/download/install.sh | sh';
@@ -1050,16 +1072,16 @@
         }, 2000);
       });
       function focusCode() {
-        (pasting ? $('pairing-code') : (boxes.find((b) => b.value === '') ?? boxes[5])).focus();
+        (pasting ? $('pairing-code') : (boxes.find((b) => b.value === '') ?? boxes[7])).focus();
       }
       function syncConnect() {
         $('connect').disabled = pasting
           ? $('pairing-code').value.trim() === ''
-          : typed().length !== 6;
+          : typed().length !== 8;
       }
       function fill(chars, from) {
-        chars.slice(0, 6 - from).forEach((c, k) => (boxes[from + k].value = c));
-        boxes[Math.min(from + chars.length, 5)].focus();
+        chars.slice(0, 8 - from).forEach((c, k) => (boxes[from + k].value = c));
+        boxes[Math.min(from + chars.length, 7)].focus();
         syncConnect();
       }
       boxes.forEach((box, i) => {
@@ -1075,12 +1097,12 @@
             boxes[i - 1].focus();
             syncConnect();
           } else if (e.key === 'ArrowLeft' && i > 0) boxes[i - 1].focus();
-          else if (e.key === 'ArrowRight' && i < 5) boxes[i + 1].focus();
+          else if (e.key === 'ArrowRight' && i < 7) boxes[i + 1].focus();
         });
         box.addEventListener('paste', (e) => {
           e.preventDefault();
           const chars = clean(e.clipboardData.getData('text'));
-          if (chars.length > 0) fill(chars, chars.length >= 6 ? 0 : i);
+          if (chars.length > 0) fill(chars, chars.length >= 8 ? 0 : i);
         });
         box.addEventListener('focus', () => box.select());
       });
@@ -1103,7 +1125,9 @@
           if (input === '') return formError('Paste the pairing code.');
           choice = { kind: 'remote', input, host };
         } else {
-          if (typed().length !== 6) return formError('A code is six characters, like 7KQ–M4X.');
+          if (typed().length !== 8) {
+            return formError('A code is eight characters, like 7KQ–M4X2P.');
+          }
           choice = { kind: 'code', code: typed(), host };
         }
         lastForm = 'join';

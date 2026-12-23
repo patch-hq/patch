@@ -2,9 +2,10 @@
 # Install route 1 (spec/02 § Installation): a single shell command, on any
 # host that has a shell.
 #
-#   curl -fsSL https://<server>/api/daemon/install.sh | sh -s -- --join <code>
+#   curl -fsSL https://<server>/api/daemon/install.sh | PATCH_JOIN_CODE='<code>' sh
 #
-# `--join` is the code in an Add a computer or server command. When the server
+# `PATCH_JOIN_CODE` is the code in an Add a computer or server command. It is read from the
+# environment and never taken as an argument, which every user of the machine can read. When the server
 # has no public address the code names a relay instead, and this script is the
 # release's own copy (`.../releases/download/<release>/install-host.sh`): it
 # fetches the host build from that release, and the installer then registers
@@ -21,14 +22,16 @@ set -eu
 
 SERVER_URL="${PATCH_SERVER_URL:-@@PATCH_SERVER_URL@@}"
 RELEASE_REPO="patch-hq/patch"
-JOIN=""
+JOIN="${PATCH_JOIN_CODE:-}"
 for a in "$@"; do
   case "$a" in
+    --join | --code)
+      echo "patch install: a code is no longer taken on the command line, where other users of this machine can read it. Copy a fresh command from Add a computer or server and run it as it is." >&2
+      exit 64
+      ;;
     --server) NEXT_IS_SERVER=1 ;;
-    --join) NEXT_IS_JOIN=1 ;;
     *)
       if [ "${NEXT_IS_SERVER:-0}" = "1" ]; then SERVER_URL="$a"; NEXT_IS_SERVER=0; fi
-      if [ "${NEXT_IS_JOIN:-0}" = "1" ]; then JOIN="$a"; NEXT_IS_JOIN=0; fi
       ;;
   esac
 done

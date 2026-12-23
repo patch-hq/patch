@@ -11,6 +11,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./typed-code": {
+      "types": "./dist/typed-code.d.ts",
+      "import": "./dist/typed-code.js",
+      "default": "./dist/typed-code.js"
     }
   },
   "scripts": {
@@ -24,6 +29,7 @@
     "@noble/ed25519": "^2.2.3",
     "@noble/hashes": "^1.6.1",
     "@patch/wire": "workspace:*",
+    "@serenity-kit/opaque": "1.1.0",
     "jose": "^5.9.6"
   },
   "devDependencies": {

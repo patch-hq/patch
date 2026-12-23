@@ -41,7 +41,7 @@ beforeEach(async () => {
     req.on('end', () => {
       seen.push({ url: req.url ?? '', body: Buffer.concat(parts).toString() });
       res.writeHead(200, { 'content-type': 'application/json' });
-      if (req.url?.startsWith('/api/auth/daemon/register/await')) {
+      if (req.url?.startsWith('/api/auth/daemon/register/complete')) {
         res.end(JSON.stringify({ daemonKey: 'DKEY' }));
       } else res.end(JSON.stringify({ ok: true }));
     });
@@ -80,10 +80,7 @@ describe('a machine with no route to the server but the relay', () => {
         fetchImpl: opened.fetchImpl,
       });
       expect(result).toMatchObject({ ok: true, daemonKey: 'DKEY' });
-      expect(seen.map((s) => s.url.split('?')[0])).toEqual([
-        '/api/auth/daemon/register/complete',
-        '/api/auth/daemon/register/await',
-      ]);
+      expect(seen.map((s) => s.url)).toEqual(['/api/auth/daemon/register/complete']);
       expect(JSON.parse(seen[0]!.body)).toMatchObject({ nonce: 'NONCE', label: 'patch-box' });
     } finally {
       opened.close();

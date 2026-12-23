@@ -17,7 +17,7 @@ const GROWS = '($f := function($a){ $f($append($a, $a)) }; $f([1,2,3,4,5,6,7,8])
 
 describe('filter bounds', () => {
   it('stops a filter that never returns, with the event loop free meanwhile, and evaluates the next', async () => {
-    // Warm: the thread's start is not part of the bound.
+    // Warm: the process's start is not part of the bound.
     expect(await evaluateFilter('payload.n = 1', { payload: { n: 1 } })).toBe(true);
     let ticks = 0;
     const ticker = setInterval(() => (ticks += 1), 20);
