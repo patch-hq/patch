@@ -1,7 +1,8 @@
 // Who may give outside content full access, and what a host is told about it (spec/08 § Outside content).
 
 import type { WireEvent } from '@patch/wire';
-import type { WebhookAddressView } from '@patch/wire/jobs';
+import type { WebhookAddressView, WebhookLast } from '@patch/wire/jobs';
+import { withoutSecrets } from './webhook/redact.js';
 
 /** The surfaces a person drives. A terminal's credential is the one a host borrows. */
 export const PERSONS_APP: ReadonlySet<string> = new Set(['web', 'desktop', 'mobile', 'screen']);
@@ -36,4 +37,17 @@ export function shownTo(
   if (PERSONS_APP.has(auth.surfaceKind)) return address;
   const { secret: _secret, previousSecret: _previous, ...rest } = address;
   return rest;
+}
+
+/** An address's last requests as this caller may see them. */
+export function lastShownTo(
+  last: WebhookLast,
+  address: WebhookAddressView | null,
+  auth: { surfaceKind: string },
+): WebhookLast {
+  if (PERSONS_APP.has(auth.surfaceKind)) return last;
+  return {
+    ...(last.received ? { received: withoutSecrets(last.received, address) } : {}),
+    ...(last.rejected ? { rejected: withoutSecrets(last.rejected, address) } : {}),
+  };
 }

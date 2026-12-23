@@ -331,7 +331,12 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
               headers: Object.fromEntries(
                 Object.entries(wreq.headers).map(([k, v]) => [k, hidden.has(k) ? MASK : scrub(v)]),
               ),
-              raw: scrub(body) === body ? wreq.raw : Buffer.from(scrub(body)),
+              raw:
+                extra.rejected?.code === 'handshake-closed'
+                  ? Buffer.from(MASK)
+                  : scrub(body) === body
+                    ? wreq.raw
+                    : Buffer.from(scrub(body)),
               reached: extra.reached ?? [],
             });
           } catch (err) {

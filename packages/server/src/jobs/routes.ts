@@ -26,7 +26,7 @@ import { ADDRESS_ID_REGEX, type AddressBook } from './webhook/addresses.js';
 import { WebhookAddressPatch } from '@patch/wire/jobs';
 import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './types.js';
 import type { OutsideAccess } from '@patch/wire/jobs';
-import { PERSONS_APP, shownTo } from './outside-access.js';
+import { lastShownTo, PERSONS_APP, shownTo } from './outside-access.js';
 import { JobLogs } from './logs.js';
 import { JOB_ID_REGEX, JOB_LOG_MAX_LIMIT } from './logs.js';
 import type { JobAlerts } from './alerts.js';
@@ -489,7 +489,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     '/api/jobs/:id/webhooks',
     authed<{ Params: { id: string }; Querystring: { limit?: string } }>(
       deps.registry,
-      async (req, reply) => {
+      async (req, reply, auth) => {
         if (!JOB_ID_REGEX.test(req.params.id)) {
           return reply.code(400).send({ error: 'invalid jobId' });
         }
@@ -505,14 +505,18 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
           ? Math.min(JOB_LOG_MAX_LIMIT, Math.max(1, Number(rawLimit) || 50))
           : 50;
         const t = deps.jobs.get(req.params.id)?.trigger;
-        return reply.code(200).send({
-          webhooks: deps.jobLogs.readWebhooks(req.params.id, limit),
-          // The last request belongs to the address the job listens on.
-          last:
-            t?.type === 'webhook' && t.address !== undefined
-              ? deps.jobLogs.readLast(t.address)
-              : {},
-        });
+        // The last request belongs to the address the job listens on.
+        const last =
+          t?.type === 'webhook' && t.address !== undefined
+            ? lastShownTo(
+                deps.jobLogs.readLast(t.address),
+                deps.addresses?.getAddress(t.address) ?? null,
+                auth,
+              )
+            : {};
+        return reply
+          .code(200)
+          .send({ webhooks: deps.jobLogs.readWebhooks(req.params.id, limit), last });
       },
     ),
   );

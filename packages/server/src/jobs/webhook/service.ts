@@ -4,6 +4,7 @@
 // (a chat's tools), so the rules cannot differ between them. A chat's call
 // carries its id and is checked against the access list; the user's does not.
 
+import { withoutSecrets } from './redact.js';
 import { randomBytes } from 'node:crypto';
 import { ulid } from 'ulid';
 import {
@@ -31,14 +32,6 @@ import type { Subscription } from './subscriptions.js';
 import { RequestQueryError, type RequestLog } from './requests.js';
 
 export type ServiceErrorCode = 'not_found' | 'invalid_input' | 'forbidden' | 'conflict';
-
-/**
- * The signature a rejected request should have carried would let whoever reads it sign that request,
- * so only a person is shown it.
- */
-function withoutSignature<R extends { signature?: unknown }>({ signature: _sig, ...rest }: R): R {
-  return rest as R;
-}
 
 export class WebhookServiceError extends Error {
   constructor(
@@ -446,8 +439,13 @@ export class WebhookService {
     by: ChangedBy,
   ): Promise<WebhookRequestPage> {
     try {
-      const page = await this.deps.requests.read(addresses, query);
-      return by.person ? page : { ...page, requests: page.requests.map(withoutSignature) };
+      return await this.deps.requests.read(
+        addresses,
+        query,
+        by.person
+          ? undefined
+          : (r) => withoutSecrets(r, addresses.find((a) => a.id === r.addressId) ?? null),
+      );
     } catch (err) {
       if (err instanceof RequestQueryError)
         throw new WebhookServiceError('invalid_input', err.message);
@@ -458,8 +456,8 @@ export class WebhookService {
   getRequest(id: string, by: ChangedBy = { person: false }): WebhookRequest {
     const found = this.deps.requests.get(id);
     if (!found) throw new WebhookServiceError('not_found', `no request ${id}`);
-    const r = by.person ? found : withoutSignature(found);
-    const a = this.deps.jobs.getAddress(r.addressId);
+    const a = this.deps.jobs.getAddress(found.addressId);
+    const r = by.person ? found : withoutSecrets(found, a);
     return a ? { ...r, addressName: a.name } : r;
   }
 

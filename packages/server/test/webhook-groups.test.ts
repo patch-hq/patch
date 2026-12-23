@@ -217,6 +217,37 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
       }
     });
 
+    it('keeps the handed-over secret and a valid signature from a terminal, on read', async () => {
+      const { built, api, send } = await setup();
+      try {
+        const made = await api('POST', '/api/addresses', {
+          name: 'Notion',
+          check,
+          handshake: notion,
+        });
+        const { id } = made.body.address;
+        const job = built.jobs.create({
+          name: 'on notion',
+          trigger: { type: 'webhook', address: id },
+          action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
+        });
+        await send(`/api/webhooks/${id}`, { verification_token: 'first-secret' });
+        await send(`/api/webhooks/${id}`, { note: 'first-secret' });
+        const read = async (kind: 'web' | 'terminal') => {
+          const headers = await signedIn(kind);
+          const get = (url: string) => built.app.inject({ method: 'GET', url, headers });
+          return (
+            (await get(`/api/jobs/${job.id}/webhooks`)).body +
+            (await get(`/api/addresses/${id}/requests`)).body
+          );
+        };
+        expect(await read('web')).toContain('first-secret');
+        expect(await read('terminal')).not.toContain('first-secret');
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('answers 400 for an address with no handshake to re-arm, and 404 for none', async () => {
       const { built, makeAddress } = await setup();
       try {
