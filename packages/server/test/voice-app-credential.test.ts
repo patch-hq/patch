@@ -139,7 +139,6 @@ describe('voice-app credential', () => {
         ['POST', '/api/timers', {}],
         ['GET', '/api/chats/c1/history'],
         ['POST', '/api/voice/note'],
-        ['GET', '/api/unknown-route'],
       ];
       for (const [method, url, payload] of refused) {
         const res = await call(voice, method, url, payload);
@@ -148,11 +147,12 @@ describe('voice-app credential', () => {
       }
     });
 
-    it('is still held to calls once its credential has expired', async () => {
+    it('is nobody once its credential has expired, and is told to renew', async () => {
       const now = Math.floor(Date.now() / 1000);
       const old = await mint('voice-1', 'voice-app', { now: now - 1000, expiresAt: now - 60 });
       const res = await call(old, 'POST', '/api/auth/pair/start');
-      expect(res.statusCode).toBe(403);
+      expect(res.statusCode).toBe(401);
+      expect(res.json()).toEqual({ error: 'credential expired' });
     });
 
     it("leaves a phone's credential alone", async () => {

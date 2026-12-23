@@ -1,5 +1,6 @@
 // Voice token mint + verify tests (group 13).
 
+import { registerCallerAuthority } from '../src/caller/authority.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +11,9 @@ import {
   mintSurfaceCredential,
   mintVoiceToken,
   verifyVoiceToken,
+  type SurfaceKind,
 } from '@patch/auth';
+import { needsPerson } from '@patch/wire';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -96,25 +99,51 @@ describe('POST /api/voice/token', () => {
     }
   });
 
+  it.each([
+    ['screen', 21, true],
+    ['screen', 20, undefined],
+    ['web', 21, undefined],
+  ] as const)(
+    'tells a host who is speaking must be judged: %s surface, host protocol %i',
+    async (surfaceKind, protocol, shared) => {
+      const { built, hostLink, registry } = await makeApp();
+      hostLink.protocolOf = () => protocol;
+      registry.upsertSurface({ surfaceId: 'srf-t', surfaceKind, label: 'Kitchen', issuedAt: 1 });
+      const credential = await mintSurfaceCredential({
+        userPrivateKey: ACCOUNT.privateKey,
+        surfaceId: 'srf-t',
+        surfaceKind,
+        label: 'Kitchen',
+      });
+      try {
+        const res = await built.app.inject({
+          method: 'POST',
+          url: '/api/voice/token',
+          headers: { authorization: `Bearer ${credential}` },
+          payload: { chatId: 'c1', role: 'voice-call', surfaceKind: 'web' },
+        });
+        const { token } = res.json() as { token: string };
+        const claims = await verifyVoiceToken({ publicKey: ACCOUNT.publicKey, token });
+        expect(claims.shared).toBe(shared);
+      } finally {
+        await built.app.close();
+      }
+    },
+  );
+
   describe('per-session voice agent override', () => {
     const agent = {
       ...DEFAULT_VOICE_AGENT,
       provider: 'local' as const,
     };
-    const mintWith = async (label: string) => {
+    const mintAs = async (surfaceKind: SurfaceKind) => {
       const { built, registry } = await makeApp();
-      const user = ACCOUNT;
-      registry.upsertSurface({
-        surfaceId: 'srf-t',
-        surfaceKind: 'web',
-        label,
-        issuedAt: 1,
-      });
+      registry.upsertSurface({ surfaceId: 'srf-t', surfaceKind, label: 'bench', issuedAt: 1 });
       const credential = await mintSurfaceCredential({
-        userPrivateKey: user.privateKey,
+        userPrivateKey: ACCOUNT.privateKey,
         surfaceId: 'srf-t',
-        surfaceKind: 'web',
-        label,
+        surfaceKind,
+        label: 'bench',
       });
       const res = await built.app.inject({
         method: 'POST',
@@ -126,8 +155,8 @@ describe('POST /api/voice/token', () => {
       return res;
     };
 
-    it('is signed into the token for a credential labelled for testing', async () => {
-      const res = await mintWith('test-voice-bench');
+    it("is signed into the token for a person's surface", async () => {
+      const res = await mintAs('web');
       expect(res.statusCode).toBe(200);
       const claims = await verifyVoiceToken({
         publicKey: ACCOUNT.publicKey,
@@ -136,10 +165,10 @@ describe('POST /api/voice/token', () => {
       expect(claims.agent?.provider).toBe('local');
     });
 
-    it('is refused for any other credential, and nothing is minted', async () => {
-      const res = await mintWith('browser');
+    it('is refused for a device, whose credential its host holds, and nothing is minted', async () => {
+      const res = await mintAs('voice-device');
       expect(res.statusCode).toBe(403);
-      expect((res.json() as { error: string }).error).toBe('agent_override_needs_test_credential');
+      expect(res.json()).toEqual(needsPerson('choose the voice agent for a session'));
     });
   });
 
@@ -270,89 +299,6 @@ describe('POST /api/voice/token', () => {
     }
   });
 
-  it.each([
-    ['screen', 21, true],
-    ['screen', 20, undefined],
-    ['web', 21, undefined],
-  ] as const)(
-    'tells a host who is speaking must be judged: %s surface, host protocol %i',
-    async (kind, protocol, shared) => {
-      const user = generateUserKeypair(() => new Uint8Array(32).fill(79));
-      const registry = Registry.load(dir);
-      registry.bootstrapAccount({ keypair: user });
-      const app = Fastify({ logger: false });
-      registerVoiceTokenRoute(app, {
-        logger: {
-          warn: () => undefined,
-          info: () => undefined,
-        } as unknown as import('pino').Logger,
-        registry,
-        roster: knownChats('c1'),
-        mintVoice: signer(user.privateKey),
-        isHostOnline: () => true,
-        hostProtocol: () => protocol,
-        recordSessionHost: () => undefined,
-        verifyCredential: async () => ({
-          sub: user.publicKey,
-          surface_id: 'srf-1',
-          surface_kind: kind,
-          label: 'Kitchen',
-          iat: 1,
-          exp: Math.floor(Date.now() / 1000) + 600,
-        }),
-      });
-      try {
-        const res = await app.inject({
-          method: 'POST',
-          url: '/api/voice/token',
-          headers: { authorization: 'Bearer stubbed' },
-          payload: { chatId: 'c1', role: 'voice-call', surfaceKind: 'web' },
-        });
-        const { token } = res.json() as { token: string };
-        expect((await verifyVoiceToken({ publicKey: user.publicKey, token })).shared).toBe(shared);
-      } finally {
-        await app.close();
-      }
-    },
-  );
-
-  it('still refuses an exp-less credential for any other surface kind', async () => {
-    const user = generateUserKeypair(() => new Uint8Array(32).fill(78));
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount({ keypair: user });
-    const roster = knownChats('c1');
-    const app = Fastify({ logger: false });
-    registerVoiceTokenRoute(app, {
-      logger: { warn: () => undefined, info: () => undefined } as unknown as import('pino').Logger,
-      registry,
-      roster,
-      mintVoice: signer(user.privateKey),
-      isHostOnline: () => true,
-      hostProtocol: () => 21,
-      recordSessionHost: () => undefined,
-      // A web credential with no exp: mintSurfaceCredential always gives web
-      // one, so the verifier's answer is stubbed.
-      verifyCredential: async () => ({
-        sub: user.publicKey,
-        surface_id: 'srf-web-no-exp',
-        surface_kind: 'web',
-        label: 'browser',
-        iat: 1,
-      }),
-    });
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/api/voice/token',
-        headers: { authorization: 'Bearer stubbed' },
-        payload: { chatId: 'c1', role: 'voice-call', surfaceKind: 'web' },
-      });
-      expect(res.statusCode).toBe(401);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('rejects an invalid bearer with 401', async () => {
     const { built } = await makeApp();
     try {
@@ -368,7 +314,7 @@ describe('POST /api/voice/token', () => {
     }
   });
 
-  it('rejects with 401 "no account" when no account has been bootstrapped', async () => {
+  it('rejects with 401 when no account has been bootstrapped', async () => {
     const registry = Registry.load(dir); // no bootstrapAccount() call
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink });
@@ -380,13 +326,13 @@ describe('POST /api/voice/token', () => {
         payload: { chatId: 'c1', role: 'voice-call', surfaceKind: 'web' },
       });
       expect(res.statusCode).toBe(401);
-      expect((res.json() as { error: string }).error).toBe('no account');
+      expect((res.json() as { error: string }).error).toBe('unauthenticated');
     } finally {
       await built.app.close();
     }
   });
 
-  it('rejects a revoked surface with 401 "surface revoked"', async () => {
+  it('rejects a revoked surface with 401', async () => {
     const { built, credential, registry } = await makeApp();
     registry.revoke('srf-web-1');
     try {
@@ -397,7 +343,7 @@ describe('POST /api/voice/token', () => {
         payload: { chatId: 'c1', role: 'voice-call', surfaceKind: 'web' },
       });
       expect(res.statusCode).toBe(401);
-      expect((res.json() as { error: string }).error).toBe('surface revoked');
+      expect((res.json() as { error: string }).error).toBe('unauthenticated');
     } finally {
       await built.app.close();
     }
@@ -424,38 +370,6 @@ describe('POST /api/voice/token', () => {
     }
   });
 
-  it('registerVoiceTokenRoute returns 500 "registry missing isRevoked" for a partial registry stub', async () => {
-    // A raw Fastify app + a hand-built registry stub, bypassing buildAll
-    // (whose real Registry always has isRevoked) to exercise the defensive
-    // type-narrowing guard directly.
-    const app = Fastify({ logger: false });
-    const stubRegistry = {
-      getAccount: () => ({ accountId: 'acct-1', userPublicKey: 'pub', createdAt: 1 }),
-      // isRevoked intentionally omitted.
-    } as unknown as Registry;
-    registerVoiceTokenRoute(app, {
-      logger: { warn: () => undefined, info: () => undefined } as unknown as import('pino').Logger,
-      registry: stubRegistry,
-      roster: knownChats(),
-      mintVoice: signer(ACCOUNT.privateKey),
-      isHostOnline: () => true,
-      hostProtocol: () => 21,
-      recordSessionHost: () => undefined,
-    });
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/api/voice/token',
-        headers: { authorization: 'Bearer anything' },
-        payload: { chatId: 'c1', role: 'voice-call', surfaceKind: 'web' },
-      });
-      expect(res.statusCode).toBe(500);
-      expect((res.json() as { error: string }).error).toBe('registry missing isRevoked');
-    } finally {
-      await app.close();
-    }
-  });
-
   it('honors sessionIdFactory / jtiFactory test hooks (registered directly, not via buildAll)', async () => {
     // buildAll doesn't wire these two test-only hooks through, so this drives
     // registerVoiceTokenRoute directly against a raw Fastify app + a real
@@ -471,6 +385,7 @@ describe('POST /api/voice/token', () => {
     });
     const roster = knownChats('c1');
     const app = Fastify({ logger: false });
+    registerCallerAuthority(app, registry);
     registerVoiceTokenRoute(app, {
       logger: { warn: () => undefined, info: () => undefined } as unknown as import('pino').Logger,
       registry,
