@@ -105,11 +105,15 @@ test.describe('the question countdown ring', () => {
   });
 
   test('names the time left for a screen reader, then names it as expired', async ({ page }) => {
+    // The page can take longer than the card's three seconds to load, so the test holds the clock.
+    const opened = Date.now();
+    await page.clock.setFixedTime(opened);
     await page.goto(TIMER);
     const short = ringFor(page, 'Ship it now?');
     await expect(short).toHaveAttribute('aria-label', /\d+ seconds? left to answer/);
 
     // The three-second card runs out while we watch.
+    await page.clock.setFixedTime(opened + 4_000);
     await expect(short).toHaveAttribute('data-expired', 'true', { timeout: 10_000 });
     await expect(short).toHaveAttribute('aria-label', 'question expired');
     expect(await remainingFraction(short)).toBeLessThan(0.02);
