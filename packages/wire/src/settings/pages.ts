@@ -131,7 +131,6 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
       { title: 'Cleanup', entries: ['cleanup-period-days'] },
       { title: 'Sidebar', entries: ['group-sort-select'] },
       { title: 'Snooze wake times', entries: ['snooze-morning-hour', 'snooze-evening-hour'] },
-      { title: 'Reading aloud', entries: ['read-aloud-rate'] },
     ],
   },
   {
@@ -261,6 +260,14 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
       { title: 'Voice-only app', entries: ['voice-only-app'] },
       { title: 'Usage', entries: ['voice-usage'] },
     ],
+  },
+  {
+    id: 'read-aloud',
+    title: 'Read aloud',
+    group: 'Voice',
+    intro: 'Hearing messages in a voice you choose.',
+    experimental: 'experimentalReadAloud',
+    sections: [{ entries: ['read-aloud-voice', 'read-aloud-rate'] }],
   },
   {
     id: 'dictation',

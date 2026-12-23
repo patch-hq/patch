@@ -1,0 +1,159 @@
+// Choosing the account's voice (spec/07 § Read aloud): every engine, its voices and what it still
+// needs, as one list the picker on each surface draws, and the one way a choice is saved.
+
+import {
+  TTS_BACKEND_LABEL,
+  TTS_BACKEND_PROVIDER,
+  TTS_VOICE_SETTING,
+  TtsBackendId,
+  providerKeyInfo,
+  type ProviderKeyId,
+  type WireEvent,
+} from '@patch/wire';
+import { ttsVoiceChoices, type VoiceKeys } from '@patch/wire/audio';
+import { api } from '../rest/index.js';
+import type { AccountPreferences } from '../rest/endpoints/settings.js';
+import { hostNameOf, usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
+import { usePreference, usePreferencesStore } from '../stores/preferencesStore.js';
+import { saveSettings } from '../stores/settingsWrite.js';
+import { useAccountKeys } from './accountKeys.js';
+
+const KOKORO = 'kokoro';
+
+/** A computer Kokoro can be downloaded to. */
+export interface DownloadTarget {
+  hostId: string;
+  name: string;
+  bytes: number;
+}
+
+export type VoiceNeeds =
+  | { kind: 'nothing' }
+  | { kind: 'key'; id: ProviderKeyId; label: string }
+  /** `targets` is empty when no computer that could take it is online. */
+  | { kind: 'download'; targets: DownloadTarget[] };
+
+export interface VoiceChoice {
+  engine: TtsBackendId;
+  title: string;
+  /** What it is, where it runs and what it costs. `target` is where a download would go. */
+  hint(target?: DownloadTarget): string;
+  voices: { id: string; label: string }[];
+  /** The voice it speaks in now; undefined until its voices can be listed. */
+  voice: string | undefined;
+  needs: VoiceNeeds;
+}
+
+function sizeLabel(bytes: number): string {
+  return `${Math.round(bytes / 1_000_000)} MB`;
+}
+
+function kokoro(hosts: HostPresence[]): Pick<VoiceChoice, 'needs' | 'hint'> {
+  const online = hosts.filter((h) => h.online);
+  const has = (state: string): HostPresence[] =>
+    online.filter((h) => h.host?.components.some((c) => c.id === KOKORO && c.state === state));
+  const names = (at: HostPresence[]): string => at.map((h) => hostNameOf(h, h.hostId)).join(', ');
+  const ready = online.filter((h) => h.host?.voiceLocal.kokoro);
+  if (ready.length > 0) {
+    return {
+      needs: { kind: 'nothing' },
+      hint: () => `Free and private. Already on ${names(ready)}, which reads for every chat.`,
+    };
+  }
+  const downloading = has('downloading');
+  if (downloading.length > 0) {
+    return {
+      needs: { kind: 'nothing' },
+      hint: () => `Free and private. Downloading to ${names(downloading)} now.`,
+    };
+  }
+  const targets = online.flatMap((h) =>
+    (h.host?.components ?? [])
+      .filter((c) => c.id === KOKORO)
+      .map((c) => ({ hostId: h.hostId, name: hostNameOf(h, h.hostId), bytes: c.bytes })),
+  );
+  return {
+    needs: { kind: 'download', targets },
+    hint: (target) =>
+      target === undefined
+        ? 'Free and private. No computer is online to download it to.'
+        : `Free and private: ${target.name} makes the speech itself, for every chat, while it is on. Downloads the Kokoro voice model there once (${sizeLabel(target.bytes)}).`,
+  };
+}
+
+function online(
+  engine: Exclude<TtsBackendId, 'kokoro'>,
+  keys: VoiceKeys,
+): Pick<VoiceChoice, 'needs' | 'hint'> {
+  const id = TTS_BACKEND_PROVIDER[engine];
+  const { label } = providerKeyInfo(id);
+  const set = keys[id] === true;
+  return {
+    needs: set ? { kind: 'nothing' } : { kind: 'key', id, label: `${label} API key` },
+    hint: () =>
+      set
+        ? `Online. Billed to your ${label} key.`
+        : `Online. Needs ${/^[AEIOU]/.test(label) ? 'an' : 'a'} ${label} API key.`,
+  };
+}
+
+/** Every engine this build knows, in its fixed order, with the ones that need a key last. */
+export function voiceChoices(
+  preferences: AccountPreferences,
+  keys: VoiceKeys,
+  hosts: Record<string, HostPresence>,
+): VoiceChoice[] {
+  const all = Object.values(hosts);
+  const choices = TtsBackendId.options.map((engine): VoiceChoice => {
+    const list = all
+      .map((h) => h.host?.ttsVoices?.[engine])
+      .find((l) => l !== undefined && 'voices' in l);
+    const voices = ttsVoiceChoices(
+      (list && 'voices' in list ? list.voices : []).map((v) => ({ id: v.id, label: v.name })),
+    );
+    return {
+      engine,
+      title: TTS_BACKEND_LABEL[engine],
+      voices,
+      voice: preferences[TTS_VOICE_SETTING[engine]] ?? voices[0]?.id,
+      ...(engine === KOKORO ? kokoro(all) : online(engine, keys)),
+    };
+  });
+  const locked = (c: VoiceChoice): number => (c.needs.kind === 'key' ? 1 : 0);
+  return choices.sort((a, b) => locked(a) - locked(b));
+}
+
+export function useVoiceChoices(): VoiceChoice[] {
+  const preferences = usePreference((p) => p);
+  const keys = useAccountKeys() ?? {};
+  const hosts = usePresenceStore((s) => s.hosts);
+  return voiceChoices(preferences, keys, hosts);
+}
+
+/**
+ * Save a choice and turn Read aloud on with it, after what it needs: the key stored, the download
+ * started. False when any step was refused, which has been said; throws when the key was refused.
+ */
+export async function saveVoiceChoice(
+  choice: VoiceChoice,
+  given: { voice: string | undefined; key: string; target: DownloadTarget | undefined },
+  sendToHost: (hostId: string, event: WireEvent) => boolean,
+): Promise<boolean> {
+  if (choice.needs.kind === 'key') {
+    usePreferencesStore
+      .getState()
+      .apply(await api.setProviderKey(choice.needs.id, given.key.trim()));
+  }
+  if (choice.needs.kind === 'download') {
+    if (given.target === undefined) throw new Error('No computer to download the voice to');
+    const { hostId } = given.target;
+    if (!sendToHost(hostId, { type: 'host.component_install', hostId, componentId: KOKORO })) {
+      return false;
+    }
+  }
+  return saveSettings('Read aloud', {
+    ttsBackend: choice.engine,
+    ...(given.voice === undefined ? {} : { [TTS_VOICE_SETTING[choice.engine]]: given.voice }),
+    experimentalReadAloud: true,
+  });
+}

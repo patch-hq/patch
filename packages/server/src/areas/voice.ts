@@ -6,6 +6,7 @@ import { registerTtsRoutes } from '../tts-routes.js';
 import { registerVoiceNoteRoute } from '../voice/note.js';
 import { registerVoiceTokenRoute } from '../voice/token.js';
 import { registerVoiceprintRoutes } from '../voiceprint-routes.js';
+import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
 
@@ -19,10 +20,10 @@ export function buildVoiceArea(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-  deps: { devices: DevicesArea },
+  deps: { devices: DevicesArea; hub: WsHub },
 ): VoiceArea {
   const { log, registry, now, mintVoice, idGenerator, hostLink } = core;
-  const { devices } = deps;
+  const { devices, hub } = deps;
 
   // Every session routes through the server, to whichever host the token mint
   // recorded it for: a host only dials out and is never the target of an inbound connection.
@@ -73,6 +74,7 @@ export function buildVoiceArea(
     registry,
     roster: core.store.roster,
     hostLink,
+    hosts: () => hub.hosts(),
     idGenerator,
   });
 

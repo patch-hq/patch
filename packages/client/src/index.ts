@@ -20,6 +20,8 @@ export * from './lib/agentMessage.js';
 export * from './lib/handoffState.js';
 export * from './lib/dictationText.js';
 export * from './lib/plainSpeech.js';
+export * from './lib/readAloud.js';
+export * from './lib/voiceChoice.js';
 export * from './lib/pastedText.js';
 export * from './lib/permissionModeLabel.js';
 export * from './lib/hostLabels.js';

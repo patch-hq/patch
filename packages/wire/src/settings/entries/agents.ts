@@ -90,7 +90,6 @@ export const AGENT_ENTRIES = {
     label: 'Evening',
     options: hourOptions,
   }),
-  'read-aloud-rate': local({ label: 'Read aloud speed', platforms: phoneOnly }),
 
   'goal-model': model({
     path: 'goalModel',

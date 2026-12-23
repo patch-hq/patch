@@ -71,6 +71,8 @@ export interface ToggleEntry extends Labelled {
   path: BooleanPath;
   /** What an absent value means. Required for an optional key. */
   default?: boolean | undefined;
+  /** Turning it on opens this choice instead of saving; the choice saves the setting with it. */
+  setup?: 'voice' | undefined;
 }
 
 export interface ChoiceOption {
