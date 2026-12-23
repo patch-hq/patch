@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// Real-browser e2e for spec/08 § Action, spec/14 § Automations and § Messages not
+// Real-browser e2e for spec/08 § Action and spec/14 § Messages not
 // from you: a job-spawned chat's first user turn is the job's raw trigger
 // prompt/payload, not something the user typed — it renders as one collapsed
 // "Automatic · Job fired" row, not a plain user bubble.

@@ -1,5 +1,5 @@
 // A cold-storage screen of the Chats tab (spec/15 ## Lifecycle screens): Hidden,
-// Archived, Snoozed, Deleted or Automations, all one screen over a chat query.
+// Archived, Snoozed or Deleted, all one screen over a chat query.
 // What it filters, sorts and does in bulk is the wire's `SECTION_VIEWS[kind]`;
 // the rows are the server's answer, paged as the list is scrolled, never the
 // chat store's.

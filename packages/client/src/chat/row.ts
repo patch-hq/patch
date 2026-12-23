@@ -161,11 +161,8 @@ export interface ChatRow {
   /**
    * The job whose `spawn` action created this chat (spec/08 § Action), or
    * `null` for a chat a user/surface started. Server-populated, set once at
-   * spawn time and never changed — drives the sidebar's `▸ Automations`
-   * group (spec/14 § Sidebar), which is an ADDITIONAL, always-current view
-   * onto whichever job-spawned chats exist, not a chat mover: this field
-   * never moves a chat out of wherever else it also sits (active/archived/
-   * snoozed).
+   * spawn time and never changed — what the automation filter matches
+   * (spec/04 § Chat query). It never moves a chat between sections.
    */
   jobId: string | null;
   /**

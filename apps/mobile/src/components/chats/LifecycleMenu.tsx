@@ -1,8 +1,7 @@
-// The ⋯ menu (spec/15 ## Chats tab § Lifecycle menu): desktop's lifecycle row as five
+// The ⋯ menu (spec/15 ## Chats tab § Lifecycle menu): desktop's lifecycle row as
 // tiles under the header. Tapping one opens that screen; tapping outside closes.
-// Each tile is as wide as its label and they share what is left, so `Automations`
-// fits at full size on a 412dp phone, where five equal tiles would cut it; a
-// label that still does not fit (a large font scale) shrinks rather than truncates.
+// Each tile is as wide as its label and they share what is left; a label that
+// does not fit (a large font scale) shrinks rather than truncates.
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';

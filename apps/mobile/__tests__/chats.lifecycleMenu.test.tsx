@@ -35,13 +35,12 @@ const open = (r: ReturnType<typeof renderRN>): void =>
   actSync(() => findHost(r.root, byTestId('chats-menu-button')).props.onPress());
 
 describe('lifecycle table', () => {
-  it('is desktop’s order: Hidden, Archived, Snoozed, Deleted, Automations', () => {
+  it('is desktop’s order: Hidden, Archived, Snoozed, Deleted', () => {
     expect(VIEW_KINDS.map((k) => SECTION_VIEWS[k].title)).toEqual([
       'Hidden',
       'Archived',
       'Snoozed',
       'Deleted',
-      'Automations',
     ]);
   });
 });

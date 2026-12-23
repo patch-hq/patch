@@ -99,7 +99,6 @@ export const chatsApi = {
       archived: number;
       snoozed: number;
       deleted: number;
-      automations: number;
     }>('/api/chats/counts'),
   // spec/04 § Provider switches — draft a new chat linked to this one: on
   // another model (a provider switch), or as it is (its session is gone). The

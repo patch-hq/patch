@@ -247,70 +247,17 @@ describe('groupChats — hidden', () => {
     ];
     expect(groupChats(chats).hidden.map((c) => c.chatId)).toEqual(['older', 'newer']);
   });
-
-  it('still lists a hidden job run under automations', () => {
-    const chats = [row({ chatId: 'run', hidden: true, jobId: 'j1' })];
-    expect(groupChats(chats).automations.map((c) => c.chatId)).toEqual(['run']);
-  });
 });
 
-// Automations (spec/14 § Sidebar): an ADDITIONAL, always-current tag-based
-// view — a job-spawned chat still lands in whichever other bucket it
-// belongs to (active folder, archived, snoozed), not moved out of it.
-describe('groupChats — automations', () => {
-  it('collects every job-spawned chat regardless of its other bucket', () => {
+describe('groupChats — job-spawned chats', () => {
+  it('puts a job-spawned chat in its section like any other chat', () => {
     const chats = [
-      row({ chatId: 'active-job', jobId: 'j1', lastUpdated: 300 }),
-      row({ chatId: 'archived-job', jobId: 'j2', status: 'archived', lastUpdated: 200 }),
-      row({
-        chatId: 'snoozed-job',
-        jobId: 'j3',
-        snoozedUntil: Date.now() + 60_000,
-        lastUpdated: 100,
-      }),
-      row({ chatId: 'not-a-job', jobId: null, lastUpdated: 400 }),
+      row({ chatId: 'active-job', jobId: 'j1' }),
+      row({ chatId: 'hidden-job', jobId: 'j2', hidden: true }),
     ];
-    const { automations } = groupChats(chats);
-    expect(automations.map((c) => c.chatId).sort()).toEqual(
-      ['active-job', 'archived-job', 'snoozed-job'].sort(),
-    );
-  });
-
-  it('leaves a job-spawned chat in its normal bucket too — non-exclusive membership', () => {
-    const chats = [row({ chatId: 'active-job', jobId: 'j1', lastUpdated: 300 })];
-    const { automations, folders } = groupChats(chats);
-    expect(automations.map((c) => c.chatId)).toContain('active-job');
-    expect(folders.flatMap((f) => f.rows).map((c) => c.chatId)).toContain('active-job');
-  });
-
-  it('sorts automations oldest first — FIFO, so a run settles at the bottom', () => {
-    const chats = [
-      row({ chatId: 'old', jobId: 'j1', lastUpdated: 100 }),
-      row({ chatId: 'new', jobId: 'j2', lastUpdated: 300 }),
-    ];
-    const { automations } = groupChats(chats);
-    expect(automations.map((c) => c.chatId)).toEqual(['old', 'new']);
-  });
-
-  it('does not reshuffle the whole list when a run already in it updates — it rejoins the back instead of jumping to the front (Todoist: "Load chats bottom up so you don\'t get a jarring effect")', () => {
-    const chats = [
-      row({ chatId: 'a', jobId: 'j1', lastUpdated: 100 }),
-      row({ chatId: 'b', jobId: 'j2', lastUpdated: 200 }),
-      row({ chatId: 'c', jobId: 'j3', lastUpdated: 300 }),
-    ];
-    expect(groupChats(chats).automations.map((c) => c.chatId)).toEqual(['a', 'b', 'c']);
-
-    // 'a' ticks (a live activity update while it's already listed) — it must
-    // move to the BACK, not jump to the front and shove 'b'/'c' down.
-    const updated = chats.map((c) => (c.chatId === 'a' ? { ...c, lastUpdated: 400 } : c));
-    expect(groupChats(updated).automations.map((c) => c.chatId)).toEqual(['b', 'c', 'a']);
-  });
-
-  it('excludes soft-deleted job-spawned chats — cold storage, same as every other section', () => {
-    const chats = [row({ chatId: 'deleted-job', jobId: 'j1', status: 'deleted', lastUpdated: 1 })];
-    const { automations, deleted } = groupChats(chats);
-    expect(automations).toHaveLength(0);
-    expect(deleted.map((c) => c.chatId)).toContain('deleted-job');
+    const { folders, hidden } = groupChats(chats);
+    expect(folders.flatMap((f) => f.rows).map((c) => c.chatId)).toEqual(['active-job']);
+    expect(hidden.map((c) => c.chatId)).toEqual(['hidden-job']);
   });
 });
 
