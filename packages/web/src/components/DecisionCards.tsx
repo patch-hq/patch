@@ -576,7 +576,7 @@ export function DecisionCard({
             className="icon-btn"
             data-testid="decision-dismiss"
             aria-label="Dismiss"
-            title="Dismiss: the agent receives no response (Esc)"
+            title="Dismiss (Esc)"
             onClick={() => onSettle({ action: 'dismiss' })}
           >
             <X size={16} aria-hidden />
