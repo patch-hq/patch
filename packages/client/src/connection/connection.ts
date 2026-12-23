@@ -253,6 +253,13 @@ export class Connection {
     this.dial();
   }
 
+  /** The device has a network again: a dial that failed without one says nothing about the server, so dial afresh. */
+  networkReturned(): void {
+    if (this.closed || this.isOpen) return;
+    this.publish({ dialFailed: false });
+    this.reconnectNow();
+  }
+
   /** Something suggests the link is gone (a request got no answer): it must answer a heartbeat or be dropped. */
   proveLink(): void {
     this.liveness.probe();

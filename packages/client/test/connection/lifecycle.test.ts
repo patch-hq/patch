@@ -279,6 +279,25 @@ describe('reconnecting', () => {
     expect(h.links.at(-1)).toMatchObject({ state: 'connected', dialFailed: false });
   });
 
+  it('a dial that failed with no network is forgotten when the network returns, and it dials at once', () => {
+    const h = harness();
+    h.opened().drop(1006);
+    expect(h.links.at(-1)).toMatchObject({ dialFailed: true });
+    const dials = FakeSocket.instances.length;
+    h.conn.networkReturned();
+    expect(h.links.at(-1)).toEqual({ state: 'reconnecting', updating: false, dialFailed: false });
+    expect(FakeSocket.instances).toHaveLength(dials + 1);
+  });
+
+  it('the network returning leaves a live link and a closed connection alone', () => {
+    const h = harness();
+    h.greeted();
+    h.conn.networkReturned();
+    h.conn.close();
+    h.conn.networkReturned();
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
   it('a link found dead says reconnecting at once and is redialled after the backoff', () => {
     const h = harness();
     const socket = h.greeted();

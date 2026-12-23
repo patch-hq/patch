@@ -5,7 +5,7 @@ import type { HostAccountEvent } from '@patch/wire';
 import type { Connection } from '../connection/connection.js';
 import { linkProven, linkSuspect } from '../rest/hold.js';
 import { createSignal } from '../connection/signal.js';
-import { usePresenceStore, type HostAccount } from '../stores/presenceStore.js';
+import { internetReturned, usePresenceStore, type HostAccount } from '../stores/presenceStore.js';
 
 /** Hosts read as last known (from the device copy) until the server greets this device. */
 export function restoreHostsFromCopy(): void {
@@ -28,6 +28,7 @@ const presence = () => usePresenceStore.getState();
 
 export function registerPresenceEvents(conn: Connection): void {
   conn.listen(linkSuspect, () => conn.proveLink());
+  conn.listen(internetReturned, () => conn.networkReturned());
   conn.onLink({
     link: ({ state, updating, dialFailed }) =>
       presence().setConnection(state, { updating, dialFailed }),

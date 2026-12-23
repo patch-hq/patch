@@ -19,6 +19,7 @@ import {
 } from '../src/index.js';
 import { linkProven, linkSuspect } from '../src/rest/hold.js';
 import { harness, authOk } from './connection/support.js';
+import { FakeSocket } from '../src/testing/fakeSocket.js';
 import { toasts } from './memory.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -265,6 +266,21 @@ describe('a doubted link', () => {
     socket.receive({ type: 'surface.heartbeat_ack' });
     expect(proven).toHaveBeenCalledOnce();
     off();
+    h.conn.close();
+  });
+});
+
+describe('the network coming back', () => {
+  it('dials at once and drops the failed dial from when there was none', () => {
+    const h = harness({ active: false });
+    registerPresenceEvents(h.conn);
+    h.opened().drop(1006);
+    usePresenceStore.getState().setHasInternet(false);
+    expect(usePresenceStore.getState().dialFailed).toBe(true);
+    const dials = FakeSocket.instances.length;
+    usePresenceStore.getState().setHasInternet(true);
+    expect(usePresenceStore.getState().dialFailed).toBe(false);
+    expect(FakeSocket.instances).toHaveLength(dials + 1);
     h.conn.close();
   });
 });
