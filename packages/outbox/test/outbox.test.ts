@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AttachmentRef, ChatInputEvent } from '@patch/wire';
 import {
+  HOLD_MS,
+  NOT_SENT_IN_AN_HOUR,
   Outbox,
   chatInputEvent,
   ensureDraftChat,
@@ -150,14 +152,42 @@ describe('outbox', () => {
     expect(w.sent).toHaveLength(1);
   });
 
-  it('times out a hung upload and fails the turn', async () => {
-    vi.useFakeTimers();
-    const w = world({ uploadTimeoutMs: 1000 });
-    w.state.upload = () => new Promise(() => {});
+  /** An upload held until its signal ends it, as one waiting for an offline host is. */
+  const heldUpload: OutboxPorts['upload'] = (_e, _f, signal) =>
+    new Promise((_resolve, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    );
+
+  it('ends a held upload when its turn is discarded, and draws nothing for it after', async () => {
+    let ended = false;
+    const w = world({
+      upload: (e, f, signal) => {
+        signal.addEventListener('abort', () => (ended = true));
+        return heldUpload(e, f, signal);
+      },
+    });
     const box = w.make();
-    const id = await box.enqueue(turn('c1', 'x', [file('i1')]));
-    await vi.advanceTimersByTimeAsync(1001);
-    expect(box.get('c1', id)!.failure?.message).toMatch(/timed out/);
+    const id = await box.enqueue(turn('c1', 'pic', [file('a')]));
+    box.discard('c1', id);
+    const after: string[] = [];
+    box.subscribe((change) => after.push(change.type));
+    await settle();
+    expect(ended).toBe(true);
+    expect(after).toEqual([]);
+    expect(box.list()).toEqual([]);
+  });
+
+  it('a held upload ends with its turn’s hour, and Send again starts it over', async () => {
+    vi.useFakeTimers();
+    const w = world({ upload: heldUpload });
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'pic', [file('a')]));
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    expect(box.get('c1', id)!.failure).toEqual({ stage: 'send', message: NOT_SENT_IN_AN_HOUR });
+    box.retry('c1', id);
+    await vi.advanceTimersByTimeAsync(HOLD_MS - 1);
+    expect(box.get('c1', id)!.failure).toBeUndefined();
+    box.discard('c1', id);
   });
 
   it('uploads a turn’s files in parallel and keeps the refs that landed when one fails', async () => {

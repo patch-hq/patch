@@ -52,6 +52,8 @@ export interface RequestOptions {
   /** Sent as multipart/form-data. */
   form?: { fields?: Record<string, string>; parts: UploadPart[] };
   signal?: AbortSignal | undefined;
+  /** Ceiling on one attempt, from sending to the answer. Waiting for the link is not counted, and `signal` then ends only that wait. */
+  timeoutMs?: number;
   /** The answer is read as it arrives. */
   stream?: boolean;
   /** The request outlives the page that sent it (a save on the way out). */
@@ -90,7 +92,24 @@ async function readBody(res: Response): Promise<unknown> {
 }
 
 function attempt(path: string, init: RequestOptions): Promise<Response> {
-  return holdUntilReached(() => attemptOnce(path, init), init.signal);
+  const { timeoutMs } = init;
+  return holdUntilReached(
+    () =>
+      timeoutMs === undefined ? attemptOnce(path, init) : attemptWithin(timeoutMs, path, init),
+    init.signal,
+  );
+}
+
+async function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<Response> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), ms);
+  try {
+    return await attemptOnce(path, { ...init, signal: abort.signal });
+  } catch (e) {
+    throw abort.signal.aborted ? new Error(`no answer within ${ms / 1000}s`) : e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {

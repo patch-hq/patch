@@ -423,12 +423,12 @@ describe('NewChat — setup quick picks', () => {
   // thing". The list dropped from under the header, where the chat kebab menu
   // opens, rather than over the composer the way the Permissions list right
   // below it does.
-  it('the model list rises over the composer, not from under the header', async () => {
+  it('the model list opens at its pill, not from under the header', async () => {
     const r = await renderReady();
     await press(r, 'composer-model-pill');
     const list = findHost(r.root, byTestId('model-picker-list'));
-    expect(list.props.style.bottom).toBeGreaterThan(0);
-    expect(list.props.style.top).toBeUndefined();
+    // The stub pill sits at y 300, 40 high: the list hangs from the pill itself.
+    expect(list.parent!.parent!.props['style'].top).toBe(348);
   });
 
   it('Recent leads with the last model the USER chose, not a newer job chat or thread', async () => {
@@ -906,10 +906,14 @@ describe('NewChat — the first send creates the chat', () => {
         { uri: 'file:///c/doc.pdf', name: 'doc.pdf', mimeType: 'application/pdf' },
       ]);
     await flush();
-    expect(api.uploadNewChatDraftAttachment).toHaveBeenCalledWith(draftId, {
-      name: 'doc.pdf',
-      source: { uri: 'file:///c/doc.pdf', mimeType: 'application/pdf' },
-    });
+    expect(api.uploadNewChatDraftAttachment).toHaveBeenCalledWith(
+      draftId,
+      {
+        name: 'doc.pdf',
+        source: { uri: 'file:///c/doc.pdf', mimeType: 'application/pdf' },
+      },
+      expect.any(AbortSignal),
+    );
     expect(useComposerAttachmentStore.getState().byKey[draftId]?.[0]?.status).toBe('uploaded');
     api.promoteNewChatDraftAttachments.mockResolvedValue({
       ok: true,
@@ -917,7 +921,11 @@ describe('NewChat — the first send creates the chat', () => {
     });
     const r = await renderReady();
     await send(r);
-    expect(api.promoteNewChatDraftAttachments).toHaveBeenCalledWith(draftId, 'chat_new');
+    expect(api.promoteNewChatDraftAttachments).toHaveBeenCalledWith(
+      draftId,
+      'chat_new',
+      expect.any(AbortSignal),
+    );
     // Never re-uploaded through the ordinary per-chat route.
     expect(api.uploadAttachment).not.toHaveBeenCalled();
     expect(routerMock.replace).toHaveBeenCalledWith('/chats/chat_new?justCreated=1');

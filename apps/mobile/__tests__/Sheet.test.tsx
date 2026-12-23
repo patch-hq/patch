@@ -6,10 +6,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Text } from 'react-native';
 import { renderRN, findHost, queryHost, byTestId, actSync } from './testUtils/render';
 import { Sheet } from '../src/components/ui/Sheet';
-import { Overlay } from '../src/components/ui/Overlay';
 import { space } from '../src/lib/theme';
 import { __setSafeAreaInsets } from './stubs/safe-area-context';
-import { __pressBack } from './stubs/react-native';
 
 afterEach(() => __setSafeAreaInsets({ bottom: 10 }));
 
@@ -45,20 +43,5 @@ describe('Sheet', () => {
       </Sheet>,
     );
     expect(queryHost(r.root, byTestId('s'))).toBeNull();
-  });
-});
-
-describe('Overlay', () => {
-  it('without a Modal, the back button closes it and the scrim closes it', () => {
-    const onClose = vi.fn();
-    const r = renderRN(
-      <Overlay testID="o" name="o" onClose={onClose} place="free" nonModal dim={false}>
-        <Text>card</Text>
-      </Overlay>,
-    );
-    actSync(() => __pressBack());
-    expect(onClose).toHaveBeenCalledTimes(1);
-    actSync(() => findHost(r.root, byTestId('o-scrim')).props['onPress']());
-    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

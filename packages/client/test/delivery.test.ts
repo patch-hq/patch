@@ -275,6 +275,12 @@ describe('the outbox', () => {
   });
 
   it('draws what is still uploading, then the refs once uploaded, and a failed upload as such', async () => {
+    let land!: () => void;
+    vi.spyOn(platformBase.delivery!.outbox, 'upload').mockReturnValueOnce(
+      new Promise(
+        (r) => (land = () => r({ id: 'k1', name: 'a.png', mimeType: 'image/png', kind: 'image' })),
+      ),
+    );
     const localId = (await sendTurn({ chatId: 'c1', text: 'pic', files: [file()] }))!;
     expect(stateOf(localId)).toMatchObject({
       phase: 'uploading',
@@ -283,6 +289,7 @@ describe('the outbox', () => {
     expect(timeline()[0]!.localAttachments).toEqual([
       { name: 'a.png', kind: 'image', uri: 'file:///a.png' },
     ]);
+    land();
     await settle();
     expect(stateOf(localId).phase).toBe('sending');
     expect(timeline()[0]).toMatchObject({ attachments: [{ id: 'k1' }] });

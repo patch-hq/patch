@@ -25,7 +25,6 @@ import {
 } from './entry.js';
 
 export const SEND_ATTEMPTS = 3;
-export const UPLOAD_TIMEOUT_MS = 120_000;
 /** Changes in flight at once, so a link coming back after a long outage does not open a request per lane. */
 export const CHANGES_IN_FLIGHT = 6;
 
@@ -41,8 +40,9 @@ export interface OutboxPorts {
   /** A stored value could not be read on `resume()`. It stays in storage, untouched; tell the user. */
   corrupt(key: string, error: Error): void;
   /** Move the files of `entry.draftId` onto the chat; the refs of those already uploaded, by key. */
-  promote(entry: OutboxEntry): Promise<Record<string, AttachmentRef>>;
-  upload(entry: OutboxEntry, file: OutboxFile): Promise<AttachmentRef>;
+  promote(entry: OutboxEntry, signal: AbortSignal): Promise<Record<string, AttachmentRef>>;
+  /** Holds while the link or the host is away; `signal` ends the hold, for this and `promote`. */
+  upload(entry: OutboxEntry, file: OutboxFile, signal: AbortSignal): Promise<AttachmentRef>;
   /** Throws while there is no link; the entry is sent again by `reconnected`. */
   send(event: ChatInputEvent, entry: OutboxEntry): void;
   /**
@@ -52,7 +52,6 @@ export interface OutboxPorts {
   sendChange(entry: ChangeEntry, signal: AbortSignal): Promise<void>;
   /** The entry has left the outbox: drop what the surface kept for it (blobs). */
   release?(entry: OutboxEntry): void | Promise<void>;
-  uploadTimeoutMs?: number;
   sendAttempts?: number;
   now?: () => number;
 }
@@ -81,7 +80,8 @@ export class Outbox {
   private readonly lanes = new Map<string, Map<string, QueueEntry>>();
   /** The one entry per lane that has been handed over and awaits its ack or answer. */
   private readonly inFlight = new Map<string, string>();
-  private readonly preparing = new Set<string>();
+  /** Turns whose files are on their way to the chat, each with what ends its hold: the turn leaving, or its hour. */
+  private readonly preparing = new Map<string, AbortController>();
   /** Changes the server could not take yet: held, with nothing sent, until `reconnected` says the link or their host changed. */
   private readonly parked = new Set<string>();
   private readonly listeners = new Set<(change: OutboxChange) => void>();
@@ -329,38 +329,45 @@ export class Outbox {
   private async prepare(entry: OutboxEntry): Promise<void> {
     const key = mapKey(entry.chatId, entry.localId);
     if (this.preparing.has(key)) return;
-    this.preparing.add(key);
+    const hold = new AbortController();
+    this.preparing.set(key, hold);
+    const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
+    const isGone = (): boolean => this.get(entry.chatId, entry.localId) !== entry;
     try {
       if (!entry.promoted) {
-        const refs = await this.ports.promote(entry);
+        const refs = await this.ports.promote(entry, hold.signal);
         for (const f of entry.files) f.ref ??= refs[f.key];
         entry.promoted = true;
         await this.persist(entry);
+        if (isGone()) return;
         this.emit({ type: 'upsert', entry });
       }
-      const timeoutMs = this.ports.uploadTimeoutMs ?? UPLOAD_TIMEOUT_MS;
       const results = await Promise.allSettled(
         entry.files
           .filter((f) => !f.ref)
           .map(async (f) => {
-            f.ref = await withTimeout(this.ports.upload(entry, f), timeoutMs, f.name);
+            f.ref = await this.ports.upload(entry, f, hold.signal);
             await this.persist(entry);
-            this.emit({ type: 'upsert', entry });
+            if (!isGone()) this.emit({ type: 'upsert', entry });
           }),
       );
       const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed) throw failed.reason;
     } catch (err) {
-      this.preparing.delete(key);
-      this.fail(
-        entry,
-        'upload',
-        (err as Error).message,
-        err instanceof Refused ? err.detail : undefined,
-      );
+      if (isGone()) return;
+      if (hold.signal.aborted) this.fail(entry, 'send', NOT_SENT_IN_AN_HOUR);
+      else
+        this.fail(
+          entry,
+          'upload',
+          (err as Error).message,
+          err instanceof Refused ? err.detail : undefined,
+        );
       return;
+    } finally {
+      clearTimeout(timer);
+      this.preparing.delete(key);
     }
-    this.preparing.delete(key);
     this.pump(entry.chatId);
   }
 
@@ -470,6 +477,7 @@ export class Outbox {
   private settle(entry: QueueEntry, delivered: boolean): void {
     const lane = laneOf(entry);
     this.drop(entry);
+    this.preparing.get(mapKey(lane, entry.localId))?.abort();
     if (this.inFlight.get(lane) === entry.localId) this.inFlight.delete(lane);
     this.emit({ type: 'remove', lane, localId: entry.localId, delivered });
     if (entry.kind === 'change' && entry.name === 'chat.spawn') {
@@ -508,12 +516,4 @@ export class Outbox {
 function isReady(entry: QueueEntry): boolean {
   if (entry.kind === 'change') return true;
   return filesOnChat(entry) && !entry.held;
-}
-
-function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`upload of ${what} timed out`)), ms);
-  });
-  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }

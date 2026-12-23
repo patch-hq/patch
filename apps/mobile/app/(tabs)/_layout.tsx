@@ -17,6 +17,7 @@ import {
   Video,
 } from 'lucide-react-native';
 import { AnchoredMenu } from '../../src/components/AnchoredMenu';
+import { usePopover } from '../../src/components/ui/Popover';
 import { fixed, fonts, radii, textMin, useTheme } from '../../src/lib/theme';
 import { getRoute } from '../../src/config';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
@@ -33,7 +34,7 @@ const NewChatTabButton = (props: {
   const colors = useTheme();
   const router = useRouter();
   const experimental = useExperimental('experimentalCalls');
-  const [callMenu, setCallMenu] = React.useState(false);
+  const callMenu = usePopover();
   return (
     // The tab CELL: flex:1 claims an equal fifth of the 5-tab bar, and its
     // centre-alignment places the fixed-size raised button on the cell centre.
@@ -41,10 +42,11 @@ const NewChatTabButton = (props: {
     // and hugged the LEFT of its slot.
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
       <Pressable
+        ref={callMenu.ref}
         onPress={() => {
           props.onPress?.();
         }}
-        onLongPress={experimental ? () => setCallMenu(true) : undefined}
+        onLongPress={experimental ? callMenu.open : undefined}
         style={{
           top: -16,
           width: 64,
@@ -65,14 +67,12 @@ const NewChatTabButton = (props: {
         </View>
       </Pressable>
       <AnchoredMenu
-        visible={callMenu}
-        placement="bottom"
+        of={callMenu}
         items={[
           { id: 'call', label: 'Voice call', icon: Phone, testID: 'new-chat-menu-call' },
           { id: 'video', label: 'Video call', icon: Video, testID: 'new-chat-menu-video' },
         ]}
         onSelect={(call) => router.push({ pathname: '/new-chat', params: { call } })}
-        onDismiss={() => setCallMenu(false)}
       />
     </View>
   );

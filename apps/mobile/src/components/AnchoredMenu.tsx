@@ -1,18 +1,9 @@
-// A compact dropdown menu anchored at the top-right, for the chat-detail kebab
-// (spec/15 § Chat detail). Deliberately NOT a centre-screen stacked-button
-// Alert — that centred dialog was the "horrible pop-up". This is a small card
-// that drops from under the header where the ⋯ lives, with a tap-outside
-// backdrop to dismiss. Destructive items render in red. The composer's
-// permission padlock reuses it with `placement="bottom"`, where a mode the
-// chat's model cannot run is listed greyed (`disabled`) and the mode in force
-// is ticked (`selected`).
-
+// A menu of actions or choices, opening from the control it belongs to (spec/15 § Popovers).
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Check, type LucideIcon } from 'lucide-react-native';
-import { type Anchor, usePopoverPlace } from '../lib/popoverPlace';
 import { fonts, space, textMin, useTheme } from '../lib/theme';
-import { Popover } from './ui/Popover';
+import { Popover, type PopoverControl } from './ui/Popover';
 
 export interface AnchoredMenuItem {
   id: string;
@@ -39,45 +30,16 @@ export type AnchoredMenuEntry =
   | { row: AnchoredMenuItem[] };
 
 export function AnchoredMenu({
-  visible,
+  of,
   items,
   onSelect,
-  onDismiss,
-  placement = 'top',
-  anchorTo,
-  nonModal = false,
 }: {
-  visible: boolean;
+  of: PopoverControl;
   items: AnchoredMenuEntry[];
+  /** Called with the menu already closed. */
   onSelect: (id: string) => void;
-  onDismiss: () => void;
-  /**
-   * Where the card drops from: `top` under the header's ⋯ (the kebab), or
-   * `bottom` over the composer's action row, for a control that lives there
-   * (the permission padlock). Either way it is anchored to the right edge.
-   */
-  placement?: 'top' | 'bottom';
-  /**
-   * Drop from under this control instead of the screen's edge, aligned to the
-   * edge on its side of the window. Overrides `placement`; modal only.
-   */
-  anchorTo?: Anchor;
-  /**
-   * Skip react-native's <Modal>. On Android, Modal always clears
-   * FLAG_NOT_FOCUSABLE right after showing (it has to, to receive touches),
-   * which hands window focus to the dialog and kills whatever IME was open on
-   * the window underneath — there is no prop that stops it. The composer's
-   * permission padlock needs the menu to open without dropping the keyboard
-   * mid-type, so it renders a plain absolute overlay instead.
-   *
-   * Only correct with `placement="bottom"` from a component that itself sits
-   * flush against the screen's bottom edge, the way the composer does — the
-   * backdrop below is sized from that assumption, not measured.
-   */
-  nonModal?: boolean;
-}): React.ReactElement | null {
+}): React.ReactElement {
   const colors = useTheme();
-  const { atEdge, beside } = usePopoverPlace();
 
   // Items without an icon keep their label in the icon column of the others.
   const hasLeadingIcon = items.some((e) => 'icon' in e && e.icon !== undefined && !e.iconAfter);
@@ -94,7 +56,7 @@ export function AnchoredMenu({
         disabled={item.disabled}
         onPress={() => {
           if (item.disabled) return;
-          onDismiss();
+          of.close();
           onSelect(item.id);
         }}
         style={({ pressed }) => ({
@@ -135,20 +97,11 @@ export function AnchoredMenu({
     );
   };
 
-  const place = anchorTo ? beside(anchorTo) : atEdge(placement === 'top' ? 'top' : 'bottom');
-
   return (
-    <Popover
-      testID="anchored-menu-card"
-      name="AnchoredMenu"
-      visible={visible}
-      onClose={onDismiss}
-      place={place}
-      dismissLabel="Dismiss menu"
-      nonModal={nonModal}
-    >
+    <Popover of={of} testID="anchored-menu-card" name="AnchoredMenu" dismissLabel="Dismiss menu">
       <ScrollView
         testID="anchored-menu-scroll"
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingVertical: space.xs }}
         showsVerticalScrollIndicator={false}
       >

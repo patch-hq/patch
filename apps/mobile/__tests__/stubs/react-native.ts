@@ -301,7 +301,24 @@ function passthrough(
   return C;
 }
 
-export const View = passthrough('View');
+// No layout under the test renderer: a View that asks for its layout and can be measured (not `collapsable`)
+// fills the window and is laid out on mounting.
+export const View = React.forwardRef<unknown, Record<string, unknown>>((props, ref) => {
+  const { onLayout, collapsable, children } = props as {
+    onLayout?: (e: unknown) => void;
+    collapsable?: boolean;
+    children?: React.ReactNode;
+  };
+  React.useImperativeHandle(ref, () => ({
+    measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) =>
+      cb(0, 0, _window.width, _window.height),
+  }));
+  React.useEffect(() => {
+    if (collapsable === false) onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, ..._window } } });
+  }, []);
+  return React.createElement('View', props, children);
+});
+View.displayName = 'View';
 export const Text = passthrough('Text');
 export const Image = passthrough('Image');
 export const ScrollView = passthrough('ScrollView');

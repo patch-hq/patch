@@ -19,7 +19,7 @@
 import React from 'react';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { findAllHost, byType, hasText, renderRN } from './testUtils/render';
+import { findAllHost, byType, renderRN } from './testUtils/render';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
@@ -55,15 +55,6 @@ beforeEach(() => {
 });
 
 describe('Composer — disabled-reason fallback text (defensive, normally unreachable)', () => {
-  it('attach buttons\' label falls back to "disconnected" when disabledReason resolves to null', () => {
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    expect(hasText(r.root, 'Attach unavailable — disconnected')).toBe(false); // Text nodes don't carry a11y labels
-    const attachButtons = findAllHost(r.root, byType('Pressable')).filter(
-      (p) => p.props['accessibilityLabel'] === 'Attach unavailable — disconnected',
-    );
-    expect(attachButtons).toHaveLength(1);
-  });
-
   it('the mic label falls back to "disconnected"', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const mic = findAllHost(r.root, byType('Pressable')).find(
