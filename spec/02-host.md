@@ -1211,9 +1211,10 @@ does Take over in the chat or on the phone.
   out of date. A call that waits 10 minutes fails `user_driving`, telling the
   agent to say it is waiting and end its turn.
 - Hand back is always the person's own choice, from the banner, the chat or the
-  phone; nothing hands back on a timer. Input that carries on from pressing Hand
-  back does not take over again: taking over re-arms once the mouse and keyboard
-  have been still for 1 second.
+  phone; nothing hands back on a timer. The agent gets control once the mouse
+  and keyboard have been still for 1 second, so letting go of the mouse is not
+  taken for a new take over. If they are still in use 5 seconds after Hand back,
+  the person keeps control.
 - Taking over spends the chat's approval, so under Ask when in use and Always
   ask the next call asks again after the hand back.
 
