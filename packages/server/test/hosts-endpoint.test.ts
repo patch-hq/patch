@@ -407,7 +407,7 @@ describe('POST /api/hosts/update', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  async function boot() {
+  async function boot(releaseOnTrial?: () => boolean) {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
@@ -426,9 +426,36 @@ describe('POST /api/hosts/update', () => {
       label: 'cli',
     });
     const link = new InProcessHostLink();
-    const built = await buildAll({ dataDir: dir, registry, hostLink: link, jobsWatch: false });
+    const built = await buildAll({
+      dataDir: dir,
+      registry,
+      hostLink: link,
+      jobsWatch: false,
+      ...(releaseOnTrial ? { releaseOnTrial } : {}),
+    });
     return { app: built.app, link, jwt };
   }
+
+  it('says why Update now is waiting while the release is on trial', async () => {
+    const { app, link, jwt } = await boot(() => true);
+    try {
+      link.addOnlineHost('host-b');
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/hosts/update',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { hostId: 'host-b' },
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({
+        error: 'release_on_trial',
+        message: expect.stringMatching(/still checking its new release/),
+      });
+      expect(link.sent.filter((f) => f.event.type === 'host.update')).toHaveLength(0);
+    } finally {
+      await app.close();
+    }
+  });
 
   it('relays host.update to the named machine', async () => {
     const { app, link, jwt } = await boot();

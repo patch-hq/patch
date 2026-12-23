@@ -20,6 +20,7 @@ import { startReleaseMirror } from './release-mirror.js';
 import { githubTokenProblem } from './github-api.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
 import { createSelfUpdater, releaseKept } from './self-update.js';
+import { releaseOnTrial } from './release-trial.js';
 import { UpdateControl } from './update-control.js';
 import { startLogRotation } from './log-rotation.js';
 import { portInUseMessage } from './port-holder.js';
@@ -262,8 +263,13 @@ export async function startServer(
     ...(config.webhooks
       ? { webhookRequestRetentionDays: config.webhooks.requestRetentionDays }
       : {}),
-    restartTarget: () =>
-      readRestartTarget(process.env.PATCH_SERVER_HOME, process.env.PATCH_VERSION),
+    // A release still on trial is not named: hosts would install it as this server stops.
+    restartTarget: () => {
+      const home = process.env.PATCH_SERVER_HOME;
+      const target = readRestartTarget(home, process.env.PATCH_VERSION);
+      return target && releaseOnTrial(home, target) ? null : target;
+    },
+    releaseOnTrial: () => releaseOnTrial(process.env.PATCH_SERVER_HOME, process.env.PATCH_VERSION),
     moves,
     ...(relay ? { relay } : {}),
   });

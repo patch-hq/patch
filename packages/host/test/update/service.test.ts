@@ -75,6 +75,21 @@ function service(
   return { svc, ran };
 }
 
+describe('a server still checking its own release', () => {
+  it('moves nothing, records no refusal, and says why when asked to update', async () => {
+    const onTrial = (async () =>
+      Response.json({ message: 'still checking' }, { status: 503 })) as unknown as typeof fetch;
+    const { svc, ran } = service({ fetchImpl: onTrial });
+    const result = await svc.update();
+    expect(result).toEqual({
+      applied: false,
+      message: 'could not reach the update channel: still checking',
+    });
+    expect(ran).not.toHaveBeenCalled();
+    expect(svc.report().updateRefused).toBeUndefined();
+  });
+});
+
 describe('an unattended update', () => {
   it('downloads, hands over to the installer and leaves the attempt on the record for probation', async () => {
     const { svc, ran } = service();

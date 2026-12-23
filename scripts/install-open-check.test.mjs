@@ -34,7 +34,11 @@ function fakeRelease(root, release, checkExit) {
   writeFileSync(join(dir, 'web/index.html'), '<div id="root"></div>');
   writeFileSync(
     join(dir, 'open-check.mjs'),
-    `console.log('open check for ${release}'); process.exit(${checkExit});\n`,
+    // Says what the server would read while it is being checked.
+    `const fs = await import('node:fs');
+const trial = process.argv[3] + '/trial-release.json';
+console.log('open check for ${release}; on trial: ' + fs.readFileSync(trial, 'utf8').trim());
+process.exit(${checkExit});\n`,
   );
   const sha = `sha${release.replace(/\./g, '')}`;
   writeFileSync(
@@ -128,4 +132,15 @@ test('a unit that runs another home is left alone, and nothing is stopped or res
   assert.match(r.stderr, /refusing to replace it/);
   assert.equal(readFileSync(join(unitDir, 'patch-server.service'), 'utf8'), unit);
   assert.equal(existsSync(join(root, 'systemctl.log')), false);
+});
+
+test('the release is on trial while it is checked, and no longer once kept or rolled back', () => {
+  const { root, home } = setup();
+  const onTrial = () => existsSync(join(home, 'trial-release.json'));
+  const good = install(root, home, fakeRelease(root, '1.0.1', 0));
+  assert.match(good.stdout, /on trial: \{"release":"1\.0\.1"\}/);
+  assert.equal(onTrial(), false);
+  const bad = install(root, home, fakeRelease(root, '1.0.2', 1));
+  assert.match(bad.stdout, /on trial: \{"release":"1\.0\.2"\}/);
+  assert.equal(onTrial(), false);
 });

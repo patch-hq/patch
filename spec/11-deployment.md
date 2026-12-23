@@ -162,6 +162,24 @@ port. The installer offers it with `--socket [PATH]` (default
 Caddy joins the server's group and proxies with `reverse_proxy unix//run/...`,
 and `patch-server pair` follows `PATCH_SOCKET`.
 
+### A release on trial
+
+The installer restarts the server, then loads the app through every entrance
+clients use, and puts the previous release back if it does not open. Until that
+has passed, the release is on trial (`trial-release.json`, written before the
+restart and removed when the release is kept or rolled back) and no host is
+moved to it, since a rolled-back server would leave that host ahead of it. The
+server serves no host manifest (`/api/host/release.json` answers 503), tells no
+host to stage or update, names no version when it restarts into an unchecked
+release, and answers Update now with the reason. Hosts already connected are
+offered the release once it is kept. A host too old for the trial server stays
+disconnected for those minutes and updates on its first reconnect after.
+
+Only the installer's checked path writes the file, so a server installed any
+other way (the desktop app, Docker, a checkout, `--no-service`) is never on
+trial. An install interrupted before the check finished leaves it on trial until
+the installer is run again.
+
 ## Server on a Mac
 
 On a Mac the server is its own launchd service, run by the Node the app carries (§ Desktop app hardening), like the host (`02-host.md`

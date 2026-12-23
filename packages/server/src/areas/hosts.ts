@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { BuildOptions } from '../app.js';
+import { RELEASE_ON_TRIAL_MESSAGE } from '../release-trial.js';
 import { authed, called } from '../http/authed.js';
 import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';
@@ -196,6 +197,11 @@ export function buildHostsArea(
           return reply
             .code(503)
             .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+        }
+        if (opts.releaseOnTrial?.()) {
+          return reply
+            .code(409)
+            .send({ error: 'release_on_trial', message: RELEASE_ON_TRIAL_MESSAGE, hostId });
         }
         const force = req.body?.force === true;
         hostLink.sendTo(hostId, auth.surfaceId, {

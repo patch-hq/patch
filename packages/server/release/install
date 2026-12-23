@@ -229,6 +229,9 @@ if [ "${SYSTEM}" = 1 ]; then chown -R "${RUN_USER}" "${HOME_DIR}"; fi
 # It stands only while it names the release a failed check would put back,
 # which then reads the sealed secrets itself.
 KEPT="${HOME_DIR}/kept-release.json"
+# Names the release that is up but not yet through the open check below. While
+# it names the running server, no host is moved to that release (release-trial.ts).
+TRIAL="${HOME_DIR}/trial-release.json"
 if ! grep -qsF "\"release\":\"$(basename "${PREV}")\"" "${KEPT}"; then rm -f "${KEPT}"; fi
 
 # Run a command line as the user the server runs as.
@@ -421,6 +424,9 @@ wait_serving() {
   done
 }
 
+printf '{"release":"%s"}\n' "${RELEASE}" > "${TRIAL}"
+if [ "${SYSTEM}" = 1 ]; then chown "${RUN_USER}" "${TRIAL}"; fi
+
 if ! ${SYSTEMCTL} is-active --quiet patch-server.socket; then
   # First install, or an upgrade from a server that held the port itself: that
   # process must let go before the socket unit can take the port. The one gap.
@@ -441,6 +447,7 @@ rm -f "${REJECTED}"
 keep_release() {
   printf '{"release":"%s","gitSha":"%s","at":"%s"}\n' "${RELEASE}" "${GIT_SHA}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${KEPT}"
   if [ "${SYSTEM}" = 1 ]; then chown "${RUN_USER}" "${KEPT}"; fi
+  rm -f "${TRIAL}"
 }
 set +e
 # As the server's user: the check signs in through the server's own key store.
@@ -464,6 +471,7 @@ case "${CHECK}" in
       fs.symlinkSync(target, tmp);
       fs.renameSync(tmp, home + '/current');
     " "${HOME_DIR}" "${PREV}"
+    rm -f "${TRIAL}"
     ${SYSTEMCTL} restart patch-server
     wait_serving "${PREV_SHA}"
     "${NODE}" -e "

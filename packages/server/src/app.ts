@@ -95,6 +95,8 @@ export interface BuildOptions {
    * is not known (a plain restart).
    */
   restartTarget?: () => string | null;
+  /** Is this server's release still waiting for the installer's open check (release-trial.ts)? */
+  releaseOnTrial?: () => boolean;
   /** Guards the dev-only diagnostic routes; unset or under 16 characters leaves them off. */
   internalToken?: string;
   /** The server's reachability through a relay, when it has one (`relay-service.ts`). */

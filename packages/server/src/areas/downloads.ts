@@ -9,6 +9,7 @@ import { multipartByteRanges, parseByteRanges } from '../byte-range.js';
 import { MobileUpdateNotifier, registerMobileUpdateRoutes } from '../mobile-updates.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { RELEASE_REPO } from '../release-channel.js';
+import { RELEASE_ON_TRIAL_MESSAGE } from '../release-trial.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import { UpdateControl } from '../update-control.js';
 import { GIT_SHA, VERSION } from '../version.js';
@@ -32,6 +33,8 @@ export interface DownloadsArea {
   updateControl: UpdateControl;
   /** The host build currently published, read per call; null when nothing readable is. */
   publishedHost(): { version: string; targets: string[] } | null;
+  /** While true no host is offered anything (release-trial.ts). */
+  releaseOnTrial(): boolean;
 }
 
 /**
@@ -49,6 +52,7 @@ export function buildDownloadsArea(
   notifications: NotificationsArea,
 ): DownloadsArea {
   const { log, serverDir } = core;
+  const releaseOnTrial = opts.releaseOnTrial ?? (() => false);
   const dir = process.env.PATCH_DOWNLOADS_DIR ?? '/app/downloads';
 
   const updateControl = opts.updateControl ?? new UpdateControl({ dataDir: null });
@@ -231,6 +235,12 @@ export function buildDownloadsArea(
       if (!isScript && !manifestType && !isArtifact) {
         return reply.code(404).send({ error: 'not found' });
       }
+      // Without its signed manifest no host, old or new, can move to a build.
+      if (manifestType && releaseOnTrial()) {
+        return reply
+          .code(503)
+          .send({ error: 'release_on_trial', message: RELEASE_ON_TRIAL_MESSAGE });
+      }
       const artifact = join(dir, name);
       if (!existsSync(artifact)) {
         return reply.code(404).send({ error: 'no such host artifact published' });
@@ -291,7 +301,9 @@ export function buildDownloadsArea(
     updateControl,
     // Read per connect, not cached: a deploy publishes the host and restarts
     // this server in one run, but a hand-published host must count too.
+    releaseOnTrial,
     publishedHost: () => {
+      if (releaseOnTrial()) return null;
       try {
         const manifest = JSON.parse(readFileSync(join(dir, 'host-latest.json'), 'utf8')) as {
           version?: unknown;

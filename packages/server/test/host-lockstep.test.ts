@@ -14,6 +14,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { hostStageTarget } from '../src/host-lockstep.js';
+import { releaseOnTrial } from '../src/release-trial.js';
 import { VERSION } from '../src/version.js';
 
 describe('hostStageTarget', () => {
@@ -92,6 +93,7 @@ describe('host hello brings a stale host in step', () => {
     settings?: Record<string, unknown>,
     logLines?: string[],
   ): Promise<{
+    url: string;
     frames: string[];
     recheck: () => void;
     close: () => Promise<void>;
@@ -112,7 +114,12 @@ describe('host hello brings a stale host in step', () => {
           }),
         }
       : false;
-    const built = await buildAll({ logger, registry });
+    // As start.ts reads it, from the server's install folder.
+    const built = await buildAll({
+      logger,
+      registry,
+      releaseOnTrial: () => releaseOnTrial(dir, VERSION),
+    });
     await built.app.listen({ port: 0, host: '127.0.0.1' });
     const addr = built.app.server.address() as AddressInfo;
     const daemonKey = await mintDaemonKey({
@@ -134,6 +141,7 @@ describe('host hello brings a stale host in step', () => {
     // host.update, when sent, follows auth.ok on the same socket immediately.
     await new Promise((r) => setTimeout(r, 150));
     return {
+      url: `http://127.0.0.1:${addr.port}`,
       frames,
       recheck: () => built.wsHub.recheckHostVersions(),
       close: async () => {
@@ -295,6 +303,61 @@ describe('host hello brings a stale host in step', () => {
     const c = await connectHost(VERSION, { autoUpdateHosts: false });
     try {
       expect(c.frames).toEqual([]);
+    } finally {
+      await c.close();
+    }
+  });
+
+  const trial = (release: string) =>
+    writeFileSync(join(dir, 'trial-release.json'), JSON.stringify({ release }));
+  const passTrial = () => rmSync(join(dir, 'trial-release.json'));
+  const settle = () => new Promise((r) => setTimeout(r, 150));
+
+  for (const [which, hostVersion] of [
+    ['too old', '0.0.1'],
+    ['inside the supported range', MIN_SUPPORTED_HOST_VERSION],
+  ] as const) {
+    it(`holds a host ${which} while the release is on trial, and offers it once kept`, async () => {
+      publish(VERSION);
+      writeFileSync(join(downloads, 'release.json'), '{}');
+      trial(VERSION);
+      const c = await connectHost(hostVersion);
+      try {
+        c.recheck();
+        await settle();
+        // Connected, told nothing, and with no manifest to move by if it asks itself.
+        expect(c.frames).toEqual([]);
+        for (const name of ['release.json', 'release.json.sig', 'host-latest.json']) {
+          expect((await fetch(`${c.url}/api/host/${name}`)).status, name).toBe(503);
+        }
+        passTrial();
+        c.recheck();
+        await settle();
+        expect(c.frames).toEqual(['host.update:daemon-1']);
+        expect((await fetch(`${c.url}/api/host/release.json`)).status).toBe(200);
+      } finally {
+        await c.close();
+      }
+    });
+  }
+
+  it('does not stage a later release while on trial', async () => {
+    publish(bumped());
+    trial(VERSION);
+    const c = await connectHost(VERSION);
+    try {
+      expect(c.frames).toEqual([]);
+    } finally {
+      await c.close();
+    }
+  });
+
+  it('a trial of another release, as left beside a rolled-back server, holds nothing', async () => {
+    publish(VERSION);
+    trial(bumped());
+    const c = await connectHost('0.0.1');
+    try {
+      expect(c.frames).toEqual(['host.update:daemon-1']);
     } finally {
       await c.close();
     }

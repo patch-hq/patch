@@ -2,6 +2,7 @@ import {
   CLIENT_TOO_OLD_REASON,
   CLOSE_AUTH_FAILED,
   CLOSE_CLIENT_TOO_OLD,
+  compareVersions,
   encode,
   hostCompat,
   MIN_HOST_PROTOCOL,
@@ -38,6 +39,7 @@ export interface HostHelloDeps {
   serverVersion?: string;
   /** The host build the update channel currently publishes. */
   publishedHost?: () => { version: string; targets: string[] } | null;
+  releaseOnTrial?: () => boolean;
   /** Whether a behind host is told to update on connect (shared `autoUpdateHosts`). Absent: yes. */
   autoUpdateHosts?: () => boolean;
 }
@@ -60,7 +62,11 @@ export class HostHello {
   /** The published host build the last recheck saw; undefined before the first. */
   private lastPublished: string | null | undefined = undefined;
 
-  constructor(private readonly deps: HostHelloDeps) {}
+  private wasOnTrial: boolean;
+
+  constructor(private readonly deps: HostHelloDeps) {
+    this.wasOnTrial = deps.releaseOnTrial?.() ?? false;
+  }
 
   getBuild(): ClientBuildInfo | null {
     return this.build;
@@ -171,18 +177,22 @@ export class HostHello {
    * landed refuses, and is never told again otherwise.
    */
   recheckVersions(): void {
+    const onTrial = this.deps.releaseOnTrial?.() ?? false;
+    // The release has just been kept: hosts already connected are offered it now.
+    const kept = this.wasOnTrial && !onTrial;
+    this.wasOnTrial = onTrial;
     const published = this.deps.publishedHost?.() ?? null;
     const key = published
       ? `${published.version} ${[...published.targets].sort().join(',')}`
       : null;
-    if (key === this.lastPublished) return;
+    if (key === this.lastPublished && !kept) return;
     this.lastPublished = key;
     for (const [hostId, d] of this.connected) {
       if (d.socket.readyState !== d.socket.OPEN) {
         this.connected.delete(hostId);
         continue;
       }
-      this.bringInStep(d.socket, hostId, d.version, d.log);
+      this.bringInStep(d.socket, hostId, d.version, d.log, kept);
     }
   }
 
@@ -191,7 +201,13 @@ export class HostHello {
    * reports stamp (`hostCompat`). A host that is too old with the matching build published is
    * also told to update; one still inside the range updates itself when idle.
    */
-  private bringInStep(socket: WebSocket, hostId: string, hostVersion: string, log: Logger): void {
+  private bringInStep(
+    socket: WebSocket,
+    hostId: string,
+    hostVersion: string,
+    log: Logger,
+    kept = false,
+  ): void {
     const { serverVersion, publishedHost, autoUpdateHosts } = this.deps;
     if (!serverVersion || !publishedHost) return;
     const publishedVersion = publishedHost()?.version ?? null;
@@ -203,7 +219,14 @@ export class HostHello {
       socket.send(encode({ type: 'host.stage', hostId, version: stage }));
     }
     const verdict = hostCompat(hostVersion, serverVersion);
-    if (!verdict || verdict.state === 'compatible') return;
+    if (!verdict || verdict.state === 'compatible') {
+      const behind = (compareVersions(serverVersion, hostVersion) ?? 0) > 0;
+      if (kept && behind && publishedVersion === serverVersion && (autoUpdateHosts?.() ?? true)) {
+        log.info({ hostId, hostVersion, serverVersion }, 'release kept; offering it to the host');
+        socket.send(encode({ type: 'host.update', hostId }));
+      }
+      return;
+    }
     const ctx = { hostId, hostVersion, serverVersion, publishedVersion, verdict };
     if (verdict.remedy === 'update_server') {
       log.info(ctx, 'host is ahead of the server; surfaces tell the user to update the server');

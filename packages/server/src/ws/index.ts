@@ -103,6 +103,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     speechEngines: deps.speechEngines,
     onHostSleep: deps.onHostSleep,
     hostLink,
+    releaseOnTrial: deps.releaseOnTrial,
     chatState,
     records: deps.records,
     roster: deps.roster,
@@ -132,6 +133,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     attachHost: deps.attachHost,
     serverVersion: deps.serverVersion,
     publishedHost: deps.publishedHost,
+    releaseOnTrial: deps.releaseOnTrial,
     autoUpdateHosts: deps.autoUpdateHosts,
   });
   const tooOld = new TooOldLog();

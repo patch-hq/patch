@@ -4,12 +4,14 @@ import type { HostLink } from '../../host-link.js';
 import type { Registry } from '../../registry.js';
 import type { HostReports } from '../host-reports.js';
 import type { TerminalRoutes } from '../terminal-routes.js';
+import { RELEASE_ON_TRIAL_MESSAGE } from '../../release-trial.js';
 import { rows, sendControlError, type FrameTable } from './table.js';
 
 export interface HostFrameDeps {
   registry: Pick<Registry, 'setHostName'>;
   hostLink: Pick<HostLink, 'sendTo'>;
   reports: Pick<HostReports, 'republish'>;
+  releaseOnTrial?: () => boolean;
   terminals: Pick<
     TerminalRoutes,
     'openSession' | 'hostOfSession' | 'closeSession' | 'openSearch' | 'takeSearch'
@@ -44,7 +46,6 @@ export function hostFrames(deps: HostFrameDeps): FrameTable {
         'host.component_install',
         'host.backend_install',
         'host.component_remove',
-        'host.update',
         'host.folder_add',
         'host.folder_remove',
         'host.claude_mcp_save',
@@ -57,6 +58,13 @@ export function hostFrames(deps: HostFrameDeps): FrameTable {
         deps.hostLink.sendTo(event.hostId, conn.surfaceId, event);
       },
     ),
+    'host.update': (event, conn) => {
+      if (deps.releaseOnTrial?.()) {
+        sendControlError(conn, 'forbidden', RELEASE_ON_TRIAL_MESSAGE);
+        return;
+      }
+      deps.hostLink.sendTo(event.hostId, conn.surfaceId, event);
+    },
     // `open` is the only terminal frame that names a host, so it records the session's host for every later one.
     'patch.terminal.open': (event, conn) => {
       deps.terminals.openSession(event.sessionId, event.hostId, conn.surfaceId);

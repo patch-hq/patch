@@ -58,6 +58,11 @@ export async function fetchRelease(source: ReleaseSource): Promise<ReleaseManife
     const res = await bounded(source.timeoutMs ?? UPDATE_STEP_TIMEOUT_MS, url, (signal) =>
       (source.fetchImpl ?? fetch)(url, { signal }),
     );
+    // A server still checking its own release: nothing is known, and it says why.
+    if (res.status === 503) {
+      const body = (await res.json().catch(() => ({}))) as { message?: string };
+      throw new Error(body.message ?? `${name}: HTTP 503`);
+    }
     if (!res.ok) {
       throw new ReleaseRefused(
         `the server did not give ${name} (HTTP ${res.status}), so there is no signed release to install`,

@@ -205,6 +205,7 @@ export function buildHubArea(
       serverVersion: VERSION,
       autoUpdateHosts: () => downloads.updateControl.mayUpdate(),
       publishedHost: downloads.publishedHost,
+      releaseOnTrial: downloads.releaseOnTrial,
       // Only an InboundHostLink can accept a live host socket; a stand-in link
       // has none, so host hellos are rejected by the gate.
       ...(hostLink instanceof InboundHostLink

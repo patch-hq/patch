@@ -152,6 +152,8 @@ export interface WsHubDeps {
    */
   serverVersion?: string;
   publishedHost?: () => { version: string; targets: string[] } | null;
+  /** While true no host is told to update or stage (release-trial.ts). */
+  releaseOnTrial?: () => boolean;
   /** Whether a behind host is told to update on connect (shared `autoUpdateHosts`). Absent: yes. */
   autoUpdateHosts?: () => boolean;
 }
