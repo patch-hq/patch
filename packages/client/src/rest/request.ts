@@ -100,16 +100,14 @@ function attempt(path: string, init: RequestOptions): Promise<Response> {
   );
 }
 
-async function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<Response> {
+function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<Response> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), ms);
-  try {
-    return await attemptOnce(path, { ...init, signal: abort.signal });
-  } catch (e) {
-    throw abort.signal.aborted ? new Error(`no answer within ${ms / 1000}s`) : e;
-  } finally {
-    clearTimeout(timer);
-  }
+  return attemptOnce(path, { ...init, signal: abort.signal })
+    .catch((e: unknown) => {
+      throw abort.signal.aborted ? new Error(`no answer within ${ms / 1000}s`) : e;
+    })
+    .finally(() => clearTimeout(timer));
 }
 
 async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {

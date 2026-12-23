@@ -25,10 +25,9 @@ export async function holdForHost<T>(send: () => Promise<T>, signal?: AbortSigna
       return await send();
     } catch (e) {
       if (!signal || signal.aborted || !isHostOffline(e)) throw e;
-      const { hostId } = (e as ApiError).body as { hostId?: string };
-      const isOnline = (): boolean =>
-        usePresenceStore.getState().hosts[hostId ?? '']?.online === true;
-      if (hostId === undefined || isOnline()) throw e;
+      const { hostId } = (e as ApiError).body as { hostId: string };
+      const isOnline = (): boolean => usePresenceStore.getState().hosts[hostId]?.online === true;
+      if (isOnline()) throw e;
       await new Promise<void>((resolve, reject) => {
         const stop = usePresenceStore.subscribe(() => {
           if (!isOnline()) return;
