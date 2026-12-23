@@ -277,6 +277,53 @@ describe('a host through its link', () => {
     expect(manager.status).toBe(404);
   });
 
+  it('shows a host and its agent the shared settings without what they can hold', async () => {
+    const account = await rig.surface('web');
+    const url = 'https://ha.example.com/mcp/secret-in-url';
+    const changed = await rig.app.inject({
+      method: 'PATCH',
+      url: '/api/settings/shared',
+      headers: account,
+      payload: {
+        claudeSettingsJson: JSON.stringify({ env: { TOKEN: 'secret-in-env' } }),
+        harnessMcpServers: [
+          {
+            name: 'files',
+            enabled: true,
+            voice: false,
+            voiceOff: [],
+            command: 'run-files',
+            args: ['--key', 'secret-in-args'],
+            env: { TOKEN: 'secret-in-server-env' },
+          },
+          { name: 'home', enabled: true, voice: false, voiceOff: [], url },
+        ],
+      },
+    });
+    expect(changed.statusCode).toBe(200);
+    const signIn = await rig.app.inject({
+      method: 'PUT',
+      url: '/api/mcp-token',
+      headers: account,
+      payload: { url, value: 'secret-token' },
+    });
+    expect(signIn.statusCode).toBe(200);
+
+    const bridged = await rig.bridge('host-a', 'GET', '/api/settings/shared');
+    const direct = await rig.app.inject({
+      url: '/api/settings/shared',
+      headers: await rig.host('host-a'),
+    });
+    for (const seen of [JSON.stringify(bridged.body), direct.body]) {
+      expect(seen).not.toMatch(/secret-|run-files|ha\.example\.com/);
+      expect(seen).toContain('files');
+    }
+    // The person still reads what they wrote.
+    const own = await rig.app.inject({ url: '/api/settings/shared', headers: account });
+    expect(own.body).toContain('secret-in-env');
+    expect(own.body).toContain(url);
+  });
+
   it("serves a host its own log and refuses another host's", async () => {
     const other = await rig.bridge('host-a', 'GET', '/api/hosts/host-b/log');
     expect(other.status).toBe(403);
