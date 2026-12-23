@@ -96,6 +96,26 @@ describe('PopoverHost', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('is closed when its sheet closes, so the sheet reopens without it', () => {
+    function Screen({ visible }: { visible: boolean }): React.ReactElement {
+      const menu = usePopover();
+      return (
+        <Sheet testID="sheet" onClose={() => undefined} visible={visible}>
+          <Pressable ref={menu.ref} testID="trigger" onPress={menu.open} />
+          <Popover of={menu} testID="card" name="test">
+            <Text>Hello</Text>
+          </Popover>
+        </Sheet>
+      );
+    }
+    const r = renderRN(app(<Screen visible />));
+    press(r, 'trigger');
+    expect(queryHost(r.root, byTestId('card'))).not.toBeNull();
+    update(r, app(<Screen visible={false} />));
+    update(r, app(<Screen visible />));
+    expect(queryHost(r.root, byTestId('card'))).toBeNull();
+  });
+
   it('says so when there is no host to draw in', () => {
     const r = renderRN(<Trigger />);
     expect(() => press(r, 'trigger')).toThrow('a popover needs a PopoverHost above it');
