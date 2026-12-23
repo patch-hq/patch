@@ -94,6 +94,12 @@ describe('each kind of caller', () => {
   });
 
   it('an expired credential is told it expired, and still reaches a public route', async () => {
+    rig.registry.upsertSurface({
+      surfaceId: 'srf-old',
+      surfaceKind: 'web',
+      label: 'old',
+      issuedAt: 1,
+    });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: rig.user.privateKey,
       surfaceId: 'srf-old',
@@ -111,7 +117,7 @@ describe('each kind of caller', () => {
 
   it('a revoked surface is nobody', async () => {
     const web = await rig.surface('web', 'srf-gone');
-    rig.registry.revoke('srf-gone');
+    rig.registry.revokeSurface('srf-gone');
     expect((await call(web, 'GET', '/api/chats')).statusCode).toBe(401);
   });
 
@@ -139,7 +145,7 @@ describe('each kind of caller', () => {
       expect(refused.statusCode, `${method} ${url}`).toBe(403);
       expect(refused.json()).toEqual({ error: 'forbidden' });
     }
-    expect(rig.registry.isRevoked('srf-other')).toBe(false);
+    expect(rig.registry.isSurfaceRevoked('srf-other')).toBe(false);
   });
 
   it('a voice device or a TV: its own endpoints only', async () => {
@@ -197,7 +203,7 @@ describe('each kind of caller', () => {
 
   it('a host that was removed is nobody', async () => {
     const host = await rig.host('host-gone');
-    rig.registry.revoke('host-gone');
+    rig.registry.revokeHost('host-gone');
     expect((await call(host, 'GET', '/api/hosts')).statusCode).toBe(401);
   });
 
@@ -244,6 +250,7 @@ describe('a host through its link', () => {
       ['PUT', '/api/hosts/host-a/files/content', 'PUT /api/hosts/:hostId/files/content', {}],
       ['POST', '/api/jobs', 'POST /api/jobs', {}],
       ['POST', '/api/hosts/rename', 'POST /api/hosts/rename', {}],
+      ['DELETE', '/api/memories/m1', 'DELETE /api/memories/:id', undefined],
       ['GET', '/api/chats/some-chat', 'GET /api/chats/:id', undefined],
       ['POST', '/api/chats/some-chat/disable', 'POST /api/chats/:id/disable', { disabled: true }],
     ] as const) {
