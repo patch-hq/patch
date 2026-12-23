@@ -17,13 +17,13 @@ type Component = NonNullable<HostInfoEvent['components']>[number];
 /** What a finished component is called, and where it is used. */
 const READY: Record<string, { message: string; href: string }> = {
   whisper: { message: 'Dictation is ready', href: '/settings/dictation' },
-  kokoro: { message: 'Read aloud is ready', href: '/settings/voice' },
+  kokoro: { message: 'The Kokoro voice is ready', href: '/settings/hosts' },
   voice: { message: 'Voice is ready', href: '/settings/voice' },
 };
 
 const NAME: Record<string, string> = {
   whisper: 'Whisper',
-  kokoro: 'Read aloud voice',
+  kokoro: 'Kokoro voice',
   voice: 'Voice component',
 };
 

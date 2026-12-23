@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, TTS_CLIP_MAX_CHARS } from '@patch/wire';
 import {
   api,
   chatIdOfKey,
@@ -27,14 +27,13 @@ let playing: Playing[];
 let stopped: number;
 let clip: MockInstance<typeof api.ttsClip>;
 
-const store = (clipChars = 6000): ReadAloudStore =>
-  createReadAloud(
-    {
-      play: () => new Promise<void>((end, fail) => void playing.push({ end, fail })),
-      stop: () => void stopped++,
-    },
-    clipChars,
-  );
+const store = (): ReadAloudStore =>
+  createReadAloud({
+    play: () => new Promise<void>((end, fail) => void playing.push({ end, fail })),
+    stop: () => void stopped++,
+  });
+const sentence = (letter: string, length: number): string => `${letter.repeat(length - 1)}.`;
+const THREE_CLIPS = ['a', 'b', 'c'].map((l) => sentence(l, 100)).join(' ');
 
 beforeEach(() => {
   memory.clear();
@@ -46,17 +45,22 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('speechClips', () => {
-  it('fills each clip with whole sentences', () => {
-    expect(speechClips('One two. Three four. Five.', 20)).toEqual([
-      'One two. Three four.',
-      'Five.',
+  it('fills each short clip with whole sentences', () => {
+    const [a, b, c] = [sentence('a', 70), sentence('b', 70), sentence('c', 70)];
+    expect(speechClips(`${a} ${b} ${c}`)).toEqual([`${a} ${b}`, c]);
+  });
+  it('never cuts a sentence the server will take whole', () => {
+    const long = sentence('a', 900);
+    expect(speechClips(`Hi. ${long} Bye.`)).toEqual(['Hi.', long, 'Bye.']);
+  });
+  it('cuts a sentence longer than the server takes', () => {
+    expect(speechClips('a'.repeat(TTS_CLIP_MAX_CHARS + 5)).map((c) => c.length)).toEqual([
+      TTS_CLIP_MAX_CHARS,
+      5,
     ]);
   });
-  it('cuts a sentence only when it is longer than a clip', () => {
-    expect(speechClips('abcdefgh', 3)).toEqual(['abc', 'def', 'gh']);
-  });
   it('has nothing to say for nothing', () => {
-    expect(speechClips('', 10)).toEqual([]);
+    expect(speechClips('')).toEqual([]);
   });
 });
 
@@ -74,8 +78,8 @@ describe('createReadAloud', () => {
   });
 
   it('plays a long message clip after clip, fetching the next while one plays', async () => {
-    const s = store(8);
-    s.getState().speak('c:1', 'One two. Three. Four.');
+    const s = store();
+    s.getState().speak('c:1', THREE_CLIPS);
     await flush();
     expect(clip).toHaveBeenCalledTimes(2);
     expect(playing).toHaveLength(1);
@@ -94,8 +98,8 @@ describe('createReadAloud', () => {
   });
 
   it('a stop between clips ends the message', async () => {
-    const s = store(8);
-    s.getState().speak('c:1', 'One two. Three.');
+    const s = store();
+    s.getState().speak('c:1', THREE_CLIPS);
     await flush();
     s.getState().stop();
     playing[0]!.end();
@@ -152,6 +156,17 @@ describe('createReadAloud', () => {
     expect(console.error).toHaveBeenCalled();
   });
 
+  it('a new reply never cuts off a message somebody pressed, and does replace another reply', async () => {
+    const s = store();
+    s.getState().speak('c:1', 'pressed');
+    s.getState().speak('c:2', 'new reply', { quiet: true });
+    expect(s.getState().speaking).toBe('c:1');
+    s.getState().stop();
+    s.getState().speak('c:2', 'new reply', { quiet: true });
+    s.getState().speak('c:3', 'newer reply', { quiet: true });
+    expect(s.getState().speaking).toBe('c:3');
+  });
+
   it('Read everything is kept, and turning it off stops what is playing', async () => {
     const s = store();
     s.getState().setReadAll(true);
@@ -169,11 +184,12 @@ describe('createReadAloud', () => {
       });
     set({});
     const s = store();
+    s.getState().setReadAll(true);
     s.getState().speak('c:1', 'hello');
     set({ autoUpdateHosts: false });
-    expect(s.getState().speaking).toBe('c:1');
+    expect(s.getState()).toMatchObject({ speaking: 'c:1', readAll: true });
     set({ experimentalReadAloud: false });
-    expect(s.getState().speaking).toBeNull();
+    expect(s.getState()).toMatchObject({ speaking: null, readAll: false });
   });
 
   it('refuses a key that names no chat', () => {

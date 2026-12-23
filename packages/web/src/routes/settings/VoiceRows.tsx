@@ -71,6 +71,12 @@ function TtsVoiceRowFor({ engine }: { engine: TtsBackendId }): JSX.Element {
   );
 }
 
+/** Which hosts cannot speak their own chats' alerts, when some cannot. */
+function SilentAlertsRow(): JSX.Element | null {
+  const silent = useSilentAlertsLine();
+  return silent === null ? null : <Row title="Alerts" sub={silent} testid="tts-silent-hosts" />;
+}
+
 /** The voice for the chosen speech engine, with a note when Kokoro is too slow to be usable. */
 export function TtsVoiceRow(): JSX.Element | null {
   const ttsBackend = usePreference((p) => p.ttsBackend) ?? 'kokoro';
@@ -78,10 +84,9 @@ export function TtsVoiceRow(): JSX.Element | null {
   const slowKokoro = Object.values(hosts).flatMap((h) =>
     h.host && (h.host.kokoroFirstChunkMs ?? 0) > 5000 ? [h.host] : [],
   );
-  const silent = useSilentAlertsLine();
   return (
     <>
-      {silent !== null ? <Row title="Alerts" sub={silent} testid="tts-silent-hosts" /> : null}
+      <SilentAlertsRow />
       {ttsBackend === 'kokoro' && slowKokoro.length > 0 ? (
         <Row
           title="Kokoro is slow"
@@ -98,16 +103,19 @@ export function ReadAloudVoiceRow(): JSX.Element | null {
   const engine = useVoiceEngine();
   const choice = useVoiceChoices().find((c) => c.engine === engine);
   return (
-    <Row title="Voice" sub={choice && voiceLine(choice)} testid="read-aloud-voice-row">
-      <button
-        type="button"
-        className="btn"
-        data-testid="read-aloud-voice-change"
-        onClick={openVoicePicker}
-      >
-        Change
-      </button>
-    </Row>
+    <>
+      <Row title="Voice" sub={choice && voiceLine(choice)} testid="read-aloud-voice-row">
+        <button
+          type="button"
+          className="btn"
+          data-testid="read-aloud-voice-change"
+          onClick={openVoicePicker}
+        >
+          Change
+        </button>
+      </Row>
+      <SilentAlertsRow />
+    </>
   );
 }
 

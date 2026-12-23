@@ -810,7 +810,7 @@ describe('Voice devices follow the call', () => {
     });
     renderSettings('/settings/voice');
     expect(await screen.findByTestId('tts-silent-hosts')).toHaveTextContent(
-      /^AlertsNot installed on .*laptop.*, so alerts from chats there are silent\.$/,
+      /^AlertsNot installed on .*laptop.*, so alerts from chats there are silent\. Install it in Settings → Hosts\.$/,
     );
   });
 

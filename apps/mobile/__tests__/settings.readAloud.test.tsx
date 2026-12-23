@@ -212,10 +212,18 @@ describe('a voice that needs something first', () => {
     });
     await press(r, 'voice-choice-save');
     expect(setProviderKey).toHaveBeenCalledWith('openai', 'sk-test');
+    // The key opens the engine's voices; Read aloud is on only once one is used.
+    expect(api.setPreferences).not.toHaveBeenCalled();
+    expect(JSON.stringify(useUiStore.getState())).not.toContain('sk-test');
+    await actAsync(async () => {
+      setAccountKeys({ openai: true });
+      await flush();
+    });
+    expect(has(r, 'voice-choice-key')).toBe(false);
+    await press(r, 'voice-choice-save');
     expect(api.setPreferences).toHaveBeenCalledWith(
       expect.objectContaining({ ttsBackend: 'openai', experimentalReadAloud: true }),
     );
-    expect(JSON.stringify(useUiStore.getState())).not.toContain('sk-test');
   });
 });
 

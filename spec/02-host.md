@@ -731,8 +731,8 @@ installer does not carry. The host downloads them on demand,
 per host, driven from the app. The VAD model stays off this list — it is ~2 MB
 and ships in the artifact (§ Installation). Two entry points:
 
-- Settings → Hosts → components lists each optional component with its size and
-  state (`not installed`, `downloading`, `installed`, `failed`) and install and
+- Settings → Hosts → components (always shown: dictation, alerts and Read aloud use
+  them as well as calls) lists each optional component with its size and state (`not installed`, `downloading`, `installed`, `failed`) and install and
   remove controls.
 - Starting a meeting on a host with no speech set up asks which route to take
   (§ Speech set-up). Pressing the mic on a host whose voice components are missing asks once —

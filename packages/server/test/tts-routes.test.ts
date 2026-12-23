@@ -115,7 +115,7 @@ describe('tts routes', () => {
     expect(missing.statusCode).toBe(404);
   });
 
-  it('an engine that is not ready is a 503 with its words, a failed one a 502', async () => {
+  it('an engine that is not ready is a 503 saying where to look, a failed one a 502', async () => {
     let code: 'unavailable' | 'internal' = 'unavailable';
     const link = new FakeTtsHost(() => ({ ok: false, error: { code, message: `engine ${code}` } }));
     const { built, headers } = await boot(link);
@@ -126,7 +126,7 @@ describe('tts routes', () => {
       payload: { text: 'hi' },
     });
     expect(a.statusCode).toBe(503);
-    expect(a.json().message).toBe('engine unavailable');
+    expect(a.json().message).toContain('Settings → Read aloud shows what it needs');
     code = 'internal';
     const b = await built.app.inject({
       method: 'POST',
@@ -138,7 +138,7 @@ describe('tts routes', () => {
   });
 
   describe('which host speaks', () => {
-    const report = (hostId: string, kokoro: boolean, ttsBackend: string) =>
+    const report = (hostId: string, kokoro: boolean, ttsBackend: string, components: object[]) =>
       ({
         type: 'host.host',
         voiceLocal: { whisper: false, parakeet: false, kokoro },
@@ -153,15 +153,15 @@ describe('tts routes', () => {
         updateAvailable: false,
         permissionModeDefault: 'default',
         backends: [],
-        components: [],
+        components,
       }) as unknown as WireEvent;
 
-    async function read(own: boolean, other: boolean, engine: string) {
+    async function read(own: boolean, other: boolean, engine: string, components: object[] = []) {
       const link = new FakeTtsHost(() => ({ ok: true, data: CLIP.toString('base64') }));
       const { built, headers } = await boot(link);
       link.addOnlineHost('d2');
-      await link.emit(report('d1', own, engine), 'd1');
-      await link.emit(report('d2', other, engine), 'd2');
+      await link.emit(report('d1', own, engine, components), 'd1');
+      await link.emit(report('d2', other, engine, []), 'd2');
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/tts',
@@ -186,6 +186,14 @@ describe('tts routes', () => {
       expect(asked).toEqual([]);
       expect(res.statusCode).toBe(503);
       expect(res.json().message).toContain('Settings → Read aloud');
+    });
+
+    it('nobody, saying it is on its way, while it downloads', async () => {
+      const { res } = await read(false, false, 'kokoro', [
+        { id: 'kokoro', label: 'Kokoro', bytes: 1, state: 'downloading', progress: 0.5 },
+      ]);
+      expect(res.statusCode).toBe(503);
+      expect(res.json().message).toBe('Your voice is still downloading to d1.');
     });
 
     it('an online engine needs nothing installed', async () => {

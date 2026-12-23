@@ -29,7 +29,6 @@ export function HostDetails({
   name: string;
 }): React.ReactElement | null {
   const report = host.host;
-  const voice = useExperimental('experimentalCalls');
   if (!report) return <RemoveHost host={host} name={name} />;
   return (
     <>
@@ -52,7 +51,7 @@ export function HostDetails({
         title="Version"
         subtitle={`${report.hostVersion} · ${archLabel(report.platform, report.arch)}`}
       />
-      {voice ? <HostComponents host={host} /> : null}
+      <HostComponents host={host} />
       <HostTools host={host} />
       <RemoveHost host={host} name={name} />
     </>

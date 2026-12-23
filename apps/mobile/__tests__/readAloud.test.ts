@@ -61,6 +61,25 @@ describe('the phone player', () => {
     expect(fs.files.size).toBe(0);
   });
 
+  it('plays every clip of a message in one media session, keeping only the clip playing', async () => {
+    vi.spyOn(api, 'ttsClip').mockResolvedValue(wav());
+    const long = `${'a'.repeat(140)}. ${'b'.repeat(140)}.`;
+    useReadAloud.getState().speak('chat1:4', long);
+    await flush();
+    const [p] = video.__players();
+    const first = p?.uri;
+    p?.emit('playToEnd');
+    await flush();
+    expect(video.__players()).toHaveLength(1);
+    expect(p?.uri).not.toBe(first);
+    expect(p).toMatchObject({ playing: true, released: false });
+    expect([...fs.files]).toEqual([p?.uri]);
+    p?.emit('playToEnd');
+    await flush();
+    expect(p?.released).toBe(true);
+    expect(fs.files.size).toBe(0);
+  });
+
   it('a clip that cannot play rejects, and the store says so', async () => {
     vi.spyOn(api, 'ttsClip').mockResolvedValue(wav());
     useReadAloud.getState().speak('a:1', 'hello');

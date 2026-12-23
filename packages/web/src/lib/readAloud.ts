@@ -3,8 +3,6 @@
 
 import { createReadAloud, type ClipPlayer } from '@patch/client';
 
-const CLIP_CHARS = 600;
-
 function audioPlayer(): ClipPlayer {
   let current: { audio: HTMLAudioElement; url: string } | null = null;
   const release = (): void => {
@@ -22,28 +20,15 @@ function audioPlayer(): ClipPlayer {
       const audio = new Audio(url);
       audio.hidden = true;
       document.body.append(audio);
-      const mine = { audio, url };
-      current = mine;
-      const settle = (): void => {
-        if (current === mine) release();
-      };
+      current = { audio, url };
       return new Promise<void>((resolve, reject) => {
-        audio.onended = () => {
-          settle();
-          resolve();
-        };
-        audio.onerror = () => {
-          settle();
-          reject(new Error('The browser could not play the voice'));
-        };
-        audio.play().catch((e: unknown) => {
-          settle();
-          reject(e);
-        });
+        audio.onended = () => resolve();
+        audio.onerror = () => reject(new Error('The browser could not play the voice'));
+        audio.play().catch(reject);
       });
     },
     stop: release,
   };
 }
 
-export const useReadAloud = createReadAloud(audioPlayer(), CLIP_CHARS);
+export const useReadAloud = createReadAloud(audioPlayer());

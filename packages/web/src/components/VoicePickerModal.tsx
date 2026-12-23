@@ -46,6 +46,7 @@ function VoicePicker(): JSX.Element {
     setBusy(true);
     try {
       if (await saveVoiceChoice(choice, { voice, key, target }, sendToHostById)) close();
+      setKey('');
     } catch (e) {
       useUiStore.getState().pushError(errorCopy.failed('save'), { detail: e as Error });
     } finally {

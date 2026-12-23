@@ -499,11 +499,6 @@ describe('mobile Settings → Hosts → a host’s page', () => {
   });
 
   describe('Components', () => {
-    // Components are voice's models: shown only while voice is on.
-    beforeEach(() =>
-      putSettings({ ...currentSettings(), preferences: { experimentalCalls: true } }),
-    );
-
     const COMPONENTS = [
       { id: 'kokoro', label: 'Kokoro voice', bytes: 340 * 1024 * 1024, state: 'not-installed' },
       { id: 'whisper', label: 'Whisper', bytes: 1024, state: 'installed' },

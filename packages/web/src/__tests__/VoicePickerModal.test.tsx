@@ -127,7 +127,7 @@ describe('turning Read aloud on', () => {
     expect(screen.getByTestId('voice-picker-save')).toBeDisabled();
   });
 
-  it('a key engine needs its key, which is stored before saving', async () => {
+  it('a key engine takes its key first, and stays open to choose its voice', async () => {
     seed([host('a', 'installed', true)]);
     const setKey = vi.spyOn(api, 'setProviderKey').mockResolvedValue({} as never);
     renderPage('experimental');
@@ -139,11 +139,9 @@ describe('turning Read aloud on', () => {
     fireEvent.change(screen.getByTestId('voice-picker-key'), { target: { value: ' sk-test ' } });
     fireEvent.click(save);
     await waitFor(() => expect(setKey).toHaveBeenCalledWith('elevenlabs', 'sk-test'));
-    await waitFor(() =>
-      expect(update).toHaveBeenCalledWith(
-        expect.objectContaining({ ttsBackend: 'elevenlabs', experimentalReadAloud: true }),
-      ),
-    );
+    await waitFor(() => expect(screen.getByTestId('voice-picker-key')).toHaveValue(''));
+    expect(screen.getByTestId('voice-picker')).toBeInTheDocument();
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('a refused save keeps the window open and says so', async () => {

@@ -4,22 +4,38 @@
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
 import * as FileSystem from 'expo-file-system/legacy';
 import { createReadAloud, type ClipPlayer } from '@patch/client';
-import { TTS_CLIP_MAX_CHARS } from '@patch/wire';
 import { bytesToBase64 } from './base64';
 import { useReadRate } from './readRate';
 
+/** One message being read: one player for all its clips, so the media session lasts from first to last. */
 interface Session {
-  uri: string;
   player: VideoPlayer | null;
+  /** The clip's file. */
+  uri: string | null;
+  ended: () => void;
+  failed: (e: Error) => void;
+}
+
+function openPlayer(session: Session, uri: string): VideoPlayer {
+  const p = createVideoPlayer({ uri });
+  p.showNowPlayingNotification = true;
+  p.staysActiveInBackground = true;
+  p.audioMixingMode = 'doNotMix';
+  p.playbackRate = useReadRate.getState().rate;
+  p.preservesPitch = true;
+  p.addListener('playToEnd', () => session.ended());
+  p.addListener('statusChange', ({ status, error }) => {
+    if (status === 'error') session.failed(new Error(error?.message ?? 'the clip would not play'));
+  });
+  return p;
 }
 
 export function createPhonePlayer(): ClipPlayer {
   let active: Session | null = null;
   let clips = 0;
 
-  const release = (session: Session): void => {
-    session.player?.release();
-    void FileSystem.deleteAsync(session.uri, { idempotent: true });
+  const remove = (uri: string | null): void => {
+    if (uri !== null) void FileSystem.deleteAsync(uri, { idempotent: true });
   };
 
   useReadRate.subscribe(({ rate }) => {
@@ -27,53 +43,37 @@ export function createPhonePlayer(): ClipPlayer {
   });
 
   return {
-    play(wav) {
-      const session: Session = {
-        uri: `${FileSystem.cacheDirectory ?? ''}read-aloud-${++clips}.wav`,
+    async play(wav) {
+      const session = (active ??= {
         player: null,
-      };
-      active = session;
-      const done = (): void => {
-        if (active === session) active = null;
-        release(session);
-      };
-      return new Promise<void>((resolve, reject) => {
-        FileSystem.writeAsStringAsync(session.uri, bytesToBase64(new Uint8Array(wav)), {
-          encoding: FileSystem.EncodingType.Base64,
-        })
-          .then(() => {
-            if (active !== session) return release(session);
-            const p = createVideoPlayer({ uri: session.uri });
-            session.player = p;
-            p.showNowPlayingNotification = true;
-            p.staysActiveInBackground = true;
-            p.audioMixingMode = 'doNotMix';
-            p.playbackRate = useReadRate.getState().rate;
-            p.preservesPitch = true;
-            p.addListener('playToEnd', () => {
-              done();
-              resolve();
-            });
-            p.addListener('statusChange', ({ status, error }) => {
-              if (status !== 'error') return;
-              done();
-              reject(new Error(error?.message ?? 'the clip would not play'));
-            });
-            p.play();
-          })
-          .catch((e: unknown) => {
-            done();
-            reject(e instanceof Error ? e : new Error(String(e)));
-          });
+        uri: null,
+        ended: () => undefined,
+        failed: () => undefined,
       });
+      const uri = `${FileSystem.cacheDirectory ?? ''}read-aloud-${++clips}.wav`;
+      remove(session.uri);
+      session.uri = uri;
+      await FileSystem.writeAsStringAsync(uri, bytesToBase64(new Uint8Array(wav)), {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      if (active !== session) return remove(uri);
+      const over = new Promise<void>((resolve, reject) => {
+        session.ended = resolve;
+        session.failed = reject;
+      });
+      if (session.player === null) session.player = openPlayer(session, uri);
+      else await session.player.replaceAsync({ uri });
+      if (active === session) session.player.play();
+      return over;
     },
     stop() {
       if (active === null) return;
-      const session = active;
+      const { player, uri } = active;
       active = null;
-      release(session);
+      player?.release();
+      remove(uri);
     },
   };
 }
 
-export const useReadAloud = createReadAloud(createPhonePlayer(), TTS_CLIP_MAX_CHARS);
+export const useReadAloud = createReadAloud(createPhonePlayer());
