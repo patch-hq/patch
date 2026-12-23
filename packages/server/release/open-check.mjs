@@ -27,6 +27,8 @@ import { fileURLToPath } from 'node:url';
 export const MOUNT_TIMEOUT_MS = 20_000;
 export const CREDENTIAL_KEY = 'patch.credential.v1';
 export const CHECK_LABEL = 'release-check';
+export const ATTEMPTS = 3;
+export const RETRY_DELAY_MS = 5_000;
 
 /** The entrances to load, from the server's environment. Pure. */
 export function entrances(env) {
@@ -98,55 +100,71 @@ function mintCredential(target, adminToken) {
  * `launch` returns a Playwright-shaped browser; replaced in tests.
  * Returns [{ url, ok, reason? }].
  */
-export async function checkEntrances({ urls, credential, launch, timeoutMs = MOUNT_TIMEOUT_MS }) {
+export async function checkEntrances({
+  urls,
+  credential,
+  launch,
+  timeoutMs = MOUNT_TIMEOUT_MS,
+  attempts = ATTEMPTS,
+  retryDelayMs = RETRY_DELAY_MS,
+}) {
   const browser = await launch();
   const results = [];
   try {
     for (const url of urls) {
-      const context = await browser.newContext();
-      const errors = [];
-      try {
-        await context.addInitScript(
-          ([key, jwt]) => window.localStorage.setItem(key, jwt),
-          [CREDENTIAL_KEY, credential],
-        );
-        const page = await context.newPage();
-        page.on('pageerror', (e) => errors.push(String(e.message ?? e).split('\n')[0]));
-        try {
-          const res = await page.goto(`${url}/app/`, { waitUntil: 'load', timeout: timeoutMs });
-          if (!res || !res.ok()) {
-            results.push({
-              url,
-              ok: false,
-              reason: `GET /app/ answered ${res ? res.status() : 'nothing'}`,
-            });
-            continue;
-          }
-          await page.waitForFunction(
-            () => {
-              const r = document.getElementById('root');
-              return !!r && r.childElementCount > 0;
-            },
-            undefined,
-            { timeout: timeoutMs },
-          );
-          results.push({ url, ok: true });
-        } catch (e) {
-          const why = String(e.message ?? e).split('\n')[0];
-          results.push({
-            url,
-            ok: false,
-            reason: `#root never mounted (${why})${errors.length ? `; page errors: ${errors.slice(0, 3).join(' | ')}` : ''}`,
-          });
-        }
-      } finally {
-        await context.close();
+      // Straight after a restart an entrance (a tunnel, a proxy) can answer 5xx
+      // for a few seconds while it reconnects, which is not the release's fault.
+      // Try again; a page that is still blank after every attempt is rejected.
+      let result;
+      for (let n = 1; n <= attempts; n++) {
+        result = await checkOne(browser, url, credential, timeoutMs);
+        if (result.ok) break;
+        if (n < attempts) await new Promise((r) => setTimeout(r, retryDelayMs));
       }
+      if (!result.ok && attempts > 1) result.reason += ` (after ${attempts} attempts)`;
+      results.push(result);
     }
   } finally {
     await browser.close();
   }
   return results;
+}
+
+async function checkOne(browser, url, credential, timeoutMs) {
+  const context = await browser.newContext();
+  const errors = [];
+  try {
+    await context.addInitScript(
+      ([key, jwt]) => window.localStorage.setItem(key, jwt),
+      [CREDENTIAL_KEY, credential],
+    );
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(String(e.message ?? e).split('\n')[0]));
+    try {
+      const res = await page.goto(`${url}/app/`, { waitUntil: 'load', timeout: timeoutMs });
+      if (!res || !res.ok()) {
+        return { url, ok: false, reason: `GET /app/ answered ${res ? res.status() : 'nothing'}` };
+      }
+      await page.waitForFunction(
+        () => {
+          const r = document.getElementById('root');
+          return !!r && r.childElementCount > 0;
+        },
+        undefined,
+        { timeout: timeoutMs },
+      );
+      return { url, ok: true };
+    } catch (e) {
+      const why = String(e.message ?? e).split('\n')[0];
+      return {
+        url,
+        ok: false,
+        reason: `#root never mounted (${why})${errors.length ? `; page errors: ${errors.slice(0, 3).join(' | ')}` : ''}`,
+      };
+    }
+  } finally {
+    await context.close();
+  }
 }
 
 async function main() {
