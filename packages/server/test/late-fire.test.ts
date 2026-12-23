@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import pino from 'pino';
 import { NotificationLog } from '../src/notifications/log.js';
-import { hostOutageNotices } from '../src/jobs/late-fire.js';
+import { hostOutageNotices } from '../src/jobs/host-outage.js';
 
 describe('hostOutageNotices', () => {
   it('records silent bell entries for an outage and its end, and has no way to push', () => {

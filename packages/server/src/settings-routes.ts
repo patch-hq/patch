@@ -40,7 +40,8 @@ import {
   type BackendId,
   type SharedSettingsService,
 } from './shared-settings/index.js';
-import { authed } from './http/authed.js';
+import { isVoiceOnly } from './caller/caller.js';
+import { authed, called } from './http/authed.js';
 
 export interface SettingsRoutesDeps {
   registry: Registry;
@@ -159,7 +160,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     schema: z.ZodType<B> | undefined,
     run: (req: FastifyRequest, body: B) => Promise<void> | void,
   ) =>
-    authed(deps.registry, async (req: FastifyRequest, reply: FastifyReply, auth) => {
+    called(async (req: FastifyRequest, reply: FastifyReply, caller) => {
       let body = undefined as B;
       if (schema) {
         const parsed = schema.safeParse(req.body ?? {});
@@ -179,7 +180,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- dropping `type` from the broadcast event shape, not using it
       const { type: _type, ...state } = shared.changedEvent();
       // A voice-only app is shown the settings a call reads and no more (spec/07 § What its credential can do).
-      if (auth.surfaceKind === 'voice-app') {
+      if (isVoiceOnly(caller)) {
         return reply
           .code(200)
           .send({ version: state.version, settings: voiceAppSettings(state.settings) });

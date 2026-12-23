@@ -23,8 +23,6 @@ import {
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { Registry } from './registry.js';
-import { requireSurface } from './client-crash-routes.js';
 
 export const MAX_CAPTURES = 20;
 /** A capture being written, before it is renamed into place. */
@@ -134,12 +132,8 @@ export class CaptureStore {
   }
 }
 
-export function registerCaptureRoutes(
-  app: FastifyInstance,
-  deps: { registry: Registry; store: CaptureStore },
-): void {
+export function registerCaptureRoutes(app: FastifyInstance, deps: { store: CaptureStore }): void {
   app.post('/api/captures', { bodyLimit: 40 * 1024 * 1024 }, async (req, reply) => {
-    await requireSurface(req, deps.registry);
     const parsed = CaptureBody.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid capture', issues: parsed.error.issues });

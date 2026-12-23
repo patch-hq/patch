@@ -136,12 +136,13 @@ export function buildDevicesArea(
     },
     onRing: (t) => void ringPhones(t),
   });
-  registerTimerRoutes(app, { registry, timers });
+  registerTimerRoutes(app, { timers });
 
   const screens = new ScreenService({
     logger: log.child({ component: 'screens' }),
     timeZone,
     file: join(accountDir, 'screens.json'),
+    statesFile: join(accountDir, 'screen-states.json'),
     screens: () =>
       registry
         .listSurfaces()
