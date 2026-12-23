@@ -25,6 +25,8 @@ export interface Subscription {
   expiresAt?: number;
   createdAt: number;
   outsideAccess?: OutsideAccess;
+  /** What the grant was given for; a record changed by a server that does not check it loses the grant. */
+  grantedFor?: string;
   /** When each request delivered in the last hour arrived, counted against the fire budget. */
   starts?: number[];
 }
@@ -37,6 +39,10 @@ export interface SubscriptionStoreOptions {
   nowMs: () => number;
 }
 
+/** What a subscription's grant is for: what it listens on, what it lets through and what it says. */
+const granted = (s: Subscription): string =>
+  JSON.stringify([s.chatId, s.address ?? null, s.group ?? null, s.filter, s.line]);
+
 export class SubscriptionStore {
   private readonly files: FireDir<Subscription>;
   private readonly cache = new Map<string, Subscription>();
@@ -44,7 +50,13 @@ export class SubscriptionStore {
 
   constructor(private readonly o: SubscriptionStoreOptions) {
     this.files = new FireDir<Subscription>(o.dir, o.logger, 'subscription');
-    for (const { entry } of this.files.list()) this.cache.set(entry.id, entry);
+    for (const { entry } of this.files.list()) {
+      if (entry.outsideAccess !== undefined && entry.grantedFor !== granted(entry)) {
+        o.logger.warn({ id: entry.id }, 'subscription: changed elsewhere, grant ignored');
+        delete entry.outsideAccess;
+      }
+      this.cache.set(entry.id, entry);
+    }
     this.arm();
   }
 
@@ -76,8 +88,11 @@ export class SubscriptionStore {
   }
 
   put(sub: Subscription): void {
-    this.files.put(`${sub.id}.json`, sub);
-    this.cache.set(sub.id, sub);
+    const { grantedFor: _was, ...rest } = sub;
+    const next: Subscription =
+      rest.outsideAccess !== undefined ? { ...rest, grantedFor: granted(rest) } : rest;
+    this.files.put(`${next.id}.json`, next);
+    this.cache.set(next.id, next);
     this.arm();
   }
 

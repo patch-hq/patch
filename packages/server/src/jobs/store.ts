@@ -10,6 +10,7 @@
 import { AddressStore, type NewAddress } from './webhook/addresses.js';
 import type { Delivery } from './webhook/deliveries.js';
 import { GroupStore } from './webhook/groups.js';
+import { grantedWork, JobGrants } from './grants.js';
 import { SubscriptionStore, type Subscription } from './webhook/subscriptions.js';
 import type {
   OutsideAccess,
@@ -80,6 +81,7 @@ export class JobStore implements JobsInterface {
   private readonly nowMs: () => number;
   private readonly idGenerator: () => string;
   private readonly cache = new Map<string, Job>();
+  private readonly grants: JobGrants;
   /** The addresses webhook jobs listen on (spec/08 § Addresses). */
   readonly addresses: AddressStore;
   /** The groups of addresses (spec/08 § Webhook groups). */
@@ -108,6 +110,7 @@ export class JobStore implements JobsInterface {
     this.nowMs = opts.nowMs ?? ((): number => Date.now());
     this.idGenerator = opts.idGenerator ?? ((): string => ulid());
     if (!existsSync(this.jobsDir)) mkdirSync(this.jobsDir, { recursive: true });
+    this.grants = new JobGrants(opts.dataDir, opts.logger);
     this.addresses = new AddressStore(opts.dataDir, opts.logger, this.nowMs);
     this.groups = new GroupStore(opts.dataDir, opts.logger, this.nowMs);
     this.subscriptions = new SubscriptionStore({
@@ -143,8 +146,10 @@ export class JobStore implements JobsInterface {
         this.logger.error({ path, issues: result.error.issues }, 'job: schema rejection, skipping');
         continue;
       }
-      this.cache.set(result.data.id, result.data);
+      this.cache.set(result.data.id, this.grants.apply(result.data));
     }
+    // A job deleted while another server ran takes its grant with it.
+    this.grants.keepOnly(readdirSync(this.jobsDir));
     this.logger.info({ count: this.cache.size }, 'job-store: loaded');
   }
 
@@ -198,6 +203,7 @@ export class JobStore implements JobsInterface {
         ?.replace(/\.json$/, '');
       if (!id) return;
       const had = this.cache.delete(id);
+      this.grants.forget(id);
       if (had) this.emit({ type: 'deleted', id });
       return;
     }
@@ -229,7 +235,7 @@ export class JobStore implements JobsInterface {
       );
       return;
     }
-    const job = result.data;
+    const job = this.grants.apply(result.data);
     const existed = this.cache.has(job.id);
     this.cache.set(job.id, job);
     this.emit(existed ? { type: 'updated', job } : { type: 'created', job });
@@ -244,7 +250,10 @@ export class JobStore implements JobsInterface {
     // coalescing window can be suppressed. See M5 / handleFsEvent.
     this.recentSelfWrites.set(path, this.nowMs() + JobStore.SELF_WRITE_COALESCE_MS);
     const tmp = `${path}.tmp-${process.pid}-${this.nowMs()}`;
-    const body = JSON.stringify(job, null, 2);
+    // The grant goes first, to its own file: a crash between the two leaves less access, not more.
+    this.grants.record(job);
+    const { outsideAccess: _kept, ...stored } = job;
+    const body = JSON.stringify(stored, null, 2);
     writeFileSync(tmp, body, 'utf8');
     const fd = openSync(tmp, 'r+');
     try {
@@ -871,6 +880,7 @@ export class JobStore implements JobsInterface {
     if (existsSync(path)) rmSync(path);
     const address = addressOf(this.cache.get(id));
     this.cache.delete(id);
+    this.grants.forget(id);
     this.dropIfUnused(address);
     this.emit({ type: 'deleted', id });
     return true;
@@ -921,32 +931,7 @@ export class JobStore implements JobsInterface {
   }
 }
 
-/**
- * The fields of a job that change neither what a fire runs, what it is told (its name included: it labels the fire), nor
- * what reaches it.
- * Every other field, one added later included, drops the grant when anyone but a person changes it.
- */
-const KEEPS_GRANT: ReadonlySet<string> = new Set([
-  'enabled',
-  'group',
-  'archived',
-  'concurrency',
-  'timeoutMinutes',
-  'fireBudget',
-  'window',
-  'oneOff',
-  'wakeHost',
-  'ownerChatId',
-  'expiresAt',
-  'expiredAt',
-  'problem',
-  'createdAt',
-  'updatedAt',
-  'outsideAccess',
-]);
-
+/** Whether an edit changes what a fire runs, what it is told, or what reaches it. */
 function runsDifferently(before: Job, after: Job): boolean {
-  const what = (j: Job): unknown =>
-    Object.fromEntries(Object.entries(j).filter(([field]) => !KEEPS_GRANT.has(field)));
-  return !isDeepStrictEqual(what(before), what(after));
+  return grantedWork(before) !== grantedWork(after);
 }

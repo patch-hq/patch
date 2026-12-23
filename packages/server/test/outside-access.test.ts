@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -97,6 +97,28 @@ describe('the stored grant', () => {
       trigger: { type: 'webhook', check: { type: 'none' } },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
     });
+
+  it('is kept beside the job file, which an older server can still read', () => {
+    const { id } = hook();
+    store.setOutsideAccess(id, 'granted');
+    const path = join(dir, 'jobs', `${id}.json`);
+    const reopen = (): void => {
+      store.close();
+      store = new JobStore({ dataDir: dir, logger: pino({ level: 'silent' }) });
+    };
+    expect(readFileSync(path, 'utf8')).not.toContain('outsideAccess');
+    reopen();
+    expect(store.get(id)?.outsideAccess).toBe('granted');
+    const file = JSON.parse(readFileSync(path, 'utf8')) as { action: { prompt: string } };
+    file.action.prompt = 'changed behind the store';
+    writeFileSync(path, JSON.stringify(file));
+    reopen();
+    expect(store.get(id)?.outsideAccess).toBeUndefined();
+    store.setOutsideAccess(id, 'granted');
+    rmSync(path);
+    reopen();
+    expect(readFileSync(join(dir, 'outside-access.json'), 'utf8')).not.toContain(id);
+  });
 
   it('is given once, to what existed at the upgrade', () => {
     const before = hook();
