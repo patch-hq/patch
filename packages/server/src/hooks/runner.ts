@@ -85,14 +85,7 @@ export class HookRunner {
         waiter.resolve(event);
         return;
       }
-      if (event.type === 'hook.agent_response_check_request') {
-        if (event.hostId !== fromHostId) {
-          this.logger.error(
-            { chatId: event.chatId, checkId: event.checkId, fromHostId, named: event.hostId },
-            'hook: agent_response check request names a host other than its sender; dropped',
-          );
-          return;
-        }
+      if (event.type === 'hook.agent_response_check_request' && fromHostId !== null) {
         void this.handleAgentResponseCheckRequest(event, fromHostId);
       }
     });
