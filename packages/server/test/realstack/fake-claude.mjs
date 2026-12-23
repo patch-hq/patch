@@ -102,6 +102,37 @@ rl.on('line', (line) => {
   // Like the real CLI, say the message is in before doing anything with it.
   say({ type: 'command_lifecycle', command_uuid: m.uuid, state: 'queued', uuid: randomUUID() });
   keep({ type: 'user', message: m.message });
+  queue.push({ uuid: m.uuid, text });
+  next();
+});
+
+// Like the real CLI with CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS set: one message at a
+// time, each `started` then `completed` (or `cancelled` on an error result), and the
+// session `running` while it works and `idle` once the queue is empty.
+const queue = [];
+let working = false;
+const lifecycle = (uuid, state) =>
+  say({ type: 'command_lifecycle', command_uuid: uuid, state, uuid: randomUUID() });
+const sessionState = (state) =>
+  say({ type: 'system', subtype: 'session_state_changed', state, uuid: randomUUID() });
+
+function next() {
+  if (working) return;
+  const m = queue.shift();
+  if (!m) return;
+  working = true;
+  sessionState('running');
+  lifecycle(m.uuid, 'started');
+  const end = (state) => {
+    lifecycle(m.uuid, state);
+    working = false;
+    if (queue.length > 0) next();
+    else sessionState('idle');
+  };
+  runTurn(m.text, () => end('completed'), () => end('cancelled'));
+}
+
+function runTurn(text, completed, cancelled) {
   const turn = ++n;
   if (turn === 1) {
     say({
@@ -117,7 +148,7 @@ rl.on('line', (line) => {
     });
   }
   if (text.includes('[die]')) process.exit(1);
-  const failed = (message) =>
+  const failed = (message) => {
     say({
       type: 'result',
       subtype: 'success',
@@ -129,6 +160,8 @@ rl.on('line', (line) => {
       total_cost_usd: 0,
       usage: { input_tokens: 0, output_tokens: 0 },
     });
+    cancelled();
+  };
   if (existsSync(join(dir, 'fault-limit'))) {
     // Claude Code states a limit as its own `rate_limit_event` before the failing
     // result; the file's content is how many seconds ahead the window resets.
@@ -185,6 +218,7 @@ rl.on('line', (line) => {
       total_cost_usd: 0,
       usage: { input_tokens: 1, output_tokens: 1 },
     });
+    completed();
   };
   if (text.includes('[cut-mid]')) {
     // Exits cleanly mid-turn with no result, as Claude Code did on a stream cut.
@@ -200,5 +234,6 @@ rl.on('line', (line) => {
     clearInterval(timer);
     finish();
   }, 50);
-});
+}
+
 rl.on('close', () => process.exit(0));
