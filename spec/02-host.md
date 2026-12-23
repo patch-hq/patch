@@ -389,12 +389,12 @@ the Gemini key check); the shared `acpAgents` setting adds agents or replaces
 one by id. Its models are `acp/<agent>/<model>`.
 
 An agent's credential is, in order: the key of one of its ACP accounts, which
-the server holds encrypted and sends with every settings snapshot (`10-auth.md`
-§ Backend credentials), chosen per turn by the shared account order and the ACP
+the server holds encrypted and hands to the host as a turn uses it (`10-auth.md`
+§ Credentials on a host), chosen per turn by the shared account order and the ACP
 account strategy and skipping an account the agent refused as limited or signed
 out (§ Choosing an account there); or a shared provider key mapped to the same
-variable. The host keeps the accounts it
-was last sent in memory and asks the agent again when they change.
+variable. The host keeps the list of accounts it
+was last sent in memory and asks the agent again when it changes.
 
 - A host offers the agents whose command it has. It asks each one, over
   `initialize` and a `session/new` in a scratch folder that never sends a
@@ -470,7 +470,7 @@ ChatGPT sign-in; an Anthropic-compatible one runs in Claude Code, pointed at it
 with `ANTHROPIC_BASE_URL`, with no Claude account: the turn carries the endpoint's
 key (or a placeholder for a keyless endpoint) and never a Claude credential, so a
 Claude login stored on the host is never sent to the endpoint. The list is a shared setting;
-a key is a shared secret, written once, sent to hosts in the snapshot and never
+a key is a shared secret, written once, handed to a host as a turn uses it and never
 shown again. The models an endpoint names, or else lists at `/models` (`/v1/models` for an Anthropic-compatible one, whose base URL has no version), appear
 under its harness in the catalogue, and an unreachable endpoint is reported
 against that harness, naming it. Titles and goal checks for a chat on an
@@ -1250,15 +1250,15 @@ no separate store of secrets: a remote MCP server's token is the account's too
 (§ MCP servers).
 
 Provider keys are shared settings (`01-server.md` § Settings): set once in
-Settings → Connected services, held on the server, and sent to every host in
-each settings snapshot. A host has no key of its own: no key file, no
+Settings → Connected services, held on the server. Each settings snapshot says
+which keys exist, and a host asks for one as it uses it (`10-auth.md` §
+Credentials on a host). A host has no key of its own: no key file, no
 environment variable, no setting. So any host can run any engine the account
 has a key for, and the one thing a person does is add the key.
 
-- The host holds the latest snapshot's keys in memory, replaced whole by the
-  next snapshot. A host that restarts while the server is away holds none until
-  it hears from the server again; a session that needs one is refused naming
-  the key, never run on another.
+- The host holds a key in memory for 2 minutes after its last use, and drops
+  it at once when a snapshot says it changed or went. A session opened while
+  the server is away waits for the key and runs when the server is back.
 - Everything that uses a key reads it when it opens a session or sends a
   request, so a new snapshot takes effect for the next session with no restart.
   A host reports nothing about keys: surfaces read which keys the account holds

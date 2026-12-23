@@ -290,6 +290,14 @@ export class AccountUsageTracker {
     await this.refresh(accountId, true);
   }
 
+  /** A reading the server took for an account it holds: the same as one probed here. */
+  adopt(accountId: string, reading: ClaudeUsageReading): void {
+    this.entries.set(accountId, { reading, source: 'probe' });
+    this.record(accountId, reading);
+    this.opts.onChange();
+    this.opts.onReading?.(accountId, reading);
+  }
+
   /** Probe every stored account that has a credential. */
   async refreshAll(force = false): Promise<void> {
     await Promise.all(

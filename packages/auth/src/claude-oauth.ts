@@ -344,6 +344,20 @@ export interface ClaudeStoredAccount {
   auto?: boolean;
   /** A Claude on Amazon Bedrock account: an AWS profile on this host, no credential. */
   bedrock?: ClaudeBedrock;
+  /**
+   * The server holds this account's credential and hands it over one turn at a
+   * time (spec/10 § Credentials on a host). `credential` is then null.
+   */
+  held?: ClaudeHeldCredential;
+}
+
+/** What a host knows about a credential it does not hold. */
+export interface ClaudeHeldCredential {
+  apiKey: boolean;
+  organizationId?: string;
+  email?: string;
+  /** Changes when the credential does. */
+  rev?: string;
 }
 
 /** The id a brand-new store's first account gets. */
@@ -467,6 +481,7 @@ export function readPatchStore(opts: LoadClaudeOAuthOptions = {}): PatchStoreCon
           : parseStoredCredential(e['credential'], path),
       ...(typeof e['auto'] === 'boolean' ? { auto: e['auto'] } : {}),
       ...(bedrock !== undefined ? { bedrock } : {}),
+      ...(e['held'] !== undefined ? { held: e['held'] as ClaudeHeldCredential } : {}),
     };
   });
   const activeAccountId =

@@ -1,76 +1,105 @@
-// The provider keys a host holds (spec/02 § Provider keys): the account's keys
-// from the latest settings snapshot, in memory. No file, no environment.
+// The provider keys a host may use (spec/02 § Provider keys): it is told which
+// exist, asks the server for a value as it uses it, and forgets it once idle.
+// No file, no environment.
 
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROVIDER_KEYS } from '@patch/wire';
-import { ProviderKeyStore } from '../src/providerKeys.js';
+import { KEEP_IDLE_MS, ProviderKeyStore } from '../src/providerKeys.js';
 
 let dir: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'patch-keys-'));
+  vi.useFakeTimers();
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  vi.useRealTimers();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 const GEMINI = 'AIzaSy-gemini-value-WXYZ';
-const ANTHROPIC = 'sk-ant-example-not-real-0001';
+const rev = (id: string, r = '1') => ({ id, rev: r });
+
+function store() {
+  const values: Record<string, string> = { gemini: GEMINI };
+  const asked: string[] = [];
+  const keys = new ProviderKeyStore(async (id) => {
+    asked.push(id);
+    const value = values[id];
+    if (value === undefined) throw new Error('refused');
+    return { value };
+  });
+  return { keys, values, asked };
+}
 
 describe('ProviderKeyStore', () => {
-  it('holds nothing until the account sends its keys', () => {
-    const s = new ProviderKeyStore();
-    expect(s.get('gemini')).toBeUndefined();
-    expect(s.has('anthropic')).toBe(false);
-    expect(Object.values(s.held()).every((held) => !held)).toBe(true);
-    expect(Object.keys(s.held())).toEqual(PROVIDER_KEYS.map((k) => k.id));
+  it('asks for nothing until the account says it has a key', async () => {
+    const { keys, asked } = store();
+    expect(await keys.get('gemini')).toBeUndefined();
+    expect(asked).toEqual([]);
+    expect(Object.keys(keys.held())).toEqual(PROVIDER_KEYS.map((k) => k.id));
   });
 
-  it('takes the account keys from a snapshot, including Anthropic and Groq', () => {
-    const s = new ProviderKeyStore();
-    s.replaceAll({ gemini: GEMINI, anthropic: ANTHROPIC });
-    expect(s.get('gemini')).toBe(GEMINI);
-    expect(s.get('anthropic')).toBe(ANTHROPIC);
-    expect(s.held()).toMatchObject({ gemini: true, anthropic: true, groq: false });
+  it('knows which keys exist without holding one, and asks when one is used', async () => {
+    const { keys, asked } = store();
+    keys.replaceAll([rev('gemini')]);
+    expect(keys.has('gemini')).toBe(true);
+    expect(asked).toEqual([]);
+    expect(await keys.get('gemini')).toBe(GEMINI);
+    expect(await keys.get('gemini')).toBe(GEMINI);
+    expect(asked).toEqual(['gemini']);
   });
 
-  it('a later snapshot replaces the keys whole: a revoked key is gone', () => {
-    const s = new ProviderKeyStore();
-    s.replaceAll({ gemini: GEMINI, anthropic: ANTHROPIC });
-    s.replaceAll({ anthropic: ANTHROPIC });
-    expect(s.get('gemini')).toBeUndefined();
-    expect(s.get('anthropic')).toBe(ANTHROPIC);
+  it('forgets a key once nothing has used it for a while', async () => {
+    const { keys, asked } = store();
+    keys.replaceAll([rev('gemini')]);
+    await keys.get('gemini');
+    vi.advanceTimersByTime(KEEP_IDLE_MS);
+    await keys.get('gemini');
+    expect(asked).toEqual(['gemini', 'gemini']);
   });
 
-  it('reads no environment variable for a provider', () => {
-    const before = process.env['GEMINI_API_KEY'];
-    process.env['GEMINI_API_KEY'] = 'env-value-that-must-be-ignored-0000';
-    try {
-      expect(new ProviderKeyStore().get('gemini')).toBeUndefined();
-    } finally {
-      if (before === undefined) delete process.env['GEMINI_API_KEY'];
-      else process.env['GEMINI_API_KEY'] = before;
-    }
+  it('asks again for a changed key, and not at all for a revoked one', async () => {
+    const { keys, values, asked } = store();
+    keys.replaceAll([rev('gemini')]);
+    await keys.get('gemini');
+    values['gemini'] = 'AIzaSy-new-value';
+    keys.replaceAll([rev('gemini', '2')]);
+    expect(await keys.get('gemini')).toBe('AIzaSy-new-value');
+    keys.replaceAll([]);
+    expect(await keys.get('gemini')).toBeUndefined();
+    expect(asked).toHaveLength(2);
   });
 
-  it('writes no key file anywhere', () => {
-    const s = new ProviderKeyStore();
-    s.replaceAll({ gemini: GEMINI });
+  it('a refusal is not remembered', async () => {
+    const { keys, values } = store();
+    keys.replaceAll([rev('groq')]);
+    await expect(keys.get('groq')).rejects.toThrow('refused');
+    values['groq'] = 'gsk_value';
+    expect(await keys.get('groq')).toBe('gsk_value');
+  });
+
+  it('writes no key file anywhere', async () => {
+    const { keys } = store();
+    keys.replaceAll([rev('gemini')]);
+    await keys.get('gemini');
     expect(readdirSync(dir)).toEqual([]);
     expect(existsSync(join(dir, 'keys.json'))).toBe(false);
   });
 
   it('tells listeners when the keys change, and only then', () => {
-    const s = new ProviderKeyStore();
+    const { keys } = store();
     let n = 0;
-    const off = s.onChange(() => n++);
-    s.replaceAll({ gemini: GEMINI });
-    s.replaceAll({ gemini: GEMINI });
+    const off = keys.onChange(() => n++);
+    keys.replaceAll([rev('gemini')]);
+    keys.replaceAll([rev('gemini')]);
     expect(n).toBe(1);
-    s.replaceAll({});
+    keys.replaceAll([]);
     expect(n).toBe(2);
     off();
-    s.replaceAll({ gemini: GEMINI });
+    keys.replaceAll([rev('gemini')]);
     expect(n).toBe(2);
   });
 });

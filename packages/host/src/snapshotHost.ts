@@ -9,7 +9,8 @@ import { type ProviderAdapters } from './providerAdapters.js';
 import { AcpRegistry } from './acpRegistry.js';
 import { AcpAccounts } from './acpAccounts.js';
 import { CodexAccounts } from './codexAccounts.js';
-import { setMcpOAuthCredentials, setMcpTokens } from './mcpClient.js';
+import { setMcpCredentials, setMcpServerSource } from './mcpClient.js';
+import type { CredentialBroker } from './credentialBroker.js';
 import { ModelEndpointRegistry } from './modelEndpoints.js';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -22,7 +23,7 @@ import {
   type ProviderDescriptor,
   type HarnessId,
   acpSettingsId,
-  type SharedSecrets,
+  type HeldCredentials,
   type ProviderAccountsKey,
   ACCOUNT_PROVIDERS,
   type SharedSettings,
@@ -46,6 +47,7 @@ export interface SnapshotHostDeps {
   settings: HostSettings;
   hostStateStore: HostStateStore;
   providerKeys: ProviderKeyStore;
+  broker: CredentialBroker;
   acpAccounts: AcpAccounts;
   acpRegistry: AcpRegistry;
   claudeAccounts: ClaudeAccounts;
@@ -83,7 +85,7 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
   };
   // Where each provider's shared accounts go, keyed like the shared settings' lists (`accountsKey`).
   const sharedAccountStores: {
-    [K in ProviderAccountsKey]: (accounts: SharedSecrets[K]) => void | Promise<void>;
+    [K in ProviderAccountsKey]: (accounts: HeldCredentials[K]) => void | Promise<void>;
   } = {
     claude: (accounts) => claudeAccounts.applyShared(accounts),
     codex: (accounts) => codexAccounts.applyShared(accounts),
@@ -177,6 +179,13 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
       .catch((err) => logger.error({ err }, 'startup cleanup failed'));
   };
   const applySnapshot = async (snapshot: SettingsSnapshotEvent): Promise<string | undefined> => {
+    const { held } = snapshot;
+    // A server that sends the credentials themselves is older than this host can work with.
+    if (!held) {
+      const reason = 'the server is too old for this host: update the server';
+      logger.error({ version: snapshot.version }, `shared settings: not applied, ${reason}`);
+      return reason;
+    }
     const errors: string[] = [];
     const part = async (name: string, run: () => void | Promise<void>): Promise<void> => {
       try {
@@ -190,30 +199,35 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
       }
     };
     // Provider keys go first: a speech engine named in the settings is checked
-    // against the keys this snapshot carries, so they must already be held.
+    // against the keys this snapshot names, so they must already be known.
     await part('provider keys', () =>
-      providerKeys.replaceAll(snapshot.secrets.providerKeys, snapshot.secrets.anthropicWorkspaceId),
+      providerKeys.replaceAll(held.providerKeys, held.anthropicWorkspaceId),
     );
     // Before the settings, which apply the endpoints the keys belong to.
     await part('model endpoint keys', () => {
-      endpointKeys = snapshot.secrets.endpointKeys;
+      endpointKeys = Object.fromEntries((held.endpointKeys ?? []).map((k) => [k.id, k.rev]));
     });
     await part('MCP sign-ins', () => {
-      setMcpOAuthCredentials(snapshot.secrets.mcpOAuth ?? {});
-      setMcpTokens(snapshot.secrets.mcpTokens ?? {});
+      setMcpServerSource(
+        async (name) => (await d.broker.get('mcpServer', name, { purpose: 'mcp server' })).value,
+      );
+      setMcpCredentials(
+        held.mcp ?? [],
+        async (id) => (await d.broker.get('mcp', id, { purpose: 'mcp server' })).value,
+      );
       // Servers are first read once their credentials are known, and again whenever those change.
-      const held = JSON.stringify([snapshot.secrets.mcpOAuth, snapshot.secrets.mcpTokens]);
-      if (held !== mcpCredentialsHeld) {
-        mcpCredentialsHeld = held;
+      const now = JSON.stringify(held.mcp ?? []);
+      if (now !== mcpCredentialsHeld) {
+        mcpCredentialsHeld = now;
         void harness.refreshMcpTools();
       }
     });
     await part('ACP accounts', () => {
-      if (acpAccounts.apply(snapshot.secrets.acp ?? [])) d.onAcpChange();
+      if (acpAccounts.apply(held.acp ?? [])) d.onAcpChange();
     });
     // Before the settings, whose folder accounts pin chats again.
     await part('migrations', () =>
-      runHostMigrations(hostStateStore, { daemon: d.daemon(), secrets: snapshot.secrets }),
+      runHostMigrations(hostStateStore, { daemon: d.daemon(), secrets: held }),
     );
     await part('settings', () => applySharedHostSettings(snapshot.settings));
     if (!cleanupRan) {
@@ -222,7 +236,7 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     }
     claudeAccounts.noteHeldElsewhere(snapshot.claudeHeldElsewhere);
     const applyAccounts = <K extends ProviderAccountsKey>(key: K): void | Promise<void> =>
-      sharedAccountStores[key](snapshot.secrets[key]);
+      sharedAccountStores[key](held[key]);
     for (const provider of ACCOUNT_PROVIDERS) {
       await part(`${provider.label} accounts`, () => applyAccounts(provider.accountsKey));
     }
@@ -243,7 +257,7 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     if (d.noteSnapshotApplied()) {
       // The first account and key sync is in: only now is a missing credential
       // or an unreadable catalogue a real fault rather than a host still starting.
-      const result = await claudeAccounts.resolveOAuth();
+      const result = await claudeAccounts.checkLogin();
       if (!result.ok) {
         logger.error(
           { err: result.reason },

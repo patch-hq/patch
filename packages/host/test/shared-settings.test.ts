@@ -2,10 +2,10 @@
 // is found to be sent up.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codexKeyringUser, readCodexAuth, writeCodexAuth } from '../src/sharedSettings.js';
+import { codexKeyringUser, readCodexAuth } from '../src/sharedSettings.js';
 
 let dir: string;
 beforeEach(() => {
@@ -14,11 +14,11 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('Codex logins', () => {
-  it('reads auth.json when Codex stores to a file, and writes one with mode 0600', async () => {
+  it('reads auth.json when Codex stores to a file', async () => {
     const home = join(dir, 'codex-a');
-    writeCodexAuth(home, '{"tokens":{"access_token":"x"}}');
+    mkdirSync(home);
+    writeFileSync(join(home, 'auth.json'), '{"tokens":{"access_token":"x"}}');
     expect(await readCodexAuth(home)).toBe('{"tokens":{"access_token":"x"}}');
-    expect(statSync(join(home, 'auth.json')).mode & 0o777).toBe(0o600);
   });
 
   it('falls back to the keyring entry Codex keeps for that home, and says none when there is none', async () => {

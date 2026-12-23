@@ -122,7 +122,16 @@ export class AccountStateTracker {
     this.opts.onChange();
   }
 
-  /** The freshest usage reading held for an account, from whichever host took it last. */
+  /** A usage reading the server took itself. */
+  observeReading(accountId: string, usage: AccountUsage): void {
+    const facts = this.stored.get(accountId) ?? {};
+    if ((usage.at ?? 0) < (facts.usage?.at ?? 0)) return;
+    this.stored.set(accountId, { ...facts, usage });
+    this.save();
+    this.opts.onChange();
+  }
+
+  /** The freshest usage reading held for an account. */
   usageFor(accountId: string): AccountUsage | undefined {
     return this.stored.get(accountId)?.usage;
   }
