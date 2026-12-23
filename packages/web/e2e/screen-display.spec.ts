@@ -1085,3 +1085,24 @@ for (const [way, size] of [
     await expect(frame.getByText('Version 2')).toBeVisible();
   });
 }
+
+test('the chat list stays where it was scrolled when a chat changes', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 1333 });
+  const chats = Array.from({ length: 40 }, (_, i) => chatOf(`c${i}`, `Chat ${i}`, 'running'));
+  const s = await open(page, { chats });
+  s.screen([], null);
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await expect(page.locator('.row')).toHaveCount(40);
+  const list = page.locator('.lst2');
+  await list.evaluate((e) => (e.scrollTop = 700));
+  s.account.push({
+    type: 'chat.state',
+    chatId: 'c3',
+    chatStatus: { state: 'waiting_for_user', since: Date.now() },
+    lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
+    permissionMode: 'default',
+  });
+  await expect(page.locator('.big-row')).toHaveCount(1);
+  expect(await list.evaluate((e) => e.scrollTop)).toBeGreaterThan(600);
+});
