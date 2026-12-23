@@ -175,6 +175,16 @@ describe('a restricted turn that is over', () => {
     await t.speak({ type: 'result' });
     // What a restarted host reads from the ledger.
     expect(new ChatPermissionMode(t.daemon).restrictedNow(t.chatId)).toBe(true);
+    // A person's own goal and loop do not take the mark; what the agent arms does.
+    await t.daemon.goals.setProse(t.chatId, 'mine', undefined, true);
+    expect(t.daemon.chatState.get(t.chatId)?.goalSet?.restricted).toBeUndefined();
+    await t.daemon.goals.setProse(t.chatId, null, undefined, true);
+    await t.daemon.goals.setProse(t.chatId, 'its own');
+    expect(t.daemon.chatState.get(t.chatId)?.goalSet?.restricted).toBe(true);
+    await t.daemon.goals.setProse(t.chatId, null);
+    t.daemon.wakes.schedule(t.chatId, { in: '1h', message: 'mine' }, true);
+    expect(t.daemon.wake.peek(t.chatId)?.restricted).toBeUndefined();
+    t.daemon.wakes.cancel(t.chatId);
     await prompt('l3', false);
     expect(restricted()).toBe(false);
     expect(new ChatPermissionMode(t.daemon).restrictedNow(t.chatId)).toBe(false);

@@ -64,8 +64,13 @@ export class GoalRunner {
   }
 
   /** One goal: what `/goal <text>` and a job's or agent's plain goal text set. `null` clears. */
-  setProse(chatId: string, text: string | null, restricted?: boolean): Promise<void> {
-    return this.set(chatId, text === null ? null : goalSetOf([{ text }]), restricted);
+  setProse(
+    chatId: string,
+    text: string | null,
+    restricted?: boolean,
+    byPerson?: boolean,
+  ): Promise<void> {
+    return this.set(chatId, text === null ? null : goalSetOf([{ text }]), restricted, byPerson);
   }
 
   /** Replace the chat's goals with `input`, or clear them with `null`. */
@@ -74,6 +79,8 @@ export class GoalRunner {
     input: Parameters<typeof applyGoalInput>[1] | null,
     /** A restricted sender armed it from outside this chat. */
     sentRestricted?: boolean,
+    /** A person armed it: the turn before theirs does not restrict it. */
+    byPerson?: boolean,
   ): Promise<void> {
     const { host } = this;
     const prev = host.chatState.require(chatId).goalSet;
@@ -90,7 +97,9 @@ export class GoalRunner {
     // Rewriting an open goal keeps its restriction: only clearing the goal ends it.
     const restricted =
       sentRestricted === true ||
-      host.permissionMode.restrictedNow(chatId) ||
+      (byPerson
+        ? host.chatState.require(chatId).restricted === true
+        : host.permissionMode.restrictedNow(chatId)) ||
       (goalOpen(prev) && prev?.restricted === true);
     const next: StoredGoalSet = {
       ...applyGoalInput(prev, input, host.now()),

@@ -220,6 +220,7 @@ The server states the grant on each run as it leaves (`source.access: 'full'`). 
 The restriction follows the work. A chat created restricted, or a restricted turn, marks what it sends or schedules `restricted`, and the turn that starts has the permission mode above. The mark is stored with the queued message or record, so it survives a restart, and nothing removes it.
 
 - `patch_send_to` and a voice call's send, held, queued or waking an archived chat; a goal sent with it, and that goal's later turns.
+- A goal or loop a person sets is theirs: the turn before it does not mark it.
 - Wakes and loops, background task deliveries, goals, the todo list, a subagent's follow-up and report, and a hook's resubmit. In a chat created restricted, every turn Patch starts.
 - Webhook watches and subscriptions set up or changed: their deliveries are restricted even with full access given.
 - Jobs created or edited: the job keeps `restricted` for good, and every run is restricted even with full access given. A script action or a gate runs a command with no turn to hold back, so such a job is refused. The host knows which chat is writing from the control socket's caller.

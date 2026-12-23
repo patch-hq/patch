@@ -18,13 +18,17 @@ export class ChatWakes {
   schedule(
     chatId: string,
     req: WakeRequest,
+    byPerson?: boolean,
   ): { fireAt: number; unchanged?: true; replaced?: WakeRecord } {
     const { host } = this;
     if (!host.chatState.get(chatId) && !host.metaStore.read(chatId)) {
       throw new ChatNotFoundError(chatId);
     }
     const prior = host.wake.peek(chatId) ?? undefined;
-    const restricted = host.permissionMode.restrictedNow(chatId);
+    // A person's own loop is not restricted by the turn before it.
+    const restricted = byPerson
+      ? host.chatState.get(chatId)?.restricted === true
+      : host.permissionMode.restrictedNow(chatId);
     const plan = planWake(chatId, { ...req, restricted }, host.now(), prior);
     if ('unchanged' in plan) return { fireAt: plan.unchanged.fireAt, unchanged: true };
     const { rec } = plan;

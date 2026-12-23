@@ -102,7 +102,7 @@ export class Intake {
     if (isPersonsMessage(req)) {
       const lead = parseLeadingGoal(req.message);
       if (lead !== null) {
-        await this.host.goals.setProse(req.chatId, lead.goal);
+        await this.host.goals.setProse(req.chatId, lead.goal, undefined, true);
         if (lead.message === '') return;
         req.message = lead.message;
       }
