@@ -51,6 +51,8 @@ const HostStateFile = z
     defaultModel: z.string().min(1).optional(),
     /** User-designated project roots (`host.folder_add` / `host.folder_remove`). */
     folderRoots: z.array(z.string().min(1)).optional(),
+    /** Claude Code's MCP servers switched off on this host, by name (spec/02 § Claude Code's MCP servers). */
+    claudeMcpOff: z.array(z.string().min(1)).optional(),
     /**
      * The recent folders last published (most recent first). The folder list is
      * built from chats, and a chat nothing has opened is not in memory, so the

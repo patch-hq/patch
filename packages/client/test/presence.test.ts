@@ -17,6 +17,7 @@ import {
   useHostNames,
   usePresenceStore,
 } from '../src/index.js';
+import { linkProven, linkSuspect } from '../src/rest/hold.js';
 import { harness, authOk } from './connection/support.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -48,7 +49,7 @@ const report = (hostId: string, extra: Record<string, unknown> = {}): HostInfoEv
     questionExpiry: true,
     questionExpirySeconds: 60,
     harnessMemoryEnabled: true,
-    unsupportedMcpEntries: [],
+    claudeMcp: [],
     keepAwakeOnAc: false,
     mcpTools: {},
     voiceUsage: {
@@ -236,6 +237,22 @@ describe('the link', () => {
       accountId: 'acct',
       surfaceId: 'surf',
     });
+  });
+});
+
+describe('a doubted link', () => {
+  it('is asked to prove itself, and says so when it does', () => {
+    const h = harness({ active: false });
+    registerPresenceEvents(h.conn);
+    const socket = h.greeted();
+    const proven = vi.fn();
+    const off = linkProven.subscribe(proven);
+    linkSuspect.emit();
+    expect(socket.frames.at(-1)).toMatchObject({ type: 'surface.heartbeat' });
+    socket.receive({ type: 'surface.heartbeat_ack' });
+    expect(proven).toHaveBeenCalledOnce();
+    off();
+    h.conn.close();
   });
 });
 

@@ -55,7 +55,6 @@ export function buildNotificationsArea(
     connections,
     push,
     notificationLog,
-    jobChatLinks,
     chatState,
     hostLink,
   } = core;
@@ -126,7 +125,7 @@ export function buildNotificationsArea(
     logger: log.child({ component: 'chat-complete' }),
     // A job's `notifyOnComplete: false` silences the chats that job creates.
     jobs: {
-      jobIdForChat: (chatId) => jobChatLinks.get(chatId) ?? null,
+      jobIdForChat: (chatId) => chatState.held(chatId)?.jobId ?? null,
       job: (jobId) => jobs.get(jobId) ?? null,
     },
     // A running batch's member is silent; the batch's own check-in stands in.

@@ -13,7 +13,7 @@ export interface ChatStatusLabel {
 
 /** How a host that is away reads, wherever it is named: in a label, a banner or a refusal. */
 export function hostAwayPhrase(hostName: string, away: 'restarting' | 'offline'): string {
-  return `${hostName} is ${away === 'restarting' ? 'updating' : 'offline'}`;
+  return `${hostName} is ${away}`;
 }
 
 /** The label for a status that needs one, or null for a status that reads as itself (idle, running). */

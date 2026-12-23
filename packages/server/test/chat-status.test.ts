@@ -10,6 +10,7 @@ import {
   deriveStatus,
   emptyFacts,
   factsOnHostSnapshot,
+  holdsWork,
   isAllowedTransition,
   turnPhase,
   nextStatus,
@@ -547,5 +548,28 @@ describe('deriveStatus: what the turn is parked on and how the last one ended', 
     );
     expect(b.since).toBe(5);
     expect(b.lastEnd).toEqual({ turnId: 't2', cause: 'completed' });
+  });
+});
+
+describe('holdsWork', () => {
+  const holds = (state: string): boolean => holdsWork({ state });
+
+  test('a chat that is idle or failed has finished; every other status still owes its work', () => {
+    expect(['idle', 'failed'].filter((s) => !holds(s))).toEqual(['idle', 'failed']);
+    for (const s of [
+      'running',
+      'queued_offline',
+      'waiting_for_user',
+      'paused',
+      'waiting_for_sign_in',
+      'host_restarting',
+      'host_offline',
+    ]) {
+      expect(holds(s), s).toBe(true);
+    }
+  });
+
+  test('no status is unknown, not finished', () => {
+    expect(holdsWork(undefined)).toBe(false);
   });
 });
