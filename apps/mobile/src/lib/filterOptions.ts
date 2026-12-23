@@ -23,12 +23,12 @@ function useJobOptions(): Option[] {
   );
 }
 
-export function useOptionLabel(): (key: FilterKey, id: string) => string {
+export function useOptionLabel(): (key: FilterKey, id: string) => string | null {
   const hosts = usePresenceStore((s) => s.hosts);
   const jobs = useJobOptions();
   return (key, id) => {
     if (key === 'folders') return folderName(id);
-    if (key === 'hostIds') return hostNameOf(hosts[id], id);
+    if (key === 'hostIds') return hostNameOf(hosts[id]);
     const options =
       key === 'automation' ? [...(FILTER_OPTIONS.automation ?? []), ...jobs] : FILTER_OPTIONS[key];
     return options?.find((o) => o.id === id)?.label ?? id;
@@ -46,7 +46,10 @@ export function useChoiceOptions(key: FilterKey): readonly Option[] {
         .map((id) => ({ id, label: folderName(id) }));
     }
     if (key === 'hostIds') {
-      return Object.keys(hosts).map((id) => ({ id, label: hostNameOf(hosts[id], id) }));
+      return Object.keys(hosts).flatMap((id) => {
+        const label = hostNameOf(hosts[id]);
+        return label === null ? [] : [{ id, label }];
+      });
     }
     if (key === 'automation') return [...(FILTER_OPTIONS.automation ?? []), ...jobs];
     return FILTER_OPTIONS[key] ?? [];

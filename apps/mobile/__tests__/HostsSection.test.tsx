@@ -81,7 +81,14 @@ function pressAlertButton(text: string): Promise<void> {
 }
 
 function unreported(hostId: string): HostPresence {
-  return { hostId, online: false, lastSeenAt: null, host: null, accounts: {} };
+  return {
+    hostId,
+    online: false,
+    lastSeenAt: null,
+    host: null,
+    registeredName: hostId,
+    accounts: {},
+  };
 }
 
 // Every tree is unmounted after its test: a host page left mounted would see
@@ -149,6 +156,14 @@ describe('mobile Settings → Hosts → the list', () => {
     const r = render(<HostsList />);
     expect(textOf(findHost(r.root, byTestId('host-quiet-name')))).toBe('quiet');
     expect(textOf(findHost(r.root, byTestId('host-quiet-status')))).toBe('awaiting first report');
+  });
+
+  it('leaves out a host nothing has named, never showing its id', () => {
+    usePresenceStore.setState({
+      hosts: { quiet: { ...unreported('quiet'), registeredName: null } },
+    });
+    const r = render(<HostsList />);
+    expect(queryHost(r.root, byTestId('host-quiet'))).toBeNull();
   });
 
   it('subtitles a row with platform, and online or since when it has been offline', () => {

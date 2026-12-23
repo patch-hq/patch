@@ -57,39 +57,6 @@ export function isHostAway(status: ChatStatusInfo | null | undefined): boolean {
   return status?.away !== undefined;
 }
 
-export interface HostBanner {
-  kind: 'offline' | 'updating';
-  title: string;
-  detail: string;
-}
-
-/** The chat banner for an away host, or null when the chat's host is not away. */
-export function hostBanner(
-  status: ChatStatusInfo | null | undefined,
-  formatClock: (ms: number) => string,
-): HostBanner | null {
-  // A message held for the away host says so on the row; the banner stays while the host is gone.
-  if (!status) return null;
-  if (status.away === 'offline') {
-    return {
-      kind: 'offline',
-      title: hostAwayPhrase(status.hostName, 'offline'),
-      detail: `Last seen ${formatClock(status.awaySince)}`,
-    };
-  }
-  if (status.away === 'restarting') {
-    return {
-      kind: 'updating',
-      title: hostAwayPhrase(status.hostName, 'restarting'),
-      detail: 'Back in about a minute',
-    };
-  }
-  return null;
-}
-
-/** What the waiting bubble says: only that it is waiting. */
-export const WAITING_BUBBLE_TEXT = 'Waiting';
-
 /** What a turn held for its host to wake says, naming the host. */
 export const wakeHoldText = (hostName: string): string =>
   `Waiting for ${hostName} to wake. This turn runs as soon as it does.`;

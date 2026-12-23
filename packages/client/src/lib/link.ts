@@ -62,7 +62,3 @@ export function useStatusLine(chat: ChatStatusInfo | null | undefined): StatusLi
   const dialFailed = usePresenceStore((s) => s.dialFailed);
   return statusLine({ connection, hasInternet, updating, dialFailed }, chat);
 }
-
-/** Temporary, for the surfaces not yet on `useStatusLine`. */
-export const CANT_REACH_LABEL = STATUS_LINE_WORDS.cantReach;
-export const useOfflineLabel = (): string | null => useStatusLine(null)?.text ?? null;

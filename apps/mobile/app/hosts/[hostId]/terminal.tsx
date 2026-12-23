@@ -16,7 +16,7 @@
 // PTY, a link that is down — each ends the session with the reason on screen
 // and a Restart, never a terminal that silently does nothing.
 
-import { usePresenceStore, hostNameOf } from '@patch/client';
+import { useHostName, usePresenceStore } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -47,7 +47,7 @@ export default function HostTerminal(): React.ReactElement {
   const params = useLocalSearchParams<{ hostId: string; folder?: string; command?: string }>();
   const hostId = params.hostId;
   const goBack = useGoBack(`/settings/hosts?hostId=${hostId}`);
-  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
+  const hostName = useHostName(hostId);
   const hostFolders = useFolderStore((s) => s.byHost[hostId]);
 
   const [folder, setFolder] = React.useState<string | null>(params.folder ?? null);
@@ -119,7 +119,7 @@ function TerminalSession({
   onBack,
 }: {
   hostId: string;
-  hostName: string;
+  hostName: string | null;
   folder: string;
   /** Typed into the shell once, the moment it is live (e.g. a task's `tail -f`). */
   command?: string;
@@ -323,7 +323,7 @@ function TerminalSession({
     <View style={{ flex: 1, backgroundColor: colors.paper }}>
       <HostToolHeader
         title="Terminal"
-        hostName={`${hostName} · ${cwd === '/' ? '/' : folderName(cwd)}`}
+        hostName={`${hostName === null ? '' : `${hostName} · `}${cwd === '/' ? '/' : folderName(cwd)}`}
         onBack={onBack}
         right={
           status === 'ended' || status === 'error' ? (

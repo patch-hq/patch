@@ -4,7 +4,7 @@
 import React from 'react';
 import { Switch } from 'react-native';
 import { useRouter } from 'expo-router';
-import { hostNameOf, useChatRow, usePresenceStore } from '@patch/client';
+import { useChatRow, useHostName } from '@patch/client';
 import { SPECIAL_THREAD_IDS, count, finishedStatusLine } from '@patch/wire';
 import { api } from '../../api/rest';
 import { Row } from '../ui/Row';
@@ -40,8 +40,8 @@ export function ManagerAuto(): React.ReactElement {
 export function ManagerHome(): React.ReactElement {
   const router = useRouter();
   const row = useChatRow(SPECIAL_THREAD_IDS.manager);
-  const host = usePresenceStore((s) => (row ? s.hosts[row.hostId] : undefined));
-  const sub = row ? `${host ? hostNameOf(host, row.hostId) : row.hostId} · ${row.folder}` : '';
+  const hostName = useHostName(row?.hostId ?? '');
+  const sub = row ? `${hostName === null ? '' : `${hostName} · `}${row.folder}` : '';
   return (
     <Row
       testID="manager-home"

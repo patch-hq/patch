@@ -196,7 +196,13 @@ export default function Jobs(): React.ReactElement {
   // hostId until it has reported one — same source and shape as the job
   // editor's own `hostNames` (spec/15 § Jobs screen).
   const hostNames = React.useMemo(
-    () => Object.fromEntries(Object.entries(hosts).map(([id, h]) => [id, hostNameOf(h, id)])),
+    () =>
+      Object.fromEntries(
+        Object.entries(hosts).flatMap(([id, h]) => {
+          const name = hostNameOf(h);
+          return name === null ? [] : [[id, name]];
+        }),
+      ),
     [hosts],
   );
 

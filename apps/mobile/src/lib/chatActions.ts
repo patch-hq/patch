@@ -123,7 +123,7 @@ export function openNewChatHere(
     router.push('/new-chat');
     return;
   }
-  if (!row || row.hostId === '' || row.folder === '') {
+  if (!row || row.folder === '') {
     useUiStore.getState().pushError(errorCopy.title('hostNotFound'));
     return;
   }

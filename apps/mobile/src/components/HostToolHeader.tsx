@@ -15,7 +15,7 @@ export function HostToolHeader({
   right,
 }: {
   title: string;
-  hostName: string;
+  hostName: string | null;
   onBack: () => void;
   right?: React.ReactNode;
 }): React.ReactElement {
@@ -48,9 +48,11 @@ export function HostToolHeader({
         >
           {title}
         </Text>
-        <Text numberOfLines={1} style={{ ...typography.meta, color: colors.ink3 }}>
-          {hostName}
-        </Text>
+        {hostName === null ? null : (
+          <Text numberOfLines={1} style={{ ...typography.meta, color: colors.ink3 }}>
+            {hostName}
+          </Text>
+        )}
       </View>
       {right}
     </View>

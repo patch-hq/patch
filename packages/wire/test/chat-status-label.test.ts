@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  chatStatusLabel,
-  hostBanner,
-  isHostAway,
-  lastSeenPhrase,
-  STATUS_LINE_WORDS,
-} from '../src/index.js';
-
-const clock = (ms: number) => `t${ms}`;
+import { chatStatusLabel, isHostAway, lastSeenPhrase, STATUS_LINE_WORDS } from '../src/index.js';
 
 describe('chatStatusLabel', () => {
   it('names each away and undelivered state in the same words everywhere', () => {
@@ -52,7 +44,7 @@ describe('chatStatusLabel', () => {
   });
 });
 
-describe('host banner and lines', () => {
+describe('host away', () => {
   it('reads one field for whether the host is away', () => {
     expect(
       isHostAway({
@@ -65,25 +57,6 @@ describe('host banner and lines', () => {
     ).toBe(true);
     expect(isHostAway({ state: 'idle', since: 0 })).toBe(false);
     expect(isHostAway(undefined)).toBe(false);
-  });
-  it('banners name the host', () => {
-    expect(
-      hostBanner(
-        { state: 'host_offline', since: 0, away: 'offline', awaySince: 5, hostName: 'Mac' },
-        clock,
-      ),
-    ).toEqual({
-      kind: 'offline',
-      title: 'Mac is offline',
-      detail: 'Last seen t5',
-    });
-    expect(
-      hostBanner(
-        { state: 'host_restarting', since: 0, away: 'restarting', awaySince: 5, hostName: 'Mac' },
-        clock,
-      )?.detail,
-    ).toBe('Back in about a minute');
-    expect(hostBanner({ state: 'idle', since: 0 }, clock)).toBeNull();
   });
 });
 
