@@ -105,6 +105,38 @@ describe('POST /api/voice/token', () => {
     }
   });
 
+  it.each([
+    ['screen', 21, true],
+    ['screen', 20, undefined],
+    ['web', 21, undefined],
+  ] as const)(
+    'tells a host who is speaking must be judged: %s surface, host protocol %i',
+    async (surfaceKind, protocol, shared) => {
+      const { built, hostLink, registry } = await makeApp();
+      hostLink.protocolOf = () => protocol;
+      registry.upsertSurface({ surfaceId: 'srf-t', surfaceKind, label: 'Kitchen', issuedAt: 1 });
+      const credential = await mintSurfaceCredential({
+        userPrivateKey: ACCOUNT.privateKey,
+        surfaceId: 'srf-t',
+        surfaceKind,
+        label: 'Kitchen',
+      });
+      try {
+        const res = await built.app.inject({
+          method: 'POST',
+          url: '/api/voice/token',
+          headers: { authorization: `Bearer ${credential}` },
+          payload: { chatId: 'c1', role: 'voice-call', surfaceKind: 'web' },
+        });
+        const { token } = res.json() as { token: string };
+        const claims = await verifyVoiceToken({ publicKey: ACCOUNT.publicKey, token });
+        expect(claims.shared).toBe(shared);
+      } finally {
+        await built.app.close();
+      }
+    },
+  );
+
   describe('per-session voice agent override', () => {
     const agent = {
       ...DEFAULT_VOICE_AGENT,
@@ -372,6 +404,7 @@ describe('POST /api/voice/token', () => {
       roster,
       mintVoice: signer(user.privateKey),
       isHostOnline: () => true,
+      hostProtocol: () => 21,
       recordSessionHost: () => undefined,
       sessionIdFactory: () => 'fixed-session-id',
       jtiFactory: () => 'fixed-jti',

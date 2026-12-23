@@ -75,10 +75,7 @@ function Speakers({ preferences }: { preferences: AccountPreferences }): React.R
   const router = useRouter();
   const profiles = preferences.voiceProfiles;
   const recognises = speakersRecognised(preferences.callMode, preferences.voiceAgent.provider);
-  const engine =
-    preferences.callMode === 'direct'
-      ? 'the chat’s agent'
-      : VOICE_AGENT_PROVIDER_LABEL[preferences.voiceAgent.provider];
+  const engine = VOICE_AGENT_PROVIDER_LABEL[preferences.voiceAgent.provider];
   const [adding, setAdding] = React.useState(false);
   const [name, setName] = React.useState('');
   const save = (next: VoiceProfile[]): Promise<boolean> =>

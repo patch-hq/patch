@@ -32,6 +32,8 @@ export interface OutboxTurn {
   afterTurn?: boolean;
   /** The MCP app that asked for this message; absent for what the person typed. */
   fromApp?: McpAppRef;
+  /** Heard by an open microphone and sent with no press: a screen's one-way call. */
+  spoken?: true;
   /** Once sent, ask the host to run this turn now instead of after the running one. */
   interrupt?: boolean;
   /** The new-chat draft the files were attached to; they move to the chat first. */
@@ -176,5 +178,6 @@ export function chatInputEvent(entry: OutboxEntry): ChatInputEvent {
     ...(entry.retryOfSeq !== undefined ? { retryOfSeq: entry.retryOfSeq } : {}),
     ...(entry.afterTurn ? { afterTurn: true } : {}),
     ...(entry.fromApp ? { fromApp: entry.fromApp } : {}),
+    ...(entry.spoken ? { spoken: true as const } : {}),
   };
 }

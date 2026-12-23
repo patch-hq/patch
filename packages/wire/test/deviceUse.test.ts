@@ -56,6 +56,6 @@ describe('speakersRecognised', () => {
     expect(speakersRecognised('proxy', 'openai')).toBe(true);
     expect(speakersRecognised('proxy', 'gemini')).toBe(false);
     expect(speakersRecognised('proxy', 'elevenlabs')).toBe(false);
-    expect(speakersRecognised('direct', 'openai')).toBe(false);
+    expect(speakersRecognised('direct', 'gemini')).toBe(true);
   });
 });

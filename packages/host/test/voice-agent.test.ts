@@ -2,6 +2,7 @@
 // § Keeping voice and text as one conversation / § Barge-in — the parts of a
 // voice agent call that are the same on every provider.
 
+import { SpeakerGate } from '../src/audio/deviceVoice.js';
 import { describe, test, expect, vi } from 'vitest';
 import pino from 'pino';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
@@ -288,6 +289,7 @@ describe('VoiceAgentCall', () => {
   function makeCall(link = fakeVoiceAgentLink().link, callReason?: string) {
     const events: AudioEvent[] = [];
     const call = new VoiceAgentCall({
+      gate: SpeakerGate.unwired('web', 'surface-1'),
       ...(callReason !== undefined ? { callReason } : {}),
       link,
       toolbox: emptyToolbox(),
@@ -535,6 +537,7 @@ describe('VoiceAgentCall', () => {
     // The next provider session starts from it and speaks what was waiting.
     const events: AudioEvent[] = [];
     const next = new VoiceAgentCall({
+      gate: SpeakerGate.unwired('web', 'surface-1'),
       link: fakeVoiceAgentLink().link,
       toolbox: emptyToolbox(),
       sessionId: 's1',

@@ -70,10 +70,7 @@ export function SpeakersRows(): JSX.Element {
   const prefs = usePreference((p) => p);
   const profiles = prefs.voiceProfiles;
   const recognises = speakersRecognised(prefs.callMode, prefs.voiceAgent.provider);
-  const engine =
-    prefs.callMode === 'direct'
-      ? 'the chat’s agent'
-      : VOICE_AGENT_PROVIDER_LABEL[prefs.voiceAgent.provider];
+  const engine = VOICE_AGENT_PROVIDER_LABEL[prefs.voiceAgent.provider];
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
 
