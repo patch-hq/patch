@@ -10,7 +10,7 @@ export type Handler<T extends FrameType = FrameType> = (
   log: Logger,
 ) => void | Promise<void>;
 
-/** Frame type to handler. A type with no entry is not valid surface→server. */
+/** Frame type to handler. */
 export type FrameTable = { [T in FrameType]?: Handler<T> };
 
 /** One handler for several frame types. */

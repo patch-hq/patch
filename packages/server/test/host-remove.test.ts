@@ -67,8 +67,9 @@ async function setup(opts: { hostLink?: InProcessHostLink } = {}) {
     )
       .json()
       .hosts.map((h: { hostId: string }) => h.hostId);
-  /** The host the Manager's chat row names. */
+  /** The host the Manager's chat row names; a later call moves it as a move does. */
   const managerOn = async (hostId: string) => {
+    if (await built.chatState.rehome('thread_manager', hostId, '/m')) return;
     await built.store.roster.upsert(chatRow('thread_manager', { hostId, folder: '/m' }));
   };
   return { registry, built, url, surfaceJwt, daemonKey, remove, hostIds, managerOn };
@@ -121,7 +122,7 @@ describe('DELETE /api/hosts/:hostId', () => {
       // Its live link is closed…
       await hostClosed;
       // …its credential is revoked, and every roster has forgotten it.
-      expect(s.registry.isRevoked('host-b')).toBe(true);
+      expect(s.registry.isHostRevoked('host-b')).toBe(true);
       expect(s.registry.registeredHostIds()).toEqual(['host-a']);
       expect(await s.hostIds()).toEqual(['host-a']);
 
@@ -293,7 +294,7 @@ describe('POST /api/auth/revoke of one host', () => {
       });
       expect(res.statusCode).toBe(409);
       expect(res.json()).toMatchObject({ error: 'manager_home', hostId: 'host-a' });
-      expect(s.registry.isRevoked('host-a')).toBe(false);
+      expect(s.registry.isHostRevoked('host-a')).toBe(false);
     } finally {
       await s.built.app.close();
     }

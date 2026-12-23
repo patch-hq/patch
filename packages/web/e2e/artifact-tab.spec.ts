@@ -118,7 +118,7 @@ test('share: off by default; on shows a link anyone can open, off takes it away'
   await expect(page.getByTestId('artifact-share-menu')).toHaveCount(0);
 });
 
-test('open in browser opens the address that needs sign-in, not the in-app link', async ({
+test('open in browser opens the page with the link that can save its state', async ({
   page,
   context,
 }) => {
@@ -130,5 +130,5 @@ test('open in browser opens the address that needs sign-in, not the in-app link'
   const opened = await popup;
   await opened.waitForURL(/artifact\/art001/);
   expect(new URL(opened.url()).pathname).toBe('/api/chats/chat_artifact/artifact/art001');
-  expect(new URL(opened.url()).search).toBe('');
+  expect(new URL(opened.url()).search).toBe('?link=harness-write');
 });

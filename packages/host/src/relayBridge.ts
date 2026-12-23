@@ -7,8 +7,10 @@
 // listener.
 
 import { RelayConnection, type WebSocketCtor } from '@patch/relay';
-import { startBridge, type Bridge } from '@patch/relay/bridge';
+import type { Bridge } from '@patch/relay/bridge';
 import WebSocket from 'ws';
+import { patchHomeFrom } from './config.js';
+import { startKeyedBridge } from './keyedBridge.js';
 import { vetServerAddress } from './serverAddress.js';
 
 export interface RelayBridgeEnv {
@@ -49,5 +51,9 @@ export async function startRelayBridgeFromEnv(env: NodeJS.ProcessEnv): Promise<B
     { url: cfg.url, channel: cfg.channel, serverKey: cfg.serverKey },
     { WebSocket: WebSocket as unknown as WebSocketCtor },
   );
-  return startBridge({ connect: () => connection.session(), port: cfg.port });
+  return startKeyedBridge({
+    patchHome: patchHomeFrom(env),
+    port: cfg.port,
+    connect: () => connection.session(),
+  });
 }

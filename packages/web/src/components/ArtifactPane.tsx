@@ -8,15 +8,16 @@
 // either way and performs the move when asked (`server/src/artifacts.ts`).
 
 import { SandboxedFrame } from './SandboxedFrame.js';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { AppWindow, ExternalLink, RotateCw } from 'lucide-react';
-import { useChatStore } from '@patch/client';
+import { pageLink, useChatStore } from '@patch/client';
 import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
-import { serverOrigin } from '../lib/serverOrigin.js';
+import { serverOrigin, serverUrl } from '../lib/serverOrigin.js';
+import { FileError } from './ServerFile.js';
 import { ArtifactFind, isFindChord } from './ArtifactFind.js';
 import { ArtifactShare } from './ArtifactShare.js';
 
@@ -61,14 +62,24 @@ function ArtifactFrame({
   );
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [findOpen, setFindOpen] = useState(false);
-  const absolute = new URL(url, serverOrigin());
-
-  const href = absolute.toString();
-  const pathname = absolute.pathname;
-  const reload = (): void => {
-    const frame = frameRef.current;
-    if (frame) frame.src = href;
-  };
+  const pathname = new URL(url, serverOrigin()).pathname;
+  // The first link draws the frame; later ones go straight to it, keeping its history.
+  const [src, setSrc] = useState<string | null>(null);
+  const latest = useRef('');
+  const [linkError, setLinkError] = useState<string | null>(null);
+  // Every load asks for a new link: the last may have run out or been turned off.
+  const load = useCallback((): void => {
+    pageLink(url).then(
+      (link) => {
+        latest.current = serverUrl(link);
+        setLinkError(null);
+        if (frameRef.current) frameRef.current.src = latest.current;
+        else setSrc(latest.current);
+      },
+      (e: Error) => setLinkError(e.message),
+    );
+  }, [url]);
+  useEffect(() => load(), [load]);
 
   useEffect(() => {
     function onMessage(e: MessageEvent): void {
@@ -98,10 +109,9 @@ function ArtifactFrame({
   useEffect(
     () =>
       onArtifactRefresh((republished) => {
-        const frame = frameRef.current;
-        if (republished === pathname && frame) frame.src = href;
+        if (republished === pathname) load();
       }),
-    [pathname, href],
+    [pathname, load],
   );
 
   return (
@@ -121,7 +131,7 @@ function ArtifactFrame({
           aria-label="Reload"
           title="Reload"
           data-testid="artifact-pane-reload"
-          onClick={reload}
+          onClick={load}
         >
           <RotateCw size={14} aria-hidden />
         </button>
@@ -146,20 +156,24 @@ function ArtifactFrame({
           aria-label="Open in browser"
           title="Open in browser"
           data-testid="artifact-pane-external"
-          onClick={() => window.open(new URL(pathname, absolute).href, '_blank', 'noopener')}
+          disabled={src === null}
+          onClick={() => window.open(latest.current, '_blank', 'noopener')}
         >
           <ExternalLink size={14} aria-hidden />
         </button>
       </div>
       {findOpen && <ArtifactFind frameRef={frameRef} onClose={() => setFindOpen(false)} />}
-      <SandboxedFrame
-        ref={frameRef}
-        className="artifact-pane-frame"
-        data-testid="artifact-pane-frame"
-        src={href}
-        onLoad={restoreScroll}
-        label={entry?.artifactTitle ?? 'Artifact'}
-      />
+      <FileError error={linkError} />
+      {src === null ? null : (
+        <SandboxedFrame
+          ref={frameRef}
+          className="artifact-pane-frame"
+          data-testid="artifact-pane-frame"
+          src={src}
+          onLoad={restoreScroll}
+          label={entry?.artifactTitle ?? 'Artifact'}
+        />
+      )}
     </div>
   );
 }

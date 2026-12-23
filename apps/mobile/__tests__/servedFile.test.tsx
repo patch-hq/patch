@@ -4,9 +4,11 @@
 // the local copy. On a direct route nothing changes — the URL is the URL.
 
 import React from 'react';
+import { clearMediaLinks, peekMediaLink } from '@patch/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   actAsync,
+  actSync,
   byTestId,
   findHost,
   flush,
@@ -14,11 +16,22 @@ import {
   renderRN,
   textOf,
 } from './testUtils/render';
-import { __clearAllMmkv } from './stubs/mmkv';
+import { serveLinks } from './testUtils/mediaLinks';
+import { TEST_SERVER_URL, __clearAllMmkv } from './stubs/mmkv';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
 import { readAsStringAsync } from './stubs/expo-file-system';
 import { setRoute } from '../src/config';
-import { __resetServedFiles, isRelayed, localUriFor, useLocalUri } from '../src/lib/servedFile';
+import {
+  __resetServedFiles,
+  isRelayed,
+  localUriFor,
+  servedUrl,
+  useLocalUri,
+} from '../src/lib/servedFile';
+import { ServedImage } from '../src/components/chat/timeline/FileCards';
+import { ZoomableImageViewer } from '../src/components/chat/timeline/ZoomableImageViewer';
+import { clearCredential } from '../src/lib/credential';
+import { useUiStore } from '../src/stores/uiStore';
 import {
   ArtifactViewerHost,
   __resetArtifactViewer,
@@ -144,9 +157,119 @@ describe('the artifact viewer', () => {
   });
 });
 
+describe('a server path', () => {
+  const PATH = '/api/chats/c1/attachment/a1';
+  const bytes = async (): Promise<Response> => new Response(new Uint8Array([104, 105, 33]));
+
+  it('is shown with a read link on a direct route', async () => {
+    serveLinks();
+    const r = renderRN(<Probe url={`${PATH}?w=300&sig=old`} />);
+    await actAsync(flush);
+    expect(textOf(findHost(r.root, byTestId('probe')))).toBe(
+      `${TEST_SERVER_URL}${PATH}?link=read&w=300|-`,
+    );
+  });
+
+  it('shows why when the server gives no link', async () => {
+    serveLinks();
+    const linked = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({ error: 'revoked' }, { status: 403 }),
+    ) as never;
+    const r = renderRN(<Probe url={PATH} />);
+    await actAsync(flush);
+    expect(textOf(findHost(r.root, byTestId('probe')))).toMatch(/^-\|.*revoked/);
+    globalThis.fetch = linked;
+  });
+
+  it('keeps its copy under a name without the link, and needs no link to reuse it', async () => {
+    setRoute(RELAY);
+    serveLinks(bytes);
+    const path = await localUriFor(PATH);
+    clearMediaLinks();
+    globalThis.fetch = vi.fn(async () => {
+      throw new Error('offline');
+    }) as never;
+    expect(await localUriFor(PATH)).toBe(path);
+    __resetServedFiles();
+    serveLinks(bytes);
+    expect(await localUriFor(`${PATH}?sig=old`)).toBe(path);
+  });
+});
+
+describe('a server file that cannot be linked', () => {
+  const PATH = '/api/chats/c1/attachment/a1';
+  const refuse = (): void => {
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({ error: 'no_such_file' }, { status: 404 }),
+    ) as never;
+  };
+
+  it('says so where the image would be, and in the image viewer', async () => {
+    refuse();
+    const r = renderRN(
+      <>
+        <ServedImage url={PATH} />
+        <ZoomableImageViewer url={PATH} name="x.png" onClose={() => {}} />
+      </>,
+    );
+    await actAsync(flush);
+    expect(textOf(findHost(r.root, byTestId('served-image-error')))).toMatch(/no_such_file/);
+    expect(textOf(findHost(r.root, byTestId('image-viewer-error')))).toMatch(/no_such_file/);
+  });
+
+  it('says so instead of handing the OS an address that will not open', async () => {
+    refuse();
+    useUiStore.setState({ errors: [] });
+    openServed(PATH, 'f.pdf');
+    await actAsync(flush);
+    expect(__getLinkingOpenedUrls()).toEqual([]);
+    expect(useUiStore.getState().errors).toHaveLength(1);
+  });
+
+  it('forgets its links when the credential is dropped', async () => {
+    serveLinks();
+    await servedUrl(PATH);
+    expect(peekMediaLink(PATH)).not.toBeNull();
+    clearCredential();
+    expect(peekMediaLink(PATH)).toBeNull();
+  });
+});
+
+describe('a linked page', () => {
+  const PATH = '/api/chats/c1/artifact/a1';
+
+  it('loads and opens in the browser with its state link, or a read link for a file', async () => {
+    serveLinks();
+    const r = renderRN(<ArtifactViewerHost chatId="c1" />);
+    const shown = (): string =>
+      findHost(r.root, byTestId('artifact-viewer-webview')).props.source.uri;
+    const browse = async (): Promise<void> => {
+      actSync(() => findHost(r.root, byTestId('artifact-viewer-open-browser')).props.onPress());
+      await actAsync(flush);
+    };
+
+    await actAsync(async () => openArtifactViewer(PATH, 'Page'));
+    await actAsync(flush);
+    expect(shown()).toBe(`${TEST_SERVER_URL}${PATH}?link=write`);
+    await browse();
+
+    await actAsync(async () => openArtifactViewer(PATH, 'Doc', undefined, false));
+    await actAsync(flush);
+    expect(shown()).toBe(`${TEST_SERVER_URL}${PATH}?link=read`);
+    await browse();
+
+    expect(__getLinkingOpenedUrls()).toEqual([
+      `${TEST_SERVER_URL}${PATH}?link=write`,
+      `${TEST_SERVER_URL}${PATH}?link=read`,
+    ]);
+  });
+});
+
 describe('openServed', () => {
-  it('hands a direct URL to the OS', () => {
+  it('hands a direct URL to the OS', async () => {
     openServed('https://patch.test/f.pdf', 'f');
+    await actAsync(flush);
     expect(__getLinkingOpenedUrls()).toEqual(['https://patch.test/f.pdf']);
   });
 

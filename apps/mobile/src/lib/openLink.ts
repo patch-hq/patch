@@ -6,6 +6,7 @@ import { router, type Href } from 'expo-router';
 import { errorCopy } from '@patch/wire';
 import { bootstrap, teardown } from './bootstrap';
 import { openCredentialLink } from './credentialLink';
+import { confirm } from './dialogs';
 import { routeLink, type LinkDecision } from './linkRouter';
 import { confirmPairing } from './pairConfirm';
 import { useUiStore } from '../stores/uiStore';
@@ -43,11 +44,21 @@ export function openLink(href: string): void {
 }
 
 /**
- * Open the link a push's own text names (spec/09 § `### push`). That link may
- * be another app's URI, which the OS opens; one of Patch's own is routed like
- * any other link.
+ * Open the link a push's own text names (spec/09 § `### push`). One of Patch's
+ * own is routed like any other link. Anything else — a web page, a download,
+ * another app's URI — was chosen by whoever sent the push, as were the words
+ * that let it through, so the person sees the whole link and says yes first.
  */
 export function openPushLink(url: string): void {
-  if (/^patch:/i.test(url)) openLink(url);
-  else void Linking.openURL(url);
+  if (/^patch:/i.test(url)) {
+    openLink(url);
+    return;
+  }
+  void confirm('Open this link?', 'Open', url)
+    .then(async (yes) => {
+      if (yes) await Linking.openURL(url);
+    })
+    .catch((e: Error) =>
+      useUiStore.getState().pushError(errorCopy.title('couldntOpen'), { detail: e }),
+    );
 }

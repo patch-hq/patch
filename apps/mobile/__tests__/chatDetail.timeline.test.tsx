@@ -20,6 +20,7 @@ import {
   hasText,
   textOf,
 } from './testUtils/render';
+import { serveLinks } from './testUtils/mediaLinks';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { outbox, useChatStore, usePresenceStore } from '@patch/client';
 import { __getOpenedUrls, __resetOpenedUrls } from './stubs/expo-linking';
@@ -650,7 +651,7 @@ describe('inline attachments (spec/15 § Composer)', () => {
     expect(thumb).toBeDefined();
   });
 
-  it('tapping an image attachment opens the in-app zoomable viewer', () => {
+  it('tapping an image attachment opens the in-app zoomable viewer', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'c1',
@@ -659,8 +660,11 @@ describe('inline attachments (spec/15 § Composer)', () => {
       content: '',
       attachments: [{ id: 'a1', name: 'x.png', mimeType: 'image/png', kind: 'image' }],
     });
+    serveLinks();
     const r = renderRN(<ChatDetailScreen />);
+    await flush();
     findHost(r.root, (i) => i.props['accessibilityLabel'] === 'View x.png').props.onPress();
+    await flush();
     expect(
       findHost(
         r.root,
@@ -685,9 +689,13 @@ describe('inline attachments (spec/15 § Composer)', () => {
       content: '',
       attachments: [{ id: 'a1', name: 'doc.pdf', mimeType: 'application/pdf', kind: 'file' }],
     });
+    serveLinks();
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, (i) => i.props['accessibilityLabel'] === 'doc.pdf').props.onPress();
-    expect(openSpy).toHaveBeenCalled();
+    await flush();
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/chats\/c1\/attachment\/a1\?link=read$/),
+    );
   });
 
   it('a non-image attachment on an ASSISTANT (non-green) message uses the ink2 chip colour', () => {

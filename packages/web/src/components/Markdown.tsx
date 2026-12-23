@@ -16,6 +16,7 @@ import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js';
 import { Check, Copy, X } from 'lucide-react';
 import { SkillRef, SKILL_HREF_PREFIX } from './SkillRef.js';
+import { ServerFile } from './ServerFile.js';
 
 // react-markdown's `components` map supplies the `code`/`pre`/`a` overrides as
 // the ELEMENT TYPE for those tags — react-markdown (and the cached tree below)
@@ -233,6 +234,14 @@ const components = {
       <a href={href} {...props}>
         {children as JSX.Element}
       </a>
+    );
+  },
+  // An image may name a file this server keeps, which needs a link to load.
+  img({ src, alt, node: _node, ...props }: { src?: unknown; alt?: string; node?: unknown }) {
+    return (
+      <ServerFile address={typeof src === 'string' ? src : null}>
+        {(url) => <img {...props} src={url} alt={alt ?? ''} />}
+      </ServerFile>
     );
   },
   // A table is centred on the panel rather than the reading column, so one

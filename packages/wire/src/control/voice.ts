@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PhoneCommand } from '../events.js';
+import { PhoneMediaCommand } from '../events.js';
 import { route } from './route.js';
 
 const NOTIFY_MESSAGE_MAX = 4096;
@@ -50,7 +50,7 @@ const ReportBody = z
   })
   .strict();
 
-const PhoneBody = z.object({ ...caller, command: PhoneCommand }).strict();
+const PhoneBody = z.object({ ...caller, command: PhoneMediaCommand }).strict();
 
 const NotifyBody = z
   .object({

@@ -15,6 +15,7 @@ import { CredentialBroker } from '../src/credentialBroker.js';
 import { ClaudeAccountEnv, withAccountEnv } from '../src/claudeAccountEnv.js';
 import { overlayClaudeSettings } from '../src/claudeSettingsOverlay.js';
 import type { SdkRunOptions } from '../src/sdkBackend.js';
+import { localSocketPath } from '../src/localSocket.js';
 import { SharedMcpPool } from '../src/sharedMcp.js';
 
 const silent = pino({ level: 'silent' });
@@ -111,7 +112,11 @@ describe('the account’s MCP servers on a host', () => {
         },
       }),
     );
-    const pool = new SharedMcpPool({ stateFile });
+    const pool = new SharedMcpPool({
+      stateFile,
+      socketPath: localSocketPath(home, 'mcp'),
+      proxy: { command: 'unused', args: [] },
+    });
     await pool.listen();
     expect(readFileSync(stateFile, 'utf8')).not.toContain('stored-secret');
     await pool.close();

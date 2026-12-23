@@ -88,6 +88,18 @@ export class ClaudeRunner {
     this.skipUntil = req.attach ? (req.attach.consumed ?? null) : null;
   }
 
+  private readonly files: Record<string, string> = {};
+
+  /**
+   * A private file the agent is started with: written into the runner's
+   * directory when the runner is, and removed with it. A reattach starts no
+   * agent, so writes nothing.
+   */
+  keep(name: string, content: string): string {
+    this.files[name] = content;
+    return join(this.dir, name);
+  }
+
   /** Bytes of agent output on disk for this process. */
   outputBytes(): number {
     return this.runner.outputBytes();
@@ -112,6 +124,7 @@ export class ClaudeRunner {
       this.runner.start(
         { command: opts.command, args: opts.args, cwd: opts.cwd, env: opts.env },
         proc.handlers(),
+        this.files,
       );
     const onAbort = (): void => {
       proc.kill('SIGTERM');

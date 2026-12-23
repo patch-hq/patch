@@ -291,28 +291,6 @@ describe('HookRunner — hook.agent_response_check_request handling', () => {
       },
     ]);
   });
-
-  it('drops a request that names a host other than the one that sent it', async () => {
-    const link = new InProcessHostLink();
-    const hooks = new FakeHooksStore([hook('hook_ar', { when: 'agent_response' })]);
-    new HookRunner({ hooks, hostLink: link, logger: silentLogger });
-    link.addOnlineHost('d2');
-
-    await link.emit(
-      {
-        type: 'hook.agent_response_check_request',
-        hostId: 'd1',
-        chatId: 'c_abc',
-        checkId: 'arc_1',
-        folder: '/work',
-        specialThread: false,
-        reply: 'done',
-        toolCallsSummary: 'Ran 0 commands',
-      },
-      'd2',
-    );
-    expect(link.sent).toHaveLength(0);
-  });
 });
 
 /** Poll briefly until the fake link has recorded `n` sent frames. */

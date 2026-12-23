@@ -319,7 +319,8 @@ iframe {
 .layer.draw-tool {
   cursor: crosshair;
 }
-.layer.editing {
+.layer.editing,
+.layer.passing {
   pointer-events: none;
 }
 .dead {

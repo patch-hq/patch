@@ -43,6 +43,12 @@ describe('pads', () => {
     await built.app.listen({ port: 0, host: '127.0.0.1' });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/tmp/chat2' });
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     const bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-test',
@@ -402,6 +408,18 @@ describe('pads', () => {
       await built.app.close();
     }
   }, 60_000);
+
+  it('an editor still sending by its link is told to update Patch', async () => {
+    const { built, create } = await makeApp();
+    const pad = await create();
+    try {
+      const res = await built.app.inject({ method: 'POST', url: `${pad.frameUrl}api/send` });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual({ error: 'Update Patch to send' });
+    } finally {
+      await built.app.close();
+    }
+  });
 
   it('Send with nothing pending is refused, and a second Send while one is running is refused', async () => {
     const { built, auth, create } = await makeApp();

@@ -3,7 +3,7 @@
 // breaks pairing in non-obvious ways.
 
 import { createMMKV, type MMKV } from 'react-native-mmkv';
-import { JOBS_CACHE_KEY } from '@patch/client';
+import { JOBS_CACHE_KEY, clearMediaLinks } from '@patch/client';
 
 const STORAGE_KEY = 'patch.credential.v1';
 const ACCOUNT_KEY = 'patch.accountId.v1';
@@ -46,6 +46,7 @@ export function clearCredential(): void {
   store().remove(CHAT_LIST_KEY);
   store().remove(JOBS_CACHE_KEY);
   store().remove(SERVER_INFO_KEY);
+  clearMediaLinks();
 }
 
 export function setIdentity(accountId: string, surfaceId: string): void {

@@ -39,7 +39,7 @@ async function server(dir: string, sent: { body: string }[]) {
   await link.emit({
     type: 'chat.spawned',
     chatId: 'christmas',
-    hostId: 'h1',
+    hostId: 'd1',
     folder: '/p',
     seq: 1,
     ts: 0,
@@ -65,11 +65,11 @@ const cards = {
 
 /** What the host sends when the cards are as given: its facts, then the chat's state. */
 const step = (decisions: object[], snoozedUntil: number | null): WireEvent[] => [
-  hostSnapshot('christmas', { declaredQuestion: decisions.length > 0 }),
+  hostSnapshot('christmas', { declaredQuestion: decisions.length > 0 }, 'd1'),
   {
     type: 'chat.state',
     chatId: 'christmas',
-    hostId: 'h1',
+    hostId: 'd1',
     activity: 'idle',
     permissionMode: 'auto',
     folder: '/p',

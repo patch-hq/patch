@@ -4,7 +4,12 @@
 // receives is carried through the encrypted session and made again on the
 // server, and the answer carried back. The page cannot tell the difference, and
 // nothing in it knows there is a relay.
+//
+// The listener is a port, since a browser cannot dial a Unix socket, so it
+// answers only a caller holding the key it was started with: another user of the
+// machine can reach the port and gets nothing through it.
 
+import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -14,6 +19,8 @@ export interface BridgeOptions {
   /** Open a session to the far server. Called again after one ends. */
   connect: () => Promise<RelayClient>;
   port?: number;
+  /** The header every request must carry (`@patch/wire/bridge-key`). It is not passed on. */
+  key: { header: string; value: string };
 }
 
 export interface Bridge {
@@ -34,14 +41,28 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
   const connection = new RelayConnection(opts.connect);
   const session = (): Promise<RelayClient> => connection.session();
 
+  const expected = Buffer.from(opts.key.value);
+  if (expected.length === 0) throw new Error('the relay bridge needs a key');
+  const holdsKey = (req: IncomingMessage): boolean => {
+    const given = Buffer.from(String(req.headers[opts.key.header] ?? ''));
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  };
+  // A browser asks before a cross-origin request and cannot add the key to the question.
+  const isPreflight = (req: IncomingMessage): boolean =>
+    req.method === 'OPTIONS' && req.headers['access-control-request-method'] !== undefined;
+
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    if (!holdsKey(req) && !isPreflight(req)) {
+      res.writeHead(401, { 'content-type': 'text/plain' }).end('the relay bridge key is missing');
+      return;
+    }
     try {
       const client = await session();
       const body = req.method === 'GET' || req.method === 'HEAD' ? null : await readBody(req);
       const out = await client.fetch(req.url ?? '/', {
         method: req.method ?? 'GET',
         headers: Object.entries(req.headers).flatMap(([k, v]) =>
-          typeof v === 'string' ? [[k, v] as [string, string]] : [],
+          k !== opts.key.header && typeof v === 'string' ? [[k, v] as [string, string]] : [],
         ),
         ...(body && body.length > 0 ? { body: new Uint8Array(body) } : {}),
       });
@@ -57,6 +78,10 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
 
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (req, socket, head) => {
+    if (!holdsKey(req)) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+      return;
+    }
     session().then(
       (client) =>
         wss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
@@ -91,7 +116,14 @@ export async function startBridge(opts: BridgeOptions): Promise<Bridge> {
     );
   });
 
-  await new Promise<void>((resolve) => server.listen(opts.port ?? 0, '127.0.0.1', resolve));
+  // A port already taken is someone else's listener: say so, never carry on without the bridge.
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(opts.port ?? 0, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
   return {
     origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     async close() {

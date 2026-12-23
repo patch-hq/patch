@@ -4,8 +4,10 @@
 // Chromium for `playwright`, another for `chrome-devtools`, ...), so a host
 // running many chats was starting dozens of heavy children and the load starved
 // the host's own heartbeat. Now each distinct server (command, args, env, cwd)
-// is spawned once, lazily, and chats reach it over a loopback streamable-HTTP
-// endpoint the host serves. The chat sees an ordinary `http` MCP server.
+// is spawned once, lazily, and chats reach it through a streamable-HTTP endpoint
+// the host serves on a Unix socket in a folder only its user can open. The chat
+// sees an ordinary `stdio` MCP server: a forwarder (`mcpPoolProxy.ts`), since no
+// agent dials a socket itself. There is no port to take first and no token.
 //
 // How it works: one upstream MCP `Client` per shared server talks to the stdio
 // child. Every chat that connects gets its own MCP session on our HTTP server
@@ -13,11 +15,11 @@
 // forwarded to that one client. The upstream is connected on demand and stopped
 // after it has been idle for a while; the next request starts it again.
 //
-// A host restart is invisible to a running chat. The chat keeps the URL it was
-// given when it started, so the endpoint (port, token) and the servers behind
-// it are persisted in `stateFile` and come back identical, and the proxy holds
-// no per-chat MCP session: each request is self-contained, so there is nothing
-// in memory for a restart to lose.
+// A host restart is invisible to a running chat. The chat keeps the command it
+// was given when it started, so the servers behind it are persisted in
+// `stateFile`, the socket's path does not change, and the pool holds no per-chat
+// MCP session: each request is self-contained, so there is nothing in memory for
+// a restart to lose.
 //
 // There is no fallback: if the child cannot start, the request that needed it
 // gets an HTTP 502 and the chat's MCP status shows the server as failed.
@@ -34,10 +36,9 @@
 // see the same browser. That is the cost of sharing, and the reason a server
 // with different env or cwd is a separate instance.
 
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { resolveMcpSpec } from './mcpClient.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -53,6 +54,7 @@ import {
   ReadResourceRequestSchema,
   type ServerCapabilities,
 } from '@modelcontextprotocol/sdk/types.js';
+import { listenOnSocket } from './localSocket.js';
 
 export interface SharedMcpSpec {
   name: string;
@@ -61,7 +63,19 @@ export interface SharedMcpSpec {
   env: Record<string, string>;
 }
 
+/** The stdio server a chat starts to reach a shared one. */
+export interface SharedMcpEntry {
+  name: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+}
+
 export interface SharedMcpOptions {
+  /** The Unix socket the pool listens on (`localSocketPath`). */
+  socketPath: string;
+  /** How the forwarder is run (`resolveChild('mcp-pool-proxy')`). */
+  proxy: { command: string; args: string[] };
   /** Stop an upstream child after this long with no request (ms). */
   idleMs?: number;
   /**
@@ -94,12 +108,10 @@ interface Failure {
   error: string;
 }
 
-/** What survives a restart: enough to answer a URL a chat was handed earlier. */
+/** What survives a restart: enough to answer a chat started earlier. */
 interface PersistedState {
   /** 2: an account's server is written as its stand-in. Older entries held its environment and are dropped. */
   v: 2;
-  port: number;
-  token: string;
   servers: Record<string, { spec: SharedMcpSpec; cwd: string | null }>;
 }
 
@@ -131,16 +143,18 @@ export class SharedMcpPool {
   private readonly failures = new Map<string, Failure>();
   /** The latest start of each command, by `commandKey`. */
   private readonly starting = new Map<string, Promise<Upstream>>();
-  private token = randomBytes(18).toString('hex');
+  private readonly socketPath: string;
+  private readonly proxy: SharedMcpOptions['proxy'];
   private readonly shared = new Map<string, Shared>();
   private http: HttpServer | undefined;
-  private port: Promise<number> | undefined;
-  private port_ = 0;
-  private wantedPort = 0;
+  private listening: Promise<void> | undefined;
+  private ready = false;
   private sweep: NodeJS.Timeout | undefined;
   private closed = false;
 
-  constructor(opts: SharedMcpOptions = {}) {
+  constructor(opts: SharedMcpOptions) {
+    this.socketPath = opts.socketPath;
+    this.proxy = opts.proxy;
     this.idleMs = opts.idleMs ?? 30 * 60_000;
     this.stateFile = opts.stateFile;
     this.toolTimeoutMs = opts.toolTimeoutMs ?? 3_660_000;
@@ -153,12 +167,12 @@ export class SharedMcpPool {
   }
 
   /**
-   * The loopback URL a chat connects to for this server. Synchronous: nothing
-   * is spawned here, the child starts when the chat first connects. `listen()`
-   * must have resolved.
+   * The server a chat starts to reach this one. Synchronous: nothing is spawned
+   * here, the child starts when the chat first connects. `listen()` must have
+   * resolved.
    */
-  urlFor(spec: SharedMcpSpec, cwd?: string): string {
-    if (this.port_ === 0) throw new Error('shared MCP pool is not listening: call listen() first');
+  entryFor(spec: SharedMcpSpec, cwd?: string): SharedMcpEntry {
+    if (!this.ready) throw new Error('shared MCP pool is not listening: call listen() first');
     const id = createHash('sha256')
       .update(JSON.stringify([spec.command, spec.args, spec.env, cwd ?? null]))
       .digest('hex')
@@ -167,13 +181,18 @@ export class SharedMcpPool {
       this.shared.set(id, new Shared(id, spec, cwd));
       this.persist();
     }
-    return `http://127.0.0.1:${this.port_}/mcp/${this.token}/${id}`;
+    return {
+      name: spec.name,
+      command: this.proxy.command,
+      args: [...this.proxy.args, this.socketPath, id],
+      env: {},
+    };
   }
 
-  /** Start the loopback HTTP endpoint (idempotent). */
+  /** Start the HTTP endpoint on the socket (idempotent). */
   async listen(): Promise<void> {
     if (this.closed) throw new Error('shared MCP pool is closed');
-    this.port ??= new Promise<number>((resolve, reject) => {
+    this.listening ??= (async () => {
       const http = createServer((req, res) => {
         void this.handle(req, res).catch((err: unknown) => {
           this.log(`shared mcp: request failed: ${String(err)}`);
@@ -185,17 +204,15 @@ export class SharedMcpPool {
           }
         });
       });
-      http.once('error', reject);
-      http.listen(this.wantedPort, '127.0.0.1', () => {
-        this.port_ = (http.address() as AddressInfo).port;
-        this.persist();
-        resolve(this.port_);
-      });
+      await listenOnSocket(http, this.socketPath);
+      this.ready = true;
       this.http = http;
+      // Rewritten at once, so entries this version dropped (they held an environment) leave the disk.
+      this.persist();
       this.sweep = setInterval(() => void this.reap(), 60_000);
       this.sweep.unref();
-    });
-    await this.port;
+    })();
+    await this.listening;
   }
 
   /** Stop the endpoint and every upstream child. */
@@ -227,8 +244,6 @@ export class SharedMcpPool {
       for (const [id, e] of state.v === 2 ? Object.entries(state.servers) : []) {
         this.shared.set(id, new Shared(id, e.spec, e.cwd ?? undefined));
       }
-      this.token = state.token;
-      this.wantedPort = state.port;
     } catch (err) {
       this.shared.clear();
       this.log(
@@ -241,8 +256,6 @@ export class SharedMcpPool {
     if (!this.stateFile) return;
     const state: PersistedState = {
       v: 2,
-      port: this.port_,
-      token: this.token,
       servers: Object.fromEntries(
         [...this.shared].map(([id, sh]) => [id, { spec: sh.spec, cwd: sh.cwd ?? null }]),
       ),
@@ -262,12 +275,8 @@ export class SharedMcpPool {
     req: IncomingMessage,
     res: import('node:http').ServerResponse,
   ): Promise<void> {
-    const m = /^\/mcp\/([0-9a-f]+)\/([0-9a-f]+)$/.exec((req.url ?? '').split('?')[0] ?? '');
-    if (!m || m[1] !== this.token) {
-      res.writeHead(404).end();
-      return;
-    }
-    const sh = this.shared.get(m[2]!);
+    const m = /^\/mcp\/([0-9a-f]+)$/.exec(req.url ?? '');
+    const sh = m ? this.shared.get(m[1]!) : undefined;
     if (!sh) {
       res.writeHead(404).end();
       return;
