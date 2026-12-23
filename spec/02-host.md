@@ -1245,7 +1245,8 @@ to the bottom of the display while the agent acts at a point beneath it. Neither
 appears in the agent's screenshots, and the agent's own synthetic events cannot
 press the buttons. The banner is drawn by the process that posts the input, so
 one cannot run without the other; if it cannot be drawn, the action fails rather
-than going ahead unseen. Linux has no banner: the chat, the phone and input at
+than going ahead unseen. With no display attached there is nothing to draw on: the session
+goes ahead, and the banner appears if a display does. Linux has no banner: the chat, the phone and input at
 the computer work the same there.
 
 Telling a person from the agent. On macOS the helper listens to the input stream

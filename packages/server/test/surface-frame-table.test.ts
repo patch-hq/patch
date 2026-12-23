@@ -56,6 +56,7 @@ const ACCEPTED_SURFACE_FRAMES = [
   'patch.browser_view.input',
   'patch.browser_view.drive',
   'patch.browser_view.open',
+  'patch.screen_control.drive',
   'meeting.action_request',
   'meeting.notes_request',
   'meeting.my_notes_request',

@@ -197,7 +197,7 @@ final class Banner {
     /// Called before the agent posts at `point` (CG coordinates, top-left origin) so the banner is
     /// never under it.
     static func avoid(_ point: CGPoint) {
-        try? onMain { shared.move(avoiding: point) }
+        onMain { shared.move(avoiding: point) }
     }
 
     private func move(avoiding point: CGPoint) {

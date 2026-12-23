@@ -34,8 +34,7 @@ final class Session {
         guard let name = banner["driver"] as? String, let driver = Driver(rawValue: name), let title = banner["title"] as? String else {
             throw Failure(code: "screen_error", message: "show needs a driver and a title")
         }
-        let fresh = control == nil
-        if fresh {
+        if control == nil {
             tap = try InputTap(onPerson: { [self] in person() }, onGap: { [self] in gap() })
             let ago = seen().map { Date().timeIntervalSince1970 - $0 }
             control = Control(lastPerson: ago.map { Session.now() - $0 })
@@ -43,15 +42,7 @@ final class Session {
         control!.show(driver, now: Session.now())
         self.title = title
         let draw = control!.driver
-        do {
-            try onMain {
-                if NSScreen.screens.isEmpty { throw Failure(code: "screen_unavailable", message: "no display to draw the banner on") }
-                Banner.shared.show(driver: draw, title: title)
-            }
-        } catch {
-            if fresh { end() }
-            throw error
-        }
+        onMain { Banner.shared.show(driver: draw, title: title) }
         let handingBack = control!.isHandingBack
         if handingBack { waiting.append(id) } else { settle() }
         schedule()
@@ -152,14 +143,11 @@ final class Session {
         tap = nil
         control = nil
         settle()
-        try? onMain { Banner.shared.hide() }
+        onMain { Banner.shared.hide() }
     }
 }
 
 /// Runs AppKit work on the main thread and waits for it.
-func onMain<T>(_ work: () throws -> T) throws -> T {
-    if Thread.isMainThread { return try work() }
-    var result: Result<T, Error>!
-    DispatchQueue.main.sync { result = Result { try work() } }
-    return try result.get()
+func onMain(_ work: () -> Void) {
+    if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
 }
