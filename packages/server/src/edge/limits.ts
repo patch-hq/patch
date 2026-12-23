@@ -31,10 +31,30 @@ export const CLOSE_PRE_SIGN_IN_OVERFLOW = 4413;
 /** How long a new socket has to send its hello. */
 export const HANDSHAKE_DEADLINE_MS = 5_000;
 
+/** How long a relayed device has, after its handshake, to show a credential before its place is given up. */
+export const RELAY_SIGN_IN_DEADLINE_MS = 60_000;
+
+/**
+ * Guesses a typed pairing code answers: from one caller (a relayed device, or
+ * an address), and from everyone. One caller cannot spend another's code; the
+ * total is what bounds guessing, about one in 28,000 against its 28.6 million.
+ */
+export const PAIR_CODE_GUESSES_PER_CALLER = 5;
+export const PAIR_CODE_GUESSES = 1000;
+/** Typed-code requests one caller may make in a minute, on each of the two routes. */
+export const PAIR_CODE_REQUESTS_PER_MINUTE = 20;
+
 /** WebSockets one address may hold open at once. */
 export const SOCKETS_PER_ADDRESS = 100;
 /** WebSocket upgrades one address may ask for in a minute. */
 export const UPGRADES_PER_MINUTE = 120;
+
+/**
+ * The rolling time over which fires are counted against a fire budget, a job's
+ * or a subscription's (`DEFAULT_FIRE_BUDGET` in `@patch/wire` unless the job
+ * sets its own): what stops one webhook starting agent work without end.
+ */
+export const FIRE_BUDGET_WINDOW_MS = 60 * 60 * 1000;
 
 /** Callers the rate limiter remembers; the least recently seen is forgotten first. */
 export const RATE_LIMIT_KEYS = 10_000;

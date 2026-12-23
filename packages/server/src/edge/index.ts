@@ -5,13 +5,29 @@
 
 import type { FastifyInstance } from 'fastify';
 import rateLimitPlugin from '@fastify/rate-limit';
-import { limitKey, peerOf, RELAY_MARKER, type Peer, type TrustedProxy } from './peer.js';
+import {
+  limitKey,
+  peerOf,
+  RELAY_DEVICE_HEADER,
+  RELAY_MARKER,
+  type Peer,
+  type TrustedProxy,
+} from './peer.js';
 import { refuseOversizedFrames } from './frames.js';
 import { RATE_LIMIT_KEYS, SOCKETS_PER_ADDRESS, UPGRADES_PER_MINUTE } from './limits.js';
 import type { TrustedProxySetting } from './trusted-proxy.js';
 
 export * from './limits.js';
-export { limitKey, peerIsHere, peerOf, RELAY_MARKER, TRUSTED_PROXIES } from './peer.js';
+export {
+  callerKey,
+  limitKey,
+  peerIsHere,
+  peerOf,
+  RELAY_DEVICE_HEADER,
+  RELAY_MARKER,
+  TRUSTED_PROXIES,
+} from './peer.js';
+export { onSignIn, signedIn } from './sign-in.js';
 export type { Peer, TrustedProxy } from './peer.js';
 export { allowFrames, CLOSE_FRAME_TOO_BIG } from './frames.js';
 export { loadTrustedProxy, type TrustedProxySetting } from './trusted-proxy.js';
@@ -43,6 +59,7 @@ export async function registerEdge(
     const peer = peerOf(req.socket.remoteAddress, req.headers, trustedProxy);
     // Nothing past here may mistake a caller's copy of the marker for the tunnel's.
     delete req.headers[RELAY_MARKER.name];
+    delete req.headers[RELAY_DEVICE_HEADER];
     req.peer = peer;
     if (peer.kind === 'proxy' && !unsetProxyReported) {
       unsetProxyReported = true;

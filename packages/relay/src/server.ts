@@ -25,6 +25,7 @@ import type { AddressInfo } from 'node:net';
 import { ed25519 } from '@noble/curves/ed25519';
 import { randomBytes } from '@noble/hashes/utils';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
+import { countedAddress } from './address.js';
 import { closeReason } from './control.js';
 import { channelFor, fromBase64Url, toBase64Url } from './crypto.js';
 import { badPairSlotClaim, PAIR_SLOT_RE, PairSlotDirectory } from './pair-slots.js';
@@ -42,7 +43,9 @@ export interface RelayServerOptions {
   pingIntervalMs?: number;
   /** Pairing-code lookups one address may make a minute (spec/10 § Surface linking). */
   slotLookupsPerMinute?: number;
-  /** Addresses whose lookups are counted at once; past it, a new address is refused until one's minute is up. */
+  /** Pairing-code slot claims one address may make a minute. */
+  slotClaimsPerMinute?: number;
+  /** Addresses whose lookups, or claims, are counted at once; past it, a new address is refused until one's minute is up. */
   maxLookupAddresses?: number;
   /** Clock, for tests. */
   now?: () => number;
@@ -80,24 +83,30 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
   const channels = new Map<string, Channel>();
   const now = opts.now ?? Date.now;
   const slots = new PairSlotDirectory();
-  const lookupLimit = opts.slotLookupsPerMinute ?? 30;
-  const maxLookupAddresses = opts.maxLookupAddresses ?? 10_000;
-  /** Each address's minute of lookups, oldest first. The address is the TCP peer's. */
-  const lookups = new Map<string, { windowStart: number; count: number }>();
+  const maxAddresses = opts.maxLookupAddresses ?? 10_000;
 
-  /** Count one more lookup from `ip`. Why it is refused, or null when it may go ahead. */
-  function lookupRefused(ip: string): string | null {
-    const t = now();
-    for (const [old, w] of lookups) {
-      if (t - w.windowStart < 60_000) break;
-      lookups.delete(old);
-    }
-    const seen = lookups.get(ip);
-    if (seen) return ++seen.count <= lookupLimit ? null : 'slow down';
-    if (lookups.size >= maxLookupAddresses) return 'the relay is busy: try again in a minute';
-    lookups.set(ip, { windowStart: t, count: 1 });
-    return null;
+  /**
+   * One address's minute of requests of one kind. Each call counts one more from
+   * `ip`: why it is refused, or null when it may go ahead. The address is the TCP peer's.
+   */
+  function perMinute(limit: number): (ip: string) => string | null {
+    /** Oldest window first. */
+    const seen = new Map<string, { windowStart: number; count: number }>();
+    return (ip) => {
+      const t = now();
+      for (const [old, w] of seen) {
+        if (t - w.windowStart < 60_000) break;
+        seen.delete(old);
+      }
+      const mine = seen.get(ip);
+      if (mine) return ++mine.count <= limit ? null : 'slow down';
+      if (seen.size >= maxAddresses) return 'the relay is busy: try again in a minute';
+      seen.set(ip, { windowStart: t, count: 1 });
+      return null;
+    };
   }
+  const lookupRefused = perMinute(opts.slotLookupsPerMinute ?? 30);
+  const claimRefused = perMinute(opts.slotClaimsPerMinute ?? 30);
 
   const json = (res: import('node:http').ServerResponse, status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json' });
@@ -112,6 +121,8 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     }
     // A server claims a pairing-code slot, signed with its own key.
     if (url.pathname === '/v1/pair-slot' && req.method === 'PUT') {
+      const refused = claimRefused(countedAddress(req.socket.remoteAddress ?? ''));
+      if (refused) return json(res, 429, { error: refused });
       const chunks: Buffer[] = [];
       let size = 0;
       req.on('data', (c: Buffer) => {
@@ -128,7 +139,9 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
         }
         const bad = badPairSlotClaim(claim, now());
         if (bad) return json(res, 400, { error: bad });
-        slots.claim(claim as Parameters<PairSlotDirectory['claim']>[0], now());
+        if (!slots.claim(claim as Parameters<PairSlotDirectory['claim']>[0], now())) {
+          return json(res, 409, { error: 'slot full' });
+        }
         res.writeHead(204).end();
       });
       return;
@@ -136,7 +149,7 @@ export async function createRelayServer(opts: RelayServerOptions): Promise<Relay
     // A device asks which servers hold a slot. Rate-limited per address.
     const asked = /^\/v1\/pair-slot\/([^/]+)$/.exec(url.pathname);
     if (asked && req.method === 'GET') {
-      const refused = lookupRefused(req.socket.remoteAddress ?? '');
+      const refused = lookupRefused(countedAddress(req.socket.remoteAddress ?? ''));
       if (refused) return json(res, 429, { error: refused });
       const slot = decodeURIComponent(asked[1] as string);
       if (!PAIR_SLOT_RE.test(slot)) return json(res, 400, { error: 'bad slot' });
