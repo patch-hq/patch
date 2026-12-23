@@ -11,7 +11,7 @@
           "not_complete",
           "waiting"
         ],
-        "description": "complete: The goal is satisfied by what has actually happened, not by what the agent says it would do.\nnot_complete: Keep going. Give a short, actionable reason the agent should act on next. If it asked permission or offered options for work the goal already covers, say to go ahead and which way, without asking again.\nwaiting: Nothing for the agent to do now: the work is waiting on something set up outside this chat (a wake, a watch, an agent, a build). Say what it is waiting for."
+        "description": "complete: The goal is satisfied by what has actually happened, not by what the agent says it would do.\nnot_complete: Keep going. Give a short, actionable reason the agent should act on next. If it asked permission or offered options for work the goal already covers, say to go ahead and which way, without asking again. If it stopped with nothing set up to pick the work up again, tell it to set that up. If it needs the user and has not asked on a card, tell it to.\nwaiting: Nothing for the agent to do now, and the wait is a real one: on something outside this chat that is set up to pick the work up again (a wake, a watch, an agent, a build), or on the user with a card open asking them. Say what it is waiting for."
       },
       "message": {
         "type": "string",
