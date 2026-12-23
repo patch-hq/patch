@@ -79,7 +79,10 @@ since its work outlives the restart (§ Host restarts). A host
 behind the current version shows an update control in Settings → Updates. The shared setting
 `autoUpdateHosts` (default on) governs this: off, a host neither installs on its own schedule nor is told
 to by the server when it connects, and stays put until Update (one host) or Update all is pressed. A
-host whose server greeting it cannot read still updates. A failed
+host whose server greeting it cannot read, or that the server refuses as too old (close 4426,
+which names no version), still updates, as soon as it is refused: it never gets a greeting to
+learn what the server runs, and the refusal says it is behind. A build that was put back is
+not tried again at each refusal, only when a newer one is published or Update is pressed. A failed
 update leaves the running version in place and reports the failure to surfaces.
 An install never waits for running work, and no surface offers to force one: a
 restart ends none of it (§ Host restarts), so the host updates whenever it likes.
@@ -88,33 +91,50 @@ for the last call to end (§ Self-update holds for calls).
 The only thing that defers an update is a build whose artifact for this
 host is still being built.
 
-### Update probation
+### Judging a new host
 
-A newly installed build is kept only once it has proved itself. Before the installer
-runs, the host starts a watchdog: a separate process running the old, known-good build,
-because a build that dies while loading can never roll itself back. The server is never
-consulted: a slow boot, or a server that is down, is not a failure.
+A newly installed build is kept only once it has said it is ready. One thing judges it: the
+new build's own program file, before the rest of the host loads, so a build that dies while
+loading is still judged. The server is never consulted, and nothing polls.
 
-The new build writes down what it does in `update-probation.health.json`, for that
-attempt only: its pid in a `starts` list as the first thing the program file does, before
-the rest of the host loads (so a crash on load is still a start), and `ready {pid, at}`
-once the control socket is listening and assembly has finished. Both are written only when
-the build is the one on probation, atomically, and a damaged file is reported and read as
-empty. The watchdog decides from those facts and from whether the pids are alive:
+- Before it switches `current`, the installer writes the attempt into the update record:
+  `from` (what `current` named), `to`, and `starts: 0`. It does so for every install over a
+  different existing version, whoever ran it. `from` and `to` are plain version names and
+  `from` must be a folder that exists under `versions/`; no name from the server is ever used.
+- Each start of the new build adds one to `starts`. The start after the third one that never
+  became ready puts `current` back on `from`, records the failure, and exits non-zero, so the
+  service manager starts the old build. Every start counts, whether the service manager's own
+  restart, a person's or a reboot. Three is a crash loop; a person who restarts a slow boot
+  twice and then loses it to a crash has lost a good build, which is then rejected until a
+  newer one is published or Update is pressed.
+- The write is synchronous and waits for no lock. A damaged record, a held lock, or a
+  `from` that is not kept is said in the log and the host starts regardless.
+- When the host is ready (the control socket is listening and assembly has finished) it
+  settles the attempt as succeeded, and only then removes old version folders, on every ready,
+  so a put-back build's folder goes at the next one. Pruning keeps
+  the version `current` names, the version an unsettled attempt would put back, and any
+  version a running turn started from, so a put-back is never pruned early.
+- The installer restarts the service and reports. Its only put-back is when the service
+  manager refuses the restart command, so no new host ever ran. A first install, which has
+  nothing to put back, waits and tells the person whether the host stayed up.
 
-- Commit: the ready process is alive and has been for 60 seconds. The update record is
-  settled and the old version folders are then pruned, as the watchdog's last act.
-- Roll back: three distinct starts have died and none became ready (a crash loop).
-- Otherwise it waits. A live process that is not ready yet is a slow boot. Only when no
-  process is alive, or no start was ever recorded, is the update given 30 minutes before
-  it is taken back.
+The service manager must leave room for the three starts, the put-back and the old build's
+start: systemd's default limit is five starts in ten seconds against `RestartSec=5`, and
+launchd throttles to one start in ten seconds without giving up, so neither is configured.
 
-Pruning keeps three things: the version `current` names, the version a probation would
-roll back to, and any version a running turn started from. Everything else is removed,
-by the installer when it finishes and by the watchdog on commit.
+If the server has raised its minimum supported host since the update began, the host that was
+put back is refused (close 4426) and offline, and the build it was put back from is rejected.
+It recovers when a newer release is published: a refused host asks the server for its newest
+build over HTTP, which needs no session, as soon as it is refused, and installs it. From that
+computer, `patch hosts update` does the same through the host's own control socket, which does
+not depend on the server link, and also tries a rejected build again.
 
-A rolled-back build is rejected: the record keeps it as a permanent failure, so no
-scheduled check tries that version again. It shows as a stuck `install` update with the
+A build that is alive but never ready is not undone, nor is one that is ready and then dies.
+Such a host can fetch a fix only if it stays up long enough to connect and update; one that
+dies soon after it is ready may not manage it. That is the limit of the judging.
+
+A put-back build is rejected: the record keeps it as a permanent failure, so no
+scheduled check, refusal or server restart stages or installs that version again. It shows as a stuck `install` update with the
 reason (§ A stuck update is said out loud). A newer build is tried as normal, and pressing
 Update tries the rejected one again.
 
