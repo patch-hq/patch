@@ -97,9 +97,9 @@ describe('reading Claude Code config', () => {
   it('reads the config directory CLAUDE_CONFIG_DIR names, as the CLI does', () => {
     const dir = join(home, 'cfg');
     put(join(dir, '.claude.json'), { mcpServers: { here: stdio() } });
-    expect(readClaudeMcp(claudePaths({ CLAUDE_CONFIG_DIR: dir }, home), () => true).map((e) => e.name)).toEqual(
-      ['here'],
-    );
+    expect(
+      readClaudeMcp(claudePaths({ CLAUDE_CONFIG_DIR: dir }, home), () => true).map((e) => e.name),
+    ).toEqual(['here']);
   });
 });
 
