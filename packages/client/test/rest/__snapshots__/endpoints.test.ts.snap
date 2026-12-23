@@ -129,7 +129,7 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "POST /api/folders/create?hostId=x&dir=x",
   "POST /api/hosts/x/mcp-app "x"",
   "POST /api/auth/daemon/join/start {}",
-  "GET /api/auth/daemon/join/status?code=x",
+  "POST /api/auth/daemon/join/status {"code":"x"}",
   "GET /api/daemon/host-latest.json",
   "GET /api/daemon/install-command?os=x",
   "GET /api/jobs",

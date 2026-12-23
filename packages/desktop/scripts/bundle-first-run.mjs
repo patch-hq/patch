@@ -2,6 +2,7 @@
 // packages (@patch/relay, @patch/wire, @patch/auth) the CommonJS main process
 // cannot require; esbuild folds them, and their dependencies, into one file.
 import { build } from 'esbuild';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,3 +19,7 @@ await build({
   external: ['electron', 'bufferutil', 'utf-8-validate'],
   logLevel: 'info',
 });
+
+// The pairing-code exchange is WebAssembly carried inside the bundle: load it
+// from the file just written, so a bundle that cannot fails the build.
+await createRequire(import.meta.url)(join(root, 'dist/first-run.cjs')).loadTypedCode();

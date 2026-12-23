@@ -49,7 +49,7 @@ nothing downloaded (`07-voice-app.md`). The large weights stay out
 
 Two install routes:
 
-1. `curl … | sh -s -- --join <code>` on any host with a shell. The code is
+1. `curl … | PATCH_JOIN_CODE='<code>' sh` on any host with a shell. The code is
    the single-use one in the command a surface shows (`10-auth.md` § Host
    registration). The installer redeems it against the server's address, or
    through the server's relay when the code names one, in which case it records

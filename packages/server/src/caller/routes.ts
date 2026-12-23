@@ -25,7 +25,8 @@ export const ROUTES = {
   'POST /api/auth/pair/complete': 'public',
   'POST /api/auth/renew': 'public',
   'POST /api/auth/device-key': ['account', 'voice'],
-  'POST /api/auth/pair/code': 'public',
+  'POST /api/auth/pair/code/start': 'public',
+  'POST /api/auth/pair/code/finish': 'public',
   'POST /api/auth/signin/request': 'public',
   'GET /api/auth/signin/:id/state': 'public',
   'POST /api/auth/signin/:id/cancel': 'public',
@@ -40,9 +41,9 @@ export const ROUTES = {
   'POST /api/auth/daemon/pair/start': ['mint'],
   'POST /api/auth/daemon/join/start': ['mint'],
   'GET /api/auth/daemon/join/status': ['account'],
+  'POST /api/auth/daemon/join/status': ['account'],
   'POST /api/auth/daemon/join/progress': 'public',
   'POST /api/auth/daemon/register/complete': 'public',
-  'GET /api/auth/daemon/register/await': 'public',
 
   // Chats
   'POST /api/chats/:chatId/attachment': ['account'],
