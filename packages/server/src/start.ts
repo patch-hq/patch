@@ -202,6 +202,9 @@ export async function startServer(
   const secrets = openSecretsAtStart(config.dataDir, process.env.PATCH_SERVER_HOME);
   const relay = config.relayUrl ? new RelayService({ secrets, url: config.relayUrl }) : undefined;
   let stopFor: (code: number) => void = () => undefined;
+  // A move's route asks for the stop while it is still answering. Closing drops every
+  // connection, so the stop begins on the next turn of the loop, after that answer is written.
+  const stopAfterAnswering = (code: number): void => void setImmediate(() => stopFor(code));
   const moves = new MoveService({
     dataDir: config.dataDir,
     ...(relay && config.relayUrl
@@ -226,9 +229,9 @@ export async function startServer(
       ),
     previous: readEnded(config.dataDir),
     lifecycle: {
-      freeze: () => stopFor(EXIT_RESTART),
-      resume: () => stopFor(EXIT_RESTART),
-      release: () => stopFor(0),
+      freeze: () => stopAfterAnswering(EXIT_RESTART),
+      resume: () => stopAfterAnswering(EXIT_RESTART),
+      release: () => stopAfterAnswering(0),
     },
   });
   if (boot.kind === 'frozen') {

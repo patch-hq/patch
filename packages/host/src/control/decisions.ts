@@ -13,10 +13,9 @@ import {
   type FeatureOffer,
 } from '@patch/wire';
 import { decide, decisions, offerFeature } from '@patch/wire/control';
-import type { ServerApiRpc } from '../accountsClient.js';
 import { artifactIdFor, readViewFile, type PublishArtifact } from '../artifacts.js';
 import type { Daemon } from '../chatRunner.js';
-import { linkFailure, refuse } from './errors.js';
+import { refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 export interface DecisionsDeps {
@@ -165,32 +164,4 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
       }));
     return { decisions: list, ...(notOpen.length > 0 ? { notOpen } : {}) };
   });
-}
-
-/**
- * spec/09 § Offering a feature that is off: Turn on writes the account setting
- * on the server. Wired onto the decision store where the host is assembled.
- */
-export function offerSwitch(serverApi: ServerApiRpc): (feature: string) => Promise<void> {
-  return async (feature) => {
-    const known = FEATURE_OFFERS[feature as FeatureOffer];
-    if (known === undefined) throw new Error(`no feature called ${feature} can be switched on`);
-    let ans;
-    try {
-      ans = await serverApi({
-        method: 'PATCH',
-        path: '/api/settings/shared',
-        body: { [known.setting]: true },
-      });
-    } catch (err) {
-      throw linkFailure(err, 502);
-    }
-    if (ans.status >= 400) {
-      throw refuse(
-        ans.status,
-        'settings_refused',
-        `could not switch ${feature} on: server answered ${ans.status}`,
-      );
-    }
-  };
 }
