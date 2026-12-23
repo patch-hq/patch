@@ -48,6 +48,7 @@ describe('ACP accounts in the shared settings', () => {
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });
       },
+      hostProtocol: () => 20,
       onlineHostIds: () => online,
       broadcast: () => undefined,
       keyCheckFetch: async (url, init) => {

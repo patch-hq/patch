@@ -69,7 +69,9 @@ export function createOneShots(o: {
       }
       const { id } = choice.account;
       tried.add(id);
-      const credential = await claude.credentialOf(choice.account);
+      const credential = await claude.credentialOf(choice.account, {
+        purpose: label.slice(0, 80),
+      });
       if (!credential.ok) {
         logger.warn(
           { label, accountId: id, reason: credential.reason },
@@ -113,7 +115,7 @@ export function createOneShots(o: {
       const ids = claude.hasAccounts ? claude.credentialedIds() : [undefined];
       let lastError: unknown;
       for (const accountId of ids) {
-        const resolved = await claude.resolveOAuth(accountId);
+        const resolved = await claude.resolveOAuth(accountId, { purpose: 'models' });
         if (!resolved.ok) {
           logger.warn(
             { label, accountId, reason: resolved.reason },

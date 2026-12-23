@@ -38,6 +38,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { resolveMcpSpec } from './mcpClient.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -95,6 +96,8 @@ interface Failure {
 
 /** What survives a restart: enough to answer a URL a chat was handed earlier. */
 interface PersistedState {
+  /** 2: an account's server is written as its stand-in. Older entries held its environment and are dropped. */
+  v: 2;
   port: number;
   token: string;
   servers: Record<string, { spec: SharedMcpSpec; cwd: string | null }>;
@@ -221,7 +224,7 @@ export class SharedMcpPool {
     }
     try {
       const state = JSON.parse(raw) as PersistedState;
-      for (const [id, e] of Object.entries(state.servers)) {
+      for (const [id, e] of state.v === 2 ? Object.entries(state.servers) : []) {
         this.shared.set(id, new Shared(id, e.spec, e.cwd ?? undefined));
       }
       this.token = state.token;
@@ -237,6 +240,7 @@ export class SharedMcpPool {
   private persist(): void {
     if (!this.stateFile) return;
     const state: PersistedState = {
+      v: 2,
       port: this.port_,
       token: this.token,
       servers: Object.fromEntries(
@@ -366,10 +370,11 @@ export class SharedMcpPool {
 
   /** Start the child and connect to it; `current` says whether this start is still the live one. */
   private async start(sh: Shared, current: () => boolean): Promise<Upstream> {
+    const spec = await resolveMcpSpec<SharedMcpSpec>(sh.spec);
     const transport = new StdioClientTransport({
-      command: sh.spec.command,
-      args: sh.spec.args,
-      env: { ...(process.env as Record<string, string>), ...sh.spec.env },
+      command: spec.command,
+      args: spec.args,
+      env: { ...(process.env as Record<string, string>), ...spec.env },
       ...(sh.cwd ? { cwd: sh.cwd } : {}),
       stderr: 'inherit',
     });

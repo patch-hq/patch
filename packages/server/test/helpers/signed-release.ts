@@ -1,6 +1,7 @@
 // Releases signed the way CI signs one (scripts/sign-release.mjs), with keys made for the
 // test: what verifies them is the public key returned here, handed to the code under test.
 
+import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,6 +47,18 @@ export function releaseSigner(root: string): ReleaseSigner {
       .toString('base64url'),
   );
 
+  // The phone update is signed too, against the certificate the app is built with.
+  const certs = join(root, 'apps', 'mobile', 'certs');
+  mkdirSync(certs, { recursive: true });
+  execFileSync(
+    'openssl',
+    [
+      ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=test'],
+      ...['-keyout', join(root, 'update.key'), '-out', join(certs, 'certificate.pem')],
+    ],
+    { stdio: 'ignore' },
+  );
+
   return {
     publicKey,
     async sign(files, version) {
@@ -58,6 +71,7 @@ export function releaseSigner(root: string): ReleaseSigner {
           gitSha: 'abc1234',
           releaseKeyPath: join(root, 'release.key'),
           artifactKeyPath: join(root, 'artifact.key'),
+          updateKeyPath: join(root, 'update.key'),
           repoRoot: root,
           artifactPublicKey: raw(artifact.publicKey).toString('base64url'),
         });

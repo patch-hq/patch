@@ -19,9 +19,8 @@ export function claudeProvider(o: {
 }): ProviderAdapter {
   const { claude, claudeHome } = o;
   /** A chat on a model endpoint runs against it, with no Claude account. */
-  const onEndpoint = (opts: SdkRunOptions): SdkRunOptions => {
-    if (!isEndpointModel(opts.model)) return opts;
-    const launch = o.modelEndpoints.claudeLaunch(opts.model);
+  const onEndpoint = async (opts: SdkRunOptions): Promise<SdkRunOptions> => {
+    const launch = await o.modelEndpoints.claudeLaunch(opts.model);
     return {
       ...opts,
       model: launch.model,
@@ -33,10 +32,20 @@ export function claudeProvider(o: {
     };
   };
   return {
-    run: (opts) => o.sdkBackend.run(onEndpoint(opts)),
-    openChatSession: (opts) => o.sdkBackend.openChatSession(onEndpoint(opts)),
+    run: (opts) => {
+      if (!isEndpointModel(opts.model)) return o.sdkBackend.run(opts);
+      // The endpoint's key is asked for first.
+      return (async function* () {
+        yield* o.sdkBackend.run(await onEndpoint(opts));
+      })();
+    },
+    openChatSession: async (opts) =>
+      o.sdkBackend.openChatSession(isEndpointModel(opts.model) ? await onEndpoint(opts) : opts),
     resolveCredential: async (model, turn) => {
       if (isEndpointModel(model)) return { ok: true, accessToken: '' };
+      const use = {
+        ...(turn?.chatId !== undefined ? { chatId: turn.chatId } : {}),
+      };
       if (!claude.hasAccounts) return claude.resolveOAuth();
       return credentialOutcome(
         o.state.chooser.choose({
@@ -47,7 +56,7 @@ export function claudeProvider(o: {
           sessionAccount: turn?.sessionAccountId,
           starting: turn !== undefined && turn.check !== true,
         }),
-        (account) => claude.credentialOf(account),
+        (account) => claude.credentialOf(account, use),
         'claude_oauth_missing',
       );
     },

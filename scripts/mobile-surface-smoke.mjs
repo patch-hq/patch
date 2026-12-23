@@ -1442,6 +1442,9 @@ async function driveVoice({ apkPath, sha, credential, server }) {
             deviceArg(link),
             PKG,
           );
+          await sleep(10000);
+          // The app asks before a link pairs it (spec/07 § Voice-only app).
+          await press('Pair');
           const chats = need(await wait({ judge: judgeVoiceChats, timeoutMs: 90_000 }), 'Chats');
           say(`    Chats painted the Manager card and ${chats.rows} chat row(s)`);
           stillThere();
