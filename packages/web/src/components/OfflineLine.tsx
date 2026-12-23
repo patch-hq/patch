@@ -3,9 +3,7 @@ import { lastSeenPhrase } from '@patch/wire';
 import { useChatStore, useQueueStats, useStatusLine } from '@patch/client';
 import { openPath } from '../lib/open.js';
 import { formatClock } from '../lib/formatDateTime.js';
-import { Banner, type BannerTone } from './Banner.js';
-
-const TONE: Record<string, BannerTone> = { updating: 'info', 'host-offline': 'warn' };
+import { Banner } from './Banner.js';
 
 /** The one status line (spec/12 § Offline): the link, or the focused chat's host, and how much is waiting to go. */
 export function OfflineLine({ chatId }: { chatId: string | null }): JSX.Element | null {
@@ -17,7 +15,7 @@ export function OfflineLine({ chatId }: { chatId: string | null }): JSX.Element 
   if (line === null) return null;
   return (
     <Banner
-      tone={TONE[line.kind] ?? 'muted'}
+      tone="muted"
       className="banner-shell"
       testId="offline-line"
       data-kind={line.kind}
