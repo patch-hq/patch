@@ -62,12 +62,13 @@ up() {
   # mint a surface credential (bootstraps the singleton account on first run)
   pnpm --filter @patch/server fixtures:mint-surface-jwt \
     --account dev --surface cli-sandbox-1 --kind web \
-    --data-dir "$DATA_DIR" --ttl 86400 --output "$DATA_DIR/.web-credential.json" >/dev/null
+    --data-dir "$DATA_DIR" --keypair "$DATA_DIR/.user-keypair.json" \
+    --ttl 86400 --output "$DATA_DIR/.web-credential.json" >/dev/null
   JWT="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('$DATA_DIR/.web-credential.json','utf8')).credential)")"
 
   # register the host key (must exist before the server boots)
   pnpm --filter @patch/server fixtures:mint-daemon-key \
-    --data-dir "$DATA_DIR" --patch-home "$HOME_DIR" \
+    --data-dir "$DATA_DIR" --keypair "$DATA_DIR/.user-keypair.json" --patch-home "$HOME_DIR" \
     --daemon-id cli-sandbox-daemon --label cli-sandbox >/dev/null
 
   # CLI config home for REST mode (UDS mode is the default below)

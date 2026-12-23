@@ -153,7 +153,8 @@ must boot the genuine stack):
    credential into it — this also bootstraps the singleton account on first run:
 
    ```bash
-   PATCH_DATA_DIR=.dev-data pnpm --filter @patch/server fixtures:mint-surface-jwt
+   PATCH_DATA_DIR=.dev-data pnpm --filter @patch/server fixtures:mint-surface-jwt \
+     --account dev --surface web-dev-1 --kind web --keypair .dev-keypair.json
    ```
 
 2. Start the server on that dataDir with its real backends (env from `.env`):
@@ -175,7 +176,7 @@ must boot the genuine stack):
 Open `http://localhost:5173/?credential=<jwt>` — the app loads authenticated (the
 param is stripped after the credential is persisted to localStorage). To populate
 the Manager thread in the sidebar, register and boot a host
-the same way (`fixtures:mint-daemon-key` → `<dataDir>/daemon.key` →
+the same way (`fixtures:mint-daemon-key` → `<patchHome>/host.key` →
 `pnpm --filter @patch/host dev`). The host runs against its **real** SDK
 backend via your `claude login` OAuth (Keychain on macOS,
 `~/.claude/.credentials.json` on Linux — NEVER an API key); it aborts loudly if it
@@ -210,8 +211,8 @@ docker compose -f docker-compose.test.yml down -v
 
 There is no human to scan the daemon-registration QR in the test stack, so a
 one-shot `seed` service (built from the server image) bootstraps the account +
-mints the host's EdDSA-JWT `daemon.key` into the shared `/data` volume BEFORE
-the server boots — the server then recognises the host's `/ws` hello and
+mints the host's EdDSA-JWT `host.key` into the host's home (kept out of the
+server's `/data`) BEFORE the server boots — the server then recognises the host's `/ws` hello and
 `daemon/healthz` goes green. server + host both
 `depends_on: seed (service_completed_successfully)`.
 
