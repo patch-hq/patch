@@ -20,6 +20,11 @@ export class FireDir<T> {
     private readonly logger: Pick<Logger, 'warn' | 'error'>,
     /** What a record is called in the log lines about it. */
     private readonly label: string,
+    /**
+     * How loudly an unreadable record is logged. A live store's record is lost data, so `error`;
+     * an old record met once on import stays on disk in the retired directory, so `warn`.
+     */
+    private readonly unreadableLevel: 'error' | 'warn' = 'error',
   ) {}
 
   /** Written whole, so a crash leaves the old record or the new one, never half of one. */
@@ -37,7 +42,10 @@ export class FireDir<T> {
     try {
       return JSON.parse(readFileSync(path, 'utf8')) as T;
     } catch (err) {
-      this.logger.error({ name, err: (err as Error).message }, `jobs: unreadable ${this.label}`);
+      this.logger[this.unreadableLevel](
+        { name, err: (err as Error).message },
+        `jobs: unreadable ${this.label}`,
+      );
       return null;
     }
   }
