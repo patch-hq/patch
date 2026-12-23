@@ -11,7 +11,7 @@
 // action; `hold` and `fault` are different statuses; and a gate that cannot be
 // read is never guessed in either direction.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -223,6 +223,31 @@ describe('job gate', () => {
     expect(entry.error).toContain('offline');
     expect(offline.sent.some((s) => s.event.type === 'chat.spawn_request')).toBe(false);
     d.close();
+  });
+
+  it('a gate the host never answers is logged as a warning, not an error (errors are auto-filed as bugs)', async () => {
+    vi.useFakeTimers();
+    try {
+      const lines: string[] = [];
+      const d = new JobDispatcher({
+        dataDir: dir,
+        logs: new JobLogs(dir),
+        hostLink: link,
+        logger: pino({ level: 'info' }, { write: (l: string): void => void lines.push(l) }),
+        idGenerator: () => 'id1',
+      });
+      await d.dispatch(gatedJob(), {}, 'cron');
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      const hit = lines
+        .map((l) => JSON.parse(l) as { level: number; msg?: string })
+        .filter((l) => l.msg?.includes('gate unanswered'));
+      expect(hit).toHaveLength(1);
+      expect(hit[0]!.level).toBe(40);
+      expect((runs(dir)[0] as { status: string }).status).toBe('gate-error');
+      d.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a gate composes with a `continue` action, not just `spawn`', async () => {
