@@ -212,7 +212,7 @@ jobs:
           test "${{ needs.tv.result }}" = success || { echo "tv: ${{ needs.tv.result }}" >&2; exit 1; }
           expected=${{ github.event_name == 'pull_request' && 'skipped' || 'success' }}
           result=${{ needs.first-run.result }}
-          if [ "$result" = cancelled ]; then
+          if [ "$result" = cancelled ] || [ "$result" = abandoned ]; then
             runner=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
               --jq '.jobs[] | select(.name == "first-run / first-run") | .runner_id')
             if [ "$runner" = 0 ]; then
