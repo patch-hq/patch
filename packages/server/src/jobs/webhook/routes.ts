@@ -4,6 +4,7 @@
 // surfaces call these; a chat's tools reach the same service through the host.
 
 import { needsPerson } from '@patch/wire';
+import { PERSONS_APP } from '../outside-access.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
@@ -35,12 +36,6 @@ const STATUS: Record<WebhookServiceError['code'], number> = {
   conflict: 409,
 };
 
-/**
- * The surfaces only a person drives. A terminal's credential is the one an
- * agent's CLI calls with, so it is not one of them.
- */
-const PERSONS_APP: ReadonlySet<string> = new Set(['web', 'desktop', 'mobile', 'screen']);
-
 /** The service's refusals as the status they mean; anything else is a bug and is thrown. */
 function send(reply: FastifyReply, run: () => unknown): unknown {
   try {
@@ -68,6 +63,11 @@ function invalid(reply: FastifyReply, error: z.ZodError): unknown {
   return reply.code(400).send({ error: 'invalid body', issues: error.issues });
 }
 
+/** Whether a person in the app is asking: anyone else who widens what reaches a job drops its full access. */
+const by = (auth: { surfaceKind: string }): { person: boolean } => ({
+  person: PERSONS_APP.has(auth.surfaceKind),
+});
+
 export function registerWebhookManagementRoutes(
   app: FastifyInstance,
   deps: WebhookRoutesDeps,
@@ -80,10 +80,10 @@ export function registerWebhookManagementRoutes(
   app.post(
     '/api/addresses',
     rl,
-    authed(registry, async (req, reply) => {
+    authed(registry, async (req, reply, auth) => {
       const parsed = WebhookAddressCreate.safeParse(req.body);
       if (!parsed.success) return invalid(reply, parsed.error);
-      return send(reply, () => ({ ...service.createAddress(parsed.data) }));
+      return send(reply, () => ({ ...service.createAddress(parsed.data, by(auth)) }));
     }),
   );
   app.delete(
@@ -96,10 +96,10 @@ export function registerWebhookManagementRoutes(
   app.post(
     '/api/addresses/:id/rotate-secret',
     rl,
-    authed<Id>(registry, async (req, reply) => {
+    authed<Id>(registry, async (req, reply, auth) => {
       const parsed = WebhookRotate.safeParse(req.body ?? {});
       if (!parsed.success) return invalid(reply, parsed.error);
-      return send(reply, () => service.rotate(req.params.id, parsed.data.keepOldFor));
+      return send(reply, () => service.rotate(req.params.id, parsed.data.keepOldFor, by(auth)));
     }),
   );
   app.post(
@@ -122,13 +122,15 @@ export function registerWebhookManagementRoutes(
   app.put(
     '/api/addresses/:id/groups',
     rl,
-    authed<Id>(registry, async (req, reply) => {
+    authed<Id>(registry, async (req, reply, auth) => {
       const parsed = z
         .object({ groups: z.array(z.string().min(1)) })
         .strict()
         .safeParse(req.body);
       if (!parsed.success) return invalid(reply, parsed.error);
-      return send(reply, () => service.setAddressGroups(req.params.id, parsed.data.groups));
+      return send(reply, () =>
+        service.setAddressGroups(req.params.id, parsed.data.groups, by(auth)),
+      );
     }),
   );
 
@@ -193,11 +195,11 @@ export function registerWebhookManagementRoutes(
   app.post(
     '/api/webhook-groups/:id/addresses',
     rl,
-    authed<Id>(registry, async (req, reply) => {
+    authed<Id>(registry, async (req, reply, auth) => {
       const parsed = WebhookGroupMembers.safeParse(req.body);
       if (!parsed.success) return invalid(reply, parsed.error);
       return send(reply, () =>
-        wrap(() => deps.jobs.addToGroup(req.params.id, parsed.data.addresses)),
+        wrap(() => deps.jobs.addToGroup(req.params.id, parsed.data.addresses, by(auth))),
       );
     }),
   );
@@ -236,6 +238,7 @@ export function registerWebhookManagementRoutes(
         subscriptions: deps.jobs.subscriptions.list().map((s) => ({
           ...service.viewSubscription(s),
           chatId: s.chatId,
+          ...(s.outsideAccess !== undefined ? { outsideAccess: s.outsideAccess } : {}),
           ...(s.expiresAt !== undefined ? { expiresAt: s.expiresAt } : {}),
         })),
       })),

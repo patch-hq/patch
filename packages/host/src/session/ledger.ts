@@ -17,6 +17,7 @@ import {
   type PanelSource,
 } from '@patch/wire';
 import type { SessionMessage } from '../providers/session.js';
+import { isRestrictedSource } from '../chat/restriction.js';
 
 export type EntryState = 'accepted' | 'handed' | 'started' | 'completed' | 'cancelled';
 
@@ -60,6 +61,11 @@ export interface LedgerEntry extends SessionMessage {
   turn: TurnMeta;
   /** The provider's output showed it took the message, so its saved session holds the turn (`sessionHolds`). */
   took?: true;
+}
+
+/** A turn outside content started: it runs restricted, and never shares a turn with another. */
+export function isRestrictedEntry(entry: LedgerEntry): boolean {
+  return isRestrictedSource(entry.turn.job);
 }
 
 /** How many finished entries are kept for dedupe; older ones are still in the chat's log. */

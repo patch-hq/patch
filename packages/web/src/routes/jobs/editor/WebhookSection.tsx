@@ -5,6 +5,7 @@ import { Field, type SectionProps } from './Field.js';
 import { LastRequest } from './LastRequest.js';
 import { VerificationFields } from './VerificationFields.js';
 import { useAddresses } from './useAddresses.js';
+import { OutsideAccessField } from '../../webhooks/OutsideAccessField.js';
 import { useWebhookLast } from './useWebhookLast.js';
 import { serverOrigin } from '../../../lib/serverOrigin.js';
 import {
@@ -136,6 +137,7 @@ export function WebhookSection({
           </button>
         </p>
       ) : null}
+      {draft.base ? <OutsideAccessField jobId={draft.base.id} /> : null}
       <ConditionRows
         filter={draft.filter}
         error={problems.filter}

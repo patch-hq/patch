@@ -1,6 +1,7 @@
 export * from './platform.js';
 export * from './lib/dictatedSends.js';
 export * from './lib/jobsCache.js';
+export * from './jobs/outsideAccess.js';
 export * from './lib/lastNewChat.js';
 export * from './lib/lastUsedSkill.js';
 export * from './lib/toolsCatalog.js';

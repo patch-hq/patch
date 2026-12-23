@@ -87,11 +87,12 @@ export class ClaudeMcp {
   }
 
   /** What a chat in `folder` is handed: its scopes' servers, the later overriding the earlier, less what cannot be used. */
-  activeFor(folder: string): McpServerConfig[] {
+  activeFor(folder: string, from = { repo: true }): McpServerConfig[] {
     this.refresh();
     const readings = this.deps.readings();
     const byName = new Map<string, ClaudeMcpEntry>();
     for (const e of this.entries()) {
+      if (e.origin.file === 'mcpjson' && !from.repo) continue;
       if (e.origin.folder === undefined || e.origin.folder === folder) byName.set(e.name, e);
     }
     return [...byName.values()]

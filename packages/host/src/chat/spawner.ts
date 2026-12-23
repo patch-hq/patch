@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { requireRepoConfigKeptOut, restriction } from './restriction.js';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { expandHome } from '../expandHome.js';
 import { chatStateFromMeta } from '../chatState.js';
@@ -159,7 +160,16 @@ export class ChatSpawner {
     // decides its own), otherwise the host default in force right now. It is not
     // re-derived later: a chat created today under `auto` stays on `auto` when
     // the host default is raised tomorrow.
-    const permissionMode = req.permissionMode ?? host.permissionMode.defaultFor(model);
+    // A chat started by a restricted one, or during a restricted turn, is restricted too.
+    const parentId = req.subagent?.parentChatId ?? req.spawnedByChatId;
+    const restricted =
+      req.restricted === true ||
+      (parentId !== undefined &&
+        (host.chatState.get(parentId)?.restricted === true ||
+          host.permissionMode.inRestrictedTurn(parentId)));
+    if (restricted) requireRepoConfigKeptOut(model);
+    const asked = req.permissionMode ?? host.permissionMode.defaultFor(model);
+    const permissionMode = restricted ? restriction(asked).permissionMode : asked;
     // spec/10 § Folder accounts — the folder's account outranks one a spawn names.
     const preferredAccountId = host.opts.folderAccount?.(folder, model) ?? req.preferredAccountId;
     const meta: NewChatMeta = {
@@ -180,6 +190,7 @@ export class ChatSpawner {
       ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
       ...(req.subagent ? { subagent: { ...req.subagent } } : {}),
       ...(req.spawnedByChatId !== undefined ? { spawnedByChatId: req.spawnedByChatId } : {}),
+      ...(restricted ? { restricted: true as const } : {}),
       createdAt: now,
       updatedAt: now,
       lastUserActivity: now,

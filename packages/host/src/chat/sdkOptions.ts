@@ -1,4 +1,8 @@
+import { join } from 'node:path';
 import { type HarnessId } from '@patch/wire';
+import { chatDirOf } from '../meta.js';
+import { carryFromFolder } from './repoConfig.js';
+import { requireRepoConfigKeptOut } from './restriction.js';
 import type { ChatState } from '../chatState.js';
 import { sdkCredential, type BedrockRun } from '../providers/claude/env.js';
 import { type SdkRunOptions } from '../sdkBackend.js';
@@ -29,6 +33,7 @@ export type SdkOptionsHost = ChatPart<
   | 'chatEvents'
   | 'intake'
   | 'goals'
+  | 'metaStore'
 >;
 
 export interface TurnSdkInputs {
@@ -73,7 +78,17 @@ export async function buildSdkOptions(
   const toolEdits = prompts.editsWithPrefix('tool.', 'tools.');
   const systemPrompt = prompts.text('agent.system-prompt');
   const appended = host.appendedPromptFor(chatId);
+  const keptOut = state.restricted === true;
+  if (keptOut) requireRepoConfigKeptOut(state.model);
   const settingSources = host.folderTrust.settingSources(state.folder);
+  const carried = keptOut
+    ? carryFromFolder(
+        state.folder,
+        join(chatDirOf(host.metaStore, chatId), 'repo-plugin'),
+        settingSources === undefined,
+      )
+    : undefined;
+  const above = carried?.above;
   const options: SdkRunOptions = {
     prompt: subject.prompt,
     cwd: state.folder,
@@ -115,11 +130,17 @@ export async function buildSdkOptions(
     // The chat's queue is the chat's own turn's.
     ...(systemPrompt ? { systemPrompt } : {}),
     // The patch-tools guidance rides as an append, so it adds to whichever prompt is in force.
-    ...(appended.length > 0 ? { toolsPrompt: joinAppended(appended) } : {}),
+    ...(appended.length > 0 || above !== undefined
+      ? { toolsPrompt: [joinAppended(appended), above].filter(Boolean).join('\n\n') }
+      : {}),
+    ...(keptOut ? { settingSources: ['user' as const] } : {}),
+    ...(carried !== undefined ? { repoPlugin: carried.repoPlugin } : {}),
     ...(harness.skills !== undefined ? { skills: harness.skills } : {}),
     ...(harness.memoryEnabled !== undefined ? { memoryEnabled: harness.memoryEnabled } : {}),
     // A judge reads the record and nothing else: no tool of the user's own servers reaches it.
-    extraMcpServers: state.subagent?.judge ? [] : await host.extraMcpServers(state.folder),
+    extraMcpServers: state.subagent?.judge
+      ? []
+      : await host.extraMcpServers(state.folder, { repo: !keptOut }),
     ...(harness.patchMcpEnabled === false ? { patchMcpOff: true } : {}),
   };
   // What the agent is about to be handed, recorded from the same pieces the string above is joined from.

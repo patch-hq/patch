@@ -17,8 +17,9 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * credentials and states its protocol on `auth.ok` and `auth.expired`; a job's fire carries
  * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`; a subagent is an
  * ordinary chat that names its parent (`subagentOf`); the server states who sent a message a
- * person did not type (`chat.input.source` kind `chat`, `fromApp`); a host holds no credential
- * and asks the server for each one as it uses it (`credential.request`). A peer below the minimum is
+ * person did not type (`chat.input.source` kind `chat`, `fromApp`); a host restricts a webhook's run
+ * unless its `job` source says `access`; a host holds no credential and asks the server for each one as
+ * it uses it (`credential.request`) (both 21). A peer below the minimum is
  * told to update and dropped.
  */
 export const WIRE_PROTOCOL_VERSION = 21;

@@ -18,6 +18,7 @@ import {
 } from '@patch/wire';
 import type { ChatState } from './chat-state.js';
 import type { HostLink } from './host-link.js';
+import { RESTRICTING_PROTOCOL } from './jobs/outside-access.js';
 import { switchOff, type ReachGate } from './reach-gate.js';
 import type { Registry } from './registry.js';
 
@@ -77,6 +78,17 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     code: 'forbidden',
     message: `chat ${chatId} is not on the computer that asked to send from it. Nothing was sent.`,
   });
+
+  const tooOld = (hostId: string): Refusal => ({
+    code: 'capability_unsupported',
+    message: `${registry.hostLabel(hostId)} is too old to restrict a chat started by a restricted one. Update it. Nothing was started.`,
+  });
+
+  /** Whether the host is known to be new enough to restrict what it is handed. */
+  const restricts = (hostId: string): boolean => {
+    const protocol = hostLink.protocolOf(hostId);
+    return protocol !== undefined && protocol >= RESTRICTING_PROTOCOL;
+  };
 
   const removed = (hostId: string, subject: string): Refusal | undefined =>
     registry.isRegisteredHost(hostId)
@@ -229,7 +241,8 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       (event.hostId !== fromHostId && !gate.switchOn()
         ? switchOff('patch_spawn on another computer')
         : undefined) ??
-      reach(event.hostId, `computer ${event.hostId}`);
+      reach(event.hostId, `computer ${event.hostId}`) ??
+      (event.restricted && !restricts(event.hostId) ? tooOld(event.hostId) : undefined);
     if (refusal) {
       logger.warn(
         { from: fromHostId, target: event.hostId, code: refusal.code },

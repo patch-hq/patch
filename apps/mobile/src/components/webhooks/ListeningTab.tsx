@@ -11,6 +11,7 @@ import type {
   WebhookSubscriptionRow,
 } from '@patch/wire/jobs';
 import { NotLoaded } from '../NotLoaded';
+import { OutsideAccessRow } from './OutsideAccessRow';
 import { useJobs } from '../../lib/useJobs';
 import { api } from '../../api/rest';
 import { fonts, radii, space, textMin, useTheme } from '../../lib/theme';
@@ -53,6 +54,7 @@ export function ListeningTab({
   const jobs = held as Job[] | undefined;
   const [subs, setSubs] = React.useState<WebhookSubscriptionRow[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [read, setRead] = React.useState(0);
   React.useEffect(() => {
     let live = true;
     void api
@@ -66,7 +68,7 @@ export function ListeningTab({
     return () => {
       live = false;
     };
-  }, []);
+  }, [read]);
   if (error !== null) return <Text style={{ color: colors.red }}>{error}</Text>;
   if (jobs === undefined || subs === null) return <NotLoaded error={jobsError} />;
   const rows = listeners(jobs, address);
@@ -110,18 +112,26 @@ export function ListeningTab({
         );
       })}
       {subscribers.map((s, i) => (
-        <Row
-          key={s.id}
-          testID={`wh-listener-${s.id}`}
-          first={rows.length === 0 && i === 0}
-          title={s.description}
-          detail={[
-            'Subscription',
-            s.group !== undefined ? `via ${s.group.name}` : undefined,
-            s.pending ? 'Waiting for Allow' : undefined,
-          ]}
-          href={`/chats/${s.chatId}`}
-        />
+        <View key={s.id}>
+          <Row
+            testID={`wh-listener-${s.id}`}
+            first={rows.length === 0 && i === 0}
+            title={s.description}
+            detail={[
+              'Subscription',
+              s.group !== undefined ? `via ${s.group.name}` : undefined,
+              s.pending ? 'Waiting for Allow' : undefined,
+            ]}
+            href={`/chats/${s.chatId}`}
+          />
+          <View style={{ paddingHorizontal: space.lg - 2 }}>
+            <OutsideAccessRow
+              id={s.id}
+              access={s.outsideAccess}
+              changed={() => setRead((n) => n + 1)}
+            />
+          </View>
+        </View>
       ))}
     </View>
   );

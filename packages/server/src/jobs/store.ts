@@ -12,8 +12,15 @@ import { AddressSecrets } from './webhook/address-secrets.js';
 import { defaultKeysDir, platformKeyStore, type AccountKeyStore } from '../secrets-key/index.js';
 import type { Delivery } from './webhook/deliveries.js';
 import { GroupStore } from './webhook/groups.js';
+import { grantedWork, JobGrants } from './grants.js';
 import { SubscriptionStore, type Subscription } from './webhook/subscriptions.js';
-import type { WebhookAddressPatch, WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
+import type {
+  OutsideAccess,
+  WebhookAddressPatch,
+  WebhookAddressView,
+  WebhookGroupView,
+} from '@patch/wire/jobs';
+import { isDeepStrictEqual } from 'node:util';
 import {
   closeSync,
   existsSync,
@@ -80,6 +87,7 @@ export class JobStore implements JobsInterface {
   private readonly nowMs: () => number;
   private readonly idGenerator: () => string;
   private readonly cache = new Map<string, Job>();
+  private readonly grants: JobGrants;
   /** The addresses webhook jobs listen on (spec/08 § Addresses). */
   readonly addresses: AddressStore;
   /** The groups of addresses (spec/08 § Webhook groups). */
@@ -108,6 +116,7 @@ export class JobStore implements JobsInterface {
     this.nowMs = opts.nowMs ?? ((): number => Date.now());
     this.idGenerator = opts.idGenerator ?? ((): string => ulid());
     if (!existsSync(this.jobsDir)) mkdirSync(this.jobsDir, { recursive: true });
+    this.grants = new JobGrants(opts.dataDir, opts.logger);
     this.addresses = new AddressStore(
       opts.dataDir,
       opts.logger,
@@ -158,8 +167,10 @@ export class JobStore implements JobsInterface {
         this.logger.error({ path, issues: result.error.issues }, 'job: schema rejection, skipping');
         continue;
       }
-      this.cache.set(result.data.id, result.data);
+      this.cache.set(result.data.id, this.grants.apply(result.data));
     }
+    // A job deleted while another server ran takes its grant with it.
+    this.grants.keepOnly(readdirSync(this.jobsDir));
     this.logger.info({ count: this.cache.size }, 'job-store: loaded');
   }
 
@@ -213,6 +224,7 @@ export class JobStore implements JobsInterface {
         ?.replace(/\.json$/, '');
       if (!id) return;
       const had = this.cache.delete(id);
+      this.grants.forget(id);
       if (had) this.emit({ type: 'deleted', id });
       return;
     }
@@ -244,7 +256,7 @@ export class JobStore implements JobsInterface {
       );
       return;
     }
-    const job = result.data;
+    const job = this.grants.apply(result.data);
     const existed = this.cache.has(job.id);
     this.cache.set(job.id, job);
     this.emit(existed ? { type: 'updated', job } : { type: 'created', job });
@@ -259,7 +271,10 @@ export class JobStore implements JobsInterface {
     // coalescing window can be suppressed. See M5 / handleFsEvent.
     this.recentSelfWrites.set(path, this.nowMs() + JobStore.SELF_WRITE_COALESCE_MS);
     const tmp = `${path}.tmp-${process.pid}-${this.nowMs()}`;
-    const body = JSON.stringify(job, null, 2);
+    // The grant goes first, to its own file: a crash between the two leaves less access, not more.
+    this.grants.record(job);
+    const { outsideAccess: _kept, ...stored } = job;
+    const body = JSON.stringify(stored, null, 2);
     writeFileSync(tmp, body, 'utf8');
     const fd = openSync(tmp, 'r+');
     try {
@@ -335,10 +350,11 @@ export class JobStore implements JobsInterface {
     return job;
   }
 
-  patch(id: string, body: JobPatchBody): Job {
+  patch(id: string, body: JobPatchBody, by = { person: false }): Job {
     const before = this.cache.get(id);
     const { job: next, apply } = this.merge(id, body);
     apply();
+    if (before && !by.person && runsDifferently(before, next)) delete next.outsideAccess;
     this.writeAtomic(next);
     this.cache.set(id, next);
     if (before) this.dropIfUnused(addressOf(before));
@@ -383,12 +399,16 @@ export class JobStore implements JobsInterface {
   }
 
   /** Change an address; every job on it sees the change. */
-  patchAddress(id: string, patch: WebhookAddressPatch): WebhookAddressView {
+  patchAddress(id: string, patch: WebhookAddressPatch, by = { person: false }): WebhookAddressView {
     const current = this.addresses.get(id);
     if (!current) throw new JobValidationError(`address not found: ${id}`, 'address');
     const check = patch.check ?? current.check;
     this.assertCheckedIfShared(id, check, null);
+    // Who may send, and the name, which labels what a group's listeners are told, outside the mark.
+    const reaches = (a: typeof current): unknown => [a.name, a.check, a.secret, a.handshake];
+    const before = structuredClone(reaches(current));
     const next = this.addresses.patch(id, patch);
+    if (!by.person && !isDeepStrictEqual(before, reaches(next))) this.dropGrantsOnAddress(id);
     return { ...next, jobCount: this.listenersOn(id) };
   }
 
@@ -418,12 +438,34 @@ export class JobStore implements JobsInterface {
     this.addresses.delete(addressId);
   }
 
-  createStandaloneAddress(input: NewAddress): WebhookAddressView {
+  createStandaloneAddress(input: NewAddress, by = { person: false }): WebhookAddressView {
     for (const g of input.groups ?? []) {
       if (!this.groups.get(g)) throw new JobValidationError(`group not found: ${g}`, 'groups');
     }
     const a = this.addresses.create({ ...input, standalone: true });
+    if (!by.person) for (const g of input.groups ?? []) this.dropGrantsOnGroup(g);
     return { ...a, jobCount: 0 };
+  }
+
+  /** Drops the grant of everything an address's requests reach. */
+  private dropGrantsOnAddress(id: string): void {
+    const groups = this.addresses.get(id)?.groups ?? [];
+    this.dropGrants([
+      ...this.jobsOnAddress(id),
+      ...groups.flatMap((g) => this.jobsOnGroup(g)),
+      ...this.subscriptions.onAddress(id, groups),
+    ]);
+  }
+
+  /** Drops the grant of everything listening on a group, when more can now reach it. */
+  private dropGrantsOnGroup(id: string): void {
+    this.dropGrants([...this.jobsOnGroup(id), ...this.subscriptions.onGroup(id)]);
+  }
+
+  private dropGrants(listeners: { id: string; outsideAccess?: OutsideAccess }[]): void {
+    for (const l of listeners) {
+      if (l.outsideAccess !== undefined) this.setOutsideAccess(l.id, null);
+    }
   }
 
   /** Subscriptions and watches belong to a chat and go with what they listen on; any other job is the owner's to move first. */
@@ -444,10 +486,16 @@ export class JobStore implements JobsInterface {
     this.addresses.delete(id);
   }
 
-  rotateSecret(id: string, secret: string, keepOldUntil: number | null): WebhookAddressView {
+  rotateSecret(
+    id: string,
+    secret: string,
+    keepOldUntil: number | null,
+    by = { person: false },
+  ): WebhookAddressView {
     if (!this.addresses.get(id))
       throw new JobValidationError(`address not found: ${id}`, 'address');
     const a = this.addresses.rotate(id, secret, keepOldUntil);
+    if (!by.person) this.dropGrantsOnAddress(id);
     return { ...a, jobCount: this.listenersOn(id) };
   }
 
@@ -544,13 +592,16 @@ export class JobStore implements JobsInterface {
     this.groups.delete(id);
   }
 
-  addToGroup(id: string, addressIds: string[]): WebhookGroupView {
+  addToGroup(id: string, addressIds: string[], by = { person: false }): WebhookGroupView {
+    const members = new Set(this.getGroup(id)?.addresses);
+    const widens = addressIds.some((a) => !members.has(a));
     if (!this.groups.get(id)) throw new JobValidationError(`group not found: ${id}`, 'group');
     this.checkAddresses(addressIds);
     for (const aid of addressIds) {
       const a = this.addresses.get(aid)!;
       if (!a.groups?.includes(id)) this.addresses.setGroups(aid, [...(a.groups ?? []), id]);
     }
+    if (!by.person && widens) this.dropGrantsOnGroup(id);
     return this.groupView(id);
   }
 
@@ -603,15 +654,56 @@ export class JobStore implements JobsInterface {
     return sub;
   }
 
-  resubscribe(sub: Subscription, change: { filter?: string; line?: string }): Subscription {
+  resubscribe(
+    sub: Subscription,
+    change: { filter?: string; line?: string },
+    by = { person: false },
+  ): Subscription {
     if (change.filter !== undefined) assertValidJobBody({ filter: change.filter });
     const next = {
       ...sub,
       ...(change.filter !== undefined ? { filter: change.filter } : {}),
       ...(change.line !== undefined ? { line: change.line } : {}),
     };
+    if (!by.person && (next.filter !== sub.filter || next.line !== sub.line)) {
+      delete next.outsideAccess;
+    }
     this.subscriptions.put(next);
     return next;
+  }
+
+  /** A person's grant or revocation, for a job or a subscription. False when there is neither. */
+  setOutsideAccess(id: string, access: OutsideAccess | null): boolean {
+    const subscription = this.subscriptions.get(id);
+    if (subscription) {
+      const { outsideAccess: _was, ...rest } = subscription;
+      this.subscriptions.put(access ? { ...rest, outsideAccess: access } : rest);
+      return true;
+    }
+    const job = this.cache.get(id);
+    if (!job) return false;
+    const { outsideAccess: _was, ...rest } = job;
+    const next: Job = access ? { ...rest, outsideAccess: access } : rest;
+    this.writeAtomic(next);
+    this.cache.set(id, next);
+    this.emit({ type: 'updated', job: next });
+    return true;
+  }
+
+  /**
+   * Once, at the update that began restricting: every webhook job, subscription and watch that
+   * exists keeps what it could do. The marker stops anything made later being granted.
+   */
+  grantAtUpgrade(dataDir: string): void {
+    const marker = join(dataDir, 'outside-access-upgrade');
+    if (existsSync(marker)) return;
+    const jobs = this.list().filter(
+      (j) => j.trigger.type === 'webhook' && j.action.type !== 'script',
+    );
+    for (const { id } of [...jobs, ...this.subscriptions.list()]) {
+      this.setOutsideAccess(id, 'upgrade');
+    }
+    writeFileSync(marker, `${new Date(this.nowMs()).toISOString()}\n`, 'utf8');
   }
 
   /** Ends a subscription; an address made for it goes too, unless it was made on its own. */
@@ -813,6 +905,7 @@ export class JobStore implements JobsInterface {
     if (existsSync(path)) rmSync(path);
     const address = addressOf(this.cache.get(id));
     this.cache.delete(id);
+    this.grants.forget(id);
     this.dropIfUnused(address);
     this.emit({ type: 'deleted', id });
     return true;
@@ -861,4 +954,9 @@ export class JobStore implements JobsInterface {
       this.watcher = null;
     }
   }
+}
+
+/** Whether an edit changes what a fire runs, what it is told, or what reaches it. */
+function runsDifferently(before: Job, after: Job): boolean {
+  return grantedWork(before) !== grantedWork(after);
 }

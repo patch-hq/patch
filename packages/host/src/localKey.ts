@@ -20,14 +20,7 @@
 // working the moment the host it belonged to is gone.
 
 import { randomBytes } from 'node:crypto';
-import {
-  chmodSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { privateDir } from '@patch/wire/private-dir';
 import { basename, dirname, join } from 'node:path';
 

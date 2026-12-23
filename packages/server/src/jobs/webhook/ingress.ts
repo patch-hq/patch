@@ -348,7 +348,8 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           return refuse({ ok: false, rejection: { code: 'handshake-closed' } }, 401);
         }
         if (offered !== undefined) {
-          deps.jobs.patchAddress(addressId, { secret: offered });
+          // The sender's own handshake, in a window a person or the new address opened.
+          deps.jobs.patchAddress(addressId, { secret: offered }, { person: true });
           note(address, wreq, 'handshake');
           log('handshake');
           return reply.code(200).send({ status: 'handshake' });

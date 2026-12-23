@@ -273,6 +273,11 @@ export interface SdkRunOptions {
    */
   settingSources?: SettingSource[] | undefined;
   /**
+   * Set on a chat outside content created: the folder's settings are not loaded, and this plugin
+   * (`writeRepoPlugin`) carries its skills.
+   */
+  repoPlugin?: string | undefined;
+  /**
    * The host's enabled MCP servers (Settings → MCP; `mcpServers.ts`), wired
    * in AFTER `patch` — by `buildSdkEnv` here, and as `config.mcp_servers` by
    * `codexBackend.ts`. Only alongside `mcpServer`: a caller that configured no

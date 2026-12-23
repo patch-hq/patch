@@ -7,9 +7,17 @@ import type {
   JobExecRequestEvent,
   JobSource,
 } from '@patch/wire';
+import { markWebhookText } from '@patch/wire';
 import { ensureChatKeySlug, jobAutonomyPrompt } from '@patch/wire/jobs';
 import type { PromptText } from '../prompt-text.js';
-import { fireView, jobSource, renderKey, renderPrompt, webhookMark } from './fire-prompt.js';
+import {
+  fireView,
+  jobSource,
+  renderKey,
+  newMark,
+  renderPrompt,
+  webhookMark,
+} from './fire-prompt.js';
 import type { CreateChat, LiveFire } from './fire.js';
 import type { GatePassed } from './gate.js';
 import type { Job } from './types.js';
@@ -56,6 +64,19 @@ export interface WireFacts {
 }
 
 /**
+ * A webhook fire written without a mark (imported from the old directories, or left by a server
+ * from before marking) with one put round its message, so the grant decides what it may do.
+ */
+export function withWebhookMark(f: LiveFire, job: Job | undefined): LiveFire {
+  const d = f.delivery;
+  if (d.kind !== 'chat' || d.source.mark !== undefined) return f;
+  if (f.trigger !== 'webhook' && job?.trigger.type !== 'webhook') return f;
+  const mark = newMark();
+  const message = d.message === '' ? '' : markWebhookText(d.message, mark);
+  return { ...f, delivery: { ...d, message, source: { ...d.source, mark } } };
+}
+
+/**
  * The frame a fire sends, from what it delivers and what is true now. The one place a
  * `continue` is told to spawn its chat or to message it.
  */
@@ -98,7 +119,9 @@ export function wireFor(
     hostId: d.hostId as string,
     folder: d.folder as string,
     chatId: d.chatId,
-    ...(d.message ? { prompt: d.message, source: d.source } : {}),
+    ...(d.message ? { prompt: d.message } : {}),
+    // A goal or loop starts turns with no prompt, and the host still has to know where this came from.
+    ...(d.message || d.source.mark !== undefined ? { source: d.source } : {}),
     localId: d.localId,
     ...(model !== undefined ? { model } : {}),
     ...(hidden !== undefined ? { hidden } : {}),

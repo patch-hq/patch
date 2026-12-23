@@ -60,6 +60,8 @@ export interface SpawnChatOptions {
    * `meta.spawnedByChatId` and announced as `parentChatId` on `chat.spawned`.
    */
   spawnedByChatId?: string;
+  /** Outside content asked for this chat (`isRestrictedSource`). */
+  restricted?: boolean;
 }
 
 /**

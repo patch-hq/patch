@@ -301,6 +301,8 @@ export interface ChatState {
   hidden: boolean;
   /** The chat whose `patch_spawn` created this one, mirrored from `meta.spawnedByChatId`. */
   spawnedByChatId?: string;
+  /** Mirrored from `meta.restricted`. */
+  restricted?: true;
   createdAt: number;
   /**
    * ms epoch of the user's own last activity on this chat (spec/14 § Sidebar
@@ -428,6 +430,7 @@ export function chatStateFromMeta(meta: NewChatMeta, now: number = Date.now()): 
     context: meta.context ?? null,
     subagent: meta.subagent,
     ...(meta.spawnedByChatId !== undefined ? { spawnedByChatId: meta.spawnedByChatId } : {}),
+    ...(meta.restricted ? { restricted: meta.restricted } : {}),
   };
 }
 

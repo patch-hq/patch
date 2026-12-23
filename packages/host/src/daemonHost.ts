@@ -110,7 +110,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       : {}),
     // Whether a chat's provider session can still be resumed, asked of its provider.
     sessionStoreRoot: config.claudeProjectsRoot,
-    discoverMcpServers: (folder) => d.harness.claudeMcp.activeFor(folder),
+    discoverMcpServers: (folder, from) => d.harness.claudeMcp.activeFor(folder, from),
     sessionProbe: (() => {
       const probes: Record<ProviderId, SessionProbe> = {
         claude: createClaudeSessionProbe({ claudeProjectsRoot: config.claudeProjectsRoot }),

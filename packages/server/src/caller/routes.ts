@@ -308,6 +308,7 @@ export const ROUTES = {
   'POST /api/jobs/:id/enable': ['account'],
   'POST /api/jobs/:id/disable': ['account'],
   'POST /api/jobs/:id/run': ['account'],
+  'PUT /api/jobs/:id/outside-access': ['account'],
   'GET /api/jobs/:id/runs': ['account'],
   'GET /api/jobs/:id/webhooks': ['account'],
   'GET /api/jobs/:id/queue': ['account'],

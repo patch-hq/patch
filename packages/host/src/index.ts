@@ -362,6 +362,9 @@ async function startHost(
     hostId: selfHostId,
     configuredServerUrl: config.configuredServer.http,
     logger,
+    isRestricted: (chatId) =>
+      daemon.chatState.get(chatId)?.restricted === true ||
+      daemon.permissionMode.inRestrictedTurn(chatId),
     ...port,
   });
   const { webBotAuth, peekFromServer, replyFromServer, sendToViaServer } = remote;

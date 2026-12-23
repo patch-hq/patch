@@ -9,6 +9,7 @@ import {
   type PatchStopEvent,
   type WireEvent,
 } from '@patch/wire';
+import { isRestrictedSource } from '../chat/restriction.js';
 import type { Logger } from 'pino';
 import { ChatNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
@@ -98,6 +99,7 @@ export async function handleSpawnRequest(
       folder: event.folder,
       ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
       ...(event.source !== undefined ? { source: event.source } : {}),
+      ...(isRestrictedSource(event.source) ? { restricted: true } : {}),
       ...(event.name !== undefined ? { name: event.name } : {}),
       ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
       ...(event.localId !== undefined ? { localId: event.localId } : {}),
@@ -165,6 +167,8 @@ export function handleSpawn(
         // An agent or the CLI wrote the prompt, never the person.
         origin: 'machine' as const,
         ...(event.source !== undefined ? { source: event.source } : {}),
+        // The asking chat may be on another computer, so the frame says it.
+        ...(event.restricted ? { restricted: true } : {}),
         ...(event.name !== undefined ? { name: event.name } : {}),
         ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
         ...(event.hidden ? { hidden: true } : {}),

@@ -60,6 +60,7 @@ export function openJobStore(
     // Tests pass a registry rather than a data dir and must not accumulate fs watchers.
     watch: opts.jobsWatch ?? opts.dataDir !== undefined,
   });
+  store.grantAtUpgrade(core.accountDir);
   app.addHook('onClose', async () => store.close());
   return store;
 }
@@ -206,6 +207,9 @@ export function buildJobsArea(
     (await chatState.open(chatId))?.hostId ?? null;
   // Installed hosts and apps still see a chat's subscriptions as jobs.
   const legacyJobs = withSubscriptionJobs(jobs);
+  hostLink.setOutsideGrants?.(
+    (id) => (jobs.subscriptions.get(id) ?? jobs.get(id))?.outsideAccess !== undefined,
+  );
   // The host's RemoteJobsStore RPC.
   const detachJobsBridge = attachJobsRpcBridge({
     link: hostLink,
@@ -220,6 +224,7 @@ export function buildJobsArea(
     registry,
     jobs: legacyJobs,
     addresses: jobs,
+    setOutsideAccess: (id, access) => jobs.setOutsideAccess(id, access),
     roster: core.store.roster,
     jobLogs,
     jobAlerts,

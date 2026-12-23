@@ -129,6 +129,11 @@ export interface ProviderDescriptor {
    */
   readonly ownSettingsReportedByHost: boolean;
   /**
+   * The provider can run a folder without what the folder supplies to run or allow things, which a
+   * chat started by outside content needs (spec/08 § Outside content).
+   */
+  readonly runsWithoutFolderSettings: boolean;
+  /**
    * What Settings says about the provider's own session settings when it
    * declares none that Patch can expose (spec/10 § Provider settings), so an
    * empty list reads as the provider's fact rather than as Patch leaving it out.
@@ -215,6 +220,7 @@ export const PROVIDERS = [
     ],
     ownConfigFormat: 'json',
     ownSettingsReportedByHost: true,
+    runsWithoutFolderSettings: true,
     nativeDuplicates: [
       'patch_agent',
       'patch_agent_list',
@@ -299,6 +305,7 @@ export const PROVIDERS = [
     ],
     ownConfigFormat: 'toml',
     ownSettingsReportedByHost: false,
+    runsWithoutFolderSettings: false,
     nativeDuplicates: ['patch_agent', 'patch_agent_list', 'patch_agent_send', 'patch_agent_stop'],
   },
   // Any Agent Client Protocol agent (spec/02 § Provider adapters): Gemini CLI
@@ -339,6 +346,7 @@ export const PROVIDERS = [
     },
     settings: [],
     ownSettingsReportedByHost: false,
+    runsWithoutFolderSettings: false,
     nativeDuplicates: [],
   },
 ] as const satisfies readonly ProviderDescriptor[];

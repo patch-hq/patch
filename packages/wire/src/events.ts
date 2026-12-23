@@ -4932,6 +4932,8 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
        * `event` (`markWebhookText`). The host says what it means and records the message without it.
        */
       mark: z.string().min(1).optional(),
+      /** A person gave this job or subscription full access. Absent on a marked fire: the run is restricted. */
+      access: z.literal('full').optional(),
     })
     .strict(),
   /**
@@ -7602,6 +7604,8 @@ export const PatchSpawnEvent = z
     goal: z.string().min(1).optional(),
     /** Who the prompt is from, stamped by the server's relay. */
     source: ChatSender.extend({ kind: z.literal('chat') }).optional(),
+    /** Set by the asking host when that chat is restricted: the new chat is too (protocol 21). */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type PatchSpawnEvent = z.infer<typeof PatchSpawnEvent>;

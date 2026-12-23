@@ -499,5 +499,6 @@ export type WebhookSubscription = z.infer<typeof WebhookSubscription>;
 export const WebhookSubscriptionRow = WebhookSubscription.extend({
   chatId: z.string().min(1),
   expiresAt: z.number().int().optional(),
+  outsideAccess: z.enum(['granted', 'upgrade']).optional(),
 }).strict();
 export type WebhookSubscriptionRow = z.infer<typeof WebhookSubscriptionRow>;
