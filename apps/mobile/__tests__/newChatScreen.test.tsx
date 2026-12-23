@@ -754,7 +754,9 @@ describe('NewChat — folder picker sheet, several hosts', () => {
     expect(sheetRows(r)).toEqual(['/p/one']);
     expect(hasText(findHost(r.root, byTestId('folder-sheet-host')), 'd1-box')).toBe(true);
     await press(r, 'folder-sheet-host');
+    expect(sheetRows(r)).toEqual(['/p/one']);
     await press(r, `folder-sheet-host-${OTHER}`);
+    expect(findAllHost(r.root, byTestId('anchored-menu-card'))).toHaveLength(0);
     expect(sheetRows(r)).toEqual(['/p/other']);
     expect(hasText(findHost(r.root, byTestId('folder-sheet-host')), 'd2-box')).toBe(true);
     await press(r, 'folder-sheet-host');
@@ -786,6 +788,7 @@ describe('NewChat — folder picker sheet, several hosts', () => {
     const r = await renderReady();
     await openSheet(r);
     await press(r, 'folder-sheet-host');
+    expect(hasText(findHost(r.root, byTestId(`folder-sheet-host-${OTHER}`)), 'Offline')).toBe(true);
     await press(r, `folder-sheet-host-${OTHER}`);
     await press(r, 'folder-sheet-row-/p/other');
     expect(pillText(r)).toBe('other · d2-box');
