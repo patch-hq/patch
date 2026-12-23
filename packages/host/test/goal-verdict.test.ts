@@ -105,7 +105,9 @@ describe('the verdict tool with saved prompt edits from before the judge stopped
       () => ({ ok: true, text: 'ok' }),
       new PromptStore({
         overrides: () =>
-          Object.fromEntries(Object.entries(edits).map(([id, text]) => [id, { text }])),
+          Object.fromEntries(
+            Object.entries(edits).map(([id, text]) => [id, { text, baseHash: '', editedAt: 0 }]),
+          ),
       }),
     );
 

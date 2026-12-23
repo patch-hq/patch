@@ -40,8 +40,9 @@ describe('the open-cards reminder', () => {
   });
 
   it('reaches a message that is sent while a turn is running', async () => {
-    const gate = Promise.withResolvers<void>();
-    const h = goalHarness(() => verdict('complete'), { backend: () => gate.promise });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const h = goalHarness(() => verdict('complete'), { backend: () => gate });
     const chatId = await h.daemon.spawner.spawn({ folder: h.folder });
     const id = h.daemon.decisions.post(chatId, [
       { card: { kind: 'yesno', title: 'Send it?' }, images: [] },
@@ -65,7 +66,7 @@ describe('the open-cards reminder', () => {
       localId: 'b',
       fromUser: true,
     });
-    gate.resolve();
+    release();
     await Promise.all([running, joined]);
     expect(openCards(sent[0]!)).toBeUndefined();
     expect(openCards(sent[1]!)!.text).toContain(`${id}: Send it?`);
