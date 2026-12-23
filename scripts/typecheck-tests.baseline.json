@@ -323,8 +323,6 @@
     "test/support/turn-facts.ts TS2339 Property 'lastError' does not exist on type '_'.": 1,
     "test/tc3-integration.test.ts TS2305 Module '_' has no exported member 'SurfaceKind'.": 1,
     "test/td3-offline-reconnect.test.ts TS2339 Property 'seq' does not exist on type '_'.": 4,
-    "test/tts-routes.test.ts TS2345 Argument of type 'FakeTtsHost' is not assignable to parameter of type 'InProcessHostLink'.": 4,
-    "test/tts-routes.test.ts TS2416 Property 'sendTo' in type 'FakeTtsHost' is not assignable to the same property in base type 'InProcessHostLink'.": 1,
     "test/verify-apk-bundle.test.ts TS7016 Could not find a declaration file for module '../../../scripts/verify-apk-bundle.mjs'. '/scripts/verify-apk-bundle.mjs' implicitly has an 'any' type.": 1,
     "test/view-position-push.test.ts TS2322 Type '_' is not assignable to type 'LogFn'.": 2,
     "test/view-position.test.ts TS7019 Rest parameter 'a' implicitly has an '_' type.": 1,
