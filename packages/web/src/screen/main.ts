@@ -579,7 +579,7 @@ function loadArtifact(a: { url: string; frame: HTMLIFrameElement }): void {
     (link) => {
       a.frame.src = serverUrl(link);
     },
-    (e: Error) => useUiStore.getState().pushError('Could not open the artifact', { detail: e }),
+    (e: Error) => useUiStore.getState().pushError(errorCopy.failed('open'), { detail: e }),
   );
 }
 

@@ -76,7 +76,7 @@ describe('reading Claude Code config', () => {
         },
       },
     });
-    const [one, two, three, sse] = readClaudeMcp(paths());
+    const [one, two, three, sse] = readClaudeMcp(paths(), () => true);
     expect(one!.problem).toBeUndefined();
     expect(two!.problem).toMatch(/one uses it/);
     expect(three!.problem).toBeUndefined();

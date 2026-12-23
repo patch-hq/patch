@@ -25,7 +25,6 @@ import { startLogRotation } from './log-rotation.js';
 import { portInUseMessage } from './port-holder.js';
 import { activatedFd } from './socket-activation.js';
 import { decideBoot, readEnded } from './server-move/marker.js';
-import type { SealedStore } from './sealed-store.js';
 import { INTERNAL_TOKEN, openServerSecrets } from './server-secrets.js';
 import { defaultKeysDir, exportKeys, platformKeyStore } from './secrets-key/index.js';
 import { buildFrozen } from './server-move/frozen.js';

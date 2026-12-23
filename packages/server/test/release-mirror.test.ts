@@ -30,6 +30,7 @@ import {
 } from '../src/release-mirror.js';
 import { readChannel, writeChannel } from '../src/release-channel.js';
 import { createSelfUpdater } from '../src/self-update.js';
+import { UpdateControl } from '../src/update-control.js';
 import {
   builtRelease,
   releaseSigner,
@@ -418,6 +419,7 @@ describe('a release that must not be served', () => {
         downloadsDir: dir,
         running: '1.2.3',
         publicKey: signer.publicKey,
+        control: new UpdateControl({ dataDir: null }),
         log: () => undefined,
         logError: () => undefined,
         launch: async (installer) => void launches.push(installer),

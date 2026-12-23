@@ -136,6 +136,7 @@ describe('HookRunner', () => {
       hooks: new FakeHooksStore([hook('hook_a')]),
       hostLink: link,
       logger: silentLogger,
+      refuseAway,
     });
     const checkPromise = runner.check(ctx);
     await vi_waitForSentCount(link, 1);

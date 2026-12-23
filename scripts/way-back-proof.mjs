@@ -183,6 +183,7 @@ async function startHost(tree, name, nonce) {
       ...(nonce ? { PATCH_PAIR_NONCE: nonce } : {}),
       // Answers every turn itself: no provider, no account, nothing paid.
       SDK_BACKEND: 'mock',
+      VAD_BACKEND: 'mock',
     },
     stdio: ['ignore', fd, fd],
   });

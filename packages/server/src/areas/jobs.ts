@@ -45,7 +45,6 @@ export function openJobStore(
   core: CoreArea,
 ): JobsInterface & AddressBook {
   if (opts.jobsStore) return opts.jobsStore;
-  const home = process.env['PATCH_SERVER_HOME'];
   const store = new JobStore({
     dataDir: core.accountDir,
     addressKeyStore: () =>
