@@ -26,7 +26,6 @@ export async function setup({ config }: GlobalSetupContext): Promise<(() => void
     format: 'esm',
     platform: 'node',
     target: 'node22',
-    sourcemap: 'inline',
     logLevel: 'error',
   });
   process.env[ENV] = pathToFileURL(`${outdir}/`).href;

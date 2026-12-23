@@ -13,6 +13,8 @@ export default mergeConfig(app, {
     minify: false,
     sourcemap: true,
     target: 'esnext',
-    rollupOptions: { input: { harness: 'dev-harness.html' } },
+    rollupOptions: {
+      input: { harness: 'dev-harness.html', smartTurnProbe: 'e2e/support/smart-turn-probe.html' },
+    },
   },
 });
