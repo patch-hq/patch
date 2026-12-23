@@ -72,18 +72,26 @@ export function DecisionCards({
   chatName?: string;
 }): React.ReactElement | null {
   const cards = useChatStore((s) => s.chats[chatId]?.decisions) ?? NO_DECISIONS;
-  const [index, setIndex] = React.useState(0);
+  // The deck holds on to the card in view, so cards coming and going around it never move it;
+  // when that card goes, the one that took its place is shown.
+  const [current, setCurrent] = React.useState({ id: '', at: 0 });
   if (cards.length === 0) return null;
-  const at = Math.min(index, cards.length - 1);
+  const found = cards.findIndex((c) => c.id === current.id);
+  const at = found !== -1 ? found : Math.min(current.at, cards.length - 1);
+  const card = cards[at]!;
+  if (card.id !== current.id || at !== current.at) setCurrent({ id: card.id, at });
   return (
     <DecisionCard
-      key={`${chatId}:${cards[at]!.id}`}
+      key={`${chatId}:${card.id}`}
       chatId={chatId}
       {...(chatName !== undefined ? { chatName } : {})}
-      card={cards[at]!}
+      card={card}
       position={at + 1}
       total={cards.length}
-      onStep={(d) => setIndex(Math.max(0, Math.min(cards.length - 1, at + d)))}
+      onStep={(d) => {
+        const to = Math.max(0, Math.min(cards.length - 1, at + d));
+        setCurrent({ id: cards[to]!.id, at: to });
+      }}
     />
   );
 }

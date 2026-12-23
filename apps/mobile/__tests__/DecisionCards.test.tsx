@@ -322,6 +322,74 @@ describe('DecisionCards', () => {
   });
 });
 
+describe('a card that arrives goes last and leaves the card being read in view', () => {
+  const shown = (r: ReturnType<typeof renderRN>, title: string, position: string): void => {
+    expect(hasText(findHost(r.root, byTestId('decision-title')), title)).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('decision-position')), position)).toBe(true);
+  };
+  const arrive = (decisions: DecisionView[]): void =>
+    act(() =>
+      useChatStore.getState().applyEvent({ type: 'chat.state', chatId: 'c1', decisions } as never),
+    );
+  const [a, b, c] = [card({ id: 'a' }), card({ id: 'b' }), card({ id: 'c' })];
+
+  it('on the first card', () => {
+    seed([a, b]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    arrive([a, b, c]);
+    shown(r, 'Title a', '1 of 3');
+  });
+
+  it('on a later card, with the new one after it', () => {
+    seed([a, b]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, 'decision-next');
+    arrive([a, b, c]);
+    shown(r, 'Title b', '2 of 3');
+    press(r, 'decision-next');
+    shown(r, 'Title c', '3 of 3');
+  });
+
+  it('while an earlier card is settled elsewhere', () => {
+    seed([a, b]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, 'decision-next');
+    arrive([b, c]);
+    shown(r, 'Title b', '1 of 2');
+  });
+
+  it.each([
+    ['answering', 'decision-yes'],
+    ['dismissing', 'decision-dismiss'],
+  ])('just after %s a card', async (_how, testId) => {
+    seed([a, b]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, testId);
+    await flushMicrotasks();
+    arrive([b, c]);
+    shown(r, 'Title b', '1 of 2');
+    press(r, 'decision-next');
+    shown(r, 'Title c', '2 of 2');
+  });
+
+  it('when a reconnect resends every card as new objects', () => {
+    seed([a, b]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, 'decision-next');
+    arrive([{ ...a }, { ...b }, { ...c }]);
+    shown(r, 'Title b', '2 of 3');
+  });
+
+  it('after a reload, oldest first with the newest last', () => {
+    seed([a, b, c]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    shown(r, 'Title a', '1 of 3');
+    press(r, 'decision-next');
+    press(r, 'decision-next');
+    shown(r, 'Title c', '3 of 3');
+  });
+});
+
 describe('DecisionCards: note on its own', () => {
   it('yes/no: Send note is disabled until there is text, then sends the note alone', async () => {
     seed([card({ id: 'a' })]);
