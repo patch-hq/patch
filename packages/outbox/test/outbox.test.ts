@@ -40,6 +40,7 @@ function world(overrides: Partial<OutboxPorts> = {}) {
   const sent: ChatInputEvent[] = [];
   const uploads: string[] = [];
   const corrupted: string[] = [];
+  const unwanted: string[] = [];
   const state = { linkUp: true, upload: (f: OutboxFile) => Promise.resolve(ref(f.key)) };
   const make = (): Outbox =>
     new Outbox({
@@ -51,6 +52,7 @@ function world(overrides: Partial<OutboxPorts> = {}) {
       corrupt: (key) => void corrupted.push(key),
       promote: () => Promise.resolve({}),
       sendChange: () => Promise.resolve(),
+      unwanted: (_e, r) => void unwanted.push(r.id),
       upload: (_e, f) => {
         uploads.push(f.key);
         return state.upload(f);
@@ -61,7 +63,7 @@ function world(overrides: Partial<OutboxPorts> = {}) {
       },
       ...overrides,
     });
-  return { make, store, sent, uploads, corrupted, state };
+  return { make, store, sent, uploads, corrupted, unwanted, state };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -188,6 +190,35 @@ describe('outbox', () => {
     await vi.advanceTimersByTimeAsync(HOLD_MS - 1);
     expect(box.get('c1', id)!.failure).toBeUndefined();
     box.discard('c1', id);
+  });
+
+  it('a file that lands after its turn was discarded is taken off the chat', async () => {
+    const w = world();
+    let land!: () => void;
+    w.state.upload = (f) => new Promise((r) => (land = () => r(ref(f.key))));
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'pic', [file('a')]));
+    box.discard('c1', id);
+    land();
+    await settle();
+    expect(w.unwanted).toEqual(['a']);
+    expect(box.list()).toEqual([]);
+  });
+
+  it('Send again after the hour, with an upload still under way, starts over rather than failing', async () => {
+    vi.useFakeTimers();
+    const w = world();
+    let fail!: () => void;
+    w.state.upload = () => new Promise((_r, reject) => (fail = () => reject(new Error('gone'))));
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'pic', [file('a')]));
+    await vi.advanceTimersByTimeAsync(HOLD_MS);
+    box.retry('c1', id);
+    w.state.upload = (f) => Promise.resolve(ref(f.key));
+    fail();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.sent).toHaveLength(1);
+    expect(box.get('c1', id)!.failure).toBeUndefined();
   });
 
   it('uploads a turn’s files in parallel and keeps the refs that landed when one fails', async () => {

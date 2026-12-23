@@ -43,6 +43,8 @@ export interface OutboxPorts {
   promote(entry: OutboxEntry, signal: AbortSignal): Promise<Record<string, AttachmentRef>>;
   /** Holds while the link or the host is away; `signal` ends the hold, for this and `promote`. */
   upload(entry: OutboxEntry, file: OutboxFile, signal: AbortSignal): Promise<AttachmentRef>;
+  /** A file landed on the chat after its turn left the outbox: take it off the chat's draft, where the upload put it. */
+  unwanted(entry: OutboxEntry, ref: AttachmentRef): void;
   /** Throws while there is no link; the entry is sent again by `reconnected`. */
   send(event: ChatInputEvent, entry: OutboxEntry): void;
   /**
@@ -332,6 +334,7 @@ export class Outbox {
     const hold = new AbortController();
     this.preparing.set(key, hold);
     const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
+    let sentAgain = false;
     const isGone = (): boolean => this.get(entry.chatId, entry.localId) !== entry;
     try {
       if (!entry.promoted) {
@@ -348,14 +351,16 @@ export class Outbox {
           .map(async (f) => {
             f.ref = await this.ports.upload(entry, f, hold.signal);
             await this.persist(entry);
-            if (!isGone()) this.emit({ type: 'upsert', entry });
+            if (isGone()) this.ports.unwanted(entry, f.ref);
+            else this.emit({ type: 'upsert', entry });
           }),
       );
       const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed) throw failed.reason;
     } catch (err) {
       if (isGone()) return;
-      if (hold.signal.aborted) this.fail(entry, 'send', NOT_SENT_IN_AN_HOUR);
+      if (hold.signal.aborted && !isExpired(entry, this.now())) sentAgain = true;
+      else if (hold.signal.aborted) this.fail(entry, 'send', NOT_SENT_IN_AN_HOUR);
       else
         this.fail(
           entry,
@@ -363,11 +368,12 @@ export class Outbox {
           (err as Error).message,
           err instanceof Refused ? err.detail : undefined,
         );
-      return;
+      if (!sentAgain) return;
     } finally {
       clearTimeout(timer);
       this.preparing.delete(key);
     }
+    if (sentAgain) return this.prepare(entry);
     this.pump(entry.chatId);
   }
 

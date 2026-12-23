@@ -22,6 +22,7 @@ function world() {
     storage: { set: () => undefined, delete: () => undefined, entries: () => [] },
     corrupt: () => undefined,
     promote: () => Promise.resolve({}),
+    unwanted: () => undefined,
     upload: () => Promise.reject(new Refused('Host refused', 'upload_failed: nope')),
     send: () => undefined,
     sendChange: (entry) => {
@@ -146,6 +147,7 @@ describe('a change the server refused', () => {
       storage: { set: () => undefined, delete: () => undefined, entries: () => [] },
       corrupt: () => undefined,
       promote: () => Promise.resolve({}),
+      unwanted: () => undefined,
       upload: () => Promise.reject(new Error('boom')),
       send: () => undefined,
       sendChange: () => Promise.resolve(),

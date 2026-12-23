@@ -34,6 +34,7 @@ function world(clock: { now: number } = { now: Date.now() }) {
       },
       corrupt: () => undefined,
       promote: () => Promise.resolve({}),
+      unwanted: () => undefined,
       upload: () => Promise.reject(new Error('no files here')),
       send: () => undefined,
       sendChange: (entry, signal) =>
@@ -190,6 +191,7 @@ describe('changes', () => {
     const uploads: string[] = [];
     const w = world();
     const box = w.make({
+      unwanted: () => undefined,
       upload: (_e, f) => {
         uploads.push(f.key);
         return Promise.resolve({ id: f.key, name: f.key, mimeType: 'image/png', kind: 'image' });
