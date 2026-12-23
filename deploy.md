@@ -113,16 +113,16 @@ updates.
 The server runs from an installed **release**, never from a git checkout.
 Everything live is in `~/.patch-server`:
 
-| Path                  | What                                                           |
-| --------------------- | -------------------------------------------------------------- |
-| `versions/<release>/` | the current release and the two before it, for a hand rollback |
-| `current`             | → the running release; the unit runs `current/patch-server`    |
-| `data/`               | the server's state, including `release-channel`                |
-| `downloads/`          | the update channel: host artifacts, APK, desktop feed          |
-| `updates/`            | the release the server last unpacked to install                |
-| `server.env`          | config + secrets (the unit's `EnvironmentFile`)                |
-| `keys/`               | the keys that lock `data/`, on a machine with no key store     |
-| `logs/server.log`     | the server's output                                            |
+| Path                  | What                                                             |
+| --------------------- | ---------------------------------------------------------------- |
+| `versions/<release>/` | the current release and the two before it, for a hand rollback   |
+| `current`             | → the running release; the unit runs `current/patch-server`      |
+| `data/`               | the server's state, including `release-channel`                  |
+| `downloads/`          | the update channel: host artifacts, APK, desktop feed            |
+| `updates/`            | the release the server last unpacked to install                  |
+| `server.env`          | config + secrets (the unit's `EnvironmentFile`)                  |
+| `keys/`               | the keys that lock `data/`, on a machine with no key store       |
+| `logs/server.log`     | the server's output; `.1` and `.2` are earlier, rotated at 20 MB |
 
 The port is held by a `patch-server.socket` unit, not by the server: a release
 restarts only `patch-server.service`, and requests that arrive meanwhile wait in
