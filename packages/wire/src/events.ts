@@ -2928,24 +2928,6 @@ export const MANAGER_WAKE_INTERVAL_CHOICES = [5, 15, 30, 60, 120, 240, 480, 1440
 /** `SharedSettings.backgroundAccount` when no account is named. */
 export const BACKGROUND_ACCOUNT_AUTO = 'auto';
 
-/** Scheduled backups of the chat database and its blobs. An empty `directory` is `backups` in the data folder. */
-export const BackupSettings = z
-  .object({
-    enabled: z.boolean(),
-    everyHours: z.number().int().min(1).max(720),
-    directory: z.string().trim(),
-    /** How many snapshots to keep; older ones are removed. Blobs are never removed. */
-    keep: z.number().int().min(1).max(1000),
-  })
-  .strict();
-export type BackupSettings = z.infer<typeof BackupSettings>;
-export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
-  enabled: true,
-  everyHours: 24,
-  directory: '',
-  keep: 14,
-};
-
 /** Stored in settings.json and read by nothing. Optional and never written, so a file that still holds them parses; `settings-strip.mjs` removes them. */
 const UNREAD_SETTINGS = {
   sweepMessagesPerChat: z.number().int().positive().optional(),
@@ -2954,6 +2936,16 @@ const UNREAD_SETTINGS = {
   sweepSpeak: z.boolean().optional(),
   chatNameInterval: z.number().int().nonnegative().optional(),
   linkSummaryPrompt: z.string().min(1).optional(),
+  // The built-in backups, removed: their snapshots stay on disk untouched.
+  backup: z
+    .object({
+      enabled: z.boolean(),
+      everyHours: z.number().int().min(1).max(720),
+      directory: z.string().trim(),
+      keep: z.number().int().min(1).max(1000),
+    })
+    .strict()
+    .optional(),
 };
 
 export const SharedSettings = z
@@ -3068,8 +3060,6 @@ export const SharedSettings = z
     specialThreadModel: z.string().min(1),
     rotationEnabled: z.boolean(),
     rotationTime: TimeOfDay,
-    /** Settings → Server. Defaulted so a snapshot from an older server still reads. */
-    backup: BackupSettings.default(DEFAULT_BACKUP_SETTINGS),
     suppressProviderSwitchWarning: z.boolean(),
     providerContextVerbosity: ContextNotesVerbosity,
     // ---- applied on every host ----
@@ -3543,7 +3533,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   specialThreadModel: 'claude-sonnet-5',
   rotationEnabled: true,
   rotationTime: '02:00',
-  backup: DEFAULT_BACKUP_SETTINGS,
   suppressProviderSwitchWarning: false,
   providerContextVerbosity: 'summary',
   voiceConfig: {
