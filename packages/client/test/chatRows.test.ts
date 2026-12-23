@@ -65,6 +65,11 @@ describe('rowFromServer', () => {
     expect(mergeSnapshotRow(settled, rowFromServer(asked)).decisions).toEqual([]);
   });
 
+  it('carries the open cards, so a reload still shows what the chat asks', () => {
+    const decisions = [{ id: 'd1', kind: 'todo' as const, title: 'Needs you', createdAt: 1 }];
+    expect(drawnRow({ ...base, decisions }).decisions).toEqual(decisions);
+  });
+
   it('draws a full row', () => {
     expect(drawnRow(base).chatId).toBe('c1');
   });

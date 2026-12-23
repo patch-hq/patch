@@ -73,6 +73,17 @@ describe('mergeSnapshotRow', () => {
     ).toEqual([perm]);
   });
 
+  it('takes the cards of a newer snapshot, and never brings back one settled since an older one', () => {
+    const card = { id: 'd1', kind: 'todo' as const, title: 'Needs you', createdAt: 1 };
+    const row = { ...emptyRow('c1', '/p'), lastUpdated: 10, decisions: [] };
+    expect(
+      mergeSnapshotRow(row, incoming({ lastUpdated: 11, decisions: [card] })).decisions,
+    ).toEqual([card]);
+    expect(
+      mergeSnapshotRow(row, incoming({ lastUpdated: 9, decisions: [card] })).decisions,
+    ).toEqual([]);
+  });
+
   it('builds a new row from defaults', () => {
     const row = mergeSnapshotRow(undefined, incoming());
     expect(row.readSeq).toBeUndefined();
