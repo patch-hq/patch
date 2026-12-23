@@ -232,6 +232,7 @@ describe('job gate', () => {
       const d = new JobDispatcher({
         dataDir: dir,
         logs: new JobLogs(dir),
+        timeZone: () => 'UTC',
         hostLink: link,
         logger: pino({ level: 'info' }, { write: (l: string): void => void lines.push(l) }),
         idGenerator: () => 'id1',
