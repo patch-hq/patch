@@ -5,10 +5,9 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
 
 0. **Tests** (`.github/workflows/test.yml`) split the gate (`scripts/verify.mjs`)
    across runners; `scripts/ci-plan.mjs` decides the slices. A PR runs the
-   cheap layers, the unit, contract and integration suites of the packages
+   cheap layers plus the unit, contract and integration suites of the packages
    its diff can reach (all of them if it touches anything outside the packages
-   but docs), and the browser layer if the diff can reach the web app, and is
-   merged, rebased onto main, as soon as that is green: no other run is needed.
+   but docs), and is merged as soon as that is green: no other run is needed.
    There is no merge queue. Every push to `main` runs the whole gate: every
    package, the browser layer, and the desktop app's first run on a Mac. Main's
    runs queue, and only the newest waiting push is kept, so one run covers

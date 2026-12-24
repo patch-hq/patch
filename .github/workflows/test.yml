@@ -2,13 +2,13 @@
 # twice:
 #
 #   pull request  the merge gate: the cheap layers (lint, types, the static
-#                 checks), the unit, contract and integration suites of the
+#                 checks) and the unit, contract and integration suites of the
 #                 packages the diff can reach, sharded into slices of about
-#                 the same length, and the browser layer when the diff can
-#                 reach the SPA. The `tests` check a PR needs to merge, and all
-#                 it needs: nothing else has to pass first
+#                 the same length. The `tests` check a PR needs to merge, and all
+#                 it needs: no other run has to pass first
 #   push to main  the release gate: everything above for every package, plus
-#                 the desktop app's first run on a Mac (desktop-first-run.yml).
+#                 the slow layers no PR waits on: the browser layer in shards
+#                 and the desktop app's first run on a Mac (desktop-first-run.yml).
 #                 release.yml publishes a commit only when this run is green,
 #                 so a failure here stops the release, not the merges. A first
 #                 run GitHub never found a Mac for has tested nothing and fails
