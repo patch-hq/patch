@@ -6,6 +6,7 @@ const FOCUS_CLAIMED_SELECTOR = [
   '[contenteditable=""]',
   '[contenteditable="true"]',
   '[role="dialog"]',
+  '[role="menu"]',
   '.permission',
   '.decision',
 ].join(', ');
