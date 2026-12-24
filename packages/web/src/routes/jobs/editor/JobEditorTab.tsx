@@ -17,6 +17,7 @@ import { WhenSection } from './WhenSection.js';
 import { useJobDraft } from './useJobDraft.js';
 import { useSaveJob } from './useSaveJob.js';
 import { NEW_JOB_ID } from '@patch/client';
+import { LoadState } from '../../../components/LoadState.js';
 import { Tag } from '../../../components/Tag.js';
 
 export function JobEditorTab({
@@ -29,8 +30,9 @@ export function JobEditorTab({
   focused: boolean;
 }): JSX.Element {
   const state = useJobDraft(jobId);
-  if (state.status === 'loading') return <p className="je-note">Loading…</p>;
-  if (state.status === 'error') return <p className="je-note">{state.message}</p>;
+  if (state.status === 'loading') {
+    return <LoadState view={state.view} failed={{ text: state.message }} onRetry={state.retry} />;
+  }
   if (state.status === 'missing') return <Missing jobId={jobId} onDiscard={state.discard} />;
   return <Editor jobId={jobId} tabId={tabId} focused={focused} state={state} />;
 }

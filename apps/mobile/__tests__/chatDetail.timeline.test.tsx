@@ -1621,6 +1621,8 @@ describe('working indicator', () => {
 
 describe('empty states', () => {
   it('shows the regular chat empty-art state with no messages, not working', () => {
+    // The server has answered the first page of history, and it was empty.
+    useChatStore.setState((s) => ({ answered: { ...s.answered, c1: true } }));
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'No messages yet')).toBe(true);
   });

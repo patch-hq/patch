@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  useChatStore,
+  useChatHistoryView,
   useModelSwitchStore,
   useBrowserHandoffStore,
   type ChatEventEntry,
@@ -67,7 +67,7 @@ export function Transcript({
   scroll: TranscriptScroll;
 }): React.ReactElement {
   const colors = useTheme();
-  const replaying = useChatStore((s) => s.replaying[chatId] === true);
+  const history = useChatHistoryView(chatId);
   const {
     listRef,
     settled,
@@ -167,7 +167,15 @@ export function Transcript({
         // windowSize covers a handful of screens either side of view; the default (21) pre-mounts the rest of a
         // long chat in the background and visibly slows Android.
         windowSize={5}
-        ListEmptyComponent={working ? undefined : <EmptyTranscript replaying={replaying} />}
+        ListEmptyComponent={
+          working ? undefined : (
+            <EmptyTranscript
+              view={history.view}
+              error={history.error}
+              onRetry={() => getWs().requestHistory(chatId, { force: true })}
+            />
+          )
+        }
         // On an inverted list the header slot is the bottom of the screen: the typing indicator follows the NEWEST message.
         ListHeaderComponent={
           working ||

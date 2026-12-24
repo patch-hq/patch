@@ -6,7 +6,9 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 import { ContextMenu, type ContextMenuAnchor } from '../../components/ContextMenu.js';
 import { openRef } from '../../lib/open.js';
-import { outsideAccessLabel, useChatRowsOf } from '@patch/client';
+import { combineViews, outsideAccessLabel, useChatRowsOf } from '@patch/client';
+import { LoadState } from '../../components/LoadState.js';
+import { useQueryView } from '../../lib/useQueryView.js';
 import type { OutsideAccess } from '@patch/wire/jobs';
 import { useJobsQuery } from '../jobs/list/useJobsQuery.js';
 import { useGroupList, useWebhookWrite } from './hooks.js';
@@ -39,11 +41,16 @@ interface Row {
 }
 
 export function Listening({ on }: { on: ListeningOn }): JSX.Element {
-  const { data, isLoading, error } = useJobsQuery();
+  const jobsRead = useJobsQuery();
+  const { data } = jobsRead;
   const subs = useQuery({
     queryKey: ['webhook-subscriptions'],
     queryFn: () => api.listWebhookSubscriptions(),
   });
+  const jobsView = useQueryView(jobsRead);
+  const subsView = useQueryView(subs);
+  const view = combineViews(jobsView.view, subsView.view);
+  const loaded = data !== undefined && subs.data !== undefined;
   const { groups } = useGroupList();
   const subscriptions = subs.data?.subscriptions ?? [];
   const subChats = useChatRowsOf(subscriptions.map((s) => s.chatId));
@@ -88,13 +95,23 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
   });
   const rows = [...jobRows, ...subRows];
 
-  if (error ?? subs.error) {
-    return <p className="wh-error">Failed to load: {((error ?? subs.error) as Error).message}</p>;
+  if (!loaded) {
+    return (
+      <LoadState
+        view={view}
+        failed={{
+          text: `Failed to load: ${(jobsRead.error ?? (subs.error as Error | null))?.message}`,
+        }}
+        onRetry={() => {
+          jobsView.retry();
+          subsView.retry();
+        }}
+      />
+    );
   }
   return (
     <section className="wh-card" data-testid="wh-listening">
-      {isLoading || subs.isLoading ? <p className="wh-none">Loading…</p> : null}
-      {!isLoading && !subs.isLoading && rows.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="wh-none" data-testid="wh-nobody">
           Nothing is listening
         </p>

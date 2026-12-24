@@ -9,7 +9,14 @@ import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
-import { type ChatRow, type Connection, useChatStore, useReadEverything } from '@patch/client';
+import {
+  type ChatRow,
+  type Connection,
+  useChatHistoryView,
+  useChatStore,
+  useReadEverything,
+} from '@patch/client';
+import { LoadState } from '../components/LoadState.js';
 import { useChatStatus } from '../chat/useChatStatus.js';
 import { AgentRow } from '../components/AgentRow.js';
 import { ChatBar } from '../components/ChatBar.js';
@@ -113,7 +120,7 @@ function ChatPane({
   const pushError = useUiStore((s) => s.pushError);
   const callLive = useVoiceStore((s) => callUpOnChat(s.calls, chatId));
   useReadEverything(useReadAloud, chatId, timeline, callLive);
-  const replaying = useChatStore((s) => s.replaying[chatId] === true);
+  const history = useChatHistoryView(chatId);
 
   // A turned-off Speakers thread loses its composer (spec/06); the Manager's flag leaves its chat usable.
   const disabledThread: boolean = (row.disabled ?? false) && chatId !== SPECIAL_THREAD_IDS.manager;
@@ -245,14 +252,17 @@ function ChatPane({
             >
               <div className="chat-stream-content" ref={contentRef}>
                 {timeline.length === 0 && !showThinking ? (
-                  <EmptyChat
-                    title={replaying ? 'Loading…' : undefined}
-                    line={
-                      !replaying && chatId === SPECIAL_THREAD_IDS.manager
-                        ? MANAGER_EMPTY_LINE
-                        : undefined
-                    }
-                  />
+                  history.view === 'shown' ? (
+                    <EmptyChat
+                      line={chatId === SPECIAL_THREAD_IDS.manager ? MANAGER_EMPTY_LINE : undefined}
+                    />
+                  ) : (
+                    <LoadState
+                      view={history.view}
+                      failed={{ text: history.error ?? '' }}
+                      onRetry={() => ws?.requestHistory(chatId, { force: true })}
+                    />
+                  )
                 ) : (
                   <>
                     <ContinuationDivider row={row} edge="start" />

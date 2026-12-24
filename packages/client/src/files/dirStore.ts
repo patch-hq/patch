@@ -13,6 +13,8 @@ export interface Listing {
   path: string;
   parent: string | null;
   entries: HostFilesEntry[];
+  /** A read has answered: the entries are the host's, not a placeholder. */
+  loaded: boolean;
   loading: boolean;
   error: string | null;
 }
@@ -57,13 +59,21 @@ export const useDirStore = createAccountStore<DirState>((set, get) => {
       set((s) => ({
         lists: {
           ...s.lists,
-          [key]: { path, parent: null, entries: [], ...s.lists[key], loading: true, error: null },
+          [key]: {
+            path,
+            parent: null,
+            entries: [],
+            loaded: false,
+            ...s.lists[key],
+            loading: true,
+            error: null,
+          },
         },
       }));
       try {
         const listing = await api.hostFilesList(hostId, path);
         if (listReads.get(key) === mine) {
-          patchList(key, { ...listing, loading: false });
+          patchList(key, { ...listing, loaded: true, loading: false });
         }
       } catch (err) {
         if (listReads.get(key) === mine) patchList(key, { loading: false, error: messageOf(err) });

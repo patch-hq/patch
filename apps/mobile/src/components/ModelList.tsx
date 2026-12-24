@@ -7,6 +7,7 @@ import { compactModelLabel } from '@patch/wire';
 import {
   modelErrorCopy,
   modelSections,
+  usePushWait,
   useChatStore,
   type HostCatalog,
   type ModelOption,
@@ -19,6 +20,12 @@ import { SearchField } from './ui/SearchField';
 type Entry =
   | { kind: 'header'; key: string; label: string }
   | { kind: 'model'; key: string; model: ModelOption; testID: string };
+
+function ModelsLoading(): React.ReactElement {
+  return (
+    <PopoverNote testID="new-chat-model-loading">{usePushWait('Loading models…')}</PopoverNote>
+  );
+}
 
 export function ModelList({
   hostId,
@@ -91,7 +98,7 @@ export function ModelList({
         onChangeText={setQuery}
       />
       {catalog.status !== 'ready' ? (
-        <PopoverNote testID="new-chat-model-loading">Loading models…</PopoverNote>
+        <ModelsLoading />
       ) : entries.length === 0 ? (
         <PopoverNote testID="new-chat-model-empty">No models match</PopoverNote>
       ) : (

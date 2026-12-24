@@ -220,7 +220,10 @@ it('says Loading… until the history answer lands, then the empty state if noth
   );
   await waitFor(() => expect(historyFramesFor(fake, CHAT)).toHaveLength(1));
   const title = (): string | undefined =>
-    view.container.querySelector('.empty-chat-title')?.textContent ?? undefined;
+    (
+      view.container.querySelector('[data-testid="load-loading"]') ??
+      view.container.querySelector('.empty-chat-title')
+    )?.textContent ?? undefined;
   expect(title()).toBe('Loading…');
 
   expect(useChatStore.getState().replaying[CHAT]).toBe(true);

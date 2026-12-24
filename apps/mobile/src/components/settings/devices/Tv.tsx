@@ -1,10 +1,11 @@
 import React from 'react';
 import { View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { useScreenLoad } from '@patch/client';
 import { api } from '../../../api/rest';
 import { getRoute } from '../../../config';
 import { space } from '../../../lib/theme';
-import { Dot, ErrorLine, Field, Muted, SettingsButton } from '../ui';
+import { Dot, ErrorLine, Field, LoadLine, Muted, SettingsButton } from '../ui';
 import { tvSetupCommands } from '@patch/wire/device-control';
 import { Row } from '../../ui/Row';
 import { reportFailure } from '../../../lib/dialogs';
@@ -16,7 +17,8 @@ type TvState = Awaited<ReturnType<typeof api.tv>>;
  * (write-only) and adding one, which shows the commands that set it up once.
  */
 export function TvSection(): React.ReactElement {
-  const [tv, setTv] = React.useState<TvState | null>(null);
+  const read = useScreenLoad<TvState>('tv', () => api.tv());
+  const tv = read.value ?? null;
   const [error, setError] = React.useState<string | null>(null);
   const [start, setStart] = React.useState('');
   const [end, setEnd] = React.useState('');
@@ -24,17 +26,13 @@ export function TvSection(): React.ReactElement {
   const [name, setName] = React.useState('');
   const [commands, setCommands] = React.useState<string | null>(null);
 
-  const load = React.useCallback((): void => {
-    api
-      .tv()
-      .then((t) => {
-        setTv(t);
-        setStart(t.bedtimeStart);
-        setEnd(t.bedtimeEnd);
-      })
-      .catch((e: Error) => setError(e.message));
-  }, []);
-  React.useEffect(load, [load]);
+  const load = (): void => void read.retry();
+  // What was last read is what the bedtime fields start from.
+  React.useEffect(() => {
+    if (!read.value) return;
+    setStart(read.value.bedtimeStart);
+    setEnd(read.value.bedtimeEnd);
+  }, [read.value]);
 
   const fail = (e: Error): void => setError(e.message);
   const saveBedtime = (): void => {
@@ -86,9 +84,11 @@ export function TvSection(): React.ReactElement {
   return (
     <>
       {tv === null ? (
-        error ? null : (
-          <Muted>Loading…</Muted>
-        )
+        <LoadLine
+          view={read.view}
+          failed={`Could not read the TV settings: ${read.error}`}
+          onRetry={load}
+        />
       ) : (
         <>
           {tv.tvs.length === 0 ? (

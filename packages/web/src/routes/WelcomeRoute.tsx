@@ -17,6 +17,7 @@ import {
   usePreference,
   usePreferencesStore,
   usePresenceStore,
+  usePushWait,
   permissionModeLabel,
 } from '@patch/client';
 import type { JSX } from 'react';
@@ -481,6 +482,15 @@ export function recommendedModels<T extends { id: string }>(
   };
 }
 
+function ModelsLoading(): JSX.Element {
+  const words = usePushWait('Loading models');
+  return (
+    <>
+      <LoaderCircle className="status-spinner" size={14} aria-hidden /> {words}
+    </>
+  );
+}
+
 function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
   const preferences = usePreference((p) => p);
   const value = preferences.defaultModel;
@@ -541,7 +551,7 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
       {loading ? (
         <div className="welcome-note" data-testid="welcome-model-loading">
           <p>
-            <LoaderCircle className="status-spinner" size={14} aria-hidden /> Loading models
+            <ModelsLoading />
           </p>
         </div>
       ) : null}

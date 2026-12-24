@@ -9,7 +9,9 @@ import { formatWhen } from '../../lib/formatDateTime.js';
 import { describeApiError } from '../jobs/editor/describeApiError.js';
 import { CopyIcon } from './CopyIcon.js';
 import { count, oneLine, prettyBody, startOfToday } from './model.js';
+import { LoadState } from '../../components/LoadState.js';
 import { Tag } from '../../components/Tag.js';
+import { useQueryView } from '../../lib/useQueryView.js';
 
 export type LogOf = { address: string } | { group: string };
 
@@ -50,13 +52,22 @@ function Woke({ reached }: { reached: readonly WebhookReached[] }): JSX.Element 
 }
 
 function Detail({ id }: { id: string }): JSX.Element {
-  const { data, error } = useQuery({
+  const read = useQuery({
     queryKey: ['webhook-request', id],
     queryFn: () => api.webhookRequest(id),
   });
+  const { data } = read;
+  const { view, retry } = useQueryView(read);
   const json = useRef<HTMLPreElement>(null);
-  if (error) return <div className="wh-detail wh-error">{describeApiError(error)}</div>;
-  if (!data) return <div className="wh-detail wh-none">Loading…</div>;
+  if (!data) {
+    return (
+      <LoadState
+        view={view}
+        failed={{ text: read.error ? describeApiError(read.error) : '' }}
+        onRetry={retry}
+      />
+    );
+  }
   const text = prettyBody(data.body);
   return (
     <div className="wh-detail" data-testid="wh-request-detail">
@@ -147,6 +158,9 @@ export function RequestLog({ of }: { of: LogOf }): JSX.Element {
     enabled: filter !== '',
   });
 
+  const logView = useQueryView(log);
+  // A refused filter is said beside the box it was typed in; only a down link says something else.
+  const filterRefused = log.isError && logView.view !== 'waiting';
   const requests = log.data?.pages.flatMap((p) => p.requests) ?? [];
   const matching = log.data?.pages[0]?.total;
   const total = filter === '' ? matching : all.data?.total;
@@ -174,15 +188,21 @@ export function RequestLog({ of }: { of: LogOf }): JSX.Element {
             </b>
           </div>
         ) : null}
-        {log.isError ? (
+        {filterRefused ? (
           <div className="wh-try wh-error" data-testid="wh-filter-error">
             {describeApiError(log.error)}
           </div>
         ) : null}
       </div>
       <section className="wh-evs" data-testid="wh-requests">
-        {log.isPending ? <p className="wh-none">Loading…</p> : null}
-        {!log.isPending && requests.length === 0 && !log.isError ? (
+        {!log.data && !filterRefused ? (
+          <LoadState
+            view={logView.view}
+            failed={{ text: log.error ? describeApiError(log.error) : '' }}
+            onRetry={logView.retry}
+          />
+        ) : null}
+        {log.data && requests.length === 0 ? (
           <p className="wh-none" data-testid="wh-no-requests">
             {filter ? 'No requests match' : 'No requests yet'}
           </p>

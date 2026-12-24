@@ -188,7 +188,11 @@ export default function JobEditor(): React.ReactElement {
       </View>
 
       {loading ? (
-        <NotLoaded error={editor.error} />
+        <NotLoaded
+          view={editor.view}
+          error={editor.view === 'failed' ? editor.error : null}
+          onRetry={() => void editor.retry()}
+        />
       ) : (
         <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxxl }}>
           <IdentityFields draft={draft} update={update} groups={buildGroupOptions(lookups.jobs)} />

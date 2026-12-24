@@ -1,4 +1,4 @@
-import { fileKey, useDirStore, useFavourites } from '@patch/client';
+import { fileKey, useDirStore, useFavourites, useHostAway, useLoadView } from '@patch/client';
 import { ChevronDown, ChevronRight, File, Folder } from 'lucide-react';
 import {
   useEffect,
@@ -11,6 +11,7 @@ import {
   type MouseEvent,
 } from 'react';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '../../components/ContextMenu.js';
+import { LoadState } from '../../components/LoadState.js';
 import { focusedRef } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { openFile } from '../openFile.js';
@@ -71,7 +72,13 @@ export function FileTree({ hostId, root }: { hostId: string; root: string }): JS
   const editing = useEditingPaths(hostId);
   const folders = useFavourites(hostId, 'dir');
   const files = useFavourites(hostId, 'file');
-  const unlisted = useDirStore((s) => s.lists[fileKey(hostId, root)]?.error ?? null);
+  const listing = useDirStore((s) => s.lists[fileKey(hostId, root)]);
+  const listed = useLoadView({
+    hasValue: listing?.loaded === true,
+    pending: !listing || listing.loading,
+    error: listing?.error ?? null,
+  });
+  const away = useHostAway(hostId);
   const current = useLayoutStore((s) => {
     const ref = focusedRef(s);
     return ref.kind === 'file' && ref.hostId === hostId ? ref.path : null;
@@ -176,9 +183,14 @@ export function FileTree({ hostId, root }: { hostId: string; root: string }): JS
       }}
       onKeyDown={onKeyDown}
     >
-      {unlisted !== null && rows.length === 0 ? (
-        <div className="fx-unlisted" role="status" data-testid="file-tree-unlisted">
-          {unlisted}
+      {listed !== 'shown' && rows.length === 0 ? (
+        <div className="fx-unlisted" data-testid="file-tree-unlisted">
+          <LoadState
+            view={listed}
+            failed={{ text: listing?.error ?? '' }}
+            away={away}
+            onRetry={() => void useDirStore.getState().list(hostId, root)}
+          />
         </div>
       ) : null}
       <div role="presentation" style={{ height: rows.length * ROW_HEIGHT, position: 'relative' }}>

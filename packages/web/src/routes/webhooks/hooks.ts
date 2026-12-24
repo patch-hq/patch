@@ -3,6 +3,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { errorCopy } from '@patch/wire';
+import type { LoadView } from '@patch/client';
+import { useQueryView } from '../../lib/useQueryView.js';
 import type { WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -12,24 +14,40 @@ export function useAddressList(): {
   addresses: readonly WebhookAddressView[];
   loaded: boolean;
   error: Error | null;
+  view: LoadView;
+  retry(): void;
 } {
-  const { data, isSuccess, error } = useQuery({
+  const read = useQuery({
     queryKey: ['addresses'],
     queryFn: () => api.listAddresses(),
   });
-  return { addresses: data?.addresses ?? [], loaded: isSuccess, error: error as Error | null };
+  const { data, isSuccess, error } = read;
+  return {
+    addresses: data?.addresses ?? [],
+    loaded: isSuccess,
+    error: error as Error | null,
+    ...useQueryView(read),
+  };
 }
 
 export function useGroupList(): {
   groups: readonly WebhookGroupView[];
   loaded: boolean;
   error: Error | null;
+  view: LoadView;
+  retry(): void;
 } {
-  const { data, isSuccess, error } = useQuery({
+  const read = useQuery({
     queryKey: ['webhook-groups'],
     queryFn: () => api.listWebhookGroups(),
   });
-  return { groups: data?.groups ?? [], loaded: isSuccess, error: error as Error | null };
+  const { data, isSuccess, error } = read;
+  return {
+    groups: data?.groups ?? [],
+    loaded: isSuccess,
+    error: error as Error | null,
+    ...useQueryView(read),
+  };
 }
 
 /** A write that refreshes the lists and says why it failed, as a toast. */

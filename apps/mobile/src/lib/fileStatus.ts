@@ -1,7 +1,6 @@
 // The status line under a file (spec/15 § Files): one thing at a time, the most pressing first.
 
 export interface StatusInput {
-  error: string | null;
   saveError: string | null;
   conflict: boolean;
   saving: boolean;
@@ -20,7 +19,6 @@ export interface FileStatusLine {
 
 export function fileStatus(s: StatusInput): FileStatusLine {
   if (s.saveError) return { text: `Not saved: ${s.saveError}`, problem: true, live: false };
-  if (s.error) return { text: `Not read: ${s.error}`, problem: true, live: false };
   if (s.conflict) {
     return { text: 'Changed on disk — the differences are shown', problem: true, live: false };
   }

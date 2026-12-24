@@ -34,7 +34,8 @@ import { VOICE_AGENT_PROVIDER_LABEL, speakersRecognised } from '@patch/wire/audi
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { recordVoiceSample, VOICE_SAMPLE_SECONDS } from '../../lib/voiceSample.js';
-import { Disclosure, Note, Pills, Row } from './ui.js';
+import { Disclosure, LoadNote, Note, Pills, Row } from './ui.js';
+import { useScreenLoad } from '@patch/client';
 import { PromptRow } from './PromptRow.js';
 import { count } from '@patch/wire';
 
@@ -207,30 +208,32 @@ function CutOffRow({ threshold }: { threshold: number }): JSX.Element {
   );
 }
 
+/** The recent voices, read when the list opens: shared by the list and by the picker that names one. */
+const useRecentVoices = (): ReturnType<typeof useScreenLoad<RecentVoice[]>> =>
+  useScreenLoad('recent-voices', async () => {
+    try {
+      return (await api.recentVoices()).recent;
+    } catch (e) {
+      throw new Error(problemText(e));
+    }
+  });
+
 /** The last voices heard: when, who Patch took each for, and how close the match was. */
 function RecentVoicesList({ profiles }: { profiles: VoiceProfile[] }): JSX.Element {
-  const [state, setState] = useState<
-    { kind: 'loading' } | { kind: 'ok'; recent: RecentVoice[] } | { kind: 'error'; message: string }
-  >({ kind: 'loading' });
-  useEffect(() => {
-    let live = true;
-    api
-      .recentVoices()
-      .then((r) => {
-        if (live) setState({ kind: 'ok', recent: r.recent });
-      })
-      .catch((e: unknown) => {
-        if (live) setState({ kind: 'error', message: problemText(e) });
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
-  if (state.kind === 'loading') return <Row title="Loading…" />;
-  if (state.kind === 'error') return <Note testid="voice-recent-error">{state.message}</Note>;
+  const recent = useRecentVoices();
+  if (recent.value === undefined) {
+    return (
+      <LoadNote
+        view={recent.view}
+        testid={recent.view === 'failed' ? 'voice-recent-error' : undefined}
+        failed={`${recent.error}`}
+        onRetry={() => void recent.retry()}
+      />
+    );
+  }
   return (
     <>
-      {state.recent.map((v) => {
+      {recent.value.map((v) => {
         const who = profiles.find((p) => p.id === v.matchedProfileId)?.name;
         return (
           <Row key={v.id} title={who ?? 'No match'} testid={`voice-recent-${v.id}`}>
@@ -375,31 +378,19 @@ function RecentVoices({
   all: VoiceProfile[];
   onPick: (v: RecentVoice) => Promise<void>;
 }): JSX.Element {
-  const [state, setState] = useState<
-    | { kind: 'idle' }
-    | { kind: 'loading' }
-    | { kind: 'ok'; recent: RecentVoice[] }
-    | { kind: 'error'; message: string }
-  >({ kind: 'idle' });
+  const recent = useRecentVoices();
   const [used, setUsed] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    let live = true;
-    setState({ kind: 'loading' });
-    api
-      .recentVoices()
-      .then((r) => {
-        if (live) setState({ kind: 'ok', recent: r.recent });
-      })
-      .catch((e: unknown) => {
-        if (live) setState({ kind: 'error', message: problemText(e) });
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
-  if (state.kind === 'idle' || state.kind === 'loading') return <Note>Loading…</Note>;
-  if (state.kind === 'error') return <Note testid="voice-recent-error">{state.message}</Note>;
-  if (state.recent.length === 0) {
+  if (recent.value === undefined) {
+    return (
+      <LoadNote
+        view={recent.view}
+        testid={recent.view === 'failed' ? 'voice-recent-error' : undefined}
+        failed={`${recent.error}`}
+        onRetry={() => void recent.retry()}
+      />
+    );
+  }
+  if (recent.value.length === 0) {
     return (
       <Note testid="voice-recent-empty">
         Nothing heard yet. Talk to a voice device, then come back here.
@@ -409,7 +400,7 @@ function RecentVoices({
   const nameOf = (id?: string): string | undefined => all.find((p) => p.id === id)?.name;
   return (
     <div className="set-list" data-testid="voice-recent">
-      {state.recent.map((v) => (
+      {recent.value.map((v) => (
         <Row
           key={v.id}
           title={v.text ? `"${v.text}"` : '(no words caught)'}

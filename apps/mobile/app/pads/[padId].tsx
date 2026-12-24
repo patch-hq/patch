@@ -34,6 +34,7 @@ import {
   useChatStore,
   useLaneChanges,
   useLinkDown,
+  useLoad,
   usePresenceStore,
 } from '@patch/client';
 import { NotLoaded } from '../../src/components/NotLoaded';
@@ -68,7 +69,7 @@ export default function PadScreen(): React.ReactElement {
   const router = useRouter();
   const { padId } = useLocalSearchParams<{ padId: string }>();
   const goBack = useGoBack('/pads' as Href);
-  const copy = padCopy(padId).use();
+  const copy = useLoad(padCopy(padId));
   const [name, setName] = React.useState<string | null>(null);
   const [frameError, setFrameError] = React.useState<string | null>(null);
   const webView = React.useRef<React.ComponentRef<typeof WebView>>(null);
@@ -165,13 +166,11 @@ export default function PadScreen(): React.ReactElement {
             Pad
           </Text>
         </View>
-        {copy.error ? (
-          <Text testID="pad-error" style={{ color: colors.red, padding: space.md }}>
-            Failed to load this pad: {copy.error}
-          </Text>
-        ) : (
-          <NotLoaded />
-        )}
+        <NotLoaded
+          view={copy.view}
+          error={copy.view === 'failed' ? `Failed to load this pad: ${copy.error}` : null}
+          onRetry={() => void copy.retry()}
+        />
       </View>
     );
   }
@@ -265,7 +264,7 @@ export default function PadScreen(): React.ReactElement {
           relay.
         </Text>
       ) : offline && (frameError !== null || !hasOpenedPad(padId)) ? (
-        <NotLoaded />
+        <NotLoaded view="waiting" />
       ) : frameError !== null ? (
         <Text testID="pad-frame-error" style={{ color: colors.red, padding: space.md }}>
           The Pad editor failed to load: {frameError}

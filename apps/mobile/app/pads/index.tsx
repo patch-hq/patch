@@ -5,7 +5,7 @@ import React from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { ArrowLeft, Layers, Plus } from 'lucide-react-native';
-import { padsCopy } from '@patch/client';
+import { padsCopy, useLoad } from '@patch/client';
 import { NotLoaded } from '../../src/components/NotLoaded';
 import { useRosterRows } from '../../src/stores/rosterIndex';
 import { useGoBack } from '../../src/lib/goBack';
@@ -21,7 +21,7 @@ export default function PadsScreen(): React.ReactElement {
   const router = useRouter();
   const goBack = useGoBack('/(tabs)/jobs');
   const chats = useRosterRows();
-  const copy = padsCopy().use();
+  const copy = useLoad(padsCopy());
   const pads = copy.value?.pads ?? null;
   const [query, setQuery] = React.useState('');
 
@@ -94,13 +94,11 @@ export default function PadsScreen(): React.ReactElement {
       ) : null}
       <ScrollView contentContainerStyle={{ padding: space.md, paddingBottom: space.md }}>
         {pads === null ? (
-          copy.error ? (
-            <Text testID="pads-error" style={{ color: colors.red }}>
-              Failed to load pads: {copy.error}
-            </Text>
-          ) : (
-            <NotLoaded />
-          )
+          <NotLoaded
+            view={copy.view}
+            error={copy.view === 'failed' ? `Failed to load pads: ${copy.error}` : null}
+            onRetry={() => void copy.retry()}
+          />
         ) : groups.length === 0 ? (
           <Text testID="pads-empty" style={{ color: colors.ink3 }}>
             {query

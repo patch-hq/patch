@@ -10,3 +10,4 @@ export * from './types.js';
 export * from './window.js';
 export type { QueueRefusal } from './draft.js';
 export type { TurnAttempt, VoiceHandoffView } from '@patch/wire/rows';
+export * from './historyView.js';

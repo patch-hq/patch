@@ -8,14 +8,14 @@ import { knownProviderKeys, voiceLimitFor } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { ProviderKeyRow } from './ProviderKeyRow.js';
 import { WorkspaceForm } from './WorkspaceForm.js';
-import { Note } from './ui.js';
+import { SettingsWait } from './ui.js';
 
 export function ProviderKeysRows(): JSX.Element {
   const shared = usePreferencesStore((s) => s.shared);
   const reachable = usePresenceStore((s) => s.connection) === 'connected';
   const hosts = usePresenceStore((s) => s.hosts);
   const hostInfo = Object.values(hosts).flatMap((h) => (h.host ? [h.host] : []));
-  if (shared === null) return <Note testid="providers-keys-loading">Loading…</Note>;
+  if (shared === null) return <SettingsWait testid="providers-keys-loading" />;
   return (
     <>
       {knownProviderKeys(shared.secrets.providerKeys).map((k) => (

@@ -3,10 +3,11 @@
 
 import React from 'react';
 import { Text, View } from 'react-native';
+import { useScreenLoad } from '@patch/client';
 import { api } from '../../api/rest';
 import { fonts, space, typography, useTheme } from '../../lib/theme';
 import { NoticeRow } from './hostText';
-import { ErrorLine, Muted, SettingsButton } from './ui';
+import { ErrorLine, LoadLine, Muted, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 
 /** The server's refusal, said in words rather than as a code. */
@@ -44,9 +45,12 @@ type Loaded<T> =
  */
 export function AddHost({ onClose }: { onClose: () => void }): React.ReactElement {
   const theme = useTheme();
-  const [platforms, setPlatforms] = React.useState<
-    Loaded<{ value: 'macos' | 'linux'; label: string }[]>
-  >({ state: 'loading' });
+  const manifest = useScreenLoad('host-manifest', async () => {
+    const m = await api.hostManifest();
+    const published = Array.isArray(m.artifacts) ? m.artifacts : [];
+    return osOptionsFrom(published.map((a) => a.target));
+  });
+  const platforms = manifest.value;
   const [command, setCommand] = React.useState<Loaded<string>>({ state: 'loading' });
   const [code, setCode] = React.useState<Loaded<string>>({ state: 'loading' });
 
@@ -59,50 +63,46 @@ export function AddHost({ onClose }: { onClose: () => void }): React.ReactElemen
   }, []);
 
   React.useEffect(() => {
+    const chosen = platforms?.[0];
+    if (!chosen) return;
     let live = true;
+    mintCode();
     void api
-      .hostManifest()
-      .then((m) => {
-        if (!live) return;
-        const published = Array.isArray(m.artifacts) ? m.artifacts : [];
-        const options = osOptionsFrom(published.map((a) => a.target));
-        setPlatforms({ state: 'ok', value: options });
-        const chosen = options[0];
-        if (!chosen) return;
-        mintCode();
-        void api
-          .hostInstallCommand(chosen.value)
-          .then((r) => live && setCommand({ state: 'ok', value: r.command }))
-          .catch((e: Error) => live && setCommand({ state: 'error', error: e.message }));
-      })
-      .catch((e: Error) => live && setPlatforms({ state: 'error', error: e.message }));
+      .hostInstallCommand(chosen.value)
+      .then((r) => live && setCommand({ state: 'ok', value: r.command }))
+      .catch((e: Error) => live && setCommand({ state: 'error', error: e.message }));
     return () => {
       live = false;
     };
-  }, [mintCode]);
+  }, [platforms, mintCode]);
 
   // Codes last five minutes; re-mint just before that while one is on screen.
-  const showingCode = platforms.state === 'ok' && platforms.value.length > 0;
+  const showingCode = platforms !== undefined && platforms.length > 0;
   React.useEffect(() => {
     if (!showingCode) return;
     const timer = setInterval(mintCode, 4.5 * 60 * 1000);
     return () => clearInterval(timer);
   }, [showingCode, mintCode]);
 
-  const nothingPublished =
-    platforms.state === 'error' || (platforms.state === 'ok' && platforms.value.length === 0);
+  const nothingPublished = platforms !== undefined && platforms.length === 0;
 
   return (
     <>
-      {platforms.state === 'loading' ? <NoticeRow text="…" /> : null}
+      {platforms === undefined ? (
+        <LoadLine
+          view={manifest.view}
+          failed={`Could not read the published host builds: ${manifest.error}`}
+          onRetry={() => void manifest.retry()}
+        />
+      ) : null}
       {nothingPublished ? (
         <NoticeRow testID="add-host-error" text="No host build has been published yet" />
       ) : null}
-      {platforms.state === 'ok' && platforms.value.length > 0 ? (
+      {platforms !== undefined && platforms.length > 0 ? (
         <>
           <Row
             title="Run on the new host"
-            subtitle={`Builds: ${platforms.value.map((o) => o.label).join(', ')}`}
+            subtitle={`Builds: ${platforms.map((o) => o.label).join(', ')}`}
             subtitleTestID="add-host-platforms"
             stack
           >

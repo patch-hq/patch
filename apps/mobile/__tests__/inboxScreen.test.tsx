@@ -235,7 +235,7 @@ describe('Inbox screen', () => {
     seedChats({ c1: waiting('c1', 'Morning email', 10) });
     useChatStore.setState({ timelines: {} });
     const r = await open();
-    expect(hasText(get(r, 'inbox-loading'), 'Loading…')).toBe(true);
+    expect(hasText(get(r, 'not-loaded'), 'Loading…')).toBe(true);
   });
 
   it('says nothing is waiting, with no count and no toggle', async () => {
@@ -285,6 +285,6 @@ describe('Report screen', () => {
     const r = renderRN(<ReportScreen />);
     mounted.push(r);
     await flush();
-    expect(hasText(get(r, 'report-load-error'), 'offline')).toBe(true);
+    expect(hasText(get(r, 'not-loaded'), 'offline')).toBe(true);
   });
 });
