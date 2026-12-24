@@ -120,6 +120,15 @@ export class Outbox {
     return this.list().filter((e): e is OutboxEntry => e.kind === 'turn');
   }
 
+  /** What goes before `localId` in its lane, earliest first: it is sent only once these are gone. */
+  ahead(lane: string, localId: string): QueueEntry[] {
+    const own = this.get(lane, localId);
+    if (!own) return [];
+    return [...(this.lanes.get(lane)?.values() ?? [])]
+      .filter((e) => e.at < own.at)
+      .sort((a, b) => a.at - b.at);
+  }
+
   list(): QueueEntry[] {
     return [...this.lanes.values()].flatMap((lane) => [...lane.values()]);
   }

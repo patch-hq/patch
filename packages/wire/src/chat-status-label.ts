@@ -28,6 +28,7 @@ export const DELIVERY_WORDS = {
   sending: 'Sending…',
   link: 'Sends when you’re back online',
   updating: 'Sends after the update',
+  behind: 'Sends after the message above',
 } as const;
 
 export const deliveryHostWords = (hostName: string): string => `Sends when ${hostName} is back`;

@@ -14,6 +14,7 @@ const state = (s: Partial<DeliveryState>): DeliveryState => ({
   line: null,
   detail: null,
   upload: null,
+  retryable: true,
   ...s,
 });
 
@@ -25,6 +26,14 @@ describe('DeliveryLine', () => {
     expect(screen.getByTestId('delivery-pending')).toHaveTextContent(
       /^Sends when Mac is backRetry$/,
     );
+  });
+
+  it('says it sends after the message above with nothing to press', () => {
+    draw(state({ line: 'Sends after the message above', retryable: false }));
+    expect(screen.getByTestId('delivery-pending')).toHaveTextContent(
+      /^Sends after the message above$/,
+    );
+    expect(screen.queryByTestId('delivery-retry-now')).toBeNull();
   });
 
   it('says Sending… with Retry, and Retry sends it again under its own id', () => {

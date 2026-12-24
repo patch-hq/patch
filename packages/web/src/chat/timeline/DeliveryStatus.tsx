@@ -65,14 +65,16 @@ export function DeliveryLine({
         </span>
       ) : null}
       {state.line}
-      <button
-        type="button"
-        className="delivery-retry"
-        data-testid="delivery-retry-now"
-        onClick={() => sendAgain(chatId, localId)}
-      >
-        Retry
-      </button>
+      {state.retryable ? (
+        <button
+          type="button"
+          className="delivery-retry"
+          data-testid="delivery-retry-now"
+          onClick={() => sendAgain(chatId, localId)}
+        >
+          Retry
+        </button>
+      ) : null}
     </div>
   );
 }

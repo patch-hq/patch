@@ -20,9 +20,11 @@ export interface DeliveryState {
   detail: string | null;
   /** Files out of the total are on the server; `failed` is the upload that did not make it. */
   upload: { done: number; total: number; failed: boolean } | null;
+  /** Whether pressing Retry on its line would do something: not while it waits only for the message above. */
+  retryable: boolean;
 }
 
-const NONE = { line: null, detail: null, upload: null } as const;
+const NONE = { line: null, detail: null, upload: null, retryable: false } as const;
 
 /** How long a handed-over message may go unanswered before it is said to be sending: a send the server confirms at once says nothing. */
 export const SENDING_AFTER_MS = 1000;
@@ -53,7 +55,8 @@ function holdLine(status: StatusLine | null, hostName: string | null): string | 
 
 /**
  * The state of the message `entry` stands for, or of a message the outbox has handed over: `queued` is the
- * server holding it behind a running turn or an away host. Pure; the hook feeds it.
+ * server holding it behind a running turn or an away host; `blocked` is an earlier entry of its lane showing a line
+ * of its own, which the entry waits for when nothing else explains it. Pure; the hook feeds it.
  */
 export function deliveryStateOf(
   entry: QueueEntry | undefined,
@@ -61,6 +64,7 @@ export function deliveryStateOf(
   status: StatusLine | null,
   hostName: string | null,
   now: number,
+  blocked = false,
 ): DeliveryState {
   if (entry?.kind === 'turn') {
     const done = entry.files.filter((f) => f.ref).length;
@@ -72,6 +76,7 @@ export function deliveryStateOf(
         line: notSentText(entry, now),
         detail: notSentDetail(entry),
         upload: upload.failed ? upload : null,
+        retryable: false,
       };
     }
     if (phase === 'uploading') return { phase, ...NONE, upload };
@@ -79,12 +84,16 @@ export function deliveryStateOf(
     return { phase: 'delivered', ...NONE };
   }
   const line = holdLine(status, hostName);
-  if (line !== null) return { phase: 'waiting', ...NONE, line };
+  if (line !== null) return { phase: 'waiting', ...NONE, line, retryable: true };
   if (!entry) return { phase: 'delivered', ...NONE };
+  if (blocked && entry.handedAt === undefined) {
+    return { phase: 'waiting', ...NONE, line: DELIVERY_WORDS.behind };
+  }
   return {
     phase: 'sending',
     ...NONE,
     line: unansweredSince(entry, now) ? DELIVERY_WORDS.sending : null,
+    retryable: true,
   };
 }
 
@@ -117,13 +126,24 @@ export function useDeliveryState(chatId: string, localId: string): DeliveryState
   );
   const status = useStatusLine(chatStatus);
   const hostName = useHostName(hostId);
+  const above = useMemo(() => outbox.ahead(chatId, localId), [chatId, localId, v]);
   const [, tick] = useState(0);
-  const due = entry ? nextChangeAt(entry, Date.now()) : null;
-  // A message says Sending… a second after it was handed over and turns to not sent at its hour, so it is drawn again then.
+  const now = Date.now();
+  const blocked = above.some(
+    (e) =>
+      phaseOf(e, now) === 'notSent' ||
+      deliveryStateOf(e, false, status, hostName, now).line !== null,
+  );
+  const due = [entry, ...above].reduce<number | null>((soonest, e) => {
+    const at = e ? nextChangeAt(e, now) : null;
+    return at !== null && (soonest === null || at < soonest) ? at : soonest;
+  }, null);
+  // A message says Sending… a second after it was handed over and turns to not sent at its hour, as does the one
+  // it may wait for, so it is drawn again then.
   useEffect(() => {
     if (due === null) return;
     const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, due - Date.now()) + 1);
     return () => clearTimeout(timer);
   }, [due]);
-  return deliveryStateOf(entry, queued, status, hostName, Date.now());
+  return deliveryStateOf(entry, queued, status, hostName, now, blocked);
 }

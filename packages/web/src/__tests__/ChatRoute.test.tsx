@@ -2553,6 +2553,22 @@ describe('ChatRoute regression', () => {
       await waitFor(() => expect(lastSent(send)).toMatchObject({ localId: next }));
     });
 
+    it('says the message behind a stuck one sends after the message above, and clears when that one is discarded', async () => {
+      const send = vi.fn();
+      seedChat('c-rt3', []);
+      setActiveWs({ send, requestHistory() {} } as unknown as Parameters<
+        typeof ChatRoute
+      >[0]['ws']);
+      const first = (await sendMessage('c-rt3', 'first'))!;
+      outbox.refuse('c-rt3', first, 'Folder not found');
+      await sendMessage('c-rt3', 'second');
+      renderChat('c-rt3');
+      expect(await screen.findByText('Sends after the message above')).toBeInTheDocument();
+      expect(screen.queryAllByTestId('delivery-retry-now')).toHaveLength(0);
+      fireEvent.click(screen.getByTestId('delivery-discard'));
+      await waitFor(() => expect(screen.queryByText('Sends after the message above')).toBeNull());
+    });
+
     it('shows a retry past its hour as not sent with Send again and Discard, and later messages wait behind it', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       try {

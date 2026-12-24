@@ -46,6 +46,32 @@ describe('deliveryStateOf', () => {
     });
   });
 
+  it('says a message not yet handed over sends after the one above, with nothing to press, unless the link or host explains it', () => {
+    const waiting = turn();
+    expect(deliveryStateOf(waiting, false, null, null, now, true)).toEqual({
+      phase: 'waiting',
+      line: 'Sends after the message above',
+      detail: null,
+      upload: null,
+      retryable: false,
+    });
+    expect(deliveryStateOf(waiting, false, null, null, now, false)).toMatchObject({
+      phase: 'sending',
+      line: null,
+    });
+    expect(deliveryStateOf(waiting, false, link('offline'), null, now, true)).toMatchObject({
+      line: 'Sends when you’re back online',
+      retryable: true,
+    });
+    expect(
+      deliveryStateOf(turn({ handedAt: now }), false, null, null, now + 5000, true),
+    ).toMatchObject({
+      phase: 'sending',
+      line: 'Sending…',
+      retryable: true,
+    });
+  });
+
   it('says what it waits for rather than Sending… when the link is down', () => {
     expect(
       deliveryStateOf(turn({ handedAt: now }), false, link('offline'), null, now + 5000),
@@ -213,6 +239,61 @@ describe('useDeliveryState', () => {
     expect(statusLine({ connection: 'reconnecting', ...facts, updating: true }, null)?.kind).toBe(
       'updating',
     );
+    act(() => root.unmount());
+  });
+});
+
+describe('a message behind one that shows a line of its own', () => {
+  const facts = { c: 'c1' };
+  const probe = (localId: string) => {
+    const seen = { state: undefined as unknown as ReturnType<typeof useDeliveryState> };
+    const Probe = (): null => {
+      seen.state = useDeliveryState(facts.c, localId);
+      return null;
+    };
+    let root!: ReturnType<typeof create>;
+    act(() => {
+      root = create(createElement(Probe));
+    });
+    return { seen, root };
+  };
+  const turnOf = (text: string) =>
+    outbox.enqueue({ chatId: 'c1', text, files: [], disabledTools: [] });
+
+  beforeEach(() => {
+    memory.clear();
+    usePresenceStore.setState(usePresenceStore.getInitialState(), true);
+    usePresenceStore.setState({ connection: 'connected', hostOnline: true });
+    useChatStore.setState({ timelines: {} });
+    seedChats({ c1: newRow('c1', 'h1', '/f') });
+  });
+  afterEach(() => {
+    for (const e of outbox.turns()) outbox.discard(e.chatId, e.localId);
+  });
+
+  it('says it sends after the message above, and clears when that one is discarded', async () => {
+    const first = await turnOf('one');
+    outbox.refuse('c1', first, 'Folder not found');
+    const second = await turnOf('two');
+    const { seen, root } = probe(second);
+    expect(seen.state).toMatchObject({
+      phase: 'waiting',
+      line: 'Sends after the message above',
+      retryable: false,
+    });
+    act(() => outbox.discard('c1', first));
+    expect(seen.state.line).not.toBe('Sends after the message above');
+    act(() => root.unmount());
+  });
+
+  it('says nothing for a message whose neighbour is merely sent at once, and clears when the one above is confirmed', async () => {
+    const first = await turnOf('one');
+    const second = await turnOf('two');
+    const { seen, root } = probe(second);
+    expect(seen.state.line).toBeNull();
+    outbox.refuse('c1', first, 'no');
+    act(() => outbox.ack('c1', first));
+    expect(seen.state.line).toBeNull();
     act(() => root.unmount());
   });
 });

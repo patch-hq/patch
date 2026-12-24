@@ -124,14 +124,16 @@ function DeliveryLine({
       <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
         {state.line}
       </Text>
-      <Pressable
-        testID="delivery-retry-now"
-        accessibilityRole="button"
-        onPress={() => sendAgain(chatId, localId)}
-        hitSlop={8}
-      >
-        <Text style={{ color: colors.ink, fontSize: textMin, fontWeight: '600' }}>Retry</Text>
-      </Pressable>
+      {state.retryable ? (
+        <Pressable
+          testID="delivery-retry-now"
+          accessibilityRole="button"
+          onPress={() => sendAgain(chatId, localId)}
+          hitSlop={8}
+        >
+          <Text style={{ color: colors.ink, fontSize: textMin, fontWeight: '600' }}>Retry</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

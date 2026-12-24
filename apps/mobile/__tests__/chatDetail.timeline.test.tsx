@@ -648,6 +648,28 @@ describe('delivery status (spec/12 § Host-offline UX)', () => {
     });
   });
 
+  it('says it sends after the message above, with no Retry, under a message behind a stuck one', () => {
+    const stuck = {
+      kind: 'turn',
+      chatId: 'c1',
+      localId: 'L0',
+      text: 'first',
+      files: [],
+      disabledTools: [],
+      promoted: true,
+      at: 1,
+      failure: { stage: 'send', message: 'Folder not found' },
+    };
+    held();
+    vi.spyOn(outbox, 'ahead').mockReturnValue([stuck] as never);
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
+    const r = renderRN(<ChatDetailScreen />);
+    expect(textOf(findHost(r.root, byTestId('delivery-pending')))).toBe(
+      'Sends after the message above',
+    );
+    expect(() => findHost(r.root, byTestId('delivery-retry-now'))).toThrow();
+  });
+
   it('says nothing under a message on its way with nothing to wait for', () => {
     held();
     useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
