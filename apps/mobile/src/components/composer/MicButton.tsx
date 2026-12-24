@@ -29,12 +29,13 @@ const PRESS_RETENTION = 80;
 export function MicButton({
   dictation,
   shown,
-  disabled,
+  disabled: cannotStart,
   disabledReason,
 }: {
   dictation: ReturnType<typeof useDictation>;
   /** Hidden while dictation is not enabled; the menu stays mounted so a press in flight can finish. */
   shown: boolean;
+  /** No host to dictate to. A recording already going can still be stopped. */
   disabled: boolean;
   disabledReason: string | null;
 }): React.ReactElement {
@@ -44,6 +45,7 @@ export function MicButton({
   const menu = usePopover();
   const { micState, dictModeOn } = dictation;
   const listening = micState === 'recording' || dictModeOn;
+  const disabled = cannotStart && !listening;
   return (
     <>
       {shown ? (
