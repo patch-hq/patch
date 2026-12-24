@@ -9,8 +9,9 @@
 import { randomUUID } from 'node:crypto';
 import type { CredentialKind, CredentialResponseEvent, WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
+import { deadline } from './deadline.js';
 
-/** How long a connected server has to answer. */
+/** How long a connected server has to answer, from the ask going out. */
 const ANSWER_TIMEOUT_MS = 30_000;
 
 /** Asks out to the server at once; the rest wait their turn, so a crowd of turns waking together does not arrive together. */
@@ -40,9 +41,12 @@ interface Pending {
   request: WireEvent;
   resolve: (credential: Credential) => void;
   reject: (err: Error) => void;
-  timer?: ReturnType<typeof setTimeout>;
+  /** Stops the deadline; set once the ask is out to the server. */
+  cancel?: () => void;
   /** Out to the server, so it holds one of the places. */
   sent: boolean;
+  /** For the log when it fails: what it is, when it joined the queue and when it last went out. */
+  about: { kind: CredentialKind; purpose: string; queuedAt: number; sentAt?: number };
 }
 
 export class CredentialBroker {
@@ -78,12 +82,11 @@ export class CredentialBroker {
       ...(use.renew ? { renew: true } : {}),
     };
     return new Promise((resolve, reject) => {
-      const entry: Pending = { request, resolve, reject, sent: false };
+      const about = { kind, purpose: use.purpose, queuedAt: Date.now() };
+      const entry: Pending = { request, resolve, reject, sent: false, about };
       this.pending.set(requestId, entry);
-      if (this.o.isOnline()) {
-        this.arm(requestId, entry);
-        this.drain();
-      } else
+      if (this.o.isOnline()) this.drain();
+      else
         this.o.logger.warn(
           { kind, id, purpose: use.purpose },
           'waiting for the server to hand over a credential',
@@ -110,32 +113,49 @@ export class CredentialBroker {
     for (const waiting of this.unanswered.splice(0)) waiting.resolve();
   }
 
-  /** The server has this long, from the ask, to answer; a place in the queue is part of the wait. */
+  /**
+   * The server has this long, from the ask going out, to answer. A place in the queue is not part of
+   * it: every ask ahead holds a place only until its own deadline, so a queued ask is always reached.
+   */
   private arm(requestId: string, entry: Pending): void {
-    clearTimeout(entry.timer);
-    entry.timer = setTimeout(() => {
+    entry.cancel?.();
+    entry.cancel = deadline(this.o.timeoutMs ?? ANSWER_TIMEOUT_MS, () => {
       // Offline by now: it goes out again on reconnect.
       if (!this.o.isOnline()) return;
       this.release(requestId, entry);
+      const now = Date.now();
+      // Whether the server was slow, the queue was long, or the host was held up: the three look the same to the caller.
+      this.o.logger.warn(
+        {
+          kind: entry.about.kind,
+          purpose: entry.about.purpose,
+          queuedMs: (entry.about.sentAt ?? now) - entry.about.queuedAt,
+          sentMs: now - (entry.about.sentAt ?? now),
+          inFlight: this.inFlight,
+          queued: [...this.pending.values()].filter((p) => !p.sent).length,
+        },
+        'credential ask unanswered',
+      );
       entry.reject(new CredentialUnanswered());
-    }, this.o.timeoutMs ?? ANSWER_TIMEOUT_MS);
-    entry.timer.unref?.();
+    });
   }
 
   private release(requestId: string, entry: Pending): void {
     this.pending.delete(requestId);
-    clearTimeout(entry.timer);
+    entry.cancel?.();
     if (entry.sent) this.inFlight--;
     this.drain();
   }
 
   private drain(): void {
     if (!this.o.isOnline()) return;
-    for (const entry of this.pending.values()) {
+    for (const [requestId, entry] of this.pending) {
       if (this.inFlight >= MAX_IN_FLIGHT) return;
       if (entry.sent) continue;
       entry.sent = true;
       this.inFlight++;
+      entry.about.sentAt = Date.now();
+      this.arm(requestId, entry);
       this.o.send(entry.request);
     }
   }
@@ -143,9 +163,9 @@ export class CredentialBroker {
   /** The link is up: everything still waiting is asked (again). */
   connected(): void {
     this.inFlight = 0;
-    for (const [requestId, entry] of this.pending) {
+    for (const entry of this.pending.values()) {
+      entry.cancel?.();
       entry.sent = false;
-      this.arm(requestId, entry);
     }
     this.drain();
     this.heard();
@@ -171,7 +191,7 @@ export class CredentialBroker {
   close(): void {
     this.closed = true;
     for (const entry of this.pending.values()) {
-      clearTimeout(entry.timer);
+      entry.cancel?.();
       entry.reject(new Error('The host is shutting down'));
     }
     this.pending.clear();

@@ -1,3 +1,4 @@
+import { logStalls } from './stallWatch.js';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { join } from 'node:path';
@@ -184,8 +185,11 @@ export async function startBootInfra(
   // Measurement only: a stalled loop cannot answer a heartbeat, so a stall is
   // logged, with how long it was, and counted for the control socket's
   // /healthz. Past a second it is an error.
+  // When the loop stops for a second, a worker thread profiles it and logs what it was doing (stallWatch.ts).
+  const stalls = logStalls(logger);
   const stopLoopLag = watchLoopLag({
     thresholdMs: LOOP_LAG_LOG_MS,
+    onTick: stalls.beat,
     onLag: (lagMs) => {
       processLoopLag.record(lagMs);
       if (lagMs > LOOP_LAG_ALERT_MS)
@@ -200,6 +204,7 @@ export async function startBootInfra(
     dispose: () => {
       clearInterval(rotation);
       stopLoopLag();
+      stalls.stop();
       tcp.close();
     },
   };
