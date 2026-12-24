@@ -10,14 +10,10 @@
 // `source: { kind: 'voice-app', surfaceKind: 'mobile' }`, and the recording goes once the server has it.
 // The same capture feeds the live words (a preview socket), so the note needs one microphone, not two.
 //
-// It once had a recorder of its own (expo-audio, one m4a stored only after Send). Its reasons, checked when it was
-// removed: the native microphone was unproven (it records every dictation now, tested on a phone); live words
-// depended on a streaming host engine (they are only a preview here, the note's words come from the upload); a
-// quick hold and release raced a socket opening (nothing here waits for a socket to record). None still holds.
 // NO FALLBACK: a failed record or upload is surfaced loudly, never a silent no-op.
 //
 // IMPORTANT: the overlay MUST appear the instant the gesture fires. Mic
-// permission + expo-audio prepare are async (seconds on a loaded device, or
+// permission and the microphone opening are async (seconds on a loaded device, or
 // reject), so we flip the store FIRST — synchronously — to mount the overlay,
 // THEN prepare/start recording in the background.
 
@@ -31,10 +27,21 @@ import { startDictationPreview, type DictationPreview } from './dictationPreview
 import { errorCopy } from '@patch/wire';
 import { randomUUID } from 'expo-crypto';
 import { startRecordingLog, type RecordingLog, type RecordingMeta } from '@patch/client';
-import { createCapture, type Capture } from './dictationCapture';
+import { createCapture, SAMPLE_RATE, type Capture } from './dictationCapture';
 import { deriveChatTitle } from './labels';
 import { recordings, roomToRecord } from './recordings';
-import { holdRecording, sendKeptNote, type DictationTarget } from './dictationSession';
+import {
+  holdRecording,
+  resumeRecordings,
+  sendKeptNote,
+  type DictationTarget,
+} from './dictationSession';
+
+/**
+ * The longest note that is recorded. The recording goes up as a WAV of 32 KB a second, and the server refuses an
+ * upload over 25 MiB (`MAX_UPLOAD_BYTES`, `MAX_CLIP_BYTES`): 13 minutes is 25 MB with room to spare.
+ */
+export const MAX_NOTE_SECONDS = 13 * 60;
 
 /** The note being recorded: the shared capture, the copy it writes on the phone, and the live-words leg beside it. */
 interface Recording {
@@ -44,6 +51,8 @@ interface Recording {
   /** Live words (spec/07 § Live transcript): a preview session fed by the same frames. Optional beside the note: its failure is logged, never ends it. */
   preview: DictationPreview | null;
   release: () => void;
+  /** Samples recorded so far. */
+  samples: number;
 }
 let _recording: Recording | null = null;
 
@@ -96,10 +105,15 @@ export function startVoiceNote(chatId: string, mode: VoiceNoteMode = 'tap'): voi
   useVoiceStore.getState().startVoiceNote(chatId, mode);
   console.log(`[patch-voice] note start chatId=${chatId} mode=${mode} overlay=recording`);
 
-  // 2) Prepare + start recording in the background.
+  // 2) Prepare + start recording in the background. There is one microphone: a note's opens only after the one
+  // before it has let go.
+  const before = _prepare;
   _prepare = (async () => {
+    await before?.catch(() => undefined);
     if (!(await ensurePermission('microphone'))) throw new Error('mic permission denied');
     if (gen !== _noteGen) return; // released/replaced during permission prompt
+    // A note that was never ended (its press was replaced) is cut off here, and kept.
+    if (_recording) await stopRecording(_recording, true);
     const row = useChatStore.getState().chats[chatId];
     const meta: RecordingMeta<DictationTarget> = {
       id: randomUUID(),
@@ -118,21 +132,35 @@ export function startVoiceNote(chatId: string, mode: VoiceNoteMode = 'tap'): voi
       meta,
       release,
       preview: null,
+      samples: 0,
       capture: createCapture(
         (m) => {
-          if (gen !== _noteGen) return;
+          // The microphone failed: what was recorded is kept and read like a cut-off dictation.
           useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: m });
-          useVoiceStore.getState().endVoiceNote();
+          void cutOff(rec, gen);
         },
         (pcm) => {
           log.write(pcm);
           rec.preview?.push(pcm);
+          rec.samples += pcm.length;
+          if (rec.samples >= MAX_NOTE_SECONDS * SAMPLE_RATE && _recording === rec) {
+            // Longer would be refused by the server's upload limit and never send: it goes now, and that is said.
+            useUiStore.getState().pushError(errorCopy.title('noteAtLongest'), {
+              detail: `Sent at ${MAX_NOTE_SECONDS / 60} minutes`,
+            });
+            void endVoiceNote(true);
+          }
         },
       ),
     };
     _recording = rec;
     rec.preview = startNotePreview(chatId, gen);
     await rec.capture.open();
+    if (gen !== _noteGen) {
+      // Replaced while the microphone was opening: it is let go, and the recording goes with the note.
+      await stopRecording(rec, false);
+      return;
+    }
     console.log('[patch-voice] note recording live (shared capture)');
     // Too little room to keep it: refused, and said, as soon as the phone has answered.
     void roomToRecord().then(
@@ -149,9 +177,28 @@ export function startVoiceNote(chatId: string, mode: VoiceNoteMode = 'tap'): voi
   })();
   _prepare.catch((e: unknown) => {
     if (gen !== _noteGen) return;
-    useVoiceStore.getState().endVoiceNote();
+    if (_recording) void cutOff(_recording, gen);
+    else useVoiceStore.getState().endVoiceNote();
     useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: e as Error });
   });
+}
+
+/** Stop a note's microphone and let go of it: `keep` leaves what was recorded to be read like a cut-off dictation, otherwise it is thrown away. */
+async function stopRecording(rec: Recording, keep: boolean): Promise<void> {
+  rec.preview?.stop();
+  await rec.capture.stop(false);
+  if (_recording === rec) _recording = null;
+  if (keep) {
+    rec.release();
+    await rec.log.end().catch(() => undefined);
+  } else await dropRecording(rec);
+}
+
+/** A note ended by a failure: the overlay closes, and what was recorded is read now as a dictation cut off. */
+async function cutOff(rec: Recording, gen: number): Promise<void> {
+  await stopRecording(rec, true);
+  if (gen === _noteGen) useVoiceStore.getState().endVoiceNote();
+  await resumeRecordings();
 }
 
 /**

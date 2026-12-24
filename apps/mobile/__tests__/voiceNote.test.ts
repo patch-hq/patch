@@ -57,15 +57,20 @@ vi.mock('../src/lib/dictationPreview', () => ({
 }));
 vi.mock('../src/lib/voiceMic', () => ({ startMicCapture: micStart, stopMicCapture: micStop }));
 
-import { startVoiceNote, endVoiceNote } from '../src/lib/voiceNote';
+import { startVoiceNote, endVoiceNote, MAX_NOTE_SECONDS } from '../src/lib/voiceNote';
 import { toastText } from './helpers/errorTitle';
 
 const ONE_SECOND = 16000;
+const mic = { onFrame: (_p: Int16Array) => {}, onError: (_m: string) => {} };
 beforeEach(async () => {
   micStart.mockReset();
-  micStart.mockImplementation(async (onFrame: (pcm: Int16Array) => void) => {
-    onFrame(new Int16Array(ONE_SECOND).fill(5));
-  });
+  micStart.mockImplementation(
+    async (onFrame: (pcm: Int16Array) => void, onError: (m: string) => void) => {
+      mic.onFrame = onFrame;
+      mic.onError = onError;
+      onFrame(new Int16Array(ONE_SECOND).fill(5));
+    },
+  );
   micStop.mockReset();
   micStop.mockResolvedValue(undefined);
   transcribeSpy.mockReset();
@@ -343,14 +348,15 @@ describe('startVoiceNote — background prepare chain', () => {
         resolvePerm = r;
       }),
     );
+    vi.mocked(Audio.requestRecordingPermissionsAsync).mockResolvedValueOnce({ granted: false });
     startVoiceNote('c1', 'hold'); // gen 1
     await vi.waitFor(() => expect(Audio.requestRecordingPermissionsAsync).toHaveBeenCalled());
     startVoiceNote('c2', 'tap'); // gen 2 — supersedes gen 1
     resolvePerm({ granted: false }); // gen 1 rejects (mic permission denied), now stale
-    await new Promise((r) => setTimeout(r, 0));
-    // The two notes share one permission request, so the denial is real for
-    // the current note (gen 2): exactly ONE error — gen 1's stale rejection
-    // adds none.
+    // The current note (gen 2) asks after gen 1 has let go, and is denied too: exactly ONE error — gen 1's
+    // stale rejection adds none.
+    await vi.waitFor(() => expect(useUiStore.getState().errors).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
     expect(useUiStore.getState().errors).toHaveLength(1);
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });
@@ -477,6 +483,73 @@ describe('voice note — kept on the phone until the server has it', () => {
     dictationSession.cancel();
     await vi.waitFor(async () => expect(await kept()).toEqual([]));
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe('when the microphone fails or is replaced', () => {
+    const cutOff = async (opened = true): Promise<void> => {
+      // Stopped, let go of, the overlay closed, and the recording read like a cut-off dictation: its words wait, nothing is sent.
+      if (opened) await vi.waitFor(() => expect(micStop).toHaveBeenCalled());
+      await vi.waitFor(() => expect(useVoiceStore.getState().voiceNoteChatId).toBeNull());
+      // A microphone that never opened recorded nothing, so there is nothing to read.
+      if (opened) await vi.waitFor(() => expect(transcribeSpy).toHaveBeenCalled());
+      expect(voiceNoteSpy).not.toHaveBeenCalled();
+      await vi.waitFor(async () => expect(await kept()).toEqual([]));
+    };
+
+    it('an error from the microphone during the recording ends it like a cut-off dictation', async () => {
+      startVoiceNote('c1', 'tap');
+      await vi.waitFor(() => expect(micStart).toHaveBeenCalled());
+      await vi.waitFor(async () => expect(await kept()).toHaveLength(1));
+      mic.onError('mic died');
+      await cutOff();
+      expect(
+        useUiStore.getState().errors.some((e) => /recording failed.*mic died/i.test(toastText(e))),
+      ).toBe(true);
+      // The next note starts cleanly: nothing of the failed one is left holding the recorder.
+      micStart.mockClear();
+      startVoiceNote('c1', 'tap');
+      await vi.waitFor(() => expect(micStart).toHaveBeenCalled());
+    });
+
+    it('a microphone that will not open ends it the same way', async () => {
+      micStart.mockRejectedValueOnce(new Error('no mic'));
+      startVoiceNote('c1', 'tap');
+      await cutOff(false);
+      expect(useUiStore.getState().errors.some((e) => /no mic/i.test(toastText(e)))).toBe(true);
+    });
+
+    it('a note replaced while its microphone was opening lets it go before the new one opens', async () => {
+      let opened!: () => void;
+      micStart.mockImplementationOnce(
+        () =>
+          new Promise<void>((r) => {
+            opened = r;
+          }),
+      );
+      startVoiceNote('c1', 'tap');
+      await vi.waitFor(() => expect(micStart).toHaveBeenCalledTimes(1));
+      startVoiceNote('c2', 'tap');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(micStart).toHaveBeenCalledTimes(1); // one microphone: the new note waits for the old to let go
+      opened();
+      await vi.waitFor(() => expect(micStart).toHaveBeenCalledTimes(2));
+      expect(micStop).toHaveBeenCalledTimes(1);
+      expect(micStop.mock.invocationCallOrder[0]).toBeLessThan(
+        micStart.mock.invocationCallOrder[1]!,
+      );
+      const left = await kept();
+      expect(left.map((m) => m.target.key)).toEqual(['c2']);
+    });
+  });
+
+  it('a note that reaches the longest the server takes stops and is sent, and says so', async () => {
+    startVoiceNote('c1', 'tap');
+    await vi.waitFor(() => expect(micStart).toHaveBeenCalled());
+    mic.onFrame(new Int16Array(MAX_NOTE_SECONDS * ONE_SECOND));
+    await vi.waitFor(() => expect(voiceNoteSpy).toHaveBeenCalledTimes(1));
+    expect(useUiStore.getState().errors.map((e) => toastText(e))[0]).toMatch(
+      /^Note at its longest/,
+    );
   });
 
   describe('killed while it is being recorded', () => {
