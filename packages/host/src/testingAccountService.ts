@@ -82,6 +82,7 @@ export function withAvailability(
     accounts: accountService,
     reachability: new ProviderReachability({
       isLinkOnline: () => true,
+      serverOrigin: () => 'https://patch.test',
       reachable: o.reachable ?? (async () => true),
     }),
     host: new HostAvailability({

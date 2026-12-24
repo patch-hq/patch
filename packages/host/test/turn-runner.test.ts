@@ -233,7 +233,7 @@ describe('a turn whose credential the server has not handed over', () => {
     expect(w.runs).toHaveLength(0);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     expect(daemon.sessionTurns.owes(chatId)).toBe(true);
-    expect(lastFacts(events)?.retrying).toMatchObject({
+    expect(lastFacts(events, chatId)?.retrying).toMatchObject({
       cause: 'outage',
       provider: 'the Patch server',
     });

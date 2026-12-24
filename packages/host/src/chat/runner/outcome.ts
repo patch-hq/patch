@@ -3,6 +3,7 @@
 
 import { PromptRenderError, type ChatErrorCode } from '@patch/wire';
 import { HistoryWriteError } from '../../chatLog.js';
+import { CredentialUnanswered } from '../../credentialBroker.js';
 import { harnessTraitsForModel } from '../../harnesses.js';
 import { statedLimitOf } from '../../limitFailure.js';
 import { PermissionModeDowngradedError } from '../../providers/claude/permissions.js';
@@ -103,6 +104,11 @@ export async function judge(err: unknown, f: JudgeFacts): Promise<Verdict> {
     f.availability.noteSignedOut(f.ranOn, said.message);
     return handedOff();
   }
+  if (
+    err instanceof CredentialUnanswered &&
+    (await f.availability.reachability.noteFailure(f.availability.reachability.server, err))
+  )
+    return handedOff();
   if (err instanceof PermissionModeDowngradedError) return ends('permission_mode_downgraded');
   if (traits.sessionLost(err)) {
     if (f.session.has()) f.session.forget();

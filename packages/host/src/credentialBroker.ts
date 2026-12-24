@@ -13,6 +13,17 @@ import type { Logger } from 'pino';
 /** How long a connected server has to answer. */
 const ANSWER_TIMEOUT_MS = 30_000;
 
+/** Asks out to the server at once; the rest wait their turn, so a crowd of turns waking together does not arrive together. */
+const MAX_IN_FLIGHT = 8;
+
+/** The server did not answer: nothing is known about the credential, which is neither refused nor missing. */
+export class CredentialUnanswered extends Error {
+  constructor(message = 'The server did not hand over the credential in time') {
+    super(message);
+    this.name = 'CredentialUnanswered';
+  }
+}
+
 export interface CredentialUse {
   /** What it is for, for the server's log. */
   purpose: string;
@@ -30,11 +41,14 @@ interface Pending {
   resolve: (credential: Credential) => void;
   reject: (err: Error) => void;
   timer?: ReturnType<typeof setTimeout>;
+  /** Out to the server, so it holds one of the places. */
+  sent: boolean;
 }
 
 export class CredentialBroker {
   private readonly pending = new Map<string, Pending>();
   private closed = false;
+  private inFlight = 0;
 
   constructor(
     private readonly o: {
@@ -42,6 +56,8 @@ export class CredentialBroker {
       send: (event: WireEvent) => void;
       isOnline: () => boolean;
       logger: Pick<Logger, 'info' | 'warn'>;
+      /** The server answered an ask, with a credential or a refusal. */
+      answered?: () => void;
       timeoutMs?: number;
     },
   ) {}
@@ -60,10 +76,12 @@ export class CredentialBroker {
       ...(use.renew ? { renew: true } : {}),
     };
     return new Promise((resolve, reject) => {
-      const entry: Pending = { request, resolve, reject };
+      const entry: Pending = { request, resolve, reject, sent: false };
       this.pending.set(requestId, entry);
-      if (this.o.isOnline()) this.put(requestId, entry);
-      else
+      if (this.o.isOnline()) {
+        this.arm(requestId, entry);
+        this.drain();
+      } else
         this.o.logger.warn(
           { kind, id, purpose: use.purpose },
           'waiting for the server to hand over a credential',
@@ -71,28 +89,51 @@ export class CredentialBroker {
     });
   }
 
-  private put(requestId: string, entry: Pending): void {
+  /** The server has this long, from the ask, to answer; a place in the queue is part of the wait. */
+  private arm(requestId: string, entry: Pending): void {
     clearTimeout(entry.timer);
     entry.timer = setTimeout(() => {
       // Offline by now: it goes out again on reconnect.
       if (!this.o.isOnline()) return;
-      this.pending.delete(requestId);
-      entry.reject(new Error('The server did not hand over the credential in time'));
+      this.release(requestId, entry);
+      entry.reject(new CredentialUnanswered());
     }, this.o.timeoutMs ?? ANSWER_TIMEOUT_MS);
     entry.timer.unref?.();
-    this.o.send(entry.request);
+  }
+
+  private release(requestId: string, entry: Pending): void {
+    this.pending.delete(requestId);
+    clearTimeout(entry.timer);
+    if (entry.sent) this.inFlight--;
+    this.drain();
+  }
+
+  private drain(): void {
+    if (!this.o.isOnline()) return;
+    for (const entry of this.pending.values()) {
+      if (this.inFlight >= MAX_IN_FLIGHT) return;
+      if (entry.sent) continue;
+      entry.sent = true;
+      this.inFlight++;
+      this.o.send(entry.request);
+    }
   }
 
   /** The link is up: everything still waiting is asked (again). */
   connected(): void {
-    for (const [requestId, entry] of this.pending) this.put(requestId, entry);
+    this.inFlight = 0;
+    for (const [requestId, entry] of this.pending) {
+      entry.sent = false;
+      this.arm(requestId, entry);
+    }
+    this.drain();
   }
 
   answer(event: CredentialResponseEvent): void {
     const entry = this.pending.get(event.requestId);
     if (!entry) return;
-    this.pending.delete(event.requestId);
-    clearTimeout(entry.timer);
+    this.release(event.requestId, entry);
+    this.o.answered?.();
     if (event.value === undefined) {
       entry.reject(new Error(event.error ?? 'The server gave no credential'));
       return;

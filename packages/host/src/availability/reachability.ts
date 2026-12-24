@@ -3,8 +3,11 @@
 // No network (the host's link to the server is down too) waits for the link. A provider that errors or
 // cannot be reached while the link is up waits out a backoff, 5s doubling to 5min, until the next turn
 // finds out. Any answer from the provider ends it for every chat waiting on that origin at once.
+// The Patch server is one more origin, the one every credential is asked of: a turn it does not answer waits
+// the same way.
 // Nothing is persisted: after a restart the first turn learns it again.
 
+import { CredentialUnanswered } from '../credentialBroker.js';
 import { TurnFailedError } from '../providers/claude/limits.js';
 import type { RunAnswer } from './types.js';
 
@@ -28,6 +31,7 @@ const CONNECTION_WORDS =
 /** Does a failure name a cause that passes by itself: the provider's own 5xx/overload, an errno, or an abort nobody asked for? */
 export function passingCause(err: unknown): boolean {
   if (err instanceof TurnFailedError && err.passing) return true;
+  if (err instanceof CredentialUnanswered) return true;
   if (!(err instanceof Error)) return false;
   const code =
     (err as { code?: unknown }).code ?? (err.cause as { code?: unknown } | undefined)?.code;
@@ -50,6 +54,8 @@ interface Down {
 
 export interface ReachabilityOptions {
   isLinkOnline: () => boolean;
+  /** Where the Patch server answers, which credentials are asked of. */
+  serverOrigin: () => string;
   /** Does the provider answer at all (any HTTP status counts)? */
   reachable: (origin: string) => Promise<boolean>;
   now?: () => number;
@@ -71,6 +77,10 @@ export class ProviderReachability {
     return this.o.now?.() ?? Date.now();
   }
 
+  get server(): string {
+    return this.o.serverOrigin();
+  }
+
   /** Q1 for reachability: a wait, or undefined when nothing here stops the turn. */
   answer(origin: string | undefined): RunAnswer | undefined {
     const down = origin === undefined ? undefined : this.#down.get(origin);
@@ -85,6 +95,7 @@ export class ProviderReachability {
       reason: {
         kind: 'outage',
         provider: origin!,
+        ...(origin === this.server ? { server: true as const } : {}),
         attempt: down.failures,
         retryAt: down.retryAt,
         unreachable: down.unreachable,

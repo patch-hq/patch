@@ -927,15 +927,15 @@ export class SessionTurns {
     turns: BranchTurns,
     entries: LedgerEntry[],
     error: Error,
-  ): Promise<void> {
-    if (entries[0] !== undefined) {
-      turns.newSessionId ??= randomUUID();
-      this.started(chatId, turns, entries[0]);
-      await this.endOpenTurn(turns, error);
-    } else {
+  ): Promise<boolean> {
+    if (entries[0] === undefined) {
       this.host.opts.logger.error({ chatId, err: error }, 'a start failed with no message to fail');
+      return false;
     }
-    this.release(chatId, turns);
+    turns.newSessionId ??= randomUUID();
+    this.started(chatId, turns, entries[0]);
+    await this.endOpenTurn(turns, error);
+    return this.runnerOf(turns).takeAgain();
   }
 
   private runnerOf(turns: BranchTurns): TrackRunner {

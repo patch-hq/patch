@@ -25,6 +25,7 @@ function reachability(o: { link: boolean; reachable: boolean }) {
   const state = { ...o, now: 1_000_000 };
   const r = new ProviderReachability({
     isLinkOnline: () => state.link,
+    serverOrigin: () => 'https://patch.test',
     reachable: async () => state.reachable,
     now: () => state.now,
   });
