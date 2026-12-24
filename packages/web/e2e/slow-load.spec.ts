@@ -95,3 +95,21 @@ test('a read left hanging when the socket is replaced goes again by itself', asy
     await ctx.close();
   }
 });
+
+test('a read that takes longer than the link lasts still finishes, with a bounded number of requests', async ({
+  browser,
+}) => {
+  const { ctx, page, link } = await newDevice(browser);
+  try {
+    let asked = 0;
+    page.on('request', (r) => void (JOBS.test(new URL(r.url()).pathname) && asked++));
+    link.rest.slow(12_000, JOBS);
+    link.drop(5000);
+    await page.goto(jobsUrl());
+    await expect(page.getByTestId('jobs-empty')).toBeVisible({ timeout: 60_000 });
+    expect(link.drops).toBeGreaterThanOrEqual(2);
+    expect(asked).toBeLessThanOrEqual(5);
+  } finally {
+    await ctx.close();
+  }
+});
