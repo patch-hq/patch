@@ -38,7 +38,6 @@ import {
   threadItems,
   type ChatArtifact,
 } from './chats.js';
-import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import {
   alarmView,
   artifactView,
@@ -603,7 +602,13 @@ function syncPages(active: ScreenPage | null): void {
 // --- an artifact -----------------------------------------------------------
 
 /** The artifact last opened, kept so that going back to it finds it as it was left. */
-let artifact: { url: string; frame: HTMLIFrameElement; foot: string | null } | null = null;
+let artifact: {
+  url: string;
+  /** When what the frame holds was published: a later one is loaded again. */
+  updatedAt: number;
+  frame: HTMLIFrameElement;
+  foot: string | null;
+} | null = null;
 
 function syncArtifact(open: ChatArtifact | null): void {
   if (open && artifact?.url !== open.url) {
@@ -612,7 +617,10 @@ function syncArtifact(open: ChatArtifact | null): void {
     // Tells the page it is on a screen, whose bar already shows the time (http/content-shim.ts).
     frame.name = 'patch-screen';
     boxEl.append(frame);
-    artifact = { url: open.url, frame, foot: null };
+    artifact = { url: open.url, updatedAt: open.updatedAt, frame, foot: null };
+    loadArtifact(artifact);
+  } else if (open && artifact && open.updatedAt > artifact.updatedAt) {
+    artifact.updatedAt = open.updatedAt;
     loadArtifact(artifact);
   }
   if (!artifact) return;
@@ -630,12 +638,6 @@ function loadArtifact(a: { url: string; frame: HTMLIFrameElement }): void {
     (e: Error) => useUiStore.getState().pushError(errorCopy.failed('open'), { detail: e }),
   );
 }
-
-onArtifactRefresh((pathname) => {
-  if (artifact && new URL(artifact.url, location.origin).pathname === pathname) {
-    loadArtifact(artifact);
-  }
-});
 
 // --- the alarm sound -------------------------------------------------------
 

@@ -881,6 +881,7 @@ test('an artifact published before the part of the chat that is loaded still has
     chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
     messages: { c1: [{ role: 'assistant', content: 'Turn the potatoes.' }] },
   });
+  let plan = 'The plan';
   const url = '/api/chats/c1/artifact/a1';
   const ref = { kind: 'artifact', chatId: 'c1', artifactId: 'a1' };
   const made = { artifactId: 'a1', title: 'Christmas plan', path: 'plan.html', url, ref, seq: 1 };
@@ -904,7 +905,7 @@ test('an artifact published before the part of the chat that is loaded still has
   );
   await page.route(`**${url}/view`, (r) => r.fulfill({ json: { url: `${url}?link=x` } }));
   await page.route(`**${url}?**`, (r) =>
-    r.fulfill({ contentType: 'text/html', body: '<h1>The plan</h1>' }),
+    r.fulfill({ contentType: 'text/html', body: `<h1>${plan}</h1>` }),
   );
   s.screen([], null);
   await page.getByRole('button', { name: 'Chats' }).click();
@@ -913,6 +914,23 @@ test('an artifact published before the part of the chat that is loaded still has
   await page.getByRole('button', { name: 'Christmas plan' }).click();
   await expect(
     page.frameLocator('iframe[title="Christmas plan"]').getByText('The plan'),
+  ).toBeVisible();
+
+  // Published again: its first card is not in the loaded part, so nothing there is replaced.
+  plan = 'The new plan';
+  s.account.push({
+    type: 'chat.artifact',
+    chatId: 'c1',
+    seq: 9,
+    artifactId: 'a1',
+    title: 'Christmas plan',
+    url,
+    path: 'plan.html',
+    ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+    updatedAt: 9,
+  });
+  await expect(
+    page.frameLocator('iframe[title="Christmas plan"]').getByText('The new plan'),
   ).toBeVisible();
 });
 
