@@ -68,7 +68,6 @@ export interface LinkDeps {
   hostOps: Opt<Admin, 'hostOps'>;
   selfUpdate: Opt<Admin, 'selfUpdate'>;
   hostStateStore: HostStateStore;
-  oauth: Opt<LinkGreeting['attach'], 'oauth'>;
   recordImports: ReturnType<typeof createRecordImports>;
   remote: ReturnType<typeof createRemoteHost>;
   serverAsk: ReturnType<typeof createServerAsk>;
@@ -97,7 +96,7 @@ export function assembleLink(d: LinkDeps) {
     settings,
     claudeAccounts,
   } = d;
-  const { oauth, recordImports, remote, serverAsk, sessions, meetings } = d;
+  const { recordImports, remote, serverAsk, sessions, meetings } = d;
   const { audioRelayBridge, serverApiClient, hostStateStore } = d;
   const { applySnapshot, warmModelCatalog } = d.snapshot;
   const audioServer = d.audioServerNow;
@@ -146,7 +145,6 @@ export function assembleLink(d: LinkDeps) {
       daemon.watch.output(chatId, taskId, tail),
   };
   greeting.attach({
-    oauth,
     describeHost,
     accountReports: () => [
       claudeAccounts.buildReport(),
