@@ -305,13 +305,15 @@ describe('SideThreadsPanel', () => {
 
     expect(await screen.findByTestId('stp-permission-card')).toBeTruthy();
     fireEvent.click(screen.getByTestId('stp-permission-approve'));
-    expect(ws.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        chatId: expect.any(String),
-        requestId: 'r1',
-        approve: true,
-      }),
+    await vi.waitFor(() =>
+      expect(ws.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          chatId: expect.any(String),
+          requestId: 'r1',
+          approve: true,
+        }),
+      ),
     );
     expect(useChatStore.getState().sideThreadPermissions['c1::c1-b1']).toHaveLength(0);
   });
