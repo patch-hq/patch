@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { agentsControlChatsOff } from '@patch/wire';
 import type { BrowserManager } from '../src/browser.js';
 import { Daemon } from '../src/chatRunner.js';
@@ -224,21 +224,57 @@ describe('resuming, continuing or changing the model of a chat on another host',
     }
   });
 
+  /** What the server's own router makes of a path: the action it runs, or null. */
+  async function routed(path: string): Promise<string | null> {
+    const server = Fastify();
+    let ran: string | null = null;
+    for (const [action] of ACTIONS) {
+      server.post(`/api/chats/:id/${action}`, async () => ((ran = action), {}));
+    }
+    await server.inject({ method: 'POST', url: path as `/${string}` });
+    await server.close();
+    return ran;
+  }
+
   it.each([
-    '/api/chats/elsewhere/model',
-    '/api/chats/elsewhere/model?x=1',
-    '/api/chats/elsewhere/model;x',
-    '/api/chats/elsewhere/%6dodel',
-    '/api/%63hats/elsewhere/resume-now',
-    '/api/hosts/../chats/elsewhere/continue-turn',
-    '/api/hosts/%2e%2e/chats/elsewhere/continue-turn',
-    '/api/chats/%zz/model',
-  ])('a chat does not get there through the relay either: %s', async (path) => {
+    ['/api/chats/elsewhere/model', 'host_only'],
+    ['/api/chats/elsewhere/model?x=1', 'host_only'],
+    ['/api/chats/a;b/model', 'host_only'],
+    ['/api/chats/elsewhere/%6dodel', 'host_only'],
+    ['/api/%63hats/elsewhere/resume-now', 'host_only'],
+    ['/api/hosts/../chats/elsewhere/continue-turn', 'host_only'],
+    ['/api/hosts/%2e%2e/chats/elsewhere/continue-turn', 'host_only'],
+    ['/api/chats/%zz/model', 'host_only'],
+    ['http://server/api/chats/elsewhere/model', 'host_only'],
+    // Each of these is another server's address to `URL`, and some a path on this one to the router.
+    ['a:http://x/api/chats/elsewhere/model', 'invalid_path'],
+    ['http://x/api/chats/elsewhere/model', 'invalid_path'],
+    ['//x/api/chats/elsewhere/model', 'invalid_path'],
+    ['/\\x/api/chats/elsewhere/model', 'invalid_path'],
+  ])('a chat does not get there through the relay either: %s', async (path, error) => {
     const t = await setup(true);
     const res = await t.call(chatAuth(t.me), 'POST', '/server-api', { method: 'POST', path });
-    expect(res.statusCode).toBe(403);
-    expect(res.json().error).toBe('host_only');
+    expect(res.json().error).toBe(error);
+    expect(res.statusCode).toBe(error === 'host_only' ? 403 : 400);
     expect(t.done).toEqual([]);
+  });
+
+  it('the relay sends the path it checked, not the text it was given, and it is no other route', async () => {
+    const t = await setup(true);
+    for (const [path, sent] of [
+      ['/api/hosts/../jobs?all=1#x', '/api/jobs?all=1'],
+      ['/api/chats/elsewhere/model;x', '/api/chats/elsewhere/model;x'],
+      ['api/hosts', '/api/hosts'],
+    ] as const) {
+      t.done.length = 0;
+      const res = await t.call(chatAuth(t.me), 'POST', '/server-api', { method: 'POST', path });
+      expect(res.statusCode, path).toBe(200);
+      expect(t.done, path).toEqual([sent]);
+      expect(await routed(sent), path).toBeNull();
+    }
+    // The router does run what the relay refuses, so the refusals above are of something real.
+    expect(await routed('/api/chats/a;b/model')).toBe('model');
+    expect(await routed('a:http://x/api/chats/elsewhere/model')).toBe('model');
   });
 });
 

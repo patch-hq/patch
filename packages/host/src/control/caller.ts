@@ -82,20 +82,30 @@ export function hostOnly(req: FastifyRequest): void {
 /** What only a person asks of a chat on another host: the server cannot tell which chat is asking. */
 const PERSONS_CHAT_ACTIONS: ReadonlySet<string> = new Set(['resume-now', 'continue-turn', 'model']);
 
-/** Whether a server path is one of those, read as the server will read it: dots resolved, escapes decoded. */
-export function isPersonsChatAction(path: string): boolean {
+/** Whether a path as `serverPath` reads it is one of those. A part that does not decode counts as one. */
+export function isPersonsChatAction({ pathname }: URL): boolean {
   let segments: string[];
   try {
-    segments = new URL(path, 'http://server').pathname
-      .split(';')[0]!
-      .split('/')
-      .map((s) => decodeURIComponent(s));
+    segments = pathname.split('/').map((s) => decodeURIComponent(s));
   } catch {
-    // Not a path the server could match either; a person is told so by the server.
     return true;
   }
   const [, api, chats, , action] = segments;
   return api === 'api' && chats === 'chats' && PERSONS_CHAT_ACTIONS.has(action ?? '');
+}
+
+const SERVER = 'http://server';
+
+/**
+ * The path a caller asks the server for, read once: what is checked here is what is sent, so the
+ * server cannot read another route out of the same text. Anything that names a server is refused.
+ */
+export function serverPath(path: string): URL {
+  const url = URL.canParse(path, SERVER) ? new URL(path, SERVER) : null;
+  if (url === null || path.startsWith('//') || url.origin !== SERVER) {
+    throw refuse(400, 'invalid_path', `not a path on the server: ${path}`);
+  }
+  return url;
 }
 
 /**
