@@ -169,6 +169,8 @@ const newSeen = () => ({
   settles: 0,
   texts: [] as string[],
   started: [] as string[],
+  /** The runner each turn started under, read as it starts: a failed process's directory is gone by the time a test looks. */
+  runners: [] as number[],
   failed: [] as Array<{ error: Error }>,
   cutOff: [] as string[][],
 });
@@ -177,6 +179,7 @@ function observer(into: ReturnType<typeof newSeen>): SessionObserver {
   return {
     started: (e) => {
       into.started.push(e.localId);
+      into.runners.push(noteRunner());
     },
     output: (o) => {
       for (const e of (o as { envelopes: { type: string; content?: string }[] }).envelopes)
@@ -460,7 +463,7 @@ describe('a Codex chat session over a real runner', () => {
     const session = chat(ledger, seen);
     await session.send({ localId: 'a', content: 'limit please' });
     await until(() => seen.failed.length === 1, 'the failure');
-    const first = noteRunner();
+    const first = seen.runners[0]!;
     const error = seen.failed[0]!.error as CodexTurnError;
     expect(error).toBeInstanceOf(CodexTurnError);
     expect(error.retrySafe).toBe(true);
