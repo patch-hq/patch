@@ -156,6 +156,8 @@ export interface AudioSession {
    * capturing the microphone for its own reasons and must not open a second
    * capture of it — composer dictation records the authoritative clip locally
    * and feeds the same samples here purely to get live partials back.
+   * Throws when the frame cannot go (the socket is not open): a caller must
+   * never read the live words as covering audio that was dropped here.
    */
   sendPcm(pcm: Int16Array): void;
   /**
@@ -549,7 +551,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
           ws.send(JSON.stringify({ type: 'audio.dictation_finish', sessionId: minted.sessionId }));
         },
         sendPcm(pcm: Int16Array): void {
-          if (closed || ws.readyState !== WS.OPEN) return;
+          if (closed || ws.readyState !== WS.OPEN) throw new Error('the audio session is not open');
           ws.send(pcm.buffer as ArrayBuffer);
         },
         runsDirect: () => direct !== undefined || directStream !== null,

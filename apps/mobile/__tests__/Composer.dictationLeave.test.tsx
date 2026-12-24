@@ -14,6 +14,7 @@ import {
   useNewChatDraftStore,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
+import { readingOf } from '@patch/wire/recording-pieces';
 import { seedDictation } from './testUtils/settingsFixtures';
 import { __clearAllMmkv } from './stubs/mmkv';
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
@@ -121,9 +122,10 @@ describe('Composer — a dictation outlives the screen it started on', () => {
   });
 
   it('a failed read keeps the recording for Try again, which lands the words', async () => {
-    const { factory } = fakeFactory({ kind: 'failed', uri: 'file:///clip.wav', reason: 'timeout' });
+    const kept = readingOf(new Int16Array(16_000));
+    const { factory } = fakeFactory({ kind: 'failed', reading: kept, reason: 'timeout' });
     const transcribe = vi
-      .spyOn(await import('../src/lib/dictation'), 'transcribeClip')
+      .spyOn(await import('../src/lib/dictation'), 'transcribeReading')
       .mockResolvedValue('second try');
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
     await startDictating(r);
@@ -132,11 +134,11 @@ describe('Composer — a dictation outlives the screen it started on', () => {
       dictationSession.stop();
     });
     expect(session()?.phase).toBe('error');
-    expect(session()?.clip).toBe('file:///clip.wav');
+    expect(session()?.reading).toBe(kept);
     await actAsync(async () => {
       dictationSession.retry();
     });
-    expect(transcribe).toHaveBeenCalledWith('file:///clip.wav');
+    expect(transcribe).toHaveBeenCalledWith(kept);
     expect(getComposerDraft('c1')).toBe('second try');
     expect(session()).toBeNull();
   });

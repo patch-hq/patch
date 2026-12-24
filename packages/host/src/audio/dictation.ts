@@ -27,19 +27,47 @@ export interface DictationSession {
   stats(): DictationStats;
 }
 
+/** Which engine a run belongs to, and the error code its failures carry. */
+export interface DictationEngine {
+  name: string;
+  code: AudioErrorEvent['code'];
+}
+
 export class DictationRun {
   private ended = false;
   private broken = false;
   private lastSent = '';
   private frames = 0;
   private samples = 0;
+  private covered = 0;
   private peak = 0;
 
   constructor(
     readonly sessionId: string,
     readonly logger: Logger,
     readonly sendAudio: (ev: AudioEvent) => void,
+    private readonly engine: DictationEngine,
   ) {}
+
+  /** Samples of mic audio given to the provider so far. */
+  get fed(): number {
+    return this.samples;
+  }
+
+  /** The provider has answered for the audio fed up to `samples`. */
+  answered(samples: number): void {
+    this.covered = Math.max(this.covered, samples);
+  }
+
+  private facts(outcome: string): object {
+    return {
+      sessionId: this.sessionId,
+      engine: this.engine.name,
+      recordedSeconds: Math.round((this.samples / SAMPLE_RATE) * 10) / 10,
+      coveredSeconds: Math.round((Math.min(this.covered, this.samples) / SAMPLE_RATE) * 10) / 10,
+      outcome,
+    };
+  }
 
   /** Closed or failed: nothing more may be sent. */
   get dead(): boolean {
@@ -77,7 +105,21 @@ export class DictationRun {
     this.sendAudio({ type: 'audio.transcript_partial', sessionId: this.sessionId, text });
   }
 
+  /** The whole dictation, or a failure when the provider has not answered for all the audio it was given. */
   final(text: string): void {
+    if (this.covered < this.samples) {
+      this.fail(
+        {
+          type: 'audio.error',
+          code: this.engine.code,
+          message: 'Live dictation did not finish: the words cover only part of what was said.',
+          sessionId: this.sessionId,
+        },
+        'dictation incomplete',
+      );
+      return;
+    }
+    this.logger.info(this.facts('complete'), 'dictation finished');
     this.sendAudio({ type: 'audio.transcript_final', sessionId: this.sessionId, text });
   }
 
@@ -85,7 +127,7 @@ export class DictationRun {
   fail(error: AudioErrorEvent, logMessage: string): boolean {
     if (this.dead) return false;
     this.broken = true;
-    this.logger.error({ sessionId: this.sessionId, err: error.message }, logMessage);
+    this.logger.error({ ...this.facts('failed'), err: error.message }, logMessage);
     this.sendAudio(error);
     return true;
   }

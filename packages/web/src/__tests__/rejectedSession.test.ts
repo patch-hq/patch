@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { endRejectedSession, rejectedReason, clearRejectedReason } from '../lib/rejectedSession.js';
 import { loadCredential, saveCredential } from '../lib/credential.js';
@@ -10,7 +11,7 @@ beforeEach(() => {
 });
 
 describe('a refused credential ends the session cleanly', () => {
-  it('forgets the account, remembers why, and only then reloads', async () => {
+  it('forgets the credential and the copies of the server, remembers why, and only then reloads', async () => {
     saveCredential(jwt);
     window.localStorage.setItem('patch.feedPos', '41');
     const order: string[] = [];

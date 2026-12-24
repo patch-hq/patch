@@ -1,3 +1,4 @@
+import type { ChatFileRoots } from './artifacts.js';
 import { HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
 import { survivingTurn } from './durableTurn.js';
 import { mcpHttpHeaders, resolveMcpSpec } from './mcpClient.js';
@@ -864,12 +865,15 @@ export class Daemon implements ChatContext {
       reply && reply.seq > run.assistantSeqBefore ? toTurnSummary(reply.content) : null;
   }
 
-  /** The chat's private config dir, if its provider keeps one — a root
-   * `view_file` may read from besides the chat folder. */
-  chatConfigDir(chatId: string): string | undefined {
-    return HARNESS_TRAITS[this.chatState.harnessOf(chatId)].configDir(
+  /** Where the chat's tools may read a file to show or publish: its folder,
+   * and its private config dir if its provider keeps one. */
+  chatFileRoots(chatId: string): ChatFileRoots | undefined {
+    const state = this.chatState.get(chatId);
+    if (!state) return undefined;
+    const configDir = HARNESS_TRAITS[this.chatState.harnessOf(chatId)].configDir(
       chatDirOf(this.metaStore, chatId),
     );
+    return { folder: state.folder, extraRoots: configDir ? [configDir] : [] };
   }
 
   /**

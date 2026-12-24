@@ -1,14 +1,14 @@
 // How far each file of an unsent message has gone. Held in memory only: after a restart the upload begins again,
 // and a stale fraction would be a wrong one.
 
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 
 export interface ProgressState {
   /** 0 to 1, by `localId` and file key. */
   fractions: Record<string, number>;
 }
 
-export const useUploadProgress = create<ProgressState>(() => ({ fractions: {} }));
+export const useUploadProgress = createAccountStore<ProgressState>(() => ({ fractions: {} }));
 
 const at = (localId: string, fileKey: string): string => `${localId}\0${fileKey}`;
 

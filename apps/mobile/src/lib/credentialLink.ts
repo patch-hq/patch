@@ -15,7 +15,7 @@
 import * as Linking from 'expo-linking';
 import { errorCopy, verdictOfClose, verdictOfFrame, type CredentialVerdict } from '@patch/wire';
 import { getRoute, setRoute, wsUrlOf } from '../config';
-import { saveCredential } from './credential';
+import { pairCredential } from './accountData';
 import { helloFrame } from './hello';
 import { pointUpdatesAtServer } from './updateSource';
 import { useUiStore } from '../stores/uiStore';
@@ -173,7 +173,7 @@ export async function openCredentialLink(url: string, adopted: () => void): Prom
     held?.();
     return true;
   }
-  saveCredential(link.credential);
+  await pairCredential(link.credential);
   if (link.server !== null) setRoute({ kind: 'direct', url: link.server });
   pointUpdatesAtServer();
   adopted();

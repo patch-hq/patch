@@ -55,5 +55,7 @@ export async function getBlob(key: string): Promise<File | undefined> {
   );
 }
 
+export const clearBlobs = (): Promise<undefined> => run('readwrite', (s) => s.clear());
+
 export const deleteBlob = (key: string): Promise<undefined> =>
   run('readwrite', (s) => s.delete(key));

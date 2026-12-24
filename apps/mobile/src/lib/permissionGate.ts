@@ -11,7 +11,7 @@ import * as Notifications from 'expo-notifications';
 import { Camera } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { AppState } from 'react-native';
-import { create } from 'zustand';
+import { createDeviceStore } from '@patch/client';
 import { canRingFullScreen, openFullScreenSettings } from './ringModule';
 
 type PermissionKind = 'microphone' | 'camera' | 'notifications' | 'photos' | 'fullScreen';
@@ -50,7 +50,10 @@ interface GateState {
 }
 
 /** The explainer currently on screen; `PermissionExplainerModal` renders it. */
-export const usePermissionGate = create<GateState>(() => ({ pending: null }));
+export const usePermissionGate = createDeviceStore<GateState>(
+  "what this device's operating system has granted",
+  () => ({ pending: null }),
+);
 
 async function isGranted(kind: PermissionKind): Promise<boolean> {
   switch (kind) {

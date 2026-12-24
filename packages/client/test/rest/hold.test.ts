@@ -187,7 +187,13 @@ describe('a request with no answer', () => {
     link('reconnecting');
     const stop = new AbortController();
     stop.abort(new Error('gone'));
-    await expect(request('/api/x', { signal: stop.signal })).rejects.toThrow();
+    await expect(request('/api/x', { method: 'POST', signal: stop.signal })).rejects.toThrow();
+  });
+
+  it('a caller that has already given up does not wait for the link', async () => {
+    link('reconnecting');
+    const gone = AbortSignal.abort(new Error('gone'));
+    await expect(untilConnected(gone)).rejects.toThrow('gone');
   });
 
   it('a caller that has already given up does not wait for the link', async () => {

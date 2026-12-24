@@ -352,17 +352,18 @@ describe('audio server — voice config matrix selection', () => {
           binary += 1;
           return;
         }
-        if ((JSON.parse(String(data)) as { type: string }).type === 'Finalize') {
+        if ((JSON.parse(String(data)) as { type: string }).type === 'CloseStream') {
           sock.send(
             JSON.stringify({
               type: 'Results',
               start: 0,
               duration: 1,
               is_final: true,
-              from_finalize: true,
               channel: { alternatives: [{ transcript: 'buy oat milk' }] },
             }),
           );
+          sock.send(JSON.stringify({ type: 'Metadata', duration: 1 }));
+          sock.close(1000);
         }
       });
     });

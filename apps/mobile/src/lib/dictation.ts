@@ -20,7 +20,7 @@ export {
   type DictationHandle,
   type DictationOutcome,
 } from './dictationCapture';
-export { transcribeClip } from './dictationWhisper';
+export { transcribeReading } from './dictationWhisper';
 
 /**
  * Which way a dictation makes its words (spec/07 § Dictation engines):
@@ -37,6 +37,8 @@ export interface DictationOptions {
   engine?: DictationEngine;
   /** Phone engine: read each finished phrase again with Whisper, as it goes. */
   tidy?: boolean;
+  /** Stream engines: the live words have stopped (why); the recording goes on and is read at the stop. */
+  onLiveLost?: (reason: string) => void;
 }
 
 /**
@@ -60,7 +62,10 @@ export function startDictation(
     onError(failure);
   };
   if (options.engine === 'stream')
-    return startStreamDictation(chatId, onPartial, logged, onPreviewError);
+    return startStreamDictation(chatId, onPartial, logged, onPreviewError, (reason) => {
+      devLog('dictation', 'live words lost', { reason }, 'warn');
+      options.onLiveLost?.(reason);
+    });
   if (options.engine === 'phone')
     return startPhoneDictation(onPartial, logged, onPreviewError, options.tidy === true);
   return startWhisperDictation(chatId, onPartial, logged, onPreviewError);

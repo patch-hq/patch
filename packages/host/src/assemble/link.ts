@@ -112,7 +112,7 @@ export function assembleLink(d: LinkDeps) {
   // Published pages: the host owns the file, the server the public origin.
   const artifactPublisher = new ArtifactPublisher(port);
   const artifactAutoRepublisher = new ArtifactAutoRepublisher({
-    folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
+    rootsOf: (chatId) => daemon.chatFileRoots(chatId),
     publish: artifactPublisher.publish,
     emitArtifact: (chatId, a) => daemon.chatEvents.artifact(chatId, a),
     logger,

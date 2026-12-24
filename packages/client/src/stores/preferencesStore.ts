@@ -17,7 +17,7 @@ import {
   type ExperimentalFeatureKey,
   type PromptOverridesPatch,
 } from '@patch/wire';
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import { platform, whenConfigured } from '../platform.js';
 import { api } from '../rest/endpoints/index.js';
 import type { AccountPreferences, SettingsResponse } from '../rest/endpoints/settings.js';
@@ -100,7 +100,7 @@ let reading: Promise<void> | null = null;
 /** Writes answered so far. A read issued before a write was answered carries the preferences from before it. */
 let written = 0;
 
-export const usePreferencesStore = create<PreferencesState>((set, get) => ({
+export const usePreferencesStore = createAccountStore<PreferencesState>((set, get) => ({
   preferences: null,
   shared: null,
   details: null,

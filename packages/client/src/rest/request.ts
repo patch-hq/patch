@@ -3,7 +3,7 @@
 // until the link returns and goes again (`holdUntilReached`); the caller sees it fail only when the link proves
 // to be working, so the server is there and not answering.
 
-import { holdUntilReached, noAnswer, untilConnected } from './hold.js';
+import { holdUntilReached, noAnswer, untilConnected, watchConnection } from './hold.js';
 import { SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
 import {
   credentialPlatform,
@@ -79,15 +79,18 @@ function errorFields(parsed: unknown, status: number): { code: string; detail: s
   return { code, detail };
 }
 
+/** Codes whose detail is the host's own complete sentence. */
+const WHOLE_SENTENCE: ReadonlySet<string> = new Set([
+  'voice_key_missing',
+  'transcription_failed',
+  'unsupported_format',
+  'manager_home',
+  'manager_folder',
+]);
+
 function errorMessageFrom(parsed: unknown, status: number): string {
   const { code, detail } = errorFields(parsed, status);
-  // These carry the host's own complete sentence.
-  if (
-    (code === 'voice_key_missing' || code === 'manager_home' || code === 'manager_folder') &&
-    detail
-  ) {
-    return detail;
-  }
+  if (detail && WHOLE_SENTENCE.has(code)) return detail;
   return detail ? `${code}: ${detail}` : code;
 }
 
@@ -178,6 +181,86 @@ function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<
     .finally(() => clearTimeout(timer));
 }
 
+interface Flight {
+  abort: AbortController;
+  /** Stops forwarding the caller's abort to this request. */
+  detach(): void;
+  cut: boolean;
+}
+
+function takeOff(init: RequestOptions): Flight {
+  const abort = new AbortController();
+  const forward = (): void => abort.abort(init.signal!.reason);
+  if (init.signal?.aborted) forward();
+  else init.signal?.addEventListener('abort', forward, { once: true });
+  return {
+    abort,
+    detach: () => init.signal?.removeEventListener('abort', forward),
+    cut: false,
+  };
+}
+
+/**
+ * A read is safe to send again, so one on a connection that may be dead (`watchConnection`) is. When the socket is
+ * replaced the read goes again beside the first, which a dropped socket does not prove dead: the first answer wins
+ * and the other is let go, with at most two out, the oldest and the newest. When the route changes the old
+ * connection is gone and the read goes again in its place. On a link that has not changed nothing sends it again,
+ * however long the server takes. The caller's abort reaches the request that answers until its body is read.
+ */
+function attemptWatched<T>(
+  path: string,
+  init: RequestOptions,
+  consume: (res: Response) => Promise<T>,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const out: Flight[] = [];
+    const letGo = (flights: Flight[]): void => {
+      for (const f of flights) {
+        f.cut = true;
+        f.abort.abort();
+        f.detach();
+        out.splice(out.indexOf(f), 1);
+      }
+    };
+    const end = (finish: () => void, winner?: Flight): void => {
+      stop();
+      letGo(out.filter((f) => f !== winner));
+      finish();
+    };
+    const fly = (): void => {
+      const f = takeOff(init);
+      out.push(f);
+      attemptOnce(path, { ...init, signal: f.abort.signal })
+        .then(async (res) => ({ res, value: await consume(res) }))
+        .then(
+          ({ res, value }) => {
+            if (f.cut) return;
+            if (res.bodyUsed) f.detach();
+            end(() => resolve(value), f);
+          },
+          (e: unknown) => {
+            f.detach();
+            if (f.cut) return;
+            out.splice(out.indexOf(f), 1);
+            if (!(e instanceof ApiError) && out.length > 0) return;
+            end(() => reject(e));
+          },
+        );
+    };
+    const stop = watchConnection({
+      replaced() {
+        if (out.length > 1) letGo([out[1]!]);
+        fly();
+      },
+      rerouted() {
+        letGo([...out]);
+        fly();
+      },
+    });
+    fly();
+  });
+}
+
 async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {
   const headers = new Headers(init.headers);
   const credential = credentialPlatform().load();
@@ -243,14 +326,29 @@ function renewing<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
+function send<T>(
+  path: string,
+  init: RequestOptions,
+  consume: (res: Response) => Promise<T>,
+): Promise<T> {
+  const read = (init.method ?? 'GET') === 'GET' && init.timeoutMs === undefined;
+  return renewing(
+    async () =>
+      read
+        ? holdUntilReached(() => attemptWatched(path, init, consume), init.signal)
+        : consume(await holdUntilReached(() => attempt(path, init), init.signal)),
+    init.signal,
+  );
+}
+
 /** The answer, its body unread, for a caller that wants bytes or a stream. */
 export function requestResponse(path: string, init: RequestOptions = {}): Promise<Response> {
-  return renewing(() => holdUntilReached(() => attempt(path, init), init.signal), init.signal);
+  return send(path, init, async (res) => res);
 }
 
 /** The answer's body, parsed as JSON (or the text it is). */
-export async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
-  return (await readBody(await requestResponse(path, init))) as T;
+export function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  return send(path, init, readBody) as Promise<T>;
 }
 
 /**

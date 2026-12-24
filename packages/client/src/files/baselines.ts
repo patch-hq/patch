@@ -4,7 +4,7 @@
 // only when something commits, which no event announces; the surface asks again when the file's
 // version changes and when its tab comes back on screen.
 
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 import { api } from '../rest/endpoints/index.js';
 import { fileKey } from './keys.js';
 
@@ -17,7 +17,7 @@ interface BaselineState {
   _reset(): void;
 }
 
-export const useBaselineStore = create<BaselineState>((set) => ({
+export const useBaselineStore = createAccountStore<BaselineState>((set) => ({
   byFile: {},
   errors: {},
   async load(hostId, path) {

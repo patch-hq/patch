@@ -11,6 +11,7 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 import type { SurfaceFailure } from '@patch/wire';
+import type { Reading } from '@patch/wire/recording-pieces';
 import { getRecordingPermissionsAsync } from 'expo-audio';
 import { ensurePermission } from './permissionGate';
 import { startMicCapture, stopMicCapture } from './voiceMic';
@@ -59,11 +60,10 @@ export type DictationOutcome =
    */
   | { kind: 'partial'; text: string; reason: SurfaceFailure }
   /**
-   * Uploaded, but transcription failed or timed out. The recorded clip is
-   * kept at `uri` so the user can retry it (`retryTranscription`) — the
-   * spoken message is never thrown away with the error.
+   * The recording could not be read. It is kept in `reading`, which knows which of its pieces were
+   * read, so Try again reads only what is left — the spoken message is never thrown away with the error.
    */
-  | { kind: 'failed'; uri: string; reason: string };
+  | { kind: 'failed'; reading: Reading; reason: string };
 
 export interface DictationHandle {
   /**

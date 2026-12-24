@@ -96,7 +96,11 @@ describe('Composer — the dictation engine follows the account setting', () => 
     const { factory } = makeFactory();
     const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
     await actAsync(() => mic(r)['onPress']!());
-    expect(started(factory)).toEqual({ engine: 'phone', tidy: true });
+    expect(started(factory)).toEqual({
+      engine: 'phone',
+      tidy: true,
+      onLiveLost: expect.any(Function),
+    });
   });
 
   it('Deepgram streams; Whisper uploads and has nothing to tidy', async () => {
@@ -104,7 +108,11 @@ describe('Composer — the dictation engine follows the account setting', () => 
     const dg = makeFactory();
     const r = renderRN(<Composer chatId="c1" dictationFactory={dg.factory} />);
     await actAsync(() => mic(r)['onPress']!());
-    expect(started(dg.factory)).toEqual({ engine: 'stream', tidy: false });
+    expect(started(dg.factory)).toEqual({
+      engine: 'stream',
+      tidy: false,
+      onLiveLost: expect.any(Function),
+    });
     r.unmount();
     // The first dictation is still running, and a composer back on c1 would take
     // it over; this test wants a fresh one.
@@ -114,7 +122,11 @@ describe('Composer — the dictation engine follows the account setting', () => 
     const w = makeFactory();
     const r2 = renderRN(<Composer chatId="c1" dictationFactory={w.factory} />);
     await actAsync(() => mic(r2)['onPress']!());
-    expect(started(w.factory)).toEqual({ engine: 'whisper', tidy: false });
+    expect(started(w.factory)).toEqual({
+      engine: 'whisper',
+      tidy: false,
+      onLiveLost: expect.any(Function),
+    });
   });
 
   it('a press before settings have loaded waits for them, and says so if they cannot load', async () => {
@@ -140,7 +152,11 @@ describe('Composer — the dictation engine follows the account setting', () => 
     });
     putSettings(null, { error: null });
     await actAsync(() => press());
-    expect(started(factory)).toEqual({ engine: 'phone', tidy: false });
+    expect(started(factory)).toEqual({
+      engine: 'phone',
+      tidy: false,
+      onLiveLost: expect.any(Function),
+    });
     usePreferencesStore.setState({ load: realLoad });
   });
 });

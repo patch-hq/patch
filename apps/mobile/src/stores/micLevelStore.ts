@@ -3,7 +3,7 @@
 // dictation engine is running. The level rises quickly and falls slowly (a
 // peak-meter envelope) so the bar reads as live without flickering.
 
-import { create } from 'zustand';
+import { createDeviceStore } from '@patch/client';
 
 const ATTACK = 0.6;
 const RELEASE = 0.15;
@@ -31,14 +31,17 @@ interface MicLevelState {
   reset(): void;
 }
 
-export const useMicLevelStore = create<MicLevelState>((set, get) => ({
-  level: 0,
-  push(pcm) {
-    const prev = get().level;
-    const next = pcmLevel(pcm);
-    set({ level: prev + (next - prev) * (next > prev ? ATTACK : RELEASE) });
-  },
-  reset() {
-    set({ level: 0 });
-  },
-}));
+export const useMicLevelStore = createDeviceStore<MicLevelState>(
+  'the microphone level of this device right now',
+  (set, get) => ({
+    level: 0,
+    push(pcm) {
+      const prev = get().level;
+      const next = pcmLevel(pcm);
+      set({ level: prev + (next - prev) * (next > prev ? ATTACK : RELEASE) });
+    },
+    reset() {
+      set({ level: 0 });
+    },
+  }),
+);

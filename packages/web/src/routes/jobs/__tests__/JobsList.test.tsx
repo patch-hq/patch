@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api as sharedApi } from '@patch/client';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { Job } from '@patch/wire/jobs';
-import { jobsCopy } from '@patch/client';
+import { clearDeviceCopies, jobsCopy } from '@patch/client';
 import { NO_JOB_FILTER } from '../../../lib/jobFilter.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
@@ -49,6 +49,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
+  clearDeviceCopies();
 });
 
 describe('rows', () => {
@@ -240,13 +242,32 @@ describe('sections', () => {
     expect(await screen.findByTestId('jobs-empty')).toHaveTextContent('No jobs');
   });
 
-  it('a failed load says so and retries', async () => {
+  it('a failed load says what failed in the house words, keeps the code out of sight, and retries', async () => {
     const list = vi.spyOn(sharedApi, 'listJobs').mockRejectedValueOnce(new Error('down'));
     renderList();
-    expect(await screen.findByTestId('jobs-error')).toHaveTextContent('down');
+    expect(await screen.findByTestId('load-failed')).toHaveTextContent('Couldn’t load list');
+    expect(screen.queryByText(/down/)).toBeNull();
     list.mockResolvedValue({ jobs: [makeJob({ id: 'a' })] });
     fireEvent.click(screen.getByText('Retry'));
     expect(await screen.findByTestId('job-a')).toBeInTheDocument();
+  });
+
+  it('a load nothing answers says Still loading after 8 seconds, and Retry asks again', async () => {
+    vi.useFakeTimers();
+    const list = vi
+      .spyOn(sharedApi, 'listJobs')
+      .mockImplementation(() => new Promise(() => undefined));
+    renderList();
+    expect(screen.getByTestId('load-loading')).toHaveTextContent('Loading…');
+    await act(() => vi.advanceTimersByTimeAsync(7000));
+    expect(screen.queryByTestId('load-slow')).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getByTestId('load-slow')).toHaveTextContent('Still loading');
+    list.mockResolvedValue({ jobs: [makeJob({ id: 'a' })] });
+    fireEvent.click(screen.getByText('Retry'));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByTestId('job-a')).toBeInTheDocument();
+    expect(screen.queryByTestId('load-slow')).toBeNull();
   });
 });
 
@@ -293,6 +314,7 @@ describe('device copy', () => {
     await waitFor(() => expect(list).toHaveBeenCalled());
     await waitFor(() => expect(jobsCopy().use.getState().error).toBe('down'));
     expect(screen.getByText('cached-job')).toBeTruthy();
-    expect(screen.queryByTestId('jobs-error')).toBeNull();
+    expect(screen.queryByTestId('load-failed')).toBeNull();
+    expect(screen.queryByTestId('load-slow')).toBeNull();
   });
 });

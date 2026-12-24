@@ -31,6 +31,9 @@ export const DELIVERY_WORDS = {
   behind: 'Sends after the message above',
 } as const;
 
+/** Under a dictation whose live words have stopped (spec/07 § Dictation into the composer): the recording is kept and read at the stop. */
+export const LIVE_WORDS_STOPPED = 'Live words stopped. All of it is kept and read when you stop.';
+
 export const deliveryHostWords = (hostName: string): string => `Sends when ${hostName} is back`;
 
 /** The second half of the host-offline line, `formattedClock` being the host's last-seen time as the surface writes a clock. */

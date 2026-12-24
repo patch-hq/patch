@@ -8,7 +8,7 @@ import React from 'react';
 import { Bell } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import { useRosterRows } from '../stores/rosterIndex';
 import { deriveChatTitle } from '../lib/labels';
 import { radii, space, typography, useTheme } from '../lib/theme';
@@ -21,7 +21,7 @@ interface DrawerState {
   setOpen(open: boolean): void;
 }
 
-const useNotificationsDrawerStore = create<DrawerState>((set) => ({
+const useNotificationsDrawerStore = createAccountStore<DrawerState>((set) => ({
   open: false,
   setOpen: (open) => set({ open }),
 }));
