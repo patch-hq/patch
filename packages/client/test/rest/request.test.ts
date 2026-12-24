@@ -369,6 +369,21 @@ describe('uploadAttachmentTo', () => {
     expect(await unsignalled).toBeInstanceOf(Error);
   });
 
+  it('goes by fetch, saying nothing of its progress, where XMLHttpRequest does not reach the server', async () => {
+    const xhr = vi.fn();
+    vi.stubGlobal('XMLHttpRequest', xhr);
+    configureClient({
+      ...platformBase,
+      rest: { ...platformBase.rest, reportsUploads: () => false },
+    });
+    fetchMock.mockResolvedValueOnce(json({ ok: true }));
+    const progress = vi.fn();
+    await uploadAttachmentTo('/api/up', file, undefined, progress);
+    expect(xhr).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(progress).not.toHaveBeenCalled();
+  });
+
   it('reports a failed transfer as no answer, and a refusal as itself', async () => {
     const xhrs: FakeXhr[] = [];
     vi.stubGlobal('XMLHttpRequest', function () {

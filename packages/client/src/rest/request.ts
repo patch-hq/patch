@@ -276,7 +276,7 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
   }
   const send = init.stream
     ? restPlatform().streamFetch
-    : init.onProgress
+    : init.onProgress && restPlatform().reportsUploads()
       ? progressFetch(init.onProgress)
       : fetch;
   let res: Response;

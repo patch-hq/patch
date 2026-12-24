@@ -9,6 +9,7 @@ import {
   discardChange,
   outbox,
   sendAgain,
+  uploadingWords,
   useLinkDown,
 } from '@patch/client';
 import { dictationSession, useDictationSessionStore } from '../../../lib/dictationSession';
@@ -44,7 +45,7 @@ function DeliveryLine({
           testID="upload-status"
           style={{ alignSelf: 'flex-end', marginTop: 2, color: colors.ink3, fontSize: textMin }}
         >
-          {`Uploading ${percent}%`}
+          {uploadingWords(percent)}
         </Text>
       );
     }

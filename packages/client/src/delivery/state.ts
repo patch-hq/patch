@@ -27,6 +27,10 @@ export interface DeliveryState {
 
 const NONE = { line: null, detail: null, upload: null, retryable: false } as const;
 
+/** An upload says how much has gone once anything is known to have: a relay carries the bytes without saying. */
+export const uploadingWords = (percent: number): string =>
+  percent === 0 ? 'Uploading…' : `Uploading ${percent}%`;
+
 /** How long a handed-over message may go unanswered before it is said to be sending: a send the server confirms at once says nothing. */
 export const SENDING_AFTER_MS = 1000;
 

@@ -4,6 +4,7 @@ import {
   discardChange,
   outbox,
   sendAgain,
+  uploadingWords,
   useLaneChanges,
   type DeliveryState,
 } from '@patch/client';
@@ -45,7 +46,7 @@ export function DeliveryLine({
       </div>
     ) : (
       <div className="delivery-status" data-testid="upload-status" role="status">
-        {`Uploading ${percent}%`}
+        {uploadingWords(percent)}
       </div>
     );
   }
