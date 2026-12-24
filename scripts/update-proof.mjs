@@ -39,9 +39,21 @@ async function api(url, path, { method = 'GET', headers = {}, body } = {}) {
   return JSON.parse(text);
 }
 
-const localAdmin = (home) => ({
-  'x-patch-local-admin': readFileSync(join(home, 'data', 'local-admin.token'), 'utf8').trim(),
-});
+/**
+ * The server's local-admin secret. A server updated from a release that kept it in plain still
+ * has the file; a fresh install has only the sealed copy, which its own release prints.
+ */
+function localAdminSecret(home) {
+  const plain = join(home, 'data', 'local-admin.token');
+  if (existsSync(plain)) return readFileSync(plain, 'utf8').trim();
+  return execFileSync(join(home, 'current', 'patch-server'), ['local-secret'], {
+    env: { ...process.env, PATCH_SERVER_HOME: home },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  }).trim();
+}
+
+const localAdmin = (home) => ({ 'x-patch-local-admin': localAdminSecret(home) });
 
 /** A credential for the account; the account itself is made first, as a first sign-in makes it. */
 async function signIn(home, url, { createAccount = false } = {}) {

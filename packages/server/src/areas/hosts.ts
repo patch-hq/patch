@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { BuildOptions } from '../app.js';
-import { authed, authedOrHost } from '../http/authed.js';
+import { authed, called } from '../http/authed.js';
 import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';
 import { registerHostControlRoutes } from '../host-control-routes.js';
@@ -133,7 +133,7 @@ export function buildHostsArea(
   // `patch_list_hosts` for its own chats.
   app.get(
     '/api/hosts',
-    authedOrHost(registry, async () => ({
+    called(async () => ({
       hosts: hub.hosts().map((h) => ({
         hostId: h.hostId,
         // A host that has never spoken has no self-description; its name is not invented.

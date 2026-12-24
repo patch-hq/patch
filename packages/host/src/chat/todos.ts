@@ -12,7 +12,7 @@ import {
 } from '../todos.js';
 import type { ChatPart } from './context.js';
 
-export type ChatTodosHost = ChatPart<'intake', 'autoAdvanceTodos'>;
+export type ChatTodosHost = ChatPart<'intake' | 'permissionMode', 'autoAdvanceTodos'>;
 
 /** The chat's task list (patch/todo.md): the agent's TodoWrite mirrored, a surface's edit adopted, and the next item fired at each idle settle. */
 export class ChatTodos {
@@ -41,6 +41,10 @@ export class ChatTodos {
       this.host.logger.warn({ chatId }, 'TodoWrite args unrecognised; leaving todo list unchanged');
       return;
     }
+    if (this.host.permissionMode.restrictedNow(chatId) && !state.todosRestricted) {
+      state.todosRestricted = true;
+      this.host.metaStore.update(chatId, (m) => ({ ...m, todosRestricted: true as const }));
+    }
     this.commit(
       chatId,
       state,
@@ -60,6 +64,11 @@ export class ChatTodos {
     const decision = selectNextTodo(state.todos, state.lastFiredTodo);
     if (decision.action === 'clear') {
       state.lastFiredTodo = null;
+      // Nothing is left that the restricted turn listed.
+      if (state.todosRestricted) {
+        delete state.todosRestricted;
+        this.host.metaStore.update(chatId, (m) => ({ ...m, todosRestricted: undefined }));
+      }
       return;
     }
     if (decision.action === 'stalled') {
@@ -82,6 +91,7 @@ export class ChatTodos {
         localId: randomUUID(),
         ...(decision.attachments ? { attachments: decision.attachments } : {}),
         origin: 'machine',
+        ...(state.todosRestricted ? { restricted: true as const } : {}),
       })
       .catch((err: unknown) =>
         this.host.logger.warn({ chatId, err }, 'todo auto-advance failed to fire next item'),

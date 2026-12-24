@@ -129,7 +129,11 @@ function next() {
     if (queue.length > 0) next();
     else sessionState('idle');
   };
-  runTurn(m.text, () => end('completed'), () => end('cancelled'));
+  runTurn(
+    m.text,
+    () => end('completed'),
+    () => end('cancelled'),
+  );
 }
 
 function runTurn(text, completed, cancelled) {

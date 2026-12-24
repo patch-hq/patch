@@ -18,6 +18,7 @@ import {
   ScreenStoppedError,
   ScreenUserDrivingError,
 } from '../screen/errors.js';
+import { callerChat } from './caller.js';
 import { refuse, Refusal } from './errors.js';
 import {
   screenAct,
@@ -65,11 +66,11 @@ export function registerScreen(
   const screen = () => deps.daemon.screen;
   const screenRoute = <D extends RouteDef & { body: object }>(
     entry: D,
-    run: (body: RouteParts<D>['body']) => Promise<unknown>,
+    run: (chatId: string, body: RouteParts<D>['body']) => Promise<unknown>,
   ): void => {
-    kit.route(app, entry, async ({ body }) => {
+    kit.route(app, entry, async ({ body, req }) => {
       try {
-        const result = await run(body);
+        const result = await run(callerChat(req), body);
         return {
           ok: true,
           ...(result && typeof result === 'object' ? result : {}),
@@ -81,13 +82,13 @@ export function registerScreen(
   };
 
   screenRoute(screenStatus, () => screen().statusFor());
-  screenRoute(screenOpen, ({ chatId, ...target }) => screen().open(chatId, target));
-  screenRoute(screenLook, ({ chatId, ...opts }) => screen().look(chatId, opts));
-  screenRoute(screenAct, ({ chatId, ref, action, value }) =>
+  screenRoute(screenOpen, (chatId, target) => screen().open(chatId, target));
+  screenRoute(screenLook, (chatId, opts) => screen().look(chatId, opts));
+  screenRoute(screenAct, (chatId, { ref, action, value }) =>
     screen().actOn(chatId, ref, action, value),
   );
-  screenRoute(screenScreenshot, ({ chatId }) => screen().screenshot(chatId));
-  screenRoute(screenMouse, ({ chatId, ...req }) => screen().mouse(chatId, req));
-  screenRoute(screenKeys, ({ chatId, keys }) => screen().keys(chatId, keys));
-  screenRoute(screenType, ({ chatId, text }) => screen().type(chatId, text));
+  screenRoute(screenScreenshot, (chatId) => screen().screenshot(chatId));
+  screenRoute(screenMouse, (chatId, req) => screen().mouse(chatId, req));
+  screenRoute(screenKeys, (chatId, { keys }) => screen().keys(chatId, keys));
+  screenRoute(screenType, (chatId, { text }) => screen().type(chatId, text));
 }

@@ -31,7 +31,7 @@
 import React from 'react';
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { standardBase64 } from '../lib/servedFile';
+import { servedUrl, standardBase64 } from '../lib/servedFile';
 import { useRouter } from 'expo-router';
 import {
   ArrowUp,
@@ -211,13 +211,13 @@ export async function copyMessageText(text: string): Promise<void> {
 }
 
 /**
- * Copy the image served at `url` to the clipboard as an image and say so. The
+ * Copy the image at `url` (a server path or a local file) to the clipboard as an image and say so. The
  * bytes are fetched (the relay-aware `fetch`, so a relayed route works) rather
  * than read from disk, so it is the same path whichever route the device is on.
  */
 export async function copyImageToClipboard(url: string): Promise<void> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(await servedUrl(url));
     if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
     await Clipboard.setImageAsync(standardBase64(new Uint8Array(await res.arrayBuffer())));
     useMessageActionStore.getState().setToast('Image copied');

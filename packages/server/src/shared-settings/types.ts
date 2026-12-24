@@ -10,7 +10,7 @@ import {
 } from '@patch/wire';
 import { type AccountKeyStore } from '../secrets-key/index.js';
 import { type FetchLike } from '../provider-key-check.js';
-import { type ClaudeTokenValidation } from '@patch/auth';
+import { type ClaudeTokenValidation, type fetchClaudeUsage } from '@patch/auth';
 
 /** A refusal a REST caller should see verbatim, with its HTTP status. */
 export class SettingsError extends Error {
@@ -37,6 +37,12 @@ export interface SharedSettingsOptions {
   sendToHost: (hostId: string, event: WireEvent) => void;
   /** Hosts that are connected right now. */
   onlineHostIds: () => string[];
+  /** The wire protocol an online host said in its hello. */
+  hostProtocol: (hostId: string) => number | undefined;
+  /** The host a chat lives on, when the server knows the chat. */
+  chatHost?: (chatId: string) => string | null | undefined;
+  /** Reads a Claude account's usage (tests inject one). */
+  probeClaudeUsage?: typeof fetchClaudeUsage;
   /** Tell every surface. */
   broadcast: (event: SettingsChangedEvent) => void;
   /** A host's name, for labels made unique on import. */

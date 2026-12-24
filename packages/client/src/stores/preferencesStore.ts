@@ -9,6 +9,8 @@
 // code outside a screen asks `requirePreferences()`, which throws.
 
 import {
+  FEATURE_OFFERS,
+  type FeatureOffer,
   ACCOUNT_PROVIDERS,
   modelAccountConnected,
   withDisplayLabels,
@@ -181,6 +183,20 @@ whenConfigured(() => {
     );
   });
 });
+
+/**
+ * Turn on, on an offer card (spec/09 § Offering a feature that is off): this surface's own
+ * write of the account setting, made before the card is answered. A host cannot make it.
+ */
+export async function acceptOffer(offer: string): Promise<void> {
+  const known = FEATURE_OFFERS[offer as FeatureOffer] as
+    | (typeof FEATURE_OFFERS)[FeatureOffer]
+    | undefined;
+  if (known === undefined) {
+    throw new Error(`This app cannot turn ${offer} on: turn it on in Settings`);
+  }
+  await usePreferencesStore.getState().update({ [known.setting]: true });
+}
 
 /** The preferences, for code that runs only once a surface is past its settings gate. Throws before they have loaded. */
 export function requirePreferences(): AccountPreferences {

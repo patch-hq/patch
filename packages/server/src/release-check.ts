@@ -6,11 +6,13 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { ACCOUNTS_DIR } from './account-data.js';
-import { readEnvConfig } from './config.js';
+import { defaultServerHome, readEnvConfig } from './config.js';
 import { schemaProblem, userVersion } from './db/migrate.js';
 import { loadModules } from './db/registry.js';
 import { SCHEMA } from './db/schema.js';
 import { openUntouched } from './db/sqlite.js';
+import { openSealedStore } from './sealed-store.js';
+import { checkLockedFiles, platformKeyStore } from './secrets-key/index.js';
 import { DATABASE_FILE, STORE_MODULES } from './store.js';
 
 /** Reading a version is a look at the file's header, so it costs the same whatever the database holds. */
@@ -30,6 +32,27 @@ function databaseProblems(dataDir: string): string[] {
     }
   }
   return problems;
+}
+
+/**
+ * Throws unless every locked file in the data folder opens with a key this computer can give now:
+ * a missing or locked key store would otherwise show only when the new server starts, after the switch.
+ */
+function unsealSecrets(dataDir: string, env: NodeJS.ProcessEnv): void {
+  const storeFor = (accountDir: string) =>
+    platformKeyStore({
+      accountDir,
+      dataDir,
+      keysDir: join(defaultServerHome(env), 'keys'),
+      keyDir: env['PATCH_KEY_DIR'],
+    });
+  // Opening it reads it.
+  openSealedStore(dataDir, (name) => storeFor(join(dataDir, name)));
+  const accounts = join(dataDir, ACCOUNTS_DIR);
+  for (const folder of existsSync(accounts) ? readdirSync(accounts) : []) {
+    const accountDir = join(accounts, folder);
+    checkLockedFiles(storeFor(accountDir), accountDir);
+  }
 }
 
 /** What the launcher fixes for the boot and for `check`; server.env cannot change these. */
@@ -70,6 +93,7 @@ export async function releaseProblem(env: NodeJS.ProcessEnv = process.env): Prom
     // Every module the server runs, and the native code it loads, under this machine's Node.
     await import('./start.js');
     await loadModules(STORE_MODULES);
+    unsealSecrets(dataDir, env);
     return databaseProblems(dataDir)[0] ?? null;
   } catch (err) {
     return err instanceof Error ? err.message : String(err);

@@ -19,6 +19,8 @@ import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { padWriteUrl } from './helpers/pad-write-url.js';
+import { actAsPadSurface } from './helpers/pad-surface.js';
 
 const home = (title: string) =>
   `<!doctype html><html><head><title>${title}</title></head><body style="margin:0;font:20px system-ui">
@@ -33,14 +35,25 @@ describe('pad editor in a browser', () => {
   let built: Awaited<ReturnType<typeof buildAll>>;
   let link: InProcessHostLink;
   let base: string;
-  let userKey: string;
+  let bearer: string;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-pad-e2e-'));
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
-    userKey = user.privateKey;
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
+    bearer = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+    });
     link = new InProcessHostLink();
     built = await buildAll({ logger: false, registry, hostLink: link });
     await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
@@ -79,7 +92,8 @@ describe('pad editor in a browser', () => {
       const res = hit?.event as Extract<WireEvent, { type: 'patch.pad.response' }> | undefined;
       if (res) {
         expect(res.ok).toBe(true);
-        return `${base}${(res.result as { frameUrl: string }).frameUrl}`;
+        const { id } = res.result as { id: string };
+        return `${base}${await padWriteUrl(built.app, bearer, id)}`;
       }
       await new Promise((r) => setTimeout(r, 25));
     }
@@ -135,6 +149,30 @@ describe('pad editor in a browser', () => {
     expect(Math.round(after.width)).toBe(Math.round(box.width));
     expect(Math.round(after.height)).toBe(Math.round(box.height));
     expect((await pending(frameUrl)).map((c) => c.kind)).toEqual([]);
+    await ctx.close();
+  });
+
+  it('phone: a double-tap on text is finished inside the design, so the keyboard can rise', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ ...pw.devices['Pixel 7'] });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    const design = page.frameLocator('#frame');
+    await design.locator('#t').waitFor();
+    const box = (await design.locator('#t').boundingBox())!;
+    const at = [box.x + 10, box.y + box.height / 2] as const;
+    await page.touchscreen.tap(...at);
+    await page.touchscreen.tap(...at);
+    await expect.poll(() => design.locator('#t').getAttribute('contenteditable')).not.toBe(null);
+    // Android shows the keyboard only for a focus made under the document's own tap.
+    const tapped = await design
+      .locator('#t')
+      .evaluate(
+        () =>
+          (navigator as unknown as { userActivation: { hasBeenActive: boolean } }).userActivation
+            .hasBeenActive,
+      );
+    expect(tapped).toBe(true);
     await ctx.close();
   });
 
@@ -401,23 +439,18 @@ describe('pad editor in a browser', () => {
   it('shared view: a desktop screen on a phone is scaled to fit and is laid out as the editor lays it out', async () => {
     const frameUrl = await newPad();
     const padId = frameUrl.split('/api/padx/')[1]!.split('/')[0];
-    const bearer = await mintSurfaceCredential({
-      userPrivateKey: userKey,
-      surfaceId: 'srf-share',
-      surfaceKind: 'web',
-      label: 'test',
-    });
     const res = await fetch(`${base}/api/pads/${padId}`, {
       method: 'PATCH',
       headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
       body: JSON.stringify({ share: 'public' }),
     });
     expect(res.ok).toBe(true);
+    const { share } = (await res.json()) as { share: { url: string } };
     const ctx = await browser.newContext({ ...pw.devices['Pixel 7'] });
     const page = await ctx.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(`${base}/api/shared/${padId}/`);
+    await page.goto(`${base}${share.url}`);
     await page.frameLocator('#view').locator('#t').waitFor();
     expect(Number(await page.locator('#wrap').getAttribute('data-scale'))).toBeCloseTo(
       412 / 1024,
@@ -546,6 +579,7 @@ describe('pad editor in a browser', () => {
     const frameUrl = await newPad();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
+    await actAsPadSurface(page, bearer);
     await page.goto(frameUrl);
     const design = page.frameLocator('#frame');
     await design.locator('#t').waitFor();
@@ -954,6 +988,7 @@ describe('pad editor in a browser', () => {
     const frameUrl = await newPad();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
+    await actAsPadSurface(page, bearer);
     await page.goto(frameUrl);
     const design = page.frameLocator('#frame');
     await design.locator('#p').waitFor();

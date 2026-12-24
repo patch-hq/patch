@@ -36,10 +36,10 @@ for (const [name, size] of [
         nonce: 'n1',
         expiresAt: Date.now() + 5 * 60_000,
         uri: 'patch-pair://patch.example.test?nonce=n1',
-        code: '7KQ–M4X',
+        code: '7KQ–M4X2P',
       },
     });
-    await expect(page.getByTestId('link-device-short')).toHaveText('7KQ–M4X');
+    await expect(page.getByTestId('link-device-short')).toHaveText('7KQ–M4X2P');
     await expect(page.getByTestId('link-device-waiting')).toContainText('Waiting · expires in');
     await expect(page.getByTestId('link-device-error')).toHaveCount(0);
     await expect(page.getByText('Could not issue a pairing code')).toHaveCount(0);

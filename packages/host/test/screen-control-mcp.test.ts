@@ -12,7 +12,7 @@ import type { ScreenMode, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { chatAtRest } from '../src/session/settle.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testChatToken, testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
@@ -100,7 +100,10 @@ async function setup(opts: { mode: ScreenMode; reach?: 'full' | 'controls' }) {
     testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: new MemoryJobsStore() }),
   );
   await app.listen({ path: socketPath });
-  const server = buildPatchToolsServer({ hostSocketPath: socketPath, chatId, localKey: LOCAL_KEY });
+  const server = buildPatchToolsServer({
+    hostSocketPath: socketPath,
+    chatToken: testChatToken(chatId),
+  });
   const [clientT, serverT] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0.0.0' });
   await Promise.all([server.connect(serverT), client.connect(clientT)]);

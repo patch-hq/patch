@@ -17,7 +17,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SCHEMA } from '../src/db/schema.js';
 import { releaseProblem, serverEnv } from '../src/release-check.js';
+import { openSealedStore, sealedKeyName } from '../src/sealed-store.js';
+import { encrypt, obtainKey, platformKeyStore } from '../src/secrets-key/index.js';
 import { decideBoot, MARKER_FILE } from '../src/server-move/marker.js';
+import { forgetKey } from './helpers/key-store.js';
 
 const NEWEST = SCHEMA.migrations.at(-1)!.version;
 
@@ -116,6 +119,38 @@ describe('the data', () => {
   it('makes nothing: no token, no key, no account', async () => {
     await releaseProblem(env());
     expect(readdirSync(dataDir)).toEqual([]);
+  });
+});
+
+describe('the sealed secrets', () => {
+  // Every test's key store is the in-memory one (helpers/key-store-setup), held by folder.
+  const storeFor = (name: string) =>
+    platformKeyStore({ accountDir: join(dataDir, name), dataDir, keysDir: dataDir });
+  const check = () => releaseProblem(env());
+
+  it('can be opened: nothing is written', async () => {
+    openSealedStore(dataDir, storeFor).set('relay-key', 'k');
+    const before = snapshot(dataDir);
+    expect(await check()).toBeNull();
+    expect(snapshot(dataDir)).toEqual(before);
+  });
+
+  it('whose key is gone stops the install', async () => {
+    openSealedStore(dataDir, storeFor).set('relay-key', 'k');
+    forgetKey(join(dataDir, sealedKeyName(dataDir)!));
+    expect(await check()).toMatch(/key store does not hold/);
+  });
+
+  it('of an account whose key is gone stop the install', async () => {
+    const account = join(dataDir, 'accounts', 'a1');
+    mkdirSync(account, { recursive: true });
+    writeFileSync(
+      join(account, 'secrets.json'),
+      encrypt(obtainKey(storeFor('accounts/a1'), account), '{}'),
+    );
+    expect(await check()).toBeNull();
+    forgetKey(account);
+    expect(await check()).toMatch(/key store does not hold its key/);
   });
 });
 

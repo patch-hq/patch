@@ -40,6 +40,8 @@ interface ChatMenuState {
   readAll?: boolean;
   /** The Manager's account-wide Auto-notify is on: ticked. */
   autoNotify?: boolean;
+  /** Untrusting the chat's folder would take effect. */
+  canUntrustFolder?: boolean;
 }
 
 /** The shared menu items the phone carries. */
@@ -53,6 +55,7 @@ const ON_PHONE: ReadonlySet<ChatMenuItemId> = new Set([
   'disable',
   'clear-context',
   'snooze',
+  'untrust-folder',
   'archive',
   'move',
   'delete',
@@ -86,6 +89,7 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[
     disabled: state.disabled,
     noTasks: state.noTasks ?? false,
     hasThreads: state.hasThreads ?? false,
+    canUntrustFolder: state.canUntrustFolder ?? false,
   }).filter((i) => ON_PHONE.has(i.id));
   const opens = new Set<ChatMenuItemId>(['tools', 'threads']);
   const items: KebabItem[] = [

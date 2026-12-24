@@ -195,6 +195,8 @@ export class RequestLog {
   async read(
     addresses: { id: string; name: string }[],
     query: WebhookRequestQuery,
+    /** What the caller may see of each: applied before the filter, which would otherwise probe it. */
+    shown: (r: WebhookRequest) => WebhookRequest = (r) => r,
   ): Promise<WebhookRequestPage> {
     const since = parseSince(query.since);
     if (query.filter !== undefined) {
@@ -205,6 +207,7 @@ export class RequestLog {
     let all: WebhookRequest[] = [];
     for (const a of addresses) all.push(...this.readAddress(a.id, since));
     if (since !== undefined) all = all.filter((r) => r.at > since);
+    all = all.map(shown);
     all.sort(newestFirst);
     if (query.filter !== undefined) {
       const kept: WebhookRequest[] = [];

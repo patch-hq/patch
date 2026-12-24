@@ -12,12 +12,12 @@ import {
   parseToolPromptOverrides,
   patchToolDescriptions,
 } from '../src/mcp.js';
+import { testChatToken } from './helpers/controlDeps.js';
 
 async function listTools(toolPromptOverrides?: Record<string, string>) {
   const server = buildPatchToolsServer({
     hostSocketPath: '/dev/null',
-    chatId: 'test-chat',
-    localKey: 'test-key',
+    chatToken: testChatToken('test-chat'),
     ...(toolPromptOverrides ? { toolPromptOverrides } : {}),
   });
   const [c, s] = InMemoryTransport.createLinkedPair();
@@ -62,8 +62,7 @@ describe('tool prompt overrides', () => {
   it('keeps refusing arguments the tool does not declare', async () => {
     const server = buildPatchToolsServer({
       hostSocketPath: '/dev/null',
-      chatId: 'c',
-      localKey: 'k',
+      chatToken: testChatToken('c'),
       toolPromptOverrides: { [patchToolPromptId('patch_peek', 'chat')]: 'Edited.' },
     });
     const registered = (
@@ -75,8 +74,7 @@ describe('tool prompt overrides', () => {
   it('applies to the browser tools that are gated until patch_browser_open', async () => {
     const server = buildPatchToolsServer({
       hostSocketPath: '/dev/null',
-      chatId: 'c',
-      localKey: 'k',
+      chatToken: testChatToken('c'),
       toolPromptOverrides: { 'tool.patch_browser_open': 'Edited open.' },
     });
     const [c, s] = InMemoryTransport.createLinkedPair();

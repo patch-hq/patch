@@ -183,7 +183,8 @@ class Rig {
   }
 
   snapshot(): string[] {
-    return this.trace;
+    // A webhook fire's mark is random.
+    return this.trace.map((line) => line.replace(/"mark":"[0-9a-f]{16}"/, '"mark":"MARK"'));
   }
 }
 
@@ -711,7 +712,7 @@ describe('dispatcher characterisation', () => {
           onChange: () => () => undefined,
         },
       });
-      const a = await rig.fire(job(), 1, 'webhook');
+      const a = await rig.fire(job(), 1, 'cron');
       await rig.emit(spawned(chatOf(a)));
       await rig.emit(refused(chatOf(a), 'provider_down'));
       await rig.emit(refused('someone-elses-chat', 'provider_down'));

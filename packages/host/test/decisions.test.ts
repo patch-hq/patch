@@ -6,10 +6,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
-import { offerSwitch } from '../src/control/decisions.js';
 import { createMetaStore } from '../src/meta.js';
 
-import { AUTH, PNG_1X1, setup } from './helpers/decisionRig.js';
+import { PNG_1X1, setup } from './helpers/decisionRig.js';
+import { chatAuth } from './helpers/controlDeps.js';
 
 describe('patch_decide', () => {
   it('posts cards, publishes images and carries the open cards on chat.state', async () => {
@@ -214,8 +214,8 @@ describe('settling a decision', () => {
       const res = await t.app.inject({
         method: 'POST',
         url: '/internal/decisions',
-        headers: AUTH,
-        payload: { callerChatId: t.chatId, withdraw: [ids[0], 'nope'] },
+        headers: chatAuth(t.chatId),
+        payload: { withdraw: [ids[0], 'nope'] },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { decisions: { status: string }[]; notOpen: string[] };
@@ -234,15 +234,14 @@ describe('offering a feature that is off (spec/09 § Offering a feature that is 
     t.app.inject({
       method: 'POST',
       url: '/internal/offer_feature',
-      headers: AUTH,
+      headers: chatAuth(t.chatId),
       payload: {
-        callerChatId: t.chatId,
         feature: 'agentCalls',
         reason: 'To tell you when the build is done',
       },
     });
 
-  it('posts a Turn on / Not now card that carries the feature, and Turn on switches it on before the agent hears', async () => {
+  it('posts a Turn on / Not now card that carries the feature, and Turn on reaches the agent as any answer does', async () => {
     const t = await setup({ agentsCanCall: () => false });
     try {
       const res = await offer(t);
@@ -256,33 +255,9 @@ describe('offering a feature that is off (spec/09 § Offering a feature that is 
         labels: ['Turn on', 'Not now'],
         offer: 'agentCalls',
       });
-      const order: string[] = [];
-      const switchOn = vi.fn(async () => {
-        order.push('switch');
-      });
-      t.daemon.decisions.setOfferSwitch(switchOn);
-      vi.spyOn(t.daemon.intake, 'sendInput').mockImplementation(async () => {
-        order.push('turn');
-        return undefined as never;
-      });
+      const sent = vi.spyOn(t.daemon.intake, 'sendInput').mockResolvedValue(undefined as never);
       await t.daemon.decisions.settle(t.chatId, id, { action: 'answer', picks: ['Turn on'] });
-      expect(switchOn).toHaveBeenCalledWith('agentCalls');
-      expect(order).toEqual(['switch', 'turn']);
-    } finally {
-      await t.app.close();
-      t.daemon.shutdown();
-    }
-  });
-
-  it('Not now switches nothing on', async () => {
-    const t = await setup({ agentsCanCall: () => false });
-    try {
-      const { id } = (await offer(t)).json() as { id: string };
-      const switchOn = vi.fn(async () => undefined);
-      t.daemon.decisions.setOfferSwitch(switchOn);
-      vi.spyOn(t.daemon.intake, 'sendInput').mockResolvedValue(undefined as never);
-      await t.daemon.decisions.settle(t.chatId, id, { action: 'answer', picks: ['Not now'] });
-      expect(switchOn).not.toHaveBeenCalled();
+      expect(sent).toHaveBeenCalledTimes(1);
     } finally {
       await t.app.close();
       t.daemon.shutdown();
@@ -298,19 +273,5 @@ describe('offering a feature that is off (spec/09 § Offering a feature that is 
       await t.app.close();
       t.daemon.shutdown();
     }
-  });
-
-  it('the switch writes the account setting on the server, and a refusal is an error, not silence', async () => {
-    const serverApi = vi.fn(async () => ({ status: 200, body: {} }));
-    await offerSwitch(serverApi as never)('agentCalls');
-    expect(serverApi).toHaveBeenCalledWith({
-      method: 'PATCH',
-      path: '/api/settings/shared',
-      body: { agentsCanCall: true },
-    });
-    const refused = vi.fn(async () => ({ status: 403, body: {} }));
-    await expect(offerSwitch(refused as never)('agentCalls')).rejects.toThrow(
-      /server answered 403/,
-    );
   });
 });

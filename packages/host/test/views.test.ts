@@ -12,14 +12,13 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import type { ServerApiCall, ServerApiAnswer } from '../src/accountsClient.js';
 
 const LOCAL_KEY = 'local-secret';
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 const silent = pino({ level: 'silent' });
 
 async function setup(answer: (c: ServerApiCall) => ServerApiAnswer | Promise<ServerApiAnswer>) {
@@ -48,8 +47,8 @@ async function setup(answer: (c: ServerApiCall) => ServerApiAnswer | Promise<Ser
       },
     }),
   );
-  const post = (payload: Record<string, unknown>) =>
-    app.inject({ method: 'POST', url: '/internal/view', headers: AUTH, payload });
+  const post = (caller: string, payload: Record<string, unknown>) =>
+    app.inject({ method: 'POST', url: '/internal/view', headers: chatAuth(caller), payload });
   return { post, chatId, events, calls };
 }
 
@@ -58,9 +57,8 @@ const cards = (events: WireEvent[]) => events.filter((e) => e.type === 'chat.art
 describe('POST /internal/view', () => {
   it('relays a set under the calling chat and stamps a card', async () => {
     const t = await setup(() => ({ status: 200, body: { id: 'v1', title: 'Names', rev: 1 } }));
-    const r = await t.post({
+    const r = await t.post(t.chatId, {
       op: 'set',
-      callerChatId: t.chatId,
       title: 'Names',
       template: 'review-list',
       data: { items: [{ id: 'a', title: 'A' }] },
@@ -79,14 +77,13 @@ describe('POST /internal/view', () => {
 
   it('a patch and a read relay but add no card', async () => {
     const t = await setup(() => ({ status: 200, body: { id: 'v1', title: 'Names', rev: 2 } }));
-    await t.post({
+    await t.post(t.chatId, {
       op: 'patch',
-      callerChatId: t.chatId,
       viewId: 'v1',
       ops: [{ op: 'remove', path: '/items/0' }],
       baseRev: 1,
     });
-    await t.post({ op: 'read', callerChatId: t.chatId, viewId: 'v1' });
+    await t.post(t.chatId, { op: 'read', viewId: 'v1' });
     expect(t.calls).toHaveLength(2);
     expect(t.calls[0]!.body).toMatchObject({ viewId: 'v1', baseRev: 1 });
     expect(cards(t.events)).toHaveLength(0);
@@ -94,9 +91,8 @@ describe('POST /internal/view', () => {
 
   it('shows the server’s refusal and stamps nothing', async () => {
     const t = await setup(() => ({ status: 409, body: { error: 'view is at rev 3, not 1' } }));
-    const r = await t.post({
+    const r = await t.post(t.chatId, {
       op: 'set',
-      callerChatId: t.chatId,
       title: 'x',
       template: 'review-list',
       data: {},
@@ -110,12 +106,12 @@ describe('POST /internal/view', () => {
     const down = await setup(() => {
       throw new Error('host→server link is offline');
     });
-    const r = await down.post({ op: 'read', callerChatId: down.chatId, viewId: 'v1' });
+    const r = await down.post(down.chatId, { op: 'read', viewId: 'v1' });
     expect(r.statusCode).toBe(502);
     expect(r.json().message).toContain('offline');
     const t = await setup(() => ({ status: 200, body: {} }));
-    expect((await t.post({ op: 'list', callerChatId: 'nope' })).statusCode).toBe(404);
-    expect((await t.post({ op: 'bogus', callerChatId: t.chatId })).statusCode).toBe(400);
+    expect((await t.post('nope', { op: 'list' })).statusCode).toBe(404);
+    expect((await t.post(t.chatId, { op: 'bogus' })).statusCode).toBe(400);
     expect(t.calls).toHaveLength(0);
   });
 });

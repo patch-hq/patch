@@ -77,6 +77,21 @@ describe('blob routes', () => {
     return built;
   }
 
+  it('refuses a link or a credential that is not good for it, without asking the host', async () => {
+    const link = new InProcessHostLink();
+    const built = await boot(link);
+    const url = `/api/chats/c1/blob/${SHA}`;
+    for (const ask of [
+      { url: `${url}?link=forged` },
+      { url, headers: { authorization: 'Bearer forged' } },
+    ]) {
+      const res = await built.app.inject({ method: 'GET', ...ask });
+      expect(res.statusCode).toBe(401);
+      expect(res.json()).toEqual({ error: 'unauthenticated' });
+    }
+    expect(link.sent.filter((s) => s.event.type === 'patch.blob.request')).toEqual([]);
+  });
+
   it('serves the bytes with their own type, cached forever because the sha is the content', async () => {
     const link = new FakeBlobHost(() => ({
       ok: true,
@@ -88,7 +103,7 @@ describe('blob routes', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toBe('image/png');
-    expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+    expect(res.headers['cache-control']).toBe('private, max-age=31536000, immutable');
     expect(res.rawPayload.equals(PAYLOAD)).toBe(true);
     // Addressed to the host that owns the chat, carrying the chat it is for.
     expect(link.asked).toHaveLength(1);
@@ -273,6 +288,15 @@ describe('blob routes', () => {
       expect(res.headers['cache-control']).toContain('immutable');
       expect(JSON.parse(res.body)).toEqual(body);
       expect(link.asked).toEqual([]);
+
+      // Another chat naming the same hash gets nothing of the server's.
+      await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/tmp/chat' });
+      await built.chatState.settled();
+      const other = await built.app.inject({
+        method: 'GET',
+        url: `/api/chats/c2/blob/${held!.result.$blob}`,
+      });
+      expect(other.statusCode).toBe(503);
     } finally {
       await built.app.close();
     }

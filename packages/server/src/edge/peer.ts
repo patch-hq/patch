@@ -19,6 +19,8 @@ export interface Peer {
   address: string;
   /** `direct`: the remote itself. `proxy`: a proxy on this machine spoke for it. `relay`: it came through the relay tunnel. */
   kind: 'direct' | 'proxy' | 'relay';
+  /** Through the relay: the tunnel's own id for the device (`signedIn`). */
+  device?: string;
 }
 
 /**
@@ -29,6 +31,9 @@ export const RELAY_MARKER = {
   name: 'x-patch-relayed',
   value: randomBytes(32).toString('base64url'),
 } as const;
+
+/** Beside the marker, the tunnel's id for the device a request came from. Read only with the marker. */
+export const RELAY_DEVICE_HEADER = 'x-patch-relay-device';
 
 /** Headers a proxy adds to say it is speaking for someone else. */
 const FORWARDING_HEADERS = [
@@ -74,7 +79,12 @@ export function peerOf(
     return { address: remote, kind: 'direct' };
   const marker = headers[RELAY_MARKER.name];
   if (typeof marker === 'string' && sameSecret(marker, RELAY_MARKER.value)) {
-    return { address: 'relay', kind: 'relay' };
+    const device = headers[RELAY_DEVICE_HEADER];
+    return {
+      address: 'relay',
+      kind: 'relay',
+      ...(typeof device === 'string' ? { device } : {}),
+    };
   }
   const local = remote ?? 'unix';
   if (!FORWARDING_HEADERS.some((h) => headers[h] !== undefined)) {
@@ -91,6 +101,16 @@ export function peerOf(
  */
 export function limitKey(peer: Peer): string {
   return `${peer.kind}|${peer.address}`;
+}
+
+/**
+ * One caller, as finely as it can be told apart: a relayed device by the
+ * tunnel's id for it, anyone else by what their limits are counted under. A
+ * device gets a new id by reconnecting, so whatever is counted per caller needs
+ * a bound on the total too.
+ */
+export function callerKey(peer: Peer): string {
+  return peer.device === undefined ? limitKey(peer) : `${limitKey(peer)}|${peer.device}`;
 }
 
 /** The caller is a program on the server's own machine, so `localhost` there is this server. */

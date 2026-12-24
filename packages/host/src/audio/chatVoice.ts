@@ -24,8 +24,10 @@ import type {
   ChatVoiceHandoffEvent,
   VoiceRelayInstructions,
   WireEvent,
+  SpeakerStamp,
 } from '@patch/wire';
 import { parseYesNo, type SessionDeps, type SessionInit, type VoiceTurnSource } from './session.js';
+import { speakerTag } from '../specialThreads.js';
 import type { VoiceReplyBridge } from './replyBridge.js';
 import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
 import {
@@ -40,7 +42,7 @@ import {
 import type { VoiceLedger } from './voiceLedger.js';
 import type { CallRegistry } from '../calls/callRegistry.js';
 import { RemoteRelayError } from '../remote-relay.js';
-import { formatCallReply, spokenTime } from '@patch/wire';
+import { agentsControlChatsOff, formatCallReply, spokenTime } from '@patch/wire';
 import { theSurface } from '@patch/wire/call-model';
 import { CALL_SWITCHED_LINE } from '@patch/wire/audio';
 import { accountTimeZone } from '../accountTime.js';
@@ -63,9 +65,8 @@ import {
 
 /** How a spoken turn is tagged in the chat: its ingress, and whether the voice agent handed it off. */
 export function voiceTag(source: VoiceTurnSource, handoff: boolean): string {
-  return source.kind === 'voice-device'
-    ? `[voice${handoff ? ' hand-off' : ''} • device:${source.deviceId}] `
-    : `[voice${handoff ? ' hand-off' : ''} • ${source.surfaceKind}] `;
+  const from = source.kind === 'voice-device' ? `device:${source.deviceId}` : source.surfaceKind;
+  return `[voice${handoff ? ' hand-off' : ''} • ${from}${speakerTag(source.speaker)}] `;
 }
 
 /** A spoken turn's localId: unique per turn, so its own message and turn can be recognised. */
@@ -114,7 +115,7 @@ export type MoveCallOutcome =
     };
 
 export interface ChatVoice {
-  makeTimeline(init: SessionInit): VoiceTimeline;
+  makeTimeline(init: SessionInit, speaker?: () => SpeakerStamp | undefined): VoiceTimeline;
   /** The voice agent's tools that the host answers. */
   link: VoiceAgentLink;
   /** A call's transcribed turn, sent to its chat; resolves with the agent's spoken reply. */
@@ -124,7 +125,14 @@ export interface ChatVoice {
    * agent's own switch chat does, and tells the voice agent where it is now.
    * `open` is false when no call is open on `fromChatId`.
    */
-  moveCall(fromChatId: string, chat: string, message?: string): Promise<MoveCallOutcome>;
+  moveCall(
+    agentChatId: string,
+    fromChatId: string,
+    chat: string,
+    message?: string,
+  ): Promise<MoveCallOutcome>;
+  /** The id of the one chat a name or id means to a call on `fromChatId`; rejects with a `ChatLookupError` for none or several. */
+  chatNamed(fromChatId: string, chat: string): Promise<string>;
   /** The server moves a call to a chat on this host: run it there. Rejects with why it cannot, having changed nothing. */
   takeCall(req: CallTakeEvent): Promise<CallRecord>;
   /** Another host runs the call now: let it go here, saying where it went. */
@@ -256,6 +264,13 @@ export function createChatVoice(deps: {
   endCall?: (sessionId: string) => void;
   /** Aim an open call's session at another chat. */
   retargetCall?: (sessionId: string, chatId: string) => void;
+  /**
+   * Whether the user's spoken switch from `fromChatId` may land on `chatId`: any chat, unless the
+   * call's own is restricted and its voice so driven by what that chat read (spec/07).
+   */
+  spokenReaches?: (fromChatId: string, chatId: string) => boolean;
+  /** Whether what the chat starts is restricted; the note of a switch from it is. */
+  isRestricted?: (chatId: string) => boolean;
   /** The direct call open on a chat, by its call id: it has no session on this host. */
   directCallOn?: (chatId: string) => string | undefined;
   /** End the app calls open on a chat, saying `goodbye` first; false when there were none. */
@@ -270,6 +285,8 @@ export function createChatVoice(deps: {
     fromChatId: string;
     targetChatId: string;
     message?: string;
+    sourceChatId: string;
+    spoken?: true;
   }) => Promise<{ callId?: string }>;
   /** The call an open session carries; undefined for a voice device's, which has no record. */
   callOfSession?: (sessionId: string) => string | undefined;
@@ -614,7 +631,7 @@ export function createChatVoice(deps: {
       });
     },
 
-    checkStatus(sessionId, chatId) {
+    checkStatus(sessionId, chatId, include) {
       const t = now();
       const mine = [...handoffs.values()].filter((h) => h.sessionId === sessionId);
       const lines: string[] = [];
@@ -637,7 +654,7 @@ export function createChatVoice(deps: {
           );
         }
       }
-      lines.push(...chatNowLines(chatId));
+      if (include.chat) lines.push(...chatNowLines(chatId));
       return lines.join('\n');
     },
 
@@ -733,7 +750,7 @@ export function createChatVoice(deps: {
       if (callId === undefined) return switchDevice(sessionId, fromChatId, chat, message);
       voiceAsked.set(callId, '');
       try {
-        const moved = await askToMove(fromChatId, chat, message);
+        const moved = await askToMove(null, fromChatId, chat, message);
         if (!moved.open) return { ok: false, message: 'The call is over.' };
         if (!moved.outcome.ok) return moved.outcome;
         // Empty when the call left this host: the voice there starts from its own chat's context.
@@ -752,6 +769,8 @@ export function createChatVoice(deps: {
    * The server finds both hosts and moves it; this host may be neither.
    */
   async function askToMove(
+    /** The chat whose agent asked, or null for the user's spoken request on the call. */
+    agentChatId: string | null,
     fromChatId: string,
     chat: string,
     message: string | undefined,
@@ -763,6 +782,8 @@ export function createChatVoice(deps: {
       const { callId } = await deps.switchCall({
         fromChatId,
         targetChatId: target.chatId,
+        sourceChatId: agentChatId ?? fromChatId,
+        ...(agentChatId === null ? { spoken: true as const } : {}),
         ...(said !== undefined && said !== '' ? { message: said } : {}),
       });
       if (callId === undefined) return { open: false };
@@ -783,7 +804,7 @@ export function createChatVoice(deps: {
     chat: string,
     message: string | undefined,
   ): Promise<SwitchOutcome> {
-    if (!deps.isLocal || !deps.retargetCall) {
+    if (!deps.isLocal || !deps.retargetCall || !deps.spokenReaches || !deps.isRestricted) {
       throw new Error('this host cannot move a call to another chat');
     }
     let target: ChatEntry;
@@ -803,20 +824,33 @@ export function createChatVoice(deps: {
         message: `"${name}" is on another computer, and a voice device's call can only move between chats on its own.`,
       };
     }
+    if (!deps.spokenReaches(fromChatId, target.chatId)) {
+      return { ok: false, message: agentsControlChatsOff('switch_chat') };
+    }
     const context = await startContext(target.chatId);
     deps.retargetCall(sessionId, target.chatId);
     note(fromChatId, `Call switched to ${name}`);
-    recordArrival(target.chatId, chatLabel(fromChatId), message);
+    recordArrival(
+      target.chatId,
+      { chatId: fromChatId, name: chatLabel(fromChatId) },
+      message,
+      deps.isRestricted(fromChatId),
+    );
     return { ok: true, chatId: target.chatId, name, context };
   }
 
   /**
-   * Tell the arriving chat the call moved to it. Its agent is woken only by a note, as the user's
-   * own words with where the call came from; without one it is just owed the line, which rides with
-   * its next turn.
+   * Tell the arriving chat the call moved to it. Its agent is woken only by a note, with where the
+   * call came from; without one it is just owed the line, which rides with its next turn. A model
+   * wrote the note, so it is delivered as another agent's message, never as the user's.
    */
-  function recordArrival(chatId: string, fromName: string, message: string | undefined): void {
-    const arrived = `Call switched from ${fromName}`;
+  function recordArrival(
+    chatId: string,
+    from: { chatId: string; name: string },
+    message: string | undefined,
+    restricted: boolean,
+  ): void {
+    const arrived = `Call switched from ${from.name}`;
     const said = message?.trim();
     if (said === undefined || said === '') {
       note(chatId, arrived, { owed: true });
@@ -826,9 +860,12 @@ export function createChatVoice(deps: {
     daemon.intake
       .sendInput({
         chatId,
-        message: `[call] The user's call switched here from "${fromName}". The user says: ${said}`,
+        message: `[call] The user's call switched here from "${from.name}", with this note: ${said}`,
         localId: randomUUID(),
-        fromUser: true,
+        origin: 'machine',
+        fromAgent: true,
+        source: { kind: 'chat', chatId: from.chatId, title: from.name },
+        ...(restricted ? { restricted: true as const } : {}),
       })
       .catch((err: Error) =>
         logger.error(
@@ -875,7 +912,12 @@ export function createChatVoice(deps: {
     }
     if (record.chatId !== chatId) {
       if (here !== undefined) note(record.chatId, `Call switched to ${req.toName}`);
-      recordArrival(chatId, req.fromName, req.message);
+      recordArrival(
+        chatId,
+        { chatId: record.chatId, name: req.fromName },
+        req.message,
+        req.restricted === true,
+      );
     }
     logger.info(
       { callId, from: record.chatId, to: chatId, fromThisHost: here !== undefined },
@@ -1029,6 +1071,8 @@ export function createChatVoice(deps: {
       return true;
     },
 
+    chatNamed: async (fromChatId, chat) => (await deps.lookup.resolve(chat, fromChatId)).chatId,
+
     moveCall: askToMove,
 
     takeCall,
@@ -1090,12 +1134,10 @@ export function createChatVoice(deps: {
       c.handoffs.set(handoffId, c.replySeqs.length);
     },
 
-    makeTimeline(init) {
+    makeTimeline(init, speaker) {
       callChats.set(init.sessionId, init.chatId);
-      const tag =
-        init.surfaceKind === 'device'
-          ? `[voice • device:${init.deviceId ?? 'unknown'}] `
-          : `[voice • ${init.surfaceKind}] `;
+      const from =
+        init.surfaceKind === 'device' ? `device:${init.deviceId ?? 'unknown'}` : init.surfaceKind;
       // A timeline write runs inside a provider socket's message handler, so a
       // failure is logged loudly here rather than thrown into the socket.
       const guard = (what: string, chatId: string, fn: () => void): void => {
@@ -1133,7 +1175,8 @@ export function createChatVoice(deps: {
             written = said;
             writtenUnspoken = unspoken;
             // Tagged, so every surface can mark it as spoken.
-            const content = `${tag}${said}`;
+            const who = role === 'user' ? speakerTag(speaker?.()) : '';
+            const content = `[voice • ${from}${who}] ${said}`;
             const rest =
               unspoken.trim() === ''
                 ? {}

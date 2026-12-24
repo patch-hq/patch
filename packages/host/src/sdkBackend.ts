@@ -11,6 +11,7 @@ import { type DurableTurnRequest } from './durableTurn.js';
 import { AGENT_SDK_PACKAGE } from './installPaths.js';
 import { McpSupervisor } from './mcpSupervisor.js';
 import { skillsReloader } from './projectSkills.js';
+import { projectFolder } from './folderTrust.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
 // SDK load (the package is still imported dynamically in the real backend).
 import type { Query, SettingSource } from '@anthropic-ai/claude-agent-sdk';
@@ -229,6 +230,12 @@ export interface SdkRunOptions {
   /** Resolved credit source for this turn. */
   accountId?: string;
   mcpServer?: { command: string; args: string[]; env: Record<string, string> };
+  /**
+   * The chat's control-socket token (`control/caller.ts`). It reaches the agent
+   * process as `PATCH_CHAT_BEARER` in its environment and never in an argument
+   * list, which other local users can read.
+   */
+  chatToken?: string | undefined;
   /** SDK `options.model` override (CLI `--model` pass-through; spec/13). */
   model?: string | undefined;
   /**
@@ -265,6 +272,11 @@ export interface SdkRunOptions {
    * one-shot and the live/persistent session paths.
    */
   settingSources?: SettingSource[] | undefined;
+  /**
+   * Set on a chat outside content created: the folder's settings are not loaded, and this plugin
+   * (`writeRepoPlugin`) carries its skills.
+   */
+  repoPlugin?: string | undefined;
   /**
    * The host's enabled MCP servers (Settings → MCP; `mcpServers.ts`), wired
    * in AFTER `patch` — by `buildSdkEnv` here, and as `config.mcp_servers` by
@@ -354,6 +366,8 @@ export interface SdkRunOptions {
    * No Claude account is used.
    */
   modelEndpoint?: { baseUrl: string; key?: string };
+  /** The `env` of the account's shared Claude settings, which this host does not keep on disk. */
+  accountEnv?: Record<string, string>;
 }
 
 export interface SdkBackend {
@@ -469,7 +483,7 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   const startedMode = live.mode;
   // A skill added or edited mid-turn reaches this process at the next tool
   // boundary (a new process on the next turn reads them anyway).
-  const reloadSkills = skillsReloader(opts.cwd, () => q.reloadPlugins());
+  const reloadSkills = skillsReloader(projectFolder(opts), () => q.reloadPlugins());
   const q: Query = query({
     prompt: oneShotPrompt(opts),
     options: await claudeQueryOptions(opts, {
@@ -506,7 +520,7 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
       if (cost !== undefined) opts.onResultCost?.(cost);
       // A process that listed its skills before one was added would answer
       // "unknown command" for it; reload now, before the prompt is handled.
-      if (skillsMissingFromInit(msg, opts.cwd).length > 0) await q.reloadPlugins();
+      if (skillsMissingFromInit(msg, projectFolder(opts)).length > 0) await q.reloadPlugins();
       const mismatch = permissionModeMismatch(msg, startedMode);
       limitEvents.assertNotAnError(msg);
       if (mismatch !== undefined) yield permissionModeMismatchEnvelope(startedMode, mismatch);

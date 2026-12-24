@@ -13,6 +13,7 @@ import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { padWriteUrl } from './helpers/pad-write-url.js';
 
 const PAGE = `<!doctype html><html><head><title>Home</title></head><body style="margin:0">
 <h1 id="t" style="margin:40px">Credit</h1><button id="b" style="margin:40px">Go</button></body></html>`;
@@ -21,6 +22,9 @@ const SEL = { selector: 'html > body > h1:nth-of-type(1)', label: 'h1 "Credit"' 
 
 type Res = Extract<WireEvent, { type: 'patch.pad.response' }>;
 let n = 0;
+
+const sendUrl = (pad: { frameUrl: string }): string =>
+  `/api/pads/${pad.frameUrl.split('/')[3]}/send`;
 
 describe('pads', () => {
   let dir: string;
@@ -39,6 +43,12 @@ describe('pads', () => {
     await built.app.listen({ port: 0, host: '127.0.0.1' });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/tmp/chat2' });
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     const bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-test',
@@ -75,13 +85,10 @@ describe('pads', () => {
         ],
       });
       expect(res.ok, JSON.stringify(res.error)).toBe(true);
-      return res.result as {
-        id: string;
-        frameUrl: string;
-        screens: { id: string; name: string }[];
-      };
+      const pad = res.result as { id: string; screens: { id: string; name: string }[] };
+      return { ...pad, frameUrl: await padWriteUrl(built.app, bearer, pad.id) };
     };
-    return { built, hostLink, auth, ask, create };
+    return { built, hostLink, bearer, auth, ask, create };
   }
 
   it('an agent creates a Pad; the editor, files and API are served from its signed URL', async () => {
@@ -106,7 +113,7 @@ describe('pads', () => {
       // A wrong signature, and a path outside the pad, are refused.
       const bad = await built.app.inject({
         method: 'GET',
-        url: pad.frameUrl.replace(/[0-9a-f]\/$/, (m) => (m[0] === '0' ? '1/' : '0/')),
+        url: pad.frameUrl.replace(/.\/$/, (m) => (m[0] === 'A' ? 'E/' : 'A/')),
       });
       expect(bad.statusCode).toBe(401);
       const esc = await built.app.inject({
@@ -118,6 +125,46 @@ describe('pads', () => {
       await built.app.close();
     }
   });
+
+  it('every Pad an agent is told of can be read but not written; a surface is given the editor', async () => {
+    const { built, bearer, ask } = await makeApp();
+    try {
+      vi.stubEnv('PATCH_PUBLIC_URL', 'https://patch.test/');
+      const files = [{ path: 'index.html', base64: b64(PAGE) }];
+      const change = { screen: 'index', kind: 'delete', target: SEL };
+      const post = (frameUrl: string) =>
+        built.app.inject({ method: 'POST', url: `${frameUrl}api/changes`, payload: change });
+      const told = async (req: Record<string, unknown>) => {
+        const res = await ask('c1', req);
+        expect(res.ok, JSON.stringify(res.error)).toBe(true);
+        return res.result as { id: string; frameUrl: string; pads: { frameUrl: string }[] };
+      };
+      const readsOnly = async (op: string, frameUrl: string) => {
+        const read = await built.app.inject({ method: 'GET', url: `${frameUrl}api` });
+        expect(read.statusCode, op).toBe(200);
+        expect(read.json(), op).not.toHaveProperty('changes');
+        const written = await post(frameUrl);
+        expect(written.statusCode, op).toBe(403);
+        expect(written.json(), op).toEqual({ error: 'link_read_only' });
+      };
+
+      const created = await told({ op: 'create', name: 'Links', files });
+      const padId = created.id;
+      await readsOnly('create', created.frameUrl);
+      await readsOnly('update', (await told({ op: 'update', padId, files })).frameUrl);
+      await readsOnly('list', (await told({ op: 'list' })).pads[0]!.frameUrl);
+      await readsOnly('collect, nothing pending', (await told({ op: 'collect', padId })).frameUrl);
+
+      // The surface's address writes, which also gives collect and reply a batch.
+      const surface = await padWriteUrl(built.app, bearer, padId);
+      expect((await post(surface)).statusCode).toBe(200);
+      await readsOnly('collect', (await told({ op: 'collect', padId })).frameUrl);
+      await readsOnly('reply', (await told({ op: 'reply', padId, text: 'Done' })).frameUrl);
+    } finally {
+      vi.unstubAllEnvs();
+      await built.app.close();
+    }
+  }, 60_000);
 
   it('has no size cap: a Pad over the old 40 MB limit is created', async () => {
     const { built, ask } = await makeApp();
@@ -164,13 +211,35 @@ describe('pads', () => {
     }
   });
 
-  it('answers a signature of multi-byte characters with 401, not a 500', async () => {
+  it('refuses a link that is not one, an edited one and one for another Pad, and says why to a browser', async () => {
     const { built, create } = await makeApp();
     try {
       const pad = await create();
-      // 64 characters, 128 bytes: the length of a signature only by counting characters.
-      const forged = pad.frameUrl.replace(/[0-9a-f]{64}/, encodeURIComponent('é'.repeat(64)));
-      expect((await built.app.inject({ method: 'GET', url: forged })).statusCode).toBe(401);
+      const [, id, link] = /^\/api\/padx\/([^/]+)\/([^/]+)\/$/.exec(pad.frameUrl)!;
+      const get = (token: string, accept?: string) =>
+        built.app.inject({
+          method: 'GET',
+          url: `/api/padx/${id}/${token}/`,
+          headers: accept ? { accept } : {},
+        });
+      // The form of link Pads had before: a 64-character signature.
+      expect((await get('0'.repeat(64))).json()).toEqual({ error: 'unauthenticated' });
+      expect((await get(encodeURIComponent('é'.repeat(43)))).statusCode).toBe(401);
+      expect((await get(link!.replace(/^w/, 'r'))).statusCode).toBe(401);
+      const page = await get('0'.repeat(64), 'text/html');
+      expect(page.statusCode).toBe(401);
+      expect(page.body).toContain('This Pad link does not work. Open the Pad in Patch.');
+      const other = await built.app.inject({ method: 'GET', url: `/api/padx/nope/${link}/` });
+      expect(other.statusCode).toBe(401);
+
+      const realNow = Date.now;
+      Date.now = () => realNow() + 25 * 3600 * 1000;
+      try {
+        expect((await get(link!)).json()).toEqual({ error: 'link_expired' });
+        expect((await get(link!, 'text/html')).body).toContain('This link has expired.');
+      } finally {
+        Date.now = realNow;
+      }
     } finally {
       await built.app.close();
     }
@@ -264,7 +333,7 @@ describe('pads', () => {
   });
 
   it('changes are shared and fold; Send draws pictures and delivers into the owning chat; the reply closes the batch', async () => {
-    const { built, hostLink, create, ask } = await makeApp();
+    const { built, auth, hostLink, create, ask } = await makeApp();
     try {
       const pad = await create();
       const api = `${pad.frameUrl}api`;
@@ -297,8 +366,8 @@ describe('pads', () => {
 
       const sent = await built.app.inject({
         method: 'POST',
-        url: `${api}/send`,
-        headers: { host: 'patch.test', 'x-forwarded-proto': 'https' },
+        url: sendUrl(pad),
+        headers: { ...auth, host: 'patch.test', 'x-forwarded-proto': 'https' },
       });
       expect(sent.statusCode, sent.body).toBe(200);
       const input = hostLink.sent.find((s) => s.event.type === 'chat.input')!.event as Extract<
@@ -306,7 +375,11 @@ describe('pads', () => {
         { type: 'chat.input' }
       >;
       expect(input.chatId).toBe('c1');
-      expect(input.source).toEqual({ kind: 'pad', padId: expect.any(String) });
+      expect(input.source).toEqual({
+        kind: 'pad',
+        padId: expect.any(String),
+        name: 'Care screens',
+      });
       expect(input.message).toContain('[Pad] The user sent 2 changes on "Care screens"');
       expect(input.message).toContain('Moved h1 "Credit" 30px right, 12px down');
       expect(input.message).toContain('Note on h1 "Credit": "Make it bigger"');
@@ -336,12 +409,24 @@ describe('pads', () => {
     }
   }, 60_000);
 
-  it('Send with nothing pending is refused, and a second Send while one is running is refused', async () => {
+  it('an editor still sending by its link is told to update Patch', async () => {
     const { built, create } = await makeApp();
+    const pad = await create();
+    try {
+      const res = await built.app.inject({ method: 'POST', url: `${pad.frameUrl}api/send` });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual({ error: 'Update Patch to send' });
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('Send with nothing pending is refused, and a second Send while one is running is refused', async () => {
+    const { built, auth, create } = await makeApp();
     try {
       const pad = await create();
       const api = `${pad.frameUrl}api`;
-      const empty = await built.app.inject({ method: 'POST', url: `${api}/send` });
+      const empty = await built.app.inject({ method: 'POST', url: sendUrl(pad), headers: auth });
       expect(empty.statusCode).toBe(400);
       expect(empty.json().error).toMatch(/nothing to send/);
       await built.app.inject({
@@ -350,8 +435,8 @@ describe('pads', () => {
         payload: { screen: 'index', kind: 'delete', target: SEL },
       });
       const [a, b] = await Promise.all([
-        built.app.inject({ method: 'POST', url: `${api}/send` }),
-        built.app.inject({ method: 'POST', url: `${api}/send` }),
+        built.app.inject({ method: 'POST', url: sendUrl(pad), headers: auth }),
+        built.app.inject({ method: 'POST', url: sendUrl(pad), headers: auth }),
       ]);
       expect([a.statusCode, b.statusCode].sort()).toEqual([200, 409]);
     } finally {
@@ -360,7 +445,7 @@ describe('pads', () => {
   }, 60_000);
 
   it('a change, an edit, a delete and a Send the device repeats land once', async () => {
-    const { built, hostLink, create } = await makeApp();
+    const { built, auth, hostLink, create } = await makeApp();
     try {
       const pad = await create();
       const api = `${pad.frameUrl}api`;
@@ -398,8 +483,26 @@ describe('pads', () => {
 
       await call('POST', '/changes', move('c3c3c3c3c3c3', 2));
       const batch = { id: 'd4d4d4d4d4d4' };
-      expect((await call('POST', '/send', batch)).statusCode).toBe(200);
-      expect((await call('POST', '/send', batch)).statusCode).toBe(200);
+      expect(
+        (
+          await built.app.inject({
+            method: 'POST',
+            url: sendUrl(pad),
+            headers: auth,
+            payload: batch,
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await built.app.inject({
+            method: 'POST',
+            url: sendUrl(pad),
+            headers: auth,
+            payload: batch,
+          })
+        ).statusCode,
+      ).toBe(200);
       expect((await state()).batches.map((b) => b.id)).toEqual(['d4d4d4d4d4d4']);
       expect(hostLink.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1);
       // A change repeated after it was sent is not made again.
@@ -425,7 +528,7 @@ describe('pads', () => {
   });
 
   it('a Send the host link cannot take is refused and leaves the changes pending', async () => {
-    const { built, hostLink, create } = await makeApp();
+    const { built, auth, hostLink, create } = await makeApp();
     try {
       const pad = await create();
       const api = `${pad.frameUrl}api`;
@@ -435,7 +538,7 @@ describe('pads', () => {
         payload: { screen: 'index', kind: 'delete', target: SEL },
       });
       const send = vi.spyOn(hostLink, 'send').mockReturnValue(false);
-      const res = await built.app.inject({ method: 'POST', url: `${api}/send` });
+      const res = await built.app.inject({ method: 'POST', url: sendUrl(pad), headers: auth });
       send.mockRestore();
       expect(res.statusCode).toBe(503);
       const state = await built.app.inject({ method: 'GET', url: api });

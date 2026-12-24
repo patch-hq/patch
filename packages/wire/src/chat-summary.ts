@@ -73,6 +73,10 @@ export interface ChatSummary {
   todos: TodoItem[];
   /** The chat's open decision cards (spec/09 § `patch_decide`), mirrored from the host's `chat.state`. */
   decisions: DecisionView[];
+  /** The folder is not trusted (spec/04 § Folder trust). Absent from a row no host has said it of. */
+  folderUntrusted?: boolean;
+  /** Untrusting the folder would take effect. */
+  folderCanUntrust?: boolean;
   /**
    * The host this chat is pinned to, from `chat.spawned`, and changed only by
    * moving the chat (`rehome`). The mirror records it because routing a surface event to a chat's
@@ -143,6 +147,8 @@ export interface ChatSummary {
    */
   continuedFrom?: string;
   continuedIn?: string;
+  /** The chat that started this one, as its host's `chat.spawned` named it; absent where no chat did or none was recorded. */
+  parentChatId?: string;
   /** The chat this is a `patch_agent` subagent of; absent for an ordinary chat and once spun off. Rows with it are in no list. */
   subagentOf?: string;
   /** The `localId` the spawning surface named; a repeat spawn naming it is answered with this chat. Server-owned. */

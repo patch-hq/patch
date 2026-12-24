@@ -19,9 +19,9 @@ import {
 
 export const KOKORO_MODEL: LocalModel = {
   dir: 'kokoro-int8-multi-lang-v1_0',
-  url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2',
-  files: ['model.int8.onnx', 'voices.bin', 'tokens.txt', 'lexicon-us-en.txt', 'lexicon-gb-en.txt'],
+  pin: 'kokoro',
   bytes: 132_353_410,
+  files: ['model.int8.onnx', 'voices.bin', 'tokens.txt', 'lexicon-us-en.txt', 'lexicon-gb-en.txt'],
 };
 
 /**

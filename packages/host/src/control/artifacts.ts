@@ -24,6 +24,7 @@ import {
   view,
   viewFile,
 } from '@patch/wire/control';
+import { callerChat } from './caller.js';
 import { Refusal, errorMessage, linkFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -49,7 +50,7 @@ const fileFailure = (notFoundCode: string, err: unknown): Refusal =>
 export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: ArtifactsDeps): void {
   const { daemon, publishArtifact } = deps;
 
-  const callerChat = (chatId: string) => {
+  const knownChat = (chatId: string) => {
     const state = daemon.chatState.get(chatId);
     if (!state) throw refuse(404, 'chat_not_found', `chat not found: ${chatId}`);
     return state;
@@ -88,8 +89,9 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   };
 
   // patch_artifact: the file is read here (the agent runs here), the server owns the public origin.
-  kit.route(app, artifact, async ({ body: { path, title, callerChatId } }) => {
-    const state = callerChat(callerChatId);
+  kit.route(app, artifact, async ({ body: { path, title }, req }) => {
+    const callerChatId = callerChat(req);
+    const state = knownChat(callerChatId);
     let source: ReturnType<typeof readArtifactSource>;
     try {
       source = readArtifactSource(state.folder, path);
@@ -131,7 +133,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     callerChatId: string,
     call: Parameters<ServerApiRpc>[0],
   ): Promise<unknown> => {
-    callerChat(callerChatId);
+    knownChat(callerChatId);
     let ans;
     try {
       ans = await deps.serverApi(call);
@@ -146,13 +148,15 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     }
     return ans.body;
   };
-  kit.route(app, artifactList, async ({ body: { archived, callerChatId } }) => {
+  kit.route(app, artifactList, async ({ body: { archived }, req }) => {
+    const callerChatId = callerChat(req);
     return serverArtifacts(callerChatId, {
       method: 'GET',
       path: `/api/chats/${encodeURIComponent(callerChatId)}/artifacts?saved=true${archived ? '&archived=true' : ''}`,
     });
   });
-  kit.route(app, artifactArchive, async ({ body: { artifactIds, restore, callerChatId } }) => {
+  kit.route(app, artifactArchive, async ({ body: { artifactIds, restore }, req }) => {
+    const callerChatId = callerChat(req);
     return serverArtifacts(callerChatId, {
       method: 'POST',
       path: `/api/chats/${encodeURIComponent(callerChatId)}/artifacts/archive`,
@@ -163,8 +167,9 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   // Create, update and reply also stamp a Pad card into the chat (a `chat.artifact` whose id is
   // `pad-<padId>`), so the chat always carries a way into the Pad. A collect's evidence is the
   // [Pad] message it delivers, as an editor Send's is.
-  kit.route(app, pad, async ({ body: { callerChatId, ...input } }) => {
-    const state = callerChat(callerChatId);
+  kit.route(app, pad, async ({ body: { ...input }, req }) => {
+    const callerChatId = callerChat(req);
+    const state = knownChat(callerChatId);
     let result: unknown;
     try {
       result = await runPadOp(deps.padRequest, state.folder, { ...input, chatId: callerChatId });
@@ -189,8 +194,9 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   // patch_view_* (spec/14 § Views). The server owns the view; this names the calling chat itself
   // (never the model), relays the call and, after a set, stamps a card into the chat (a
   // `chat.artifact` whose id is `view-<id>`).
-  kit.route(app, view, async ({ body: { callerChatId, ...call } }) => {
-    callerChat(callerChatId);
+  kit.route(app, view, async ({ body: { ...call }, req }) => {
+    const callerChatId = callerChat(req);
+    knownChat(callerChatId);
     let ans;
     try {
       ans = await deps.serverApi({
@@ -223,8 +229,9 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   // view_file puts a file on the USER's screen: the bytes are published to the server and the
   // tool returns a small ack, so an image never enters the model's context. Unlike
   // patch_artifact it stamps no chat.artifact card; it renders inline where the call happened.
-  kit.route(app, viewFile, async ({ body: { file_path: filePath, callerChatId } }) => {
-    const state = callerChat(callerChatId);
+  kit.route(app, viewFile, async ({ body: { file_path: filePath }, req }) => {
+    const callerChatId = callerChat(req);
+    const state = knownChat(callerChatId);
     let file: ReturnType<typeof readViewFile>;
     try {
       const configDir = daemon.chatConfigDir(callerChatId);
@@ -275,8 +282,9 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
 
   // link_file points the USER at a file on this host's disk: nothing is read, copied or
   // published, and the desktop app opens it from the absolute path.
-  kit.route(app, linkFile, async ({ body: { file_path: filePath, callerChatId } }) => {
-    callerChat(callerChatId);
+  kit.route(app, linkFile, async ({ body: { file_path: filePath }, req }) => {
+    const callerChatId = callerChat(req);
+    knownChat(callerChatId);
     const expanded =
       filePath === '~' || filePath.startsWith('~/') ? join(homedir(), filePath.slice(1)) : filePath;
     if (!isAbsolute(expanded)) {

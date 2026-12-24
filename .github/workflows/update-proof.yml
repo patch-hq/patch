@@ -16,7 +16,9 @@
 #
 # The hash check below is this job's own. It verifies that the files proved are
 # the files the build made; the signature and hash checks an update performs
-# are self-update's and the mirror's, and are not exercised here.
+# are self-update's and the mirror's, and are not exercised here. So the proof
+# runs before release.yml's `sign` job, on the unsigned build, and needs no key:
+# `sign` then refuses to sign any server tarball but the one proved.
 
 name: update proof
 

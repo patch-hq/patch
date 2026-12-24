@@ -87,7 +87,7 @@ export async function runFirstRun(
   if (existingKey === undefined && !canPair(args, io)) {
     io.err(
       'patch install: no pairing code. Open Settings → Hosts → Add host on a linked surface ' +
-        'and run this again with --code <code>.',
+        'and run the command it shows.',
     );
     io.err(USAGE);
     return { code: EXIT.usage };
@@ -153,7 +153,7 @@ export async function runFirstRun(
   writeMachineSettings(patchHome, settings);
   const act = await prepare(ctx, { patchHome, build, installDir, settings, ops });
 
-  const command = `${join(installDir, 'install')} --code <code> --server ${serverUrl}`;
+  const command = `PATCH_PAIRING_CODE=<code> ${join(installDir, 'install')} --server ${serverUrl}`;
   const { logMark } = await commit(ctx, act, patchHome, true);
   // A stored credential can be VALID or merely PRESENT. A host whose key has been revoked
   // still has the file, so look at what the host said within a second of starting, rather

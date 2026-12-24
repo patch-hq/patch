@@ -809,7 +809,7 @@ describe('chat REST routes', () => {
         chatId: 'c-one',
         artifactId: 'a-1',
         title: 'Page',
-        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+        url: '/api/chats/c-one/artifact/a-1',
         path: 'a.html',
         ref: { kind: 'artifact', chatId: 'c-one', artifactId: 'a-1' },
         updatedAt: 10,
@@ -825,7 +825,7 @@ describe('chat REST routes', () => {
       expect(found.statusCode).toBe(200);
       expect(found.json()).toMatchObject({
         artifactId: 'a-1',
-        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+        url: '/api/chats/c-one/artifact/a-1',
       });
       expect((await get('nope')).statusCode).toBe(404);
     } finally {
@@ -1427,7 +1427,7 @@ describe('chat REST routes', () => {
         chatId: 'thread_manager',
         folder: '/m',
       });
-      await hostLink.emit(turnStarted('thread_manager'));
+      await hostLink.emit(turnStarted('thread_manager', undefined, 'd1'));
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/thread_manager/rotate',
@@ -1601,6 +1601,46 @@ describe('chat REST routes', () => {
         });
       expect((await post({ hidden: true, untilComplete: true })).statusCode).toBe(400);
       expect((await post({ hidden: true })).statusCode).toBe(200);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('POST /api/chats/:id/trust-folder forwards the request, and the row mirrors the host', async () => {
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    const headers = { authorization: `Bearer ${jwt}` };
+    const untrusted = async (): Promise<unknown> =>
+      (await built.app.inject({ method: 'GET', url: '/api/chats/c1', headers })).json()
+        .folderUntrusted;
+    try {
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      const state = { type: 'chat.state', chatId: 'c1', permissionMode: 'auto' } as const;
+      await hostLink.emit({ ...state, lastUpdated: 1, folderUntrusted: true });
+      expect(await untrusted()).toBe(true);
+      // A frame that says nothing of it keeps what was known.
+      await hostLink.emit({ ...state, lastUpdated: 2 });
+      expect(await untrusted()).toBe(true);
+
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/trust-folder',
+        headers,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.sent.map((s) => s.event)).toContainEqual({
+        type: 'chat.trust_folder_request',
+        chatId: 'c1',
+      });
+
+      hostLink.send = () => false;
+      const offline = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/trust-folder',
+        headers,
+      });
+      expect(offline.statusCode).toBe(503);
     } finally {
       await built.app.close();
     }
@@ -3577,7 +3617,7 @@ describe('chat REST routes', () => {
 
   it('requireAuth rejects a revoked surface', async () => {
     const { registry, jwt } = await bootstrap();
-    registry.revoke('srf-rest');
+    registry.revokeSurface('srf-rest');
     const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
     try {
       const res = await built.app.inject({
@@ -3659,24 +3699,18 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('ignores patch.chat_history.response / files.response / skills.response frames with an unmatched requestId', async () => {
+  it('ignores a patch.skills.response with an unmatched requestId', async () => {
     const { registry } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      await hostLink.emit({
-        type: 'patch.chat_history.response',
-        requestId: 'no-such-request-id',
-        ok: true,
-        events: [],
-      });
       await hostLink.emit({
         type: 'patch.skills.response',
         requestId: 'no-such-request-id',
         ok: true,
         skills: [],
       });
-      // Still alive and healthy after three unmatched frames.
+      // Still alive and healthy after the unmatched frame.
       const res = await built.app.inject({ method: 'GET', url: '/api/healthz' });
       expect(res.statusCode).toBe(200);
     } finally {

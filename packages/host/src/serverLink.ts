@@ -158,6 +158,8 @@ export interface ServerLinkOptions {
   inbox: InboxCursor;
   /** Test hooks. */
   wsFactory?: (url: string) => WebSocket;
+  /** Extra headers for this address: the key of a relay bridge listening there. */
+  dialHeaders?: (url: string) => Record<string, string>;
   backoffSchedule?: readonly number[];
   /** Cap for the offline buffer (defaults to EventBuffer's 10k). */
   bufferMaxPerChat?: number;
@@ -289,6 +291,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
     opts.wsFactory ??
     ((url: string) =>
       new WebSocket(url, {
+        ...(opts.dialHeaders ? { headers: opts.dialHeaders(url) } : {}),
         perMessageDeflate: {
           threshold: 8 * 1024,
           concurrencyLimit: 10,

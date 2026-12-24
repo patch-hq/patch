@@ -66,6 +66,15 @@ describe('chatMenuItems', () => {
   });
 });
 
+describe('Untrust folder', () => {
+  it('is offered only where the host says it would take effect', () => {
+    const ids = (canUntrustFolder: boolean) =>
+      chatMenuItems('c1', { ...PLAIN, canUntrustFolder }).map((i) => i.id);
+    expect(ids(true)).toContain('untrust-folder');
+    expect(ids(false)).not.toContain('untrust-folder');
+  });
+});
+
 describe('chatMenuItems sections', () => {
   it('each item names its section, and Delete is on its own', () => {
     const items = chatMenuItems('c1', { ...PLAIN, noTasks: true });

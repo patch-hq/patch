@@ -43,6 +43,28 @@
 .chat-chip[aria-expanded='true'] {
   border-color: var(--ink-3);
 }
+/* The chip is a label; only its Trust button acts. */
+.trust-chip,
+.trust-chip:hover {
+  border-color: var(--line);
+  color: var(--waiting);
+  cursor: default;
+}
+.trust-chip button {
+  border: 0;
+  border-left: 1px solid var(--line);
+  padding: 0 0 0 10px;
+  height: 100%;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.trust-chip button:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
 .chip-count-btn b {
   font-weight: 600;
   font-variant-numeric: tabular-nums;

@@ -1,11 +1,12 @@
 // Server side of a chat's webhook tools (spec/08 § Webhook tools): answers
 // `patch.webhooks.request` from the host. The calling chat's id comes with
-// every request and is checked against the access list here, in one place, so
-// no tool can forget to. Webhooks and groups arrive as the chat named them.
+// every request: it must be a chat on the host that sent it, and it is checked
+// against the access list here, in one place, so no tool can forget to.
+// Webhooks and groups arrive as the chat named them.
 
 import { z } from 'zod';
 import type { Logger } from 'pino';
-import type { WireEvent } from '@patch/wire';
+import { needsPerson, type WireEvent } from '@patch/wire';
 import {
   KeepOldFor,
   WebhookCheck as WebhookCheckSchema,
@@ -80,10 +81,12 @@ export interface WebhooksBridgeOptions {
   link: HostLink;
   service: WebhookService;
   jobs: AddressBook;
+  /** The host a chat lives on. */
+  chatHost: (chatId: string) => Promise<string | null>;
   logger: Logger;
 }
 
-type Reply = (ok: true, result: unknown) => void;
+type ReplyError = NonNullable<Extract<WireEvent, { type: 'patch.webhooks.response' }>['error']>;
 
 /** Exactly one of two names: the tool's "one of". */
 function oneOf(a: string | undefined, b: string | undefined, what: string): void {
@@ -93,7 +96,7 @@ function oneOf(a: string | undefined, b: string | undefined, what: string): void
 }
 
 export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void {
-  const { link, service, jobs, logger } = opts;
+  const { link, service, jobs, chatHost, logger } = opts;
 
   const info = (a: WebhookAddressView, secrets: boolean, listeners = true): unknown => {
     const d = service.describe(a, secrets);
@@ -101,7 +104,12 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
     return d;
   };
 
-  async function run(chatId: string, op: Op, raw: unknown): Promise<unknown> {
+  async function run(
+    chatId: string,
+    op: Op,
+    raw: unknown,
+    restricted: true | undefined,
+  ): Promise<unknown> {
     const parsed = Bodies[op].safeParse(raw ?? {});
     if (!parsed.success) {
       throw new WebhookServiceError(
@@ -120,9 +128,14 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       }
       case 'get': {
         const a = service.resolveAddress(body['webhook']);
-        // Secrets are only given to a chat that asks for them and has access.
-        if (body['showSecret'] === true) service.requireAccess(chatId);
-        return info(a, body['showSecret'] === true);
+        // An existing secret is a person's only: holding one sends as the sender.
+        if (body['showSecret'] === true) {
+          throw new WebhookServiceError(
+            'forbidden',
+            needsPerson("see a webhook's existing secret (rotate it to get a new one)").message,
+          );
+        }
+        return info(a, false);
       }
       case 'create': {
         service.requireAccess(chatId);
@@ -150,13 +163,13 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       case 'update': {
         service.requireAccess(chatId);
         const a = service.resolveAddress(body['webhook']);
-        return info(jobs.patchAddress(a.id, updatePatch(service, a, body)), true);
+        return info(jobs.patchAddress(a.id, updatePatch(service, a, body)), false);
       }
       case 'rotate': {
         service.requireAccess(chatId);
         const r = service.rotate(body['webhook'], body['keepOldFor']);
         return {
-          webhook: info(r.address, true),
+          webhook: info(r.address, false),
           secret: r.secret,
           ...(r.address.previousSecret
             ? { oldSecretValidUntil: new Date(r.address.previousSecret.until).toISOString() }
@@ -165,7 +178,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       }
       case 'end_previous_secret': {
         service.requireAccess(chatId);
-        return info(service.endPreviousSecret(body['webhook']), true);
+        return info(service.endPreviousSecret(body['webhook']), false);
       }
       case 'delete': {
         service.requireAccess(chatId);
@@ -222,6 +235,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
             : { kind: 'group', id: body['group'] },
           body['filter'],
           body['description'],
+          restricted,
         );
         return {
           subscription: r.subscription,
@@ -240,6 +254,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
         return service.updateSubscription(chatId, body['subscription'], {
           filter: body['filter'],
           description: body['description'],
+          restricted,
         });
       case 'subscriptions':
         return { subscriptions: service.subscriptions(chatId) };
@@ -261,32 +276,31 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
     const send = (response: WireEvent): void => {
       link.sendTo(fromHostId, BRIDGE_SURFACE_ID, response);
     };
-    const ok: Reply = (_ok, result) =>
-      send({ type: 'patch.webhooks.response', requestId: event.requestId, ok: true, result });
-    run(event.chatId, event.op, event.body).then(
-      (result) => ok(true, result),
-      (raw: unknown) => {
-        const err = asServiceError(raw);
-        if (err instanceof WebhookServiceError) {
-          return send({
-            type: 'patch.webhooks.response',
-            requestId: event.requestId,
-            ok: false,
-            error: { code: err.code, message: err.message },
-          });
+    const refuse = (code: ReplyError['code'], message: string): void =>
+      send({
+        type: 'patch.webhooks.response',
+        requestId: event.requestId,
+        ok: false,
+        error: { code, message },
+      });
+    void chatHost(event.chatId)
+      .then((host) => {
+        if (host !== fromHostId) {
+          return refuse('forbidden', needsPerson('use webhooks as a chat on another host').message);
         }
+        return run(event.chatId, event.op, event.body, event.restricted).then((result) =>
+          send({ type: 'patch.webhooks.response', requestId: event.requestId, ok: true, result }),
+        );
+      })
+      .catch((raw: unknown) => {
+        const err = asServiceError(raw);
+        if (err instanceof WebhookServiceError) return refuse(err.code, err.message);
         logger.error(
           { err: err.message, op: event.op, requestId: event.requestId },
           'webhooks-rpc-bridge: handler threw',
         );
-        send({
-          type: 'patch.webhooks.response',
-          requestId: event.requestId,
-          ok: false,
-          error: { code: 'internal', message: err.message },
-        });
-      },
-    );
+        refuse('internal', err.message);
+      });
   });
 }
 

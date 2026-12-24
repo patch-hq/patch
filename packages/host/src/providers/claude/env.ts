@@ -125,15 +125,24 @@ export function cloudSettingsEnv(opts: Pick<SdkRunOptions, 'bedrock'>): Record<s
   return opts.bedrock === undefined ? off : { ...off, ...bedrockSdkEnv(opts.bedrock) };
 }
 
+type SettingsSources = Pick<SdkRunOptions, 'settingSources' | 'inferenceProfile'>;
+
+/** The settings layers Claude Code loads for this run: the bare profiles load none (`inferenceProfileOptions`). */
+function sourcesOf(opts: SettingsSources): readonly SettingSource[] {
+  return opts.inferenceProfile !== undefined
+    ? []
+    : (opts.settingSources ?? ['user', 'project', 'local']);
+}
+
+export function loadsUserSettings(opts: SettingsSources): boolean {
+  return sourcesOf(opts).includes('user');
+}
+
 /** The settings files Claude Code loads for this run, with their `env` blocks. */
 function loadedSettingsEnv(
   opts: Pick<SdkRunOptions, 'cwd' | 'configDir' | 'settingSources' | 'inferenceProfile'>,
 ): { path: string; env: Record<string, unknown> }[] {
-  // The bare profiles load no settings files (`inferenceProfileOptions`).
-  const sources: readonly SettingSource[] =
-    opts.inferenceProfile !== undefined
-      ? []
-      : (opts.settingSources ?? ['user', 'project', 'local']);
+  const sources = sourcesOf(opts);
   const configDir =
     opts.configDir ?? process.env['CLAUDE_CONFIG_DIR'] ?? join(homedir(), '.claude');
   const paths: string[] = [];
@@ -214,7 +223,9 @@ export function buildSdkEnv(opts: SdkRunOptions): {
   env: Record<string, string | undefined>;
   mcpServers: Record<string, StdioMcpServerConfig> | undefined;
 } {
-  const env: Record<string, string | undefined> = { ...process.env };
+  // The account's shared settings `env` (`claudeAccountEnv.ts`) goes first: what
+  // this function sets or strips below is not the account's to override.
+  const env: Record<string, string | undefined> = { ...process.env, ...opts.accountEnv };
   // The account's own credential decides: an Anthropic API key account runs on
   // that key, a sign-in account on its token. Whatever the host's own
   // environment holds never reaches the SDK (spec/10 § Backend credentials).
@@ -252,11 +263,16 @@ export function buildSdkEnv(opts: SdkRunOptions): {
   // from other apps" prompt, blamed on the host. Off, `op` fails fast (service
   // account tokens, which need no desktop app, are unaffected).
   env['OP_BIOMETRIC_UNLOCK_ENABLED'] = 'false';
+  if (opts.repoPlugin !== undefined) env['CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD'] = '1';
   // The chat's own shell commands learn which chat they are in (e.g. `pad
   // publish` sends the user's edits back here). Only this run's id: never one
   // inherited from whatever launched the host.
   delete env['PATCH_CHAT_ID'];
   if (opts.chatId !== undefined) env['PATCH_CHAT_ID'] = opts.chatId;
+  // Claude Code starts its MCP servers with its own environment, which is how
+  // the patch tools server gets the token.
+  delete env['PATCH_CHAT_BEARER'];
+  if (opts.chatToken !== undefined) env['PATCH_CHAT_BEARER'] = opts.chatToken;
   // Turn off the SDK's own auto-backgrounding of a foreground Bash/MCP-tool
   // call that runs past its own idle threshold, as well as the explicit
   // `run_in_background` flag. This is the harness silently converting an

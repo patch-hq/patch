@@ -14,6 +14,7 @@ import { MenuButton } from './MenuButton.js';
 import { COPY_FAILED, useCopy } from '../lib/useCopy.js';
 import { serverOrigin } from '../lib/serverOrigin.js';
 import { Toggle } from './Toggle.js';
+import { refreshArtifact } from '../lib/artifactRefresh.js';
 
 export function ArtifactShare({
   chatId,
@@ -32,7 +33,15 @@ export function ArtifactShare({
   });
   const set = useMutation({
     mutationFn: (shared: boolean) => api.setArtifactShare(chatId, artifactId, shared),
-    onSuccess: (next) => queryClient.setQueryData(key, next),
+    onSuccess: (next) => {
+      queryClient.setQueryData(key, next);
+      // Turning a share off ends every link to the page, the open tab's own included.
+      if (next.url === null) {
+        refreshArtifact(
+          `/api/chats/${encodeURIComponent(chatId)}/artifact/${encodeURIComponent(artifactId)}`,
+        );
+      }
+    },
     onError: (e) => pushError(errorCopy.failed('share'), { detail: e as Error }),
   });
   const url = data?.url ? new URL(data.url, serverOrigin()).href : null;

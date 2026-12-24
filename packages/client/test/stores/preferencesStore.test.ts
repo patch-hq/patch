@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
+  acceptOffer,
   addressWordOrNull,
   anyProviderConnected,
   api,
@@ -313,5 +314,21 @@ describe('shared state', () => {
     expect(anyProviderConnected(none)).toBe(false);
     expect(providerConnectedForModel(none, 'claude-opus-5')).toBe(false);
     expect(providerConnectedForModel(some, 'claude-opus-5')).toBe(true);
+  });
+});
+
+describe('acceptOffer', () => {
+  it("turns the offered feature on with this surface's own write", async () => {
+    setPreferences.mockResolvedValueOnce({
+      preferences: { ...DEFAULT_SHARED_SETTINGS, agentsCanCall: true },
+    });
+    await acceptOffer('agentCalls');
+    expect(setPreferences).toHaveBeenCalledWith({ agentsCanCall: true });
+    expect(requirePreferences().agentsCanCall).toBe(true);
+  });
+
+  it('refuses an offer this build does not know, and writes nothing', async () => {
+    await expect(acceptOffer('somethingNewer')).rejects.toThrow('turn it on in Settings');
+    expect(setPreferences).not.toHaveBeenCalled();
   });
 });

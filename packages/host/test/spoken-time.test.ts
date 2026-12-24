@@ -11,7 +11,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, testChatToken } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
@@ -113,8 +113,7 @@ describe('cross-chat MCP tools carry spoken times', () => {
     await app.listen({ path: socketPath });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: 'caller',
-      localKey: LOCAL_KEY,
+      chatToken: testChatToken('caller'),
     });
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     client = new Client({ name: 'test', version: '0.0.0' });

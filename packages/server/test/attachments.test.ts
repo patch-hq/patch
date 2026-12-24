@@ -322,6 +322,7 @@ describe('composer attachments', () => {
         const get = await built.app.inject({
           method: 'GET',
           url: `/api/chats/c1/attachment/${body.ref.id}`,
+          headers: { authorization: `Bearer ${credential}` },
         });
         expect(get.statusCode).toBe(200);
         expect(get.headers['content-type']).toBe('image/png');
@@ -348,6 +349,7 @@ describe('composer attachments', () => {
         const get = await built.app.inject({
           method: 'GET',
           url: `/api/chats/c1/attachment/${body.ref.id}`,
+          headers: { authorization: `Bearer ${credential}` },
         });
         expect(get.rawPayload.equals(ORIGINAL)).toBe(true);
       } finally {
@@ -444,11 +446,12 @@ describe('composer attachments', () => {
   });
 
   it('serves 404 for an unknown attachment id', async () => {
-    const { built } = await makeApp();
+    const { built, credential } = await makeApp();
     try {
       const get = await built.app.inject({
         method: 'GET',
         url: '/api/chats/c1/attachment/DOESNOTEXIST',
+        headers: { authorization: `Bearer ${credential}` },
       });
       expect(get.statusCode).toBe(404);
     } finally {
@@ -492,7 +495,7 @@ describe('composer attachments', () => {
 
   it('rejects a revoked surface', async () => {
     const { built, credential, registry } = await makeApp();
-    registry.revoke('srf-web-1');
+    registry.revokeSurface('srf-web-1');
     try {
       const mp = multipart('shot.png', 'image/png', PNG);
       const res = await built.app.inject({
@@ -657,11 +660,12 @@ describe('composer attachments', () => {
   }, 35_000);
 
   it('serves 404 for an id containing characters outside the ULID charset', async () => {
-    const { built } = await makeApp();
+    const { built, credential } = await makeApp();
     try {
       const res = await built.app.inject({
         method: 'GET',
         url: '/api/chats/c1/attachment/not$valid!',
+        headers: { authorization: `Bearer ${credential}` },
       });
       expect(res.statusCode).toBe(404);
       expect((res.json() as { error: string }).error).toBe('not found');
@@ -671,7 +675,7 @@ describe('composer attachments', () => {
   });
 
   it('serves 404 for a chatId containing a smuggled slash or embedded ".."', async () => {
-    const { built } = await makeApp();
+    const { built, credential } = await makeApp();
     try {
       // A bare '..' path SEGMENT gets resolved away by the router before it
       // ever reaches our handler (not a real vector), but a single chatId
@@ -681,6 +685,7 @@ describe('composer attachments', () => {
       const slash = await built.app.inject({
         method: 'GET',
         url: '/api/chats/foo%2Fbar/attachment/VALIDID0000000000000001',
+        headers: { authorization: `Bearer ${credential}` },
       });
       expect(slash.statusCode).toBe(404);
       expect((slash.json() as { error: string }).error).toBe('not found');
@@ -688,6 +693,7 @@ describe('composer attachments', () => {
       const dots = await built.app.inject({
         method: 'GET',
         url: '/api/chats/..embedded/attachment/VALIDID0000000000000001',
+        headers: { authorization: `Bearer ${credential}` },
       });
       expect(dots.statusCode).toBe(404);
       expect((dots.json() as { error: string }).error).toBe('not found');
@@ -715,6 +721,7 @@ describe('composer attachments', () => {
       const get = await built.app.inject({
         method: 'GET',
         url: `/api/chats/c1/attachment/${id}`,
+        headers: { authorization: `Bearer ${credential}` },
       });
       expect(get.statusCode).toBe(404);
       expect((get.json() as { error: string }).error).toBe('attachment not found');
@@ -762,6 +769,12 @@ describe('composer attachments', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-web-1',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
     hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
@@ -804,6 +817,12 @@ describe('composer attachments', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-web-1',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
     hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {

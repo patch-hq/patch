@@ -1,7 +1,8 @@
 import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 import type { z } from 'zod';
+import { StartRefused } from '../chat/confinement.js';
 import { ChatNotFoundError } from '../chat/errors.js';
-import { AccountsRpcError } from '../accountsClient.js';
+import { AccountsRpcError, type ServerApiCall, type ServerApiRpc } from '../accountsClient.js';
 import { RemoteRelayError } from '../remote-relay.js';
 
 /** A route's refusal: the status and body the caller is answered with. */
@@ -53,8 +54,31 @@ export function linkFailure(err: unknown, otherStatus: number, timeoutStatus = 5
   return refuse(status, code, err);
 }
 
-/** A request about one of this host's chats that failed: no such chat is a 404, anything else the caller's input. */
+/**
+ * One call to the server over the link, answered with its body. A refusal comes back as the
+ * server worded it (`{error, message}`), so a tool that was refused reads the server's reason.
+ */
+export async function askServer(serverApi: ServerApiRpc, call: ServerApiCall): Promise<unknown> {
+  let ans;
+  try {
+    ans = await serverApi(call);
+  } catch (err) {
+    throw linkFailure(err, 502);
+  }
+  if (ans.status < 400) return ans.body;
+  const said = ans.body as { error?: unknown } | undefined;
+  throw typeof said?.error === 'string'
+    ? new Refusal(ans.status, said as Refusal['body'])
+    : refuse(
+        ans.status,
+        'server_refused',
+        `${call.method} ${call.path}: server answered ${ans.status}`,
+      );
+}
+
+/** A request about one of this host's chats that failed: a refused start says so itself, no such chat is a 404, anything else the caller's input. */
 export function chatFailure(err: unknown): Refusal {
+  if (err instanceof StartRefused) return refuse(err.status, err.code, err);
   return err instanceof ChatNotFoundError
     ? refuse(404, 'chat_not_found', err)
     : refuse(400, 'invalid_input', err);
@@ -69,11 +93,23 @@ export async function viaChat<T>(call: () => T | Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * The status a refusal relayed from the server is answered with. `forbidden` is the server's reach
+ * gate with `agentsControlChats` off, and its message says so. Any other code is a 502.
+ */
+export const relayedStatus = (code: string): number =>
+  code === 'chat_not_found'
+    ? 404
+    : code === 'capability_unsupported'
+      ? 409
+      : code === 'forbidden'
+        ? 403
+        : 502;
+
 /** A failed read of, or request to, a chat on another host. */
 export function relayFailure(err: unknown): Refusal {
   const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';
-  const status = code === 'chat_not_found' ? 404 : code === 'capability_unsupported' ? 409 : 502;
-  return refuse(status, code, err);
+  return refuse(relayedStatus(code), code, err);
 }
 
 /** Answers a thrown `Refusal` with its status and body; anything else is not this module's to answer. */

@@ -3,6 +3,7 @@ import type { PatchWebhooksOp } from '@patch/wire';
 import { WEBHOOK_ROUTES, type webhookList } from '@patch/wire/control';
 import type { Daemon } from '../chatRunner.js';
 import { WebhooksError, type WebhooksClient } from '../webhooksRemote.js';
+import { callerChat } from './caller.js';
 import { refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -12,7 +13,8 @@ export interface WebhooksDeps {
   daemon: Daemon;
 }
 
-const STATUS: Record<WebhooksError['code'], number> = {
+/** A code this host does not know comes from a newer server: it is passed on, code and message, as a 502. */
+const STATUS: Record<string, number> = {
   not_found: 404,
   invalid_input: 400,
   forbidden: 403,
@@ -38,11 +40,12 @@ export async function callWebhooks(
   op: PatchWebhooksOp,
   chatId: string,
   args: object,
+  restricted: boolean,
 ): Promise<unknown> {
   try {
-    return await webhooks.call(op, chatId, args);
+    return await webhooks.call(op, chatId, args, restricted);
   } catch (err) {
-    if (err instanceof WebhooksError) throw refuse(STATUS[err.code], err.code, err);
+    if (err instanceof WebhooksError) throw refuse(STATUS[err.code] ?? 502, err.code, err);
     throw err;
   }
 }
@@ -52,9 +55,10 @@ export function registerWebhooks(app: FastifyInstance, kit: RouteKit, deps: Webh
     PatchWebhooksOp,
     typeof webhookList,
   ][]) {
-    kit.route(app, def, async ({ body }) => {
-      const { chatId, ...args } = body;
-      const result = await callWebhooks(deps.webhooks, op, chatId, args);
+    kit.route(app, def, async ({ body: args, req }) => {
+      const chatId = callerChat(req);
+      const restricted = deps.daemon.permissionMode.restrictedNow(chatId);
+      const result = await callWebhooks(deps.webhooks, op, chatId, args, restricted);
       // A chat that may not use webhooks yet has asked: the user is shown the question in the chat.
       if (op === 'subscribe' && isPending(result)) {
         const line = {

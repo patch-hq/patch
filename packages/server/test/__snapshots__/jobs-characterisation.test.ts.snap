@@ -125,7 +125,7 @@ exports[`dispatcher characterisation > chat failures after the fact > with no sl
 [
   "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
   "result {"status":"sent","id":"id1"}",
-  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"webhook","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
   "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"chat-error","error":"chat id2 failed: provider_down: provider_down","action":{"type":"spawn","chatId":"id2","hostId":"d1"}}",
 ]
 `;
@@ -273,7 +273,7 @@ exports[`dispatcher characterisation > delivery and outcomes > a spawn the host 
 
 exports[`dispatcher characterisation > delivery and outcomes > a webhook fire carries its request and the job autonomy, a skill-only job its payload 1`] = `
 [
-  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"p","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY","event":{"payload":{"n":1}}},"localId":"job-j_00000000000000000000000012-id1","hidden":true,"permissionMode":"auto"}",
+  "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"p","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY","event":{"payload":{"n":1}},"mark":"MARK"},"localId":"job-j_00000000000000000000000012-id1","hidden":true,"permissionMode":"auto"}",
   "result {"status":"sent","id":"id1"}",
   "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"/triage\\n\\n{\\n  \\"payload\\": {\\n    \\"n\\": 2\\n  }\\n}","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id3","hidden":false,"permissionMode":"auto"}",
   "result {"status":"sent","id":"id3"}",

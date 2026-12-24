@@ -1,6 +1,7 @@
 // What the host knows about voice: engines, keys, credits, catalogs, hosted engines, components, and the speech stack.
 
 import { existsSync } from 'node:fs';
+import { requireKey } from '../audio/keySource.js';
 import { join } from 'node:path';
 import { providerLimitMessage } from '@patch/wire';
 import { hostGaps, refusalMessage, type VoiceHostFacts } from '@patch/wire/audio';
@@ -29,7 +30,7 @@ import type { HostStateStore } from '../hostState.js';
 import { bundledBuildInfo, bundledSidecarDir } from '../installPaths.js';
 import type { ProviderKeyStore } from '../providerKeys.js';
 import { runProcess, uvCandidates } from '../sidecar.js';
-import { BUILD_TARGET } from '../version.js';
+import { BUILD_TARGET, VERSION } from '../version.js';
 import { voiceComponentDir, voiceComponentInstalled, voiceLocations } from '../voiceComponent.js';
 import { startSpeech, type Speech } from './index.js';
 import { sttEngineFor } from './sttEngines.js';
@@ -59,7 +60,7 @@ export function createVoiceHost(d: VoiceHostDeps) {
 
   const catalog = new VoiceCatalogStore({
     ...(d.catalogFetch ? { fetchImpl: d.catalogFetch } : {}),
-    key: (provider) => providerKeys.get(provider),
+    key: (provider) => providerKeys.source(provider),
     anthropicWorkspace: () => providerKeys.anthropicWorkspace(),
     onChange: publish,
     onError: (provider, message) =>
@@ -82,6 +83,7 @@ export function createVoiceHost(d: VoiceHostDeps) {
     hostId: d.hostId,
     serverUrl: d.serverUrl,
     ...(BUILD_TARGET !== undefined ? { target: BUILD_TARGET } : {}),
+    version: VERSION,
     emit: d.send,
     logger: logger.child({ component: 'components' }),
     onSettled: () => {
@@ -161,9 +163,8 @@ export function createVoiceHost(d: VoiceHostDeps) {
         needsYou: true,
       });
       // ElevenLabs states when credits renew; the others do not.
-      const apiKey = limit.provider === 'elevenlabs' ? providerKeys.get('elevenlabs') : undefined;
-      if (apiKey && limit.resetsAt === undefined) {
-        void fetchPlanCredits({ apiKey })
+      if (limit.provider === 'elevenlabs' && limit.resetsAt === undefined) {
+        void readPlan()
           .then(notePlan)
           .catch((err: Error) =>
             logger.warn(
@@ -174,6 +175,10 @@ export function createVoiceHost(d: VoiceHostDeps) {
       }
     },
   });
+  const readPlan = async (): Promise<PlanCredits> =>
+    fetchPlanCredits({
+      apiKey: await requireKey(providerKeys.source('elevenlabs'), 'ElevenLabs'),
+    });
   /** ElevenLabs' plan as just read: kept for Settings, and what it says about credits is recorded. */
   function notePlan(p: PlanCredits): void {
     plan = p;
@@ -193,18 +198,15 @@ export function createVoiceHost(d: VoiceHostDeps) {
       publish();
       return;
     }
-    const apiKey = providerKeys.get('elevenlabs');
-    if (apiKey) {
-      void fetchPlanCredits({ apiKey })
-        .then(notePlan)
-        .catch((err: Error) =>
-          logger.error(
-            { component: 'elevenlabs', err: err.message },
-            'elevenlabs: could not read the plan credits',
-          ),
-        )
-        .finally(publish);
-    }
+    void readPlan()
+      .then(notePlan)
+      .catch((err: Error) =>
+        logger.error(
+          { component: 'elevenlabs', err: err.message },
+          'elevenlabs: could not read the plan credits',
+        ),
+      )
+      .finally(publish);
   };
 
   const onUsage = (usage: SpeechUsage): void => {
@@ -212,7 +214,7 @@ export function createVoiceHost(d: VoiceHostDeps) {
     publish();
   };
   const engine = (component: string, key: Parameters<ProviderKeyStore['get']>[0]) => ({
-    apiKey: () => providerKeys.get(key),
+    apiKey: providerKeys.source(key),
     logger: logger.child({ component }),
     onUsage,
   });

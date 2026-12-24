@@ -106,8 +106,7 @@ check('H4', 'a watch survives a host restart', TODOIST.hostRestart, async (c) =>
   const { st } = c;
   const { s, chat } = await c.newChat();
   await sendAndSettle(s, chat, 'hello', 'L0');
-  const started = await st.hostControl('POST', '/internal/watch', {
-    chatId: chat,
+  const started = await st.hostControl(chat, 'POST', '/internal/watch', {
     command: 'sleep 4242',
     description: 'realstack watch',
     timeoutSec: 600,
@@ -121,7 +120,7 @@ check('H4', 'a watch survives a host restart', TODOIST.hostRestart, async (c) =>
   const after = await st.processes('sleep 4242');
   c.note('watch process before/after', { before, after });
   expect(after).toEqual(before);
-  const list = await st.hostControl<unknown>('GET', `/internal/watch?chatId=${chat}`);
+  const list = await st.hostControl<unknown>(chat, 'GET', '/internal/watch');
   c.note('watch list after restart', JSON.stringify(list.body).slice(0, 300));
   expect(JSON.stringify(list.body)).toContain('realstack watch');
 });

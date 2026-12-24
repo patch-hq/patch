@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { authed } from '../http/authed.js';
 import { readChannel, writeChannel } from '../release-channel.js';
 import { readAvailableRelease } from '../release-mirror.js';
-import { isNewer } from '../self-update.js';
+import { compareVersions } from '@patch/auth';
 import { type AuthOkHost, MIN_SURFACE_PROTOCOL, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { GIT_SHA, SERVER_SHA, VERSION } from '../version.js';
 import { describeWebBundle, type WebBundleManifest } from '../web-bundle.js';
@@ -16,6 +16,10 @@ const UPDATE_ALL_CHECK_MS = 30_000;
 const UPDATE_ALL_SURFACE_ID = 'update-all';
 
 /** What every layer of Patch is running and where they disagree, and the controls that move them all to the newest release. */
+/** Whether `candidate` is a newer release than `running`; unparseable is never newer. */
+const newer = (candidate: string, running: string): boolean =>
+  (compareVersions(candidate, running) ?? 0) > 0;
+
 export function buildUpdatesArea(
   app: FastifyInstance,
   core: CoreArea,
@@ -57,11 +61,11 @@ export function buildUpdatesArea(
   });
 
   const hostsBehind = (): AuthOkHost[] =>
-    hub.hosts().filter((h) => h.online && h.host && isNewer(VERSION, h.host.hostVersion));
+    hub.hosts().filter((h) => h.online && h.host && newer(VERSION, h.host.hostVersion));
   /** Hosts wait while a newer release is still to reach the server: a host told to update would go past it. */
   const serverFirst = (): boolean => {
     const available = readAvailableRelease(downloads.dir)?.version ?? null;
-    return available !== null && isNewer(available, VERSION);
+    return available !== null && newer(available, VERSION);
   };
   const tellToUpdate = (hosts: AuthOkHost[]): void => {
     for (const { hostId } of hosts) {

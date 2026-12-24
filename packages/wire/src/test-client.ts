@@ -30,6 +30,8 @@ type Handler<T extends WireEventType> = (event: EventForType<T>) => void;
 
 export interface WireTestClientOptions {
   url: string;
+  /** Headers for the connection itself (a relay bridge's key). */
+  headers?: Record<string, string>;
   clientType?: ClientType;
   clientVersion?: string;
   auth?: string;
@@ -58,6 +60,7 @@ export interface WireTestClientOptions {
 
 export class WireTestClient {
   private readonly url: string;
+  private readonly headers: Record<string, string>;
   private readonly hello: HelloEvent;
   private readonly connectTimeoutMs: number;
   private readonly compat: boolean;
@@ -70,6 +73,7 @@ export class WireTestClient {
 
   constructor(opts: WireTestClientOptions) {
     this.url = opts.url;
+    this.headers = opts.headers ?? {};
     this.connectTimeoutMs = opts.connectTimeoutMs ?? 5000;
     this.compat = opts.compat ?? false;
     this.hello = {
@@ -91,7 +95,7 @@ export class WireTestClient {
   /** Open the socket and send the `hello` frame. Resolves once `hello` is sent. */
   async connect(): Promise<void> {
     if (this.ws) throw new Error('WireTestClient already connected');
-    const ws = new WebSocket(this.url);
+    const ws = new WebSocket(this.url, { headers: this.headers });
     this.ws = ws;
 
     await new Promise<void>((resolve, reject) => {

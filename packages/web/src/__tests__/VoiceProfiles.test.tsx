@@ -150,16 +150,15 @@ describe('Settings → Voice calls → Who is speaking', () => {
     expect(screen.queryByTestId('voice-match-level')).toBeNull();
   });
 
-  it('says the same when calls are with the chat’s agent', async () => {
+  it('offers the match level when calls are with the chat’s agent: devices judge those too', async () => {
     seed([]);
     usePreferencesStore.setState({
       preferences: { ...requirePreferences(), callMode: 'direct' },
     });
     serve();
     await openSpeakers();
-    expect(await screen.findByTestId('voice-match-unused')).toHaveTextContent(
-      'Not used with the chat’s agent',
-    );
+    expect(await screen.findByTestId('voice-match-level')).toBeInTheDocument();
+    expect(screen.queryByTestId('voice-match-unused')).toBeNull();
   });
 
   it('shows each recent voice with when, who it matched and how close', async () => {

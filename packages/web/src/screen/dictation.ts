@@ -76,7 +76,7 @@ export async function startDictation(
 }
 
 /** Put dictated words into the chat as a message. Empty words are an error, not a send. */
-export function sendDictation(chatId: string, text: string): void {
+export function sendDictation(chatId: string, text: string, extra: { spoken?: true } = {}): void {
   if (text === '') throw new Error('Nothing was heard, so nothing was sent.');
-  void sendMessage(chatId, text, []);
+  void sendMessage(chatId, text, [], extra);
 }

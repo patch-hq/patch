@@ -1717,6 +1717,18 @@ button.gc {
   text-align: center;
   padding: 6vmin;
 }
+.setup.pair {
+  flex-direction: column;
+  gap: 6vmin;
+  background: var(--bg-app);
+  z-index: 30;
+}
+.pair-acts {
+  display: flex;
+  gap: 3vmin;
+  font-family: var(--body);
+  font-size: 3.4vmin;
+}
 button:disabled {
   opacity: 0.5;
   cursor: default;

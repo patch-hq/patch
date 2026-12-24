@@ -1,5 +1,4 @@
 // padCapture — photograph a screen of the running app as one self-contained
-import { serverUrl } from './serverOrigin.js';
 // HTML file, so a Pad starts from what the app ACTUALLY looks like (spec/14 §
 // Pads — Capturing a screen), never a from-scratch mockup.
 //
@@ -17,6 +16,9 @@ import { serverUrl } from './serverOrigin.js';
 // fails the capture with what went wrong — a half-styled snapshot is worse than
 // none.
 
+import { requestResponse } from '@patch/client';
+import { serverOrigin, serverUrl } from './serverOrigin.js';
+
 const DROP =
   'script,style,link[rel=stylesheet],link[rel=modulepreload],link[rel=preload],base,noscript';
 
@@ -24,12 +26,26 @@ export class CaptureError extends Error {
   override readonly name = 'CaptureError';
 }
 
+/** A server file is asked for with the surface's credential, not the link the page drew it with. */
+async function fetchAsset(url: string): Promise<Response> {
+  const at = new URL(url, window.location.origin);
+  if (at.origin !== new URL(serverOrigin()).origin || !at.pathname.startsWith('/api/')) {
+    const res = await fetch(serverUrl(url));
+    if (!res.ok) throw new CaptureError(`could not inline ${url}: HTTP ${res.status}`);
+    return res;
+  }
+  at.searchParams.delete('link');
+  try {
+    return await requestResponse(`${at.pathname}${at.search}`);
+  } catch (e) {
+    throw new CaptureError(`could not inline ${at.pathname}: ${(e as Error).message}`);
+  }
+}
+
 async function toDataUri(url: string, cache: Map<string, string>): Promise<string> {
   const hit = cache.get(url);
   if (hit) return hit;
-  const res = await fetch(serverUrl(url));
-  if (!res.ok) throw new CaptureError(`could not inline ${url}: HTTP ${res.status}`);
-  const blob = await res.blob();
+  const blob = await (await fetchAsset(url)).blob();
   const uri = await new Promise<string>((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result));

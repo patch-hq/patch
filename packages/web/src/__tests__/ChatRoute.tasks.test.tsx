@@ -78,6 +78,23 @@ function lastSent(): TodoItem[] {
 }
 
 describe('ChatRoute — task bar (spec/02 § Task list)', () => {
+  it("links a task's attached file to the served copy", async () => {
+    seed([
+      {
+        text: 'read it',
+        status: 'pending',
+        attachments: [{ id: 'att1', name: 'notes.txt', mimeType: 'text/plain', kind: 'file' }],
+      },
+    ]);
+    renderChat();
+    await waitFor(() =>
+      expect(screen.getByTestId('task-attachment')).toHaveAttribute(
+        'href',
+        '/api/chats/c1/attachment/att1?link=test',
+      ),
+    );
+  });
+
   beforeEach(() => {
     useTaskDraftStore.getState()._reset();
     useChatStore.getState()._reset();

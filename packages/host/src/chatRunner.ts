@@ -1,7 +1,6 @@
 import { HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
 import { survivingTurn } from './durableTurn.js';
-import { SharedMcpPool } from './sharedMcp.js';
-import { mcpHttpHeaders } from './mcpClient.js';
+import { mcpHttpHeaders, resolveMcpSpec } from './mcpClient.js';
 // Host's session manager.
 //
 // Owns chat_state, the per-chat AbortControllers, the per-chat seq counter,
@@ -24,6 +23,7 @@ import type {
   McpServerConfig,
 } from '@patch/wire';
 
+import { FolderTrust } from './folderTrust.js';
 import { chatDirOf, patchHomeOf, type MetaStore, type UnreadableChat } from './meta.js';
 import { type ExtraMcpServer } from './providers/claude/env.js';
 import { type SdkRunOptions } from './sdkBackend.js';
@@ -121,6 +121,7 @@ export class Daemon implements ChatContext {
   readonly opts: ChatOpts;
   readonly metaStore: MetaStore;
   readonly logger: Logger;
+  readonly folderTrust: FolderTrust;
 
   /**
    * The running turn's end and what it is parked on (spec/02 § Turn control):
@@ -180,8 +181,7 @@ export class Daemon implements ChatContext {
       now: options.now ?? (() => Date.now()),
       generateChatId: options.generateChatId ?? (() => ulid()),
       discoverMcpServers: options.discoverMcpServers ?? (() => []),
-      sharedMcp:
-        options.sharedMcp ?? (options.sdkBackendKind === 'real' ? new SharedMcpPool() : undefined),
+      agentsControlChats: options.agentsControlChats ?? (() => false),
       // A chat on its way to another host is the server's no longer: it refuses what this host still says of it.
       emit: (event) => {
         const chatId = (event as { chatId?: unknown }).chatId;
@@ -190,6 +190,8 @@ export class Daemon implements ChatContext {
       },
     };
     this.metaStore = options.metaStore;
+    this.folderTrust =
+      options.folderTrust ?? new FolderTrust(patchHomeOf(this.metaStore), options.logger);
     this.logger = options.logger;
     this.chatState = new ChatStateMap();
     this.turnOrigins = new TurnOrigins(this.chatState);
@@ -245,7 +247,7 @@ export class Daemon implements ChatContext {
     // re-invokes the SAME chat (resuming its Claude session) — the agent declares
     // intent via patch_wake_me and ends its turn; the host does the waiting.
     this.wake = new WakeScheduler({
-      deliver: (chatId, message) => this.wakes.deliver(chatId, message),
+      deliver: (chatId, message, restricted) => this.wakes.deliver(chatId, message, restricted),
       dirForChat: (chatId) => chatDirOf(this.metaStore, chatId),
       allChatIds: () => this.startup.liveChatIds(),
       onPersisted: (chatId) => this.liveChats.add(chatId),
@@ -261,11 +263,19 @@ export class Daemon implements ChatContext {
     // itself owns the spawn, so it holds a real pid/pgid a native
     // Bash/Agent-run_in_background call never gives it (backgroundTaskStats.ts).
     this.watch = new WatchScheduler({
-      deliver: (chatId, message) => this.watches.deliver(chatId, message),
+      deliver: (chatId, message, restricted) => this.watches.deliver(chatId, message, restricted),
       dirForChat: (chatId) => chatDirOf(this.metaStore, chatId),
       allChatIds: () => this.startup.liveChatIds(),
+      chatEnv: (chatId) => {
+        const token = this.chatTokenFor(chatId);
+        return {
+          PATCH_CHAT_ID: chatId,
+          ...(token !== undefined ? { PATCH_CHAT_BEARER: token } : {}),
+        };
+      },
       onPersisted: (chatId) => this.liveChats.add(chatId),
       onChange: (chatId, o) => this.running.changed(chatId, o),
+      confine: (chatId, command, cwd) => this.watches.confine(chatId, command, cwd),
       now: () => this.opts.now(),
       logger: this.opts.logger,
       checkIn: () => this.watches.checkIn,
@@ -353,6 +363,10 @@ export class Daemon implements ChatContext {
     };
   }
 
+  chatTokenFor(chatId: string): string | undefined {
+    return this.opts.chatToken?.(chatId);
+  }
+
   readonly accounts = new AccountRoute();
   readonly delegates: Delegates;
   readonly branches: BranchGraph;
@@ -400,11 +414,39 @@ export class Daemon implements ChatContext {
   }
 
   /** What the next turn starts with besides the chat's own settings: the host's extra MCP servers, shared or remote. */
-  extraMcpServers(folder: string): Promise<ExtraMcpServer[]> {
+  extraMcpServers(folder: string, from = { repo: true }): Promise<ExtraMcpServer[]> {
     return this.shareMcp(
-      [...this.opts.discoverMcpServers(folder), ...(this.harnessConfig.mcpServers ?? [])],
+      [...this.opts.discoverMcpServers(folder, from), ...(this.harnessConfig.mcpServers ?? [])],
       folder,
     );
+  }
+
+  /** Whether the chat runs without its folder's own settings, hooks, skills and instructions. */
+  folderUntrusted(chatId: string): boolean {
+    return this.folderTrust.isUntrusted(this.chatState.require(chatId).folder);
+  }
+
+  /** A person on a surface trusting the chat's folder: only the server link calls this (spec/04 § Folder trust). */
+  trustChatFolder(chatId: string): void {
+    this.folderTrust.trust(this.chatState.require(chatId).folder);
+    // A chat not in memory is in no list the change walks.
+    this.emitState(chatId);
+  }
+
+  /** A person on a surface untrusting the chat's folder: only the server link calls this (spec/04 § Folder trust). */
+  untrustChatFolder(chatId: string): void {
+    const { folder } = this.chatState.require(chatId);
+    try {
+      if (this.folderTrust.canUntrust(folder)) this.folderTrust.untrust(folder);
+      else if (this.folderTrust.isTrusted(folder)) {
+        throw new Error(
+          'This folder is trusted through a folder above it, its repository, or Patch itself.',
+        );
+      }
+    } finally {
+      // Also on refusal: a surface offering this was out of date.
+      this.emitState(chatId);
+    }
   }
 
   disabledTools(chatId: string, chatOff: string[] | undefined): string[] | undefined {
@@ -427,23 +469,28 @@ export class Daemon implements ChatContext {
     this.stopping = true;
   }
 
-  /** The chat's extra MCP servers, as URLs of the host's shared copies when a pool is configured. */
+  /** The chat's extra MCP servers: the host's shared copies of the local ones when a pool is configured. */
   private async shareMcp(servers: McpServerConfig[], folder: string): Promise<ExtraMcpServer[]> {
     const pool = this.opts.sharedMcp;
     if (servers.length === 0) return [];
     if (pool) await pool.listen();
-    return servers.map((s): ExtraMcpServer => {
-      if ('url' in s) {
-        // A remote server is reached directly, with its account token read now.
-        const headers = mcpHttpHeaders(s);
-        return {
-          name: s.name,
-          url: s.url,
-          ...(Object.keys(headers).length > 0 ? { headers } : {}),
-        };
-      }
-      return pool ? { name: s.name, url: pool.urlFor(s, folder) } : s;
-    });
+    return Promise.all(
+      servers.map(async (given): Promise<ExtraMcpServer> => {
+        // The pool is handed the stand-in, which is all it writes down; it asks as it starts the server.
+        if ('command' in given && pool) return pool.entryFor(given, folder);
+        const s = await resolveMcpSpec(given);
+        if ('url' in s) {
+          // A remote server is reached directly, with its account token asked for now.
+          const headers = await mcpHttpHeaders(s);
+          return {
+            name: s.name,
+            url: s.url,
+            ...(Object.keys(headers).length > 0 ? { headers } : {}),
+          };
+        }
+        return s;
+      }),
+    );
   }
 
   shutdown(): void {

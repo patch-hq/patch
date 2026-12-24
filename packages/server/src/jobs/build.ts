@@ -1,61 +1,29 @@
 // What a fire says: the prompt a job's templates render to, where the fire came
 // from, and the wire event each kind of action sends.
 
-import Mustache from 'mustache';
 import type {
   ChatInputEvent,
-  ChatInputSource,
   ChatSpawnRequestEvent,
   JobExecRequestEvent,
+  JobSource,
 } from '@patch/wire';
-import { ensureChatKeySlug, jobAutonomyPrompt, scriptVerdictLine } from '@patch/wire/jobs';
+import { markWebhookText } from '@patch/wire';
+import { ensureChatKeySlug, jobAutonomyPrompt } from '@patch/wire/jobs';
 import type { PromptText } from '../prompt-text.js';
+import {
+  fireView,
+  jobSource,
+  renderKey,
+  newMark,
+  renderPrompt,
+  webhookMark,
+} from './fire-prompt.js';
 import type { CreateChat, LiveFire } from './fire.js';
 import type { GatePassed } from './gate.js';
-import type { Job, JobAction } from './types.js';
-import { cappedEvent } from './webhook/source.js';
-
-// Escaping is off for every render, passed per render: nothing rendered is HTML,
-// and assigning `Mustache.escape` on the shared module would change escaping for
-// every other consumer of `mustache` in the server.
-const NO_ESCAPE = { escape: (s: string): string => s };
+import type { Job } from './types.js';
 
 /** A script fire has no chat, so everything keyed on a chat id borrows this one. It is never written to a row's `chatId`. */
 export const execFireKey = (fireId: string): string => `exec-${fireId}`;
-
-/**
- * The view a fire's templates render against: the trigger envelope, plus what the
- * fire's gate said if it had one (`{{gate.stdout}}`, `{{gate.verdict}}`). The
- * envelope is always an object; the guard keeps a hand-built payload from
- * throwing inside a fire its gate has already approved.
- */
-export function renderView(payload: unknown, gated: GatePassed | undefined): unknown {
-  if (gated === undefined) return payload;
-  const stdout = gated.gateStdout.trim();
-  const envelope = typeof payload === 'object' && payload !== null ? payload : {};
-  return { ...envelope, gate: { stdout, verdict: scriptVerdictLine(stdout) ?? '' } };
-}
-
-/** An action's first user turn: only what the job wrote, with no framing. */
-export function renderPrompt(
-  action: JobAction,
-  payload: unknown,
-  gated?: GatePassed,
-): string | undefined {
-  if (action.type === 'script') return undefined;
-  const hasSkill = action.skill !== undefined && action.skill.length > 0;
-  const hasPrompt = action.prompt !== undefined && action.prompt.length > 0;
-  const view = renderView(payload, gated);
-  const renderedPrompt = hasPrompt
-    ? Mustache.render(action.prompt as string, view, {}, NO_ESCAPE)
-    : undefined;
-  if (hasSkill) {
-    // A skill alone is given the payload as JSON, and a gated job's includes its gate's findings.
-    const body = renderedPrompt ?? JSON.stringify(view, null, 2);
-    return `/${action.skill}\n\n${body}`;
-  }
-  return renderedPrompt;
-}
 
 /** The subject a key names, null when the key renders empty. */
 export function keySlug(
@@ -63,13 +31,13 @@ export function keySlug(
   payload: unknown,
   gated: GatePassed | undefined,
 ): string | null {
-  return ensureChatKeySlug(Mustache.render(key, renderView(payload, gated), {}, NO_ESCAPE));
+  return ensureChatKeySlug(renderKey(key, fireView(payload, gated)));
 }
 
 /** What the fire sends and renders from: its view, its first turn and where it came from. */
 export interface FireText {
   rendered: string;
-  source: Extract<ChatInputSource, { kind: 'job' }>;
+  source: JobSource;
   view: unknown;
 }
 
@@ -79,26 +47,12 @@ export function fireText(
   gated: GatePassed | undefined,
   autonomy: string,
 ): FireText {
-  const rendered = renderPrompt(job.action, payload, gated) ?? '';
-  const view = renderView(payload, gated);
-  const { action } = job;
-  // A webhook's request rides along when the action has a prompt for it to follow, unless the job opted out.
-  const withEvent =
-    job.trigger.type === 'webhook' &&
-    action.type !== 'script' &&
-    action.includePayload !== false &&
-    action.prompt !== undefined &&
-    action.prompt.length > 0;
+  const view = fireView(payload, gated);
+  const mark = webhookMark(job);
   return {
-    rendered,
+    rendered: renderPrompt(job.action, view, mark) ?? '',
     view,
-    source: {
-      kind: 'job',
-      jobId: job.id,
-      name: job.name,
-      autonomy: jobAutonomyPrompt(job, autonomy),
-      ...(withEvent ? { event: cappedEvent(view) } : {}),
-    },
+    source: jobSource(job, view, jobAutonomyPrompt(job, autonomy), mark),
   };
 }
 
@@ -107,6 +61,19 @@ export interface WireFacts {
   /** Set when the fire ran later than due: the time it was due, told in the account's zone. */
   lateDue?: string | undefined;
   promptText: PromptText;
+}
+
+/**
+ * A webhook fire written without a mark (imported from the old directories, or left by a server
+ * from before marking) with one put round its message, so the grant decides what it may do.
+ */
+export function withWebhookMark(f: LiveFire, job: Job | undefined): LiveFire {
+  const d = f.delivery;
+  if (d.kind !== 'chat' || d.source.mark !== undefined) return f;
+  if (f.trigger !== 'webhook' && job?.trigger.type !== 'webhook') return f;
+  const mark = newMark();
+  const message = d.message === '' ? '' : markWebhookText(d.message, mark);
+  return { ...f, delivery: { ...d, message, source: { ...d.source, mark } } };
 }
 
 /**
@@ -152,7 +119,11 @@ export function wireFor(
     hostId: d.hostId as string,
     folder: d.folder as string,
     chatId: d.chatId,
-    ...(d.message ? { prompt: d.message, source: d.source } : {}),
+    ...(d.message ? { prompt: d.message } : {}),
+    // A goal or loop starts turns with no prompt, and the host still has to know where this came from.
+    ...(d.message || d.source.mark !== undefined || d.source.restricted
+      ? { source: d.source }
+      : {}),
     localId: d.localId,
     ...(model !== undefined ? { model } : {}),
     ...(hidden !== undefined ? { hidden } : {}),

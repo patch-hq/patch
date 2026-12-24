@@ -8,6 +8,8 @@ import { chatSettingsFrames } from '../link/chatSettingsFrames.js';
 import { daemonFrames } from '../link/daemonFrames.js';
 import type { HostStateStore } from '../hostState.js';
 import { createHostAdmin } from '../link/hostAdmin.js';
+import type { CredentialBroker } from '../credentialBroker.js';
+import type { ClaudeUsageReading } from '@patch/auth';
 import { createRequestFrames } from '../link/requestFrames.js';
 import { detach, rows } from '../link/router.js';
 import { handleSendTo, handleSnooze, handleSpawn, handleStop } from '../link/spawnRequest.js';
@@ -70,6 +72,9 @@ export interface LinkDeps {
   serverAsk: ReturnType<typeof createServerAsk>;
   sessions: ReturnType<typeof createSessions>;
   snapshot: ReturnType<typeof createSnapshotHost>;
+  broker: CredentialBroker;
+  /** A usage reading the server took for one of this host's accounts. */
+  adoptUsage: (accountId: string, reading: ClaudeUsageReading) => void;
   audioRelayBridge: AudioRelayBridge;
   serverApiClient: ServerApiClient;
   meetings: MeetingManager;
@@ -198,6 +203,7 @@ export function assembleLink(d: LinkDeps) {
   router.attach({
     open: {
       ...requestFrames.open,
+      'credential.response': (event) => d.broker.answer(event),
       ...voiceFrames.frames.open,
       'patch.jobs.response': (event) => jobs.handleResponse(event),
       'patch.webhooks.response': (event) => webhooks.handleResponse(event),
@@ -262,6 +268,8 @@ export function assembleLink(d: LinkDeps) {
       ...requestFrames.hostScoped,
       ...d.serverMoveFrames,
       ...voiceFrames.frames.hostScoped,
+      'credential.usage_reading': (event) =>
+        d.adoptUsage(event.accountId, event.reading as ClaudeUsageReading),
       'settings.snapshot': async (event, sender) => {
         const error = await applySnapshot(event);
         sender({

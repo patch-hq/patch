@@ -24,7 +24,7 @@ import { buildResearchPrompt, makeMeetingResearcher, parseResearch } from '../sr
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { createMetaStore } from '../src/meta.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
@@ -398,7 +398,6 @@ describe('the researcher', () => {
 });
 
 describe('POST /internal/meeting-notes', () => {
-  const AUTH = { authorization: 'Bearer k' };
   async function setup(edit: (chatId: string, e: MeetingAgentNotesEdit) => string) {
     const home = mkdtempSync(join(tmpdir(), 'patch-mn-'));
     const daemon = new Daemon({
@@ -420,8 +419,8 @@ describe('POST /internal/meeting-notes', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/internal/meeting-notes',
-      headers: AUTH,
-      payload: { callerChatId: 'c1', edit: { op: 'add_point', title: 'Tom: x' } },
+      headers: chatAuth('c1'),
+      payload: { edit: { op: 'add_point', title: 'Tom: x' } },
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ ok: true, changed: 'Added to points' });
@@ -435,15 +434,15 @@ describe('POST /internal/meeting-notes', () => {
     const bad = await app.inject({
       method: 'POST',
       url: '/internal/meeting-notes',
-      headers: AUTH,
-      payload: { callerChatId: 'c1', edit: { op: 'nope' } },
+      headers: chatAuth('c1'),
+      payload: { edit: { op: 'nope' } },
     });
     expect(bad.statusCode).toBe(400);
     const refused = await app.inject({
       method: 'POST',
       url: '/internal/meeting-notes',
-      headers: AUTH,
-      payload: { callerChatId: 'c1', edit: { op: 'set_summary', headline: 'x', bullets: [] } },
+      headers: chatAuth('c1'),
+      payload: { edit: { op: 'set_summary', headline: 'x', bullets: [] } },
     });
     expect(refused.statusCode).toBe(409);
     expect(refused.json().message).toBe('chat c1 has no meeting');

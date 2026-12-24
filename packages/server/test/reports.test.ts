@@ -11,7 +11,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { ReportStore } from '../src/reports.js';
-import { isRelayablePath } from '../src/api-rpc-bridge.js';
+import { ROUTES } from '../src/caller/routes.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const silent = pino({ level: 'silent' });
@@ -124,6 +124,12 @@ describe('report routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     const bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-test',
@@ -190,9 +196,9 @@ describe('report routes', () => {
     expect((await post('/api/reports/nope/done')).statusCode).toBe(404);
   });
 
-  it('the host may relay only the agent route', () => {
-    expect(isRelayablePath('/api/reports/agent')).toBe(true);
-    expect(isRelayablePath('/api/reports')).toBe(false);
-    expect(isRelayablePath('/api/reports/x/done')).toBe(false);
+  it('a host may call only the agent route', () => {
+    expect(ROUTES['POST /api/reports/agent']).toContain('host');
+    expect(ROUTES['GET /api/reports']).not.toContain('host');
+    expect(ROUTES['POST /api/reports/:id/done']).not.toContain('host');
   });
 });

@@ -130,6 +130,31 @@ describe('HookRunner', () => {
     expect(blocking?.analysis).toBe('looks dangerous');
   });
 
+  it('takes a result only from the host the check was sent to', async () => {
+    const link = new InProcessHostLink();
+    const runner = new HookRunner({
+      hooks: new FakeHooksStore([hook('hook_a')]),
+      hostLink: link,
+      logger: silentLogger,
+      refuseAway,
+    });
+    const checkPromise = runner.check(ctx);
+    await vi_waitForSentCount(link, 1);
+    const req = link.sent[0]!.event as { requestId: string; hookId: string };
+    const result = (decision: 'pass' | 'block') =>
+      ({
+        type: 'hook.check_result',
+        requestId: req.requestId,
+        hookId: req.hookId,
+        status: 'ok',
+        decision,
+        durationMs: 1,
+      }) as const;
+    await link.emit(result('pass'), 'd2');
+    await link.emit(result('block'), ctx.hostId);
+    expect((await checkPromise).decision).toBe('block');
+  });
+
   it('a hook that never answers times out and the aggregate advises, never blocks', async () => {
     const link = new InProcessHostLink();
     const hooks = new FakeHooksStore([hook('hook_a', { timeoutMs: 20 })]);

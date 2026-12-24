@@ -22,14 +22,18 @@ import type { HostReports } from './host-reports.js';
 export const HOST_CONN = Symbol('daemon-connection');
 
 export interface HostHelloDeps {
-  registry: Pick<Registry, 'getDaemonKey' | 'isDaemonKeySuperseded' | 'isRevoked'>;
+  registry: Pick<Registry, 'getDaemonKey' | 'isDaemonKeySuperseded' | 'isHostRevoked'>;
   reports: Pick<HostReports, 'roster'>;
   hostPresence: Pick<HostPresence, 'whileReplacing'>;
   /**
    * Bind the host's authenticated socket to the host link. Absent: host hellos
    * are rejected (the in-process test link cannot accept a real socket).
    */
-  attachHost?: (socket: WebSocket, hostId: string, opts: { outboxEpoch: string }) => void;
+  attachHost?: (
+    socket: WebSocket,
+    hostId: string,
+    opts: { outboxEpoch: string; protocol: number },
+  ) => void;
   /** This server's own version, to tell a host on an older build to update. */
   serverVersion?: string;
   /** The host build the update channel currently publishes. */
@@ -105,7 +109,7 @@ export class HostHello {
       return null;
     }
 
-    if (deps.registry.isRevoked(claims.daemon_id)) {
+    if (deps.registry.isHostRevoked(claims.daemon_id)) {
       log.warn({ hostId: claims.daemon_id }, 'host hello rejected: revoked');
       socket.send(encode({ type: 'auth.revoked', reason: 'host revoked' }));
       serverClose(socket, CLOSE_AUTH_FAILED, 'host revoked');
@@ -145,7 +149,10 @@ export class HostHello {
     // socket taking over a live one is a restart, not a blip.
     const replaced = this.connected.get(claims.daemon_id)?.socket;
     const attach = (): void =>
-      deps.attachHost!(socket, claims.daemon_id, { outboxEpoch: hello.outboxEpoch! });
+      deps.attachHost!(socket, claims.daemon_id, {
+        outboxEpoch: hello.outboxEpoch!,
+        protocol: hello.protocol,
+      });
     if (replaced && replaced !== socket && replaced.readyState === replaced.OPEN) {
       deps.hostPresence.whileReplacing(claims.daemon_id, attach);
     } else {

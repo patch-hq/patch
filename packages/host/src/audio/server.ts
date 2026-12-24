@@ -1,4 +1,4 @@
-// Audio WSS endpoint — `wss://daemon:3003/audio/<sessionId>`.
+// Audio WSS endpoint — `/audio/<sessionId>` on a Unix socket only this host's user can open.
 //
 // Surfaces (web/desktop/mobile) and the voice-device firmware open this WS
 // after minting a one-shot voice token from `POST /api/voice/token`. The first
@@ -12,8 +12,8 @@
 // sessionTable.ts holds the open ones, which this file's handle answers for.
 
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
+import { listenOnSocket } from '../localSocket.js';
 import { JtiReplayGuard } from './admission.js';
 import { CallLife } from './callLife.js';
 import { CLOSE_BAD_FRAME, CLOSE_NORMAL } from './closeCodes.js';
@@ -60,11 +60,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     wss.handleUpgrade(req, socket, head, (ws) => handleConnection(router, ws, sessionId));
   });
 
-  await new Promise<void>((resolve, reject) => {
-    http.once('error', reject);
-    http.listen(opts.port, '127.0.0.1', () => resolve());
-  });
-  log.info({ port: opts.port }, 'audio WSS listening');
+  await listenOnSocket(http, opts.socketPath);
+  log.info({ socket: opts.socketPath }, 'audio WSS listening');
 
   const speakCannedFor = (surfaceId: string, text: string): boolean => {
     const active = table.onSurface(surfaceId);
@@ -90,11 +87,6 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   };
 
   return {
-    address(): AddressInfo {
-      const addr = http.address();
-      if (!addr || typeof addr === 'string') throw new Error('audio: server not listening');
-      return addr;
-    },
     activeCount: () => table.size,
     phoneCallActive: () => table.all().some(isPhoneCall),
     sessionById: (sessionId): VoiceSessionLike | undefined => table.call(sessionId)?.session,

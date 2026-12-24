@@ -3,7 +3,9 @@
 // data folder cannot change under the copy. It keeps the relay channel and
 // answers the move's routes until the target has the data or the move ends.
 
+import type { SealedStore } from '../sealed-store.js';
 import type { FastifyInstance } from 'fastify';
+import { registerCallerAuthority } from '../caller/authority.js';
 import { createServer } from '../http/create-server.js';
 import { Registry } from '../registry.js';
 import { GIT_SHA, VERSION } from '../version.js';
@@ -19,18 +21,21 @@ import type { MoveService } from './service.js';
 export async function buildFrozen(opts: {
   dataDir: string;
   moves: MoveService;
+  secrets: SealedStore;
   logger?: boolean | object;
 }): Promise<FastifyInstance> {
   await opts.moves.begin();
   const { app } = await createServer({
     ...(opts.logger !== undefined ? { logger: opts.logger } : {}),
   });
+  const registry = Registry.load(opts.dataDir, opts.secrets);
+  registerCallerAuthority(app, registry);
   app.get('/api/healthz', { logLevel: 'warn' }, async () => ({
     ok: true as const,
     version: VERSION,
     gitSha: GIT_SHA,
     loopLag: processLoopLag.summary(),
   }));
-  registerMoveRoutes(app, { registry: Registry.load(opts.dataDir), moves: opts.moves });
+  registerMoveRoutes(app, { registry, moves: opts.moves });
   return app;
 }

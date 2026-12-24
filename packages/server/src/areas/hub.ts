@@ -171,6 +171,7 @@ export function buildHubArea(
       callsPath: join(accountDir, 'calls.json'),
       onChatLinkLost: (chatId) => notifications.chatCompletionNotifier.hostLinkLost(chatId),
       sharedSettings: () => settings.changedEvent(),
+      voiceTrustedDevices: () => settings.current().voiceTrustedDevices,
       timersSnapshot: () => ({ type: 'timers.changed', timers: devices.timers.list() }),
       cardsSnapshot: () => ({ type: 'cards.changed', cards: devices.screens.allCards() }),
       ...(opts.moves ? { serverMove: () => opts.moves?.record() ?? null } : {}),
@@ -212,6 +213,7 @@ export function buildHubArea(
         : {}),
       ...(opts.helloTimeoutMs !== undefined ? { helloTimeoutMs: opts.helloTimeoutMs } : {}),
       ...(opts.surfaceKeepalive !== undefined ? { surfaceKeepalive: opts.surfaceKeepalive } : {}),
+      agentsControlChats: () => settings.current().agentsControlChats,
       onCallMissed: (record) => void notifications.callOrchestrator.missed(record),
       onCallRingEnded: (record) => void ringEnded(record),
     },
@@ -302,11 +304,13 @@ export function buildHubArea(
     link: hostLink,
     app,
     registry,
+    internalCallers: core.internalCallers,
     logger: log.child({ component: 'api-rpc-bridge' }),
   });
   const detachEventsBridge = attachEventsRpcBridge({
     link: hostLink,
     onBroadcast: (tap) => connections.onBroadcast(tap),
+    chatHost: (chatId) => chatState.held(chatId)?.hostId ?? null,
     logger: log.child({ component: 'events-rpc-bridge' }),
   });
   app.addHook('onClose', async () => {

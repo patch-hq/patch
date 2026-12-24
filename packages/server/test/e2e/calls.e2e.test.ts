@@ -274,7 +274,17 @@ describe('e2e: calls', () => {
           targetChatId,
         });
       };
-      return { ...s, far, farChat, call, refusal, close, agentAsks };
+      /** Neither chat started the other, so an agent reaches across only once the account allows it. */
+      const allowAcross = async () => {
+        const res = await s.host.built.app.inject({
+          method: 'PATCH',
+          url: '/api/settings/shared',
+          headers: { authorization: `Bearer ${await s.host.mintSurface('srf-call-a')}` },
+          payload: { agentsControlChats: true },
+        });
+        expect(res.statusCode).toBeLessThan(300);
+      };
+      return { ...s, far, farChat, call, refusal, close, agentAsks, allowAcross };
     }
 
     it('the far host runs it, every surface is told, and the first host lets it go without ending it', async () => {
@@ -301,7 +311,9 @@ describe('e2e: calls', () => {
     });
 
     it('goes there and back again, asked by the chat the call is on', async () => {
-      const { b, host, far, chatId, farChat, call, close, agentAsks } = await twoHosts();
+      const { b, host, far, chatId, farChat, call, close, agentAsks, allowAcross } =
+        await twoHosts();
+      await allowAcross();
       const there = b.waitFor('call.record', (e) => e.record.chatId === farChat, 4000);
       await agentAsks(host.link, chatId, farChat);
       await there;
@@ -371,7 +383,8 @@ describe('e2e: calls', () => {
     });
 
     it('a call is ended from a chat on another host', async () => {
-      const { b, far, chatId, farChat, call, close } = await twoHosts();
+      const { b, far, chatId, farChat, call, close, allowAcross } = await twoHosts();
+      await allowAcross();
       const ended = nextRecord(b, 'ended', call.callId);
       far.link.send({
         type: 'patch.call_action',

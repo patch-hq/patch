@@ -34,7 +34,8 @@ import { artifactPath, createArtifactLinks, type LinkQuery } from './artifact-li
 import type { HostLink } from './host-link.js';
 import { serveContent } from './http/content.js';
 import { injectIntoHead, storageShim } from './http/content-shim.js';
-import type { Registry } from './registry.js';
+import { LINK_REFUSAL_TEXT } from './links.js';
+import { createMediaLinks } from './media-links.js';
 import { SIGNIN_PAGE_CSP, signInPage, wantsHtml } from './signin-page.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 
@@ -58,9 +59,10 @@ interface RawArtifactSidecar {
 export interface ArtifactRoutesDeps {
   logger: Logger;
   hostLink: HostLink;
-  registry: Registry;
   /** Root artifacts are written under: `<dir>/<chatId>/<artifactId>.html`. */
   artifactsDir: string;
+  /** Signs in-app and view links (artifact-links.ts). */
+  linkSecret: Buffer;
 }
 
 /** Ceiling on one artifact's stored key-value state (serialised JSON). */
@@ -78,6 +80,10 @@ var st=null;addEventListener('scroll',function(){if(st===null)st=setTimeout(func
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-restore-scroll')return;var n=0;(function t(){scrollTo(d.x,d.y);if(n++<20&&Math.abs(scrollY-d.y)>1)setTimeout(t,50)})()});
 if(window.navigation){nav();navigation.addEventListener('navigatesuccess',nav)}
 })();</script>`;
+
+function refusalCode(refused: 'unauthenticated' | 'expired' | 'revoked'): string {
+  return refused === 'unauthenticated' ? refused : `link_${refused}`;
+}
 
 const storageFileIn = (dir: string, chatId: string, artifactId: string): string =>
   join(dir, chatId, `${artifactId}.storage.json`);
@@ -98,7 +104,7 @@ function safeChatId(chatId: string): boolean {
 }
 
 export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoutesDeps): () => void {
-  const links = createArtifactLinks(deps.artifactsDir, deps.registry);
+  const links = createArtifactLinks(deps.artifactsDir, deps.linkSecret);
 
   const storageFile = (chatId: string, artifactId: string): string =>
     storageFileIn(deps.artifactsDir, chatId, artifactId);
@@ -108,6 +114,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   const artifactExists = (chatId: string, artifactId: string): boolean =>
     existsSync(join(deps.artifactsDir, chatId, `${artifactId}.html`)) ||
     existsSync(join(deps.artifactsDir, chatId, `${artifactId}.meta.json`));
+  createMediaLinks(deps.linkSecret).registerRoutes(app, links);
   links.registerRoutes(
     app,
     (chatId, artifactId) =>
@@ -209,16 +216,24 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     if (!safeChatId(chatId) || !ID_RE.test(artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
-    if (!(await links.authorised(req, chatId, artifactId))) {
+    const moved = links.movedShare(req, chatId, artifactId);
+    if (moved !== null) return reply.redirect(moved, 302);
+    const access = links.access(req, chatId, artifactId);
+    if ('refused' in access) {
       if (wantsHtml(req.headers.accept)) {
         return reply
           .code(401)
           .header('content-type', 'text/html; charset=utf-8')
           .header('content-security-policy', SIGNIN_PAGE_CSP)
           .header('cache-control', 'no-store')
-          .send(signInPage(`${artifactPath(chatId, artifactId)}/view`));
+          .send(
+            signInPage(
+              `${artifactPath(chatId, artifactId)}/view`,
+              access.refused === 'unauthenticated' ? undefined : LINK_REFUSAL_TEXT[access.refused],
+            ),
+          );
       }
-      return reply.code(401).send({ error: 'unauthenticated' });
+      return reply.code(401).send({ error: refusalCode(access.refused) });
     }
     const dir = join(deps.artifactsDir, chatId);
     // A `raw` publish leaves a sidecar next to its `.bin`; its presence, checked
@@ -276,7 +291,8 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     const shim =
       storageShim({
         state: readStorage(chatId, artifactId),
-        url: `/api/chats/${chatId}/artifact/${artifactId}/storage`,
+        url:
+          access.scope === 'write' ? `/api/chats/${chatId}/artifact/${artifactId}/storage` : null,
       }) + ARTIFACT_CHROME;
     return serveContent(reply, {
       body: injectIntoHead(readFileSync(file, 'utf8'), shim),
@@ -308,9 +324,8 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
-    if (!(await links.authorised(req, chatId, artifactId))) {
-      return reply.code(401).send({ error: 'unauthenticated' });
-    }
+    const access = links.access(req, chatId, artifactId);
+    if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
     return reply.code(200).send(readStorage(chatId, artifactId));
   });
   // Body is the whole key-value map as JSON. `text/plain` keeps the page's
@@ -327,9 +342,9 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
-      if (!(await links.authorised(req, chatId, artifactId))) {
-        return reply.code(401).send({ error: 'unauthenticated' });
-      }
+      const access = links.access(req, chatId, artifactId);
+      if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
+      if (access.scope !== 'write') return reply.code(403).send({ error: 'link_read_only' });
       const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
       let parsed: unknown;
       try {

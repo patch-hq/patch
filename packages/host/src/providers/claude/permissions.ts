@@ -161,6 +161,43 @@ export function disallowedToolsFor(opts: SdkRunOptions): string[] {
   return [...new Set([...DISALLOWED_NATIVE_TOOLS, ...(opts.disabledTools ?? [])])];
 }
 
+/** `patch_watch` as Claude Code names it. It runs a shell command, so it is asked about as one. */
+export const WATCH_TOOL = 'mcp__patch__patch_watch';
+
+/**
+ * Sends every `patch_watch` call to `canUseTool` in the modes that ask before a command, over any
+ * standing allow rule for the tool. A PreToolUse hook's `ask` is what outranks those rules.
+ */
+export function watchAskHooks(
+  currentMode: () => NonNullable<SdkRunOptions['permissionMode']>,
+): HookCallbackMatcher[] {
+  return [
+    {
+      matcher: `^${WATCH_TOOL}$`,
+      hooks: [
+        async () =>
+          currentMode() === 'default' || currentMode() === 'acceptEdits'
+            ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } }
+            : {},
+      ],
+    },
+  ];
+}
+
+/** A `patch_watch` call as the Bash command it runs, for the permission card. */
+function watchAsBash(input: Record<string, unknown>): {
+  tool: string;
+  args: Record<string, unknown>;
+  description: string;
+} {
+  const where = typeof input['cwd'] === 'string' ? ` in ${input['cwd']}` : '';
+  return {
+    tool: 'Bash',
+    args: { command: input['command'] },
+    description: `Watch in the background${where}: ${String(input['description'])}`,
+  };
+}
+
 /**
  * Bridges `SdkRunOptions.onPermissionRequest` to the real SDK's own
  * `canUseTool` gate, translating the host's simplified
@@ -176,12 +213,19 @@ export function buildCanUseTool(
   currentMode: () => NonNullable<SdkRunOptions['permissionMode']>,
 ): CanUseTool {
   return async (toolName, input, sdkCtx) => {
+    const watch = toolName === WATCH_TOOL;
     const result = await onPermissionRequest({
-      tool: toolName,
-      args: input,
-      ...(sdkCtx.description !== undefined ? { description: sdkCtx.description } : {}),
+      ...(watch
+        ? watchAsBash(input)
+        : {
+            tool: toolName,
+            args: input,
+            ...(sdkCtx.description !== undefined ? { description: sdkCtx.description } : {}),
+          }),
       ...(sdkCtx.decisionReason ? { decisionReason: sdkCtx.decisionReason } : {}),
     });
+    // The card was Bash-shaped: the tool keeps its own input, and there is no rule to add.
+    if (watch && result.approve) return { behavior: 'allow', updatedInput: input };
     // An approved ExitPlanMode returns the process to the chat's mode inside the
     // approval itself, so the agent's next tool call cannot race the switch
     // (`returnFromPlanMode` follows the tool_result, which can arrive too late).

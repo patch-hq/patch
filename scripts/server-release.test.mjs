@@ -9,6 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -18,13 +19,17 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { writeWebBundle } from './build-server.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TEMPLATE = join(here, '..', 'packages/server/release');
@@ -42,7 +47,12 @@ function fakeRelease(root, release, gitSha = `sha${release.replace(/\./g, '')}`)
     "const k=['PATCH_DATA_DIR','PATCH_DOWNLOADS_DIR','PATCH_WEB_DIST','PATCH_VERSION','PATCH_GIT_SHA','PATCH_BUILT_AT','PATCH_SERVER_SHA','NODE_ENV'];" +
       'console.log(JSON.stringify(Object.fromEntries(k.map((n)=>[n,process.env[n]]))));\n',
   );
+  // `patch-server key store`: a machine with a key store, unless the test says otherwise.
   mkdirSync(join(dir, 'server/dist/scripts'), { recursive: true });
+  writeFileSync(
+    join(dir, 'server/dist/scripts/key.js'),
+    "if (process.env.FAKE_NO_KEY_STORE) { console.error('no key store here'); process.exit(Number(process.env.FAKE_NO_KEY_STORE)); } console.log('a key store');\n",
+  );
   writeFileSync(
     join(dir, 'server/dist/scripts/check.js'),
     "console.log('patch-server check: ok');\n",
@@ -198,6 +208,70 @@ test('installs into versions/, points current at it, and lays out the home', () 
   assert.equal(basename(readlinkSync(join(home, 'current'))), '0.1.1');
 });
 
+/** Install as on a machine of kind `os`, whose release answers `key store` with exit code `noKeyStore` (0: it has one). */
+function installOn(os, rel, home, noKeyStore = 0) {
+  const bin = join(dirname(home), 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'uname'), `#!/bin/sh\necho ${os}\n`, { mode: 0o755 });
+  return spawnSync('sh', [join(rel, 'install'), '--home', home, '--no-service'], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      ...(noKeyStore ? { FAKE_NO_KEY_STORE: String(noKeyStore) } : {}),
+    },
+  });
+}
+const keyDirLines = (home) =>
+  readFileSync(join(home, 'server.env'), 'utf8')
+    .split('\n')
+    .filter((l) => l.startsWith('PATCH_KEY_DIR='));
+
+test('a Linux machine with no key store is given a key folder beside data/, named in server.env, once', () => {
+  const { root, home } = scratch();
+  const rel = fakeRelease(root, '0.1.1');
+  const r = installOn('Linux', rel, home, 3);
+  assert.equal(r.status, 0, r.stderr);
+  const keys = join(realpathSync(home), 'keys');
+  assert.deepEqual(keyDirLines(home), [`PATCH_KEY_DIR=${keys}`]);
+  assert.equal(statSync(keys).mode & 0o777, 0o700);
+  assert.ok(!keys.startsWith(join(realpathSync(home), 'data')));
+  assert.match(r.stdout, /no key store/);
+  // An upgrade, and a machine that has since gained a store: the setting stands, and is not asked about again.
+  assert.equal(installOn('Linux', fakeRelease(root, '0.1.2'), home, 3).status, 0);
+  assert.equal(installOn('Linux', fakeRelease(root, '0.1.3'), home).status, 0);
+  assert.deepEqual(keyDirLines(home), [`PATCH_KEY_DIR=${keys}`]);
+});
+
+test('a Linux machine with a key store, and any Mac, is left alone', () => {
+  const { root, home } = scratch();
+  const r = installOn('Linux', fakeRelease(root, '0.1.1'), home);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(keyDirLines(home), []);
+  assert.ok(!existsSync(join(home, 'keys')));
+  const mac = scratch();
+  assert.equal(installOn('Darwin', fakeRelease(mac.root, '0.1.1'), mac.home, 3).status, 0);
+  assert.deepEqual(keyDirLines(mac.home), []);
+});
+
+test('keys already held as systemd credentials are never orphaned by a change of store', () => {
+  const { root, home } = scratch();
+  mkdirSync(join(home, 'keys'), { recursive: true });
+  writeFileSync(join(home, 'keys/abc123.cred'), 'x');
+  const r = installOn('Linux', fakeRelease(root, '0.1.1'), home, 3);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /systemd credentials .* can no longer read/);
+  assert.deepEqual(keyDirLines(home), []);
+});
+
+test('a release that cannot say which key store it has stops the install', () => {
+  const { root, home } = scratch();
+  const r = installOn('Linux', fakeRelease(root, '0.1.1'), home, 1);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /could not ask the release for its key store/);
+  assert.deepEqual(keyDirLines(home), []);
+});
+
 test('an upgrade swaps current and keeps the release it replaced, which the old server runs from', () => {
   const { root, home } = scratch();
   install(fakeRelease(root, '0.1.1'), home);
@@ -300,4 +374,33 @@ test('the launcher refuses to run outside the unit (no home, no node)', () => {
   const r = spawnSync(join(home, 'current/patch-server'), [], { encoding: 'utf8', env });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /PATCH_SERVER_HOME is not set/);
+});
+
+test('the build describes the web files the release serves, as its own server lists them', async () => {
+  const built = join(here, '..', 'packages/server');
+  assert.ok(existsSync(join(built, 'dist/web-bundle.js')), 'build @patch/server before this test');
+  const { root } = scratch();
+  const dir = join(root, 'patch-server-1.1.42');
+  mkdirSync(join(dir, 'web/assets'), { recursive: true });
+  symlinkSync(built, join(dir, 'server'));
+  const files = {
+    'assets/index-abc.js': 'console.log(1)',
+    'index.html': '<script src="assets/index-abc.js"></script>',
+    'version.json': JSON.stringify({ version: '1.1.42', gitSha: 'abc1234', builtAt: 'now' }),
+  };
+  for (const [path, body] of Object.entries(files)) writeFileSync(join(dir, 'web', path), body);
+
+  const file = await writeWebBundle({ dir, out: root });
+  assert.equal(file, join(root, 'web-bundle.json'));
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
+    version: '1.1.42',
+    files: Object.entries(files).map(([path, body]) => ({
+      path,
+      bytes: Buffer.byteLength(body),
+      sha256: createHash('sha256').update(body).digest('hex'),
+    })),
+  });
+
+  rmSync(join(dir, 'web/version.json'));
+  await assert.rejects(writeWebBundle({ dir, out: root }), /no stamped web build/);
 });

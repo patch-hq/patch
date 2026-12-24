@@ -15,7 +15,7 @@ export const WEBHOOK_TOOL_TEXT = {
     params: {
       webhook: 'Webhook name.',
       show_secret:
-        'Include the secret, and the previous one while it is still accepted. Needs chat access.',
+        'Always refused: an existing secret is shown only to the person, in the app. To get a new one, use patch_webhook_rotate_secret.',
     },
   },
   patch_webhook_create: {

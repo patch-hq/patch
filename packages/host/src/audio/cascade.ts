@@ -562,7 +562,7 @@ export class CascadeAdapter implements EngineAdapter {
     written.finish();
     this.d.sendAudio({ type: 'audio.transcript_final', sessionId: this.init.sessionId, text });
     // A spoken yes / no answers a waiting permission (spec/07 § Permission prompts during voice).
-    this.d.link.answerPermission(this.call.chatId, text);
+    this.host.answerPermission(text);
     this.enqueue(async () => {
       this.addHistory({ role: 'user', content: text });
       await this.respond({ relay: false });

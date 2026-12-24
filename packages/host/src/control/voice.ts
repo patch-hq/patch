@@ -11,9 +11,11 @@ import {
   report,
 } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
+import { callerChat, reaching } from './caller.js';
 import type { CrossChatDeps } from './crossChat.js';
 import { Refusal, linkFailure, refuse, relayFailure } from './errors.js';
 import type { RouteKit } from './kit.js';
+import { ChatLookupError } from '../audio/chatLookup.js';
 import type { MoveCallOutcome } from '../audio/chatVoice.js';
 import { ClipSourceError, loadClip } from '../audio/clipSource.js';
 import { RemoteRelayError } from '../remote-relay.js';
@@ -27,13 +29,24 @@ export interface VoiceDeps {
   /** Agents can call you (Settings → Voice calls), from the last settings snapshot. Off: `patch_call` rings nothing and says so. */
   agentsCanCall: () => boolean;
   /** Speak a `patch_call` message into an app voice call that is already open, on whichever host, returning false when none is (spec/07 § Agent-initiated voice). */
-  interruptOpenCall: (chatId: string, text: string) => Promise<boolean>;
+  interruptOpenCall: (chatId: string, text: string, callerChatId: string) => Promise<boolean>;
   /** Backs `patch_end_call`: hang up the open app call on a chat. */
-  endOpenCall: (chatId: string, goodbye?: string) => Promise<boolean>;
+  endOpenCall: (
+    chatId: string,
+    goodbye: string | undefined,
+    callerChatId: string,
+  ) => Promise<boolean>;
   /** Backs `patch_play_audio`: play 24 kHz mono PCM into the open app call on a chat once its voice has spoken what is queued. */
-  playCallClip: (chatId: string, pcm24: Int16Array) => Promise<ClipOutcome>;
+  playCallClip: (chatId: string, pcm24: Int16Array, callerChatId: string) => Promise<ClipOutcome>;
+  /** The id of the one chat a name or id means to a call on `fromChatId`; rejects with a `ChatLookupError` for none or several. */
+  callChatNamed: (fromChatId: string, chat: string) => Promise<string>;
   /** Backs `patch_switch_call`: move the open app call on a chat to another chat. */
-  switchOpenCall: (fromChatId: string, chat: string, message?: string) => Promise<MoveCallOutcome>;
+  switchOpenCall: (
+    fromChatId: string,
+    chat: string,
+    message: string | undefined,
+    callerChatId: string,
+  ) => Promise<MoveCallOutcome>;
   /** Every chat on the account, for ringing on behalf of one that is not here. */
   listAccountChats: CrossChatDeps['listAccountChats'];
   /** One REST call to the server over the link: `patch_report` keeps its report there. */
@@ -65,9 +78,9 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     return state;
   };
 
-  kit.route(app, notify, async ({ body }) => {
-    const { channel, message, priority, deviceId, deepLink, quickReplies, spoken, callerChatId } =
-      body;
+  kit.route(app, notify, async ({ body, req }) => {
+    const callerChatId = callerChat(req);
+    const { channel, message, priority, deviceId, deepLink, quickReplies, spoken } = body;
     if (spoken !== undefined && priority !== 'urgent') {
       throw refuse(400, 'invalid_input', "spoken is only read out with importance 'urgent'");
     }
@@ -98,7 +111,8 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   kit.route(
     app,
     phone,
-    async ({ body: { callerChatId, command } }) => {
+    async ({ body: { command }, req }) => {
+      const callerChatId = callerChat(req);
       chatOrRefuse(callerChatId);
       emitWire({ type: 'phone.control', chatId: callerChatId, command });
       return { ok: true, note: 'sent to the phone; delivery is not confirmed' };
@@ -117,7 +131,8 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   // The one way into the sidebar an agent elects for itself (spec/09 § `patch_report`): a report
   // worth the user's morning, not a blocked request or a question. The server keeps the report
   // first; nothing else happens if it cannot.
-  kit.route(app, report, async ({ body: { title, body, callerChatId } }) => {
+  kit.route(app, report, async ({ body: { title, body }, req }) => {
+    const callerChatId = callerChat(req);
     limit(`report:${callerChatId}`);
     const state = chatOrRefuse(callerChatId);
     let ans;
@@ -159,8 +174,9 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     return { ok: true, id: kept.id };
   });
 
-  kit.route(app, placeCall, async ({ body: { callerChatId, chatId, message } }) => {
-    const targetChatId = chatId ?? callerChatId;
+  kit.route(app, placeCall, async ({ body: { chatId, message }, req }) => {
+    const callerChatId = callerChat(req);
+    const targetChatId = reaching(req, chatId ?? callerChatId, daemon);
     limit(`call:${callerChatId}`);
     if (targetChatId === callerChatId) chatOrRefuse(callerChatId);
     else if (daemon.chatState.get(targetChatId) === undefined) {
@@ -182,9 +198,11 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     // session ever speaks.
     const spokenIntoOpenCall =
       message !== undefined && message.trim() !== ''
-        ? await deps.interruptOpenCall(targetChatId, message).catch((err: unknown) => {
-            throw relayFailure(err);
-          })
+        ? await deps
+            .interruptOpenCall(targetChatId, message, callerChatId)
+            .catch((err: unknown) => {
+              throw relayFailure(err);
+            })
         : false;
     if (!spokenIntoOpenCall) {
       emitWire({
@@ -196,17 +214,20 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     return { ok: true, spokenIntoOpenCall };
   });
 
-  kit.route(app, endCall, async ({ body: { callerChatId, chatId, message } }) => {
-    const targetChatId = chatId ?? callerChatId;
+  kit.route(app, endCall, async ({ body: { chatId, message }, req }) => {
+    const callerChatId = callerChat(req);
+    const targetChatId = reaching(req, chatId ?? callerChatId, daemon);
     return {
       ok: true,
-      ended: await deps.endOpenCall(targetChatId, message).catch((err: unknown) => {
+      ended: await deps.endOpenCall(targetChatId, message, callerChatId).catch((err: unknown) => {
         throw err instanceof RemoteRelayError ? relayFailure(err) : err;
       }),
     };
   });
 
-  kit.route(app, playCallAudio, async ({ body: { callerChatId, chatId, source } }) => {
+  kit.route(app, playCallAudio, async ({ body: { chatId, source }, req }) => {
+    const callerChatId = callerChat(req);
+    const targetChatId = reaching(req, chatId ?? callerChatId, daemon);
     limit(`play-audio:${callerChatId}`);
     const pcm = await loadClip(source).catch((err: Error) => {
       throw refuse(
@@ -215,7 +236,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
         err instanceof ClipSourceError ? err.message : `could not read ${source}: ${err.message}`,
       );
     });
-    const outcome = await deps.playCallClip(chatId ?? callerChatId, pcm).catch((err: Error) => {
+    const outcome = await deps.playCallClip(targetChatId, pcm, callerChatId).catch((err: Error) => {
       throw refuse(409, 'audio_refused', err.message);
     });
     return {
@@ -228,8 +249,18 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     };
   });
 
-  kit.route(app, switchCall, async ({ body: { callerChatId, chatId, chat, message } }) => {
-    const moved = await deps.switchOpenCall(chatId ?? callerChatId, chat, message);
+  kit.route(app, switchCall, async ({ body: { chatId, chat, message }, req }) => {
+    const callerChatId = callerChat(req);
+    const from = reaching(req, chatId ?? callerChatId, daemon);
+    const named = await deps.callChatNamed(from, chat).catch((err: unknown) => {
+      throw err instanceof ChatLookupError ? refuse(409, 'switch_refused', err) : err;
+    });
+    const moved = await deps.switchOpenCall(
+      from,
+      reaching(req, named, daemon),
+      message,
+      callerChatId,
+    );
     if (!moved.open) return { ok: true, moved: false };
     if (!moved.outcome.ok) throw refuse(409, 'switch_refused', moved.outcome.message);
     return { ok: true, moved: true, chatId: moved.outcome.chatId, name: moved.outcome.name };

@@ -20,10 +20,19 @@
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
 import { bindHostSocket, INBOX_RESEND_MS } from './host-socket.js';
+import {
+  carriesRestriction,
+  needsRestrictingHost,
+  RESTRICTING_PROTOCOL,
+  withGrant,
+} from './jobs/outside-access.js';
 
 import {
   encode,
+  hostIdNamesSender,
   isInboxEvent,
+  sentBy,
+  WIRE_PROTOCOL_VERSION,
   type ChatForkRequestEvent,
   type ChatInputEvent,
   type ChatSideRequestEvent,
@@ -31,6 +40,9 @@ import {
 } from '@patch/wire';
 import type { HostIngest } from './host-ingest.js';
 import type { HostInbox, InboxEntry } from './host-inbox.js';
+
+/** Takes the place of a run no host this old may be handed: it names no chat, so applying it does nothing. */
+const WITHHELD: WireEvent = { type: 'chat.report_seen_request', chatId: 'withheld' };
 
 /** What a handler of a host frame says about it. `refused`: not recorded, do not acknowledge. */
 /** What the server's queue may take before it is sent: a message, an edit's fork or a side thread. */
@@ -68,6 +80,8 @@ export interface HostLink {
   onlineHostIds(): string[];
   /** Is this host's link live? */
   isOnline(hostId: string): boolean;
+  /** The wire protocol an online host said in its hello. */
+  protocolOf(hostId: string): number | undefined;
   /**
    * Send an event to ONE named host. An inbox event (`isInboxEvent`) is written
    * to the server's disk first and throws if that fails; any other event is sent
@@ -86,6 +100,8 @@ export interface HostLink {
    * past the router: the queue's own hand-over.
    */
   setInputRouter?(router: (surfaceId: string, event: RoutedMessage) => boolean): void;
+  /** Which jobs and subscriptions a person has given full access. Until it is set, none have it. */
+  setOutsideGrants?(granted: (jobId: string) => boolean): void;
   /** Subscribe to per-host online/offline transitions. Returns unsub. */
   onHostStatus(handler: (hostId: string, status: 'online' | 'offline') => void): () => void;
   /**
@@ -171,6 +187,15 @@ export function fanOut(
   return { refused, pending };
 }
 
+/** Why a frame is not this host's to send (`EVENT_DIRECTIONS`), or null when it is. */
+export function whyNotFromHost(event: WireEvent, hostId: string): string | null {
+  if (!sentBy('host', event.type)) return `a host may not send ${event.type}`;
+  const named = (event as { hostId?: unknown }).hostId;
+  if (typeof named === 'string' && named !== hostId && hostIdNamesSender(event.type))
+    return `it names another host, ${named}`;
+  return null;
+}
+
 export interface InboundHostLinkOptions {
   logger: Logger;
   /** The numbered, persisted path to hosts (spec/01 § Host inbox). */
@@ -220,6 +245,8 @@ interface HostLinkState {
   socket: WebSocket | null;
   status: 'online' | 'offline';
   connectedAt: number | null;
+  /** The wire protocol the host on `socket` said in its hello. */
+  protocol: number;
   /** inbox position → when it was last put on this host's socket. */
   sentAt: Map<number, number>;
 }
@@ -252,7 +279,13 @@ export class InboundHostLink implements HostLink {
   private linkFor(hostId: string): HostLinkState {
     let link = this.hosts.get(hostId);
     if (!link) {
-      link = { socket: null, status: 'offline', connectedAt: null, sentAt: new Map() };
+      link = {
+        socket: null,
+        status: 'offline',
+        connectedAt: null,
+        protocol: WIRE_PROTOCOL_VERSION,
+        sentAt: new Map(),
+      };
       this.hosts.set(hostId, link);
     }
     return link;
@@ -275,13 +308,22 @@ export class InboundHostLink implements HostLink {
     return this.hosts.get(hostId)?.status === 'online';
   }
 
+  protocolOf(hostId: string): number | undefined {
+    const link = this.hosts.get(hostId);
+    return link?.status === 'online' ? link.protocol : undefined;
+  }
+
   /**
    * Bind an authenticated host socket for ONE host. Frames arriving on it
    * feed `onEvent`; socket close detaches that host only. What the inbox owes
    * the host is sent at once. A second socket for the SAME host closes the
    * older one; a socket for a DIFFERENT host is independent.
    */
-  attach(socket: WebSocket, hostId: string, attachOpts: { outboxEpoch: string }): void {
+  attach(
+    socket: WebSocket,
+    hostId: string,
+    attachOpts: { outboxEpoch: string; protocol: number },
+  ): void {
     if (this.closed) {
       try {
         socket.close();
@@ -313,6 +355,7 @@ export class InboundHostLink implements HostLink {
     }
 
     link.socket = socket;
+    link.protocol = attachOpts.protocol;
     link.sentAt.clear();
     this.lastAttachedHostId = hostId;
     this.opts.ingest.beginOutbox(hostId, attachOpts.outboxEpoch);
@@ -345,6 +388,11 @@ export class InboundHostLink implements HostLink {
     event: WireEvent,
     hostId: string,
   ): Promise<{ why: string | null; done: Promise<boolean> | null }> {
+    const misdirected = whyNotFromHost(event, hostId);
+    if (misdirected !== null) {
+      this.opts.logger.error({ hostId, type: event.type, why: misdirected }, 'host frame refused');
+      return { why: misdirected, done: null };
+    }
     const gated = this.eventGate ? await this.eventGate(event, hostId) : event;
     await this.opts.ingest.prepare(gated);
     // A chat's entries are recorded only from the host its row names; no row yet means this host is first to announce it.
@@ -392,9 +440,81 @@ export class InboundHostLink implements HostLink {
         type: 'host.inbox',
         epoch: this.opts.inbox.epochOf(hostId),
         position: entry.position,
-        event: entry.event as never,
+        event: this.forHost(hostId, link, entry) as never,
       }),
     );
+  }
+
+  private outsideGranted: (jobId: string) => boolean = () => false;
+
+  setOutsideGrants(granted: (jobId: string) => boolean): void {
+    this.outsideGranted = granted;
+  }
+
+  /**
+   * Every run leaves through here, so this is where outside content is told apart (spec/08 § Outside
+   * content): the grant as it stands now, and nothing restricted to a host that would not restrict it.
+   */
+  private forHost(hostId: string, link: HostLinkState, entry: InboxEntry): WireEvent {
+    const event = entry.event;
+    if (link.protocol < RESTRICTING_PROTOCOL && carriesRestriction(event)) {
+      return this.withhold(
+        hostId,
+        entry,
+        event as Extract<WireEvent, { type: 'chat.input' | 'chat.spawn_request' }>,
+      );
+    }
+    if (
+      (event.type !== 'chat.input' && event.type !== 'chat.spawn_request') ||
+      event.source?.kind !== 'job'
+    )
+      return event;
+    const stamped = withGrant(event, this.outsideGranted(event.source.jobId));
+    if (link.protocol >= RESTRICTING_PROTOCOL) return stamped;
+    if (needsRestrictingHost(stamped)) return this.withhold(hostId, entry, event);
+    // `access` is not a field an older host reads, and its schema refuses one it does not know.
+    const { access: _newer, ...source } = stamped.source as Extract<
+      NonNullable<typeof event.source>,
+      { kind: 'job' }
+    >;
+    return { ...stamped, source } as WireEvent;
+  }
+
+  private withhold(
+    hostId: string,
+    entry: InboxEntry,
+    run: Extract<WireEvent, { type: 'chat.input' | 'chat.spawn_request' }>,
+  ): WireEvent {
+    this.opts.inbox.withhold(hostId, entry, WITHHELD);
+    // After the caller has recorded what it sent, so the refusal finds it.
+    queueMicrotask(() => void this.refuseOldHost(hostId, run));
+    return WITHHELD;
+  }
+
+  /** Said as the host's own refusal would be, so whoever sent it records it. */
+  private async refuseOldHost(
+    hostId: string,
+    run: Extract<WireEvent, { type: 'chat.input' | 'chat.spawn_request' }>,
+  ): Promise<void> {
+    const name = this.opts.hostName?.(hostId) ?? hostId;
+    const message = carriesRestriction(run)
+      ? `${name} is too old to restrict what a restricted chat sent or scheduled. Update it. It was not delivered.`
+      : `${name} is too old to restrict a run started by outside content. Update it, or give the job full access.`;
+    this.opts.logger.error(
+      { hostId, chatId: run.chatId },
+      'host-link: a restricted run was not sent',
+    );
+    const refusal = {
+      type: 'chat.error',
+      chatId: run.chatId,
+      error: { code: 'capability_unsupported', message },
+      ...(run.type === 'chat.input' ? { rejectedLocalId: run.localId } : {}),
+    } as WireEvent;
+    try {
+      this.inject(this.eventGate ? await this.eventGate(refusal, hostId) : refusal, hostId);
+    } catch (err) {
+      this.opts.logger.error({ err, hostId }, 'host-link: the refusal could not be recorded');
+    }
   }
 
   /** Chats whose spawn is in flight → the host spawning them: that host is known before the roster has a row. */

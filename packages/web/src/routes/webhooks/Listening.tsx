@@ -6,7 +6,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 import { ContextMenu, type ContextMenuAnchor } from '../../components/ContextMenu.js';
 import { openRef } from '../../lib/open.js';
-import { useChatRowsOf } from '@patch/client';
+import { outsideAccessLabel, useChatRowsOf } from '@patch/client';
+import type { OutsideAccess } from '@patch/wire/jobs';
 import { useJobsQuery } from '../jobs/list/useJobsQuery.js';
 import { useGroupList, useWebhookWrite } from './hooks.js';
 import { Tag } from '../../components/Tag.js';
@@ -33,6 +34,8 @@ interface Row {
   name: string;
   kind: 'Chat' | 'Job';
   detail: string;
+  /** Absent on a script job, which no agent reads. */
+  access?: { granted: OutsideAccess | undefined };
 }
 
 export function Listening({ on }: { on: ListeningOn }): JSX.Element {
@@ -46,6 +49,9 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
   const subChats = useChatRowsOf(subscriptions.map((s) => s.chatId));
   const [menu, setMenu] = useState<{ row: Row; anchor: ContextMenuAnchor } | null>(null);
   const unsubscribe = useWebhookWrite('remove', (id: string) => api.unsubscribeWebhook(id));
+  const setAccess = useWebhookWrite('save', (v: { id: string; full: boolean }) =>
+    api.setOutsideAccess(v.id, v.full),
+  );
   const groupName = (id: string | undefined): string | undefined =>
     groups.find((g) => g.id === id)?.name;
   const through = (via: 'direct' | 'group', group: string | undefined): string =>
@@ -56,7 +62,15 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
     const via = job.subscription === true ? null : listensOn(job.trigger, on);
     if (via === null || job.archived === true) return [];
     const group = (job.trigger as { group?: string }).group;
-    return [{ id: job.id, name: job.name, kind: 'Job', detail: through(via, group) }];
+    return [
+      {
+        id: job.id,
+        name: job.name,
+        kind: 'Job',
+        detail: through(via, group),
+        ...(job.action.type === 'script' ? {} : { access: { granted: job.outsideAccess } }),
+      },
+    ];
   });
   const subRows: Row[] = subscriptions.flatMap((s, i) => {
     const via = listensOn({ address: s.webhook?.id, group: s.group?.id }, on);
@@ -67,6 +81,7 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
         chatId: s.chatId,
         name: subChats[i]?.name ?? 'Chat',
         kind: 'Chat',
+        access: { granted: s.outsideAccess },
         detail: [s.description, through(via, s.group?.id)].filter(Boolean).join(', '),
       },
     ];
@@ -89,6 +104,7 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
           <div className="wh-w-top">
             <span className="wh-w-name">{r.name}</span>
             <Tag>{r.kind}</Tag>
+            {r.access ? <Tag>{outsideAccessLabel(r.access.granted)}</Tag> : null}
             <span className="wh-sp" />
             <button
               type="button"
@@ -130,6 +146,20 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
                       icon: null,
                       run: () => openRef({ kind: 'job', jobId: menu.row.id }),
                     },
+                ...(menu.row.access
+                  ? [
+                      {
+                        id: 'access',
+                        label: menu.row.access.granted ? 'Restrict' : 'Give full access',
+                        icon: null,
+                        run: () =>
+                          setAccess.mutate({
+                            id: menu.row.id,
+                            full: !menu.row.access?.granted,
+                          }),
+                      },
+                    ]
+                  : []),
                 ...(menu.row.chatId
                   ? [
                       {

@@ -73,8 +73,7 @@ stop() {
   # PIDs leaves the `tsx watch` grandchildren running — reparented to init, they
   # keep ticking cron against the same data dir, which DOUBLE-FIRES every job.
   # Reclaim every dev port so no server/daemon/web process can survive --stop.
-  for port in "${PATCH_SERVER_PORT:-3000}" 5173 "${PATCH_DAEMON_HEALTHZ_PORT:-3011}" \
-    "${PATCH_DAEMON_AUDIO_PORT:-3013}"; do
+  for port in "${PATCH_SERVER_PORT:-3000}" 5173 "${PATCH_DAEMON_HEALTHZ_PORT:-3011}"; do
     free_port "$port"
   done
   echo "stopped dev servers (recorded PIDs + reclaimed ports)"
@@ -105,7 +104,6 @@ wait_for() { # url, name
 # --- host dev-registration (no QR) ---
 DAEMON_HOME="$DATA_DIR/home"
 DAEMON_HEALTHZ_PORT="${PATCH_DAEMON_HEALTHZ_PORT:-3011}"
-DAEMON_AUDIO_PORT="${PATCH_DAEMON_AUDIO_PORT:-3013}"
 HOST_ID="dev-daemon-1"
 
 # Registers the host key in registry.json AND writes <home>/host.key.
@@ -227,7 +225,6 @@ if [[ "$WITH_DAEMON" == 1 ]]; then
     PATCH_SERVER_URL="http://127.0.0.1:$SERVER_PORT" \
     PATCH_HOST_LOCAL_KEY=dev-local-key \
     PATCH_DAEMON_HEALTHZ_PORT="$DAEMON_HEALTHZ_PORT" \
-    PATCH_DAEMON_AUDIO_PORT="$DAEMON_AUDIO_PORT" \
     PATCH_MOCK_TURN_DELAY_MS="${PATCH_MOCK_TURN_DELAY_MS:-2500}" \
     SDK_BACKEND="$SDK_MODE" KOKORO_BACKEND=mock VAD_BACKEND=mock \
     nohup pnpm --filter @patch/host dev > "$HOST_LOG" 2>&1 &

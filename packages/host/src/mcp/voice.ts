@@ -3,7 +3,7 @@ import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerVoice(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
   server.registerTool(
     'patch_call',
@@ -19,8 +19,7 @@ export function registerVoice(ctx: ToolCtx): void {
         message: z.string().min(1).optional(),
       },
     },
-    async (args) =>
-      run(contract.placeCall, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.placeCall, { body: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -40,8 +39,7 @@ export function registerVoice(ctx: ToolCtx): void {
         message: z.string().min(1).optional(),
       },
     },
-    async (args) =>
-      run(contract.endCall, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.endCall, { body: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -67,8 +65,7 @@ export function registerVoice(ctx: ToolCtx): void {
           .describe('Chat whose call to move; defaults to this chat.'),
       },
     },
-    async (args) =>
-      run(contract.switchCall, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.switchCall, { body: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -92,7 +89,6 @@ export function registerVoice(ctx: ToolCtx): void {
           .describe('Chat whose call to play into; defaults to this chat.'),
       },
     },
-    async (args) =>
-      run(contract.playCallAudio, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.playCallAudio, { body: definedOnly({ ...args }) }),
   );
 }

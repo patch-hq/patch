@@ -24,6 +24,8 @@ import { writeClaudeMcp } from './write.js';
 export interface ClaudeMcpDeps {
   paths: ClaudePaths;
   logger: Logger;
+  /** Whether a folder's own `.mcp.json` may be read. */
+  trusted: (folder: string) => boolean;
   /** The names switched off on this host (persisted by the host). */
   off: () => readonly string[];
   setOff: (names: string[]) => void;
@@ -85,11 +87,12 @@ export class ClaudeMcp {
   }
 
   /** What a chat in `folder` is handed: its scopes' servers, the later overriding the earlier, less what cannot be used. */
-  activeFor(folder: string): McpServerConfig[] {
+  activeFor(folder: string, from = { repo: true }): McpServerConfig[] {
     this.refresh();
     const readings = this.deps.readings();
     const byName = new Map<string, ClaudeMcpEntry>();
     for (const e of this.entries()) {
+      if (e.origin.file === 'mcpjson' && !from.repo) continue;
       if (e.origin.folder === undefined || e.origin.folder === folder) byName.set(e.name, e);
     }
     return [...byName.values()]
@@ -107,7 +110,7 @@ export class ClaudeMcp {
     const skipped: string[] = [];
     let next: ClaudeMcpRead[];
     try {
-      next = readClaudeMcp(this.deps.paths, skipped);
+      next = readClaudeMcp(this.deps.paths, this.deps.trusted, skipped);
     } catch (err) {
       if (!(err instanceof ClaudeConfigUnreadable)) throw err;
       this.deps.logger.warn({ path: err.path }, 'Claude config not read: not valid JSON');

@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import sys
+import tempfile
 import wave
 
 import numpy as np
@@ -43,11 +44,11 @@ async def run() -> int:
     pcm = _load_wav_16k(wav)
 
     sidecar = WhisperSidecar()
-    host, port = "127.0.0.1", 5098
-    server_task = asyncio.create_task(sidecar.serve(host, port))
+    path = os.path.join(tempfile.mkdtemp(), "sidecar.sock")
+    server_task = asyncio.create_task(sidecar.serve(path))
     await asyncio.sleep(0.5)
 
-    async with websockets.connect(f"ws://{host}:{port}", max_size=None) as ws:
+    async with websockets.unix_connect(path, max_size=None) as ws:
         await ws.send(json.dumps({"requestId": "verify-w-1", "samples": int(pcm.shape[0])}))
         await ws.send(pcm.tobytes())
         reply = await asyncio.wait_for(ws.recv(), timeout=180)

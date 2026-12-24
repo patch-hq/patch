@@ -1,17 +1,10 @@
-// Optional components (spec/02 § Optional components): the download must be
-// verified against the digest huggingface.co publishes on ITS redirect, and the
-// verdict must survive a host restart.
-//
-// The regression these cover: with `redirect: 'follow'` the host only ever
-// saw the FINAL CDN response's headers, whose `etag` for a Xet-backed LFS
-// object is the Xet content hash — 64 hex characters that are not the sha256 of
-// the payload. Every install of every component failed on digest. The fake
-// upstream below reproduces that shape exactly: a 302 from the origin carrying
-// the true digest in `x-linked-etag`, and a CDN 200 carrying a different,
-// sha256-shaped `etag`.
+// Optional components (spec/02 § Optional components): every file must be the one this
+// build pins, whatever the server it comes from says, and the verdict must survive a host
+// restart.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
+import { PINS } from '@patch/auth';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +15,7 @@ import {
   ComponentManager,
   ComponentNotOfferedError,
   COMPONENT_SPECS,
-  parseLinkedDigest,
+  type ComponentSpec,
   type ComponentManagerOptions,
 } from '../src/components.js';
 
@@ -37,63 +30,24 @@ const WEIGHTS_URL = KOKORO.files[1]?.url as string;
 const VOICE_URLS = KOKORO.files.filter((f) => f.name.startsWith('voices/')).map((f) => f.url);
 
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
-const gitBlobSha1 = (b: Buffer): string =>
-  createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex');
-
-interface UpstreamFile {
-  body: Buffer;
-  /** What huggingface.co puts in `x-linked-etag` on its redirect. */
-  linkedEtag: string | null;
-  /** What the CDN puts in its own `etag` — never a digest of these bytes. */
-  cdnEtag: string;
-  /** Present for LFS objects only (small git-stored files get none). */
-  linkedSize: boolean;
-}
-
-const CDN = 'https://us.aws.cdn.hf.co/xet-bridge-us';
 
 /**
- * A fake upstream with huggingface.co's real redirect shape. HEAD on the origin
- * URL answers 302 → CDN with `x-linked-etag`; HEAD on the CDN URL answers 200
- * with a bogus `etag`; GET (redirect: 'follow') answers 200 with the bytes and
- * that same bogus `etag`, which the host must ignore.
+ * An upstream that serves the given bytes, and vouches for them in the headers
+ * huggingface.co uses: the host must take nothing from those.
  */
-function makeUpstream(files: Record<string, UpstreamFile>): {
-  fetchImpl: typeof fetch;
-  gets: string[];
-} {
+function makeUpstream(files: Record<string, Buffer>): { fetchImpl: typeof fetch; gets: string[] } {
   const gets: string[] = [];
-  const cdnUrl = (url: string): string => `${CDN}/${encodeURIComponent(url)}`;
-  const originOf = (cdn: string): string => decodeURIComponent(cdn.slice(`${CDN}/`.length));
-
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = typeof input === 'string' ? input : input.toString();
-    const method = init?.method ?? 'GET';
-    const isCdn = url.startsWith(`${CDN}/`);
-    const originUrl = isCdn ? originOf(url) : url;
-    const file = files[originUrl];
-    if (file === undefined) return new Response(null, { status: 404 });
-
-    if (method === 'HEAD' && !isCdn) {
-      const headers: Record<string, string> = { location: cdnUrl(url) };
-      if (file.linkedEtag !== null) headers['x-linked-etag'] = `"${file.linkedEtag}"`;
-      if (file.linkedSize) headers['x-linked-size'] = String(file.body.length);
-      return new Response(null, { status: 302, headers });
-    }
-    if (method === 'HEAD') {
-      return new Response(null, {
-        status: 200,
-        headers: { etag: `"${file.cdnEtag}"`, 'content-length': String(file.body.length) },
-      });
-    }
-    gets.push(originUrl);
+    const url = String(input);
+    const body = files[url];
+    if (body === undefined) return new Response(null, { status: 404 });
+    gets.push(url);
     const range = new Headers(init?.headers ?? {}).get('range');
-    if (range !== null) {
-      const from = Number(/bytes=(\d+)-/.exec(range)?.[1] ?? '0');
-      const slice = file.body.subarray(from);
-      return new Response(slice, { status: 206, headers: { etag: `"${file.cdnEtag}"` } });
-    }
-    return new Response(file.body, { status: 200, headers: { etag: `"${file.cdnEtag}"` } });
+    const from = Number(/bytes=(\d+)-/.exec(range ?? '')?.[1] ?? '0');
+    return new Response(body.subarray(from), {
+      status: range === null ? 200 : 206,
+      headers: { 'x-linked-etag': `"${sha256(body)}"` },
+    });
   };
   return { fetchImpl: fetchImpl as unknown as typeof fetch, gets };
 }
@@ -102,38 +56,24 @@ const CONFIG_BODY = Buffer.from('{"model":"kokoro"}\n');
 const WEIGHTS_BODY = Buffer.from('W'.repeat(4096));
 const VOICE_BODY = Buffer.from('V'.repeat(512));
 
-function goodFiles(): Record<string, UpstreamFile> {
+function goodFiles(): Record<string, Buffer> {
   return {
-    // Small git-stored file: HF publishes the git blob id (40 hex).
-    [CONFIG_URL]: {
-      body: CONFIG_BODY,
-      linkedEtag: gitBlobSha1(CONFIG_BODY),
-      cdnEtag: 'deadbeef'.repeat(5),
-      linkedSize: false,
-    },
-    // LFS/Xet object: HF publishes the payload sha256, the CDN publishes the
-    // Xet content hash (also 64 hex — the whole trap).
-    [WEIGHTS_URL]: {
-      body: WEIGHTS_BODY,
-      linkedEtag: sha256(WEIGHTS_BODY),
-      cdnEtag: '0c0ac263f5ae91312df578d1b6adfb4c6dfda401cc3696ba97042f835619c52f',
-      linkedSize: true,
-    },
+    [CONFIG_URL]: CONFIG_BODY,
+    [WEIGHTS_URL]: WEIGHTS_BODY,
     // Files whose names are `voices/<id>.pt`: the write stream will not
     // create that subdirectory, so the download must.
-    ...Object.fromEntries(
-      VOICE_URLS.map((url) => [
-        url,
-        {
-          body: VOICE_BODY,
-          linkedEtag: sha256(VOICE_BODY),
-          cdnEtag: 'a'.repeat(64),
-          linkedSize: true,
-        },
-      ]),
-    ),
+    ...Object.fromEntries(VOICE_URLS.map((url) => [url, VOICE_BODY])),
   };
 }
+
+/** The real catalogue, with its pins describing this test's small files. */
+const SPECS: ComponentSpec[] = COMPONENT_SPECS.map((spec) => ({
+  ...spec,
+  files: spec.files.map((f) => {
+    const body = goodFiles()[f.url];
+    return body ? { ...f, bytes: body.length, sha256: sha256(body) } : f;
+  }),
+}));
 
 let root: string;
 
@@ -165,11 +105,13 @@ function manager(
   const mgr = new ComponentManager({
     root,
     hostId: 'host-test',
+    version: '1.0.0',
     emit: (e) => events.push(e),
     logger,
     onSettled: () => {},
     fetchImpl,
     provisionRuntime,
+    specs: SPECS,
   });
   const settled = async (): Promise<void> => {
     const deadline = Date.now() + 10_000;
@@ -199,32 +141,8 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe('parseLinkedDigest', () => {
-  it('reads a 64-hex x-linked-etag as the payload sha256', () => {
-    expect(
-      parseLinkedDigest('"496DBA118D1A58F5F3DB2EFC88DBDC216E0483FC89FE6E47EE1F2C53F18AD1E4"'),
-    ).toEqual({
-      algo: 'sha256',
-      value: '496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4',
-    });
-  });
-
-  it('reads a 40-hex x-linked-etag as the git blob id', () => {
-    expect(parseLinkedDigest('"14a726edd3718279eac426630879ff743955b16a"')).toEqual({
-      algo: 'git-blob-sha1',
-      value: '14a726edd3718279eac426630879ff743955b16a',
-    });
-  });
-
-  it('rejects anything that is not one of those two digests', () => {
-    expect(parseLinkedDigest(null)).toBeNull();
-    expect(parseLinkedDigest('W/"abc"')).toBeNull();
-    expect(parseLinkedDigest('"d41d8cd98f00b204e9800998ecf8427e-3"')).toBeNull();
-  });
-});
-
 describe('ComponentManager install', () => {
-  it('verifies against x-linked-etag, not the CDN etag, and lands installed', async () => {
+  it('lands installed when every file matches its pin', async () => {
     const { fetchImpl } = makeUpstream(goodFiles());
     const { mgr, events, settled } = manager(fetchImpl);
     expect(stateOf(mgr, 'kokoro').state).toBe('not-installed');
@@ -265,9 +183,9 @@ describe('ComponentManager install', () => {
     );
   });
 
-  it('fails when the bytes do not match the origin digest', async () => {
+  it('refuses bytes that are not the pinned ones, though the upstream vouches for them', async () => {
     const files = goodFiles();
-    (files[WEIGHTS_URL] as UpstreamFile).body = Buffer.from('T'.repeat(4096));
+    files[WEIGHTS_URL] = Buffer.from('T'.repeat(4096));
     const { fetchImpl } = makeUpstream(files);
     const { mgr, settled } = manager(fetchImpl);
     mgr.install('kokoro');
@@ -275,37 +193,8 @@ describe('ComponentManager install', () => {
 
     const entry = stateOf(mgr, 'kokoro');
     expect(entry.state).toBe('failed');
-    expect(entry.error).toMatch(/digest mismatch/);
-    expect(entry.error).toMatch(/sha256/);
-  });
-
-  it('refuses to install when the origin publishes no digest (NO FALLBACK)', async () => {
-    const files = goodFiles();
-    (files[WEIGHTS_URL] as UpstreamFile).linkedEtag = null;
-    const { fetchImpl, gets } = makeUpstream(files);
-    const { mgr, settled } = manager(fetchImpl);
-    mgr.install('kokoro');
-    await settled();
-
-    const entry = stateOf(mgr, 'kokoro');
-    expect(entry.state).toBe('failed');
-    expect(entry.error).toMatch(/refusing to install unverifiable bytes/);
-    // It failed during resolution, before writing a single byte.
-    expect(gets).toEqual([]);
+    expect(entry.error).toMatch(/does not match the pin in this build/);
     expect(existsSync(join(root, 'kokoro', 'kokoro-v1_0.pth'))).toBe(false);
-  });
-
-  it('never trusts the CDN etag even when it is sha256-shaped', async () => {
-    // The CDN etag here is the sha256 of DIFFERENT bytes; if the host ever
-    // fell back to it, this install would wrongly pass.
-    const files = goodFiles();
-    const weights = files[WEIGHTS_URL] as UpstreamFile;
-    weights.cdnEtag = sha256(Buffer.from('some other object'));
-    const { fetchImpl } = makeUpstream(files);
-    const { mgr, settled } = manager(fetchImpl);
-    mgr.install('kokoro');
-    await settled();
-    expect(stateOf(mgr, 'kokoro').state).toBe('installed');
   });
 
   it('reports an install made before a file joined the catalogue as failed, naming the file', async () => {
@@ -378,20 +267,17 @@ describe('ComponentManager install', () => {
 describe('ComponentManager settled state survives a restart', () => {
   it('keeps a failed install failed after the manager is rebuilt', async () => {
     const files = goodFiles();
-    (files[WEIGHTS_URL] as UpstreamFile).body = Buffer.from('T'.repeat(4096));
+    files[WEIGHTS_URL] = Buffer.from('T'.repeat(4096));
     const { fetchImpl } = makeUpstream(files);
     const { mgr, settled } = manager(fetchImpl);
     mgr.install('kokoro');
     await settled();
     expect(stateOf(mgr, 'kokoro').state).toBe('failed');
-    // The failed run leaves the payload on disk — the sentinel exists.
-    expect(existsSync(join(root, 'kokoro', 'kokoro-v1_0.pth'))).toBe(true);
-
     // Restart: a brand new manager over the same root, no memory of the run.
     const { mgr: restarted } = manager(makeUpstream(goodFiles()).fetchImpl);
     const entry = stateOf(restarted, 'kokoro');
     expect(entry.state).toBe('failed');
-    expect(entry.error).toMatch(/digest mismatch/);
+    expect(entry.error).toMatch(/does not match the pin/);
   });
 
   it('keeps an installed component installed after the manager is rebuilt', async () => {
@@ -497,6 +383,16 @@ describe('ComponentManager remove', () => {
   });
 });
 
+describe('the catalogue', () => {
+  it('pins every file it downloads to the digest in pins.json', () => {
+    const pins = [...Object.values(PINS.kokoro), ...Object.values(PINS.whisper), PINS.speaker];
+    for (const file of COMPONENT_SPECS.flatMap((s) => s.files)) {
+      expect(pins).toContainEqual({ url: file.url, bytes: file.bytes, sha256: file.sha256 });
+      expect(file.url).toMatch(/\/resolve\/[0-9a-f]{40}\//);
+    }
+  });
+});
+
 // spec/02 § Optional components. A voice component is weights PLUS the Python
 // sidecar that reads them, and the artifact carries the sidecar's source and
 // none of its ~2 GB of wheels — deliberately, so a host install stays small.
@@ -567,10 +463,12 @@ describe('a voice component builds its runtime as part of installing', () => {
     const mgr = new ComponentManager({
       root,
       hostId: 'host-test',
+      version: '1.0.0',
       emit: (e) => events.push(e),
       logger,
       onSettled: () => {},
       fetchImpl: makeUpstream(goodFiles()).fetchImpl,
+      specs: SPECS,
       // No provisioner wired at all.
     });
     mgr.install('kokoro');

@@ -19,7 +19,8 @@ import {
 } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
 import type { Registry } from './registry.js';
-import { authed } from './http/authed.js';
+import { isVoiceOnly } from './caller/caller.js';
+import { authed, called } from './http/authed.js';
 import { runBulk, type BulkDeps } from './chat-bulk.js';
 import { parseListParams } from './chat-list-params.js';
 import { QUERY_DEPTH, runQuery } from './chat-query-run.js';
@@ -79,7 +80,7 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
 
   app.get(
     '/api/chats',
-    authed(deps.registry, async (req, reply, auth) => {
+    called(async (req, reply, caller) => {
       const params = parseListParams(new URL(req.url, 'http://_').searchParams);
       if ('error' in params) return reply.code(400).send(params);
       const { query, cursor, offset } = params;
@@ -98,8 +99,7 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
       // `nextOffset` is for clients that page by offset.
       const nextOffset = nextCursor === null ? null : skip + chats.length;
       // A voice-only app is shown what its chat list draws and no more (spec/07 § What its credential can do).
-      const shown =
-        auth.surfaceKind === 'voice-app' ? chats.map(voiceAppChatRow) : chats.map(withMark);
+      const shown = isVoiceOnly(caller) ? chats.map(voiceAppChatRow) : chats.map(withMark);
       return reply.code(200).send({ chats: shown, nextCursor, nextOffset });
     }),
   );

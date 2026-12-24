@@ -377,6 +377,14 @@ describe('acpMcpServers', () => {
       { type: 'http', name: 'web', url: 'https://x/mcp', headers: [] },
     ]);
   });
+  it('hands Patch’s server the chat token in its environment', () => {
+    expect(acpMcpServers({ mcpServer: patch, chatToken: 'chat.c.mac' }, 'Fake')[0]).toMatchObject({
+      env: [
+        { name: 'PATCH_CHAT_ID', value: 'c' },
+        { name: 'PATCH_CHAT_BEARER', value: 'chat.c.mac' },
+      ],
+    });
+  });
 
   it('leaves switched-off Patch tools out of Patch’s server and refuses any other', () => {
     const [p] = acpMcpServers(
@@ -443,7 +451,7 @@ describe('AcpRegistry', () => {
     mkdirSync(state);
     let changes = 0;
     const reg = new AcpRegistry({
-      providerKey: (id) => keys[id],
+      providerKey: async (id) => keys[id],
       baseEnv: () => ({ ...process.env, FAKE_ACP_STATE: state, ...env }),
       scratchDir: join(root, 'scratch'),
       clientVersion: '1.0.0',
@@ -493,7 +501,7 @@ describe('AcpRegistry', () => {
     const signedIn = registry({ FAKE_ACP_NEED_KEY: '1' }, { gemini: 'k'.repeat(20) });
     signedIn.reg.setConfigured([fakeAgent()]);
     expect(await signedIn.reg.agentModels(fakeAgent())).toHaveLength(2);
-    expect(signedIn.reg.env(fakeAgent())['FAKE_ACP_KEY']).toBe('k'.repeat(20));
+    expect((await signedIn.reg.env(fakeAgent()))['FAKE_ACP_KEY']).toBe('k'.repeat(20));
   }, 30_000);
 
   it('reports an agent that will not start, in its own words', async () => {

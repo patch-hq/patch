@@ -9,7 +9,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -120,6 +120,7 @@ describe('/internal/spawn account', () => {
 
   it('sends the resolved id with a cross-host spawn', async () => {
     const { daemon, jobs, folder } = setup();
+    const mgr = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     const calls: Array<{ preferredAccountId?: string }> = [];
     const app = await buildControl(
       testControlDeps({
@@ -137,8 +138,8 @@ describe('/internal/spawn account', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr', account: 'Work' },
+        headers: chatAuth(mgr),
+        payload: { folder, host: 'host-b', account: 'Work' },
       });
       expect(res.statusCode).toBe(200);
       expect(calls[0]?.preferredAccountId).toBe('acc-1');

@@ -11,10 +11,13 @@ import {
   screens,
   toolPrompts,
 } from '@patch/wire/control';
+import type { Daemon } from '../chatRunner.js';
+import { acrossAccount, hostOnly } from './caller.js';
 import { linkFailure, parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 export interface AccountDeps {
+  daemon: Daemon;
   /** The shared accounts over the server link: list, and change order or strategy. */
   accountsRpc: AccountsRpc;
   /** One REST call to the server over the link, for the host's own CLI (`/server-api`). */
@@ -49,6 +52,7 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
   };
   // Relayed over the link, so the CLI needs no credential of its own; the server decides what is relayable.
   app.post('/server-api', async (req, reply) => {
+    acrossAccount(req, deps.daemon);
     const body = parse(ServerApiBody, req.body);
     try {
       const ans = await deps.serverApi(body);
@@ -58,6 +62,7 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
     }
   });
   app.get('/server-events', async (req, reply) => {
+    hostOnly(req);
     const raw = reply.raw;
     let stop: (() => void) | null = null;
     let ended = false;
@@ -90,11 +95,19 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
   kit.route(app, accountsList, () => accountsCall({ op: 'list' }));
   kit.route(app, toolPrompts, () => deps.toolPromptOverrides());
   kit.route(app, accounts, () => accountsCall({ op: 'list' }));
-  kit.route(app, accountsOrder, ({ params: { backendId }, body: { accountIds } }) =>
-    accountsCall({ op: 'order', backendId, accountIds }),
+  kit.route(
+    app,
+    accountsOrder,
+    ({ params: { backendId }, body: { accountIds } }) =>
+      accountsCall({ op: 'order', backendId, accountIds }),
+    hostOnly,
   );
-  kit.route(app, accountsStrategy, ({ params: { backendId }, body: { strategy } }) =>
-    accountsCall({ op: 'strategy', backendId, strategy }),
+  kit.route(
+    app,
+    accountsStrategy,
+    ({ params: { backendId }, body: { strategy } }) =>
+      accountsCall({ op: 'strategy', backendId, strategy }),
+    hostOnly,
   );
 
   kit.route(app, screens, async ({ body }) => {

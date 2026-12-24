@@ -12,7 +12,6 @@ import {
   DEFAULT_VOICE_GUEST_PROMPT,
   CONTINUE_TEXT,
   formatAgentReturn,
-  formatChatSend,
   type GoalView,
   type HookCheckRequestEvent,
   type VoiceProfile,
@@ -94,6 +93,7 @@ import {
   buildTodoFireNote,
 } from '../../src/todos.js';
 import { toolsPromptForCodex } from '../../src/toolsPrompt.js';
+import { testChatToken } from '../helpers/controlDeps.js';
 
 export type Goldens = Record<string, string>;
 
@@ -135,8 +135,7 @@ const SPEAKER_PROFILES: Record<'owner' | 'household' | 'guest', VoiceProfile> = 
 function toolGoldens(): Goldens {
   const server = buildPatchToolsServer({
     hostSocketPath: '/dev/null',
-    chatId: 'golden',
-    localKey: 'golden',
+    chatToken: testChatToken('golden'),
     browserTabsOpen: true,
   });
   const registered = (
@@ -528,8 +527,6 @@ export function buildPromptGoldens(): Goldens {
     { name: 'long', file: '/work/.claude/skills/long/SKILL.md', description: 'x'.repeat(200) },
   ]) as string;
   g['turn.agent-return'] = formatAgentReturn('Researcher', 'a1', 'Found it.');
-  g['turn.send-to'] = formatChatSend('chat-9', 'Release', 'ping');
-  g['turn.send-to.untitled'] = formatChatSend('chat-9', null, 'ping');
   g['turn.continue'] = CONTINUE_TEXT;
   const watched = { description: 'build', command: 'pnpm build', taskId: 'w1' };
   g['turn.watch.killed'] = watchKilledMessage(watched, 'the host restarted', 'compiling…');

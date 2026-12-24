@@ -28,6 +28,8 @@ export function outcomeText(req: WebhookLastRequest, check: WebhookCheck): strin
       stale: 'it is too old',
       malformed: `${r.field ?? 'a value'} isn't in the expected form`,
       'no-secret': 'there is no secret yet',
+      'handshake-closed': 'the time for the sender to hand over its secret has passed',
+      'replay-memory-full': 'too many deliveries are being remembered to take another',
     }[r.code];
     return `Rejected: ${why}`;
   }
@@ -49,5 +51,9 @@ export function adviceText(req: WebhookLastRequest, check: WebhookCheck, sender:
     stale: "Check this server's clock, or raise the age limit under Verification.",
     malformed: 'Check the Verification settings match what the sender sends.',
     'no-secret': 'Add the secret above.',
+    'handshake-closed':
+      'Let the sender verify again from the webhook, then repeat its verification.',
+    'replay-memory-full':
+      'Lower the age limit under Verification, or wait for older deliveries to run out.',
   }[r.code];
 }

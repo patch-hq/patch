@@ -24,6 +24,7 @@ import type { TooOldLog } from './too-old-log.js';
 import type { DeviceNetworks } from '../device-networks.js';
 import {
   allowFrames,
+  signedIn,
   CLOSE_PRE_SIGN_IN_OVERFLOW,
   HANDSHAKE_DEADLINE_MS,
   PRE_SIGN_IN_FRAMES,
@@ -214,6 +215,7 @@ export function onConnect(
             return;
           }
           unseeAddress = deps.networks.seen(peer);
+          signedIn(peer);
           allowFrames(socket, conn === HOST_CONN ? 'host' : 'surface');
           if (conn === HOST_CONN) {
             state = 'daemon';

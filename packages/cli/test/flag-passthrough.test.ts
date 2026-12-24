@@ -61,7 +61,6 @@ function withBodyCapturingServer<T>(
         PATCH_SERVER_URL: url,
       };
       delete env['PATCH_HOST_SOCKET'];
-      delete env['PATCH_HOST_LOCAL_KEY'];
       Promise.resolve(fn(env, captured))
         .then((r) =>
           server.close(() => (rmSync(dir, { recursive: true, force: true }), resolve(r))),

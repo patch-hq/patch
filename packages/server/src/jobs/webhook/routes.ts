@@ -3,6 +3,8 @@
 // the chat access list and a chat's pending subscription. The user's own
 // surfaces call these; a chat's tools reach the same service through the host.
 
+import { needsPerson } from '@patch/wire';
+import { PERSONS_APP, shownTo } from '../outside-access.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
@@ -61,6 +63,11 @@ function invalid(reply: FastifyReply, error: z.ZodError): unknown {
   return reply.code(400).send({ error: 'invalid body', issues: error.issues });
 }
 
+/** Whether a person in the app is asking: anyone else who widens what reaches a job drops its full access. */
+const by = (auth: { surfaceKind: string }): { person: boolean } => ({
+  person: PERSONS_APP.has(auth.surfaceKind),
+});
+
 export function registerWebhookManagementRoutes(
   app: FastifyInstance,
   deps: WebhookRoutesDeps,
@@ -73,10 +80,10 @@ export function registerWebhookManagementRoutes(
   app.post(
     '/api/addresses',
     rl,
-    authed(registry, async (req, reply) => {
+    authed(registry, async (req, reply, auth) => {
       const parsed = WebhookAddressCreate.safeParse(req.body);
       if (!parsed.success) return invalid(reply, parsed.error);
-      return send(reply, () => ({ ...service.createAddress(parsed.data) }));
+      return send(reply, () => ({ ...service.createAddress(parsed.data, by(auth)) }));
     }),
   );
   app.delete(
@@ -89,29 +96,44 @@ export function registerWebhookManagementRoutes(
   app.post(
     '/api/addresses/:id/rotate-secret',
     rl,
-    authed<Id>(registry, async (req, reply) => {
+    authed<Id>(registry, async (req, reply, auth) => {
       const parsed = WebhookRotate.safeParse(req.body ?? {});
       if (!parsed.success) return invalid(reply, parsed.error);
-      return send(reply, () => service.rotate(req.params.id, parsed.data.keepOldFor));
+      return send(reply, () => {
+        const made = service.rotate(req.params.id, parsed.data.keepOldFor, by(auth));
+        return { ...made, address: shownTo(made.address, auth) };
+      });
     }),
   );
   app.post(
     '/api/addresses/:id/end-previous-secret',
     rl,
-    authed<Id>(registry, async (req, reply) =>
-      send(reply, () => service.endPreviousSecret(req.params.id)),
+    authed<Id>(registry, async (req, reply, auth) =>
+      send(reply, () => shownTo(service.endPreviousSecret(req.params.id), auth)),
     ),
+  );
+  app.post(
+    '/api/addresses/:id/arm-handshake',
+    rl,
+    authed<Id>(registry, async (req, reply, auth) => {
+      if (!PERSONS_APP.has(auth.surfaceKind)) {
+        return reply.code(403).send(needsPerson('POST /api/addresses/:id/arm-handshake'));
+      }
+      return send(reply, () => service.armHandshake(req.params.id));
+    }),
   );
   app.put(
     '/api/addresses/:id/groups',
     rl,
-    authed<Id>(registry, async (req, reply) => {
+    authed<Id>(registry, async (req, reply, auth) => {
       const parsed = z
         .object({ groups: z.array(z.string().min(1)) })
         .strict()
         .safeParse(req.body);
       if (!parsed.success) return invalid(reply, parsed.error);
-      return send(reply, () => service.setAddressGroups(req.params.id, parsed.data.groups));
+      return send(reply, () =>
+        shownTo(service.setAddressGroups(req.params.id, parsed.data.groups, by(auth)), auth),
+      );
     }),
   );
 
@@ -120,24 +142,24 @@ export function registerWebhookManagementRoutes(
     WebhookRequestQuery.safeParse(raw ?? {});
   app.get(
     '/api/addresses/:id/requests',
-    authed<Id>(registry, async (req, reply) => {
+    authed<Id>(registry, async (req, reply, auth) => {
       const q = query(req.query);
       if (!q.success) return invalid(reply, q.error);
-      return sendAsync(reply, () => service.requestsOfAddress(req.params.id, q.data));
+      return sendAsync(reply, () => service.requestsOfAddress(req.params.id, q.data, by(auth)));
     }),
   );
   app.get(
     '/api/webhook-groups/:id/requests',
-    authed<Id>(registry, async (req, reply) => {
+    authed<Id>(registry, async (req, reply, auth) => {
       const q = query(req.query);
       if (!q.success) return invalid(reply, q.error);
-      return sendAsync(reply, () => service.requestsOfGroup(req.params.id, q.data));
+      return sendAsync(reply, () => service.requestsOfGroup(req.params.id, q.data, by(auth)));
     }),
   );
   app.get(
     '/api/webhook-requests/:requestId',
-    authed<{ Params: { requestId: string } }>(registry, async (req, reply) =>
-      send(reply, () => service.getRequest(req.params.requestId)),
+    authed<{ Params: { requestId: string } }>(registry, async (req, reply, auth) =>
+      send(reply, () => service.getRequest(req.params.requestId, by(auth))),
     ),
   );
 
@@ -176,11 +198,11 @@ export function registerWebhookManagementRoutes(
   app.post(
     '/api/webhook-groups/:id/addresses',
     rl,
-    authed<Id>(registry, async (req, reply) => {
+    authed<Id>(registry, async (req, reply, auth) => {
       const parsed = WebhookGroupMembers.safeParse(req.body);
       if (!parsed.success) return invalid(reply, parsed.error);
       return send(reply, () =>
-        wrap(() => deps.jobs.addToGroup(req.params.id, parsed.data.addresses)),
+        wrap(() => deps.jobs.addToGroup(req.params.id, parsed.data.addresses, by(auth))),
       );
     }),
   );
@@ -219,6 +241,7 @@ export function registerWebhookManagementRoutes(
         subscriptions: deps.jobs.subscriptions.list().map((s) => ({
           ...service.viewSubscription(s),
           chatId: s.chatId,
+          ...(s.outsideAccess !== undefined ? { outsideAccess: s.outsideAccess } : {}),
           ...(s.expiresAt !== undefined ? { expiresAt: s.expiresAt } : {}),
         })),
       })),

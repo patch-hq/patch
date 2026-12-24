@@ -4,7 +4,7 @@ import { type ToolCtx } from './ctx.js';
 
 /** What a goal's judge chat is offered in place of the rest of Patch's tools. */
 export function registerJudge(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
   server.registerTool(
     'judge_search_record',
@@ -14,7 +14,7 @@ export function registerJudge(ctx: ToolCtx): void {
         "Search the working chat's record for text. Returns seq, who said it and an excerpt for each match.",
       inputSchema: { query: z.string().min(1) },
     },
-    async ({ query }) => run(contract.judgeSearch, { body: { chatId: caller.chatId, query } }),
+    async ({ query }) => run(contract.judgeSearch, { body: { query } }),
   );
 
   server.registerTool(
@@ -30,7 +30,7 @@ export function registerJudge(ctx: ToolCtx): void {
     },
     async ({ fromSeq, limit }) =>
       run(contract.judgeRead, {
-        body: { chatId: caller.chatId, fromSeq, ...(limit !== undefined ? { limit } : {}) },
+        body: { fromSeq, ...(limit !== undefined ? { limit } : {}) },
       }),
   );
 
@@ -44,6 +44,6 @@ export function registerJudge(ctx: ToolCtx): void {
         'What the working chat has running or armed (agents, watches, wakes, subscriptions) and what is waiting on the user. A wait the agent describes is valid only if it is listed here.',
       inputSchema: {},
     },
-    async () => run(contract.judgeStatus, { query: { chatId: caller.chatId } }),
+    async () => run(contract.judgeStatus, {}),
   );
 }

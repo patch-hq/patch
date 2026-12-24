@@ -3,7 +3,7 @@ import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerGoals(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
   server.registerTool(
     'patch_goal_set',
@@ -33,8 +33,7 @@ export function registerGoals(ctx: ToolCtx): void {
           .max(50),
       },
     },
-    async (args) =>
-      run(contract.goalSet, { body: definedOnly({ chatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.goalSet, { body: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -48,6 +47,6 @@ export function registerGoals(ctx: ToolCtx): void {
         'which goal is current, and the phase (working, waiting, check_failed, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).',
       inputSchema: {},
     },
-    async () => run(contract.goalGet, { query: { chatId: caller.chatId } }),
+    async () => run(contract.goalGet, {}),
   );
 }

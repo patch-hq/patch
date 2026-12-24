@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { serverGolden } from './golden/index.js';
-import { renderPrompt } from '../src/jobs/build.js';
+import { renderPrompt } from '../src/jobs/fire-prompt.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '../src/jobs/types.js';
 import type { GoalSetInput } from '@patch/wire';
@@ -200,6 +200,7 @@ describe('JobDispatcher', () => {
         name: 'test',
         autonomy: DEFAULT_JOB_AUTONOMY_PROMPT,
         event: payload,
+        mark: expect.stringMatching(/^[0-9a-f]{16}$/),
       });
     });
 
@@ -761,6 +762,7 @@ describe('JobDispatcher', () => {
       name: 'Delivery updates',
       autonomy: DEFAULT_JOB_AUTONOMY_PROMPT,
       event: request,
+      mark: expect.stringMatching(/^[0-9a-f]{16}$/),
     });
     disp.close();
   });
@@ -1064,13 +1066,13 @@ describe('JobDispatcher', () => {
     await disp.dispatch(
       job,
       { payload: { event_data: { id: 'taskA', content: 'build it' } } },
-      'webhook',
+      'cron',
     );
     await landed(link);
     await disp.dispatch(
       job,
       { payload: { event_data: { id: 'taskA', content: 'no, blue' } } },
-      'webhook',
+      'cron',
     );
     expect(link.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(1);
     const inputs = link.sent.filter((s) => s.event.type === 'chat.input');

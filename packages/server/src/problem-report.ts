@@ -17,7 +17,7 @@ import {
 import type { DeviceLogPuller } from './device-log-routes.js';
 import { authed } from './http/authed.js';
 import { readHostLogTail, type HostLogDeps } from './host-log.js';
-import { scrubUncut } from './issue-scrub.js';
+import { allowedText, scrubFields, scrubUncut } from './issue-scrub.js';
 import { configuredPublicUrl } from './public-url.js';
 import type { ClientBuildInfo, PresenceTracker } from './presence.js';
 import type { Registry, SurfaceRecord } from './registry.js';
@@ -46,27 +46,6 @@ interface ReportDevice {
   keepsLog: boolean;
 }
 
-/** Fields that carry names or content rather than what happened; dropped from every JSON log line. */
-const DROP_KEYS = new Set([
-  'hostname',
-  'hostName',
-  'deviceName',
-  'chatName',
-  'name',
-  'label',
-  'title',
-  'text',
-  'prompt',
-  'content',
-  'transcript',
-  'folder',
-  'cwd',
-  'email',
-]);
-
-const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
-const ULID = /\b[0-9A-HJKMNP-TV-Z]{26}\b/g;
-const LONG_HEX = /\b[0-9a-f]{24,}\b/gi;
 const LOCAL_HOST = /\b[A-Za-z0-9-]+\.(?:local|lan|home|internal)\b/g;
 
 export interface ScrubOptions {
@@ -93,23 +72,16 @@ export function ownDomains(publicUrl: string): string[] {
   return [labels.slice(secondLevel ? -3 : -2).join('.')];
 }
 
-/** Drop the named-content fields at any depth (the phone nests its own under `fields`). */
-function dropKeys(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(dropKeys);
-  if (value === null || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) if (!DROP_KEYS.has(k)) out[k] = dropKeys(v);
-  return out;
-}
-
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /**
- * One log made safe to publish: identifying JSON fields dropped, ids replaced
- * by short salted pseudonyms (so one call can still be followed across files),
- * known names and local hostnames removed, then the issue scrubber's rules.
+ * One log made safe to publish: a JSON line keeps only its structural fields and
+ * a line of text passes only in a shape known to carry no content (`allowedText`).
+ * Then ids become short salted pseudonyms (so one call can still be followed
+ * across files), known names and local hostnames are removed, and the issue
+ * scrubber's rules apply.
  */
 export function scrubLog(content: string, opts: ScrubOptions): string {
   const pseudonym = (id: string): string =>
@@ -132,19 +104,19 @@ export function scrubLog(content: string, opts: ScrubOptions): string {
   return content
     .split('\n')
     .map((line) => {
-      let out = line;
-      if (out.startsWith('{')) {
+      let out: string | undefined;
+      if (line.startsWith('{')) {
         try {
-          out = JSON.stringify(dropKeys(JSON.parse(out)));
+          out = JSON.stringify(scrubFields(JSON.parse(line), pseudonym));
         } catch {
-          // Not JSON after all: scrubbed as text below.
+          // Not JSON after all: treated as text below.
         }
       }
-      out = out.replace(UUID, pseudonym).replace(ULID, pseudonym).replace(LONG_HEX, pseudonym);
+      out ??= allowedText(line);
       if (domainRe) out = out.replace(domainRe, '<host>');
       if (nameRe) out = out.replace(nameRe, '<name>');
       out = out.replace(LOCAL_HOST, '<host>');
-      return scrubUncut(out);
+      return scrubUncut(out, pseudonym);
     })
     .join('\n');
 }

@@ -49,12 +49,12 @@ nothing downloaded (`07-voice-app.md`). The large weights stay out
 
 Two install routes:
 
-1. `curl … | sh -s -- --join <code>` on any host with a shell. The code is
+1. `curl … | PATCH_JOIN_CODE='<code>' sh` on any host with a shell. The code is
    the single-use one in the command a surface shows (`10-auth.md` § Host
    registration). The installer redeems it against the server's address, or
    through the server's relay when the code names one, in which case it records
    the relay beside the host's settings and the host starts a loopback listener
-   on a port chosen once that carries its requests and socket to the server
+   (§ Local listeners) on a port chosen once that carries its requests and socket to the server
    (`PATCH_RELAY_URL`, `PATCH_RELAY_CHANNEL`, `PATCH_RELAY_SERVER_KEY` and
    `PATCH_RELAY_BRIDGE_PORT` in its service; half of them set is an error). It
    reports its stages to the server and says each failure in words.
@@ -182,6 +182,13 @@ one's. A directory still on disk when a runner is started is what a crash left: 
 log is kept in `turn-failures/` and it is cleared. An install never prunes a version
 folder a live runner started from.
 
+A process's tools server speaks the control-socket contract of the build that started it
+(§ Control IPC), and the host writes that contract's number in the directory's `turn.json`
+when it starts the process; a directory with none is contract 1. It is part of what the
+process was started with (§ Chat sessions), so a reattached process whose contract is not
+the host's finishes the turn it is in and is replaced before its next message. Until then
+its Patch tool calls are refused.
+
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner and the same host class, which records app-server's JSON-RPC lines in both
 directions. The thread id is read back from that record, so a reattached process neither
@@ -288,6 +295,35 @@ A macOS service is given the PATH the user's login shell builds, not the
 installer's own: launchd and whatever launched the installer both start from a
 bare PATH, and a chat needs the user's tools. An installer that cannot read that
 PATH stops rather than registering a service with a guessed one.
+
+## Local listeners
+
+A port on `127.0.0.1` is open to every user of the machine: one of them could
+take it first and be handed the microphone, or dial it and act as the user. So
+everything the host listens on for itself is a Unix socket in `~/.patch/run`, a
+folder only the user can open, and nothing is passed to it in process arguments
+but that path.
+
+- The audio server (`run/audio.sock`), dialled only by the host's own audio relay.
+- The speech sidecars (`run/whisper.sock`, `run/kokoro.sock`). The host spawns each
+  with a pipe on its stdin, and the sidecar exits when that pipe closes, so none
+  outlives its host.
+- The shared MCP servers (`run/mcp.sock`). Each enabled stdio MCP server runs once
+  per host, folder and environment, and a chat's agent reaches it by starting a
+  small forwarder (`mcp-pool-proxy`) as an ordinary stdio server, since no agent
+  dials a socket itself. A restart of the host is invisible to a running chat.
+
+A path too long for a socket address, or a file there that is not a socket, stops
+the listener with an error; it never moves to a port.
+
+The relay bridge (§ Installation; `10-auth.md` § Relay) has to be a port, since a
+browser cannot dial a socket. It answers only a request carrying a key made when
+it started, in the `x-patch-bridge` header, and never passes that header on. The
+key is held in `run/bridge-<port>.key`, readable by its owner alone, with the id
+of the process listening; the host, the desktop app, the installer and the CLI
+read it there. A client that finds the process gone sends nothing to that port. A
+port already taken stops the bridge with an error. A browser's preflight carries
+no key and is let through: it has no credential and changes nothing.
 
 ## Provider adapters
 
@@ -409,12 +445,12 @@ the Gemini key check); the shared `acpAgents` setting adds agents or replaces
 one by id. Its models are `acp/<agent>/<model>`.
 
 An agent's credential is, in order: the key of one of its ACP accounts, which
-the server holds encrypted and sends with every settings snapshot (`10-auth.md`
-§ Backend credentials), chosen per turn by the shared account order and the ACP
+the server holds encrypted and hands to the host as a turn uses it (`10-auth.md`
+§ Credentials on a host), chosen per turn by the shared account order and the ACP
 account strategy and skipping an account the agent refused as limited or signed
 out (§ Choosing an account there); or a shared provider key mapped to the same
-variable. The host keeps the accounts it
-was last sent in memory and asks the agent again when they change.
+variable. The host keeps the list of accounts it
+was last sent in memory and asks the agent again when it changes.
 
 - A host offers the agents whose command it has. It asks each one, over
   `initialize` and a `session/new` in a scratch folder that never sends a
@@ -490,7 +526,7 @@ ChatGPT sign-in; an Anthropic-compatible one runs in Claude Code, pointed at it
 with `ANTHROPIC_BASE_URL`, with no Claude account: the turn carries the endpoint's
 key (or a placeholder for a keyless endpoint) and never a Claude credential, so a
 Claude login stored on the host is never sent to the endpoint. The list is a shared setting;
-a key is a shared secret, written once, sent to hosts in the snapshot and never
+a key is a shared secret, written once, handed to a host as a turn uses it and never
 shown again. The models an endpoint names, or else lists at `/models` (`/v1/models` for an Anthropic-compatible one, whose base URL has no version), appear
 under its harness in the catalogue, and an unreachable endpoint is reported
 against that harness, naming it. Titles and goal checks for a chat on an
@@ -764,7 +800,8 @@ components), so a download started on a phone is visible on the desktop.
 
 Each host advertises the components it has. A surface disables an affordance
 whose component is missing and names what is needed. An interrupted download
-resumes, and a component counts as installed once its size and digest verify.
+resumes, and a component counts as installed once every file matches the size
+and sha256 this build pins for it (`11-deployment.md` § Release verification).
 
 Remote backends install nothing: with the speech engine set to Groq, STT is a cloud
 call.
@@ -1299,7 +1336,9 @@ installation), and two parts of it belong to the account, not to one host:
   its own `~/.claude/settings.json` when a snapshot arrives. It records which
   keys it has laid down (`claudeSettingsManagedKeys` in `host.json`), removes
   one that has left the shared text, and never touches a key the shared text
-  has not named, so a host's own keys survive.
+  has not named, so a host's own keys survive. The text a host gets has no `env`
+  block: Patch asks for that as it starts a run (`10-auth.md` § Credentials on
+  a host).
 - Memory entries: Claude Code's persistent-memory files, one per topic, under
   each project's `~/.claude/projects/<project>/memory/` with a `MEMORY.md`
   index. The server holds the account's memories (`memories.jsonl`, append-only,
@@ -1332,15 +1371,15 @@ no separate store of secrets: a remote MCP server's token is the account's too
 (§ MCP servers).
 
 Provider keys are shared settings (`01-server.md` § Settings): set once in
-Settings → Connected services, held on the server, and sent to every host in
-each settings snapshot. A host has no key of its own: no key file, no
+Settings → Connected services, held on the server. Each settings snapshot says
+which keys exist, and a host asks for one as it uses it (`10-auth.md` §
+Credentials on a host). A host has no key of its own: no key file, no
 environment variable, no setting. So any host can run any engine the account
 has a key for, and the one thing a person does is add the key.
 
-- The host holds the latest snapshot's keys in memory, replaced whole by the
-  next snapshot. A host that restarts while the server is away holds none until
-  it hears from the server again; a session that needs one is refused naming
-  the key, never run on another.
+- The host holds a key in memory for 2 minutes after its last use, and drops
+  it at once when a snapshot says it changed or went. A session opened while
+  the server is away waits for the key and runs when the server is back.
 - Everything that uses a key reads it when it opens a session or sends a
   request, so a new snapshot takes effect for the next session with no restart.
   A host reports nothing about keys: surfaces read which keys the account holds
@@ -1520,6 +1559,19 @@ The host answers a surface's request for what a set of running background tasks 
 
 A task with no such process is reported as unmeasured, not as zero: a backgrounded sub-agent runs inside the agent process and only links its transcript into the tasks directory, and a command whose processes have already exited leaves the file behind. Zero is a measurement, and a task that is genuinely working must never be indistinguishable from one that could not be measured (`principles.md`).
 
+**A watch is a shell command in its chat.** It runs under the same permission decision and the same sandbox, or it is refused with the reason, which the agent gets as the tool's error. The host applies this when a watch starts, whoever asked, and again before a reboot re-runs one (a refused re-run is reported in the chat).
+
+| Chat                                                                    | What a watch does                                                                                                                                                                 |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plan mode                                                               | Refused.                                                                                                                                                                          |
+| Claude, default or accept edits                                         | The user is asked first, on a Bash permission card showing the command, even if a standing rule allows the tool.                                                                  |
+| Claude, auto                                                            | The classifier rules on the call.                                                                                                                                                 |
+| Claude, with `sandbox.enabled` in its managed, project or user settings | Refused in every mode: the host cannot run a command inside Claude's sandbox.                                                                                                     |
+| Claude, bypass                                                          | Runs unasked.                                                                                                                                                                     |
+| Codex, default or accept edits                                          | Runs inside `codex sandbox` with the `:workspace` profile on the chat's folder: no network, and no writes outside the folder and temporary folders. No user Codex config is read. |
+| Codex, bypass                                                           | Runs unasked.                                                                                                                                                                     |
+| Any other agent                                                         | Bypass only; refused in the other modes.                                                                                                                                          |
+
 A `patch_watch` task must be given a `timeoutSec`; the host kills the task's whole process group when it is exceeded and delivers a `[watch]` message saying it timed out. Whatever the task prints is its progress: the last non-empty line of its output, and when it was written, are reported with each task so a surface can show it beside the elapsed time (`14-design-web.md` § Main chat panel — Background task bar). A task that prints nothing for an hour is flagged amber on the bar. A task may also be started with `wakeOnMatch`, a regular expression: while it keeps running, each complete output line that matches wakes the owning chat with a `[watch]` message carrying the matching lines (batched per poll, at most 20 per message), for monitors that stay up after an alert. Output is scanned incrementally from a persisted offset, a half-written line is never matched, and an invalid expression is refused when the task starts. The exit message is unaffected. At each check-in interval a task is still running (default one hour, a host setting; the agent may give a different `checkInMinutes` when it starts the task, and the user may change it from the bar, which restarts the clock), the host sends the owning chat a `[watch]` check-in asking whether it is still working as intended; the prompt text is a setting too, with `{description}`, `{running}`, `{lastOutput}` and `{taskId}` filled in. Each running task reports when its next check-in is due, and the bar shows it as `next check-in at HH:MM`; clicking it opens a field to change the interval. The interval and the prompt are host settings.
 
 ## Running work
@@ -1614,18 +1666,25 @@ mcpServers: {
     command: 'node',
     args: [patchToolsServerPath],
     env: {
-      PATCH_CHAT_ID: chatId,
       PATCH_HOST_SOCKET: '~/.patch/host.sock'
     }
   }
 }
 ```
 
-The SDK launches that script as a child process for the duration of the query. The MCP child reads `PATCH_CHAT_ID` from env on startup and tags every tool call with it. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_HOST_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
+The SDK launches that script as a child process for the duration of the query. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_HOST_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
 
-Auth is the same for every caller of the socket (§ Control IPC): the MCP child is given `PATCH_HOST_LOCAL_KEY_FILE`, the key's path, alongside `PATCH_CHAT_ID`, and presents the file's current value as a `Bearer` on each call. Host, MCP child and the agent's query all run as the same user on the same host, so the key is defence in depth over the `0600` socket rather than a trust boundary in itself. The host still identifies the child by the env it set, not by the key.
+The MCP child calls as its chat. The host puts that chat's token in the agent process's environment as `PATCH_CHAT_BEARER` (§ Control IPC), the MCP child presents it as a `Bearer` on each call, and the host reads the chat from the token. The child never sends a chat id of its own and is never given the local key. A child started without a token exits with an error.
 
-Identity is plumbing, not call-time. Each query gets a fresh MCP child with `PATCH_CHAT_ID` baked into env. The chat agent doesn't pass its own ID, the model doesn't echo it, no header parsing — the MCP child knows which chat it is from the moment it boots.
+The token never appears in a command line, which other local users can read. How it reaches the MCP child depends on the provider:
+
+| Provider   | Delivery                                                                                                                                                                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude     | The agent process's environment, which the MCP child inherits.                                                                                                                                                                                                                        |
+| Codex      | The agent process's environment; the server's config names the variable in `env_vars`, because Codex does not pass its environment to MCP servers otherwise.                                                                                                                          |
+| ACP agents | The agent process's environment, and the server's `env` in the `session/new` request, because whether an ACP agent passes its environment on is the agent's choice. That request travels over the agent's stdin, and the runner's record of it sits under the `0700` turns directory. |
+
+Identity is plumbing, not call-time. The chat agent doesn't pass its own ID and the model doesn't echo it; a tool call cannot name a different caller, because there is no field for one.
 
 Patch writes Claude Code's config only when the user edits or removes one of Claude Code's MCP servers in Settings (§ Claude Code's MCP servers below), and then only that server's entry. Patch's own MCP exists for the lifetime of patch-driven queries.
 
@@ -1639,7 +1698,7 @@ By default a fresh host adds nothing beyond `patch` itself — Settings → MCP 
 
 Every query sets `strictMcpConfig`, so Claude Code adds no server of its own: a chat's tools are `patch`, the servers in Settings → Tools (MCP) that are switched on, and Claude Code's servers shown there and switched on. The SDK is handed these inline; a chat's private `CLAUDE_CONFIG_DIR` (`claudeSpawn.ts`) holds only its transcript, trust and links to the user's skills and settings, so it never carried the user's `mcpServers`.
 
-The host's own list (Settings → MCP, `harnessMcpServers`) is the servers the USER told Patch to add, editable through Patch's own settings tools. Only the `enabled` entries reach a chat. A server in it is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` and `voiceOff`; `enabled` is the agent's switch.
+The host's own list (Settings → MCP, `harnessMcpServers`) is the servers the USER told Patch to add, editable through Patch's own settings tools. Only the `enabled` entries reach a chat. A server in it is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`. No server's headers or environment values go on an agent's command line, which anyone on the machine can read: for a Claude chat they are in a private file for as long as its process runs; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` and `voiceOff`; `enabled` is the agent's switch.
 
 ### Claude Code's MCP servers
 
@@ -1647,7 +1706,7 @@ The servers the user already told the `claude` CLI to add are shown, per host, i
 
 - `~/.claude/settings.json` → `mcpServers` (user scope);
 - the global `mcpServers` and each `projects[<folder>].mcpServers` in Claude Code's global config (user and project scope). That file is `.claude.json` in the real `CLAUDE_CONFIG_DIR` when one is set, else `~/.claude.json`;
-- a project's `.mcp.json`, only for names in that project's `enabledMcpjsonServers` (a human trust-approved it in the `claude` CLI; an unapproved entry is not one Claude's own process would run unattended).
+- a project's `.mcp.json`, only for names in that project's `enabledMcpjsonServers` (a human trust-approved it in the `claude` CLI; an unapproved entry is not one Claude's own process would run unattended), and only when the host trusts that folder (`04-chats-and-folders.md` § Folder trust).
 
 The host reads every scope and every project, not one folder, and reports the list in its description (`claudeMcp`, `03-wire-protocol.md`). Each entry carries its name, its origin (which file, and which project), the command or address it is reached by, whether the host has it switched on, and why it cannot be loaded when it cannot (SSE transport, custom headers, no command or address). An entry that cannot be loaded is shown with the reason and is never handed to a chat. The host reads the files again when a chat starts and when one of them changes (a file watcher, with changes compared by content because Claude Code rewrites its global config constantly), and announces only a change in the servers.
 
@@ -1696,9 +1755,18 @@ when the CLI is invoked on that host, because the server owns them rather than
 the host: minting a registration code for a new host, renaming a host, and
 revoking one.
 
-Requests carry a `Bearer` local key — a defence-in-depth measure over the OS-level same-host/same-user trust the `0600` socket already provides (cheap to add, closes the case where another local process can reach the socket). When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
+Every request carries a `Bearer`, and the bearer says who is calling. There are two kinds of caller:
 
-The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. Every caller on that host reads the file: the children it starts are given only its path, as `PATCH_HOST_LOCAL_KEY_FILE`, because a value in their launch config shows in the process list; the CLI a person runs there finds it at the fixed path under `~/.patch` without discovery.
+- **The host caller** presents the local key. It is the CLI a person runs in a terminal on that host.
+- **A chat caller** presents that chat's token. It is the chat's agent: its MCP child, and the `patch` CLI run from its shell.
+
+A route that acts for the calling chat — wake me, set my goal, show my file, send a message from me — takes the chat from the bearer and from nowhere else; no request names its own caller. The host caller is refused on those routes (`403 chat_only`). A route that names a different chat as its target (peek, send to, stop, the `/chats/*` routes) is open to both kinds of caller. `/healthz` needs no bearer. When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
+
+The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. The CLI a person runs there reads the file, which the fixed path under `~/.patch` makes findable without discovery. No agent process is handed it.
+
+A chat's token is `chat.<chatId>.<HMAC-SHA256(secret, chatId)>`. It is derived, so the host keeps no table of tokens and a chat's token is the same every time it is asked for. The secret is minted on the host's first start and kept at `~/.patch/chat-token.secret` (mode `0600`). It is not rotated on each start: a chat's agent process outlives a host restart (§ Host restarts) holding its token in an environment nobody can rewrite, so a new secret would cut every running chat off from its own tools. Replacing the file revokes every token; chats running at that moment are refused (`401`) until their process is restarted.
+
+The limit of this boundary: `local.key` and `chat-token.secret` are files of the same user the agent runs as. The token confines a chat exactly where the provider's sandbox stops the agent's shell reading those files. For a chat with no sandbox it stops a tool call impersonating another chat, and nothing more (`10-auth.md` § The authority of a turn).
 
 ## Terminal sessions
 

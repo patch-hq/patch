@@ -11,6 +11,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -122,6 +123,44 @@ test('a server with no channel file follows stable, and does not install an olde
   const r = paste(s);
   assert.ok(blockStatus(r) > 0);
   assert.match(r.stderr, /no stable release newer than 1\.1\.100/);
+  assert.equal(ran(s), false);
+});
+
+/** Puts a Node in the home: a link to a file the person running the block does not own, or their own. */
+function homeNode({ home, root }, { own }) {
+  const node = join(home, 'node/bin/node');
+  mkdirSync(dirname(node), { recursive: true });
+  if (!own) return symlinkSync('/usr/bin/false', node);
+  writeFileSync(
+    node,
+    `#!/bin/sh\ntouch "${join(root, 'home-node-ran')}"\nexec "${process.execPath}" "$@"\n`,
+  );
+  chmodSync(node, 0o755);
+}
+const asSystem = (b) => b.replace(/flags=$/m, "flags='--system --user patch'");
+
+test('a system service never runs a Node in the home that the one running the block does not own', () => {
+  const s = scene();
+  homeNode(s, { own: false });
+  const r = paste(s, asSystem);
+  assert.equal(blockStatus(r), 0, r.stderr);
+  assert.equal(ran(s), true);
+});
+
+test('a system service runs the home Node when it owns it', () => {
+  const s = scene();
+  homeNode(s, { own: true });
+  const r = paste(s, asSystem);
+  assert.equal(blockStatus(r), 0, r.stderr);
+  assert.ok(existsSync(join(s.root, 'home-node-ran')));
+});
+
+test('a system service with no Node it may run stops and says so', () => {
+  const s = scene();
+  homeNode(s, { own: false });
+  const r = paste(s, (b) => asSystem(b).replace('command -v node', 'command -v no-such-node'));
+  assert.ok(blockStatus(r) > 0);
+  assert.match(r.stderr, /no Node to run this with/);
   assert.equal(ran(s), false);
 });
 

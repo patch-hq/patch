@@ -4,7 +4,8 @@
 // the card is nothing at all (the ordinary tool row already says what ran). If
 // it does, the template runs in a sandboxed frame with an opaque origin and
 // talks to Patch through `McpAppBridge`: its buttons call tools on the same MCP
-// server, or post a message into the chat as the user.
+// server, or ask to post a message into the chat, which goes only when the person
+// clicks Send on Patch's own control outside the frame.
 //
 // NO FALLBACK: a template that will not load shows the error, not a blank frame.
 
@@ -138,6 +139,10 @@ function McpAppFrame({
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [height, setHeight] = useState(DEFAULT_HEIGHT);
   const [callError, setCallError] = useState<string | null>(null);
+  // What the app has asked to send and the person has not yet answered.
+  const [asked, setAsked] = useState<{ text: string; answer: (send: boolean) => void } | null>(
+    null,
+  );
   const srcDoc = useMemo(() => buildSrcdoc(tpl.html ?? '', tpl.uiMeta), [tpl]);
   const bordered = tpl.uiMeta?.prefersBorder !== false;
 
@@ -145,6 +150,8 @@ function McpAppFrame({
     const frame = frameRef.current;
     if (!frame) return;
     const dark = window.matchMedia('(prefers-color-scheme: dark)');
+    // One at a time: a second ask must not swap the text under the person's click.
+    let waiting = false;
     const bridge = new McpAppBridge(
       {
         callTool: async (name, args) => {
@@ -165,7 +172,19 @@ function McpAppFrame({
           }
         },
         sendMessage: (text) => {
-          void sendMessage(chatId, text, []);
+          if (waiting) return Promise.resolve(false);
+          waiting = true;
+          return new Promise<boolean>((resolve) => {
+            setAsked({
+              text,
+              answer: (send) => {
+                waiting = false;
+                setAsked(null);
+                if (send) void sendMessage(chatId, text, [], { fromApp: { server, tool } });
+                resolve(send);
+              },
+            });
+          });
         },
         openLink: (url) => window.open(url, '_blank', 'noopener,noreferrer'),
         resize: (h) => setHeight(Math.min(MAX_HEIGHT, h)),
@@ -193,6 +212,7 @@ function McpAppFrame({
       window.removeEventListener('message', onMessage);
       dark.removeEventListener('change', onTheme);
       bridge.teardown();
+      setAsked(null);
     };
     // The frame is bound to one template and one result; a new one remounts the card.
   }, [chatId, hostId, server, tool, toolArgs, toolResult]);
@@ -203,6 +223,25 @@ function McpAppFrame({
       data-testid="mcp-app"
       data-server={server}
     >
+      {/* Above the frame, so the app cannot move it by resizing itself. */}
+      {asked ? (
+        <div className="mcp-app-ask" data-testid="mcp-app-ask" role="group" aria-label="Send">
+          <div className="mcp-app-ask-from">{server} app</div>
+          <div className="mcp-app-ask-text">{asked.text}</div>
+          <div className="mcp-app-ask-actions">
+            <button type="button" className="btn btn-sm" onClick={() => asked.answer(false)}>
+              Discard
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => asked.answer(true)}
+            >
+              Send
+            </button>
+          </div>
+        </div>
+      ) : null}
       <SandboxedFrame
         ref={frameRef}
         className="mcp-app-frame"

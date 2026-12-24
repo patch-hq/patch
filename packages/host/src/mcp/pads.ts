@@ -4,10 +4,9 @@ import type { RouteInput } from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerPads(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
-  const padCall = (body: Omit<RouteInput<typeof contract.pad>['body'], 'callerChatId'>) =>
-    run(contract.pad, { body: { ...body, callerChatId: caller.chatId } });
+  const padCall = (body: RouteInput<typeof contract.pad>['body']) => run(contract.pad, { body });
 
   server.registerTool(
     'patch_pad_create',
@@ -78,7 +77,7 @@ export function registerPads(ctx: ToolCtx): void {
     },
     async (args) =>
       run(contract.meetingNotes, {
-        body: { callerChatId: caller.chatId, edit: definedOnly(args) },
+        body: { edit: definedOnly(args) },
       }),
   );
 
@@ -142,8 +141,7 @@ export function registerPads(ctx: ToolCtx): void {
         file_path: z.string().min(1),
       },
     },
-    async ({ file_path }) =>
-      run(contract.viewFile, { body: { file_path, callerChatId: caller.chatId } }),
+    async ({ file_path }) => run(contract.viewFile, { body: { file_path } }),
   );
 
   server.registerTool(
@@ -159,7 +157,6 @@ export function registerPads(ctx: ToolCtx): void {
         file_path: z.string().min(1),
       },
     },
-    async ({ file_path }) =>
-      run(contract.linkFile, { body: { file_path, callerChatId: caller.chatId } }),
+    async ({ file_path }) => run(contract.linkFile, { body: { file_path } }),
   );
 }

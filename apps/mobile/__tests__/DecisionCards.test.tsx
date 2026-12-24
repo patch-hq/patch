@@ -15,7 +15,7 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
-import { useChatStore } from '@patch/client';
+import { acceptOffer, useChatStore } from '@patch/client';
 import {
   DecisionCard,
   DecisionCards,
@@ -33,6 +33,10 @@ import {
 
 vi.mock('../src/api/rest', () => ({
   api: { settleDecision: vi.fn().mockResolvedValue({}), getPad: vi.fn() },
+}));
+vi.mock('@patch/client', async (actual) => ({
+  ...(await actual<typeof import('@patch/client')>()),
+  acceptOffer: vi.fn(async () => undefined),
 }));
 vi.mock('../src/components/chat/timeline/FileCards', () => ({
   ServedImage: (p: { url: string }) => <img data-url={p.url} />,
@@ -136,11 +140,13 @@ describe('DecisionCards', () => {
       action: 'answer',
       picks: ['Not now'],
     });
+    expect(acceptOffer).not.toHaveBeenCalled();
     canRing.value = true;
     seed([card({ id: 'p', labels: ['Turn on', 'Not now'], offer: 'agentCalls' })]);
     r = renderRN(<DecisionCards chatId="c1" />);
     press(r, 'decision-yes');
     await flushMicrotasks();
+    expect(acceptOffer).toHaveBeenCalledWith('agentCalls');
     expect(api.settleDecision).toHaveBeenCalledWith('c1', 'p', {
       action: 'answer',
       picks: ['Turn on'],

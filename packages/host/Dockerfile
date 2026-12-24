@@ -2,7 +2,7 @@
 # patch-daemon image — multi-stage. Ships the Node host PLUS the real
 # Kokoro (TTS) + faster-whisper (STT) Python sidecars, which the host spawns
 # via `uv run python -m patch_{kokoro,whisper}_sidecar`. Exposes the host's
-# UDS + TCP /healthz on :3001 and the audio WSS on :3003.
+# UDS + TCP /healthz on :3001; the audio WSS is on a Unix socket.
 
 ARG NODE_VERSION=22
 
@@ -98,9 +98,9 @@ ENV WHISPER_SIDECAR_CWD=/app/../whisper-sidecar
 # UDS sits under /root/.patch in the running container; ensure the dir exists.
 RUN mkdir -p /root/.patch
 
-# 3001 = TCP /healthz (compose healthcheck), 3003 = audio WSS. The host no
-# longer runs an inbound control server on 3002 — it dials the server's /ws.
-EXPOSE 3001 3003
+# 3001 = TCP /healthz (compose healthcheck). The host runs no inbound control
+# server — it dials the server's /ws.
+EXPOSE 3001
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s \
   CMD wget -qO- http://127.0.0.1:3001/healthz || exit 1
 

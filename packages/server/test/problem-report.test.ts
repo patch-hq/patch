@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { registerCallerAuthority } from '../src/caller/authority.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { registerDeviceLogRoutes } from '../src/device-log-routes.js';
@@ -38,16 +39,50 @@ describe('scrubLog', () => {
     domains: ['example.co.uk'],
   };
 
-  it('drops named-content fields at any depth and keeps what happened', () => {
+  it('keeps a string only under a structural key, at any depth', () => {
     const line = JSON.stringify({
       time: 1,
-      msg: 'call started',
+      level: 'info',
+      msg: 'tool call finished',
+      component: 'turn',
+      ms: 12,
+      ok: true,
       hostname: 'studio-mac.local',
-      chatName: 'Boiler',
+      instructions: 'book the boiler service',
+      args: { said: 'my card number is on the fridge', count: 2 },
+      result: ['the weather is fine'],
       fields: { text: 'hello there', route: 'bluetooth' },
     });
     const out = JSON.parse(scrubLog(line, opts)) as Record<string, unknown>;
-    expect(out).toEqual({ time: 1, msg: 'call started', fields: { route: 'bluetooth' } });
+    expect(out).toEqual({
+      time: 1,
+      level: 'info',
+      msg: 'tool call finished',
+      component: 'turn',
+      ms: 12,
+      ok: true,
+      args: { count: 2 },
+      result: [],
+      fields: { route: 'bluetooth' },
+    });
+  });
+
+  it('replaces whatever sits under an id key, and keeps only the frames of a stack', () => {
+    const line = JSON.stringify({
+      addressId: 'boiler-hook',
+      err: {
+        type: 'Error',
+        code: 'ENOENT',
+        message: 'no such chat: Boiler',
+        stack: 'Error: no such chat: Boiler\n    at run (file.js:1:2)',
+      },
+    });
+    const out = JSON.parse(scrubLog(line, opts)) as {
+      addressId: string;
+      err: Record<string, unknown>;
+    };
+    expect(out.addressId).toMatch(/^id-[0-9a-f]{8}$/);
+    expect(out.err).toEqual({ type: 'Error', code: 'ENOENT', stack: '    at run (file.js:1:2)' });
   });
 
   it('replaces ids with pseudonyms that stay the same within a report and differ across reports', () => {
@@ -64,22 +99,42 @@ describe('scrubLog', () => {
 
   it('removes the account’s own names, local hostnames, paths, emails and keys', () => {
     const out = scrubLog(
-      'link to studio-mac failed from Tom’s Pixel; box1.local; /Users/tom/x; a@b.com; sk-abcdefghijklmnopqrstu',
+      '2026-12-17T10:00:00Z link to studio-mac failed from Tom’s Pixel; box1.local; /Users/tom/x; a@b.com; sk-abcdefghijklmnopqrstu',
       opts,
     );
-    expect(out).toBe('link to <name> failed from <name>; <host>; ~/x; <email>; <token>');
+    expect(out).toBe(
+      '2026-12-17T10:00:00Z link to <name> failed from <name>; <host>; ~/x; <email>; <token>',
+    );
   });
 
   it('removes every hostname under the server’s own domain', () => {
     expect(
       scrubLog(
-        '{"err":"getaddrinfo ENOTFOUND patch-link.example.co.uk","url2":"example.co.uk"}',
+        '{"msg":"getaddrinfo ENOTFOUND patch-link.example.co.uk"}\n2026-12-17T10:00:00Z example.co.uk',
         opts,
       ),
-    ).toBe('{"err":"getaddrinfo ENOTFOUND <host>","url2":"<host>"}');
-    expect(scrubLog('fetch api.github.com and notexample.co.uk.ts', opts)).toBe(
-      'fetch api.github.com and notexample.co.uk.ts',
+    ).toBe('{"msg":"getaddrinfo ENOTFOUND <host>"}\n2026-12-17T10:00:00Z <host>');
+    expect(
+      scrubLog('2026-12-17T10:00:00Z fetch api.github.com and notexample.co.uk.ts', opts),
+    ).toBe('2026-12-17T10:00:00Z fetch api.github.com and notexample.co.uk.ts');
+  });
+
+  it('leaves out text of no known shape, and keys that are not field names', () => {
+    const out = scrubLog(
+      [
+        'book the boiler service',
+        'TypeError: cannot read the fridge note',
+        '    at run (file.js:1:2)',
+        '{"by":{"Boiler service on Friday":2,"ms":3}}',
+      ].join('\n'),
+      opts,
     );
+    expect(out.split('\n')).toEqual([
+      '<line left out>',
+      'TypeError: <left out>',
+      '    at run (file.js:1:2)',
+      '{"by":{"<key 1>":2,"ms":3}}',
+    ]);
   });
 
   it('finds the domain a public address sits under', () => {
@@ -90,7 +145,8 @@ describe('scrubLog', () => {
   });
 
   it('does not take a name out of the middle of a word', () => {
-    expect(scrubLog('inbox', { salt: 'saltsalt', names: ['box'], domains: [] })).toBe('inbox');
+    const line = '2026-12-17T10:00:00Z inbox';
+    expect(scrubLog(line, { salt: 'saltsalt', names: ['box'], domains: [] })).toBe(line);
   });
 });
 
@@ -169,6 +225,7 @@ async function setup(opts: { developerLogging: boolean; hostOnline?: boolean }) 
   presence.online(accountId, 'chrome', 'web', NOW, { version: '1.1.10' });
   const sent: { surfaceId: string; event: WireEvent }[] = [];
   const app = Fastify();
+  registerCallerAuthority(app, registry);
   const deviceLogs = registerDeviceLogRoutes(app, {
     logger: pino({ level: 'silent' }),
     registry,

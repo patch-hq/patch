@@ -3,26 +3,29 @@ import { forgetServed } from '../lib/servedFile';
 import type { ArtifactKey } from '../lib/pads';
 
 interface ArtifactViewerState {
-  /** `key` is set for a published artifact, which can be shared; other served files have none. */
-  artifact: { url: string; title: string; key?: ArtifactKey } | null;
+  /**
+   * `url` is the server's bare path. `key` is set for a published artifact, which can be shared;
+   * other served files have none. `page` is an HTML page, which may save its state.
+   */
+  artifact: { url: string; title: string; key?: ArtifactKey; page: boolean } | null;
   /** Bumped when the agent republishes the open artifact, to reload it. */
   rev: number;
-  open(url: string, title: string, key?: ArtifactKey): void;
+  open(url: string, title: string, key?: ArtifactKey, page?: boolean): void;
   close(): void;
 }
 
 export const useArtifactViewerStore = create<ArtifactViewerState>((set) => ({
   artifact: null,
   rev: 0,
-  open(url, title, key) {
-    set({ artifact: { url, title, ...(key ? { key } : {}) } });
+  open(url, title, key, page = true) {
+    set({ artifact: { url, title, page, ...(key ? { key } : {}) } });
   },
   close() {
     set({ artifact: null });
   },
 }));
 
-/** A served artifact's address without its signed query: the same page, needing sign-in. */
+/** A served artifact's address without its query: the same page, needing sign-in. */
 export function artifactAddress(url: string): string {
   return url.split('?')[0] ?? url;
 }

@@ -4,6 +4,7 @@ import { accountTimeZone } from '../accountTime.js';
 import { OPEN_CHATS_PAGE, filterOpen, pageOpenChats } from '../audio/chatLookup.js';
 import type { CrossChatDeps } from './crossChat.js';
 import { activity, history, hostLog, listChats, peek, searchChats } from '@patch/wire/control';
+import { callerChat, callerId } from './caller.js';
 import { parse, refuse, relayFailure, type Refusal } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -51,13 +52,13 @@ type ReadDeps = Pick<
  */
 export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps: ReadDeps): void {
   // patch_peek: the chat's entry and status, the latest slice of its record, and whether older entries exist.
-  kit.route(app, peek, async ({ params, query }) => {
+  kit.route(app, peek, async ({ params, query, req }) => {
     const limit = peekLimit(query.limit);
     return spoken(
       await asked(
         () =>
           deps.peekFromServer({
-            sourceChatId: query.callerChatId ?? 'cli',
+            sourceChatId: callerId(req),
             targetChatId: params.id,
             limit,
           }),
@@ -67,14 +68,14 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   });
 
   // patch_history: a page of the chat's record.
-  kit.route(app, history, async ({ params, query }) => {
+  kit.route(app, history, async ({ params, query, req }) => {
     const { id } = parse(history.params, params);
     const q = parse(history.query, query);
     return spoken(
       await asked(
         () =>
           deps.historyFromServer({
-            sourceChatId: q.callerChatId ?? 'cli',
+            sourceChatId: callerId(req),
             targetChatId: id,
             ...(q.fromSeq !== undefined ? { fromSeq: q.fromSeq } : {}),
             ...(q.limit !== undefined ? { limit: Math.min(PAGE_CAP, q.limit) } : {}),
@@ -85,10 +86,10 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   });
 
   // patch_list_chats: every host's chats, each carrying the server's status.
-  kit.route(app, listChats, async ({ query }) => {
+  kit.route(app, listChats, async ({ query, req }) => {
     const q = parse(listChats.query, query);
     const chats = await asked(
-      () => deps.listAccountChats(q.callerChatId ?? 'cli', q.scope),
+      () => deps.listAccountChats(callerId(req), q.scope),
       unavailable('server_unreachable'),
     );
     if (q.scope !== 'open') return spoken({ chats });
@@ -99,10 +100,11 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   });
 
   // patch_search_chats: the whole account, from the server's chat index.
-  kit.route(app, searchChats, async ({ query }) => {
+  kit.route(app, searchChats, async ({ query, req }) => {
     const q = parse(searchChats.query, query);
+    const callerChatId = callerChat(req);
     const answer = await asked(
-      () => deps.searchAccountChats(q.callerChatId, q.query, q.limit),
+      () => deps.searchAccountChats(callerChatId, q.query, q.limit),
       unavailable('search_unavailable'),
     );
     // The agent reads a found chat by chatId, and peek/history route to its owner themselves;
@@ -116,8 +118,9 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   });
 
   // patch_host_log: a host's daemon log, found by host or by the chat on it, read by the server.
-  kit.route(app, hostLog, async ({ query }) => {
+  kit.route(app, hostLog, async ({ query, req }) => {
     const q = parse(hostLog.query, query);
+    const callerChatId = callerChat(req);
     if ((q.host === undefined) === (q.chatId === undefined)) {
       throw refuse(
         400,
@@ -127,19 +130,20 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
     }
     const target = q.host !== undefined ? { host: q.host } : { chatId: q.chatId! };
     return await asked(
-      () => deps.getHostLog(q.callerChatId, target, q.lines),
+      () => deps.getHostLog(callerChatId, target, q.lines),
       unavailable('host_log_unavailable'),
     );
   });
 
   // patch_activity: the user's own messages, gathered server-side from every host's chat logs.
-  kit.route(app, activity, async ({ query }) => {
+  kit.route(app, activity, async ({ query, req }) => {
     const q = parse(activity.query, query);
+    const callerChatId = callerChat(req);
     return spoken(
       await asked(
         () =>
           deps.getActivity(
-            q.callerChatId,
+            callerChatId,
             q.since,
             q.until,
             q.messagesCursor,

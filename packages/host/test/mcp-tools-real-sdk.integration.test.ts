@@ -42,7 +42,7 @@ import { loadClaudeOAuth } from '@patch/auth';
 import { REAL_CLAUDE_SKIP_REASON, realClaudeEnabled } from './helpers/real-claude.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, testChatToken } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createRealSdkBackend } from '../src/sdkBackend.js';
@@ -114,21 +114,18 @@ maybe(
     realClaudeEnabled() ? '' : ` — SKIPPED, ${REAL_CLAUDE_SKIP_REASON}`
   }`,
   () => {
-    // The control socket is gated as a whole (spec/02 § Control IPC): every
-    // `/internal/*` call must present the host's local key as a Bearer, and
-    // the MCP child reads it from the file the host's environment points it at
-    // (production: `mintLocalKey` → buildControl({ localKey }) +
-    // mcpServer.env.PATCH_HOST_LOCAL_KEY_FILE). This harness builds the stack
-    // itself, so it must mirror both halves — without the file the child
-    // hard-fails at startup (NO FALLBACK) and the whole patch_* toolset simply
-    // does not exist in the session.
+    // Every `/internal/*` call presents the calling chat's token (spec/02 § Control
+    // IPC), which the MCP child inherits from the agent process's environment
+    // (production: daemonHost.ts `chatToken` → the provider's env). This harness
+    // builds the stack itself, so it must hand the Daemon the same thing — without
+    // it the child hard-fails at startup (NO FALLBACK) and the whole patch_* toolset
+    // simply does not exist in the session.
     const localKey = 'real-sdk-integration-local-key';
 
     // Every path is created in beforeAll, not at module scope: this suite skips
     // on a host with no Claude login, and a module-scope mkdtemp litters that
     // host with empty directories on every run of the whole host suite.
     let home: string;
-    let keyFile: string;
     let socketPath: string;
     // The caller chat's folder carries a CLAUDE.md that deterministically steers
     // the model to call the tools we want to exercise. No system-prompt injection
@@ -154,8 +151,7 @@ maybe(
     beforeAll(async () => {
       home = makeTempDir('patch-mcp-real-home-');
       socketPath = join(home, 'host.sock');
-      keyFile = join(home, 'local.key');
-      writeFileSync(keyFile, localKey, { mode: 0o600 });
+      writeFileSync(join(home, 'local.key'), localKey, { mode: 0o600 });
       callerFolder = makeTempDir('patch-mcp-real-caller-');
       targetFolder = makeTempDir('patch-mcp-real-target-');
       spawnTargetFolder = makeTempDir('patch-mcp-real-spawned-');
@@ -200,9 +196,12 @@ maybe(
         mcpServer: {
           command: process.execPath,
           args: [mcpBin],
-          env: { PATCH_HOST_SOCKET: socketPath, PATCH_HOST_LOCAL_KEY_FILE: keyFile },
+          env: { PATCH_HOST_SOCKET: socketPath },
         },
+        chatToken: testChatToken,
       });
+      // Each one's CLAUDE.md is what steers its agent, and only a trusted folder's is loaded.
+      for (const folder of [callerFolder, targetFolder]) daemon.folderTrust.trust(folder);
       // emitWire mirrors production wiring (index.ts: `emitWire: emit`) so the
       // cross-chat tool audit events (patch.send_to / patch.spawn / patch.stop)
       // are observable, exactly as they are on the live host.

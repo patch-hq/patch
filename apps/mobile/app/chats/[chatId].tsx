@@ -3,6 +3,7 @@ import { ArtifactViewerHost } from '../../src/components/ArtifactViewer';
 import { BackHandler, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { ChatErrorBoundary } from '../../src/components/ChatErrorBoundary';
 import { ChatFindBar } from '../../src/components/ChatFindBar';
+import { FolderTrustChip } from '../../src/components/chat/FolderTrustChip';
 import { ChatHeader } from '../../src/components/chat/ChatHeader';
 import { ChatNotFound } from '../../src/components/ChatNotFound';
 import { ChatStatus } from '../../src/components/chat/status/ChatStatus';
@@ -104,6 +105,7 @@ function ChatDetailBody(): React.ReactElement {
     <ChatHostContext.Provider value={row?.hostId ?? null}>
       <View testID="chat-surface" style={{ flex: 1, backgroundColor: colors.paper }}>
         <ChatHeader chatId={chatId} row={row} title={title} onToggleFind={find.toggle} />
+        <FolderTrustChip row={row} />
         {find.open ? <ChatFindBar {...find.barProps} /> : null}
         <ChatStatus chatId={chatId} status={status} />
         <SubscribedRows chatId={chatId} />

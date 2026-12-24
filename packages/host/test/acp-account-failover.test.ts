@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import pino from 'pino';
-import type { HostAccountEvent, SharedAcpAccount, WireEvent } from '@patch/wire';
+import type { HostAccountEvent, HeldCredentials, WireEvent } from '@patch/wire';
 import { AcpBackend, AcpLimitError, AcpSignedOutError } from '../src/acpBackend.js';
 import { createAccountState } from '../src/accounts/accountState.js';
 import { createAccountService } from '../src/accounts/accountService.js';
@@ -33,12 +33,14 @@ import { fakeAgent } from './fixtures/acpFake.js';
 const SPENT = 'spent-key-0000000000000000';
 const GOOD = 'good-key-00000000000000000';
 const BAD = 'bad-key-000000000000000000';
-const account = (id: string, apiKey: string, agentId = 'fake'): SharedAcpAccount => ({
-  id,
-  agentId,
-  label: id,
-  apiKey,
-});
+type HeldAcpAccount = NonNullable<HeldCredentials['acp']>[number];
+
+/** What the server would answer for each account a test has listed. */
+const served = new Map<string, string>();
+const account = (id: string, apiKey: string, agentId = 'fake'): HeldAcpAccount => {
+  served.set(id, apiKey);
+  return { id, agentId, label: id, rev: apiKey };
+};
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -142,7 +144,7 @@ describe('AcpAccounts', () => {
 });
 
 /** A chat on the fake agent, through the chat core and the real ACP adapter, wired as the host wires it. */
-function setup(accountList: SharedAcpAccount[], opts: { preferred?: string } = {}) {
+function setup(accountList: HeldAcpAccount[], opts: { preferred?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'acp-failover-'));
   const cwd = join(root, 'cwd');
   const agentState = join(root, 'agent-state');
@@ -163,8 +165,9 @@ function setup(accountList: SharedAcpAccount[], opts: { preferred?: string } = {
   });
   accounts.apply(accountList);
   const registry = new AcpRegistry({
-    providerKey: () => undefined,
-    accountKey: (_agentId, accountId) => accounts.get(accountId ?? '')?.apiKey,
+    providerKey: async () => undefined,
+    accountKey: async (_agentId, accountId) =>
+      accounts.get(accountId ?? '') ? served.get(accountId!) : undefined,
     baseEnv: () => ({
       ...process.env,
       FAKE_ACP_STATE: agentState,
@@ -229,6 +232,7 @@ function setup(accountList: SharedAcpAccount[], opts: { preferred?: string } = {
     now: () => 1_700_000_000_000,
     generateChatId: () => 'chat-1',
   });
+  daemon.folderTrust.trust(cwd); // an ACP agent starts only in a trusted folder
   const spawn = async (): Promise<string> => {
     const chatId = await daemon.spawner.spawn({
       folder: cwd,

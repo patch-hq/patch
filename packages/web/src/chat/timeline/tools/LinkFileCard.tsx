@@ -6,7 +6,7 @@ import { getDesktopBridge } from '../../../lib/desktopBridge.js';
 import { ExternalLink, FileText, FolderOpen } from 'lucide-react';
 import { OpenInFiles } from '../../../files/OpenInFiles.js';
 import { formatBytes } from './blobs.js';
-import { serverUrl } from '../../../lib/serverOrigin.js';
+import { ServerFile } from '../../../components/ServerFile.js';
 
 /** What `link_file` hands back: a place on the host's disk, nothing uploaded. */
 interface LinkFileView {
@@ -158,14 +158,20 @@ export function LinkFileCard({
       ) : null}
       {link.previewUrl !== undefined ? (
         <>
-          <SandboxedFrame
-            className={`view-file-frame view-file-preview${expanded ? ' expanded' : ''}`}
-            data-testid="link-file-preview"
-            src={serverUrl(link.previewUrl)}
-            label={`Preview of ${link.name}`}
-            scripts={false}
-            loading="lazy"
-          />
+          <ServerFile address={link.previewUrl}>
+            {(src) =>
+              src === undefined ? null : (
+                <SandboxedFrame
+                  className={`view-file-frame view-file-preview${expanded ? ' expanded' : ''}`}
+                  data-testid="link-file-preview"
+                  src={src}
+                  label={`Preview of ${link.name}`}
+                  scripts={false}
+                  loading="lazy"
+                />
+              )
+            }
+          </ServerFile>
           <button
             type="button"
             className="view-file-more"

@@ -44,8 +44,18 @@ export function loopbackServer(
       if (targetWasArchived && !req.confirmArchived) {
         throw new RemoteRelayError('target_archived', `chat ${req.targetChatId} is archived`);
       }
+      // The sender, stated as the server does: from the record of the chat, not the message.
+      const source = {
+        kind: 'chat' as const,
+        chatId: req.sourceChatId,
+        title: daemon.chatState.get(req.sourceChatId)?.name ?? null,
+      };
       const reply = (await answer((send) =>
-        handleSendTo({ type: 'patch.send_to', requestId: requestId(), ...req }, services, send),
+        handleSendTo(
+          { type: 'patch.send_to', requestId: requestId(), ...req, source },
+          services,
+          send,
+        ),
       )) as Extract<WireEvent, { type: 'patch.send_to.response' }>;
       refusal(reply);
       return { queued: reply.queued ?? false, targetWasArchived };

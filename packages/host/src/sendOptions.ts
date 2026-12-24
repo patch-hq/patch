@@ -1,7 +1,7 @@
-import type { AttachmentRef, JobSource, TurnOrigin } from '@patch/wire';
+import type { AttachmentRef, ChatSender, JobSource, TurnOrigin } from '@patch/wire';
 import { type SdkPermissionMode } from './chatState.js';
 import { type ForkRun, type GoalTriggerInfo, type HookTriggerInfo } from './chat/turnRequest.js';
-import type { ChatInputEvent, ChatInputSource } from '@patch/wire';
+import type { ChatInputEvent, ChatInputSource, PanelSource } from '@patch/wire';
 import { voicePrefixForSource } from './specialThreads.js';
 
 export interface SpawnChatOptions {
@@ -10,6 +10,8 @@ export interface SpawnChatOptions {
   prompt?: string;
   /** What sent the prompt when a person did not: a job's spawn. */
   source?: ChatInputSource;
+  /** `machine` when the prompt is not the person's and there is no `source` to say whose it is. */
+  origin?: 'machine';
   /**
    * Server-allocated chatId (ULID per spec/04). When omitted, the host
    * generates one. Production traffic over WS always supplies it; the unit
@@ -58,6 +60,8 @@ export interface SpawnChatOptions {
    * `meta.spawnedByChatId` and announced as `parentChatId` on `chat.spawned`.
    */
   spawnedByChatId?: string;
+  /** Outside content asked for this chat (`isRestrictedSource`). */
+  restricted?: boolean;
 }
 
 /**
@@ -67,6 +71,7 @@ export interface SpawnChatOptions {
  */
 export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions {
   const voicePrefix = voicePrefixForSource(event.source);
+  const panel = panelOf(event.source);
   return {
     chatId: event.chatId,
     message: event.message,
@@ -77,6 +82,7 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
         ? { voicePrefix }
         : {}),
     ...(event.source !== undefined ? { source: event.source } : {}),
+    ...(event.restricted ? { restricted: true as const } : {}),
     ...(event.reveal ? { fromAgent: true } : {}),
     ...(event.drawnAtSeq !== undefined ? { deliverDrawn: event.drawnAtSeq } : {}),
     ...(event.fork ? { fork: event.fork } : {}),
@@ -90,6 +96,10 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
       : {}),
     ...(event.trigger?.kind === 'hook' ? { hookTrigger: { hooks: event.trigger.hooks } } : {}),
     ...(event.source?.kind === 'job' ? { job: event.source } : {}),
+    ...(event.source?.kind === 'chat'
+      ? { from: { chatId: event.source.chatId, title: event.source.title } }
+      : {}),
+    ...(panel ? { panel } : {}),
     // spec/14 & spec/15 § Composer — attachments ride the chat.input; the host
     // resolves each ref to its stored path and folds it into the turn.
     ...(event.attachments !== undefined ? { attachments: event.attachments } : {}),
@@ -99,16 +109,15 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
     // spec/04 § Hidden — neither a person's message nor a job's fire takes a chat
     // out of Hidden. spec/14 § Job trigger turn — the SAME signal also
     // flags the turn itself as transcript furniture rather than a user bubble.
-    // A Pad's delivery is system input too (not typed), but the user's own Send
-    // started it, so it still counts as the user's activity.
-    ...(event.source?.kind === 'job' ||
-    event.source?.kind === 'pad' ||
-    event.source?.kind === 'view'
-      ? { jobTrigger: true }
-      : {}),
+    // A Pad's or a view's delivery is system input too (not typed), but the user's own Send
+    // started it, so it still counts as the user's activity. An MCP app can send unasked.
+    ...(event.source?.kind === 'job' || panel ? { jobTrigger: true } : {}),
     // A `host` origin is an agent's CLI send-to, not a person: it must not
     // move the chat up the sidebar (spec/14 § Sidebar ordering).
-    ...(event.source?.kind === 'job' || event.origin === 'machine' || event.trigger !== undefined
+    ...(event.source?.kind === 'job' ||
+    event.source?.kind === 'mcp-app' ||
+    event.origin === 'machine' ||
+    event.trigger !== undefined
       ? {}
       : { fromUser: true }),
     ...(event.origin === 'machine' ? { origin: 'machine' as const } : {}),
@@ -133,6 +142,7 @@ export function sendOptionsToChatInput(req: SendInputOptions): ChatInputEvent {
     message: req.message,
     localId: req.localId,
     ...(req.source !== undefined ? { source: req.source } : {}),
+    ...(req.restricted ? { restricted: true as const } : {}),
     ...(req.voicePrefix !== undefined && voicePrefixForSource(req.source) !== req.voicePrefix
       ? { voicePrefix: req.voicePrefix }
       : {}),
@@ -249,6 +259,12 @@ export interface SendInputOptions {
   jobTrigger?: boolean;
   /** The job's fire, from `chat.input.source`, so a turn handed back to the queue keeps it: the host draws and frames the turn from it. */
   job?: JobSource;
+  /** A restricted chat or turn sent or scheduled this (spec/08 § Outside content). */
+  restricted?: true;
+  /** The Pad, view or MCP app that wrote this, from `chat.input.source`: the host draws and frames the turn from it. */
+  panel?: PanelSource;
+  /** The chat that sent this, as the server stamped it (`source` kind `chat`): the host draws and frames the turn from it. */
+  from?: ChatSender;
   /**
    * This turn is a `block` resubmit the host fired because an
    * `agent_response` hook asked the agent to redo its answer
@@ -302,4 +318,10 @@ export interface SendInputOptions {
    * non-active branch runs on its own line (`SideTurns`).
    */
   branchId?: string;
+}
+
+function panelOf(source: ChatInputSource | undefined): PanelSource | undefined {
+  return source?.kind === 'pad' || source?.kind === 'view' || source?.kind === 'mcp-app'
+    ? source
+    : undefined;
 }

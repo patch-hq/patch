@@ -12,7 +12,8 @@
 //
 // Anything that stops the check from reaching a verdict is a failure too.
 
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -29,6 +30,20 @@ const timeout = Number(values.timeout);
 function fail(why) {
   console.error(`The app did not open: ${why}`);
   process.exit(1);
+}
+
+/**
+ * The server's local-admin secret. A server updated from a release that kept it in plain still
+ * has the file; a fresh install has only the sealed copy, which its own release prints.
+ */
+function localAdminSecret(home) {
+  const plain = join(home, 'data', 'local-admin.token');
+  if (existsSync(plain)) return readFileSync(plain, 'utf8').trim();
+  return execFileSync(join(home, 'current', 'patch-server'), ['local-secret'], {
+    env: { ...process.env, PATCH_SERVER_HOME: home },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  }).trim();
 }
 
 // What the page says when it is decided: a problem, or that the app is showing.
@@ -51,7 +66,7 @@ async function main() {
   if (!home || !url || !seed) fail('usage: open-check.mjs --home DIR --url URL --seed FILE');
   const { chatId } = JSON.parse(readFileSync(seed, 'utf8'));
 
-  const token = readFileSync(join(home, 'data', 'local-admin.token'), 'utf8').trim();
+  const token = localAdminSecret(home);
   const signIn = await fetch(`${url}/api/auth/local/credential`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-patch-local-admin': token },

@@ -1,6 +1,7 @@
 // OpenAI Realtime session unit tests. The provider socket is an in-memory fake
 // — OpenAI Realtime is a paid API and nothing here may reach it.
 
+import { sharedGate } from './helpers/sharedDevice.js';
 import type { VoiceCall } from '../src/audio/voiceCall.js';
 import { describe, test, expect, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
@@ -688,7 +689,9 @@ describe('one conversation with the chat', () => {
       arguments: '{}',
     });
     await vi.waitFor(() => expect(link.lookBack).toHaveBeenCalledWith('chat-9', 'archived'));
-    await vi.waitFor(() => expect(link.checkStatus).toHaveBeenCalledWith('sess-1', 'chat-9'));
+    await vi.waitFor(() =>
+      expect(link.checkStatus).toHaveBeenCalledWith('sess-1', 'chat-9', { chat: true }),
+    );
     const outs = (): Array<{ result: string }> =>
       ws
         .ofType('conversation.item.create')
@@ -772,13 +775,13 @@ describe('a voice device session', () => {
   function deviceDeps(profiles: VoiceProfile[], extra: Partial<OpenAIRealtimeDeps> = {}) {
     const recent = new RecentVoices();
     const made = makeDeps({
-      device: {
-        prompt: () => 'SPOKEN ALOUD RULES',
+      gate: sharedGate({
+        trusted: () => false,
         profiles: () => profiles,
         guestPrompt: () => 'GUEST DEFAULT',
         embed,
         recent,
-      },
+      }),
       extra: ['SPOKEN ALOUD RULES'],
       link: fakeVoiceAgentLink({
         startContext: () => 'User: my bank balance is private',
@@ -816,8 +819,22 @@ describe('a voice device session', () => {
       ws.ofType('session.update')[i] as { session: { tools: Array<{ name: string }> } }
     ).session.tools.map((t) => t.name);
 
-  test('is told it is heard out loud, and keeps each voice for enrolment', async () => {
-    const { deps, last, recent } = deviceDeps([]);
+  test('with no voiceprints and not trusted, everyone is a guest: no history, no agent', async () => {
+    const { deps, last } = deviceDeps([]);
+    const ws = await open(openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps), last);
+    expect(instructions(ws, 0)).not.toContain('my bank balance is private');
+    expect(toolNames(ws, 0)).not.toContain(PASS_TO_AGENT_TOOL_NAME);
+    expect(toolNames(ws, 0)).not.toContain('chat_status');
+    expect(toolNames(ws, 0)).not.toContain('send_to_chat');
+  });
+
+  test('trusted by the owner: heard out loud with the chat, and each voice kept for enrolment', async () => {
+    const recent = new RecentVoices();
+    const { deps, last } = makeDeps({
+      gate: sharedGate({ embed, recent }),
+      extra: ['SPOKEN ALOUD RULES'],
+      link: fakeVoiceAgentLink({ startContext: () => 'User: my bank balance is private' }).link,
+    });
     const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     expect(instructions(ws, 0)).toContain('SPOKEN ALOUD RULES');
@@ -864,7 +881,7 @@ describe('a voice device session', () => {
     expect(told.indexOf('TOM PROMPT')).toBeLessThan(told.indexOf('my bank balance is private'));
     expect(instructions(ws, 1)).toContain('my bank balance is private');
     expect(toolNames(ws, 1)).toContain(PASS_TO_AGENT_TOOL_NAME);
-    expect(session.adapter.speakers.speaker?.name).toBe('Tom');
+    expect(session.gate.speaker?.name).toBe('Tom');
     ws.serverSend({
       type: 'conversation.item.input_audio_transcription.completed',
       item_id: 'i1',
@@ -884,7 +901,7 @@ describe('a voice device session', () => {
     const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     await speak(session, ws, 2000, 'i1', 0);
-    await vi.waitFor(() => expect(session.adapter.speakers.speaker?.name).toBe('Eleanor'));
+    await vi.waitFor(() => expect(session.gate.speaker?.name).toBe('Eleanor'));
     expect(instructions(ws, 1)).not.toContain('my bank balance is private');
     // No prompt of her own: the default for a person, with her name.
     expect(instructions(ws, 1)).toContain('You are speaking with Eleanor.');
@@ -912,7 +929,7 @@ describe('a voice device session', () => {
     const ws = await open(session, last);
     await speak(session, ws, 5000, 'i1', 0);
     await vi.waitFor(() => expect(ws.ofType('response.create')).toHaveLength(1));
-    expect(session.adapter.speakers.speaker).toBeNull();
+    expect(session.gate.speaker).toBeNull();
     ws.serverSend({
       type: 'response.function_call_arguments.done',
       name: PASS_TO_AGENT_TOOL_NAME,
@@ -930,6 +947,30 @@ describe('a voice device session', () => {
     expect(out.item.output).toContain('Refused');
   });
 
+  test('a reply a stranger asked for cannot act just because the owner has spoken since', async () => {
+    const passed: Array<{ request: string }> = [];
+    const { deps, last } = deviceDeps([TOM], {
+      link: fakeVoiceAgentLink({ passToAgent: (req) => passed.push(req) }).link,
+      toolbox: emptyToolbox(),
+    });
+    const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
+    const ws = await open(session, last);
+    await speak(session, ws, 5000, 'i1', 0);
+    await vi.waitFor(() => expect(ws.ofType('response.create')).toHaveLength(1));
+    await speak(session, ws, 1000, 'i2', 3000);
+    await vi.waitFor(() => expect(session.gate.speaker?.name).toBe('Tom'));
+    ws.serverSend({
+      type: 'response.function_call_arguments.done',
+      name: PASS_TO_AGENT_TOOL_NAME,
+      call_id: 'c1',
+      arguments: JSON.stringify({ request: "what is Tom's bank balance" }),
+    });
+    await vi.waitFor(() => expect(ws.ofType('conversation.item.create').length).toBeGreaterThan(0));
+    const out = ws.ofType('conversation.item.create').at(-1) as { item: { output: string } };
+    expect(out.item.output).toContain('Refused');
+    expect(passed).toHaveLength(0);
+  });
+
   test('words that land before the voiceprint wait for it: labelled right, kept for enrolment', async () => {
     let release: () => void = () => {};
     const slow = vi.fn(
@@ -940,13 +981,13 @@ describe('a voice device session', () => {
     );
     const recent = new RecentVoices();
     const { deps, last, timeline } = makeDeps({
-      device: {
-        prompt: () => '',
+      gate: sharedGate({
+        trusted: () => false,
         guestPrompt: () => 'GUEST DEFAULT',
         profiles: () => [TOM],
         embed: slow,
         recent,
-      },
+      }),
     });
     const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
@@ -968,7 +1009,8 @@ describe('a voice device session', () => {
     const ws = await open(session, last);
     ws.serverSend({ type: 'response.created' });
     await speak(session, ws, 1000, 'i1', 0);
-    await vi.waitFor(() => expect(session.adapter.speakers.speaker?.name).toBe('Tom'));
+    await vi.waitFor(() => expect(session.gate.speaker?.name).toBe('Tom'));
+    await session.adapter.speakers.pending('i1');
     expect(ws.ofType('response.create')).toHaveLength(0);
     ws.serverSend({ type: 'response.done', response: { status: 'cancelled' } });
     expect(ws.ofType('response.create')).toHaveLength(1);
@@ -977,28 +1019,28 @@ describe('a voice device session', () => {
   test("a voice below the account's threshold is not recognised", async () => {
     const near = axis(0).map((x, i) => (i === 1 ? 0.75 : x)); // cosine 0.8 to Tom
     const { deps, last } = makeDeps({
-      device: {
-        prompt: () => '',
+      gate: sharedGate({
+        trusted: () => false,
         guestPrompt: () => 'GUEST DEFAULT',
         profiles: () => [TOM],
         threshold: () => 0.85,
         embed: async () => near,
         recent: new RecentVoices(),
-      },
+      }),
     });
     const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     await speak(session, ws, 1000, 'i1', 0);
     await vi.waitFor(() => expect(ws.ofType('response.create')).toHaveLength(1));
-    expect(session.adapter.speakers.speaker).toBeNull();
+    expect(session.gate.speaker).toBeNull();
   });
 
-  test('a word too short to tell keeps the speaker and still gets its reply', async () => {
+  test('a word too short to tell keeps the speaker and still gets its reply, but cannot act', async () => {
     const { deps, last } = deviceDeps([TOM]);
     const session = openOpenAIRealtime(makeInit({ surfaceKind: 'device' }), deps);
     const ws = await open(session, last);
     await speak(session, ws, 1000, 'i1', 0);
-    await vi.waitFor(() => expect(session.adapter.speakers.speaker?.name).toBe('Tom'));
+    await vi.waitFor(() => expect(session.gate.speaker?.name).toBe('Tom'));
     embed.mockClear();
     ws.serverSend({
       type: 'input_audio_buffer.speech_started',
@@ -1010,7 +1052,10 @@ describe('a voice device session', () => {
     ws.serverSend({ type: 'input_audio_buffer.speech_stopped', item_id: 'i2', audio_end_ms: 3200 });
     await vi.waitFor(() => expect(ws.ofType('response.create')).toHaveLength(2));
     expect(embed).not.toHaveBeenCalled();
-    expect(session.adapter.speakers.speaker?.name).toBe('Tom');
+    expect(session.gate.speaker?.name).toBe('Tom');
+    expect(session.gate.acting).toBe('guest');
+    const refused = await session.callTool(PASS_TO_AGENT_TOOL_NAME, { request: 'open up' });
+    expect(refused.result).toContain('too short to tell');
   });
 });
 

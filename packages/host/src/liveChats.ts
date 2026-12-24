@@ -95,7 +95,7 @@ export class LiveChats {
     // Until the list is complete, a file holding only what happened since would
     // read as the whole list at the next start.
     if (!this.established) return;
-    writeFileAtomicSync(this.path, JSON.stringify({ chats: [...this.ids].sort() }), 0o600);
+    writeFileAtomicSync(this.path, JSON.stringify({ chats: [...this.ids].sort() }));
     this.logger.debug({ count: this.ids.size }, 'live-chats list written');
   }
 }

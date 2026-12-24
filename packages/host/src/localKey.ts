@@ -12,16 +12,16 @@
 // config lives, and be shared by anything that could read it — none of which is
 // true of a value generated on each start. So there is no env var for it. The
 // host generates one on every start, writes it beside the socket at
-// `~/.patch/local.key` mode 0600, and every caller on that host reads the file:
-// the children it launches are given only its path, because anything in their
-// launch config shows in the process list. The fixed
+// `~/.patch/local.key` mode 0600, and the CLI in a person's terminal reads
+// the file. A chat's agent is never handed it: it gets that chat's token. The fixed
 // path under `~/.patch` is what makes it findable without a discovery step.
 //
 // Rotating on each start is deliberate: a stale key from a previous run stops
 // working the moment the host it belonged to is gone.
 
 import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { privateDir } from '@patch/wire/private-dir';
 import { basename, dirname, join } from 'node:path';
 
 /** Where the key lives, beside the socket, under the host user's own HOME. */
@@ -31,8 +31,8 @@ export function localKeyPath(patchHome: string): string {
 
 /**
  * Mint this run's key and persist it at `<patchHome>/local.key` (mode 0600),
- * replacing whatever the previous run left. Returns the value to hand to
- * children and to the control server.
+ * replacing whatever the previous run left. Returns the value for the
+ * control server.
  *
  * The write is atomic-by-replacement via a temp file in the same directory, so
  * a reader never sees a half-written key: a CLI invoked mid-rotation either
@@ -42,7 +42,7 @@ export function localKeyPath(patchHome: string): string {
 export function mintLocalKey(patchHome: string): string {
   const key = randomBytes(32).toString('base64url');
   const path = localKeyPath(patchHome);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  privateDir(patchHome);
   const dir = dirname(path);
   const base = basename(path);
   // Temp files from earlier runs that died between create and rename. Named by
@@ -68,4 +68,35 @@ export function mintLocalKey(patchHome: string): string {
   }
   chmodSync(path, 0o600);
   return key;
+}
+
+/** Where the secret every chat's token is derived from lives. */
+export function chatTokenSecretPath(patchHome: string): string {
+  return join(patchHome, 'chat-token.secret');
+}
+
+/**
+ * The secret each chat's control-socket token is derived from (`control/caller.ts`): minted on the
+ * host's first start and kept at `<patchHome>/chat-token.secret` (mode 0600).
+ *
+ * Unlike the local key it is not rotated on each start. A chat's agent process outlives a host
+ * restart (spec/02 § Host restarts) holding its token in an environment nobody can rewrite, so a
+ * new secret would cut every running chat off from its own tools.
+ */
+export function chatTokenSecret(patchHome: string): Buffer {
+  const path = chatTokenSecretPath(patchHome);
+  privateDir(patchHome);
+  try {
+    writeFileSync(path, randomBytes(32), { mode: 0o600, flag: 'wx' });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+  }
+  chmodSync(path, 0o600);
+  const secret = readFileSync(path);
+  if (secret.length !== 32) {
+    throw new Error(
+      `${path} is not a 32-byte secret. Remove it and start the host again; chats already running must be restarted to get a new token.`,
+    );
+  }
+  return secret;
 }

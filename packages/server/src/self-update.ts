@@ -7,6 +7,11 @@
 // shell — copies the release in, swaps `current`, restarts the unit and waits
 // for /api/healthz to report the new commit.
 //
+// What is installed is decided by the signed manifest in downloads/ alone: its
+// signature is checked on every read, and the tarball is unpacked only once it
+// hashes to what that manifest says. A tarball no signed manifest names is
+// never installed, whoever put it there.
+//
 // The installer restarts this process, so it cannot run inside it: systemd
 // would stop it with the rest of the unit halfway through. It runs as a
 // transient unit of its own (`systemd-run --user --wait`), its output appended
@@ -28,7 +33,9 @@ import { mkdir, open, readdir, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { parseChecksum, readMirrorState, sha256File } from './release-mirror.js';
+import { checkReleaseFile, compareVersions, RELEASE_PUBLIC_KEY } from '@patch/auth';
+import type { ReleaseManifest } from '@patch/auth';
+import { readServedRelease, sha256File } from './release-mirror.js';
 import type { UpdateControl } from './update-control.js';
 
 /**
@@ -55,19 +62,7 @@ export function readRestartTarget(
   return version === running ? null : version;
 }
 
-function parse(v: string): [number, number, number] | null {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-}
-
-/** Is `candidate` a newer release than `running`? Unparseable is never newer. */
-export function isNewer(candidate: string, running: string): boolean {
-  const a = parse(candidate);
-  const b = parse(running);
-  if (!a || !b) return false;
-  for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return a[i]! > b[i]!;
-  return false;
-}
+const SERVER_TARBALL = 'patch-server.tar.gz';
 
 /** How often a deferral that is still going is logged as an error, so a stuck update is never quiet. */
 export const DEFER_ALERT_EVERY_MS = 30 * 60 * 1000;
@@ -80,12 +75,13 @@ export type SelfUpdatePlan =
 /** What to do about a mirrored release. Pure, so the decisions can be tested. */
 export function planSelfUpdate(opts: {
   running: string;
+  /** The signed version of the mirrored release; a running version it cannot be compared with is never updated. */
   mirrored: string | null;
   tarballPresent: boolean;
   userUnit: boolean;
 }): SelfUpdatePlan {
   const { running, mirrored } = opts;
-  if (!mirrored || !isNewer(mirrored, running)) return { kind: 'current' };
+  if (!mirrored || (compareVersions(mirrored, running) ?? 0) <= 0) return { kind: 'current' };
   if (!opts.tarballPresent) {
     return { kind: 'manual', to: mirrored, why: 'the mirrored release carries no server tarball' };
   }
@@ -113,39 +109,36 @@ export interface SelfUpdaterOptions {
   control: Pick<UpdateControl, 'failedRelease' | 'failRelease' | 'updateAllRequestedAt'>;
   /** Runs the installer as the transient unit `unit`: resolves when it exits 0, rejects with why not. Replaced in tests. */
   launch?: (installer: string, home: string, unit: string) => Promise<void>;
+  /** The key releases must be signed with; the project's by default. Replaced in tests. */
+  publicKey?: string;
 }
 
 const execFileAsync = promisify(execFile);
 
 /**
  * Verify, then unpack: the one step between the mirrored files and anything that runs. The tarball must
- * match the checksum published beside it, and what it unpacks to must be the release asked for. Returns
- * the installer's path.
+ * be the file the signed release names, and what it unpacks to must be that release. Returns the
+ * installer's path.
  */
 async function unpackVerified(
-  downloadsDir: string,
+  tarball: string,
   into: string,
-  version: string,
+  release: ReleaseManifest,
 ): Promise<string> {
-  const dir = join(downloadsDir, 'server-release');
-  const tarball = join(dir, 'patch-server.tar.gz');
-  const want = parseChecksum(await readFile(join(dir, 'patch-server.tar.gz.sha256'), 'utf8'));
-  if ((await sha256File(tarball)) !== want) {
-    throw new Error('the mirrored server release does not match its published checksum');
-  }
+  checkReleaseFile(release, SERVER_TARBALL, await sha256File(tarball));
   await rm(into, { recursive: true, force: true });
   await mkdir(into, { recursive: true });
   await execFileAsync('tar', ['-xzf', tarball, '-C', into]);
   const dirs = await readdir(into);
   if (dirs.length !== 1)
     throw new Error(`expected one release in the tarball, found ${dirs.length}`);
-  const release = join(into, dirs[0]!);
+  const unpacked = join(into, dirs[0]!);
   const built = (
-    JSON.parse(await readFile(join(release, 'build-info.json'), 'utf8')) as { version?: unknown }
+    JSON.parse(await readFile(join(unpacked, 'build-info.json'), 'utf8')) as { version?: unknown }
   ).version;
-  if (built !== version)
-    throw new Error(`the mirrored release is ${String(built)}, not ${version}`);
-  return join(release, 'install');
+  if (built !== release.version)
+    throw new Error(`the mirrored release is ${String(built)}, not ${release.version}`);
+  return join(unpacked, 'install');
 }
 
 /** What the installer said last, in one line: only its own `install:` lines pass. */
@@ -229,7 +222,8 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void>
   const told = new Set<string>();
   // Per release waiting on a call: when it first waited, and when it was last said.
   const deferred = new Map<string, { since: number; alertedAt: number }>();
-  const tarball = join(opts.downloadsDir, 'server-release', 'patch-server.tar.gz');
+  const publicKey = opts.publicKey ?? RELEASE_PUBLIC_KEY;
+  const tarball = join(opts.downloadsDir, 'server-release', SERVER_TARBALL);
 
   let starting = false;
   // The request a repair of an unrestarted install was last run for.
@@ -247,14 +241,15 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void>
 
   return async () => {
     if (starting) return;
-    const mirrored = readMirrorState(opts.downloadsDir, opts.log)?.version ?? null;
+    const release = await readServedRelease(opts.downloadsDir, publicKey);
+    if (!release) return;
     // A failure is held for the release it happened to: a newer one is a fresh try.
     const failed = opts.control.failedRelease();
-    if (failed?.version === mirrored) return;
+    if (failed?.version === release.version) return;
     if (failed) opts.control.failRelease(null);
     const plan = planSelfUpdate({
       running: opts.running,
-      mirrored,
+      mirrored: release.version,
       tarballPresent: existsSync(tarball),
       userUnit: runsAsUserUnit(),
     });
@@ -296,7 +291,7 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void>
     const updates = join(opts.home, 'updates');
     starting = true;
     try {
-      const installer = await unpackVerified(opts.downloadsDir, updates, plan.to);
+      const installer = await unpackVerified(tarball, updates, release);
       const unit = `patch-server-update-${plan.to.replace(/\./g, '-')}-${now()}`;
       opts.log(
         `self-update: installing release ${plan.to} over ${opts.running}; ` +

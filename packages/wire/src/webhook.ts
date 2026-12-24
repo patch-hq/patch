@@ -224,7 +224,17 @@ export function webhookPreset(id: string | undefined): WebhookPreset | undefined
 /** Why a request was turned away; the editor words each in plain language. */
 export const WebhookRejection = z
   .object({
-    code: z.enum(['missing', 'mismatch', 'stale', 'malformed', 'no-secret']),
+    code: z.enum([
+      'missing',
+      'mismatch',
+      'stale',
+      'malformed',
+      'no-secret',
+      /** A secret was offered outside the address's handshake window. */
+      'handshake-closed',
+      /** The address already remembers as many deliveries as it can hold. */
+      'replay-memory-full',
+    ]),
     /** The header, query or body name the code is about. */
     field: z.string().optional(),
   })
@@ -291,6 +301,8 @@ export const WebhookAddress = z
     groups: z.array(z.string().min(1)).optional(),
     /** The secret before the last rotation, still accepted until `until` (epoch ms). */
     previousSecret: PreviousSecret.optional(),
+    /** Until when (epoch ms) a `saveSecret` handshake may hand over the secret. Absent: it may not. */
+    handshakeUntil: z.number().int().optional(),
     createdAt: z.number().int(),
     updatedAt: z.number().int(),
   })
@@ -312,6 +324,24 @@ export const WebhookAddressPatch = z
   })
   .strict();
 export type WebhookAddressPatch = z.infer<typeof WebhookAddressPatch>;
+
+/** How long an address takes a `saveSecret` handshake for, from when it is made or re-armed. */
+export const HANDSHAKE_WINDOW_MS = 15 * 60_000;
+
+/**
+ * Whether an address can tell a delivery sent again from a new one. It can when its check signs a
+ * timestamp and sets how old one may be: each delivery is then remembered until it would be refused
+ * as stale. Any other check has nothing that ends a delivery's life, so a copy of a genuine request
+ * is taken as another genuine request.
+ */
+export function replayOf(check: WebhookCheck): 'remembered' | 'undetectable' {
+  return check.type === 'signature' &&
+    check.timestamp !== undefined &&
+    check.tolerance !== undefined &&
+    (check.content ?? '{body}').includes('{timestamp}')
+    ? 'remembered'
+    : 'undetectable';
+}
 
 /** How long a rotated-out secret keeps working. */
 export const KEEP_OLD_FOR = ['none', '1h', '24h', '7d'] as const;
@@ -372,8 +402,8 @@ export const WebhookGroupMembers = z
   .strict();
 export type WebhookGroupMembers = z.infer<typeof WebhookGroupMembers>;
 
-/** What became of one logged request: it passed, was turned away, or was a sender's handshake. */
-export const WebhookRequestOutcome = z.enum(['accepted', 'rejected', 'handshake']);
+/** What became of one logged request: it passed, was turned away, was a sender's handshake, or was a delivery already taken. */
+export const WebhookRequestOutcome = z.enum(['accepted', 'rejected', 'handshake', 'duplicate']);
 export type WebhookRequestOutcome = z.infer<typeof WebhookRequestOutcome>;
 
 /** A job or chat a request reached: its filter passed. */
@@ -469,5 +499,6 @@ export type WebhookSubscription = z.infer<typeof WebhookSubscription>;
 export const WebhookSubscriptionRow = WebhookSubscription.extend({
   chatId: z.string().min(1),
   expiresAt: z.number().int().optional(),
+  outsideAccess: z.enum(['granted', 'upgrade']).optional(),
 }).strict();
 export type WebhookSubscriptionRow = z.infer<typeof WebhookSubscriptionRow>;

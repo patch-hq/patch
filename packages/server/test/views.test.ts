@@ -12,7 +12,7 @@ import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { applyPatch } from '../src/views/jsonpatch.js';
-import { isRelayablePath } from '../src/api-rpc-bridge.js';
+import { ROUTES } from '../src/caller/routes.js';
 
 const DOC = {
   heading: 'Which names?',
@@ -56,6 +56,12 @@ describe('views', () => {
     const built = await buildAll({ logger: false, registry, hostLink });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/tmp/chat2' });
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     const bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-test',
@@ -79,8 +85,9 @@ describe('views', () => {
     return { built, hostLink, headers, agent, json, setViews };
   }
 
-  it('relays the agent path through the host API bridge', () => {
-    expect(isRelayablePath('/api/views/agent')).toBe(true);
+  it('opens the agent route to a host, and no other view route', () => {
+    expect(ROUTES['POST /api/views/agent']).toContain('host');
+    expect(ROUTES['GET /api/views']).not.toContain('host');
   });
 
   it('refuses unauthenticated calls', async () => {
@@ -261,7 +268,7 @@ describe('views', () => {
     expect(inputs).toHaveLength(1);
     const ev = inputs[0]!.event as Extract<WireEvent, { type: 'chat.input' }>;
     expect(ev.chatId).toBe('c1');
-    expect(ev.source).toEqual({ kind: 'view', viewId: v.id });
+    expect(ev.source).toEqual({ kind: 'view', viewId: v.id, name: 'Names' });
     expect(ev.message).toContain('a "Alder": yes');
     expect(ev.message).toContain('b "Birch": no verdict — note: too plain');
 

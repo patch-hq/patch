@@ -12,8 +12,9 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
-import { authed } from '../http/authed.js';
-import { knownChat } from './shared.js';
+import { senderOf } from '../caller/caller.js';
+import { called } from '../http/authed.js';
+import { chatToChange } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 interface Relay<B> {
@@ -24,12 +25,14 @@ interface Relay<B> {
   /** Why the chat's current state refuses this, as a status and a body. */
   refuse?: (row: ChatSummary, body: B) => { status: number; body: object } | null;
   frame: (chatId: string, body: B) => WireEvent;
+  /** Answer 503 when the frame could not be sent, for an action nothing else would report lost. */
+  mustSend?: boolean;
 }
 
 function relay<B = undefined>(app: FastifyInstance, deps: ChatRoutesDeps, spec: Relay<B>): void {
   app.post(
     spec.path,
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+    called<{ Params: { id: string } }>(async (req, reply, caller) => {
       let body = undefined as B;
       if (spec.body) {
         const parsed = spec.body.safeParse(req.body);
@@ -43,11 +46,14 @@ function relay<B = undefined>(app: FastifyInstance, deps: ChatRoutesDeps, spec: 
         }
         body = parsed.data;
       }
-      const row = await knownChat(deps, reply, req.params.id);
+      const row = await chatToChange(deps, req, reply, caller, req.params.id);
       if (!row) return reply;
       const refusal = spec.refuse?.(row, body);
       if (refusal) return reply.code(refusal.status).send(refusal.body);
-      deps.hostLink.send(auth.surfaceId, spec.frame(req.params.id, body));
+      const sent = deps.hostLink.send(senderOf(caller), spec.frame(req.params.id, body));
+      if (!sent && spec.mustSend) {
+        return reply.code(503).send({ error: "This chat's host is offline." });
+      }
       return reply.code(200).send({ ok: true });
     }),
   );
@@ -148,6 +154,17 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
     path: '/api/chats/:id/todos',
     body: z.object({ todos: z.array(TodoItem) }).strict(),
     frame: (chatId, b) => ({ type: 'chat.todos_request', chatId, todos: b.todos }),
+  });
+  // A person trusts the chat's folder: account callers only, so no host or agent reaches it.
+  relay(app, deps, {
+    path: '/api/chats/:id/trust-folder',
+    mustSend: true,
+    frame: (chatId) => ({ type: 'chat.trust_folder_request', chatId }),
+  });
+  relay(app, deps, {
+    path: '/api/chats/:id/untrust-folder',
+    mustSend: true,
+    frame: (chatId) => ({ type: 'chat.untrust_folder_request', chatId }),
   });
   relay(app, deps, {
     path: '/api/chats/:id/rename',

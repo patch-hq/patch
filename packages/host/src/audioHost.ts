@@ -1,4 +1,4 @@
-// The host's audio server (voice sessions on :3003/audio/<sessionId>).
+// The host's audio server (voice sessions at /audio/<sessionId> on a private Unix socket).
 
 import { prompts } from './promptStore.js';
 import { join } from 'node:path';
@@ -59,7 +59,7 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
   const { config, settings, speech, daemon, providerKeys, chatVoice, speakerId, emit } = deps;
   const server = await startAudioServer({
     ...(deps.geminiWsCtor ? { geminiWsCtor: deps.geminiWsCtor } : {}),
-    port: config.audio.port,
+    socketPath: config.audio.socketPath,
     logger: deps.logger.child({ component: 'audio' }),
     accountPublicKey: deps.accountPublicKey,
     whisper: speech.stt.whisper,
@@ -92,15 +92,15 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     getVoiceTones: () => settings.voiceTones,
     getVoiceCatalog: (provider) => deps.voiceCatalog.entry(provider),
     getDeviceDictation: () => settings.deviceDictation,
-    geminiApiKey: () => providerKeys.get('gemini'),
-    groqApiKey: () => providerKeys.get('groq'),
-    anthropicApiKey: () => providerKeys.get('anthropic'),
+    geminiApiKey: providerKeys.source('gemini'),
+    groqApiKey: providerKeys.source('groq'),
+    anthropicApiKey: providerKeys.source('anthropic'),
     anthropicWorkspaceId: () => providerKeys.anthropicWorkspace(),
     claudeSubscription: deps.claudeSubscription,
-    deepgramApiKey: () => providerKeys.get('deepgram'),
+    deepgramApiKey: providerKeys.source('deepgram'),
     ...(speech.stt.liveRecognizer ? { liveRecognizer: speech.stt.liveRecognizer } : {}),
-    openaiApiKey: () => providerKeys.get('openai'),
-    elevenLabsApiKey: () => providerKeys.get('elevenlabs'),
+    openaiApiKey: providerKeys.source('openai'),
+    elevenLabsApiKey: providerKeys.source('elevenlabs'),
     elevenLabsAgents: new ElevenLabsAgentRegistry(
       join(config.patchHome, 'elevenlabs-agents.json'),
       deps.logger,
@@ -111,8 +111,9 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     getCallCostLimits: () => settings.callCostLimits,
     managerVoice: deps.managerVoice,
     voiceToolbox: deps.voiceToolbox,
-    // A device is heard by whoever is in the room.
+    // A voice device or a screen is heard by whoever is in the room.
     deviceVoice: () => ({
+      trusted: (surfaceId) => settings.voiceTrustedDevices.includes(surfaceId),
       profiles: () => settings.voiceProfiles,
       guestPrompt: () => prompts.text('voice.guest'),
       threshold: () => settings.voiceMatchThreshold,

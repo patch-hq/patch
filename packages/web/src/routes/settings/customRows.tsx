@@ -39,7 +39,7 @@ import { ProviderAccounts, AcpAgents } from './ProvidersRows.js';
 import { ClaudeSettingsEditor, ProviderOwnSettings } from './ProviderSettingsGroups.js';
 import { ReportProblemGroups } from './ReportProblemGroups.js';
 import { ConnectionRows } from './ConnectionRows.js';
-import { ServerBackupsRows, ServerInfoRows, ServerMoveRow } from './ServerRows.js';
+import { ServerInfoRows, ServerMoveRow } from './ServerRows.js';
 import { ProviderKeysRows } from './ServicesRows.js';
 import { ShortcutsGroups } from './ShortcutsGroups.js';
 import { SpeakersRows } from './SpeakersRows.js';
@@ -60,7 +60,6 @@ export const CUSTOM_ROWS = {
   'acp-agents': { group: AcpAgents },
 
   'server-info': ServerInfoRows,
-  'server-backups': ServerBackupsRows,
   'server-move': { group: ServerMoveRow },
   'server-connection': ConnectionRows,
 

@@ -1,5 +1,6 @@
 // The MCP servers' tools on a voice call (spec/07 § Voice tools), against a real
 // MCP server and the real SDK client joined by an in-memory transport.
+import { SpeakerGate } from '../src/audio/deviceVoice.js';
 import { describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -158,6 +159,7 @@ describe('a call through MCP', () => {
     const { toolbox } = setup([config({ voiceOff: ['TurnOff'] })], ['timers']);
     const l = link();
     const call = new VoiceAgentCall({
+      gate: SpeakerGate.unwired('web', 'surface-1'),
       link: l,
       toolbox,
       sessionId: 's',
@@ -183,6 +185,7 @@ describe('a call through MCP', () => {
   it("turns a group of Patch's own tools off for the voice", async () => {
     const { toolbox } = setup([], ['chats']);
     const call = new VoiceAgentCall({
+      gate: SpeakerGate.unwired('web', 'surface-1'),
       link: link(),
       toolbox,
       sessionId: 's',
@@ -214,6 +217,7 @@ describe('a tool a provider cannot take', () => {
     );
     const errors: string[] = [];
     const call = new VoiceAgentCall({
+      gate: SpeakerGate.unwired('web', 'surface-1'),
       link: link(),
       toolbox,
       sessionId: 's',
@@ -243,6 +247,7 @@ describe('a server changing its tools during a call', () => {
     const { state, toolbox } = setup([config()]);
     const errors: string[] = [];
     const call = new VoiceAgentCall({
+      gate: SpeakerGate.unwired('web', 'surface-1'),
       link: link(),
       toolbox,
       sessionId: 's',

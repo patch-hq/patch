@@ -49,6 +49,8 @@ export interface RequestOptions {
   method?: string;
   /** Sent as JSON. */
   body?: unknown;
+  /** Sent as well as the credential. */
+  headers?: Record<string, string>;
   /** Sent as multipart/form-data. */
   form?: { fields?: Record<string, string>; parts: UploadPart[] };
   signal?: AbortSignal | undefined;
@@ -111,7 +113,7 @@ function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<
 }
 
 async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {
-  const headers = new Headers();
+  const headers = new Headers(init.headers);
   const credential = credentialPlatform().load();
   if (credential) headers.set('authorization', `Bearer ${credential}`);
   let body: RequestBody | null = null;

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { judgeRead, judgeSearch, judgeStatus } from '@patch/wire/control';
 import type { Daemon } from '../chatRunner.js';
+import { callerChat } from './caller.js';
 import { refuse } from './errors.js';
 import type { WebhooksClient } from '../webhooksRemote.js';
 import type { RouteKit } from './kit.js';
@@ -24,19 +25,23 @@ export function registerJudge(app: FastifyInstance, kit: RouteKit, deps: JudgeDe
     return parent;
   };
 
-  kit.route(app, judgeSearch, ({ body }) => ({
-    ok: true,
-    ...daemon.goals.reads.search(body.chatId, judged(body.chatId), body.query),
-  }));
+  kit.route(app, judgeSearch, ({ body, req }) => {
+    const judge = callerChat(req);
+    return { ok: true, ...daemon.goals.reads.search(judge, judged(judge), body.query) };
+  });
 
-  kit.route(app, judgeRead, ({ body }) => ({
-    ok: true,
-    ...daemon.goals.reads.read(body.chatId, judged(body.chatId), body.fromSeq, body.limit),
-  }));
+  kit.route(app, judgeRead, ({ body, req }) => {
+    const judge = callerChat(req);
+    return {
+      ok: true,
+      ...daemon.goals.reads.read(judge, judged(judge), body.fromSeq, body.limit),
+    };
+  });
 
-  kit.route(app, judgeStatus, async ({ query }) => {
-    const chatId = judged(query.chatId);
-    const held = (await callWebhooks(webhooks, 'subscriptions', chatId, {})) as object;
+  kit.route(app, judgeStatus, async ({ req }) => {
+    const chatId = judged(callerChat(req));
+    const restricted = daemon.permissionMode.restrictedNow(chatId);
+    const held = (await callWebhooks(webhooks, 'subscriptions', chatId, {}, restricted)) as object;
     return { ok: true, ...daemon.goals.reads.status(chatId), ...held };
   });
 }

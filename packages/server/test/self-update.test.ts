@@ -3,36 +3,26 @@
 // is under test is when an install starts, what it runs, and what is said when
 // it cannot.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import {
-  DEFER_ALERT_EVERY_MS,
-  createSelfUpdater,
-  isNewer,
-  planSelfUpdate,
-} from '../src/self-update.js';
+import { DEFER_ALERT_EVERY_MS, createSelfUpdater, planSelfUpdate } from '../src/self-update.js';
 import { UpdateControl } from '../src/update-control.js';
+import { builtRelease, releaseSigner, type ReleaseSigner } from './helpers/signed-release.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-
-describe('isNewer', () => {
-  it('compares releases numerically, part by part', () => {
-    expect(isNewer('1.1.4', '1.0.2576')).toBe(true);
-    expect(isNewer('1.0.10', '1.0.9')).toBe(true);
-    expect(isNewer('1.0.9', '1.0.10')).toBe(false);
-    expect(isNewer('1.1.4', '1.1.4')).toBe(false);
-  });
-  it('never calls something it cannot read newer', () => {
-    expect(isNewer('dev', '1.0.0')).toBe(false);
-    expect(isNewer('1.1.4', 'dev')).toBe(false);
-  });
-});
 
 describe('planSelfUpdate', () => {
   const base = { running: '1.1.4', tarballPresent: true, userUnit: true };
@@ -40,6 +30,18 @@ describe('planSelfUpdate', () => {
     expect(planSelfUpdate({ ...base, mirrored: null })).toEqual({ kind: 'current' });
     expect(planSelfUpdate({ ...base, mirrored: '1.1.4' })).toEqual({ kind: 'current' });
     expect(planSelfUpdate({ ...base, mirrored: '1.1.3' })).toEqual({ kind: 'current' });
+  });
+  it('compares versions numerically, part by part', () => {
+    expect(planSelfUpdate({ ...base, running: '1.0.9', mirrored: '1.0.10' }).kind).toBe('install');
+    expect(planSelfUpdate({ ...base, running: '1.0.10', mirrored: '1.0.9' }).kind).toBe('current');
+    expect(planSelfUpdate({ ...base, running: '1.0.2576', mirrored: '1.1.4' }).kind).toBe(
+      'install',
+    );
+  });
+  it('never updates a server whose own version it cannot read', () => {
+    expect(planSelfUpdate({ ...base, running: 'dev', mirrored: '1.1.5' })).toEqual({
+      kind: 'current',
+    });
   });
   it('installs a newer release when it runs as a user unit', () => {
     expect(planSelfUpdate({ ...base, mirrored: '1.1.5' })).toEqual({
@@ -59,6 +61,15 @@ describe('createSelfUpdater', () => {
   let home: string;
   let downloads: string;
   const env = { ...process.env };
+  let keys: string;
+  let signer: ReleaseSigner;
+  beforeAll(() => {
+    keys = mkdtempSync(join(tmpdir(), 'patch-self-update-keys-'));
+    signer = releaseSigner(keys);
+  });
+  afterAll(() => {
+    rmSync(keys, { recursive: true, force: true });
+  });
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'patch-self-update-'));
@@ -77,23 +88,30 @@ describe('createSelfUpdater', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  /** A mirrored release `version`, its server tarball holding an installer. */
-  function mirror(version: string, built = version) {
+  /** A server tarball holding an installer, built as `version`. */
+  function tarball(version: string): Buffer {
     const src = join(home, 'src', `patch-server-${version}`);
     mkdirSync(src, { recursive: true });
     writeFileSync(join(src, 'install'), '#!/bin/sh\n');
-    writeFileSync(join(src, 'build-info.json'), JSON.stringify({ version: built }));
+    writeFileSync(join(src, 'build-info.json'), JSON.stringify({ version }));
+    const out = join(home, 'src', `${version}.tar.gz`);
+    execFileSync('tar', ['-czf', out, '-C', join(home, 'src'), `patch-server-${version}`]);
+    return readFileSync(out);
+  }
+
+  /** The downloads folder as the mirror leaves it for a signed release `version`. */
+  async function mirror(
+    version: string,
+    { built = version, sign = signer }: { built?: string; sign?: ReleaseSigner } = {},
+  ) {
+    const files = await sign.sign(builtRelease(version, tarball(built)), version);
     mkdirSync(join(downloads, 'server-release'), { recursive: true });
-    const tarball = join(downloads, 'server-release', 'patch-server.tar.gz');
-    execFileSync('tar', ['-czf', tarball, '-C', join(home, 'src'), `patch-server-${version}`]);
     writeFileSync(
-      `${tarball}.sha256`,
-      `${createHash('sha256').update(readFileSync(tarball)).digest('hex')}  patch-server.tar.gz\n`,
+      join(downloads, 'server-release', 'patch-server.tar.gz'),
+      files['patch-server.tar.gz']!,
     );
-    writeFileSync(
-      join(downloads, 'release-mirror.json'),
-      JSON.stringify({ tag: `dev-${version}`, version, mirroredAt: '2026-10-16T00:00:00Z' }),
-    );
+    writeFileSync(join(downloads, 'release.json'), files['release.json']!);
+    writeFileSync(join(downloads, 'release.json.sig'), files['release.json.sig']!);
   }
 
   function updater(
@@ -112,6 +130,7 @@ describe('createSelfUpdater', () => {
       home,
       downloadsDir: downloads,
       running: '1.1.4',
+      publicKey: signer.publicKey,
       control,
       log: (m) => logs.push(m),
       logError: (m) => errors.push(m),
@@ -124,7 +143,7 @@ describe('createSelfUpdater', () => {
   }
 
   it('runs the newer release’s own installer against this home, and says where to watch', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const { check, launches, logs } = updater();
     await check();
     expect(launches).toHaveLength(1);
@@ -134,7 +153,7 @@ describe('createSelfUpdater', () => {
   });
 
   it('waits while a voice call is live, then installs once it ends', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     let inCall = true;
     const { check, launches, logs } = updater({ busy: () => inCall });
     await check();
@@ -148,7 +167,7 @@ describe('createSelfUpdater', () => {
   });
 
   it('says so loudly, repeatedly, while a call keeps the update waiting, and never installs under it', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     let t = 0;
     const { check, launches, errors } = updater({ busy: () => true, now: () => t });
     await check();
@@ -166,7 +185,7 @@ describe('createSelfUpdater', () => {
   });
 
   it('leaves a current server alone', async () => {
-    mirror('1.1.4');
+    await mirror('1.1.4');
     const { check, launches, logs } = updater();
     await check();
     expect(launches).toHaveLength(0);
@@ -180,7 +199,7 @@ describe('createSelfUpdater', () => {
   };
 
   it('a release that fails is recorded with why, and not tried again on its own', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const { check, errors, control } = updater({ launch: fails });
     await check();
     await check();
@@ -193,17 +212,17 @@ describe('createSelfUpdater', () => {
   });
 
   it('is tried again when a newer release arrives, and the old failure is gone', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const { check, launches, control } = updater({ launch: fails });
     await check();
-    mirror('1.1.6');
+    await mirror('1.1.6');
     await check();
     expect(control.failedRelease()?.version).toBe('1.1.6');
     expect(launches).toHaveLength(0);
   });
 
   it('is tried again when someone presses Update everything', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     let fail = true;
     const { check, launches, control } = updater({
       launch: async (installer, h, unit) => {
@@ -221,7 +240,7 @@ describe('createSelfUpdater', () => {
   });
 
   it('a failure ends the update-everything request that led to it', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const control = new UpdateControl({ dataDir: home });
     control.requestUpdateAll();
     expect(control.updateAllPending()).toBe(true);
@@ -236,7 +255,7 @@ describe('createSelfUpdater', () => {
   }
 
   it('a launch that fails with current still on the running release was refused before the switch', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     current('1.1.4');
     const { check, errors, control } = updater({ launch: fails });
     await check();
@@ -245,7 +264,7 @@ describe('createSelfUpdater', () => {
   });
 
   it('a launch that fails with current on the new release is the restart: nothing is recorded', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const { check, errors, control } = updater({
       launch: async () => {
         current('1.1.5');
@@ -258,7 +277,7 @@ describe('createSelfUpdater', () => {
   });
 
   it('a check that runs with current already on the new release: the restart never happened, and it is not installed again', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const { check, errors, launches, control } = updater({
       launch: async (installer, h, unit) => {
         launches.push({ installer, home: h, unit });
@@ -278,7 +297,7 @@ describe('createSelfUpdater', () => {
   });
 
   it('a person asking again repairs an install that was never restarted: one new launch, and automatic checks launch none', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const control = new UpdateControl({ dataDir: home });
     const { check, launches } = updater({
       control,
@@ -307,7 +326,7 @@ describe('createSelfUpdater', () => {
   });
 
   it('a request made during a call is used up by the launch after it, not by the checks that wait', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const control = new UpdateControl({ dataDir: home });
     let inCall = false;
     const { check, launches } = updater({
@@ -340,7 +359,7 @@ describe('createSelfUpdater', () => {
   });
 
   it('whatever failed, the reason is one short line without control characters', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const { check, control } = updater({
       launch: async () => {
         throw new Error(
@@ -355,7 +374,7 @@ describe('createSelfUpdater', () => {
   });
 
   it('an installer that finishes without this server being restarted is reported on the next check', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const { check, launches, control } = updater({
       launch: async (installer, h, unit) => {
         launches.push({ installer, home: h, unit });
@@ -373,7 +392,7 @@ describe('createSelfUpdater', () => {
 
   it('a server that is not a user unit is told what to run, once', async () => {
     delete process.env.INVOCATION_ID;
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const { check, launches, logs } = updater();
     await check();
     await check();
@@ -383,7 +402,7 @@ describe('createSelfUpdater', () => {
   });
 
   it('a launch that fails is logged loudly, not thrown', async () => {
-    mirror('1.1.5');
+    await mirror('1.1.5');
     const { check, errors } = updater({
       launch: async () => {
         throw new Error('systemd-run: not found');
@@ -393,20 +412,50 @@ describe('createSelfUpdater', () => {
     expect(errors[0]).toMatch(/self-update FAILED.*systemd-run: not found/);
   });
 
-  it('does not unpack a tarball that does not match its checksum, and runs nothing', async () => {
-    mirror('1.1.5');
-    writeFileSync(
-      join(downloads, 'server-release', 'patch-server.tar.gz.sha256'),
-      `${'0'.repeat(64)}  x\n`,
-    );
-    const { check, launches, control } = updater();
-    await check();
-    expect(launches).toHaveLength(0);
-    expect(control.failedRelease()?.reason).toMatch('does not match its published checksum');
+  describe('installs only what the release key signed', () => {
+    it('a tarball that is not the one the signed release names is not unpacked, and it says why', async () => {
+      await mirror('1.1.5');
+      writeFileSync(join(downloads, 'server-release', 'patch-server.tar.gz'), tarball('6.6.6'));
+      const { check, launches, errors, control } = updater();
+      await check();
+      expect(launches).toHaveLength(0);
+      expect(control.failedRelease()?.reason).toMatch(
+        'patch-server.tar.gz does not match release 1.1.5',
+      );
+      expect(errors[0]).toMatch(/self-update FAILED.*does not match release 1\.1\.5/);
+      expect(existsSync(join(home, 'updates'))).toBe(false);
+    });
+
+    it('a tarball left in the folder with no signed release beside it is never installed', async () => {
+      mkdirSync(join(downloads, 'server-release'), { recursive: true });
+      writeFileSync(join(downloads, 'server-release', 'patch-server.tar.gz'), tarball('1.1.5'));
+      writeFileSync(
+        join(downloads, 'server-release', 'patch-server.tar.gz.sha256'),
+        'the checksum beside it is not read',
+      );
+      const { check, launches, logs } = updater();
+      await check();
+      expect(launches).toHaveLength(0);
+      expect(logs).toHaveLength(0);
+    });
+
+    it('a release in the folder signed with another key is refused out loud', async () => {
+      await mirror('1.1.5', { sign: releaseSigner(mkdtempSync(join(keys, 'other-'))) });
+      const { check, launches } = updater();
+      await expect(check()).rejects.toThrow(/not signed by the Patch release key/);
+      expect(launches).toHaveLength(0);
+    });
+
+    it('a signed release older than the one running is not installed', async () => {
+      await mirror('1.1.3');
+      const { check, launches } = updater();
+      await check();
+      expect(launches).toHaveLength(0);
+    });
   });
 
-  it('does not run a release that is not the one mirrored', async () => {
-    mirror('1.1.5', '1.1.3');
+  it('does not run a release that is not the one the manifest names', async () => {
+    await mirror('1.1.5', { built: '1.1.3' });
     const { check, launches, control } = updater();
     await check();
     expect(launches).toHaveLength(0);
@@ -432,7 +481,7 @@ exit ${code}
     }
 
     it('the installer’s own reason, and only this run’s, reaches the failure', async () => {
-      mirror('1.1.5');
+      await mirror('1.1.5');
       mkdirSync(join(home, 'logs'), { recursive: true });
       writeFileSync(
         join(home, 'logs', 'update.log'),
@@ -447,6 +496,7 @@ exit ${code}
         home,
         downloadsDir: downloads,
         running: '1.1.4',
+        publicKey: signer.publicKey,
         control,
         log: () => undefined,
         logError: () => undefined,
@@ -462,7 +512,7 @@ exit ${code}
     });
 
     it('what reaches Updates is one line, without control characters, and capped', async () => {
-      mirror('1.1.5');
+      await mirror('1.1.5');
       mkdirSync(join(home, 'logs'), { recursive: true });
       fakeSystemdRun(`install: \u001b[31m${'x'.repeat(500)}`, 1);
       const control = new UpdateControl({ dataDir: null });
@@ -470,6 +520,7 @@ exit ${code}
         home,
         downloadsDir: downloads,
         running: '1.1.4',
+        publicKey: signer.publicKey,
         control,
         log: () => undefined,
         logError: () => undefined,
@@ -480,7 +531,7 @@ exit ${code}
     });
 
     it('an earlier run’s reason is never taken for this one', async () => {
-      mirror('1.1.5');
+      await mirror('1.1.5');
       mkdirSync(join(home, 'logs'), { recursive: true });
       writeFileSync(join(home, 'logs', 'update.log'), 'install: an older run refused it\n');
       fakeSystemdRun('tar: a line of no use', 1);
@@ -489,6 +540,7 @@ exit ${code}
         home,
         downloadsDir: downloads,
         running: '1.1.4',
+        publicKey: signer.publicKey,
         control,
         log: () => undefined,
         logError: () => undefined,
@@ -497,7 +549,7 @@ exit ${code}
     });
 
     it('a systemd-run that fails before the installer says why in its own words', async () => {
-      mirror('1.1.5');
+      await mirror('1.1.5');
       fakeSystemdRun('', 1);
       writeFileSync(
         join(home, 'bin', 'systemd-run'),
@@ -508,6 +560,7 @@ exit ${code}
         home,
         downloadsDir: downloads,
         running: '1.1.4',
+        publicKey: signer.publicKey,
         control,
         log: () => undefined,
         logError: () => undefined,

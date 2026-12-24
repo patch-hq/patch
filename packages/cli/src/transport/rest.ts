@@ -44,11 +44,16 @@ export class RestClient {
     return h;
   }
 
-  async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ): Promise<T> {
     const url = this.base + path;
     const init: RequestInit = {
       method,
-      headers: this.headers(body !== undefined),
+      headers: { ...this.headers(body !== undefined), ...headers },
     };
     if (body !== undefined) init.body = JSON.stringify(body);
     const res = await this.fetchFn(url, init);
@@ -77,8 +82,8 @@ export class RestClient {
     return parsed as T;
   }
 
-  get<T>(path: string): Promise<T> {
-    return this.request<T>('GET', path);
+  get<T>(path: string, headers?: Record<string, string>): Promise<T> {
+    return this.request<T>('GET', path, undefined, headers);
   }
   post<T>(path: string, body?: unknown): Promise<T> {
     return this.request<T>('POST', path, body);

@@ -1,3 +1,5 @@
+import type { ChatSend } from '../chat-send.js';
+import type { Panel } from '../line.js';
 import type {
   ArtifactTabRef,
   AttachmentRef,
@@ -38,6 +40,10 @@ export interface Entry {
   errorCode?: string;
   /** What a `line` entry says, or what a user turn Patch started itself is (a trigger). */
   line?: SystemLine;
+  /** The chat that sent this message and what it said, when another chat did. */
+  from?: ChatSend;
+  /** The Pad, view or MCP app that wrote this message, when one did. */
+  panel?: Panel;
   tool?: string;
   toolArgs?: unknown;
   toolResult?: unknown;

@@ -21,6 +21,7 @@ export type ChatMenuItemId =
   | 'snooze'
   | 'hide'
   | 'show'
+  | 'untrust-folder'
   | 'archive'
   | 'move'
   | 'delete';
@@ -51,6 +52,8 @@ export interface ChatMenuState {
   hasThreads: boolean;
   /** Whether everything is read aloud as it arrives; absent where the surface cannot. */
   readAll?: boolean;
+  /** The host says untrusting the chat's folder would take effect (spec/04 § Folder trust). */
+  canUntrustFolder?: boolean;
 }
 
 export function chatMenuItems(chatId: string, s: ChatMenuState): ChatMenuItem[] {
@@ -92,6 +95,12 @@ export function chatMenuItems(chatId: string, s: ChatMenuState): ChatMenuItem[] 
       label: s.archived ? 'Unarchive' : 'Archive',
       section: 'lifecycle',
       when: !special,
+    },
+    {
+      id: 'untrust-folder',
+      label: 'Untrust folder',
+      section: 'lifecycle',
+      when: s.canUntrustFolder === true,
     },
     { id: 'move', label: 'Move to…', section: 'lifecycle', when: true },
     { id: 'delete', label: 'Delete', section: 'danger', when: !special },

@@ -21,8 +21,8 @@ const JOB_CHAT = /^jobchat-/;
 
 /**
  * Resolves against every host's chats: no caller ever names a host. Over the
- * host socket that is the account-wide `/internal/chats`, which needs the
- * calling chat's id (PATCH_CHAT_ID); over REST the listing is account-wide
+ * host socket that is the account-wide `/internal/chats`, which the CLI
+ * only asks from inside a chat; over REST the listing is account-wide
  * already. `id` is a full id, a unique id prefix, or a chat's exact name.
  */
 export async function resolveChatId(t: Transport, id: string): Promise<string> {

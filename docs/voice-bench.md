@@ -45,9 +45,9 @@ node scripts/voice-bench.mjs --server <server url> --host <host name> \
 
 - `--host` is the host that runs the chat; its log is read for context sizes.
 - `--credential` is a surface credential for the account, issued on the server
-  with `patch-server credential --label test-voice-bench --out <file>` (the
-  `test-` label is what lets its calls carry their own setup). Keep it out of
-  the repo and revoke it afterwards (`POST /api/auth/revoke`).
+  with `patch-server credential --label voice-bench --out <file>` (a surface
+  credential may give a call its own setup). Keep it out of the repo and revoke
+  it afterwards (`POST /api/auth/revoke`).
 - `--max-call` is the most one call can cost; a run stops before a call that
   could take the total past `--budget`. Set it near the provider's real price.
 - `--providers local` runs the Local voice agent (the host's own speech to text,

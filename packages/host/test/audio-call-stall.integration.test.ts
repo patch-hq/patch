@@ -17,6 +17,7 @@ import { makeCalls } from './helpers/calls.js';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -31,7 +32,7 @@ function mintToken(sessionId: string): Promise<string> {
   });
 }
 
-let server: (AudioServerHandle & { port: number }) | undefined;
+let server: (AudioServerHandle & { port: string }) | undefined;
 afterEach(async () => {
   await server?.close();
   server = undefined;
@@ -54,7 +55,7 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
     }),
   );
   calls.attach(handle);
-  server = Object.assign(handle, { port: handle.address().port });
+  server = Object.assign(handle, { port: AUDIO_SOCKET });
 
   const phases: CallLinePhase[] = [];
   const sockets = new Map<number, WebSocket>();
@@ -66,7 +67,7 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
     dial: (attempt, resumes) => {
       dialled.push(resumes);
       const sessionId = `s${attempt}`;
-      const ws = new WebSocket(`ws://127.0.0.1:${server!.port}/audio/${sessionId}`);
+      const ws = new WebSocket(`ws+unix:${server!.port}:/audio/${sessionId}`);
       sockets.set(attempt, ws);
       ws.on('open', async () =>
         ws.send(
@@ -179,8 +180,8 @@ test('ending a call whose line dropped ends the held host session at once', asyn
     }),
   );
   calls.attach(handle);
-  server = Object.assign(handle, { port: handle.address().port });
-  const ws = new WebSocket(`ws://127.0.0.1:${server.port}/audio/s1`);
+  server = Object.assign(handle, { port: AUDIO_SOCKET });
+  const ws = new WebSocket(`ws+unix:${server.port}:/audio/s1`);
   await new Promise<void>((r) => ws.once('open', () => r()));
   ws.send(
     encodeAudio({

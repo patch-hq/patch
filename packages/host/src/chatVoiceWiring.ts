@@ -1,5 +1,6 @@
 // How a voice call reaches the account's chats: one lookup, one delivery path, per-call voice, the Manager's voice tools. The Daemon is attached later.
 
+import { mayReach } from './chat/confinement.js';
 import { archiveCancelledNote, type ArchiveCancelled } from '@patch/wire';
 import { prompts } from './promptStore.js';
 import type { PlanCredits } from './audio/elevenlabs-usage.js';
@@ -52,7 +53,7 @@ export interface ChatVoiceWiringDeps {
   callRecords: NonNullable<VoiceDeps['records']>;
   replies: VoiceDeps['replies'];
   voiceLedger: VoiceDeps['ledger'];
-  providerKeys: { get(id: string): string | undefined };
+  providerKeys: { get(id: 'elevenlabs'): Promise<string | undefined> };
   notePlanCredits: (plan: PlanCredits) => void;
   publishHost: () => void;
   logger: Logger;
@@ -117,14 +118,7 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
         .chat_state as never,
   });
 
-  const deliver = createChatDelivery({
-    daemon: {
-      get chatState() {
-        return daemon().chatState;
-      },
-    },
-    sendToViaServer: deps.sendToViaServer,
-  });
+  const deliver = createChatDelivery({ sendToViaServer: deps.sendToViaServer });
 
   const chatVoice = createChatVoice({
     replies: deps.replies,
@@ -169,13 +163,21 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     awaitReply: ({ callerChatId, chatId, localId }) =>
       deps.replyFromServer({ sourceChatId: callerChatId, targetChatId: chatId, localId }),
     isLocal: (chatId) => daemon().chatState.has(chatId),
+    isRestricted: (chatId) => daemon().permissionMode.restrictedNow(chatId),
+    spokenReaches: (fromChatId, chatId) =>
+      mayReach(
+        fromChatId,
+        chatId,
+        daemon().chatState,
+        !daemon().permissionMode.restrictedNow(fromChatId) || daemon().opts.agentsControlChats(),
+      ),
     endCall: (sessionId) => runningAudio().endSession(sessionId),
     retargetCall: (sessionId, chatId) => runningAudio().retargetCall(sessionId, chatId),
     ledger: deps.voiceLedger,
     logger,
     onCosted: deps.publishHost,
     lookupRealCharge: async (conversationId) => {
-      const apiKey = deps.providerKeys.get('elevenlabs');
+      const apiKey = await deps.providerKeys.get('elevenlabs');
       if (!apiKey)
         throw new Error(
           'The account has no ElevenLabs key. Set it in Settings → Connected services.',

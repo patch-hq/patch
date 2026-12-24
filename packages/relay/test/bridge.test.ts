@@ -12,6 +12,14 @@ import { channelFor, generateServerIdentity, toBase64Url } from '../src/crypto.j
 import { RelayHost } from '../src/host.js';
 import { budget, startRelay, untilOffline, type TestRelay } from './target.js';
 
+const KEY = { header: 'x-patch-bridge', value: 'per-start-key' };
+/** A request as a caller holding the bridge's key makes it. */
+const keyed = (url: string, init: RequestInit = {}): Promise<Response> => {
+  const headers = new Headers(init.headers);
+  headers.set(KEY.header, KEY.value);
+  return fetch(url, { ...init, headers });
+};
+
 let relay: TestRelay;
 let target: Server;
 let wss: WebSocketServer;
@@ -46,6 +54,7 @@ beforeEach(async () => {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(
           JSON.stringify({
+            ...(req.headers[KEY.header] !== undefined ? { key: req.headers[KEY.header] } : {}),
             method: req.method,
             url: req.url,
             auth: req.headers.authorization ?? null,
@@ -69,6 +78,7 @@ beforeEach(async () => {
   host.start();
   await until(() => host.status().connected);
   bridge = await startBridge({
+    key: KEY,
     connect: async () => {
       connects++;
       lastSession = await RelayClient.connect(
@@ -94,14 +104,28 @@ afterEach(async () => {
 describe('the bridge', () => {
   it('serves a page from the far server on a loopback address', async () => {
     expect(bridge.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    const res = await fetch(`${bridge.origin}/app/`);
+    const res = await keyed(`${bridge.origin}/app/`);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('text/html');
     expect(await res.text()).toBe('<h1>patch</h1>');
   });
 
+  it('lets nothing through without its key, on a request or a socket', async () => {
+    for (const headers of [{}, { [KEY.header]: 'a-guess' }]) {
+      const res = await fetch(`${bridge.origin}/api/x`, { headers });
+      expect(res.status).toBe(401);
+    }
+    const ws = new WebSocket(`${bridge.origin.replace('http', 'ws')}/ws`);
+    const refused = await new Promise<string>((resolve) => {
+      ws.on('error', (e) => resolve(e.message));
+      ws.on('open', () => resolve('opened'));
+    });
+    expect(refused).toMatch(/401/);
+    expect(connects).toBe(0);
+  });
+
   it('passes method, headers and a body through, and a bodyless status as it is', async () => {
-    const res = await fetch(`${bridge.origin}/api/x?y=1`, {
+    const res = await keyed(`${bridge.origin}/api/x?y=1`, {
       method: 'POST',
       headers: { authorization: 'Bearer t' },
       body: 'payload',
@@ -112,11 +136,13 @@ describe('the bridge', () => {
       auth: 'Bearer t',
       body: 'payload',
     });
-    expect((await fetch(`${bridge.origin}/gone`)).status).toBe(204);
+    expect((await keyed(`${bridge.origin}/gone`)).status).toBe(204);
   });
 
   it('carries a WebSocket both ways', async () => {
-    const ws = new WebSocket(`${bridge.origin.replace('http', 'ws')}/ws`);
+    const ws = new WebSocket(`${bridge.origin.replace('http', 'ws')}/ws`, {
+      headers: { [KEY.header]: KEY.value },
+    });
     const got: string[] = [];
     ws.on('message', (d) => got.push(d.toString()));
     await new Promise((r) => ws.on('open', r));
@@ -127,8 +153,8 @@ describe('the bridge', () => {
   });
 
   it('makes one session for many requests, and a new one after the server drops it', async () => {
-    await fetch(`${bridge.origin}/a`);
-    await fetch(`${bridge.origin}/b`);
+    await keyed(`${bridge.origin}/a`);
+    await keyed(`${bridge.origin}/b`);
     expect(connects).toBe(1);
     // Wait on the session's own close event, not a wall-clock deadline.
     const first = lastSession!;
@@ -142,7 +168,7 @@ describe('the bridge', () => {
     // The relay dropped the bridge's session when the server went away.
     await dropped;
     expect(connects).toBe(1);
-    const res = await fetch(`${bridge.origin}/c`);
+    const res = await keyed(`${bridge.origin}/c`);
     expect(res.status).toBe(200);
     expect(connects).toBe(2);
   });
@@ -150,7 +176,7 @@ describe('the bridge', () => {
   it('answers 502 and says why when the relay cannot be reached', async () => {
     host.stop();
     await untilOffline(relay.url, host.channel);
-    const res = await fetch(`${bridge.origin}/anything`);
+    const res = await keyed(`${bridge.origin}/anything`);
     expect(res.status).toBe(502);
     expect(await res.text()).toMatch(/offline/);
   });

@@ -210,7 +210,7 @@ test('main.ts wires a webContents right-click context menu (copy/paste + link ac
   // (spec/14 § Links and web tabs).
   assert.match(body, /openInPatch:.*openWebTab\(win, url\)/);
   assert.match(body, /openExternal:.*shell\.openExternal/);
-  assert.match(body, /writeText:.*clipboard\.writeText/);
+  assert.match(body, /writeText:[\s\S]{0,80}?clipboard\s*\.writeText/);
   // and the module imports buildContextMenuTemplate + clipboard.
   assert.match(src, /import \{ buildContextMenuTemplate \} from ['"]\.\/context-menu['"]/);
   assert.match(src, /\bclipboard\b/);
@@ -701,12 +701,20 @@ test('a finished download does NOT install itself', () => {
   assert.equal(src.match(/quitAndInstall\(/g)?.length, 1, 'one install path');
 });
 
-test('autoInstallOnAppQuit is never disabled — the patient path must keep working', () => {
+test('an update lands on the next ordinary quit, and only once the signed release has vouched for it', () => {
   // Ignoring the banner forever is a supported outcome precisely because the
-  // update lands on the next ordinary quit. Turning this off would strand a
-  // user who never presses Restart on an ever-older build.
+  // update lands on the next ordinary quit. That install is off while a download
+  // is unverified and back on, for good, the moment it verifies.
   const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
-  assert.doesNotMatch(src, /autoInstallOnAppQuit\s*=\s*false/);
+  const off = src.indexOf('autoUpdater.autoInstallOnAppQuit = false');
+  const download = src.indexOf('autoUpdater.downloadUpdate()');
+  const verified = src.indexOf('}).then(', download);
+  const on = src.indexOf('autoUpdater.autoInstallOnAppQuit = true');
+  assert.ok(off > 0 && off < download, 'off before every download starts');
+  assert.ok(on > verified, 'on only after downloadVerifiedUpdate resolves');
+  assert.equal(src.match(/autoInstallOnAppQuit = true/g)?.length, 1);
+  assert.equal(src.match(/downloadUpdate\(\)/g)?.length, 1, 'one download path');
+  assert.equal(src.match(/squirrel\.checkForUpdates\(\)/g)?.length, 1, 'one hand-over to Squirrel');
 });
 
 test('main window placement is restored and persisted (spec/05 § Window placement)', () => {

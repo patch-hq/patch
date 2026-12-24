@@ -18,7 +18,7 @@ import type { HostLifecycle } from '../hostLifecycle.js';
 import { failureOf, runInstaller as defaultRunInstaller } from './apply.js';
 import { currentVersion, flipCurrent, versionDir } from './current.js';
 import { FetchError, fetchBuild } from './fetch.js';
-import { checkForUpdate, type UpdateCheck } from './manifest.js';
+import { checkForUpdate, type ReleaseSource, type UpdateCheck } from './manifest.js';
 import {
   afterFailure,
   afterHold,
@@ -27,7 +27,7 @@ import {
   retryDue,
   withWanted,
 } from './policy.js';
-import { projectStatus, updateFlags } from './project.js';
+import { projectStatus, updateFlags, type CheckRefusal } from './project.js';
 import {
   emptyRecord,
   updateRecord,
@@ -61,7 +61,8 @@ export interface UpdateServiceDeps {
   lifecycle: HostLifecycle;
   now?: () => number;
   fetchImpl?: typeof fetch;
-  /** Test hooks, so a unit test starts no process. */
+  /** Test hooks: the key a test signs its releases with, and stand-ins so a unit test starts no process. */
+  releasePublicKey?: string;
   runInstaller?: typeof defaultRunInstaller;
 }
 
@@ -71,6 +72,8 @@ type Mode = 'scheduled' | 'refused' | 'manual';
 export class UpdateService {
   private rec: UpdateRecord = emptyRecord();
   private lastCheckAt = 0;
+  /** What the server last served in place of a signed release; gone once a check reads one. */
+  private refusal: CheckRefusal | undefined;
   /** The version the server runs, from its greeting; unknown until this host has authenticated. */
   private serverVersion: string | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -103,7 +106,10 @@ export class UpdateService {
     'update' | 'updateAvailable' | 'updatePending' | 'updateRefused' | 'updateWaitingForCalls'
   > {
     const now = this.now();
-    return { update: projectStatus(this.rec, now), ...updateFlags(this.rec) };
+    return {
+      update: projectStatus(this.rec, now, this.refusal),
+      ...updateFlags(this.rec, this.refusal),
+    };
   }
 
   /** Settle what an earlier run left, and check. */
@@ -201,19 +207,29 @@ export class UpdateService {
     return (compareVersions(wanted, this.serverVersion) ?? 0) <= 0;
   }
 
+  private source(): ReleaseSource {
+    const { fetchImpl, releasePublicKey } = this.deps;
+    return {
+      serverUrl: this.serverUrl(),
+      ...(fetchImpl ? { fetchImpl } : {}),
+      ...(releasePublicKey ? { releasePublicKey } : {}),
+    };
+  }
+
   private async once(mode: Mode): Promise<ApplyResult> {
     const { version, target, logger } = this.deps;
-    const check = await checkForUpdate({
-      serverUrl: this.serverUrl(),
-      currentVersion: version,
-      target,
-      ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
-    });
-    this.lastCheckAt = this.now();
+    const check = await checkForUpdate({ ...this.source(), currentVersion: version, target });
+    const now = this.now();
+    this.lastCheckAt = now;
     if (check.failed) {
       logger.warn({ reason: check.reason }, 'self-update: could not check');
+      // An unreachable server says nothing about what it publishes, so what was known stands.
+      if (check.failed === 'refused') {
+        this.refusal = { message: check.reason, at: now, since: this.refusal?.since ?? now };
+      }
       return { applied: false, message: check.reason };
     }
+    this.refusal = undefined;
     const wanted =
       check.available || check.awaitingArtifact ? (check.version ?? undefined) : undefined;
     await this.change((r) => withWanted(r, wanted));
@@ -226,7 +242,6 @@ export class UpdateService {
       };
     }
     const id = randomUUID();
-    const now = this.now();
     if (check.awaitingArtifact) {
       await this.change((r) =>
         afterFailure(r, id, wanted, { code: 'artifact-pending', message: check.reason }, now),
@@ -262,15 +277,10 @@ export class UpdateService {
   private async build(check: UpdateCheck, id: string): Promise<string> {
     const staged = stagedBuild(this.deps.patchHome, check.version as string);
     if (staged) return staged;
-    const manifest = check.manifest!;
-    const artifact = manifest.artifacts.find((a) => a.target === this.deps.target);
-    if (!artifact) throw new FetchError('artifact-pending', `no artifact for ${this.deps.target}`);
     return fetchBuild({
-      serverUrl: this.serverUrl(),
-      manifest,
-      artifact,
+      ...this.source(),
+      release: check.release!,
       work: join(updateWorkRoot(this.deps.patchHome), id),
-      ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
       onVerify: () => void this.phase('verify'),
     });
   }
@@ -367,7 +377,7 @@ export class UpdateService {
     }
     const { patchHome, target } = this.deps;
     this.staging = stageUpdate({
-      serverUrl: this.serverUrl(),
+      ...this.source(),
       currentVersion: this.deps.version,
       target,
       patchHome,

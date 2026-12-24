@@ -64,12 +64,12 @@ async function serve(html: string, { status = 200, credentialStatus = 200 } = {}
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-function run(url: string, path = script) {
+function run(url: string, path = script, serverHome = home) {
   return new Promise<{ code: number | null; out: string }>((resolve) => {
     const p = spawn('node', [
       path,
       '--home',
-      home,
+      serverHome,
       '--url',
       url,
       '--seed',
@@ -88,6 +88,22 @@ test('the signed-in app showing is what passes', async () => {
   const r = await run(await serve(page(app)));
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /The app opens/);
+});
+
+// A fresh install keeps the secret only sealed: its release's own command prints it.
+test('with no plain secret file it asks the installed release for the secret', async () => {
+  const sealed = join(root, 'sealed-home');
+  mkdirSync(join(sealed, 'current/server/node_modules'), { recursive: true });
+  symlinkSync(playwright, join(sealed, 'current/server/node_modules/playwright'));
+  writeFileSync(
+    join(sealed, 'current/patch-server'),
+    '#!/bin/sh\n[ "$1" = local-secret ] && [ "$PATCH_SERVER_HOME" = "' +
+      sealed +
+      '" ] && echo secret\n',
+    { mode: 0o755 },
+  );
+  const r = await run(await serve(page(app)), script, sealed);
+  assert.equal(r.code, 0, r.out);
 });
 
 test('it works when started through a symlink', async () => {

@@ -28,6 +28,7 @@ import type { ExtraMcpServer } from '../providers/claude/env.js';
 import { DISALLOWED_NATIVE_TOOLS } from '../providers/claude/permissions.js';
 import type { SdkRunOptions } from '../sdkBackend.js';
 import { harnessTraitsForModel } from '../harnesses.js';
+import { projectFolder } from '../folderTrust.js';
 import { readUserFiles, realClaudeConfigDir } from './files.js';
 import {
   buildManifest,
@@ -159,6 +160,7 @@ export class ContextCapture {
           configDir: realClaudeConfigDir(),
           chatConfigDir: chatClaudeDir(chatDirOf(this.host.metaStore, chatId)),
           cwd: options.cwd,
+          projectFolder: projectFolder(options),
           memoryOff: options.memoryEnabled === false,
         })
       : { files: [], failures: [] };
@@ -166,7 +168,7 @@ export class ContextCapture {
     const failures = [...reads.failures];
     if (traits.skillCatalogueAsText) {
       try {
-        skillCatalogue = skillCatalogueText(discoverSkills(options.cwd));
+        skillCatalogue = skillCatalogueText(discoverSkills(projectFolder(options)));
       } catch (err) {
         failures.push({ section: 'Skill catalogue', error: (err as Error).message });
       }

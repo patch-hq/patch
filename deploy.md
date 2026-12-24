@@ -26,7 +26,10 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    that queue meanwhile collapse into one for the newest tested commit: the
    server and web release, the Linux and macOS hosts, the signed and notarised
    desktop app, the APK and the phone's over-the-air update. When all of it
-   builds, it is published as the prerelease `dev-<version>`.
+   builds, one job signs the lot with the project release key and publishes it
+   as the prerelease `dev-<version>` (spec/11 § Release verification). That job
+   is the only one that can write to the repository or see the release keys,
+   and it installs no dependencies.
 2. **Each server** follows a channel and checks GitHub every two minutes
    (`packages/server/src/release-mirror.ts`), authenticated with
    `PATCH_GITHUB_TOKEN` (a token with read access to public repositories;
@@ -78,7 +81,13 @@ node scripts/promote.mjs 1.1.42    # or no argument for the newest dev build
 A stable release also carries fixed-name copies the website links to through
 `https://github.com/patch-hq/patch/releases/latest/download/<name>`:
 `Patch-mac-arm64.zip`, `Patch-mac-arm64.dmg`, `Patch-linux-x86_64.AppImage`,
-`Patch-android.apk` and `install.sh`. A release missing one is not promoted.
+`Patch-android.apk` and `install.sh`. A release missing one, or missing
+`release.json` or `release.json.sig`, is not promoted. The signature made for
+the dev build covers the stable release too, because the files are the same.
+
+To rehearse a change to the release itself: `gh workflow run release.yml --ref <branch> -f rehearsal=true`.
+It builds, signs with the real keys and verifies as a release does, keeps the signed manifests as the run's `rehearsal-signed` artifact, and publishes and deploys nothing.
+Adding `-f without_mac=true` skips the Mac job in a rehearsal; a release cannot skip it.
 
 Versions are `<major>.<minor>.<commit count>` (`scripts/version.mjs`); bump
 `version` in the root `package.json` for a new headline number.
@@ -102,7 +111,8 @@ anything secret-shaped in the files a push changes.
 
 The release workflow's secrets are listed at the top of `release.yml`. Copies of
 every signing key are in the operator's password manager; losing the Android
-keystore or the artifact signing key means every installed copy refuses
+keystore or the release signing key (`PATCH_RELEASE_SIGNING_KEY`, whose public
+half is `release/patch-release.pub`) means every installed copy refuses
 updates.
 
 ## The server install
@@ -118,7 +128,8 @@ Everything live is in `~/.patch-server`:
 | `downloads/`          | the update channel: host artifacts, APK, desktop feed                                         |
 | `updates/`            | the release the server last unpacked to install                                               |
 | `server.env`          | config + secrets (the unit's `EnvironmentFile`)                                               |
-| `logs/server.log`     | the server's output                                                                           |
+| `keys/`               | the keys that lock `data/`, on a machine with no key store                                    |
+| `logs/server.log`     | the server's output; `.1` and `.2` are earlier, rotated at 20 MB                              |
 | `logs/update.log`     | what installs the server started for itself said                                              |
 
 The port is held by a `patch-server.socket` unit, not by the server: a release
@@ -146,6 +157,82 @@ ln -sfn ~/.patch-server/versions/<release> ~/.patch-server/current
 systemctl --user restart patch-server
 ```
 
+## Going back past the sealed secrets release
+
+The release that added the sealed secrets store (`data/server-secrets.json`,
+protocol 21) keeps every plain secret file beside the sealed one, so the release
+before it can be put back by hand on the same data. The order matters: the server
+first, then each computer.
+
+What the older release does not know about:
+
+- A restricted job is skipped, not run: its file stays, and it returns,
+  restricted, when the server goes forward again.
+- A restricted subscription WOULD run with no restriction. Delete them first (below).
+- New settings are ignored.
+
+On the server (for a system service, as root: put `sudo` before `patch-server`
+and use `/var/lib/patch-server` and `systemctl` without `--user`):
+
+```sh
+home=~/.patch-server
+patch-server channel off                       # or the next check installs the newer release again
+systemctl --user stop patch-server
+grep -l '"restricted": *true' "$home"/data/accounts/*/subscriptions/*.json   # lists them; delete each one
+mv "$home/downloads" "$home/downloads.newer"   # or phones and apps update to the newer build again
+mkdir "$home/downloads"
+ls "$home/versions"                            # the previous release is the other folder
+ln -sfn "$home/versions/<previous>" "$home/current"
+systemctl --user restart patch-server
+curl -s http://127.0.0.1:3970/api/healthz      # reports the previous commit
+```
+
+If the previous folder has gone (a second update has happened since), download
+`patch-server.tar.gz` and its `.sha256` from that GitHub release, check the hash,
+unpack it and run its `install --home "$home"` (add `--system --user patch` for a
+system service).
+
+On each computer that already updated (it refuses a server older than itself, and
+keeps no older build of its own), install the host from the same GitHub release
+as the server, as the user the host runs as:
+
+```sh
+v=<previous version> t=<linux-x64|linux-arm64|darwin-arm64>
+cd "$(mktemp -d)"
+base="https://github.com/patch-hq/patch/releases/download/<tag>"
+curl -fsSLO "$base/patch-host-$v-$t.tar.gz" -O "$base/host-latest-$t.json"
+sha=$(grep -m1 '"sha256"' "host-latest-$t.json" | cut -d'"' -f4)
+echo "$sha  patch-host-$v-$t.tar.gz" | sha256sum -c   # on a Mac: shasum -a 256 -c. Stop if it fails
+tar -xzf "patch-host-$v-$t.tar.gz"
+./patch-host-$v-$t/install                     # keeps the server address and pairing
+```
+
+Do not press Update in Settings, and add computers only with the steps above,
+while the server is back. A desktop app that says the server is too old needs the
+previous app installed.
+
+**The phone does not stay back on its own.** It updates over the air from the
+server, so once the server has moved forward the phone runs a build that refuses
+an older server. Installing the previous APK over it is not enough, because the
+downloaded update stays in the app's storage: uninstall Patch (or clear its
+storage), install the previous release's APK and pair it again.
+
+To go forward again, run `patch-server channel <stable|dev>`.
+
+### One computer back, server not
+
+A computer that goes back on its own (by hand, or because its update failed)
+while the server stays on the newer release is not sent sign-ins, so its chats
+cannot sign in; Settings says so. Update it again. To keep it on the older
+version, take its id out of the list the server keeps:
+
+```sh
+systemctl --user stop patch-server
+# remove the computer's id from "heldHosts"
+nano ~/.patch-server/data/accounts/*/settings-state.json
+systemctl --user start patch-server
+```
+
 ## A server that dies at start
 
 Updates only go forward, and a release is checked before the server switches to it. The check cannot know everything (a port another program has taken, a migration that fails on real data), so a server can be down after an update. It cannot fetch its own fix; get the fixed release by hand, verify it, and run its installer. The installer checks the release, replaces what `current` points at and restarts the unit. Paste the block below into a terminal as the user the server runs as. For a system service (set up by `install.sh`), open a root shell first (`sudo -i`) and change the first line to `home=/var/lib/patch-server flags='--system --user patch'`; the install keeps the public URL and HTTPS setup it already has. It takes the newest release of the channel the server follows (`data/release-channel`), chosen as the server's own mirror chooses it. It stops at the first failure, with nothing installed, and leaves your shell open: a download that fails its hash, a release list it cannot read, an unreadable or unknown channel, or no release newer than the one in `current` yet (then wait for the fix).
@@ -156,7 +243,10 @@ Updates only go forward, and a release is checked before the server switches to 
 (
 set -eu
 home=~/.patch-server flags=
-node=$home/node/bin/node; [ -x "$node" ] || node=$(command -v node)
+node=$home/node/bin/node
+# For a system service this runs as root, so the Node in the home is used only when root put it there.
+[ -x "$node" ] && { [ -z "$flags" ] || { [ -O "$home/node" ] && [ -O "$node" ]; }; } ||
+  node=$(command -v node) || { echo "no Node to run this with: install Node 22.13 or newer, then paste it again" >&2; exit 1; }
 cd "$(mktemp -d)"
 curl -fsS 'https://api.github.com/repos/patch-hq/patch/releases?per_page=30' -o releases.json
 tag=$("$node" -e '

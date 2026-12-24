@@ -31,9 +31,11 @@ function setup(script: Array<'spent' | 'crash' | 'ok'>) {
   const events: WireEvent[] = [];
   const ranOn: Array<string | undefined> = [];
   const prompts: string[] = [];
+  const modes: Array<string | undefined> = [];
   const backend: SdkBackend = withSessions({
     run: (o): AsyncGenerator<SdkEnvelope> => {
       prompts.push(String(o.prompt));
+      modes.push(o.permissionMode);
       const step = script[prompts.length - 1] ?? 'ok';
       async function* gen(): AsyncGenerator<SdkEnvelope> {
         yield { type: 'assistant', content: 'working', raw: {} };
@@ -65,7 +67,7 @@ function setup(script: Array<'spent' | 'crash' | 'ok'>) {
     now: () => NOW,
     generateChatId: () => 'chat-1',
   });
-  return { daemon, events, folder, ranOn, prompts, state };
+  return { daemon, events, folder, ranOn, prompts, modes, state };
 }
 
 /** The turn has ended or is waiting, and nothing is still being worked. */
@@ -132,6 +134,20 @@ describe('a failure that is not about credit does not spend an account', () => {
     expect(state.ledger.entries()).toEqual([]);
     expect(events.filter((e) => e.type === 'chat.error')).toHaveLength(1);
     expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
+    daemon.shutdown();
+  });
+});
+
+describe('a restricted turn carried on to the next account', () => {
+  it('is still restricted there', async () => {
+    const { daemon, folder, ranOn, modes } = setup(['spent', 'ok']);
+    const chatId = await daemon.spawner.spawn({ folder });
+    daemon.permissionMode.set(chatId, 'bypassPermissions');
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', restricted: true });
+    await settled(daemon, chatId);
+    expect(ranOn).toEqual(['a1', 'a2']);
+    expect(modes).toEqual(['auto', 'auto']);
+    expect(daemon.permissionMode.restrictedNow(chatId)).toBe(true);
     daemon.shutdown();
   });
 });

@@ -41,6 +41,9 @@ class WiredHostLink implements HostLink {
   hostId(): string | null {
     return 'd1';
   }
+  protocolOf(): number {
+    return 20;
+  }
   private readonly handlers = new Set<HostEventHandler>();
   daemon!: Daemon;
   private gate: HostEventGate | null = null;

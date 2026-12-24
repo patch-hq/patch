@@ -74,10 +74,10 @@ export function registerChatsCommands(program: Command): void {
         const t = getTransport(opts);
         if (t.kind !== 'uds')
           throw new Error('chats peek needs the host socket (run it on a machine with a host)');
-        const callerChatId = requireCallerChat('chats peek');
+        requireCallerChat('chats peek');
         const res = await t.call(peek, {
           params: { id: await resolveChatId(t, rawId) },
-          query: { callerChatId, ...(opts.limit !== undefined ? { limit: opts.limit } : {}) },
+          query: opts.limit !== undefined ? { limit: opts.limit } : {},
         });
         emitJson(res);
       });
@@ -96,11 +96,10 @@ export function registerChatsCommands(program: Command): void {
         const t = getTransport(opts);
         if (t.kind !== 'uds')
           throw new Error('chats history needs the host socket (run it on a machine with a host)');
-        const callerChatId = requireCallerChat('chats history');
+        requireCallerChat('chats history');
         const res = await t.call(history, {
           params: { id: await resolveChatId(t, rawId) },
           query: {
-            callerChatId,
             ...(opts.fromSeq !== undefined ? { fromSeq: Number(opts.fromSeq) } : {}),
             ...(opts.limit !== undefined ? { limit: Number(opts.limit) } : {}),
           },
@@ -238,15 +237,12 @@ export function registerChatsCommands(program: Command): void {
           if (!message) throw new Error('chats send-to: <message> or --message is required');
           const t = getTransport(opts);
           if (t.kind === 'uds') {
-            const callerChatId = requireCallerChat('chats send-to');
+            requireCallerChat('chats send-to');
             const id = await resolveChatId(t, rawId);
-            // callerChatId lets the host relay to the owning host when the
-            // chat is not here (patch_send_to does the same).
             const res = await t.call(sendTo, {
               body: {
                 chatId: id,
                 message,
-                callerChatId,
                 ...(opts.confirmArchived ? { confirmArchived: true } : {}),
               },
             });

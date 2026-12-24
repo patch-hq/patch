@@ -7,7 +7,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import type { WireEvent } from '@patch/wire';
+import { needsPerson, type WireEvent } from '@patch/wire';
+import { DEFAULT_FIRE_BUDGET } from '@patch/wire/jobs';
 import type { WebhookRequestPage } from '@patch/wire/jobs';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -33,14 +34,19 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
     registry.bootstrapAccount({ keypair: user });
     registry.upsertSurface({
       surfaceId: 'srf-t',
-      surfaceKind: 'terminal',
+      surfaceKind: 'web',
       label: 'cli',
       issuedAt: 1,
     });
+    // The surfaces `signedIn` signs as: a credential counts only for one on record.
+    for (const surfaceKind of ['web', 'terminal'] as const) {
+      const surfaceId = `srf-${surfaceKind}`;
+      registry.upsertSurface({ surfaceId, surfaceKind, label: surfaceKind, issuedAt: 1 });
+    }
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-t',
-      surfaceKind: 'terminal',
+      surfaceKind: 'web',
       label: 'cli',
     });
     const link = new InProcessHostLink();
@@ -70,9 +76,12 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
       });
     let n = 0;
     /** A chat's tool call, as the host relays it. */
-    const rpc = async (chatId: string, op: string, body: unknown = {}) => {
+    const rpc = async (chatId: string, op: string, body: unknown = {}, fromHostId = 'd1') => {
       const requestId = `rq-${++n}`;
-      await link.emit({ type: 'patch.webhooks.request', requestId, chatId, op, body } as WireEvent);
+      await link.emit(
+        { type: 'patch.webhooks.request', requestId, chatId, op, body } as WireEvent,
+        fromHostId,
+      );
       for (let i = 0; i < 200; i++) {
         const r = link.sent.find(
           (s) => s.event.type === 'patch.webhooks.response' && s.event.requestId === requestId,
@@ -108,6 +117,172 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
     const bearer = (secret: string) => ({ ...JSON_HEADERS, authorization: `Bearer ${secret}` });
     return { built, link, api, send, rpc, spawns, makeAddress, bearer, notices };
   }
+
+  it('ends a subscription that passes the fire budget, and tells its chat once', async () => {
+    const { built, link, api, send, makeAddress, bearer } = await setup();
+    try {
+      const { address, secret } = await makeAddress('Flood');
+      await api('PUT', '/api/webhook-access', { mode: 'any', chatIds: [] });
+      const sub = built.jobs.subscribe(
+        'c1',
+        { type: 'webhook', address: address.id },
+        { filter: null, line: 'Parcels' },
+      );
+      const inputs = () =>
+        link.sent.flatMap((s) =>
+          s.event.type === 'chat.input' && s.event.localId.startsWith(`sub-${sub.id}-`)
+            ? [s.event]
+            : [],
+        );
+      // Filled directly: the ingress limit would refuse 120 requests from one caller in a minute.
+      for (let i = 0; i < DEFAULT_FIRE_BUDGET; i++) built.jobs.subscriptions.spend(sub.id);
+      const over = await send(`/api/webhooks/${address.id}`, { n: 1 }, bearer(secret));
+      expect(over.json()).toMatchObject({ status: 'budget-reached' });
+      expect(built.jobs.subscriptions.get(sub.id)).toBeUndefined();
+      await send(`/api/webhooks/${address.id}`, { n: 2 }, bearer(secret));
+      expect(inputs()).toHaveLength(1);
+      expect(inputs()[0]?.message).toContain('fire budget reached');
+      expect(inputs()[0]).not.toHaveProperty('source');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  describe('re-arming a handshake', () => {
+    const notion = { type: 'saveSecret', field: 'verification_token' } as const;
+    const check = { type: 'token', from: { in: 'header', name: 'x-k' } } as const;
+    /** A credential for a surface of this kind, signed as `setup` signs its own. */
+    const signedIn = async (surfaceKind: 'web' | 'terminal') => ({
+      authorization: `Bearer ${await mintSurfaceCredential({
+        userPrivateKey: generateUserKeypair(() => new Uint8Array(32).fill(21)).privateKey,
+        surfaceId: `srf-${surfaceKind}`,
+        surfaceKind,
+        label: surfaceKind,
+      })}`,
+    });
+
+    it('is a person’s in the app: a terminal, a caller with no credential and a chat’s tools are refused', async () => {
+      const { built, api, rpc, send } = await setup();
+      try {
+        const made = await api('POST', '/api/addresses', {
+          name: 'Notion',
+          check,
+          handshake: notion,
+        });
+        const { id } = made.body.address;
+        const url = `/api/addresses/${id}/arm-handshake`;
+        const offer = { verification_token: 'first' };
+        expect((await send(`/api/webhooks/${id}`, offer)).json()).toEqual({ status: 'handshake' });
+
+        const terminal = await built.app.inject({
+          method: 'POST',
+          url,
+          headers: await signedIn('terminal'),
+        });
+        expect(terminal.statusCode).toBe(403);
+        expect(terminal.json()).toEqual({
+          error: 'needs_person',
+          message: expect.stringContaining('needs a person on a surface'),
+        });
+        expect((await built.app.inject({ method: 'POST', url })).statusCode).toBe(401);
+        // A chat's tools have no such operation: the request is not one the server answers as done.
+        const tool = await rpc('c1', 'arm_handshake', { webhook: 'Notion' }).catch(() => null);
+        expect(tool?.ok ?? false).toBe(false);
+        expect(built.jobs.getAddress(id)?.secret).toBe('first');
+
+        const web = await built.app.inject({ method: 'POST', url, headers: await signedIn('web') });
+        expect(web.statusCode).toBe(200);
+        expect(web.json()).not.toHaveProperty('secret');
+        expect(web.json().handshakeUntil).toBeGreaterThan(Date.now());
+        const again = { verification_token: 'second' };
+        expect((await send(`/api/webhooks/${id}`, again)).json()).toEqual({ status: 'handshake' });
+        expect(built.jobs.getAddress(id)?.secret).toBe('second');
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('shows a terminal no existing secret', async () => {
+      const { built, makeAddress } = await setup();
+      try {
+        const { address, secret } = await makeAddress('Phone');
+        const headers = await signedIn('terminal');
+        for (const url of ['/api/addresses', `/api/addresses/${address.id}`]) {
+          const res = await built.app.inject({ method: 'GET', url, headers });
+          expect(res.statusCode).toBe(200);
+          expect(res.body).not.toContain(secret);
+        }
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('keeps the handed-over secret and a valid signature from a terminal, on read', async () => {
+      const { built, api, send } = await setup();
+      try {
+        const made = await api('POST', '/api/addresses', {
+          name: 'Notion',
+          check,
+          handshake: notion,
+        });
+        const { id } = made.body.address;
+        const job = built.jobs.create({
+          name: 'on notion',
+          trigger: { type: 'webhook', address: id },
+          action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
+        });
+        await send(`/api/webhooks/${id}`, { verification_token: 'first-secret' });
+        await send(`/api/webhooks/${id}`, { note: 'first-secret' });
+        const read = async (kind: 'web' | 'terminal') => {
+          const headers = await signedIn(kind);
+          const get = (url: string) => built.app.inject({ method: 'GET', url, headers });
+          return (
+            (await get(`/api/jobs/${job.id}/webhooks`)).body +
+            (await get(`/api/addresses/${id}/requests`)).body
+          );
+        };
+        expect(await read('web')).toContain('first-secret');
+        expect(await read('terminal')).not.toContain('first-secret');
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('answers 400 for an address with no handshake to re-arm, and 404 for none', async () => {
+      const { built, makeAddress } = await setup();
+      try {
+        const { address } = await makeAddress('Phone');
+        const headers = await signedIn('web');
+        const arm = (id: string) =>
+          built.app.inject({ method: 'POST', url: `/api/addresses/${id}/arm-handshake`, headers });
+        expect((await arm(address.id)).statusCode).toBe(400);
+        expect((await arm('a_missing')).statusCode).toBe(404);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('is described with the address: whether a copy is told from a new delivery, and the open window', async () => {
+      const { built, api, rpc } = await setup();
+      try {
+        await api('POST', '/api/addresses', { name: 'Notion', check, handshake: notion });
+        await api('POST', '/api/addresses', { name: 'Slack', preset: 'slack' });
+        const notionInfo = (await rpc('c1', 'get', { webhook: 'Notion' })).result as {
+          replay: string;
+          handshakeUntil: string;
+        };
+        expect(notionInfo.replay).toBe('undetectable');
+        expect(Date.parse(notionInfo.handshakeUntil)).toBeGreaterThan(Date.now());
+        const slackInfo = (await rpc('c1', 'get', { webhook: 'Slack' })).result as {
+          replay: string;
+        };
+        expect(slackInfo.replay).toBe('remembered');
+        expect(slackInfo).not.toHaveProperty('handshakeUntil');
+      } finally {
+        await built.app.close();
+      }
+    });
+  });
 
   describe('addresses made on their own', () => {
     it('are created with a generated secret, take requests with no job, and survive their jobs', async () => {
@@ -539,6 +714,22 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
   });
 
   describe('chat access and the chat tools', () => {
+    it('a host speaks only for its own chats: one on another host, or unknown, is refused by name', async () => {
+      const { built, rpc, makeAddress } = await setup();
+      try {
+        await makeAddress('Phone');
+        const refusal = {
+          code: 'forbidden',
+          message: needsPerson('use webhooks as a chat on another host').message,
+        };
+        expect((await rpc('c1', 'list')).ok).toBe(true);
+        expect((await rpc('c1', 'list', {}, 'd2')).error).toEqual(refusal);
+        expect((await rpc('no-such-chat', 'list')).error).toEqual(refusal);
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('lists are open to every chat; secrets, the log and changes need access', async () => {
       const { built, api, rpc, makeAddress } = await setup();
       try {
@@ -568,7 +759,7 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
           expect(r.error?.message, op).toMatch(/Jobs → Webhooks → Chat access/);
         }
         expect(built.jobs.getAddress(address.id)?.name).toBe('Phone');
-        // Allow the chat: the secret shows and the tools work.
+        // Allow the chat: the tools work, and an existing secret still does not show.
         const put = await api('PUT', '/api/webhook-access', { mode: 'list', chatIds: ['c1'] });
         expect(put.status).toBe(200);
         expect(JSON.parse(readFileSync(join(dir, 'webhook-access.json'), 'utf8'))).toEqual({
@@ -576,9 +767,7 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
           chatIds: ['c1'],
         });
         const again = await rpc('c1', 'get', { webhook: 'Phone', showSecret: true });
-        expect((again.result as { secret?: string }).secret).toBe(
-          built.jobs.getAddress(address.id)?.secret,
-        );
+        expect(again.error?.code).toBe('forbidden');
         // Another chat is still refused; Any chat lets it in.
         expect((await rpc('c2', 'rotate', { webhook: 'Phone' })).ok).toBe(false);
         await api('PUT', '/api/webhook-access', { mode: 'any', chatIds: [] });
@@ -749,11 +938,11 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
       }
     });
 
-    it('get shows the secret only on request and with access, with the previous one while it lasts', async () => {
+    it('a chat is given a secret only when it rotates one, never an existing one', async () => {
       const { built, api, rpc, makeAddress } = await setup();
       try {
         await makeAddress('Phone');
-        // Anyone sees the check; nobody sees a secret without asking and having access.
+        // Anyone sees the check; no chat sees an existing secret.
         const open = await rpc('c1', 'get', { webhook: 'Phone' });
         expect(open.result).toMatchObject({ sender: 'bearer', check: { type: 'token' } });
         expect(JSON.stringify(open.result)).not.toMatch(/secret/i);
@@ -766,25 +955,25 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         );
         const rot = await rpc('c1', 'rotate', { webhook: 'Phone', keepOldFor: '1h' });
         const fresh = (rot.result as { secret: string }).secret;
-        const shown = (await rpc('c1', 'get', { webhook: 'Phone', showSecret: true })).result as {
-          secret: string;
-          previousSecret: { secret: string; until: string };
-        };
-        expect(shown.secret).toBe(fresh);
-        expect(shown.previousSecret.until).toMatch(/^\d{4}-/);
+        expect(fresh).toMatch(/\S/);
+        expect(rot.result).not.toHaveProperty('webhook.secret');
+        expect(rot.result).not.toHaveProperty('webhook.previousSecret');
+        expect((await rpc('c1', 'get', { webhook: 'Phone', showSecret: true })).error?.code).toBe(
+          'forbidden',
+        );
         // Ending the old secret now.
         expect((await rpc('c2', 'end_previous_secret', { webhook: 'Phone' })).error?.code).toBe(
           'forbidden',
         );
         expect((await rpc('c1', 'end_previous_secret', { webhook: 'Phone' })).ok).toBe(true);
-        const after = (await rpc('c1', 'get', { webhook: 'Phone', showSecret: true })).result;
-        expect(after).not.toHaveProperty('previousSecret');
+        const after = (await api('GET', '/api/addresses')).body;
+        expect(JSON.stringify(after)).not.toContain('previousSecret');
       } finally {
         await built.app.close();
       }
     });
 
-    it('says why the last request was turned away, with the signatures once the secret is asked for', async () => {
+    it('says why the last request was turned away, with the signatures only to a person', async () => {
       const { built, api, rpc, send, makeAddress, bearer } = await setup();
       try {
         await api('PUT', '/api/webhook-access', { mode: 'any', chatIds: [] });
@@ -803,24 +992,16 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         };
         expect(plain.lastRejection).toMatchObject({ code: 'mismatch' });
         expect(plain.lastRejection.signature).toBeUndefined();
-        const full = (await rpc('c1', 'get', { webhook: 'Signed', showSecret: true })).result as {
-          lastRejection: { signature: { received: string; expected: string } };
-        };
-        expect(full.lastRejection.signature.received).toBe('beef');
-        expect(full.lastRejection.signature.expected).toMatch(/^[0-9a-f]{64}$/);
-        // The logged request carries the same.
+        // A chat is never given the signature that was expected: it would sign that request.
         const page = (await rpc('c1', 'requests', { webhook: 'Signed' }))
           .result as WebhookRequestPage;
-        const one = (await rpc('c1', 'request', { id: page.requests[0]!.id })).result as {
-          outcome: string;
-          rejected: { code: string };
-          signature: { received: string; expected: string };
-        };
-        expect(one).toMatchObject({
-          outcome: 'rejected',
-          rejected: { code: 'mismatch' },
-          signature: { received: 'beef', expected: full.lastRejection.signature.expected },
-        });
+        expect(page.requests[0]).not.toHaveProperty('signature');
+        const one = (await rpc('c1', 'request', { id: page.requests[0]!.id })).result as object;
+        expect(one).toMatchObject({ outcome: 'rejected', rejected: { code: 'mismatch' } });
+        expect(one).not.toHaveProperty('signature');
+        // The person's app is.
+        const mine = (await api('GET', `/api/webhook-requests/${page.requests[0]!.id}`)).body;
+        expect(mine).toMatchObject({ signature: { received: 'beef' } });
         // A request that was taken has no rejection.
         const { address, secret } = await makeAddress('Good');
         await send(`/api/webhooks/${address.id}`, {}, bearer(secret));

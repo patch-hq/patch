@@ -1,4 +1,5 @@
 import pino from 'pino';
+import { sharedDevice } from './sharedDevice.js';
 import {
   DEFAULT_CALL_MODE,
   DEFAULT_VOICE_AGENT,
@@ -7,14 +8,15 @@ import {
 } from '@patch/wire/audio';
 import type { AudioServerOptions } from '../../src/audio/server.js';
 import { createKokoro } from '../../src/audio/kokoro.js';
-import { readKey } from '../../src/audio/keySource.js';
+import { hasKey } from '../../src/audio/keySource.js';
 import { MockVad } from '../../src/audio/vad.js';
 import { createWhisper } from '../../src/audio/whisper.js';
 import { makeCalls } from './calls.js';
+import { AUDIO_SOCKET } from './audioSocket.js';
 
 /** What a host with the keys these options carry and every on-device engine would report about itself. */
 function factsFor(o: AudioServerOptions): VoiceHostFacts {
-  const has = (k: AudioServerOptions['geminiApiKey']): boolean => readKey(k) !== undefined;
+  const has = (k: AudioServerOptions['geminiApiKey']): boolean => hasKey(k);
   return {
     hostName: 'this host',
     voiceKeys: {
@@ -40,7 +42,7 @@ export function audioServerOptions(
 ): AudioServerOptions {
   const logger = overrides.logger ?? pino({ level: 'silent' });
   const base: AudioServerOptions = {
-    port: 0,
+    socketPath: AUDIO_SOCKET,
     logger,
     accountPublicKey,
     calls: makeCalls().calls,
@@ -57,6 +59,7 @@ export function audioServerOptions(
     getTtsBackend: () => 'kokoro',
     resolveSpeechToText: () => merged.whisper,
     voiceFacts: () => factsFor(merged),
+    deviceVoice: () => sharedDevice(),
   };
   const merged: AudioServerOptions = { ...base, ...overrides };
   return merged;

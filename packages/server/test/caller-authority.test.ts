@@ -1,0 +1,483 @@
+// Who may call what (packages/server/src/caller): every route is in the one
+// table, each kind of caller is admitted and refused by it, and a host's
+// requests through its link run as that host.
+
+import { buildControl } from '../../host/src/control/app.js';
+import { testControlDeps } from '../../host/test/helpers/controlDeps.js';
+import { request } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import Fastify from 'fastify';
+import { mintSurfaceCredential } from '@patch/auth';
+import { NEEDS_PERSON_ERROR, VOICE_APP_FORBIDDEN, needsPerson, type WireEvent } from '@patch/wire';
+import {
+  accessOf,
+  registerCallerAuthority,
+  registeredRoutes,
+  routeKey,
+} from '../src/caller/authority.js';
+import { ROUTES } from '../src/caller/routes.js';
+import { authed } from '../src/http/authed.js';
+import { callerRig } from './helpers/caller-rig.js';
+
+type Rig = Awaited<ReturnType<typeof callerRig>>;
+type Headers = { authorization: string };
+
+describe('the route table', () => {
+  let rig: Rig;
+  beforeAll(async () => {
+    rig = await callerRig();
+  });
+  afterAll(() => rig.close());
+
+  it('has no entry for a route that is not registered', async () => {
+    await rig.app.ready();
+    const routes = registeredRoutes(rig.app);
+    expect(Object.keys(ROUTES).filter((key) => !routes.has(key))).toEqual([]);
+    expect(() => registeredRoutes(Fastify())).toThrow('registerCallerAuthority was not called');
+  });
+
+  it('refuses to start a server with a route that has no entry, naming the line to add', async () => {
+    const app = Fastify();
+    registerCallerAuthority(app, rig.registry);
+    app.get('/api/healthz', async () => ({}));
+    app.post('/api/brand-new/:id', async () => ({}));
+    app.route({ method: ['GET', 'PUT'], url: '/api/another', handler: async () => ({}) });
+    await expect(app.ready()).rejects.toThrow(
+      "3 route(s) have no entry saying who may call them. Add `'POST /api/brand-new/:id': [...]` to packages/server/src/caller/routes.ts. " +
+        "Add `'GET /api/another': [...]` to packages/server/src/caller/routes.ts. " +
+        "Add `'PUT /api/another': [...]` to packages/server/src/caller/routes.ts.",
+    );
+  });
+
+  it('a `/*` entry covers the routes beneath it, and nothing covers the whole server', () => {
+    expect(accessOf('GET', '/app/assets/index.js')).toBe('public');
+    expect(accessOf('GET', '/api/padx/:id/:link/f/deep/file.png')).toBe('public');
+    expect(accessOf('POST', '/app/assets/index.js')).toBeUndefined();
+    expect(accessOf('GET', '/nowhere')).toBeUndefined();
+    expect(accessOf('GET', '/nowhere/at/all')).toBeUndefined();
+  });
+
+  it('answers HEAD as it answers GET', async () => {
+    expect(routeKey('HEAD', '/api/chats')).toBe('GET /api/chats');
+    const head = await rig.app.inject({ method: 'HEAD', url: '/api/chats' });
+    expect(head.statusCode).toBe(401);
+  });
+
+  it('leaves a path that matches no route to the not-found handler', async () => {
+    const res = await rig.app.inject({ method: 'GET', url: '/api/no-such-thing' });
+    expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('each kind of caller', () => {
+  let rig: Rig;
+  const call = (headers: Headers | undefined, method: string, url: string, payload?: object) =>
+    rig.app.inject({
+      method: method as 'GET',
+      url,
+      ...(headers ? { headers } : {}),
+      ...(payload ? { payload } : {}),
+    });
+  beforeAll(async () => {
+    rig = await callerRig();
+  });
+  afterAll(() => rig.close());
+
+  it('nobody: public routes answer, the rest say unauthenticated', async () => {
+    expect((await call(undefined, 'GET', '/api/healthz')).statusCode).toBe(200);
+    const refused = await call(undefined, 'GET', '/api/chats');
+    expect(refused.statusCode).toBe(401);
+    expect(refused.json()).toEqual({ error: 'unauthenticated' });
+    const forged = await call({ authorization: 'Bearer not-a-credential' }, 'GET', '/api/chats');
+    expect(forged.statusCode).toBe(401);
+    const madeUp = await call({ authorization: 'Internal made-up-ticket' }, 'GET', '/api/chats');
+    expect(madeUp.statusCode).toBe(401);
+  });
+
+  it('an expired credential is told it expired, and still reaches a public route', async () => {
+    rig.registry.upsertSurface({
+      surfaceId: 'srf-old',
+      surfaceKind: 'web',
+      label: 'old',
+      issuedAt: 1,
+    });
+    const jwt = await mintSurfaceCredential({
+      userPrivateKey: rig.user.privateKey,
+      surfaceId: 'srf-old',
+      surfaceKind: 'web',
+      label: 'old',
+      now: 1_000,
+      expiresAt: 2_000,
+    });
+    const old = { authorization: `Bearer ${jwt}` };
+    const refused = await call(old, 'GET', '/api/chats');
+    expect(refused.statusCode).toBe(401);
+    expect(refused.json()).toEqual({ error: 'credential expired' });
+    expect((await call(old, 'GET', '/api/healthz')).statusCode).toBe(200);
+  });
+
+  it('a revoked surface is nobody', async () => {
+    const web = await rig.surface('web', 'srf-gone');
+    rig.registry.revokeSurface('srf-gone');
+    expect((await call(web, 'GET', '/api/chats')).statusCode).toBe(401);
+  });
+
+  it("a person's app: the account's API and minting", async () => {
+    const web = await rig.surface('web');
+    expect((await call(web, 'GET', '/api/chats')).statusCode).toBe(200);
+    const minted = await call(web, 'POST', '/api/devices', { label: 'Kitchen', kind: 'screen' });
+    expect(minted.statusCode).toBe(200);
+    const refused = await call(web, 'GET', '/api/server-move/manifest');
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toEqual({ error: 'forbidden' });
+  });
+
+  it('a screen: the account, but it cannot mint a device token, pair, or end another surface', async () => {
+    const screen = await rig.surface('screen');
+    await rig.surface('web', 'srf-other');
+    expect((await call(screen, 'GET', '/api/chats')).statusCode).toBe(200);
+    for (const [method, url, payload] of [
+      ['POST', '/api/devices', { label: 'Another', kind: 'screen' }],
+      ['POST', '/api/auth/pair/start', {}],
+      ['POST', '/api/auth/daemon/join/start', {}],
+      ['POST', '/api/auth/revoke', { id: 'srf-other' }],
+    ] as const) {
+      const refused = await call(screen, method, url, payload);
+      expect(refused.statusCode, `${method} ${url}`).toBe(403);
+      expect(refused.json()).toEqual({ error: 'forbidden' });
+    }
+    expect(rig.registry.isSurfaceRevoked('srf-other')).toBe(false);
+  });
+
+  it('a voice device or a TV: its own endpoints only', async () => {
+    for (const kind of ['voice-device', 'tv'] as const) {
+      const device = await rig.surface(kind);
+      const timers = await call(device, 'POST', '/api/timers', { action: 'list' });
+      expect([200, 400, 409], `${kind} timers`).toContain(timers.statusCode);
+      const refused = await call(device, 'GET', '/api/chats');
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).toEqual({ error: 'forbidden' });
+    }
+  });
+
+  it('Patch Voice: its calls and reads, and nothing of jobs or hooks', async () => {
+    const voice = await rig.surface('voice-app');
+    expect((await call(voice, 'GET', '/api/chats')).statusCode).toBe(200);
+    expect((await call(voice, 'GET', '/api/auth/me')).statusCode).toBe(200);
+    for (const [method, url] of [
+      ['GET', '/api/jobs'],
+      ['POST', '/api/jobs'],
+      ['GET', '/api/jobs/j1'],
+      ['PATCH', '/api/jobs/j1'],
+      ['DELETE', '/api/jobs/j1'],
+      ['POST', '/api/jobs/j1/run'],
+      ['GET', '/api/hooks'],
+      ['POST', '/api/hooks'],
+      ['GET', '/api/hooks/h1'],
+      ['PATCH', '/api/hooks/h1'],
+      ['DELETE', '/api/hooks/h1'],
+      ['POST', '/api/hooks/check'],
+      ['POST', '/api/timers'],
+      ['POST', '/api/devices'],
+    ] as const) {
+      const refused = await call(voice, method, url, {});
+      expect(refused.statusCode, `${method} ${url}`).toBe(403);
+      expect(refused.json()).toEqual(VOICE_APP_FORBIDDEN);
+    }
+    await rig.surface('web', 'srf-phone');
+    const other = await call(voice, 'POST', '/api/auth/revoke', { id: 'srf-phone' });
+    expect(other.statusCode).toBe(403);
+    expect(other.json()).toEqual(VOICE_APP_FORBIDDEN);
+  });
+
+  it('a host with its key: what the table opens to hosts, and a named refusal for the rest', async () => {
+    const host = await rig.host('host-a');
+    const hosts = await call(host, 'GET', '/api/hosts');
+    expect(hosts.statusCode).toBe(200);
+    const me = await call(host, 'GET', '/api/auth/me');
+    expect(me.json()).toMatchObject({ host: { hostId: 'host-a' } });
+    expect(me.json()).not.toHaveProperty('surface');
+    const refused = await call(host, 'PATCH', '/api/settings', {});
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toEqual(needsPerson('PATCH /api/settings'));
+  });
+
+  it('a host that was removed is nobody', async () => {
+    const host = await rig.host('host-gone');
+    rig.registry.revokeHost('host-gone');
+    expect((await call(host, 'GET', '/api/hosts')).statusCode).toBe(401);
+  });
+
+  it('a route whose handler does not take the caller the table admits fails loudly', async () => {
+    const app = Fastify();
+    registerCallerAuthority(app, rig.registry);
+    // The table opens this to hosts; a handler written for surfaces only is a mismatch.
+    app.get(
+      '/api/hosts',
+      authed(rig.registry, async () => ({ ok: true })),
+    );
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/hosts',
+      headers: await rig.host('host-b'),
+    });
+    expect(res.statusCode).toBe(500);
+    expect(res.json().message).toContain('GET /api/hosts was reached by a host caller');
+  });
+});
+
+describe('a host through its link', () => {
+  let rig: Rig;
+  beforeAll(async () => {
+    rig = await callerRig();
+    await rig.host('host-a');
+    await rig.host('host-b');
+  });
+  afterAll(() => rig.close());
+
+  it('is refused what needs a person, by the route its path reaches', async () => {
+    for (const [method, path, route, body] of [
+      ['POST', '/api/settings/%2e%2e/auth/revoke', 'POST /api/auth/revoke', { id: 'host-b' }],
+      ['POST', '/api/settings/../auth/revoke', 'POST /api/auth/revoke', { id: 'host-b' }],
+      ['PATCH', '/api/settings', 'PATCH /api/settings', {}],
+      ['PATCH', '/api/settings/shared', 'PATCH /api/settings/shared', {}],
+      ['POST', '/api/accounts/claude-code', 'POST /api/accounts/:backendId', {}],
+      ['PUT', '/api/providers/keys/openai', 'PUT /api/providers/keys/:keyId', { key: 'k' }],
+      ['POST', '/api/auth/daemon/join/start', 'POST /api/auth/daemon/join/start', {}],
+      ['POST', '/api/auth/pair/start', 'POST /api/auth/pair/start', {}],
+      ['POST', '/api/devices', 'POST /api/devices', { label: 'x', kind: 'screen' }],
+      ['POST', '/api/hooks', 'POST /api/hooks', {}],
+      ['DELETE', '/api/hooks/h1', 'DELETE /api/hooks/:id', undefined],
+      ['PUT', '/api/hosts/host-a/files/content', 'PUT /api/hosts/:hostId/files/content', {}],
+      ['POST', '/api/jobs', 'POST /api/jobs', {}],
+      ['POST', '/api/hosts/rename', 'POST /api/hosts/rename', {}],
+      ['DELETE', '/api/memories/m1', 'DELETE /api/memories/:id', undefined],
+      ['GET', '/api/chats/some-chat', 'GET /api/chats/:id', undefined],
+      ['POST', '/api/chats/some-chat/disable', 'POST /api/chats/:id/disable', { disabled: true }],
+      ['POST', '/api/chats/some-chat/trust-folder', 'POST /api/chats/:id/trust-folder', undefined],
+      [
+        'POST',
+        '/api/chats/some-chat/untrust-folder',
+        'POST /api/chats/:id/untrust-folder',
+        undefined,
+      ],
+    ] as const) {
+      const res = await rig.bridge('host-a', method, path, body);
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(res.body, `${method} ${path}`).toEqual({
+        error: NEEDS_PERSON_ERROR,
+        message: `${route} needs a person on a surface: a host or an agent cannot do this`,
+      });
+    }
+    expect(rig.registry.isRegisteredHost('host-b')).toBe(true);
+  });
+
+  it('opens to a host every path its chat commands ask for, and not snooze', async () => {
+    const asked: string[] = [];
+    const control = await buildControl(
+      testControlDeps({
+        localKey: 'k',
+        daemon: { chatState: { resolve: () => undefined, get: () => undefined } } as never,
+        serverApi: async ({ method, path, body }) => {
+          asked.push(path);
+          const res = await rig.bridge('host-a', method, path, body);
+          expect(res.status, path).not.toBe(403);
+          return { status: res.status, body: res.body };
+        },
+      }),
+    );
+    try {
+      for (const [action, payload] of [
+        ['resume-now', {}],
+        ['continue-turn', {}],
+        ['model', { model: 'm' }],
+        ['archive', { archived: true }],
+        ['disable', { disabled: true }],
+        ['snooze', { snoozedUntil: null }],
+      ] as const) {
+        await control.inject({
+          method: 'POST',
+          url: `/chats/no-such-chat/${action}`,
+          headers: { authorization: 'Bearer k' },
+          payload,
+        });
+      }
+    } finally {
+      await control.close();
+    }
+    // Snooze asked the server nothing, and the server would refuse a host that did.
+    expect(asked.map((p) => p.split('/').at(-1))).toEqual([
+      'resume-now',
+      'continue-turn',
+      'model',
+      'archive',
+      'disable',
+    ]);
+    const snooze = await rig.bridge('host-a', 'POST', '/api/chats/no-such-chat/snooze', {});
+    expect(snooze.status).toBe(403);
+  });
+
+  it('still does what a host may do', async () => {
+    const hosts = await rig.bridge('host-a', 'GET', '/api/hosts');
+    expect(hosts.status).toBe(200);
+    expect(hosts.body).toMatchObject({ hosts: expect.any(Array) });
+    const chats = await rig.bridge('host-a', 'GET', '/api/chats?archived=include');
+    expect(chats.status).toBe(200);
+    expect(chats.body).toMatchObject({ chats: [] });
+    const shared = await rig.bridge('host-a', 'GET', '/api/settings/shared');
+    expect(shared.status).toBe(200);
+    // Admitted and judged by the handler: the chat it names does not exist.
+    const report = await rig.bridge('host-a', 'POST', '/api/reports/agent', {
+      chatId: 'no-such-chat',
+      title: 'Done',
+      body: 'It is done.',
+    });
+    expect(report.status).toBe(404);
+    const manager = await rig.bridge('host-a', 'GET', '/api/chats/thread_manager');
+    expect(manager.status).toBe(404);
+  });
+
+  it('shows a host and its agent the shared settings without what they can hold', async () => {
+    const account = await rig.surface('web');
+    const url = 'https://ha.example.com/mcp/secret-in-url';
+    const changed = await rig.app.inject({
+      method: 'PATCH',
+      url: '/api/settings/shared',
+      headers: account,
+      payload: {
+        claudeSettingsJson: JSON.stringify({ env: { TOKEN: 'secret-in-env' } }),
+        harnessMcpServers: [
+          {
+            name: 'files',
+            enabled: true,
+            voice: false,
+            voiceOff: [],
+            command: 'run-files',
+            args: ['--key', 'secret-in-args'],
+            env: { TOKEN: 'secret-in-server-env' },
+          },
+          { name: 'home', enabled: true, voice: false, voiceOff: [], url },
+        ],
+      },
+    });
+    expect(changed.statusCode).toBe(200);
+    const signIn = await rig.app.inject({
+      method: 'PUT',
+      url: '/api/mcp-token',
+      headers: account,
+      payload: { url, value: 'secret-token' },
+    });
+    expect(signIn.statusCode).toBe(200);
+
+    const bridged = await rig.bridge('host-a', 'GET', '/api/settings/shared');
+    const direct = await rig.app.inject({
+      url: '/api/settings/shared',
+      headers: await rig.host('host-a'),
+    });
+    for (const seen of [JSON.stringify(bridged.body), direct.body]) {
+      expect(seen).not.toMatch(/secret-|run-files|ha\.example\.com/);
+      expect(seen).toContain('files');
+    }
+    // The person still reads what they wrote.
+    const own = await rig.app.inject({ url: '/api/settings/shared', headers: account });
+    expect(own.body).toContain('secret-in-env');
+    expect(own.body).toContain(url);
+  });
+
+  it("serves a host its own log and refuses another host's", async () => {
+    const other = await rig.bridge('host-a', 'GET', '/api/hosts/host-b/log');
+    expect(other.status).toBe(403);
+    expect(other.body).toEqual(needsPerson('GET /api/hosts/:hostId/log'));
+    const models = await rig.bridge('host-a', 'GET', '/api/models?hostId=host-b');
+    expect(models.body).toEqual(needsPerson('GET /api/models'));
+    const backends = await rig.bridge('host-a', 'GET', '/api/hosts/backends?hostId=host-b');
+    expect(backends.body).toEqual(needsPerson('GET /api/hosts/backends'));
+    const stop = await rig.bridge('host-a', 'POST', '/api/browser-use/host-b/stop');
+    expect(stop.body).toEqual(needsPerson('POST /api/browser-use/:hostId/stop'));
+    // Its own: admitted, and the answer is the host's (it is not connected here).
+    const own = await rig.bridge('host-a', 'GET', '/api/hosts/host-a/log');
+    expect(own.status).not.toBe(403);
+    expect(own.status).not.toBe(401);
+  });
+
+  it('answers a request it cannot read, and one from no host', async () => {
+    const bad = await rig.bridge('host-a', 'TRACE', '/api/hosts');
+    expect(bad.status).toBe(400);
+    const before = rig.hostLink.sent.length;
+    await rig.hostLink.emit(
+      { type: 'patch.api.request', requestId: 'nobody', method: 'GET', path: '/api/hosts' },
+      null as unknown as string,
+    );
+    expect(rig.hostLink.sent.length).toBe(before);
+  });
+});
+
+describe('a host changing chats', () => {
+  let rig: Rig;
+  beforeAll(async () => {
+    rig = await callerRig();
+    await rig.host('host-a');
+    await rig.host('host-b');
+  });
+  afterAll(() => rig.close());
+
+  it("changes its own chats and no other host's, unless it is the Manager's host", async () => {
+    await rig.host('host-c');
+    for (const [chatId, hostId] of [
+      ['on-a', 'host-a'],
+      ['on-b', 'host-b'],
+      ['thread_manager', 'host-c'],
+    ]) {
+      await rig.hostLink.emit(
+        { type: 'chat.spawned', hostId, chatId, folder: '/tmp/chat' } as WireEvent,
+        hostId,
+      );
+    }
+    const changes = [
+      ['archive', { archived: true }],
+      ['hide', { hidden: true }],
+      ['pin', { pinned: true }],
+      ['rename', { name: 'New' }],
+      ['move', { hostId: 'host-a', folder: '/tmp/other' }],
+      ['artifacts/archive', { artifactIds: ['a1'], archived: true }],
+    ] as const;
+    for (const [action, body] of changes) {
+      const path = `/api/chats/on-b/${action}`;
+      const refused = await rig.bridge('host-a', 'POST', path, body);
+      expect(refused.status, action).toBe(403);
+      for (const hostId of ['host-b', 'host-c']) {
+        const allowed = await rig.bridge(hostId, 'POST', path, body);
+        expect(allowed.status, `${hostId} ${action}`).not.toBe(403);
+      }
+    }
+  });
+});
+
+describe('a request nobody has signed', () => {
+  let rig: Rig;
+  beforeAll(async () => {
+    rig = await callerRig();
+    await rig.app.listen({ port: 0, host: '127.0.0.1' });
+  });
+  afterAll(() => rig.close());
+
+  it('is refused before its body is read', async () => {
+    const { port } = rig.app.server.address() as AddressInfo;
+    // A body far too large to hold, of which not one byte is sent.
+    const req = request({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: '/api/pads',
+      headers: { 'content-type': 'application/json', 'content-length': 2 ** 40 },
+    });
+    const status = await new Promise((resolve, reject) => {
+      req.on('response', (res) => resolve(res.statusCode));
+      req.on('error', reject);
+      req.flushHeaders();
+    });
+    req.destroy();
+    expect(status).toBe(401);
+  });
+});

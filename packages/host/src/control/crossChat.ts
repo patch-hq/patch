@@ -6,6 +6,7 @@ import { createChatDelivery, createSendTo } from '../chatDelivery.js';
 import type { RemoteHost } from '../link/remoteHost.js';
 import { RemoteRelayError } from '../remote-relay.js';
 import { sendBack, sendTo, snooze, stop } from '@patch/wire/control';
+import { callerChat, callerId } from './caller.js';
 import { Refusal, parse, refuse, relayFailure } from './errors.js';
 import type { RouteKit } from './kit.js';
 import { registerCrossChatReads } from './crossChatReads.js';
@@ -91,18 +92,19 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
   const { limit } = kit;
   const sendToChat = createSendTo({
     daemon,
-    deliver: createChatDelivery({ daemon, sendToViaServer: deps.sendToViaServer }),
+    deliver: createChatDelivery({ sendToViaServer: deps.sendToViaServer }),
   });
 
   registerCrossChatReads(app, kit, deps);
   registerSpawnTool(app, kit, deps);
 
   // patch_send_to.
-  kit.route(app, sendTo, async ({ body }) => {
-    const { chatId, callerChatId } = body;
+  kit.route(app, sendTo, async ({ body, req }) => {
+    const { chatId } = body;
+    const callerChatId = callerChat(req);
     let outcome: Awaited<ReturnType<typeof sendToChat>>;
     try {
-      outcome = await sendToChat(body, () => limit(`send_to:${callerChatId}`));
+      outcome = await sendToChat({ ...body, callerChatId }, () => limit(`send_to:${callerChatId}`));
     } catch (err) {
       throw err instanceof Refusal ? err : relayRefusal(err, chatId);
     }
@@ -129,9 +131,9 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
   });
 
   // patch_send_back.
-  kit.route(app, sendBack, async ({ body: { chatId, branchId } }) => {
+  kit.route(app, sendBack, async ({ body: { branchId }, req }) => {
     try {
-      const result = await daemon.branches.sendBackToParent(chatId, branchId);
+      const result = await daemon.branches.sendBackToParent(callerChat(req), branchId);
       if (!result.ok) throw refuse(409, 'refused', result.error);
       return { ok: true };
     } catch (err) {
@@ -145,11 +147,10 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
   // patch_stop.
   kit.route(app, stop, async ({ params, req }) => {
     const { id } = parse(stop.params, params);
-    const body = req.body as { callerChatId?: unknown } | undefined;
-    const callerChatId = typeof body?.callerChatId === 'string' ? body.callerChatId : 'cli';
-    limit(`stop:${callerChatId}`);
+    const sourceChatId = callerId(req);
+    limit(`stop:${sourceChatId}`);
     try {
-      await deps.stopViaServer({ sourceChatId: callerChatId, targetChatId: id });
+      await deps.stopViaServer({ sourceChatId, targetChatId: id });
       return { ok: true };
     } catch (err) {
       throw relayRefusal(err, id);
@@ -157,12 +158,13 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
   });
 
   // patch_snooze.
-  kit.route(app, snooze, async ({ params, body }) => {
+  kit.route(app, snooze, async ({ params, body, req }) => {
     const { id } = parse(snooze.params, params);
-    limit(`snooze:${body.callerChatId}`);
+    const sourceChatId = callerChat(req);
+    limit(`snooze:${sourceChatId}`);
     try {
       await deps.snoozeViaServer({
-        sourceChatId: body.callerChatId,
+        sourceChatId,
         targetChatId: id,
         snoozedUntil: body.until === null ? null : Date.parse(body.until),
       });

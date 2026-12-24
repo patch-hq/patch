@@ -13,6 +13,9 @@
 //     web/                the SPA (packages/web/dist)
 //     build-info.json     { release, version, gitSha, builtAt, serverSha, web }
 //
+// Beside the tarball it writes `web-bundle.json`, the release file the desktop app
+// installs its screens from: `{ version, files: [{ path, bytes, sha256 }] }`.
+//
 // Pure JavaScript — no native addons — so one release runs on any OS/arch with
 // Node 22.13+. Install it with `<release>/install`; that is how the live box is
 // installed by every server from its release (src/self-update.ts), so self-hosting and production are one path.
@@ -39,7 +42,7 @@ import {
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMain } from './lib/is-main.mjs';
 
 const sh = (cmd, args, opts) => execFileSync(cmd, args, { stdio: 'inherit', ...opts });
@@ -60,11 +63,9 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
   // them depends on, taken from their package.json files, so a new one is never
   // left out (a hand-kept list missed @patch/editor and failed every release).
   log('release → building the packages the SPA and the server depend on');
-  sh(
-    'pnpm',
-    ['--filter-prod', '@patch/web^...', '--filter-prod', '@patch/server^...', 'build'],
-    { cwd: root },
-  );
+  sh('pnpm', ['--filter-prod', '@patch/web^...', '--filter-prod', '@patch/server^...', 'build'], {
+    cwd: root,
+  });
   // Every surface's direct call runs Smart Turn and Silero VAD on the device, from
   // the copies the SPA serves (spec/07 § Direct calls). Pinned and checksummed; present is kept.
   log('release → fetching the Smart Turn and Silero VAD models for the SPA');
@@ -144,6 +145,17 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
     ]) {
       rmSync(join(dir, 'server', f), { recursive: true, force: true });
     }
+    // The pairing-code exchange is WebAssembly: load it from what was just
+    // deployed, so a release that cannot fails here and not on someone's box.
+    sh(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        "await (await import('@patch/auth/typed-code')).loadTypedCode()",
+      ],
+      { cwd: join(dir, 'server') },
+    );
     server = {
       version: info.version,
       gitSha: info.gitSha,
@@ -181,6 +193,22 @@ export function writeInstallChannel({ root, out, tarball }) {
   return { stable, sum, installer: join(out, 'install.sh') };
 }
 
+/**
+ * `web-bundle.json` for the release in `dir`, written to `out`. The listing is made by
+ * the release's own server, the code that will serve those files, so the two cannot disagree.
+ */
+export async function writeWebBundle({ dir, out }) {
+  const { describeReleaseWebBundle, RELEASE_WEB_BUNDLE } = await import(
+    pathToFileURL(join(dir, 'server/dist/web-bundle.js')).href
+  );
+  if (!describeReleaseWebBundle) {
+    throw new Error(`the server in ${dir} cannot describe its web bundle: build it from this tree`);
+  }
+  const file = join(out, RELEASE_WEB_BUNDLE);
+  writeFileSync(file, `${JSON.stringify(await describeReleaseWebBundle(join(dir, 'web')))}\n`);
+  return file;
+}
+
 if (isMain(import.meta.url)) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const args = process.argv.slice(2);
@@ -199,6 +227,7 @@ if (isMain(import.meta.url)) {
     console.log(`release → ${tarball}`);
     const { stable, installer } = writeInstallChannel({ root, out, tarball });
     console.log(`install channel → ${stable} (+ .sha256) and ${installer}`);
+    console.log(`web bundle → ${await writeWebBundle({ dir, out })}`);
   }
   console.log(`\nInstall it with:  ${dir}/install`);
 }

@@ -11,6 +11,7 @@ import { ErrorLine, Field, SettingsButton, WithSettings } from '../ui';
 import { Row } from '../../ui/Row';
 import { StateChip } from '../../ui/StateChip';
 import { reportFailure } from '../../../lib/dialogs';
+import { VoiceTrustRow } from './VoiceTrust';
 
 /** Where the Voice PE firmware's web setup page lives. */
 const VOICE_PE_SETUP_URL = 'https://patch-hq.github.io/patch-voice-pe/';
@@ -36,8 +37,10 @@ function ConnectRows({
   name,
   server,
   token,
+  surfaceId,
   onDone,
 }: {
+  surfaceId: string;
   name: string;
   server: string;
   token: string;
@@ -83,6 +86,7 @@ function ConnectRows({
           />
         }
       />
+      <VoiceTrustRow surfaceId={surfaceId} />
       <Row
         title={`Connect ${name}`}
         right={<SettingsButton testID="voice-device-add-close" label="Done" onPress={onDone} />}
@@ -103,6 +107,7 @@ export function VoiceDevicesRows(): React.ReactElement {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [connecting, setConnecting] = React.useState<{
+    surfaceId: string;
     name: string;
     server: string;
     token: string;
@@ -116,7 +121,12 @@ export function VoiceDevicesRows(): React.ReactElement {
     api
       .addDevice('voice-device', label)
       .then((res) => {
-        setConnecting({ name: label, server: addressForDevice(res.serverUrl), token: res.token });
+        setConnecting({
+          surfaceId: res.surfaceId,
+          name: label,
+          server: addressForDevice(res.serverUrl),
+          token: res.token,
+        });
         setNaming(false);
         setName('');
         // The new device is in the list at once, waiting for it to connect.
@@ -135,32 +145,36 @@ export function VoiceDevicesRows(): React.ReactElement {
             .map((d) => {
               const st = voiceDeviceState(d);
               return (
-                <Row
-                  key={d.surfaceId}
-                  testID={`voice-device-${d.surfaceId}`}
-                  title={d.label}
-                  right={
-                    <>
-                      <StateChip
-                        tone={STATE_TONE[st.state]}
-                        testID={`voice-device-${d.surfaceId}-state`}
-                      >
-                        {st.text}
-                      </StateChip>
-                      <SettingsButton
-                        testID={`voice-device-revoke-${d.surfaceId}`}
-                        label="Revoke"
-                        variant="danger"
-                        onPress={() => {
-                          void api
-                            .revoke(d.surfaceId)
-                            .then(() => usePreferencesStore.getState().load())
-                            .catch((e: Error) => reportFailure('revoke', e));
-                        }}
-                      />
-                    </>
-                  }
-                />
+                <React.Fragment key={d.surfaceId}>
+                  <Row
+                    testID={`voice-device-${d.surfaceId}`}
+                    title={d.label}
+                    right={
+                      <>
+                        <StateChip
+                          tone={STATE_TONE[st.state]}
+                          testID={`voice-device-${d.surfaceId}-state`}
+                        >
+                          {st.text}
+                        </StateChip>
+                        <SettingsButton
+                          testID={`voice-device-revoke-${d.surfaceId}`}
+                          label="Revoke"
+                          variant="danger"
+                          onPress={() => {
+                            void api
+                              .revoke(d.surfaceId)
+                              .then(() => usePreferencesStore.getState().load())
+                              .catch((e: Error) => reportFailure('revoke', e));
+                          }}
+                        />
+                      </>
+                    }
+                  />
+                  {connecting?.surfaceId === d.surfaceId ? null : (
+                    <VoiceTrustRow surfaceId={d.surfaceId} />
+                  )}
+                </React.Fragment>
               );
             })}
           {connecting !== null ? (

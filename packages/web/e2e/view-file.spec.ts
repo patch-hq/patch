@@ -30,7 +30,10 @@ test.describe('view_file', () => {
     // allow-same-origin, so agent-named content cannot reach the SPA's
     // stored credential.
     const frame = page.getByTestId('view-file-frame');
-    await expect(frame).toHaveAttribute('src', '/api/chats/chat_view_file/artifact/deadbeef');
+    await expect(frame).toHaveAttribute(
+      'src',
+      '/api/chats/chat_view_file/artifact/deadbeef?link=harness-write',
+    );
     await expect(frame).toHaveAttribute(
       'sandbox',
       'allow-scripts allow-popups allow-popups-to-escape-sandbox',
@@ -40,7 +43,7 @@ test.describe('view_file', () => {
     await expect(page.getByTestId('view-file-expand')).toContainText('plants.html');
     await expect(page.getByTestId('view-file-open')).toHaveAttribute(
       'href',
-      '/api/chats/chat_view_file/artifact/deadbeef',
+      '/api/chats/chat_view_file/artifact/deadbeef?link=harness-write',
     );
   });
 
@@ -74,7 +77,7 @@ test.describe('view_file', () => {
     const picture = page.getByTestId('view-file-image');
     await expect(picture.locator('img')).toHaveAttribute(
       'src',
-      '/api/chats/chat_view_file_image/artifact/beef01?w=960',
+      '/api/chats/chat_view_file_image/artifact/beef01?link=harness&w=960',
     );
 
     await picture.click();
@@ -82,7 +85,7 @@ test.describe('view_file', () => {
     await expect(lightbox).toBeVisible();
     await expect(lightbox.locator('img')).toHaveAttribute(
       'src',
-      '/api/chats/chat_view_file_image/artifact/beef01',
+      '/api/chats/chat_view_file_image/artifact/beef01?link=harness',
     );
 
     await page.keyboard.press('Escape');
@@ -103,7 +106,7 @@ test.describe('view_file', () => {
     await expect(card.locator('iframe')).toHaveCount(0);
     await expect(page.getByTestId('view-file-open')).toHaveAttribute(
       'href',
-      '/api/chats/chat_view_file_pdf/artifact/pdf001',
+      '/api/chats/chat_view_file_pdf/artifact/pdf001?link=harness',
     );
   });
 
@@ -121,7 +124,10 @@ test.describe('view_file', () => {
     await expect(page.getByTestId('view-file-size')).toContainText('47');
 
     const link = page.getByTestId('view-file-download');
-    await expect(link).toHaveAttribute('href', '/api/chats/chat_view_file_docx/artifact/doc001');
+    await expect(link).toHaveAttribute(
+      'href',
+      '/api/chats/chat_view_file_docx/artifact/doc001?link=harness',
+    );
     await expect(link).toHaveAttribute('download', 'Report Q3.docx');
   });
 });

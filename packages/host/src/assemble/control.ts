@@ -13,7 +13,6 @@ import type { createRemoteHost } from '../link/remoteHost.js';
 import type { createServerAsk } from '../serverAsk.js';
 import type { ServerApiClient } from '../accountsClient.js';
 import type { createServerLink } from '../serverLink.js';
-import { offerSwitch } from '../control/decisions.js';
 import type { assembleAccounts } from './accounts.js';
 import type { assembleLink } from './link.js';
 import type { ClaudeAccounts, HostSettings, Lifecycle } from './types.js';
@@ -27,6 +26,7 @@ export interface ControlDeps {
   lifecycle: Lifecycle;
   settings: HostSettings;
   localKey: ControlSocketDeps['localKey'];
+  chatTokenSecret: ControlSocketDeps['chatTokenSecret'];
   serverRefusal: () => string | undefined;
   daemon: ControlSocketDeps['daemon'];
   emit: ControlSocketDeps['emitWire'];
@@ -62,8 +62,11 @@ export async function assembleControl(d: ControlDeps) {
   const audioServer = d.audioServer;
   const meetings = d.meetings;
   const link = d.serverLink;
-  daemon.decisions.setOfferSwitch(offerSwitch(serverApiClient.request));
-  const actOnCall = async (targetChatId: string, action: CallAction): Promise<string> => {
+  const actOnCall = async (
+    sourceChatId: string,
+    targetChatId: string,
+    action: CallAction,
+  ): Promise<string> => {
     const here = await runCallAction(
       { targetChatId, action },
       { chatVoice: d.chatVoice, audioServer },
@@ -72,9 +75,7 @@ export async function assembleControl(d: ControlDeps) {
     // say goes to the call the user is on, whichever chat that is.
     const answered =
       here !== 'no_call' || (action.kind !== 'say' && daemon.chatState.has(targetChatId));
-    return !answered
-      ? await callActionViaServer({ sourceChatId: targetChatId, targetChatId, action })
-      : here;
+    return !answered ? await callActionViaServer({ sourceChatId, targetChatId, action }) : here;
   };
   const app = await buildControl({
     toolPromptOverrides: () => prompts.editsWithPrefix('tool.', 'tools.'),
@@ -86,6 +87,7 @@ export async function assembleControl(d: ControlDeps) {
     }),
     daemon,
     localKey,
+    chatTokenSecret: d.chatTokenSecret,
     serverRefusal: d.serverRefusal,
     jobs,
     webhooks,
@@ -119,17 +121,25 @@ export async function assembleControl(d: ControlDeps) {
     snoozeViaServer,
     // An open app call takes the message as speech instead of a ring; read lazily, the audio server starts later.
     // The call may be run by any host: this one first, then whichever the server finds.
-    interruptOpenCall: async (chatId: string, text: string) =>
-      (await actOnCall(chatId, { kind: 'say', text })) === 'said',
-    endOpenCall: async (chatId: string, goodbye?: string) =>
-      (await actOnCall(chatId, {
+    interruptOpenCall: async (chatId: string, text: string, callerChatId: string) =>
+      (await actOnCall(callerChatId, chatId, { kind: 'say', text })) === 'said',
+    endOpenCall: async (chatId: string, goodbye: string | undefined, callerChatId: string) =>
+      (await actOnCall(callerChatId, chatId, {
         kind: 'end',
         ...(goodbye !== undefined ? { goodbye } : {}),
       })) === 'ended',
-    playCallClip: async (chatId: string, pcm24: Int16Array) =>
-      (await actOnCall(chatId, { kind: 'play', pcm24: clipToBase64(pcm24) })) as ClipOutcome,
-    switchOpenCall: (fromChatId: string, chat: string, message?: string) =>
-      d.chatVoice.moveCall(fromChatId, chat, message),
+    playCallClip: async (chatId: string, pcm24: Int16Array, callerChatId: string) =>
+      (await actOnCall(callerChatId, chatId, {
+        kind: 'play',
+        pcm24: clipToBase64(pcm24),
+      })) as ClipOutcome,
+    callChatNamed: (fromChatId: string, chat: string) => d.chatVoice.chatNamed(fromChatId, chat),
+    switchOpenCall: (
+      fromChatId: string,
+      chat: string,
+      message: string | undefined,
+      callerChatId: string,
+    ) => d.chatVoice.moveCall(callerChatId, fromChatId, chat, message),
     agentsCanCall: () => settings.agentsCanCall,
     emitWire: emit,
     experimentalPhoneControl: () => settings.experimentalPhoneControl,

@@ -1,5 +1,6 @@
 import type { RefuseAway } from '../../host-away-refusal.js';
 import { type WireEvent } from '@patch/wire';
+import { ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
 import type { Logger } from 'pino';
 import type { ConnectedSurface, SurfaceConnections } from '../../areas/connections.js';
 import type { ActivityLog } from '../../activity-log.js';
@@ -40,6 +41,8 @@ export interface ChatFrameDeps {
   hostPresence: Pick<HostPresence, 'noteUnanswered'>;
   chatRelay: Pick<ChatStateRelay, 'forwardContinue'>;
   idGenerator: () => string;
+  /** The shared voice devices and screens the owner has said trust everyone. */
+  voiceTrustedDevices: () => readonly string[];
   tasks?: Pick<TaskStore, 'apply'>;
 }
 
@@ -156,6 +159,17 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     'chat.input': (event, conn, log) => {
       // A focus signal too: the surface clearly cares about this chat.
       conn.watchedChats.add(event.chatId);
+      // Anyone in earshot of a screen can be heard by its open microphone (spec/16 § Who is
+      // speaking), so those words are the owner's only where the owner said the screen trusts them.
+      const overheard = event.spoken === true && conn.surfaceKind === 'screen';
+      if (overheard && !deps.voiceTrustedDevices().includes(conn.surfaceId)) {
+        deps.connections.sendToSurface(conn.surfaceId, {
+          type: 'chat.error',
+          chatId: event.chatId,
+          error: { code: 'speaker_not_trusted', message: ONE_WAY_UNTRUSTED },
+        });
+        return;
+      }
       // A message sent is a draft done, whichever surface sent it. Only while the
       // draft still is that message: a redelivery must not wipe what was typed since.
       const draft = deps.composerDrafts?.get(event.chatId);
@@ -164,9 +178,13 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       }
       // `source` is the voice-device hook's alone: a surface that set it could steer
       // the reply router to a voice device of its choosing. The same goes for what
-      // only the host sets when it sends a turn back.
+      // only the host sets when it sends a turn back. `fromApp` is the one thing a
+      // surface may state, since it only says the text is not the person's; the
+      // record of it is built here.
       const {
         source: _spoofGuard,
+        fromApp,
+        spoken: _spoken,
         trigger: _trigger,
         fork: _fork,
         voicePrefix: _prefix,
@@ -174,12 +192,23 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         drawnAtSeq: _drawn,
         ...sanitized
       } = event;
-      void [_spoofGuard, _trigger, _fork, _prefix, _reveal, _drawn];
-      const sanitizedEvent = sanitized as typeof event;
+      void [_spoofGuard, _spoken, _trigger, _fork, _prefix, _reveal, _drawn];
+      const sanitizedEvent: typeof event = fromApp
+        ? { ...sanitized, source: { kind: 'mcp-app', ...fromApp } }
+        : overheard
+          ? {
+              ...sanitized,
+              source: {
+                kind: 'voice-app',
+                surfaceKind: 'web',
+                speaker: { role: 'owner', by: 'trusted-device' },
+              },
+            }
+          : sanitized;
       if (!deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) {
         relayToHost(conn, sanitizedEvent, log);
       }
-      void deps.onUserInput?.(event.chatId);
+      if (!fromApp) void deps.onUserInput?.(event.chatId);
     },
     'chat.spawn_request': (event, conn) => {
       // The ChatId is allocated here and the host honours it.
@@ -238,8 +267,11 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       deps.serverQueue?.dropMachine(event.chatId);
       return relayChatRequest(event, conn);
     },
-    // Builds before the per-command cancel was removed still send it; a type with no entry closes the socket.
+    // Builds before the per-command cancel was removed still send it.
     'chat.tool_cancel_request': () => {},
+    // Who sent a message is the server relay's to state, from a host's own connection.
+    'patch.send_to': ({ source: _source, ...event }, conn) => relayChatRequest(event, conn),
+    'patch.spawn': ({ source: _source, ...event }, conn) => relayChatRequest(event, conn),
     ...rows(CHAT_REQUEST_TYPES, relayChatRequest),
   };
 }
@@ -277,10 +309,13 @@ const CHAT_REQUEST_TYPES = [
   'chat.running_stop',
   'chat.handoff_recover_request',
   'chat.account_request',
+  'chat.effort_request',
   'patch.peek.request',
-  'patch.send_to',
-  'patch.spawn',
   'ack',
 ] as const;
 
-type ChatRequestType = (typeof CHAT_REQUEST_TYPES)[number] | 'chat.stop_request';
+type ChatRequestType =
+  | (typeof CHAT_REQUEST_TYPES)[number]
+  | 'chat.stop_request'
+  | 'patch.send_to'
+  | 'patch.spawn';

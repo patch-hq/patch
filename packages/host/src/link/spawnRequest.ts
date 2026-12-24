@@ -9,6 +9,7 @@ import {
   type PatchStopEvent,
   type WireEvent,
 } from '@patch/wire';
+import { isRestrictedSource } from '../chat/restriction.js';
 import type { Logger } from 'pino';
 import { ChatNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
@@ -17,6 +18,7 @@ import { HARNESS_TRAITS } from '../harnesses.js';
 import { INTERRUPT_UNSUPPORTED } from '../control/errors.js';
 import { chatErrorFrame, createChatCommands, submitWithGoal } from './chatCommands.js';
 import type { Sender } from './router.js';
+import { chatInputToSendOptions } from '../sendOptions.js';
 
 export interface SpawnServices {
   daemon: Daemon;
@@ -97,6 +99,7 @@ export async function handleSpawnRequest(
       folder: event.folder,
       ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
       ...(event.source !== undefined ? { source: event.source } : {}),
+      ...(isRestrictedSource(event.source) ? { restricted: true } : {}),
       ...(event.name !== undefined ? { name: event.name } : {}),
       ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
       ...(event.localId !== undefined ? { localId: event.localId } : {}),
@@ -161,6 +164,11 @@ export function handleSpawn(
         folder,
         ...(event.model !== undefined ? { model: event.model } : {}),
         ...(event.prompt !== '' ? { prompt: event.prompt } : {}),
+        // An agent or the CLI wrote the prompt, never the person.
+        origin: 'machine' as const,
+        ...(event.source !== undefined ? { source: event.source } : {}),
+        // The asking chat may be on another computer, so the frame says it.
+        ...(event.restricted ? { restricted: true } : {}),
         ...(event.name !== undefined ? { name: event.name } : {}),
         ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
         ...(event.hidden ? { hidden: true } : {}),
@@ -200,14 +208,19 @@ export function handleSendTo(
   // A busy chat never refuses a message: it waits behind the running turn.
   const activity = daemon.stateEvent.activity(targetChatId);
   const queued = activity !== null && activity !== 'idle' && activity !== 'errored';
-  submitWithGoal(daemon, event.goal, {
+  // The turn the server would have held as a `chat.input` had this host been away.
+  const input = chatInputToSendOptions({
+    type: 'chat.input',
     chatId: targetChatId,
     message: event.message,
     localId: event.localId,
-    ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
     origin: 'machine',
-    fromAgent: event.revealTarget,
-  })
+    ...(event.source !== undefined ? { source: event.source } : {}),
+    ...(event.voicePrefix !== undefined ? { voicePrefix: event.voicePrefix } : {}),
+    ...(event.revealTarget ? { reveal: true } : {}),
+    ...(event.restricted ? { restricted: true } : {}),
+  });
+  submitWithGoal(daemon, event.goal, input)
     .then(() => answer({ ok: true, queued }))
     .catch((err: unknown) =>
       answer({

@@ -35,6 +35,8 @@ export interface ActivityQuery {
   /** Resume point from a truncated sessions page; implies `includeSessions`. */
   sessionsCursor?: number;
   limit?: number;
+  /** The chats whose activity the asker may be shown; absent shows every chat's. */
+  sees?: (chat: ChatSummary) => boolean;
 }
 
 export interface ActivityResult {
@@ -108,7 +110,7 @@ export function createActivityReader(deps: {
     const chatSessions: ActivityChatSession[] = [];
     for (const s of r.chatSessions) {
       const chat = await chatOf(s.chatId);
-      if (!chat) continue;
+      if (!chat || (q.sees && !q.sees(chat))) continue;
       chatSessions.push({
         chatId: s.chatId,
         chatName: chat.name,
@@ -170,7 +172,7 @@ export function createActivityReader(deps: {
       for (const m of page) {
         const chat = await chatOf(m.chatId);
         // A chat the mirror no longer knows has no host to attribute it to.
-        if (!chat) continue;
+        if (!chat || (q.sees && !q.sees(chat))) continue;
         messages.push({
           chatId: m.chatId,
           chatName: chat.name,

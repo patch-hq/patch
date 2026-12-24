@@ -31,10 +31,13 @@ export type LinkDecision =
 
 const MANAGER_CHAT = 'thread_manager';
 
-/** A chat id is one path segment: nothing that could start a query or a deeper route. */
-const CHAT_ID = /^[^/?#\s]+$/;
+/**
+ * A chat id is one path segment: nothing that could start a query, a deeper
+ * route, or climb out of `/chats/` (the navigator collapses `..`).
+ */
+const CHAT_ID = /^(?!\.\.?$)[^/\\?#%\s]+$/;
 
-function chatScreen(chatId: string): string | null {
+export function chatScreen(chatId: string): string | null {
   return CHAT_ID.test(chatId) ? `/chats/${chatId}` : null;
 }
 
@@ -78,20 +81,10 @@ export function routeLink(url: string): LinkDecision {
     : { kind: 'screen', route };
 }
 
-/** The http(s) page `url` names. Throws the refusal for any other link. */
-export function browserPage(url: string): string {
-  const decision = routeLink(url);
-  if (decision.kind === 'browser') return decision.url;
-  throw new Error(
-    decision.kind === 'refused' ? decision.reason : `Expected a web page, not ${url}`,
-  );
-}
-
-const CHAT_LINK = /^(?:patch:\/\/|\/)chats\/([^/?#\s]+)$/;
+const CHAT_LINK = /^(?:patch:\/\/|\/)chats\/(.+)$/;
 
 /** The in-app route for a markdown link to another chat (`/chats/<id>` or `patch://chats/<id>`), else null. */
 export function chatLinkRoute(href: string): string | null {
   const m = CHAT_LINK.exec(href);
-  if (!m || m[1] === 'new') return null;
-  return `/chats/${m[1]}`;
+  return !m || m[1] === 'new' ? null : chatScreen(m[1]!);
 }

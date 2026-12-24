@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
-import { registerAudioRelayRoute } from '../audio-relay.js';
+import { type AudioCalls, registerAudioRelayRoute } from '../audio-relay.js';
 import { registerTtsRoutes } from '../tts-routes.js';
 import { registerVoiceNoteRoute } from '../voice/note.js';
 import { registerVoiceTokenRoute } from '../voice/token.js';
@@ -12,7 +12,7 @@ import type { DevicesArea } from './devices.js';
 
 export interface VoiceArea {
   /** Voice calls open right now. */
-  audioCalls: { active(): number };
+  audioCalls: AudioCalls;
 }
 
 /** Voice: minting a session, relaying its audio to the chat's host, ending a call, voice notes, read-aloud and voiceprints. */
@@ -42,7 +42,9 @@ export function buildVoiceArea(
     roster: core.store.roster,
     mintVoice,
     isHostOnline: (hostId) => hostLink.isOnline(hostId),
-    recordSessionHost: (sessionId, hostId) => devices.audioSessions.record(sessionId, hostId),
+    hostProtocol: (hostId) => hostLink.protocolOf(hostId),
+    recordSessionHost: (sessionId, hostId, surfaceId) =>
+      devices.audioSessions.record(sessionId, hostId, surfaceId),
     noteSession: (surfaceId, chatId) =>
       core.connections.surfaceCalls.noteSession(surfaceId, chatId),
     nowMs: now,

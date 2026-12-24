@@ -9,12 +9,10 @@
 // host link. NO FALLBACK: a chat that is gone fails the send and the marks stay
 // unsent.
 
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Logger } from 'pino';
 import type { HostLink } from '../host-link.js';
-import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
-import { authenticate, replyUnauthenticated } from '../http/authed.js';
 import type { PatchOp } from './jsonpatch.js';
 import {
   TEMPLATES,
@@ -30,7 +28,6 @@ const BRIDGE_SURFACE_ID = 'views-bridge';
 export interface ViewRoutesDeps {
   logger: Logger;
   hostLink: HostLink;
-  registry: Registry;
   roster: Roster;
   viewsDir: string;
   idGenerator: () => string;
@@ -113,12 +110,7 @@ export function registerViewRoutes(app: FastifyInstance, deps: ViewRoutesDeps): 
     return reply.code(500).send({ error: (err as Error).message });
   };
 
-  const authed = async (req: FastifyRequest, reply: FastifyReply): Promise<boolean> => {
-    const auth = await authenticate(req, deps.registry);
-    if (auth === null || auth === 'expired') {
-      replyUnauthenticated(reply, auth === 'expired');
-      return false;
-    }
+  const switchedOn = (reply: FastifyReply): boolean => {
     if (!deps.enabled()) {
       reply
         .code(403)
@@ -129,7 +121,7 @@ export function registerViewRoutes(app: FastifyInstance, deps: ViewRoutesDeps): 
   };
 
   app.get('/api/views', async (req, reply) => {
-    if (!(await authed(req, reply))) return;
+    if (!switchedOn(reply)) return;
     const chatId = (req.query as { chatId?: string }).chatId;
     return {
       views: store
@@ -143,7 +135,7 @@ export function registerViewRoutes(app: FastifyInstance, deps: ViewRoutesDeps): 
   app.get<{ Params: { id: string }; Querystring: { since?: string } }>(
     '/api/views/:id',
     async (req, reply) => {
-      if (!(await authed(req, reply))) return;
+      if (!switchedOn(reply)) return;
       try {
         const v = store.mustGet(req.params.id);
         const since = Number(req.query.since);
@@ -166,7 +158,7 @@ export function registerViewRoutes(app: FastifyInstance, deps: ViewRoutesDeps): 
     Params: { id: string };
     Body: { itemId?: string; verdict?: 'yes' | 'no' | null; note?: string };
   }>('/api/views/:id/marks', async (req, reply) => {
-    if (!(await authed(req, reply))) return;
+    if (!switchedOn(reply)) return;
     try {
       const b = req.body ?? {};
       if (typeof b.itemId !== 'string') throw new ViewError(400, 'itemId is required');
@@ -187,7 +179,7 @@ export function registerViewRoutes(app: FastifyInstance, deps: ViewRoutesDeps): 
   });
 
   app.post<{ Params: { id: string } }>('/api/views/:id/send', async (req, reply) => {
-    if (!(await authed(req, reply))) return;
+    if (!switchedOn(reply)) return;
     try {
       const v = store.mustGet(req.params.id);
       const sent = store.takeUnsent(v.id, false);
@@ -200,7 +192,7 @@ export function registerViewRoutes(app: FastifyInstance, deps: ViewRoutesDeps): 
         chatId: v.chatId,
         message: marksMessage(v, sent),
         localId: deps.idGenerator(),
-        source: { kind: 'view', viewId: v.id },
+        source: { kind: 'view', viewId: v.id, name: v.title },
       });
       store.takeUnsent(v.id, true);
       return { sent: sent.length, view: viewJson(store.mustGet(v.id)) };
@@ -210,7 +202,7 @@ export function registerViewRoutes(app: FastifyInstance, deps: ViewRoutesDeps): 
   });
 
   app.delete<{ Params: { id: string } }>('/api/views/:id', async (req, reply) => {
-    if (!(await authed(req, reply))) return;
+    if (!switchedOn(reply)) return;
     try {
       store.remove(req.params.id);
       return { ok: true };
@@ -221,7 +213,7 @@ export function registerViewRoutes(app: FastifyInstance, deps: ViewRoutesDeps): 
 
   // The agent's calls, relayed from the host. The chat is named in the body by the host, never by the model.
   app.post<{ Body: AgentBody }>('/api/views/agent', async (req, reply) => {
-    if (!(await authed(req, reply))) return;
+    if (!switchedOn(reply)) return;
     try {
       const b = req.body ?? {};
       if (!b.chatId) throw new ViewError(400, 'chatId is required');

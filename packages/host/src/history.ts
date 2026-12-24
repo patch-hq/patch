@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { WireEvent } from '@patch/wire';
+import { unmarked, type JobSource, type WireEvent } from '@patch/wire';
 import { splitLeadingNotes, type NoteItem } from './notes.js';
 import { findTranscript } from './claudeSessionStore.js';
 
@@ -151,6 +151,16 @@ export function persistedUserContent(prompt: string): string | null {
   // verbatim text IS the persisted form. Nothing is being guessed at here.
   const command = normaliseCommandInvocation(cleaned);
   return command === null ? cleaned : command;
+}
+
+/**
+ * The user turn as the transcript keeps it: `persistedUserContent`, and for a
+ * webhook job's fire without the mark around the request's text. The mark is
+ * for the agent, which reads the prompt itself.
+ */
+export function recordedUserContent(prompt: string, job: JobSource | undefined): string | null {
+  const content = persistedUserContent(prompt);
+  return content === null ? null : unmarked(content, job?.mark);
 }
 
 /**

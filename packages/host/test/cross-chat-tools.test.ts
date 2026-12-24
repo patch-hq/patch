@@ -11,7 +11,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -63,8 +63,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'go', callerChatId: 'manager' },
+        headers: chatAuth('manager'),
+        payload: { chatId, message: 'go' },
       });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ ok: true, queued: false });
@@ -81,8 +81,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'go', callerChatId: 'manager', goal: 'tests pass' },
+        headers: chatAuth('manager'),
+        payload: { chatId, message: 'go', goal: 'tests pass' },
       });
       expect(res.statusCode).toBe(200);
       expect(daemon.chatState.get(chatId)?.goalSet?.goals[0]?.title).toBe('tests pass');
@@ -98,8 +98,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId: 'no-such', message: 'go', callerChatId: 'manager', goal: 'g' },
+        headers: chatAuth('manager'),
+        payload: { chatId: 'no-such', message: 'go', goal: 'g' },
       });
       expect(res.statusCode).toBe(404);
       expect(res.json().error).toBe('chat_not_found');
@@ -132,8 +132,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message, callerChatId: 'manager' },
+        headers: chatAuth('manager'),
+        payload: { chatId, message },
       });
       expect(res.statusCode).toBe(200);
       return res.json();
@@ -164,7 +164,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
     }
   });
 
-  it('tags the delivered turn with the sending chat, so the recipient knows who to answer', async () => {
+  it('records the delivered turn as from the sending chat, so the recipient knows who to answer', async () => {
     const { daemon, jobs, folder, events } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const callerChatId = await daemon.spawner.spawn({ folder });
@@ -174,8 +174,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'go', callerChatId },
+        headers: chatAuth(callerChatId),
+        payload: { chatId, message: 'go' },
       });
       expect(res.statusCode).toBe(200);
       await new Promise((r) => setTimeout(r, 30));
@@ -183,15 +183,17 @@ describe('UDS internal endpoints — patch_send_to', () => {
         (e) => e.type === 'chat.message' && e.chatId === chatId && e.role === 'user',
       );
       expect(turn).toMatchObject({
-        content: `[from Release notes; chat ${callerChatId}] go`,
+        content: 'go',
         origin: 'machine',
+        from: { chatId: callerChatId, title: 'Release notes' },
+        line: { type: 'trigger', source: 'automated', detail: 'Release notes', body: 'go' },
       });
     } finally {
       await app.close();
     }
   });
 
-  it('relays the tagged text to a chat on another host', async () => {
+  it('relays the message as it was written to a chat on another host', async () => {
     const { daemon, jobs } = setup();
     const sent: { message: string }[] = [];
     const app = await buildControl(
@@ -209,11 +211,11 @@ describe('UDS internal endpoints — patch_send_to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId: 'elsewhere', message: 'go', callerChatId: 'unknown-caller' },
+        headers: chatAuth('unknown-caller'),
+        payload: { chatId: 'elsewhere', message: 'go' },
       });
       expect(res.statusCode).toBe(200);
-      expect(sent[0]?.message).toBe('[from chat unknown-caller] go');
+      expect(sent[0]).toMatchObject({ sourceChatId: 'unknown-caller', message: 'go' });
     } finally {
       await app.close();
     }
@@ -242,8 +244,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
         app.inject({
           method: 'POST',
           url: '/internal/send-to',
-          headers: AUTH,
-          payload: { chatId: 'elsewhere', message: 'go', callerChatId: 'unknown-caller' },
+          headers: chatAuth('unknown-caller'),
+          payload: { chatId: 'elsewhere', message: 'go' },
         });
       expect((await send()).statusCode).toBe(502);
       expect((await send()).statusCode).toBe(200);
@@ -270,8 +272,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'go', callerChatId: 'manager' },
+        headers: chatAuth('manager'),
+        payload: { chatId, message: 'go' },
       });
       expect(res.statusCode).toBe(409);
       expect(res.json()).toMatchObject({ error: 'target_archived' });
@@ -297,8 +299,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'go', callerChatId: 'manager', confirmArchived: true },
+        headers: chatAuth('manager'),
+        payload: { chatId, message: 'go', confirmArchived: true },
       });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ ok: true, queued: false, targetWasArchived: true });
@@ -341,8 +343,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId: 'no-such', message: 'hi', callerChatId: 'm' },
+        headers: chatAuth('m'),
+        payload: { chatId: 'no-such', message: 'hi' },
       });
       expect(res.statusCode).toBe(404);
       expect(res.json().error).toBe('chat_not_found');
@@ -361,8 +363,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
       const r1 = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'go', localId: 'fixed-id', callerChatId: 'caller' },
+        headers: chatAuth('caller'),
+        payload: { chatId, message: 'go', localId: 'fixed-id' },
       });
       expect(r1.statusCode).toBe(200);
       // Wait for the run to actually finish so seenLocalIds is populated.
@@ -370,8 +372,8 @@ describe('UDS internal endpoints — patch_send_to', () => {
       const r2 = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'go', localId: 'fixed-id', callerChatId: 'caller' },
+        headers: chatAuth('caller'),
+        payload: { chatId, message: 'go', localId: 'fixed-id' },
       });
       expect(r2.statusCode).toBe(200);
       // Host's sendInput dedupes silently — one delivered, no error.
@@ -398,16 +400,16 @@ describe('UDS internal endpoints — patch_send_to', () => {
         const res = await app.inject({
           method: 'POST',
           url: '/internal/send-to',
-          headers: AUTH,
-          payload: { chatId, message: `m${i}`, callerChatId: 'caller-1' },
+          headers: chatAuth('caller-1'),
+          payload: { chatId, message: `m${i}` },
         });
         expect(res.statusCode).toBe(200);
       }
       const over = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'overflow', callerChatId: 'caller-1' },
+        headers: chatAuth('caller-1'),
+        payload: { chatId, message: 'overflow' },
       });
       expect(over.statusCode).toBe(429);
     } finally {
@@ -420,13 +422,14 @@ describe('UDS internal endpoints — patch_send_to', () => {
 describe('UDS internal endpoints — patch_spawn', () => {
   it('spawns + returns chatId; folder_not_found yields 404', async () => {
     const { daemon, jobs, folder } = setup();
+    const caller = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, callerChatId: 'caller' },
+        headers: chatAuth(caller),
+        payload: { folder },
       });
       expect(ok.statusCode).toBe(200);
       expect(typeof ok.json().chatId).toBe('string');
@@ -434,8 +437,8 @@ describe('UDS internal endpoints — patch_spawn', () => {
       const bad = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder: '/no/such-99', callerChatId: 'caller' },
+        headers: chatAuth(caller),
+        payload: { folder: '/no/such-99' },
       });
       expect(bad.statusCode).toBe(404);
       expect(bad.json().error).toBe('folder_not_found');
@@ -455,29 +458,29 @@ describe('agents cannot start agents', () => {
       const spawn = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, callerChatId: sub },
+        headers: chatAuth(sub),
+        payload: { folder },
       });
       expect(spawn.statusCode).toBe(403);
       const deleg = await app.inject({
         method: 'POST',
         url: '/internal/delegate',
-        headers: AUTH,
-        payload: { chatId: sub, prompt: 'nested' },
+        headers: chatAuth(sub),
+        payload: { prompt: 'nested' },
       });
       expect(deleg.statusCode).toBe(403);
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/delegate',
-        headers: AUTH,
-        payload: { chatId: parent, prompt: 'fine' },
+        headers: chatAuth(parent),
+        payload: { prompt: 'fine' },
       });
       expect(ok.statusCode).toBe(200);
       const withCall = await app.inject({
         method: 'POST',
         url: '/internal/delegate',
-        headers: AUTH,
-        payload: { chatId: parent, prompt: 'tracked', callId: 'toolu_xyz' },
+        headers: chatAuth(parent),
+        payload: { prompt: 'tracked', callId: 'toolu_xyz' },
       });
       expect(withCall.statusCode).toBe(200);
       expect(daemon.chatState.get(withCall.json().id)?.subagent?.callId).toBe('toolu_xyz');
@@ -490,18 +493,19 @@ describe('agents cannot start agents', () => {
 describe('patch_spawn records the chat that launched the new one', () => {
   it('announces parentChatId on chat.spawned and keeps it in meta', async () => {
     const { daemon, jobs, folder, events } = setup();
+    const caller = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, callerChatId: 'caller-chat' },
+        headers: chatAuth(caller),
+        payload: { folder },
       });
       const { chatId } = res.json();
       const spawned = events.find((e) => e.type === 'chat.spawned' && e.chatId === chatId);
-      expect(spawned).toMatchObject({ parentChatId: 'caller-chat' });
-      expect(daemon.chatState.get(chatId)?.spawnedByChatId).toBe('caller-chat');
+      expect(spawned).toMatchObject({ parentChatId: caller });
+      expect(daemon.chatState.get(chatId)?.spawnedByChatId).toBe(caller);
 
       // A chat nobody spawned carries no parent.
       const plain = await daemon.spawner.spawn({ folder });
@@ -510,6 +514,29 @@ describe('patch_spawn records the chat that launched the new one', () => {
     } finally {
       await app.close();
     }
+  });
+});
+
+describe('the prompt a spawned chat starts with', () => {
+  it('is drawn as from the chat that sent it, and as a machine’s when no chat did', async () => {
+    const { daemon, folder, events } = setup();
+    const source = { kind: 'chat' as const, chatId: 'caller-chat', title: 'Caller' };
+    const prompted = async (req: { source?: typeof source }): Promise<unknown> => {
+      const chatId = await daemon.spawner.spawn({
+        folder,
+        prompt: 'go',
+        origin: 'machine',
+        ...req,
+      });
+      await vi.waitFor(() =>
+        expect(events.some((e) => e.type === 'chat.message' && e.chatId === chatId)).toBe(true),
+      );
+      return events.find((e) => e.type === 'chat.message' && e.chatId === chatId);
+    };
+    expect(await prompted({ source })).toMatchObject({
+      from: { chatId: 'caller-chat', title: 'Caller' },
+    });
+    expect(await prompted({})).toMatchObject({ origin: 'machine' });
   });
 });
 
@@ -528,8 +555,7 @@ describe('UDS internal endpoints — patch_stop', () => {
       const ok = await app.inject({
         method: 'POST',
         url: `/internal/stop/${chatId}`,
-        headers: AUTH,
-        payload: { callerChatId: 'caller' },
+        headers: chatAuth('caller'),
       });
       expect(ok.statusCode).toBe(200);
       expect(ok.json()).toEqual({ ok: true });
@@ -537,8 +563,8 @@ describe('UDS internal endpoints — patch_stop', () => {
       const miss = await app.inject({
         method: 'POST',
         url: '/internal/stop/no-such',
-        headers: AUTH,
-        payload: { callerChatId: 'caller' },
+        headers: chatAuth('caller'),
+        payload: {},
       });
       expect(miss.statusCode).toBe(404);
     } finally {
@@ -560,8 +586,8 @@ describe('UDS internal endpoints — patch_snooze', () => {
         const res = await app.inject({
           method: 'POST',
           url: '/internal/snooze/remote-chat',
-          headers: AUTH,
-          payload: { callerChatId: 'caller', until: body },
+          headers: chatAuth('caller'),
+          payload: { until: body },
         });
         expect(res.statusCode).toBe(200);
       }
@@ -581,8 +607,8 @@ describe('UDS internal endpoints — patch_snooze', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/snooze/remote-chat',
-        headers: AUTH,
-        payload: { callerChatId: 'caller', until: '2026-12-27T09:00:00' },
+        headers: chatAuth('caller'),
+        payload: { until: '2026-12-27T09:00:00' },
       });
       expect(res.statusCode).toBe(400);
     } finally {
@@ -602,8 +628,8 @@ describe('UDS internal endpoints — patch_stop answers the server gives', () =>
       const res = await app.inject({
         method: 'POST',
         url: '/internal/stop/remote-chat',
-        headers: AUTH,
-        payload: { callerChatId: 'caller' },
+        headers: chatAuth('caller'),
+        payload: {},
       });
       expect(res.statusCode).toBe(200);
       expect(stopViaServer).toHaveBeenCalledWith({
@@ -629,8 +655,8 @@ describe('UDS internal endpoints — patch_stop answers the server gives', () =>
         app.inject({
           method: 'POST',
           url: '/internal/stop/remote-chat',
-          headers: AUTH,
-          payload: { callerChatId: 'caller' },
+          headers: chatAuth('caller'),
+          payload: {},
         });
       const miss = await call();
       expect(miss.statusCode).toBe(404);

@@ -49,7 +49,8 @@ function world(opts: { online?: boolean; log?: string } = {}) {
     },
   } as never;
   const roster = {
-    get: async (id: string) => (id === 'c1' ? { hostId: 'host-b' } : undefined),
+    get: async (id: string) =>
+      id === 'c1' ? { hostId: 'host-a' } : id === 'c2' ? { hostId: 'host-b' } : undefined,
   } as never;
   const refuseAway = makeRefuseAway(registry, { hostAwayKind: () => 'offline' });
   attachHostLogRelay({ logger, registry, hostLink, hostFiles, roster, refuseAway });
@@ -94,17 +95,27 @@ describe('patch.host_log.request', () => {
   it('finds the host that owns a chat, so the agent never names one', async () => {
     const w = world();
     const answer = await w.ask({ chatId: 'c1', lines: 1 });
-    expect(answer).toMatchObject({ ok: true, result: { hostId: 'host-b', lines: ['c'] } });
-    expect(w.asked.every((a) => a.hostId === 'host-b')).toBe(true);
+    expect(answer).toMatchObject({ ok: true, result: { hostId: 'host-a', lines: ['c'] } });
+    expect(w.asked.every((a) => a.hostId === 'host-a')).toBe(true);
   });
 
-  it('takes a host by name or id prefix', async () => {
+  it('takes the asking host by name or id prefix', async () => {
     const w = world();
     expect(await w.ask({ host: 'mac' })).toMatchObject({ ok: true, result: { hostId: 'host-a' } });
-    expect(await w.ask({ host: 'host-b' })).toMatchObject({
+    expect(await w.ask({ host: 'host-a' })).toMatchObject({
       ok: true,
-      result: { hostId: 'host-b' },
+      result: { hostId: 'host-a' },
     });
+  });
+
+  it("refuses another host's log, named or through a chat, and reads nothing", async () => {
+    const w = world();
+    for (const request of [{ host: 'host-b' }, { chatId: 'c2' }]) {
+      const answer = await w.ask(request);
+      expect(answer).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+      expect(answer.error?.message).toContain('needs a person on a surface');
+    }
+    expect(w.asked).toEqual([]);
   });
 
   it('refuses an unknown chat, an unknown host and a request naming both or neither', async () => {

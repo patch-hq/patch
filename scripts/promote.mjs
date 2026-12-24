@@ -14,6 +14,8 @@
 // https://github.com/patch-hq/patch/releases/latest/download/<name> and always
 // hand out the newest stable build. The versioned files stay too: the update
 // feeds (latest-mac.yml, latest-linux.yml, android-latest.json) name those.
+// The fixed-name copies are not in release.json; a server never mirrors them
+// (STABLE_ALIAS_ASSETS in packages/server/src/release-mirror.ts skips them by name).
 
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
@@ -47,8 +49,12 @@ export const STABLE_ALIASES = [
   { alias: 'Patch-mac-arm64.zip', from: /^Patch-[\d.]+-arm64-mac\.zip$/, required: true },
   { alias: 'Patch-linux-x86_64.AppImage', from: /^Patch-[\d.]+-x86_64\.AppImage$/, required: true },
   { alias: 'Patch-android.apk', from: /^patch-[\d.]+\.apk$/, required: true },
-  // The server installer already has a fixed name; it must be there.
+  // The server installer already has a fixed name; it must be there, and so must
+  // the signed manifest it and every updater verify the release against. Both
+  // travel unchanged, so the signature made for the dev release still holds.
   { alias: 'install.sh', from: /^install\.sh$/, required: true },
+  { alias: 'release.json', from: /^release\.json$/, required: true },
+  { alias: 'release.json.sig', from: /^release\.json\.sig$/, required: true },
   // The disk image is newer than the zip; a release built before it has none.
   { alias: 'Patch-mac-arm64.dmg', from: /^Patch-[\d.]+-arm64\.dmg$/, required: false },
 ];

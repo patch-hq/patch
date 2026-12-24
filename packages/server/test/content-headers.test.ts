@@ -30,6 +30,8 @@ describe('the content type table', () => {
     ['image/svg+xml', 'image/svg+xml', true, true],
     ['video/mp4', 'video/mp4', false, true],
     ['audio/wav', 'audio/wav', false, true],
+    ['audio/x+xml', 'audio/x+xml', true, false],
+    ['VIDEO/x+XML; charset=utf-8', 'VIDEO/x+XML; charset=utf-8', true, false],
     ['application/pdf', 'application/pdf', false, true],
     ['Application/PDF', 'Application/PDF', false, true],
     ['application/pdf+html', 'application/pdf+html', true, false],
@@ -167,7 +169,7 @@ describe('content routes', () => {
       credentialed: true,
       declares: false,
       fixedType: 'text/html; charset=utf-8',
-      get: async () => app.inject({ url: await publish({ html: '<html></html>' }) }),
+      get: async () => app.inject({ url: await publish({ html: '<html></html>' }), headers: auth }),
     },
     {
       name: 'artifact raw',
@@ -176,20 +178,25 @@ describe('content routes', () => {
       get: async (contentType) =>
         app.inject({
           url: await publish({ raw: { contentType, base64: BYTES.toString('base64') } }),
+          headers: auth,
         }),
     },
     {
       name: 'chat attachment',
-      credentialed: false,
+      credentialed: true,
       declares: true,
-      get: async (mime) => app.inject({ url: await upload('/api/chats/c1/attachment', mime) }),
+      get: async (mime) =>
+        app.inject({ url: await upload('/api/chats/c1/attachment', mime), headers: auth }),
     },
     {
       name: 'new-chat draft attachment',
-      credentialed: false,
+      credentialed: true,
       declares: true,
       get: async (mime) =>
-        app.inject({ url: await upload('/api/new-chat-drafts/draft-1/attachment', mime) }),
+        app.inject({
+          url: await upload('/api/new-chat-drafts/draft-1/attachment', mime),
+          headers: auth,
+        }),
     },
     {
       name: 'blob',

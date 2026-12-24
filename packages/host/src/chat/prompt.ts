@@ -1,8 +1,16 @@
 import { cutAt } from '../textClean.js';
-import type { AttachmentRef, ChatMessageEvent, JobSource } from '@patch/wire';
+import type {
+  AttachmentRef,
+  ChatMessageEvent,
+  ChatSender,
+  JobSource,
+  PanelSource,
+} from '@patch/wire';
+import { markWebhookText, webhookMarkNote } from '@patch/wire';
 import {
   inboundOf,
   inboundSource,
+  panelOf,
   triggerLineOf,
   userTurnLine,
   type Inbound,
@@ -10,6 +18,7 @@ import {
 import { hasOpenDecisions, openCardsText } from './decisions.js';
 import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
 import type { ChatState } from '../chatState.js';
+import type { FolderTrust } from '../folderTrust.js';
 import { prefixKeepingCommandFirst } from '../leadCommand.js';
 import { noteBlock, noteFor, splitLeadingNotes } from '../notes.js';
 import { discoverSkills } from '../projectSkills.js';
@@ -95,6 +104,7 @@ export interface PromptInput {
 
 export interface PromptHost {
   now(): number;
+  readonly folderTrust: Pick<FolderTrust, 'isTrusted'>;
   /** The host's own rewrite of the input, when it has one. */
   rewrite(): string | undefined;
   /** A side branch's conclusion owed to this turn (spec/04 § Send back). */
@@ -125,14 +135,15 @@ const LEADING_COMMAND = /^\/([A-Za-z0-9][\w:-]*)(?=\s|$)/;
  * left to Claude Code's own expansion. In-memory, so the first run after a
  * host restart counts as a first run.
  */
-function skillRerunNote(state: ChatState, message: string): string | undefined {
+function skillRerunNote(host: PromptHost, state: ChatState, message: string): string | undefined {
   const name = LEADING_COMMAND.exec(message)?.[1];
   if (name === undefined) return undefined;
   if (!state.skillsRun.has(name)) {
     state.skillsRun.add(name);
     return undefined;
   }
-  const skill = discoverSkills(state.folder).find((s) => s.name === name);
+  const folder = host.folderTrust.isTrusted(state.folder) ? state.folder : undefined;
+  const skill = discoverSkills(folder).find((s) => s.name === name);
   if (skill === undefined) return undefined;
   return skillRerunBlock(name, readFileSync(skill.file, 'utf8'));
 }
@@ -149,7 +160,7 @@ export function skillRerunBlock(name: string, content: string): string {
 function reminders(host: PromptHost, state: ChatState, input: PromptInput): string[] {
   const out: string[] = [];
   const now = host.now();
-  const rerun = skillRerunNote(state, input.message);
+  const rerun = skillRerunNote(host, state, input.message);
   if (rerun !== undefined) out.push(rerun);
   // spec/02 § Task list — the user edited the list from a surface; the agent's own TodoWrite
   // state cannot be written from out here, so it is told once per edit.
@@ -197,8 +208,8 @@ function reminders(host: PromptHost, state: ChatState, input: PromptInput): stri
 
 /**
  * What a turn is when the person did not write it (spec/04 § Messages not from the person): another
- * chat's send, or a turn Patch started. Null for the person's own message, and for a turn they
- * started with a control of their own (a Pad's Send, Done, Reject). Read the same way the
+ * chat's send, what a Pad, a view or an MCP app wrote, or a turn Patch started. Null for the
+ * person's own message. Read the same way the
  * transcript draws it, so the agent is told what the person sees.
  */
 export function inboundOfTurn(req: {
@@ -207,6 +218,8 @@ export function inboundOfTurn(req: {
   origin?: 'user' | 'machine' | undefined;
   jobTrigger?: boolean | undefined;
   job?: JobSource | undefined;
+  from?: ChatSender | undefined;
+  panel?: PanelSource | undefined;
   hookTrigger?: ChatMessageEvent['hookTrigger'];
   goalTrigger?: ChatMessageEvent['goalTrigger'];
 }): Inbound | null {
@@ -217,10 +230,11 @@ export function inboundOfTurn(req: {
     req.goalTrigger !== undefined;
   if (!machine) return null;
   const content = splitLeadingNotes(req.message).rest;
+  if (req.from) return { kind: 'from', ...req.from, message: content };
   const line =
     triggerLineOf(req, content) ??
     userTurnLine({ content, origin: 'machine', jobTrigger: req.jobTrigger });
-  return inboundOf({ kind: 'message', role: 'user', content, ...(line ? { line } : {}) });
+  return inboundOf(line ? { line, ...(req.panel ? { panel: panelOf(req.panel) } : {}) } : {});
 }
 
 /** The label in front of a message the person did not write: where it came from, chip and name. */
@@ -251,13 +265,23 @@ export function agentFrame(
   inbound: Inbound | null,
   job: JobSource | undefined,
 ): { whileWorking: string; whenIdle?: string; after?: string } {
-  const autonomy = job?.autonomy === undefined ? '' : `${job.autonomy}\n\n`;
+  const { mark, event } = job ?? {};
+  const said =
+    (job?.autonomy === undefined ? '' : `${job.autonomy}\n\n`) +
+    (mark === undefined ? '' : `${webhookMarkNote(mark)}\n\n`);
   const idle = whenIdleNote(inbound);
+  const json = JSON.stringify(event, null, 2);
   return {
-    whileWorking: whileWorkingNote(inbound) + autonomy,
-    ...(idle !== undefined ? { whenIdle: idle + autonomy } : {}),
-    ...(job?.event !== undefined
-      ? { after: `\n\nTrigger event:\n\`\`\`json\n${JSON.stringify(job.event, null, 2)}\n\`\`\`` }
+    whileWorking: whileWorkingNote(inbound) + said,
+    ...(idle !== undefined ? { whenIdle: idle + said } : {}),
+    ...(event !== undefined
+      ? {
+          // A server from before marks sends the request without one.
+          after:
+            mark === undefined
+              ? `\n\nTrigger event:\n\`\`\`json\n${json}\n\`\`\``
+              : `\n\nTrigger event, the webhook request as data:\n${markWebhookText(json, mark)}`,
+        }
       : {}),
   };
 }

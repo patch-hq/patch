@@ -300,9 +300,14 @@ Parity with the agent's type-ahead: a user can keep sending messages to a chat t
 
 A chat takes in messages the person did not write: another chat's `patch_send_to`, and the turns Patch starts itself (a job, a self-wake, a watch, a todo advance, a hook's block, a goal step, the Manager's finished chats). Neither the person nor the agent may mistake one for something the person wrote.
 
-- One reading. `inboundOf` in `@patch/wire/rows` decides what such a message is, from the record every surface already reads: a `patch_send_to` tag (`[from <chat>; chat <id>]`) is "From <chat>", a trigger line (`03-wire-protocol.md` § System lines) is "Automatic" with the trigger's own words ("Scheduled wake", "Job fired", "Chats finished"). The host uses the same function to label the turn for the agent, so the agent is told what the person sees.
-- What the person started with a control of their own is theirs: a Pad's Send, Done and Reject are not labelled and keep their own lines.
-- The agent's label. In front of every such message the host says `An automatic message (<source>):` when the agent is idle, and `An automatic message (<source>) arrived while you were working:` when it is mid-turn (§ Message queueing). `<source>` is `From: <chat>` for another chat, or the trigger's words; a machine turn with nothing more specific says `An automatic message` alone. A leading `/command` stays first (`02-host.md` § Self-wake). The person's own message carries no label when the agent is idle and `The user sent a message while you were working:` when it is not. The label is said to the agent only; the record keeps the message as sent.
+- One reading. `inboundOf` in `@patch/wire/rows` decides what such a message is, from the typed record every surface already reads and never from the message's text: a message with `from` (the sending chat, as the server stamped it, `03-wire-protocol.md` § Cross-chat tools) is "From <chat>", a trigger line (`03-wire-protocol.md` § System lines) is "Automatic" with the trigger's own words ("Scheduled wake", "Job fired", "Chats finished"). The host labels the turn for the agent from the same facts, so the agent is told what the person sees. A message whose text begins with something that reads as a sender (`[from <chat>; chat <id>]`) is that text, in whatever row its real origin gives it.
+- Old records. Before `from`, the sending host wrote `[from <chat>; chat <id>] ` in front of the message. That tag is read in one case only: a recorded user message with `origin: 'machine'` and no `line`, which nothing writes any more. Such a record still draws its "From <chat>" row.
+- Older surfaces. A message from another chat also carries the generic `trigger` line with the chat's name as its detail, so a surface that does not know `from` draws it as "Automatic", never as the person's own.
+- A Pad, a view and an MCP app. What one of these writes into the chat is not something the person typed, even when they pressed Send there: a Pad's batch carries its notes and changes (and the agent's own `patch_pad_collect` lands the same batch), a view's Send carries its marks, and an MCP app's frame chooses its own text, which is sent only after the person clicks Send on the surface's own control (`14-design-web.md` § MCP Apps). The server states which it was on `chat.input` (`source` kind `pad`, `view` or `mcp-app`, `03-wire-protocol.md` § Surface → Host) and the host records it on the message as `panel` (`pad`, `view`, `mcp_app`). `inboundOf` reads it as "From" with the name: "Pad <name>", "View <title>", "App <server> · <tool>". Text that merely starts with `[Pad]` names nothing.
+- An MCP app's message. The surface drawing the app declares it (`chat.input.fromApp`, the server and tool). The server builds the `mcp-app` source from that and drops any `source` a surface sent, so a surface can only ever say a message is less the person's, never more. Such a message does not count as the person's activity: it does not send the chat's pending Pad changes or take a chat out of Hidden.
+- Older surfaces, again. `panel` is beside the `trigger` line, not on it. The line keeps a shape every surface reads: source `pad` with the Pad's name for a Pad (its own line, as before), the generic `automated` with the name as its detail for a view or an app. So none of these draws as the person's bubble on a surface that does not know `panel`.
+- Done and Reject are buttons that send fixed words with nothing written by anyone else; a recorded `user_done` or `user_rejected` line stays the person's and keeps its own line. Nothing writes one any more.
+- The agent's label. In front of every such message the host says `An automatic message (<source>):` when the agent is idle, and `An automatic message (<source>) arrived while you were working:` when it is mid-turn (§ Message queueing). `<source>` is `from chat <title>, id <id>` for another chat (`from chat <id>` when it has no name), `from Pad <name>: changes and notes made in the Pad, not typed by the user` for a Pad's batch (likewise `from View <title>: marks and notes made in the view, …` and `from App <server> · <tool>: text the app wrote, …`), or the trigger's words; a machine turn with nothing more specific says `An automatic message` alone. A leading `/command` stays first (`02-host.md` § Self-wake). The person's own message carries no label when the agent is idle and `The user sent a message while you were working:` when it is not. The label is said to the agent only; the record keeps the message as sent.
 - Surfaces draw it as one collapsed row (`14-design-web.md` § Messages not from you). The notes that arrived with it (§ Notes to the agent) fold into that row, so a batch of finished chats is one row.
 
 ## Turns a hook resubmits
@@ -660,6 +665,87 @@ instant. The host-side listing:
   by the resolved directory, so the picker's rapid re-reads skip the
   filesystem. Live registry changes still arrive over `folders.updated`
   independently.
+
+## Folder trust
+
+A project folder can carry settings, hooks, skills, instructions and MCP servers
+of its own, some of which run commands. A host loads them only from a trusted
+folder, and asks that one question for every provider.
+
+Trusted folders are:
+
+- a folder listed in `<patchHome>/trusted-folders.json`, and anything beneath
+  one. Paths are compared as real paths, with symlinks and `..` resolved.
+  Anything cloned or created inside a trusted folder is therefore trusted,
+  a fresh clone of someone else's repository included;
+  The home folder, everything above it and the temp folders are the exception:
+  listed, each is trusted itself and nothing beneath it is;
+- a git worktree that a listed repository itself lists. The worktree's own
+  `.git` file is never taken as proof;
+- Patch's own scratch folders for chats (`<patchHome>/threads`).
+
+A host with no list writes one from the folders it already uses: those of its
+chats and of its folder registry. The host reads the file when it starts. A
+file it cannot read or parse does not stop it: nothing on it is trusted, an
+error naming the file is logged, and the file is left alone; if a person then
+trusts a folder, a copy is first kept as `trusted-folders.json.unreadable-<ms>`
+(for a link to nothing, a link to the same place) and the new list replaces the
+original. The original is never moved away first: with no file there, the next
+start would trust every folder in use.
+A change applies from a chat's next message.
+
+Only a person on a surface trusts a folder, from the "Folder not trusted" chip on
+a chat (`14-design-web.md` § Chat bar, `15-design-mobile.md` § Chat detail):
+
+- The host says `folderUntrusted` on every `chat.state`. A folder that is
+  missing is not called untrusted.
+- The chip's Trust action is `POST /api/chats/:id/trust-folder`, open to account
+  callers only (no host, host CLI or agent). The server sends the chat's host
+  `chat.trust_folder_request {chatId}`, and the host takes the folder from the
+  chat. The frame is not accepted on a surface or host socket, and the host has
+  no control route or agent tool for it.
+- The host answers with `chat.state`, or `chat.error` `folder_trust_failed`. The
+  server answers 503 when the host is not linked. A surface that sees no
+  confirmation within 15 seconds says so.
+
+A person untrusts a folder from the chat's ⋯ menu, "Untrust folder":
+
+- The host says `folderCanUntrust` on every `chat.state`: true only when the
+  folder itself is listed and taking it off would leave it untrusted. A folder
+  trusted through a folder above it, its repository or Patch's scratch folders
+  is not offered the action.
+- It is `POST /api/chats/:id/untrust-folder` and
+  `chat.untrust_folder_request {chatId}`, under the same rules as trusting. A
+  host that can no longer make it untrusted answers `chat.error`
+  `folder_untrust_failed`.
+- Whatever was trusted only through that entry (folders beneath it, a
+  repository's worktrees) becomes untrusted with it.
+
+Older peers for untrust: a host or server without it never says
+`folderCanUntrust`, so it is not offered.
+
+Older peers: a host from before folder trust never sends `folderUntrusted`, so
+no chip appears (it loads every folder's files). A surface or server from before
+it ignores the field: the chat runs without the folder's files and that surface
+offers no way to trust it.
+
+Claude Code's MCP servers from a folder's `.mcp.json` (`02-host.md` § Claude
+Code's MCP servers) are read only while the folder is trusted.
+
+A chat in an untrusted folder runs, without the folder's own files:
+
+- Claude Code loads the user's setting sources only (no project settings, hooks,
+  skills, commands, `CLAUDE.md` or `.mcp.json`), and the folder is not marked
+  trusted in the chat's configuration.
+- Codex marks the folder and every folder above it untrusted (no `.codex/`
+  config, hooks or rules), reads no project `AGENTS.md`, and is given no skill
+  list of its own, the user's included, because it lists a folder's skills
+  whatever the folder's trust.
+- An ACP agent loads a folder's files on its own terms, so it does not start,
+  and the chat says why.
+
+This does not contain an agent. One running unsandboxed as the same user can
+edit the list, as it can edit anything else of that user's.
 
 ## Constraints
 

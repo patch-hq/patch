@@ -21,10 +21,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { Registry } from './registry.js';
-import { requireSurface } from './client-crash-routes.js';
 
 export const MAX_CAPTURES = 20;
 /** A capture being written, before it is renamed into place. */
@@ -134,16 +132,8 @@ export class CaptureStore {
   }
 }
 
-export function registerCaptureRoutes(
-  app: FastifyInstance,
-  deps: { registry: Registry; store: CaptureStore },
-): void {
-  const options = {
-    bodyLimit: 40 * 1024 * 1024,
-    // Before the body: anyone not signed in is refused without it being read.
-    onRequest: async (req: FastifyRequest) => void (await requireSurface(req, deps.registry)),
-  };
-  app.post('/api/captures', options, async (req, reply) => {
+export function registerCaptureRoutes(app: FastifyInstance, deps: { store: CaptureStore }): void {
+  app.post('/api/captures', { bodyLimit: 40 * 1024 * 1024 }, async (req, reply) => {
     const parsed = CaptureBody.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: 'invalid capture', issues: parsed.error.issues });

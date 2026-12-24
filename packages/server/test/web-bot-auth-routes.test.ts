@@ -136,31 +136,6 @@ describe('Web Bot Auth public routes', () => {
     }
   });
 
-  it('refuses a signing request that claims to come from another host', async () => {
-    const hostLink = new InProcessHostLink();
-    const app = await build({ logger: false, dataDir: dir, hostLink });
-    try {
-      await hostLink.emit(
-        {
-          type: 'web_bot_auth.sign_request',
-          hostId: 'another-host',
-          requestId: 'sign-wrong-host',
-          authority: 'shop.example',
-          directoryUrl: 'https://patch.example/.well-known/http-message-signatures-directory',
-        },
-        'd1',
-      );
-      expect(
-        hostLink.sent.find((x) => x.event.type === 'web_bot_auth.sign_response')?.event,
-      ).toMatchObject({
-        ok: false,
-        error: { code: 'wrong_host' },
-      });
-    } finally {
-      await app.close();
-    }
-  });
-
   it('serves the public description page', async () => {
     const app = await mk();
     try {
@@ -199,6 +174,12 @@ describe('Web Bot Auth public routes', () => {
     const registry = Registry.load(dir);
     const user = generateUserKeypair(() => new Uint8Array(32).fill(21));
     registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'web-identity-test',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const credential = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'web-identity-test',

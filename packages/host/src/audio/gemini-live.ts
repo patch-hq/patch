@@ -18,6 +18,7 @@
 // Model: `gemini-2.5-flash-native-audio-preview-12-2025`, the documented Live API
 // native-audio model on 2026-09-16 (https://ai.google.dev/gemini-api/docs/live-api).
 
+import { requireKey, type KeySource } from './keySource.js';
 import { providerLimitFrom, ProviderLimitError } from './providerLimits.js';
 import { isRecoverableClose } from './providerClose.js';
 import type { CallCarry } from './voiceAgentCall.js';
@@ -57,7 +58,7 @@ export interface GeminiLiveDeps extends CallDeps {
   /** How sharp the call's video frames are (`videoSharpness`); sets Gemini's `mediaResolution`. */
   videoSharpness: VideoSharpness;
   /** GEMINI_API_KEY. The caller must have already refused to construct this without one. */
-  apiKey: string;
+  apiKey: KeySource;
   /** Defaults to {@link DEFAULT_GEMINI_LIVE_MODEL}. */
   model?: string;
   /** The prebuilt voice to speak in (`geminiVoice`). Absent: Gemini's own default. */
@@ -247,7 +248,8 @@ class GeminiLiveAdapter implements EngineAdapter {
   }
 
   private async connect(): Promise<void> {
-    const url = this.deps.wsUrl ?? bidiGenerateContentUrl(this.deps.apiKey);
+    const url =
+      this.deps.wsUrl ?? bidiGenerateContentUrl(await requireKey(this.deps.apiKey, 'Gemini'));
     const Ctor = this.deps.wsCtor ?? (WsImpl as unknown as new (url: string) => WsSocket);
     const ws = new Ctor(url);
     this.ws = ws;
@@ -529,7 +531,7 @@ class GeminiLiveAdapter implements EngineAdapter {
     this.userTurn?.finish();
     this.deps.sendAudio({ type: 'audio.transcript_final', sessionId: this.host.sessionId, text });
     // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-    this.deps.link.answerPermission(this.host.call.chatId, text);
+    this.host.answerPermission(text);
   }
 
   /** Hands-free: the shared gate heard the user speak over the reply. Gemini has no message to cancel one, so the rest is dropped here. */

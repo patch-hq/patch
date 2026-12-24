@@ -1,5 +1,6 @@
 // Patch's display page (spec/16 § Screens). Any browser or WebView that opens
-// `/app/screen.html#token=<screen token>` becomes a screen. The control socket
+// `/app/screen.html#token=<screen token>` becomes a screen once the person at it
+// confirms (pairing.ts). The control socket
 // tells it what Patch puts on it (pages, glance cards, timers). On a device with
 // a microphone and its own connection (a tablet, a browser) the same token also
 // runs Patch's account layer, so the screen lists chats, calls the Manager or a
@@ -12,7 +13,7 @@ import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { DeviceControlOutbound } from '@patch/wire/device-control';
 import type { DeviceControlInbound } from '@patch/wire/device-control';
-import { callElapsedMs } from '@patch/wire/audio';
+import { callElapsedMs, ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
 import type { GlanceCard, ScreenPage } from '@patch/wire';
 import {
   SNOOZE_SECONDS,
@@ -39,6 +40,7 @@ import {
   alarmView,
   artifactView,
   barView,
+  button,
   callView,
   chatView,
   chatsView,
@@ -56,12 +58,21 @@ import {
 import { startSession } from './session.js';
 import { reportCallToApp } from './appCall.js';
 import { reloadWhenStale } from './liveUpdate.js';
+import { pairedToken, tokenInAddress } from './pairing.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { OneWayCall } from './oneWay.js';
 import { pageDocument, savedState } from './pageState.js';
 import { startRecording } from '../lib/voiceRecorder.js';
 import { getActiveWs } from '../api/ws.js';
-import { formatDuration, listedRows, useChatStore, type ChatRow } from '@patch/client';
+import {
+  formatDuration,
+  listedRows,
+  pageLink,
+  requirePreferences,
+  useChatStore,
+  type ChatRow,
+} from '@patch/client';
+import { serverUrl } from '../lib/serverOrigin.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
@@ -94,14 +105,44 @@ const interactive = native === undefined;
 
 // --- the token -----------------------------------------------------------
 
-/** The screen's token: from the address it was opened with (then stored), else the stored one. */
-function readToken(): string | null {
-  const fromAddress = /^#token=(.+)$/.exec(location.hash);
-  if (fromAddress) {
-    localStorage.setItem(TOKEN_KEY, decodeURIComponent(fromAddress[1]!));
+/** Ask whether to set this screen up with the token its address carries. */
+function confirmPairing(replacing: boolean): Promise<boolean> {
+  applyTheme(new Date(), location.search);
+  return new Promise((resolve) => {
+    const panel = el('div', 'setup pair');
+    const answer = (yes: boolean): void => {
+      panel.remove();
+      resolve(yes);
+    };
+    const actions = el('div', 'pair-acts');
+    actions.append(
+      button('btn quiet', 'Cancel', () => answer(false)),
+      button('btn pri', replacing ? 'Replace' : 'Set up', () => answer(true)),
+    );
+    const title = replacing ? 'Replace the screen set up here?' : 'Set up this screen?';
+    panel.append(el('div', undefined, title), actions);
+    document.body.append(panel);
+  });
+}
+
+/** The screen's token: the stored one, or the address's once the person has confirmed it. */
+async function readToken(): Promise<string | null> {
+  const offered = tokenInAddress(location.hash);
+  if (offered !== null) {
     history.replaceState(null, '', location.pathname + location.search);
+    try {
+      deviceIdOf(offered);
+    } catch (e) {
+      showStatus(`The link's token is not valid: ${(e as Error).message}`, true);
+      return localStorage.getItem(TOKEN_KEY);
+    }
   }
-  return localStorage.getItem(TOKEN_KEY);
+  return pairedToken({
+    offered,
+    stored: localStorage.getItem(TOKEN_KEY),
+    confirm: confirmPairing,
+    keep: (t) => localStorage.setItem(TOKEN_KEY, t),
+  });
 }
 
 // --- state ---------------------------------------------------------------
@@ -156,6 +197,8 @@ document.body.append(mainEl, boxEl, bubblesEl, dismissFull, statusEl);
 
 let socket: WebSocket | null = null;
 let token = '';
+/** This screen's surface id, from its token; set before anything can be pressed. */
+let screenId = '';
 
 function send(frame: DeviceControlInbound): void {
   if (native) {
@@ -260,10 +303,15 @@ function endOneWay(): void {
 
 function beginOneWay(chatId: string): void {
   if (oneWay || dictating || useVoiceStore.getState().call) return;
+  // The server refuses these words too; this says why before the microphone opens.
+  if (!requirePreferences().voiceTrustedDevices.includes(screenId)) {
+    showStatus(ONE_WAY_UNTRUSTED);
+    return;
+  }
   const call = new OneWayCall({
     record: () => startRecording(),
     dictate: (hooks, rec) => startDictation(chatId, hooks, rec),
-    send: (text) => sendDictation(chatId, text),
+    send: (text) => sendDictation(chatId, text, { spoken: true }),
     changed: render,
     ended: (error) => {
       oneWay = null;
@@ -516,18 +564,28 @@ function syncArtifact(open: ChatArtifact | null): void {
   if (open && artifact?.url !== open.url) {
     artifact?.frame.remove();
     const frame = createContentFrame();
-    frame.src = open.url;
     boxEl.append(frame);
     artifact = { url: open.url, frame };
+    loadArtifact(artifact);
   }
   if (!artifact) return;
   artifact.frame.hidden = open === null;
   if (open) artifact.frame.title = open.title;
 }
 
+/** The card's address is bare: the page is loaded by a link it can save its state with. */
+function loadArtifact(a: { url: string; frame: HTMLIFrameElement }): void {
+  pageLink(a.url).then(
+    (link) => {
+      a.frame.src = serverUrl(link);
+    },
+    (e: Error) => useUiStore.getState().pushError(errorCopy.failed('open'), { detail: e }),
+  );
+}
+
 onArtifactRefresh((pathname) => {
   if (artifact && new URL(artifact.url, location.origin).pathname === pathname) {
-    artifact.frame.src = artifact.url;
+    loadArtifact(artifact);
   }
 });
 
@@ -1044,20 +1102,26 @@ function redrawOnStores(): void {
   });
 }
 
-const stored = native ? null : readToken();
 if (native) {
   void native.token().then((t) => (token = t));
   window.patchFrame = (raw) => applyFrame(DeviceControlOutbound.parse(JSON.parse(raw)));
   window.patchStatus = (text) => showStatus(text, text !== '');
   render();
   setInterval(render, 250);
-} else if (stored === null) {
-  setup('This screen is not set up. Add it in Patch settings.');
 } else {
+  void readToken().then(start);
+}
+
+function start(stored: string | null): void {
+  if (stored === null) {
+    setup('This screen is not set up. Add it in Patch settings.');
+    return;
+  }
   token = stored;
   let deviceId: string;
   try {
     deviceId = deviceIdOf(token);
+    screenId = deviceId;
   } catch (e) {
     localStorage.removeItem(TOKEN_KEY);
     setup(`This screen's token is not valid: ${(e as Error).message}`);

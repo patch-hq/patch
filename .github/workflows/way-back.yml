@@ -1,0 +1,61 @@
+# Can the server be taken back by hand after this release? origin/main's server
+# fills a data folder, this commit's server opens it and writes to it, and
+# origin/main's server must then run on it with nothing lost
+# (scripts/way-back-proof.mjs). It holds no secret.
+
+name: way back proof
+
+on:
+  push:
+    branches: [batch-main-merge, security-batch-2]
+  workflow_dispatch:
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/ms-playwright
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: The key store both servers use works here
+        run: |
+          set -euo pipefail
+          systemd-creds --version | head -1
+          [ "$(systemd-creds --version | awk 'NR==1 {print $2}')" -ge 256 ] || { echo "needs systemd 256 or newer: origin/main has no other key store on Linux" >&2; exit 1; }
+          [ "$(echo check | systemd-creds --user encrypt --name=check - - | systemd-creds --user decrypt --name=check - -)" = check ]
+      - name: Check out origin/main beside this commit
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/main" origin/main
+          echo "old: $(git -C "$RUNNER_TEMP/main" rev-parse HEAD)  new: $(git rev-parse HEAD)"
+      - name: Build both servers
+        run: |
+          set -euo pipefail
+          corepack enable
+          for tree in "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE"; do
+            cd "$tree"
+            pnpm install --frozen-lockfile
+            pnpm --filter-prod '@patch/server^...' build
+            pnpm --filter @patch/server build
+            # Each release's chats are run by a real host of that release.
+            pnpm --filter-prod '@patch/host^...' build
+            pnpm --filter @patch/host build
+          done
+          # Sending a Pad draws it in a browser; each release wants its own build of it.
+          for tree in "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE"; do
+            node "$tree/packages/server/node_modules/playwright/cli.js" install --with-deps chromium
+          done
+      - name: Old server, new server, old server again, on one data folder
+        run: node scripts/way-back-proof.mjs "$RUNNER_TEMP/main" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/way-back"
+      - name: Say what the servers logged
+        if: failure()
+        run: tail -n 80 "$RUNNER_TEMP"/way-back/*.log || true

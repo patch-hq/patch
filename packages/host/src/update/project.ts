@@ -6,27 +6,47 @@ import type { HostInfoEvent, HostUpdateStatus } from '@patch/wire';
 import { isStuck } from './policy.js';
 import type { UpdateRecord } from './record.js';
 
-export function projectStatus(rec: UpdateRecord, now: number): HostUpdateStatus {
+/**
+ * A check the server answered with something that is not a release signed by the project
+ * key. It is the state of the channel, not of an attempt, so the service holds it and the
+ * record does not: the next check that reads a release ends it.
+ */
+export interface CheckRefusal {
+  message: string;
+  at: number;
+  /** When the server first answered this way: the stuck clock. */
+  since: number;
+}
+
+export function projectStatus(
+  rec: UpdateRecord,
+  now: number,
+  refusal?: CheckRefusal,
+): HostUpdateStatus {
+  const outcome = refusal
+    ? { result: 'failed' as const, code: 'signature' as const, ...refusal }
+    : rec.outcome;
+  const since = Math.min(rec.since ?? Infinity, refusal?.since ?? Infinity);
   const failedTasks = Object.entries(rec.tasks ?? {})
     .filter(([, t]) => !t.ok)
     .map(([id, t]) => ({ id, message: t.message ?? 'failed' }));
   return {
     ...(rec.wanted !== undefined ? { wanted: rec.wanted } : {}),
     ...(rec.attempt ? { phase: rec.attempt.phase } : {}),
-    ...(rec.outcome
+    ...(outcome
       ? {
           outcome: {
-            result: rec.outcome.result,
-            ...(rec.outcome.kind ? { kind: rec.outcome.kind } : {}),
-            ...(rec.outcome.code ? { code: rec.outcome.code } : {}),
-            message: rec.outcome.message,
-            at: rec.outcome.at,
+            result: outcome.result,
+            ...('kind' in outcome && outcome.kind ? { kind: outcome.kind } : {}),
+            ...(outcome.code ? { code: outcome.code } : {}),
+            message: outcome.message,
+            at: outcome.at,
           },
         }
       : {}),
-    ...(rec.since !== undefined ? { since: rec.since } : {}),
+    ...(since !== Infinity ? { since } : {}),
     ...(rec.nextRetryAt !== undefined ? { nextRetryAt: rec.nextRetryAt } : {}),
-    ...(isStuck(rec, now) ? { stuck: true as const } : {}),
+    ...(isStuck({ ...rec, since }, now) ? { stuck: true as const } : {}),
     ...(failedTasks.length > 0 ? { failedTasks } : {}),
   };
 }
@@ -50,12 +70,13 @@ type UpdateFlags = Pick<
   'updateAvailable' | 'updatePending' | 'updateRefused' | 'updateWaitingForCalls'
 >;
 
-export function updateFlags(rec: UpdateRecord): UpdateFlags {
+export function updateFlags(rec: UpdateRecord, refusal?: CheckRefusal): UpdateFlags {
   const o = rec.outcome?.version === rec.wanted ? rec.outcome : undefined;
   const refused =
-    (o?.result === 'failed' && o.code !== 'artifact-pending') || o?.result === 'rolled-back'
+    refusal ??
+    ((o?.result === 'failed' && o.code !== 'artifact-pending') || o?.result === 'rolled-back'
       ? o
-      : undefined;
+      : undefined);
   const held = o?.result === 'held';
   return {
     updateAvailable: rec.wanted !== undefined,

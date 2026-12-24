@@ -126,7 +126,9 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     expect(tests).toMatch(/^\s*push:\n\s*branches: \[main\]/m);
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --all/);
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --base/);
-    expect(tests).toMatch(/\n  tests:\n[\s\S]*?needs: \[plan, verify, tv, first-run\]/);
+    expect(tests).toMatch(
+      /\n  tests:\n[\s\S]*?needs: \[plan, verify, tv, first-run, root-install\]/,
+    );
     expect(tests).toMatch(/uses: \.\/\.github\/workflows\/desktop-first-run\.yml/);
     // Main's runs queue rather than cancel: each green one starts a release.
     expect(tests).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
@@ -194,7 +196,7 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
   });
 
   it('fetch-models.sh is present/missing aware (has a --check mode)', () => {
-    const fetch = read('scripts/fetch-models.sh');
+    const fetch = read('scripts/fetch-models.sh') + read('scripts/fetch-models.mjs');
     expect(fetch).toMatch(/--check/);
     expect(fetch).toMatch(/kokoro/i);
     expect(fetch).toMatch(/medium\.en/);

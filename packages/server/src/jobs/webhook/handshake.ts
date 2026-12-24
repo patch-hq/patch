@@ -1,6 +1,6 @@
 // What a sender needs answered before it will send real events.
 
-import type { WebhookHandshake } from '@patch/wire/jobs';
+import type { WebhookAddress, WebhookHandshake } from '@patch/wire/jobs';
 import { bodyField, type WebhookRequest } from './source.js';
 
 export interface HandshakeReply {
@@ -22,13 +22,19 @@ export function echoReply(
   return { contentType: 'application/json', body: JSON.stringify({ [key]: value }) };
 }
 
-/** The secret a request offers to save, only while the job has none. */
+/**
+ * The secret a request offers an address that has none: taken while the
+ * address's handshake window is open, `closed` outside it. Undefined when the
+ * request offers none, or the address has its secret and the check decides.
+ */
 export function offeredSecret(
-  handshake: WebhookHandshake | undefined,
-  secret: string | undefined,
+  address: Pick<WebhookAddress, 'handshake' | 'secret' | 'handshakeUntil'>,
   req: WebhookRequest,
-): string | undefined {
-  if (handshake?.type !== 'saveSecret' || secret !== undefined) return undefined;
+  nowMs: number,
+): string | 'closed' | undefined {
+  const { handshake } = address;
+  if (handshake?.type !== 'saveSecret' || address.secret !== undefined) return undefined;
   const value = bodyField(req.body, handshake.field);
-  return value === '' ? undefined : value;
+  if (value === undefined || value === '') return undefined;
+  return nowMs < (address.handshakeUntil ?? 0) ? value : 'closed';
 }

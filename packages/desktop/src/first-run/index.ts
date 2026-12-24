@@ -10,7 +10,12 @@ import { join } from 'node:path';
 import { readSaved, welcomeUrl, writeSaved, type SavedConnection } from './connection.js';
 
 export { welcomeUrl };
+/** The build calls this to prove the pairing-code WebAssembly loads from the finished bundle. */
+export { loadTypedCode } from '@patch/auth/typed-code';
 export { machineName } from '@patch/wire/machine-name';
+export { keyBridgeRequests } from './bridge-key-requests.js';
+export { verifyRelease, checkReleaseFile, checkReleaseIsNewer, compareVersions } from '@patch/auth';
+export { PINS, downloadPinned } from '@patch/auth';
 import { appCsp, cspHeader } from '@patch/wire/app-csp';
 import { launchPatch, type Launch, type SetupUi } from './launch.js';
 import { APP_BUNDLE_ID } from '../app-id.js';
@@ -31,8 +36,6 @@ export interface FirstRunEnv {
   home: string;
   /** The app's `resources` directory, where the server release and host builds ride. */
   resources: string;
-  /** The app's own Node: the executable that runs the server with `ELECTRON_RUN_AS_NODE`. */
-  execPath: string;
   /** The relay a phone reaches this Mac's server through. */
   relayUrl: string;
   /** What servers call this app in their device lists. */
@@ -49,6 +52,8 @@ export interface FirstRunEnv {
   hostInstalled(origin: string, credential: string): Promise<boolean>;
 }
 
+/** The Node the app carries to run this computer's server (electron-builder.yml extraResources). */
+const nodeIn = (env: FirstRunEnv): string => join(env.resources, 'node', 'bin', 'node');
 const connectionFile = (userData: string): string => join(userData, 'connection.json');
 const localHome = (userData: string): string => join(userData, 'server');
 const localCredentialFile = (userData: string): string =>
@@ -106,6 +111,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
         save: (saved) => writeSaved(connectionFile(env.userData), saved),
       }),
     file: connectionFile(env.userData),
+    patchHome: join(env.home, '.patch'),
     ui: env.ui,
     label: env.label,
     deviceId: env.deviceId,
@@ -134,7 +140,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
               port,
               relayUrl: env.relayUrl,
               hostArtifacts: join(env.resources, 'host'),
-              node: { execPath: env.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } },
+              nodePath: nodeIn(env),
             };
             // On a Mac the server is a launchd agent of its own (spec/11 § Server on a
             // Mac); elsewhere the app still starts it and stops it at quit.
@@ -152,7 +158,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
             readLocalSecret({
               releaseDir: join(env.resources, 'server'),
               home: localHome(env.userData),
-              node: { execPath: env.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } },
+              nodePath: nodeIn(env),
             }),
           hostInstalled: env.hostInstalled,
           installHost: env.installHost,

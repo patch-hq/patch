@@ -22,7 +22,7 @@ export const authApi = {
       method: 'POST',
       body,
     }),
-  // Revoke the current surface (self, no id) or a specific surface/daemon id.
+  // Revoke the current surface (self, no id) or a specific surface id.
   revoke: (id?: string) =>
     request<{ ok: true }>('/api/auth/revoke', {
       method: 'POST',

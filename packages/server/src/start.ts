@@ -1,6 +1,7 @@
 // Starting the server from a loaded config: the app, listening, and — when a relay
 // is configured — the tunnel that makes it reachable through it (spec/10 § Relay).
 
+import { randomBytes } from 'node:crypto';
 import { hashedMachineId, readMachineId } from '@patch/wire/machine-id';
 import { chmodSync, existsSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -20,9 +21,11 @@ import { githubTokenProblem } from './github-api.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
 import { createSelfUpdater, readRestartTarget } from './self-update.js';
 import { UpdateControl } from './update-control.js';
+import { startLogRotation } from './log-rotation.js';
 import { portInUseMessage } from './port-holder.js';
 import { activatedFd } from './socket-activation.js';
 import { decideBoot, readEnded } from './server-move/marker.js';
+import { INTERNAL_TOKEN, openServerSecrets } from './server-secrets.js';
 import { defaultKeysDir, exportKeys, platformKeyStore } from './secrets-key/index.js';
 import { buildFrozen } from './server-move/frozen.js';
 import { MoveService } from './server-move/service.js';
@@ -160,10 +163,13 @@ export async function startServer(
     throw new ServerNotStarted(0);
   }
   if (boot.kind === 'refused') throw new MoveRefusal(boot.message);
-  const relay = config.relayUrl
-    ? new RelayService({ dataDir: config.dataDir, url: config.relayUrl })
-    : undefined;
+  // The plain copies an earlier release reads stay beside the sealed ones, so it can be put back by hand.
+  const secrets = openServerSecrets(config.dataDir);
+  const relay = config.relayUrl ? new RelayService({ secrets, url: config.relayUrl }) : undefined;
   let stopFor: (code: number) => void = () => undefined;
+  // A move's route asks for the stop while it is still answering. Closing drops every
+  // connection, so the stop begins on the next turn of the loop, after that answer is written.
+  const stopAfterAnswering = (code: number): void => void setImmediate(() => stopFor(code));
   const moves = new MoveService({
     dataDir: config.dataDir,
     ...(relay && config.relayUrl
@@ -188,13 +194,13 @@ export async function startServer(
       ),
     previous: readEnded(config.dataDir),
     lifecycle: {
-      freeze: () => stopFor(EXIT_RESTART),
-      resume: () => stopFor(EXIT_RESTART),
-      release: () => stopFor(0),
+      freeze: () => stopAfterAnswering(EXIT_RESTART),
+      resume: () => stopAfterAnswering(EXIT_RESTART),
+      release: () => stopAfterAnswering(0),
     },
   });
   if (boot.kind === 'frozen') {
-    const app = await buildFrozen({ dataDir: config.dataDir, moves, logger });
+    const app = await buildFrozen({ dataDir: config.dataDir, moves, secrets, logger });
     stopFor = (code) => stopAndExit(app, code, exit);
     if (relay) app.addHook('onClose', async () => relay.stop());
     const port = await listenOn(app, config);
@@ -212,8 +218,11 @@ export async function startServer(
     logger,
     dataDir: config.dataDir,
     edge: config.edge,
+    secrets,
     updateControl,
-    internalToken: config.internalToken,
+    internalToken:
+      config.internalToken ??
+      secrets.getOrCreate(INTERNAL_TOKEN, () => randomBytes(24).toString('hex')),
     ...(config.webhooks
       ? { webhookRequestRetentionDays: config.webhooks.requestRetentionDays }
       : {}),
@@ -267,6 +276,7 @@ export async function startServer(
   // releases it mirrors (self-update.ts).
   const downloadsDir = process.env.PATCH_DOWNLOADS_DIR ?? '/app/downloads';
   const home = process.env.PATCH_SERVER_HOME;
+  if (home) startLogRotation(home, app.log);
   const running = process.env.PATCH_VERSION;
   // Release checks go to api.github.com, which allows 60 requests an hour without a token.
   const noToken = githubTokenProblem();

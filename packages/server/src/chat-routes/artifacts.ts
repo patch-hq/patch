@@ -6,9 +6,9 @@ import { z } from 'zod';
 import { type ChatArtifactEvent } from '@patch/wire';
 import { isArchived, readArchived, setArchived } from '../artifact-archive.js';
 import { readArtifactStorage } from '../artifacts.js';
-import { authed } from '../http/authed.js';
+import { authed, called } from '../http/authed.js';
 import type { RecordStore } from '../record-store.js';
-import { knownChat } from './shared.js';
+import { chatToChange, knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const PAGE = 200;
@@ -66,16 +66,20 @@ const ArchiveBody = z
 export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
   app.get(
     '/api/chats/:id/artifacts',
-    authed<{ Params: { id: string }; Querystring: { archived?: string; saved?: string } }>(
-      deps.registry,
-      async (req, reply) => {
-        if (!(await knownChat(deps, reply, req.params.id))) return reply;
+    called<{ Params: { id: string }; Querystring: { archived?: string; saved?: string } }>(
+      async (req, reply, caller) => {
+        const withState = req.query.saved === 'true';
+        // What the user put on a page is for the chat's own host (or the Manager's), like a change to it.
+        const row = withState
+          ? await chatToChange(deps, req, reply, caller, req.params.id)
+          : await knownChat(deps, reply, req.params.id);
+        if (!row) return reply;
         const wantArchived = req.query.archived === 'true';
         const archivedState = readArchived(deps.artifactsDir, req.params.id);
         const artifacts = [...(await latestArtifacts(deps.records, req.params.id)).values()]
           .filter((e) => isArchived(archivedState, e.artifactId, e.updatedAt) === wantArchived)
           .sort((a, b) => b.seq - a.seq)
-          .map((e) => (req.query.saved === 'true' ? withSaved(deps, e) : artifactRow(e)));
+          .map((e) => (withState ? withSaved(deps, e) : artifactRow(e)));
         return reply.code(200).send({ artifacts });
       },
     ),
@@ -99,12 +103,12 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
   // Hides artifacts from the Artifacts list, or brings them back with `archived: false`; republishing restores one.
   app.post(
     '/api/chats/:id/artifacts/archive',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+    called<{ Params: { id: string } }>(async (req, reply, caller) => {
       const parsed = ArchiveBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      if (!(await knownChat(deps, reply, req.params.id))) return reply;
+      if (!(await chatToChange(deps, req, reply, caller, req.params.id))) return reply;
       const known = await latestArtifacts(deps.records, req.params.id);
       const unknown = parsed.data.artifactIds.filter((id) => !known.has(id));
       if (unknown.length > 0) {

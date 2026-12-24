@@ -15,7 +15,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { ArtifactPublisher, ArtifactLinkOfflineError } from '../src/artifacts.js';
@@ -25,7 +25,6 @@ import { withSessions } from './support/sessions.js';
 // The control socket is gated as a whole (spec/02 § Control IPC): every
 // route but /healthz needs the host's local key.
 const LOCAL_KEY = 'local-secret';
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 
 const silent = pino({ level: 'silent' });
 
@@ -78,8 +77,8 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: 'report.html', title: 'Report' },
+        headers: chatAuth(chatId),
+        payload: { path: 'report.html', title: 'Report' },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { ok: boolean; url: string; artifactId: string; title: string };
@@ -118,8 +117,8 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: 'notes.html' },
+        headers: chatAuth(chatId),
+        payload: { path: 'notes.html' },
       });
       expect(res.statusCode).toBe(200);
       expect((res.json() as { title: string }).title).toBe('notes.html');
@@ -138,15 +137,15 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       const first = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: 'a.html' },
+        headers: chatAuth(chatId),
+        payload: { path: 'a.html' },
       });
       writeFileSync(join(folder, 'a.html'), '<p>2</p>', 'utf8');
       const second = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: 'a.html' },
+        headers: chatAuth(chatId),
+        payload: { path: 'a.html' },
       });
       expect((second.json() as { artifactId: string }).artifactId).toBe(
         (first.json() as { artifactId: string }).artifactId,
@@ -155,8 +154,8 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       const other = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: 'b.html' },
+        headers: chatAuth(chatId),
+        payload: { path: 'b.html' },
       });
       expect((other.json() as { artifactId: string }).artifactId).not.toBe(
         (first.json() as { artifactId: string }).artifactId,
@@ -174,32 +173,32 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       const unknown = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: 'nope', path: 'x.html' },
+        headers: chatAuth('nope'),
+        payload: { path: 'x.html' },
       });
       expect(unknown.statusCode).toBe(404);
 
       const escaping = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: '../escape.html' },
+        headers: chatAuth(chatId),
+        payload: { path: '../escape.html' },
       });
       expect(escaping.statusCode).toBe(400);
 
       const absolute = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: '/etc/hosts' },
+        headers: chatAuth(chatId),
+        payload: { path: '/etc/hosts' },
       });
       expect(absolute.statusCode).toBe(400);
 
       const markdown = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: 'notes.md' },
+        headers: chatAuth(chatId),
+        payload: { path: 'notes.md' },
       });
       expect(markdown.statusCode).toBe(400);
       expect(markdown.json().message).toMatch(/html/i);
@@ -207,8 +206,8 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       const missing = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: 'nothing-here.html' },
+        headers: chatAuth(chatId),
+        payload: { path: 'nothing-here.html' },
       });
       expect(missing.statusCode).toBe(404);
 
@@ -226,8 +225,8 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: 'x.html' },
+        headers: chatAuth(chatId),
+        payload: { path: 'x.html' },
       });
       expect(res.statusCode).toBe(502);
       expect(events.some((e) => e.type === 'chat.artifact')).toBe(false);

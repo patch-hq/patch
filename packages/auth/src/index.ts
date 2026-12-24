@@ -33,6 +33,12 @@ export {
 } from './daemon-key.js';
 
 export {
+  signHostRegistration,
+  verifyHostRegistration,
+  type HostRegistration,
+} from './host-registration.js';
+
+export {
   mintVoiceToken,
   verifyVoiceToken,
   VoiceTokenError,
@@ -171,3 +177,21 @@ export {
   type ChatGPTLogin,
   type ChatGPTTokens,
 } from './chatgpt-signin.js';
+
+export {
+  RELEASE_PUBLIC_KEY,
+  RELEASE_MANIFEST,
+  RELEASE_SIGNATURE,
+  RELEASE_NAMESPACE,
+  ReleaseRefused,
+  verifyRelease,
+  checkReleaseFile,
+  checkPinned,
+  checkReleaseIsNewer,
+  compareVersions,
+  type ReleaseManifest,
+  type ReleaseFile,
+  type ReleaseHost,
+} from './release.js';
+
+export { PINS, downloadPinned, type PinnedDownload } from './pins.js';

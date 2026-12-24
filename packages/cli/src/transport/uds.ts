@@ -1,6 +1,7 @@
 // UDS transport: HTTP over a Unix-domain socket. Used when running on the
-// same host as the host (host machine). Gated by PATCH_HOST_LOCAL_KEY
-// per spec/02-host.md. NO FALLBACKS — non-2xx responses propagate.
+// same host as the host (host machine). The bearer says who is calling: a
+// chat's token inside a chat, `local.key` in a person's terminal (spec/02 §
+// Control IPC). NO FALLBACKS — non-2xx responses propagate.
 
 import { request as httpRequest } from 'node:http';
 
@@ -17,16 +18,16 @@ export class UdsError extends Error {
 
 export interface UdsClientOptions {
   socketPath: string;
-  localKey: string | null;
+  bearer: string | null;
 }
 
 export class UdsClient {
   private readonly socketPath: string;
-  private readonly localKey: string | null;
+  private readonly bearer: string | null;
 
   constructor(opts: UdsClientOptions) {
     this.socketPath = opts.socketPath;
-    this.localKey = opts.localKey;
+    this.bearer = opts.bearer;
   }
 
   request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -34,7 +35,7 @@ export class UdsClient {
       const headers: Record<string, string> = {
         host: 'patch-daemon',
       };
-      if (this.localKey) headers['authorization'] = `Bearer ${this.localKey}`;
+      if (this.bearer) headers['authorization'] = `Bearer ${this.bearer}`;
       const payload = body === undefined ? undefined : JSON.stringify(body);
       // Only advertise a JSON content-type when we actually send a body.
       // Fastify rejects an empty body with content-type:application/json
@@ -102,7 +103,7 @@ export class UdsClient {
   ): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const headers: Record<string, string> = { host: 'patch-daemon' };
-      if (this.localKey) headers['authorization'] = `Bearer ${this.localKey}`;
+      if (this.bearer) headers['authorization'] = `Bearer ${this.bearer}`;
       const req = httpRequest(
         { socketPath: this.socketPath, method: 'GET', path, headers },
         (res) => {

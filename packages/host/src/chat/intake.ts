@@ -15,9 +15,11 @@ export type IntakeHost = ChatPart<
   | 'chatEvents'
   | 'chatLog'
   | 'delegates'
+  | 'folderTrust'
   | 'goals'
   | 'hostFacts'
   | 'lifecycle'
+  | 'permissionMode'
   | 'snooze'
   | 'preflight'
   | 'sessionTurns'
@@ -94,6 +96,8 @@ export class Intake {
     if (req.retryOfSeq !== undefined && state.lastError != null) {
       if (await this.host.sessionTurns.carryOn(req.chatId)) return;
     }
+    // What a restricted chat starts on its own is restricted, whichever way it was scheduled.
+    if (state.restricted === true && !isPersonsMessage(req)) req.restricted = true;
     this.host.delegates.rearm(req.chatId);
     const released =
       req.deliver === undefined ? this.host.admission.answerQuestions(req) : undefined;
@@ -102,7 +106,7 @@ export class Intake {
     if (isPersonsMessage(req)) {
       const lead = parseLeadingGoal(req.message);
       if (lead !== null) {
-        await this.host.goals.setProse(req.chatId, lead.goal);
+        await this.host.goals.setProse(req.chatId, lead.goal, undefined, true);
         if (lead.message === '') return;
         req.message = lead.message;
       }
@@ -184,6 +188,7 @@ export class Intake {
 
   private promptHost(req: SendInputOptions): PromptHost {
     return {
+      folderTrust: this.host.folderTrust,
       now: () => this.host.now(),
       rewrite: () => this.host.opts.preprocessInput?.(req),
       consumeSendBacks: (chatId) =>

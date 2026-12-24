@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
+import { testChatToken } from './helpers/controlDeps.js';
 
 let srv: Server | undefined;
 afterEach(async () => {
@@ -23,7 +24,10 @@ async function setup(openStatus: number) {
     res.end(JSON.stringify(openStatus === 200 ? { tabId: 't1' } : { error: 'browser_missing' }));
   });
   await new Promise<void>((r) => srv!.listen(socketPath, r));
-  const server = buildPatchToolsServer({ hostSocketPath: socketPath, chatId: 'c1', localKey: 'k' });
+  const server = buildPatchToolsServer({
+    hostSocketPath: socketPath,
+    chatToken: testChatToken('c1'),
+  });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 't', version: '0' });
   await Promise.all([server.connect(st), client.connect(ct)]);
@@ -86,7 +90,10 @@ it('patch_spawn forwards account, and patch_list_accounts asks the host', async 
     });
   });
   await new Promise<void>((r) => srv!.listen(socketPath, r));
-  const server = buildPatchToolsServer({ hostSocketPath: socketPath, chatId: 'c1', localKey: 'k' });
+  const server = buildPatchToolsServer({
+    hostSocketPath: socketPath,
+    chatToken: testChatToken('c1'),
+  });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 't', version: '0' });
   await Promise.all([server.connect(st), client.connect(ct)]);

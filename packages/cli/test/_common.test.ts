@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 
 import { buildPath } from '@patch/wire/control';
 import { errorMessage, listAccountChats, parseLimit } from '../src/commands/_common.js';
+import { needsPerson } from '@patch/wire';
 import { RestError } from '../src/transport/rest.js';
+import { UdsError } from '../src/transport/uds.js';
 
 // Single shared --limit contract across every command that accepts --limit
 // (history, logs, jobs runs, jobs hooks, hooks tail). Regression guard for
@@ -68,7 +70,6 @@ test('archived filter: the host socket takes scope, REST takes archived, junk is
       return { chats: [] };
     },
   } as never;
-  delete process.env['PATCH_CHAT_ID'];
   await listAccountChats(uds, 'only');
   await listAccountChats(uds, 'include');
   await listAccountChats(rest, 'only');
@@ -80,4 +81,11 @@ test('archived filter: the host socket takes scope, REST takes archived, junk is
     '/api/chats?archived=include',
   ]);
   await assert.rejects(listAccountChats(uds, 'all'), /--archived must be 'only' or 'include'/);
+});
+
+test('errorMessage: a needs_person refusal reads as its message, over REST and over the host socket', () => {
+  const refusal = needsPerson('PATCH /api/settings');
+  const said = `needs_person: ${refusal.message}`;
+  assert.equal(errorMessage(new RestError(403, refusal, 'Forbidden', true)), said);
+  assert.equal(errorMessage(new UdsError(403, refusal, 'Forbidden')), said);
 });

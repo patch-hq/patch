@@ -24,7 +24,7 @@ const NEEDS_YOU_MODULE = moduleUrls(
 export const STORE_MODULES = [...RECORD_MODULES, SEARCH_MODULE, NEEDS_YOU_MODULE];
 
 export const DATABASE_FILE = 'patch.db';
-/** Where blob bodies live, under the account folder. The backup reads the same place. */
+/** Where blob bodies live, under the account folder. */
 export const BLOBS_DIR = join('chat-logs', 'blobs');
 
 export interface Store {

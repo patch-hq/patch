@@ -31,7 +31,7 @@ export function buildSupportArea(
   app.addHook('onReady', async () => {
     void issueFiler.flush().catch(() => undefined);
   });
-  registerIssueFilerRoutes(app, { filer: issueFiler, registry });
+  registerIssueFilerRoutes(app, { filer: issueFiler });
   registerClientCrashRoutes(app, {
     logger: log.child({ component: 'client-crash-routes' }),
     registry,

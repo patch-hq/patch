@@ -26,10 +26,11 @@ import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __clearAllMmkv, TEST_SERVER_URL } from './stubs/mmkv';
+import { __injected, __resetWebView } from './stubs/webview';
 import { toastText } from './helpers/errorTitle';
 import { hasOpenedPad, markPadOpened } from '../src/lib/padOpened';
 
-vi.mock('../src/api/rest', () => ({ api: { deletePad: vi.fn() } }));
+vi.mock('../src/api/rest', () => ({ api: { deletePad: vi.fn(), sendPad: vi.fn() } }));
 const padApi = { listPads: vi.fn(), getPad: vi.fn(), patchPad: vi.fn() };
 
 const pad = (over: Partial<PadView> = {}): PadView => ({
@@ -68,6 +69,7 @@ beforeEach(() => {
   __clearAllMmkv();
   __resetRouterMock();
   __clearLastAlert();
+  __resetWebView();
   __setLocalSearchParams({ padId: 'p1' });
   useChatStore.getState()._reset();
   useChatStore.getState().hydrate([
@@ -90,6 +92,7 @@ beforeEach(() => {
   padApi.getPad.mockReset().mockResolvedValue(pad());
   padApi.patchPad.mockReset().mockResolvedValue(pad({ name: 'Renamed' }));
   vi.mocked(api.deletePad).mockReset().mockResolvedValue(null);
+  vi.mocked(api.sendPad).mockReset().mockResolvedValue({});
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -247,6 +250,26 @@ describe('Pad screen', () => {
     });
     expect(open).toHaveBeenCalledTimes(1);
     expect(useUiStore.getState().errors.some((e) => toastText(e).includes('file:'))).toBe(true);
+  });
+
+  it('sends for the editor’s page, which alone holds the bridge key, and for nothing else in the WebView', async () => {
+    const r = await mount(<PadScreen />);
+    const wv = get(r, 'pad-webview');
+    expect(wv.props['injectedJavaScriptBeforeContentLoadedForMainFrameOnly']).toBe(true);
+    const bridge = wv.props['injectedJavaScriptBeforeContentLoaded'] as string;
+    const key = JSON.parse(/var key=("[^"]+");/.exec(bridge)![1]!) as string;
+    const message = { type: 'pad:send', id: 'p1', batch: 'abcdef012345' };
+    const say = (said: object) =>
+      actAsync(() => wv.props['onMessage']({ nativeEvent: { data: JSON.stringify(said) } }));
+
+    await say({ message });
+    await say({ key: 'guessed', message });
+    expect(api.sendPad).not.toHaveBeenCalled();
+
+    await say({ key, message });
+    expect(vi.mocked(api.sendPad).mock.calls).toEqual([['p1', 'abcdef012345']]);
+    const reply = JSON.stringify({ type: 'pad:sent', batch: 'abcdef012345', ok: true });
+    await vi.waitFor(() => expect(__injected).toEqual([`window.postMessage(${reply},'*');true;`]));
   });
 
   it('says so when the Pad cannot be loaded', async () => {

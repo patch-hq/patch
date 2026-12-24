@@ -10,6 +10,7 @@
 // file is reported loudly, set aside, and read as empty. It never stops the host.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { privateDir } from '@patch/wire/private-dir';
 import { join } from 'node:path';
 import type { UPDATE_CODES, UPDATE_PHASES, UPDATE_RESULTS } from '@patch/wire';
 import { writeFileAtomicSync } from '../atomicWrite.js';
@@ -117,7 +118,7 @@ export async function updateRecord(
   report: ReportProblem,
   change: (current: UpdateRecord) => UpdateRecord,
 ): Promise<UpdateRecord> {
-  mkdirSync(patchHome, { recursive: true });
+  privateDir(patchHome);
   for (let waited = 0; !takeLock(lockOf(patchHome)); waited += 25) {
     if (waited > LOCK_STALE_MS) throw new Error(`${lockOf(patchHome)} is held and not released`);
     await new Promise((r) => setTimeout(r, 25));
@@ -131,7 +132,7 @@ export function updateRecordNow(
   report: ReportProblem,
   change: (current: UpdateRecord) => UpdateRecord,
 ): UpdateRecord {
-  mkdirSync(patchHome, { recursive: true });
+  privateDir(patchHome);
   if (!takeLock(lockOf(patchHome))) throw new Error(`${lockOf(patchHome)} is held`);
   return writeLocked(patchHome, report, change);
 }

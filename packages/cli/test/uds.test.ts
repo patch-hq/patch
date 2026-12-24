@@ -56,7 +56,7 @@ async function startUdsServer(): Promise<{
 test('no-body POST sends NO content-type header and an empty body', async () => {
   const srv = await startUdsServer();
   try {
-    const client = new UdsClient({ socketPath: srv.socketPath, localKey: 'k' });
+    const client = new UdsClient({ socketPath: srv.socketPath, bearer: 'k' });
     const res = await client.post<{ ok: boolean }>('/internal/jobs/j1/disable');
     assert.deepEqual(res, { ok: true });
     assert.equal(srv.captured.length, 1);
@@ -75,7 +75,7 @@ test('no-body POST sends NO content-type header and an empty body', async () => 
 test('POST with a body sends content-type: application/json and the JSON body', async () => {
   const srv = await startUdsServer();
   try {
-    const client = new UdsClient({ socketPath: srv.socketPath, localKey: 'k' });
+    const client = new UdsClient({ socketPath: srv.socketPath, bearer: 'k' });
     await client.post('/chats/c1/archive', { archived: true });
     const req = srv.captured[0]!;
     assert.equal(req.headers['content-type'], 'application/json');

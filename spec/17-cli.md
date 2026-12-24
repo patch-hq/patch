@@ -7,7 +7,7 @@ Everything a host reports is readable through it, and every host setting a
 graphical surface can change is settable through it (§ Completeness). Three
 properties:
 
-1. One API per resource owner. A host's settings, folders and live work are the host's; chat records, the chat index, settings, accounts, jobs, webhooks, message hooks, runs, surfaces and activity are the server's. Web UI, MCP tools and CLI are all clients of those same APIs — the CLI adds no surface of its own.
+1. One API per resource owner. On a host with no surface credential the CLI acts as that host, and is refused what a host is refused, with the server's message and a non-zero exit (`10-auth.md` § Callers): changing settings, accounts, provider keys and message hooks, adding or renaming hosts, and changing another host's jobs. A host's settings, folders and live work are the host's; chat records, the chat index, settings, accounts, jobs, webhooks, message hooks, runs, surfaces and activity are the server's. Web UI, MCP tools and CLI are all clients of those same APIs — the CLI adds no surface of its own.
 2. Primitives only for agents. Agent-facing commands are direct CRUD on resources. The agent composes investigations using the primitives. `patch doctor` and the TUI (`13-design-terminal.md`) are user-facing; agents drive the CLI via `--json` subcommands.
 3. Driven by agents. Most CLI usage comes from inside chats — a `patch-cli` skill on the host teaches the agent how to drive the CLI (§ Skill). The skill is the contract; humans use the same surface sparingly.
 
@@ -27,7 +27,7 @@ patch --folder <path> [--host H] [--model M] [--no-status]   # start a chat ther
 
 patch hosts list                          # every registered host: name, status, version, components
 patch hosts get [--host H]                # one host (platform, backends and their versions, components, permission mode)
-patch hosts add                           # server-minted join code plus the server's one-line install command; works from a host machine too (relayed)
+patch hosts add                           # server-minted join code plus the server's one-line install command; needs a surface credential
 patch hosts rename <name> [--host H]
 patch hosts folders [--host H]            # that host's project-folder registry
 patch hosts folders add <path> [--host H]
@@ -208,7 +208,7 @@ value is an error listing the candidates.
 
 ## Auth
 
-Local — the CLI talks to the local host over a Unix socket at `~/.patch/host.sock`, presenting the host's local key as a `Bearer` like every other caller of that socket. It reads that key from `~/.patch/local.key`, where the host that minted it keeps it (`02-host.md` § Control IPC). The `0600` socket carries the same-user boundary; the key is defence in depth over it.
+Local — the CLI talks to the local host over a Unix socket at `~/.patch/host.sock`, presenting the host's local key as a `Bearer` like every other caller of that socket. It reads that key from `~/.patch/local.key`, where the host that minted it keeps it (`02-host.md` § Control IPC). Run from a chat's shell, where the host has set `PATCH_CHAT_BEARER`, it presents that token instead and calls as the chat. The `0600` socket carries the same-user boundary; the key is defence in depth over it.
 
 Remote use goes through the same HTTP API the web app uses, with the same QR-paired token (see `10-auth.md`). The `patch --server <url>` flag flips to HTTP mode. `--server` names the server; `--host` names a host (§ Hosts and the CLI).
 

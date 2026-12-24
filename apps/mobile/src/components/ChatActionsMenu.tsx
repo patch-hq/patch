@@ -36,6 +36,7 @@ import {
   isHidden,
   isSnoozed,
   submitChange,
+  untrustChatFolder,
   useChatStore,
   useExperimental,
   usePreference,
@@ -92,6 +93,7 @@ export function ChatActionsMenu({
     readAloud,
     readAll,
     autoNotify,
+    canUntrustFolder: row?.folderCanUntrust === true,
   });
   const items: AnchoredMenuEntry[] = kebab.flatMap((i, n) => {
     const item = {
@@ -164,6 +166,9 @@ export function ChatActionsMenu({
         return;
       case 'wake':
         setWakeOpen(true);
+        return;
+      case 'untrust-folder':
+        void untrustChatFolder(chatId);
         return;
       case 'move':
         router.push(`/chats/${chatId}/move`);

@@ -8,7 +8,7 @@ import { removalRefusal } from '../host-addressing.js';
 import { registerAuthRoutes } from '../auth-routes.js';
 import { authed } from '../http/authed.js';
 import { InboundHostLink } from '../host-link.js';
-import { ensureLocalAdminToken } from '../local-admin.js';
+import { localAdminToken } from '../local-admin.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { readMirrorState, releaseCheckProblem } from '../release-mirror.js';
 import { DirectSlotClaimer } from '../relay-service.js';
@@ -17,6 +17,7 @@ import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
 import type { NotificationsArea } from './notifications.js';
+import type { VoiceArea } from './voice.js';
 
 /** Who may connect: pairing and sign-in, the surfaces and presence the account has, and what the relay says about remote access. */
 export function buildAuthArea(
@@ -27,13 +28,14 @@ export function buildAuthArea(
     hub: WsHub;
     settings: SharedSettingsService;
     devices: DevicesArea;
+    voice: VoiceArea;
     notifications: NotificationsArea;
     downloadsDir: string;
     rehome: (move: ChatMove) => Promise<void>;
   },
 ): void {
-  const { log, registry, serverDir, now, presence, connections, networks, hostLink } = core;
-  const { hub, settings, devices, notifications, downloadsDir } = deps;
+  const { log, registry, now, presence, connections, networks, hostLink } = core;
+  const { hub, settings, devices, voice, notifications, downloadsDir } = deps;
   const online = (id: string): boolean => devices.control.list().some((d) => d.deviceId === id);
 
   registerAuthRoutes(app, {
@@ -49,7 +51,7 @@ export function buildAuthArea(
       if (await core.chatState.open(SPECIAL_THREAD_IDS.manager)) return;
       await deps.rehome({ chatId: SPECIAL_THREAD_IDS.manager, toHostId: hostId });
     },
-    ...(opts.dataDir ? { localAdminToken: ensureLocalAdminToken(serverDir) } : {}),
+    ...(opts.dataDir ? { localAdminToken: localAdminToken(core.secrets) } : {}),
     presence,
     speechEngines: devices.speechEngines,
     ...(opts.relay ? { relay: opts.relay } : {}),
@@ -59,7 +61,7 @@ export function buildAuthArea(
           directSlots:
             opts.directSlots ??
             new DirectSlotClaimer(
-              serverDir,
+              core.secrets,
               process.env['PATCH_RELAY_URL'] ?? DEFAULT_RELAY_URL,
               configuredPublicUrl,
             ),
@@ -80,6 +82,11 @@ export function buildAuthArea(
     hostLink,
     accountSettings: settings,
     terminateSurface: (surfaceId) => connections.terminateSurface(surfaceId),
+    disconnectSurface: (surfaceId) => connections.disconnectSurface(surfaceId),
+    endDeviceSessions: (surfaceId) => {
+      devices.control.disconnect(surfaceId);
+      voice.audioCalls.end(surfaceId);
+    },
     broadcast: (event) => connections.sendToAll(event),
     pushSignInRequest: ({ title }) =>
       notifications.router.route({

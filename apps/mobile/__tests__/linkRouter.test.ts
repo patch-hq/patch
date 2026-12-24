@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { browserPage, chatLinkRoute, routeLink } from '../src/lib/linkRouter';
+import { chatLinkRoute, routeLink } from '../src/lib/linkRouter';
 
 const screen = (route: string) => ({ kind: 'screen', route });
 
@@ -77,14 +77,6 @@ describe('routeLink — everything else', () => {
     const decision = routeLink(url);
     expect(decision.kind).toBe('refused');
     expect((decision as { reason: string }).reason.length).toBeGreaterThan(0);
-  });
-});
-
-describe('browserPage', () => {
-  it('returns a web page and throws the refusal for anything else', () => {
-    expect(browserPage('https://example.com/ep')).toBe('https://example.com/ep');
-    expect(() => browserPage('intent://x')).toThrow(/does not open/);
-    expect(() => browserPage('patch://chats/c1')).toThrow(/web page/);
   });
 });
 

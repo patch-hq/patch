@@ -71,7 +71,7 @@ const SKIPPED = new Set([MARKER_FILE]);
 export const SKIP_AT_TOP = SKIPPED;
 /** Files derived from the rest and rebuilt on the target, never carried, at any depth. */
 export const DERIVED_FILE = /^search-index\.db(-wal|-shm)?$/;
-/** An account's own backups are copies of what is carried, and stay with the machine that took them. */
+/** Snapshots an earlier release's backups left in an account folder stay with the machine that took them. */
 const ACCOUNT_BACKUPS = /^accounts\/[^/]+$/;
 const skipped = (rel: string, name: string): boolean =>
   (rel === '' && SKIPPED.has(name)) ||

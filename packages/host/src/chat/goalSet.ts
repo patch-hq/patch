@@ -20,6 +20,8 @@ export const StoredGoalSet = GoalSetView.omit({ phase: true })
       .nullable(),
     /** The last turn a check covered, or that was over before the current goal began: it is never checked again. */
     checkedTurnId: z.string().min(1).nullable(),
+    /** A restricted chat or turn armed it: every turn it starts is restricted. */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type StoredGoalSet = z.infer<typeof StoredGoalSet>;
@@ -147,8 +149,8 @@ export function goalPhase(set: StoredGoalSet, atRest: boolean): GoalPhase {
 }
 
 export function goalSetView(set: StoredGoalSet, phase: GoalPhase): GoalSetView {
-  const { check: _check, checkedTurnId: _turn, ...view } = set;
-  void [_check, _turn];
+  const { check: _check, checkedTurnId: _turn, restricted: _restricted, ...view } = set;
+  void [_check, _turn, _restricted];
   return { ...view, phase };
 }
 

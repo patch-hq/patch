@@ -143,8 +143,12 @@ export const PatchCallSwitchEvent = z
     /** The chat whose call moves. */
     fromChatId: z.string().min(1),
     targetChatId: z.string().min(1),
-    /** Told to the target chat as the user's own words. */
+    /** A note for the target chat's agent. */
     message: z.string().min(1).optional(),
+    /** The user asked by voice, on the call; set by the host's voice session alone. */
+    spoken: z.literal(true).optional(),
+    /** The asking chat is restricted, so what its note starts is too. */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type PatchCallSwitchEvent = z.infer<typeof PatchCallSwitchEvent>;
@@ -210,6 +214,8 @@ export const CallTakeEvent = z
     /** What the target chat is called, for the line in the chat it left. */
     toName: z.string().min(1),
     message: z.string().min(1).optional(),
+    /** The note is from a restricted chat. */
+    restricted: z.literal(true).optional(),
     holder: z
       .object({ surfaceId: z.string().min(1), surfaceKind: z.string().min(1) })
       .strict()

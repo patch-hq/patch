@@ -33,6 +33,8 @@ export function rowFromServer(c: ChatSummaryRow): RowInput {
     ...(c.screen !== undefined ? { screen: c.screen } : {}),
     ...(c.chatStatus ? { chatStatus: c.chatStatus } : {}),
     hidden: c.hidden,
+    ...(c.folderUntrusted !== undefined ? { folderUntrusted: c.folderUntrusted } : {}),
+    ...(c.folderCanUntrust !== undefined ? { folderCanUntrust: c.folderCanUntrust } : {}),
     snoozedUntil: c.snoozedUntil,
     snoozeRecords: c.snoozeRecords,
     runningSince: c.runningSince,

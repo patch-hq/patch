@@ -23,7 +23,6 @@ import { buildRehome } from './areas/rehome.js';
 import { buildNotificationsArea } from './areas/notifications.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
-import { buildBackupArea } from './areas/backup.js';
 import { buildServerInfoArea } from './areas/server-info.js';
 import { buildUpdatesArea } from './areas/updates.js';
 import { buildVoiceArea } from './areas/voice.js';
@@ -31,6 +30,7 @@ import { buildWebArea } from './areas/web.js';
 import type { UpdateControl } from './update-control.js';
 import type { HostAwayTimers } from './host-away.js';
 import type { Registry } from './registry.js';
+import type { SealedStore } from './sealed-store.js';
 import type { PresenceTracker } from './presence.js';
 import type { HostLink } from './host-link.js';
 import type { WsHub } from './ws-hub.js';
@@ -84,6 +84,8 @@ export interface BuildOptions {
   terminalLossWindowMs?: number;
   /** Inject a registry directly (tests); otherwise loaded from dataDir. */
   registry?: Registry;
+  /** The data folder's sealed store, when the caller already opened it; otherwise opened here. */
+  secrets?: SealedStore;
   /** Inject the host link (tests). Production uses InboundHostLink. */
   hostLink?: HostLink;
   /**
@@ -242,7 +244,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   });
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
-  buildServerInfoArea(app, core, buildBackupArea(app, core, settings, notifications.notify));
+  buildServerInfoArea(app, core);
   const voice = buildVoiceArea(app, opts, core, { devices, hub });
   buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts, rehome });
   buildAccountsArea(app, opts, core, { settings });
@@ -255,6 +257,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
     settings,
     devices,
+    voice,
     notifications,
     downloadsDir: downloads.dir,
     rehome,

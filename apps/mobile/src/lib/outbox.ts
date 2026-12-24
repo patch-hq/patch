@@ -8,7 +8,6 @@ import { configureDelivery, sendTurn, type OutboxPlatform } from '@patch/client'
 import type { OutboxEntry, OutboxFile, OutboxTurn } from '@patch/outbox';
 import { api } from '../api/rest';
 import { getWs } from '../api/ws';
-import { apiUrl } from '../config';
 import {
   endAttachmentUpload,
   takeAttachmentUpload,
@@ -67,7 +66,7 @@ export const phoneOutboxPlatform: OutboxPlatform = {
   },
   localAttachments: (entry) =>
     entry.files.map((f) => ({
-      uri: f.source ?? (f.url ? apiUrl(f.url) : ''),
+      uri: f.source ?? f.url ?? '',
       name: f.name,
       mimeType: f.mimeType,
       kind: f.kind,

@@ -7,7 +7,7 @@ import { JUDGE_LIMITS, JUDGE_PATCH_TOOLS } from '../src/chat/judgeLimits.js';
 import { buildControl } from '../src/control/app.js';
 import { buildPatchToolsServer, parseToolsetArg } from '../src/mcp.js';
 import { WebhooksError, type WebhooksClient } from '../src/webhooksRemote.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
 import { goalHarness, until, verdict } from './support/goalHarness.js';
 
 async function chatWith(messages: string[]) {
@@ -96,8 +96,7 @@ describe('the tools a judge chat is offered', () => {
     h.daemon.opts.mcpServer = { command: 'node', args: ['tools.js'], env: {} };
     const server = buildPatchToolsServer({
       hostSocketPath: '/nonexistent.sock',
-      chatId: h.judgeChatId,
-      localKey: 'k',
+      chatToken: 'k',
       toolset: parseToolsetArg(h.daemon.mcpServerFor(h.judgeChatId, undefined)!.args),
     });
     const [ct, st] = InMemoryTransport.createLinkedPair();
@@ -117,8 +116,8 @@ describe('the tools a judge chat is offered', () => {
     const h = await judged();
     const app = await buildControl(testControlDeps({ localKey: 'k', daemon: h.daemon, webhooks }));
     const res = await app.inject({
-      url: `/internal/judge/status?chatId=${h.judgeChatId}`,
-      headers: { authorization: 'Bearer k' },
+      url: '/internal/judge/status',
+      headers: chatAuth(h.judgeChatId),
     });
     await app.close();
     return { h, res };

@@ -1,4 +1,4 @@
-import type { AttachmentRef, ChatInputEvent } from '@patch/wire';
+import type { AttachmentRef, ChatInputEvent, McpAppRef } from '@patch/wire';
 
 /** How long a change the phone still owns waits to reach the server before it is shown as not sent. */
 export const HOLD_MS = 60 * 60 * 1000;
@@ -30,6 +30,10 @@ export interface OutboxTurn {
   retryOfSeq?: number;
   /** Host holds the turn until the running one ends. */
   afterTurn?: boolean;
+  /** The MCP app that asked for this message; absent for what the person typed. */
+  fromApp?: McpAppRef;
+  /** Heard by an open microphone and sent with no press: a screen's one-way call. */
+  spoken?: true;
   /** Once sent, ask the host to run this turn now instead of after the running one. */
   interrupt?: boolean;
   /** The new-chat draft the files were attached to; they move to the chat first. */
@@ -177,5 +181,7 @@ export function chatInputEvent(entry: OutboxEntry): ChatInputEvent {
     ...(entry.disabledTools.length > 0 ? { disabledTools: entry.disabledTools } : {}),
     ...(entry.retryOfSeq !== undefined ? { retryOfSeq: entry.retryOfSeq } : {}),
     ...(entry.afterTurn ? { afterTurn: true } : {}),
+    ...(entry.fromApp ? { fromApp: entry.fromApp } : {}),
+    ...(entry.spoken ? { spoken: true as const } : {}),
   };
 }

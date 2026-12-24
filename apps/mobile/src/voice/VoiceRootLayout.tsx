@@ -17,7 +17,6 @@ import { PermissionExplainerModal } from '../components/PermissionExplainerModal
 import { RootFrame, StatusBarStrip, useDefaultTextStyle } from '../components/RootFrame';
 import { SignedOutRedirect } from '../components/SignedOutRedirect';
 import { getRoute } from '../config';
-import { installApk } from '../lib/apkInstall';
 import { bootstrap } from '../lib/bootstrap';
 import { preloadCallSounds } from '../lib/callSounds';
 import { startAppEventSinks } from '../lib/appEventSinks';
@@ -37,7 +36,6 @@ import { useVoiceStore } from '../stores/voiceStore';
 import { noteCallStart } from './callWords';
 import { onVoicePaired } from './pairLink';
 import { voiceRouteRedirect } from './routes';
-import { updateTapOf } from './updateTap';
 
 // Before anything makes a request: a device paired through a relay reaches its
 // server by a placeholder address this teaches `fetch` and `WebSocket` to carry.
@@ -106,17 +104,19 @@ export function VoiceRootLayout(): React.ReactElement {
     if (to !== null) router.replace(to as Href);
   }, [ready, pathname, router]);
 
-  // "Patch Voice is ready to install", tapped.
+  // "Patch Voice is ready to install", tapped: Settings' Updates gets the build
+  // from the server, so a notification never names a download.
   const last = Notifications.useLastNotificationResponse();
   const handled = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (!last) return;
+    if (!ready || !last) return;
     const id = last.notification.request.identifier;
     if (handled.current === id) return;
     handled.current = id;
-    const tap = updateTapOf(last.notification.request.content.data ?? {});
-    if (tap !== null) void installApk(tap.url, tap.version);
-  }, [last]);
+    if (last.notification.request.content.data?.['kind'] === 'app-update') {
+      router.navigate('/voice/settings');
+    }
+  }, [ready, last, router]);
 
   return (
     <SafeAreaProvider>

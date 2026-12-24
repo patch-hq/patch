@@ -1,3 +1,4 @@
+import { chatToken } from '../../src/control/caller.js';
 import type { ControlDeps } from '../../src/control/deps.js';
 import { loopbackServer } from './loopbackServer.js';
 
@@ -15,8 +16,19 @@ const obj = <T>(name: string): T =>
     { get: (_t, prop) => (typeof prop === 'symbol' ? undefined : notWired(`${name}.${prop}`)) },
   ) as T;
 
+const CHAT_TOKEN_SECRET = Buffer.alloc(32, 7);
+
+/** The token the test host gives `chatId`: what its tools server and its in-chat CLI present. */
+export const testChatToken = (chatId: string): string => chatToken(CHAT_TOKEN_SECRET, chatId);
+
+/** The headers of a control call made as `chatId`. */
+export const chatAuth = (chatId: string) => ({
+  authorization: `Bearer ${testChatToken(chatId)}`,
+});
+
 const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   localKey: 'test-local-key',
+  chatTokenSecret: CHAT_TOKEN_SECRET,
   daemon: obj('daemon'),
   // Sinks and settings whose neutral value is what a test always meant by leaving them out.
   emitWire: () => undefined,
@@ -49,6 +61,7 @@ const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   interruptOpenCall: async () => false,
   endOpenCall: fn('endOpenCall'),
   playCallClip: fn('playCallClip'),
+  callChatNamed: fn('callChatNamed'),
   switchOpenCall: fn('switchOpenCall'),
   serverLink: obj('serverLink'),
   deviceLogs: obj('deviceLogs'),
