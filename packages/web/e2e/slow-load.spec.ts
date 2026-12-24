@@ -41,7 +41,7 @@ test('a list nothing answers says Still loading within seconds, and Retry shows 
 }) => {
   const { ctx, page, link } = await newDevice(browser);
   try {
-    link.rest.dead(JOBS);
+    await link.rest.dead(JOBS);
     await page.goto(jobsUrl());
     await expect(page.getByTestId('load-loading')).toBeVisible();
     await expect(page.getByTestId('load-slow')).toBeVisible({ timeout: 12_000 });
@@ -63,7 +63,7 @@ test('a list the device already holds is shown, and says nothing while the serve
     await first.page.goto(jobsUrl());
     await expect(first.page.getByTestId('jobs-empty')).toBeVisible({ timeout: 30_000 });
     const second = await newDevice(browser, first.ctx);
-    second.link.rest.dead(JOBS);
+    await second.link.rest.dead(JOBS);
     await second.page.goto(jobsUrl());
     await expect(second.page.getByTestId('jobs-empty')).toBeVisible();
     await second.page.waitForTimeout(10_000);
@@ -83,7 +83,7 @@ test('a read left hanging when the socket is replaced goes again by itself', asy
     await expect(page.getByTestId('composer-input')).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => link.dials).toBeGreaterThan(0);
     await page.waitForTimeout(2000);
-    link.rest.dead(JOBS);
+    await link.rest.dead(JOBS);
     await page.getByTestId('nav-jobs').click();
     await expect(page.getByTestId('load-loading')).toBeVisible();
     link.rest.heal();
@@ -103,7 +103,7 @@ test('a read that takes longer than the link lasts still finishes, with a bounde
   try {
     let asked = 0;
     page.on('request', (r) => void (JOBS.test(new URL(r.url()).pathname) && asked++));
-    link.rest.slow(12_000, JOBS);
+    await link.rest.slow(12_000, JOBS);
     link.drop(5000);
     await page.goto(jobsUrl());
     await expect(page.getByTestId('jobs-empty')).toBeVisible({ timeout: 60_000 });
