@@ -36,6 +36,9 @@ export interface ElevenLabsDictationDeps {
   /** Test seam: the WebSocket constructor and URL. */
   wsCtor?: typeof WebSocket;
   wsUrl?: string;
+  /** Test seam: the commit deadlines. */
+  commitQuietMs?: number;
+  commitMaxMs?: number;
 }
 
 export class ElevenLabsDictationSession implements DictationSession {
@@ -49,7 +52,10 @@ export class ElevenLabsDictationSession implements DictationSession {
     sessionId: string,
     private readonly deps: ElevenLabsDictationDeps,
   ) {
-    this.run = new DictationRun(sessionId, deps.logger, deps.sendAudio);
+    this.run = new DictationRun(sessionId, deps.logger, deps.sendAudio, {
+      name: 'elevenlabs',
+      code: 'elevenlabs_unavailable',
+    });
   }
 
   start(): void {
@@ -65,6 +71,10 @@ export class ElevenLabsDictationSession implements DictationSession {
         logger: this.deps.logger,
         ...(this.deps.wsCtor ? { wsCtor: this.deps.wsCtor } : {}),
         ...(this.deps.wsUrl ? { wsUrl: this.deps.wsUrl } : {}),
+        ...(this.deps.commitQuietMs !== undefined
+          ? { commitQuietMs: this.deps.commitQuietMs }
+          : {}),
+        ...(this.deps.commitMaxMs !== undefined ? { commitMaxMs: this.deps.commitMaxMs } : {}),
       },
       {
         onText: (text) => {
@@ -110,11 +120,13 @@ export class ElevenLabsDictationSession implements DictationSession {
     if (this.run.dead || !this.stream) return;
     // A restart during the commit swaps the stream; commit the new one too.
     let committed: ScribeRealtimeStream;
+    let acknowledged: boolean;
     do {
       committed = this.stream;
-      await committed.commit();
+      acknowledged = await committed.commit();
       if (this.run.dead) return;
     } while (committed !== this.stream);
+    if (acknowledged) this.run.answered(this.run.fed);
     this.run.final(this.joined(this.stream.text()));
   }
 

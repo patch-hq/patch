@@ -62,13 +62,14 @@ afterEach(async () => {
   while (open.length) await open.pop()!.close();
 });
 
-function session(fake: Fake, apiKey: string | undefined = 'xi-key') {
+function session(fake: Fake, apiKey: string | undefined = 'xi-key', commitQuietMs?: number) {
   const events: AudioEvent[] = [];
   const s = new ElevenLabsDictationSession('s1', {
     logger,
     apiKey,
     sendAudio: (e) => events.push(e),
     wsUrl: fake.url,
+    ...(commitQuietMs !== undefined ? { commitQuietMs } : {}),
   });
   return { s, events };
 }
@@ -93,6 +94,24 @@ describe('ElevenLabs dictation', () => {
     expect(fake.chunks.at(-1)).toMatchObject({ commit: true });
     const final = events.find((e) => e.type === 'audio.transcript_final');
     expect(final).toMatchObject({ text: 'hello world' });
+    s.close();
+  });
+
+  test('a commit Scribe never answers fails the dictation; what it had is not passed off as the whole', async () => {
+    const fake = await fakeScribe();
+    open.push(fake);
+    const { s, events } = session(fake, 'xi-key', 150);
+    s.start();
+    s.onMicFrame(new Int16Array(1600).fill(1000));
+    const sock = await fake.socket();
+    await until(() => fake.chunks.length === 1, 'audio chunk');
+    sock.send(JSON.stringify({ message_type: 'partial_transcript', text: 'only the start' }));
+    await until(() => events.some((e) => e.type === 'audio.transcript_partial'), 'partial');
+    await s.finish();
+    expect(events.some((e) => e.type === 'audio.transcript_final')).toBe(false);
+    expect(events.find((e) => e.type === 'audio.error')).toMatchObject({
+      code: 'elevenlabs_unavailable',
+    });
     s.close();
   });
 

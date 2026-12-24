@@ -25,8 +25,10 @@ export const SCRIBE_REALTIME_MODEL = 'scribe_v2_realtime';
 const SCRIBE_URL = 'https://api.elevenlabs.io/v1/speech-to-text';
 const SCRIBE_REALTIME_WSS = 'wss://api.elevenlabs.io/v1/speech-to-text/realtime';
 const SAMPLE_RATE = 16000;
-/** How long a commit waits for Scribe to hand back the last words. */
+/** A commit gives up when Scribe has said nothing for this long... */
 export const SCRIBE_COMMIT_TIMEOUT_MS = 3000;
+/** ...or has not answered this long after it was asked, however much it keeps saying. */
+export const SCRIBE_COMMIT_MAX_MS = 5 * 60_000;
 /**
  * Scribe ends a session (`queue_overflow`) when audio arrives faster than real
  * time. Backlogged audio (a phone reconnecting and flushing what it held) is
@@ -75,6 +77,9 @@ export interface ScribeStreamDeps {
   /** Test seam: the WebSocket constructor and URL. */
   wsCtor?: typeof WebSocket;
   wsUrl?: string;
+  /** Test seam: the commit deadlines. */
+  commitQuietMs?: number;
+  commitMaxMs?: number;
 }
 
 /**
@@ -98,6 +103,8 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
   private partial = '';
   private lastText = '';
   private commitWaiter: (() => void) | null = null;
+  /** Restarts the quiet deadline of the wait in progress. */
+  private progress: (() => void) | null = null;
   private openWaiter: (() => void) | null = null;
   private samples = 0;
 
@@ -194,6 +201,7 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
 
   private onMessage(msg: { message_type?: string; text?: string; error?: string }): void {
     const type = msg.message_type ?? '';
+    this.progress?.();
     if (type === 'partial_transcript') {
       this.partial = (msg.text ?? '').trim();
       this.emit();
@@ -302,21 +310,20 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
   }
 
   /**
-   * Ask for whatever is still uncommitted and wait (up to the timeout) for it.
-   * Anything not committed by then stays as the partial, which is still what
-   * was heard.
+   * Ask for whatever is still uncommitted and wait for Scribe to say it has. True when it did; false
+   * when the stream went away or Scribe went quiet first, in which case what it held is not known.
    */
-  async commit(): Promise<void> {
-    if (this.closed || this.failed) return;
+  async commit(): Promise<boolean> {
+    if (this.closed || this.failed) return false;
     if (!this.open) {
       await this.waitFor(
         (done) => (this.openWaiter = done),
         () => (this.openWaiter = null),
       );
-      if (this.failed) return;
+      if (this.failed) return false;
       if (!this.open) {
         this.fail('the connection to ElevenLabs did not open in time');
-        return;
+        return false;
       }
     }
     // Audio still being paced out must reach Scribe before the commit does.
@@ -334,13 +341,13 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
       });
       this.drainWaiter = null;
       this.flushing = false;
-      if (this.closed || this.failed) return;
+      if (this.closed || this.failed) return false;
       if (this.queue.length > 0) {
         this.fail('the audio backlog did not reach ElevenLabs in time');
-        return;
+        return false;
       }
     }
-    await this.waitFor(
+    const acknowledged = await this.waitFor(
       (done) => {
         this.commitWaiter = done;
         this.send({
@@ -352,23 +359,35 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
       },
       () => (this.commitWaiter = null),
     );
-    // Whatever Scribe had not committed is still what was heard.
-    if (this.partial) {
+    if (acknowledged && this.partial) {
       this.committed.push(this.partial);
       this.partial = '';
       this.emit();
     }
+    return acknowledged && !this.closed && !this.failed;
   }
 
-  private waitFor(arm: (done: () => void) => void, disarm: () => void): Promise<void> {
-    return new Promise<void>((resolve) => {
-      const done = (): void => {
-        clearTimeout(timer);
-        disarm();
-        resolve();
+  /** True when `arm`'s callback was called; false when the quiet deadline or the hard end came first. */
+  private waitFor(arm: (done: () => void) => void, disarm: () => void): Promise<boolean> {
+    const quiet = this.deps.commitQuietMs ?? SCRIBE_COMMIT_TIMEOUT_MS;
+    const hardEnd = Date.now() + (this.deps.commitMaxMs ?? SCRIBE_COMMIT_MAX_MS);
+    return new Promise<boolean>((resolve) => {
+      let timer: ReturnType<typeof setTimeout>;
+      const wait = (): void => {
+        timer = setTimeout(() => finish(false), Math.max(0, Math.min(quiet, hardEnd - Date.now())));
       };
-      const timer = setTimeout(done, SCRIBE_COMMIT_TIMEOUT_MS);
-      arm(done);
+      const finish = (answered: boolean): void => {
+        clearTimeout(timer);
+        this.progress = null;
+        disarm();
+        resolve(answered);
+      };
+      this.progress = (): void => {
+        clearTimeout(timer);
+        wait();
+      };
+      wait();
+      arm(() => finish(true));
     });
   }
 

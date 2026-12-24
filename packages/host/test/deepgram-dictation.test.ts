@@ -7,7 +7,10 @@ import { afterEach, describe, expect, test } from 'vitest';
 import pino from 'pino';
 import { WebSocketServer, type WebSocket as WsSocket } from 'ws';
 import type { AudioEvent } from '@patch/wire/audio';
-import { DeepgramDictationSession } from '../src/audio/deepgram-dictation.js';
+import {
+  DeepgramDictationSession,
+  type DeepgramDictationDeps,
+} from '../src/audio/deepgram-dictation.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
 
 const logger = pino({ level: 'silent' });
@@ -21,6 +24,7 @@ interface FakeDeepgram {
 
 async function fakeDeepgram(
   onControl?: (sock: WsSocket, msg: { type: string }) => void,
+  onAudio?: (sock: WsSocket, pcm: Int16Array) => void,
 ): Promise<FakeDeepgram> {
   const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await new Promise<void>((r) => wss.on('listening', () => r()));
@@ -33,6 +37,8 @@ async function fakeDeepgram(
     sock.on('message', (data, isBinary) => {
       if (isBinary) {
         received.binary += 1;
+        const b = data as Buffer;
+        onAudio?.(sock, new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)));
         return;
       }
       const msg = JSON.parse(String(data)) as { type: string };
@@ -113,8 +119,10 @@ afterEach(async () => {
 async function open(opts: {
   tidyWith?: WhisperBackend;
   onControl?: Parameters<typeof fakeDeepgram>[0];
+  onAudio?: Parameters<typeof fakeDeepgram>[1];
+  deps?: Partial<DeepgramDictationDeps>;
 }) {
-  const dg = await fakeDeepgram(opts.onControl);
+  const dg = await fakeDeepgram(opts.onControl, opts.onAudio);
   const audio: AudioEvent[] = [];
   const session = new DeepgramDictationSession('s1', {
     logger,
@@ -122,6 +130,7 @@ async function open(opts: {
     sendAudio: (e) => audio.push(e),
     wsUrl: dg.url,
     ...(opts.tidyWith ? { tidyWith: opts.tidyWith } : {}),
+    ...opts.deps,
   });
   cleanup.push(async () => {
     await session.close();
@@ -175,15 +184,19 @@ describe('Deepgram dictation — the live words are the transcript', () => {
     expect(finals(audio)).toEqual(['buy oat milk and some bread']);
   });
 
-  test('words Deepgram never finalised before the flush times out still land', async () => {
-    // Deepgram never answers the flush.
-    const { dg, audio, session } = await open({});
+  test('a flush Deepgram never answers fails the dictation; it is never answered as a complete final', async () => {
+    const { dg, audio, session } = await open({
+      deps: { finalizeQuietMs: 150 },
+    });
     const sock = await dg.socket();
     session.onMicFrame(new Int16Array(640));
     sock.send(result('hello there', { start: 0, duration: 1 }));
     await until(() => partials(audio).length === 1, 'partial');
     await session.finish();
-    expect(finals(audio)).toEqual(['hello there']);
+    expect(finals(audio)).toEqual([]);
+    expect(audio.find((e) => e.type === 'audio.error')).toMatchObject({
+      code: 'deepgram_unavailable',
+    });
   });
 
   test('a connection Deepgram refuses fails the dictation loudly', async () => {
@@ -316,5 +329,110 @@ describe('Deepgram dictation — tidy-up with Whisper as it goes', () => {
     sock.send(result('as said', { start: 0, duration: 0.5, isFinal: true, speechFinal: true }));
     await until(() => partials(audio).length === 1, 'partial');
     expect(partials(audio)).toEqual(['as said']);
+  });
+});
+
+// A word every 0.4 s, each window of the audio holding its own number as the sample value, so what
+// the fake provider "hears" is read from the samples it was actually given.
+const WORD_SAMPLES = 6400;
+const wordsAudio = (n: number): Int16Array => {
+  const pcm = new Int16Array(n * WORD_SAMPLES);
+  for (let i = 0; i < n; i++) pcm.fill(i + 1, i * WORD_SAMPLES, (i + 1) * WORD_SAMPLES);
+  return pcm;
+};
+const wordOf = (n: number): string => `w${n}`;
+
+/**
+ * Deepgram working through what it was sent at `paceMs` a word: each finished 0.4 s window is a
+ * final result carrying the word its samples encode, and a flush is answered after the backlog.
+ */
+function slowDeepgram(paceMs: number) {
+  const received: number[] = [];
+  let done = 0;
+  let flushing = false;
+  let working = false;
+  let sock: WsSocket | null = null;
+  const work = (): void => {
+    if (working || !sock) return;
+    working = true;
+    const next = (): void => {
+      if (done < Math.floor(received.length / WORD_SAMPLES)) {
+        const word = received[done * WORD_SAMPLES]!;
+        sock!.send(
+          result(wordOf(word), {
+            start: done * 0.4,
+            duration: 0.4,
+            isFinal: true,
+            speechFinal: true,
+          }),
+        );
+        done += 1;
+        setTimeout(next, paceMs);
+        return;
+      }
+      working = false;
+      if (flushing)
+        sock!.send(
+          result('', { start: done * 0.4, duration: 0.1, isFinal: true, fromFinalize: true }),
+        );
+    };
+    next();
+  };
+  return {
+    onAudio: (s: WsSocket, pcm: Int16Array) => {
+      sock = s;
+      for (const v of pcm) received.push(v);
+      work();
+    },
+    onControl: (s: WsSocket, msg: { type: string }) => {
+      sock = s;
+      if (msg.type === 'Finalize') {
+        flushing = true;
+        work();
+      }
+    },
+  };
+}
+
+describe('Deepgram dictation — a finish covers all the audio or fails', () => {
+  test('a long burst worked through slowly is answered whole, with every word once and in order', async () => {
+    const pace = 25;
+    const provider = slowDeepgram(pace);
+    const { audio, session } = await open({
+      ...provider,
+      deps: { finalizeQuietMs: 500 },
+    });
+    const words = 215;
+    const pcm = wordsAudio(words);
+    // 86 s of audio arrives in one burst, as after a redial that replays everything.
+    for (let at = 0; at < pcm.length; at += 640) {
+      session.onMicFrame(pcm.subarray(at, at + 640));
+    }
+    await session.finish();
+    expect(audio.filter((e) => e.type === 'audio.error')).toEqual([]);
+    expect(finals(audio)).toEqual([
+      Array.from({ length: words }, (_, i) => wordOf(i + 1)).join(' '),
+    ]);
+  }, 20000);
+
+  test('one line says what was recorded, what was covered, the engine and the outcome, and nothing that was said', async () => {
+    const lines: Array<Record<string, unknown>> = [];
+    const stream = { write: (l: string) => lines.push(JSON.parse(l)) };
+    const { dg, audio, session } = await open({
+      deps: { logger: pino({ level: 'info' }, stream), finalizeQuietMs: 100 },
+    });
+    const sock = await dg.socket();
+    session.onMicFrame(new Int16Array(5 * ONE_SECOND));
+    sock.send(result('private words', { start: 0, duration: 2, isFinal: true, speechFinal: true }));
+    await until(() => partials(audio).length === 1, 'partial');
+    await session.finish();
+    const line = lines.find((l) => l.outcome !== undefined)!;
+    expect(line).toMatchObject({
+      engine: 'deepgram',
+      recordedSeconds: 5,
+      coveredSeconds: 2,
+      outcome: 'failed',
+    });
+    expect(JSON.stringify(lines)).not.toContain('private words');
   });
 });

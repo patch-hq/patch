@@ -33,8 +33,10 @@ const SAMPLE_RATE = 16000;
 const DEEPGRAM_LISTEN_WSS = 'wss://api.deepgram.com/v1/listen';
 /** Quiet this long ends an utterance (Deepgram `endpointing`), and starts its tidy-up. */
 const ENDPOINTING_MS = 300;
-/** How long a finish waits for Deepgram to flush its last words. */
+/** A finish gives up when Deepgram has said nothing for this long... */
 export const FINALIZE_TIMEOUT_MS = 3000;
+/** ...or has not finished this long after the stop, however much it keeps saying. */
+export const FINALIZE_MAX_MS = 5 * 60_000;
 
 interface DeepgramResult {
   type: 'Results';
@@ -55,6 +57,9 @@ export interface DeepgramDictationDeps {
   /** Test seam: the WebSocket constructor and URL. */
   wsCtor?: typeof WebSocket;
   wsUrl?: string;
+  /** Test seam: the finish deadlines. */
+  finalizeQuietMs?: number;
+  finalizeMaxMs?: number;
 }
 
 export class DeepgramDictationSession implements DictationSession {
@@ -65,12 +70,19 @@ export class DeepgramDictationSession implements DictationSession {
   private readonly pending: Buffer[] = [];
   private finalizeWaiter: (() => void) | null = null;
   private openWaiter: (() => void) | null = null;
+  /** Restarts the quiet deadline of the wait in progress. */
+  private progress: (() => void) | null = null;
+  /** Audio fed when the flush was asked for: what Deepgram has answered for once it says it flushed. */
+  private askedAt = 0;
 
   constructor(
     sessionId: string,
     private readonly deps: DeepgramDictationDeps,
   ) {
-    this.run = new DictationRun(sessionId, deps.logger, deps.sendAudio);
+    this.run = new DictationRun(sessionId, deps.logger, deps.sendAudio, {
+      name: 'deepgram',
+      code: 'deepgram_unavailable',
+    });
     this.ledger = new PhraseLedger({
       run: this.run,
       tidyWith: deps.tidyWith,
@@ -175,6 +187,7 @@ export class DeepgramDictationSession implements DictationSession {
     await this.waitFor(
       (done) => {
         this.finalizeWaiter = done;
+        this.askedAt = this.run.fed;
         this.ws!.send(JSON.stringify({ type: 'Finalize' }));
       },
       () => (this.finalizeWaiter = null),
@@ -197,20 +210,38 @@ export class DeepgramDictationSession implements DictationSession {
     await this.ledger.finish();
   }
 
-  /** Resolve when `arm`'s callback is called, or after FINALIZE_TIMEOUT_MS. */
+  /**
+   * Resolve when `arm`'s callback is called, or when Deepgram has been quiet for the quiet deadline,
+   * or at the hard end. What Deepgram has answered for is told to the run, so a wait that ran out
+   * is a final that does not cover the audio, and the run refuses it.
+   */
   private waitFor(arm: (done: () => void) => void, disarm: () => void): Promise<void> {
+    const quiet = this.deps.finalizeQuietMs ?? FINALIZE_TIMEOUT_MS;
+    const hardEnd = Date.now() + (this.deps.finalizeMaxMs ?? FINALIZE_MAX_MS);
     return new Promise<void>((resolve) => {
+      let timer: ReturnType<typeof setTimeout>;
+      const wait = (): void => {
+        timer = setTimeout(done, Math.max(0, Math.min(quiet, hardEnd - Date.now())));
+      };
       const done = (): void => {
         clearTimeout(timer);
+        this.progress = null;
         disarm();
         resolve();
       };
-      const timer = setTimeout(done, FINALIZE_TIMEOUT_MS);
+      this.progress = (): void => {
+        clearTimeout(timer);
+        wait();
+      };
+      wait();
       arm(done);
     });
   }
 
   private onResult(r: DeepgramResult): void {
+    this.progress?.();
+    if (r.is_final) this.run.answered(Math.round((r.start + r.duration) * SAMPLE_RATE));
+    if (r.from_finalize) this.run.answered(this.askedAt);
     const transcript = (r.channel?.alternatives?.[0]?.transcript ?? '').trim();
     if (r.is_final) {
       if (transcript) {
