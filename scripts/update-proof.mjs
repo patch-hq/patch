@@ -124,8 +124,11 @@ async function seed(home, url, hostInstaller, seedFile) {
   });
   execFileSync(
     hostInstaller,
-    ['--server', url, '--code', nonce, '--host-name', 'update-proof', '--non-interactive'],
-    { stdio: 'inherit' },
+    ['--server', url, '--host-name', 'update-proof', '--non-interactive'],
+    {
+      stdio: 'inherit',
+      env: { ...process.env, PATCH_PAIRING_CODE: nonce },
+    },
   );
   const host = await until('the host to come online', async () =>
     (await api(url, '/api/hosts', { headers: auth })).hosts.find((h) => h.online),
