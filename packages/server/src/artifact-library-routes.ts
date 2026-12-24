@@ -17,6 +17,7 @@ import type { Roster } from './roster.js';
 
 const MAX_HTML_BYTES = 3 * 1024 * 1024;
 const PAGE = 60;
+const MAX_ROWS = 1200;
 /** A page that keeps changing is not drawn again for each change. */
 const KEEP_THUMB_MS = 5 * 60_000;
 
@@ -66,7 +67,7 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
     thumbUrl: thumbUrl(TEMPLATES, t.templateId),
   });
 
-  app.get<{ Querystring: { q?: string; templateId?: string; offset?: string } }>(
+  app.get<{ Querystring: { q?: string; templateId?: string; limit?: string } }>(
     '/api/artifacts',
     async (req) => {
       const q = (req.query.q ?? '').trim().toLowerCase();
@@ -75,10 +76,10 @@ export function registerLibraryRoutes(app: FastifyInstance, deps: LibraryRoutesD
           (q === '' || a.title.toLowerCase().includes(q)) &&
           (req.query.templateId === undefined || a.templateId === req.query.templateId),
       );
-      const offset = Math.max(0, Number(req.query.offset ?? 0) || 0);
+      const limit = Math.min(MAX_ROWS, Math.max(1, Number(req.query.limit ?? PAGE) || PAGE));
       return {
         total: all.length,
-        artifacts: all.slice(offset, offset + PAGE).map((a) => ({
+        artifacts: all.slice(0, limit).map((a) => ({
           ...a,
           url: `/api/chats/${a.chatId}/artifact/${a.artifactId}`,
           thumbUrl: thumbUrl(a.chatId, a.artifactId),

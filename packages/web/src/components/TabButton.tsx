@@ -11,7 +11,8 @@ import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
 import { chatIdOf } from '../model/select.js';
 import type { Ref, Tab } from '../model/types.js';
 import { chatWhere } from '../lib/chatWhere.js';
-import { useChatStore, useHostName } from '@patch/client';
+import { templatesCopy, useChatStore, useHostName } from '@patch/client';
+import { artifactQuery } from '../lib/artifactQuery.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useActionGlyphs, shortcutTitle } from '../lib/shortcuts.js';
 import { isSpecialThread } from './chatActions.js';
@@ -34,12 +35,6 @@ function StoreTitle({ tabRef }: { tabRef: Ref }): JSX.Element {
   const text = useChatStore((s) =>
     behaviour(tabRef).title(tabRef, {
       name: (r) => {
-        if (r.kind === 'artifact') {
-          const entry = s.timelines[r.chatId]?.find(
-            (e) => e.kind === 'artifact' && e.artifactId === r.artifactId,
-          );
-          return entry?.artifactTitle;
-        }
         if (r.kind === 'view') {
           const entry = s.timelines[r.chatId]?.find(
             (e) => e.kind === 'artifact' && e.artifactId === `view-${r.viewId}`,
@@ -93,6 +88,25 @@ function PadTitle({ tabRef }: { tabRef: Ref & { kind: 'pad' } }): JSX.Element {
   return <Label text={behaviour(tabRef).title(tabRef, { name: () => pad?.name })} />;
 }
 
+/** From the chat's timeline, which names it as it is republished, or the server when that is not loaded. */
+function ArtifactTitle({ tabRef }: { tabRef: Ref & { kind: 'artifact' } }): JSX.Element {
+  const { chatId, artifactId } = tabRef;
+  const live = useChatStore(
+    (s) =>
+      s.timelines[chatId]?.find((e) => e.kind === 'artifact' && e.artifactId === artifactId)
+        ?.artifactTitle,
+  );
+  const { data } = useQuery(artifactQuery(chatId, artifactId));
+  return <Label text={behaviour(tabRef).title(tabRef, { name: () => live ?? data?.title })} />;
+}
+
+function TemplateTitle({ tabRef }: { tabRef: Ref & { kind: 'template' } }): JSX.Element {
+  const name = templatesCopy().use(
+    (c) => c.value?.templates.find((t) => t.templateId === tabRef.templateId)?.name,
+  );
+  return <Label text={behaviour(tabRef).title(tabRef, { name: () => name })} />;
+}
+
 function Title({ tab }: { tab: Tab }): JSX.Element {
   const tabRef = tab.ref;
   if (tabRef.kind === 'web')
@@ -112,6 +126,8 @@ function Title({ tab }: { tab: Tab }): JSX.Element {
     return <WebhookTitle tabRef={tabRef} />;
   }
   if (tabRef.kind === 'pad') return <PadTitle tabRef={tabRef} />;
+  if (tabRef.kind === 'artifact') return <ArtifactTitle tabRef={tabRef} />;
+  if (tabRef.kind === 'template') return <TemplateTitle tabRef={tabRef} />;
   return <StoreTitle tabRef={tabRef} />;
 }
 

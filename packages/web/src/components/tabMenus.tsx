@@ -85,6 +85,7 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
     out.push(
       ...(inboxOn ? [entry('new-inbox', 'Inbox', { kind: 'inbox' }, 'Pages')] : []),
       entry('new-pads', 'Pads', { kind: 'pads' }, 'Pages'),
+      entry('new-artifacts', 'Artifacts', { kind: 'artifacts' }, 'Pages'),
       entry('new-jobs', 'Jobs', { kind: 'jobs' }, 'Pages'),
       entry('new-settings', 'Settings', { kind: 'settings' }, 'Pages'),
     );

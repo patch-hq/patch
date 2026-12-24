@@ -3,6 +3,7 @@
 import { lazy, type ComponentType, type JSX } from 'react';
 import {
   Archive,
+  Copy,
   FileText,
   FolderTree,
   History,
@@ -351,6 +352,36 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     Content: content(
       () => import('../components/NewPadPage.js').then((m) => m.NewPadPage),
       (NewPad, { ref, tab }) => <NewPad chatId={ref.chatId} tabId={tab.id} />,
+    ),
+  },
+  artifacts: {
+    title: () => 'Artifacts',
+    icon: LayoutTemplate,
+    path: (r) => `/artifacts${r.tab === 'templates' ? '/templates' : ''}`,
+    parse: (url) =>
+      url.pathname === '/artifacts'
+        ? { kind: 'artifacts' }
+        : url.pathname === '/artifacts/templates'
+          ? { kind: 'artifacts', tab: 'templates' }
+          : null,
+    Content: content(
+      () => import('../components/ArtifactsPage.js').then((m) => m.ArtifactsPage),
+      (Artifacts, { ref, tab }) => <Artifacts show={ref.tab} tabId={tab.id} />,
+    ),
+  },
+  template: {
+    title: (r, ctx) => ctx.name(r) ?? 'Template',
+    icon: Copy,
+    path: (r) => `/artifacts/templates/${enc(r.templateId)}`,
+    parse: (url) => {
+      const [head, sub, templateId, ...rest] = segments(url);
+      return head === 'artifacts' && sub === 'templates' && templateId && rest.length === 0
+        ? { kind: 'template', templateId }
+        : null;
+    },
+    Content: content(
+      () => import('../components/TemplatePage.js').then((m) => m.TemplatePage),
+      (Template, { ref }) => <Template templateId={ref.templateId} />,
     ),
   },
   inbox: {

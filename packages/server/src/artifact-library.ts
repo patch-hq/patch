@@ -43,7 +43,7 @@ export type Template = TemplateMeta & { templateId: string };
 export type ArtifactRow = Pick<
   ChatArtifactEvent,
   'chatId' | 'artifactId' | 'title' | 'path' | 'updatedAt'
-> & { templateId?: string };
+> & { chatName: string | null; templateId?: string };
 
 const write = (file: string, body: string): void => {
   writeFileSync(`${file}.tmp`, body, 'utf8');
@@ -52,7 +52,7 @@ const write = (file: string, body: string): void => {
 
 export class ArtifactLibrary {
   /** Each chat's artifacts, read once and again after the chat's record moves. */
-  private readonly byChat = new Map<string, ArtifactRow[]>();
+  private readonly byChat = new Map<string, Omit<ArtifactRow, 'chatName'>[]>();
   private readonly unsub: () => void;
 
   constructor(
@@ -83,7 +83,7 @@ export class ArtifactLibrary {
     write(join(this.dir, chatId, `${artifactId}.from.json`), JSON.stringify({ templateId }));
   }
 
-  private async ofChat(chatId: string): Promise<ArtifactRow[]> {
+  private async ofChat(chatId: string): Promise<Omit<ArtifactRow, 'chatName'>[]> {
     const held = this.byChat.get(chatId);
     if (held) return held;
     const rows = [...(await latestArtifacts(this.records, chatId)).values()]
@@ -112,7 +112,9 @@ export class ArtifactLibrary {
         const chat = await this.roster.get(chatId);
         if (!chat || chat.status === 'deleted') return [];
         const archived = readArchived(this.dir, chatId);
-        return rows.filter((r) => !isArchived(archived, r.artifactId, r.updatedAt));
+        return rows
+          .filter((r) => !isArchived(archived, r.artifactId, r.updatedAt))
+          .map((r) => ({ ...r, chatName: chat.name ?? null }));
       }),
     );
     return lists
