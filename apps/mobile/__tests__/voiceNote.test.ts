@@ -15,6 +15,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { micNeedsPrompt } from './testUtils/permissionPrompt';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useUiStore } from '../src/stores/uiStore';
+import { recordings } from '../src/lib/recordings';
+import {
+  dictationSession,
+  resumeRecordings,
+  useDictationSessionStore,
+} from '../src/lib/dictationSession';
 import { useChatStore } from '@patch/client';
 import * as Audio from 'expo-audio';
 
@@ -60,6 +66,8 @@ beforeEach(async () => {
     callError: null,
   });
   useUiStore.setState({ errors: [] });
+  useDictationSessionStore.setState({ session: null });
+  for (const m of await recordings.store.list('a1')) await recordings.store.remove(m.id);
   // Flush any module-level recording left behind by a previous test so each
   // case starts with a clean recorder.
   await endVoiceNote(false);
@@ -370,6 +378,54 @@ describe('voice note — live words', () => {
       false,
     );
     await endVoiceNote(true);
+    expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('voice note — kept on the phone until the server has it', () => {
+  const kept = () => recordings.store.list('a1');
+  const kill = () =>
+    useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
+
+  it('is gone once the server has it, and was sent under the id it was kept with', async () => {
+    startVoiceNote('c1', 'hold');
+    await endVoiceNote(true);
+    expect(await kept()).toEqual([]);
+    expect(voiceNoteSpy.mock.calls[0]![3]).toEqual(expect.any(String));
+  });
+
+  it('that failed stays, shown as waiting, and Retry sends it again under the same id', async () => {
+    voiceNoteSpy.mockRejectedValueOnce(new Error('offline'));
+    startVoiceNote('c1', 'hold');
+    await endVoiceNote(true);
+    expect(await kept()).toHaveLength(1);
+    expect(useDictationSessionStore.getState().session).toMatchObject({
+      phase: 'error',
+      error: 'offline',
+    });
+    await dictationSession.retry();
+    expect(await kept()).toEqual([]);
+    const [first, second] = voiceNoteSpy.mock.calls;
+    expect(second![3]).toBe(first![3]);
+  });
+
+  it('is taken up after a kill and sent under the same id', async () => {
+    voiceNoteSpy.mockRejectedValueOnce(new Error('offline'));
+    startVoiceNote('c1', 'hold');
+    await endVoiceNote(true);
+    const id = voiceNoteSpy.mock.calls[0]![3];
+    kill();
+    await resumeRecordings();
+    await vi.waitFor(async () => expect(await kept()).toEqual([]));
+    expect(voiceNoteSpy.mock.calls[1]![3]).toBe(id);
+  });
+
+  it('that is discarded is removed and not sent again', async () => {
+    voiceNoteSpy.mockRejectedValueOnce(new Error('offline'));
+    startVoiceNote('c1', 'hold');
+    await endVoiceNote(true);
+    dictationSession.cancel();
+    await vi.waitFor(async () => expect(await kept()).toEqual([]));
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
   });
 });
