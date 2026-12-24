@@ -29,11 +29,12 @@ export interface DaemonFrameServices extends SpawnServices {
 function meetingFrames({ meetings: m, speechSetUp }: DaemonFrameServices): FrameTable {
   return {
     'meeting.get_request': (e) => m.publish(e.chatId),
+    'meeting.audio_retry_request': (e) => m.retryAudio(e.chatId),
     'meeting.control_request': async (e) => {
       switch (e.action) {
         case 'start':
           if (!speechSetUp()) throw new SpeechNotSetUpError();
-          return m.start(e.chatId, e.settings);
+          return m.start(e.chatId, e.settings, m.timeOf(e));
         case 'tune':
           if (!e.settings) throw new Error('meeting tune needs settings');
           return m.tune(e.chatId, e.settings);
@@ -42,23 +43,32 @@ function meetingFrames({ meetings: m, speechSetUp }: DaemonFrameServices): Frame
             throw new Error('meeting name_voice needs voice and name');
           return m.nameVoice(e.chatId, e.voice, e.name);
         case 'pause':
-          return m.pause(e.chatId);
+          return m.pause(e.chatId, m.timeOf(e));
         case 'resume':
-          return m.resume(e.chatId);
+          return m.resume(e.chatId, m.timeOf(e));
         case 'delete':
           return m.delete(e.chatId);
         default:
-          return m.end(e.chatId);
+          return m.end(e.chatId, { held: e.held, at: m.timeOf(e), device: e.device });
       }
     },
-    'meeting.audio': (e) =>
-      m.ingestAudio(
+    'meeting.audio': (e) => {
+      const given = [e.capture, e.seq, e.capturedAt, e.sentAt].filter(
+        (x) => x !== undefined,
+      ).length;
+      if (given !== 0 && given !== 4)
+        throw new Error('meeting.audio needs all of capture, seq, capturedAt and sentAt, or none');
+      return m.ingestAudio(
         e.chatId,
         e.source,
         Buffer.from(e.audioBase64, 'base64'),
         e.speakerName,
         e.device,
-      ),
+        e.capture !== undefined
+          ? { capture: e.capture, seq: e.seq!, capturedAt: e.capturedAt!, sentAt: e.sentAt! }
+          : undefined,
+      );
+    },
     'meeting.action_request': async (e) => {
       const given = [e.decision, e.owner, e.agentRuns, e.assign, e.title, e.add].filter(
         (x) => x !== undefined,

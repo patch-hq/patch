@@ -94,6 +94,7 @@ import {
   usePresenceStore,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
+import { startMeetingAudio } from './lib/meetingAudio.js';
 import { resumeRecordings } from './lib/resumeRecordings.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
 import { useSelectionStore } from './stores/selectionStore.js';
@@ -255,6 +256,11 @@ export function AppShell(): JSX.Element {
       useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: e }),
     );
   }, [accountId]);
+
+  // Meeting audio held on this device is sent on, and let go of as the host receipts it.
+  useEffect(() => {
+    startMeetingAudio();
+  }, []);
 
   // Open the WS once.
   useEffect(() => {

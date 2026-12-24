@@ -6178,6 +6178,23 @@ export const MeetingControlRequestEvent = z
     /** With `name_voice`: which `them` voice, and the name to show for it. */
     voice: z.number().int().min(1).optional(),
     name: z.string().trim().min(1).max(60).optional(),
+    /**
+     * With `end`: the clips this surface still held when it ended, as inclusive ranges of clip numbers per
+     * `capture/lane`. The notes are finished once the host holds them all, however long that takes; sent again with a
+     * shorter list (some were let go), it replaces the first.
+     */
+    held: z
+      .record(z.string(), z.array(z.tuple([z.number().int().min(0), z.number().int().min(0)])))
+      .optional(),
+    /** With `end` and `held`: which device holds them, so the meeting can say what its notes are waiting for. */
+    device: z.string().min(1).optional(),
+    /**
+     * With `start`, `pause`, `resume` and `end`: when the person pressed it (the surface's clock) and what that clock
+     * said as the frame was sent. A control that waited in the outbox takes effect when it was pressed, read on the
+     * host's clock by the difference, as a clip's capture time is. Both or neither.
+     */
+    at: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
   })
   .strict();
 export type MeetingControlRequestEvent = z.infer<typeof MeetingControlRequestEvent>;
@@ -6187,6 +6204,12 @@ export const MeetingGetRequestEvent = z
   .object({ type: z.literal('meeting.get_request'), chatId: z.string().min(1) })
   .strict();
 export type MeetingGetRequestEvent = z.infer<typeof MeetingGetRequestEvent>;
+
+/** Surface → host: read the clips the host holds whose words are not in the record yet (`MeetingState.audio.failed`). */
+export const MeetingAudioRetryRequestEvent = z
+  .object({ type: z.literal('meeting.audio_retry_request'), chatId: z.string().min(1) })
+  .strict();
+export type MeetingAudioRetryRequestEvent = z.infer<typeof MeetingAudioRetryRequestEvent>;
 
 /** Surface → host: one clip of meeting audio (16 kHz mono PCM16 WAV). */
 export const MeetingAudioEvent = z
@@ -6199,6 +6222,16 @@ export const MeetingAudioEvent = z
     speakerName: z.string().min(1).optional(),
     /** Which device is sending the audio, e.g. "Chrome on a Mac"; other surfaces name it as where the meeting is listening. */
     device: z.string().min(1).optional(),
+    /**
+     * A clip the surface keeps until the host holds it: which run of the microphone, its number in that run's lane
+     * (from 0, no gaps), when it was captured, and what the surface's clock said as it sent it (the host reads the
+     * difference from its own clock, so a surface whose clock is wrong still puts the clip in the right place).
+     * Sent again under the same capture, lane and number, it is the same clip. All four or none.
+     */
+    capture: z.string().min(1).optional(),
+    seq: z.number().int().min(0).optional(),
+    capturedAt: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
   })
   .strict();
 export type MeetingAudioEvent = z.infer<typeof MeetingAudioEvent>;
@@ -11832,6 +11865,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatPinRequestEvent,
   MeetingControlRequestEvent,
   MeetingGetRequestEvent,
+  MeetingAudioRetryRequestEvent,
   MeetingAudioEvent,
   MeetingActionRequestEvent,
   MeetingNotesRequestEvent,
@@ -12206,6 +12240,7 @@ export const EVENT_SCHEMAS = {
   'chat.pin_request': ChatPinRequestEvent,
   'meeting.control_request': MeetingControlRequestEvent,
   'meeting.get_request': MeetingGetRequestEvent,
+  'meeting.audio_retry_request': MeetingAudioRetryRequestEvent,
   'meeting.audio': MeetingAudioEvent,
   'meeting.action_request': MeetingActionRequestEvent,
   'meeting.notes_request': MeetingNotesRequestEvent,
@@ -12605,6 +12640,7 @@ export const EVENT_DIRECTIONS = {
   'chat.pin_request': SURFACE_TO_HOST,
   'meeting.control_request': SURFACE_TO_HOST,
   'meeting.get_request': SURFACE_TO_HOST,
+  'meeting.audio_retry_request': SURFACE_TO_HOST,
   'meeting.audio': SURFACE_TO_HOST,
   'meeting.action_request': SURFACE_TO_HOST,
   'meeting.notes_request': SURFACE_TO_HOST,

@@ -56,7 +56,6 @@ export interface VoiceTokenRouteOpts {
 /** The first host protocol that reads a voice token's `shared` claim. */
 const SPEAKER_VERDICT_PROTOCOL = 21;
 
-/** A host not linked right now has not said what it reads: it is told, and an older one refuses the token. */
 /** The first host protocol that settles a dictation's words (`audio.dictation_confirmed`) for a surface that asks. */
 const RESUMABLE_DICTATION_PROTOCOL = 22;
 
@@ -64,6 +63,7 @@ const RESUMABLE_DICTATION_PROTOCOL = 22;
 const settlesDictation = (protocol: number | undefined): boolean =>
   protocol !== undefined && protocol >= RESUMABLE_DICTATION_PROTOCOL;
 
+/** A host not linked right now has not said what it reads: it is told, and an older one refuses the token. */
 const readsShared = (protocol: number | undefined): boolean =>
   protocol === undefined || protocol >= SPEAKER_VERDICT_PROTOCOL;
 
