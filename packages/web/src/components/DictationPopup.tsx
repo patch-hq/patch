@@ -11,7 +11,7 @@
 
 import type { JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Check, RotateCcw, X } from 'lucide-react';
+import { AudioLines, Check, X } from 'lucide-react';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { useLinkDown, splitLiveWords } from '@patch/client';
 import { openDictationTarget } from '../lib/dictationTarget.js';
@@ -153,12 +153,10 @@ export function DictationPopup(): JSX.Element | null {
         {session.phase === 'error' && session.controls.retry ? (
           <button
             type="button"
-            className="dp-btn"
-            aria-label="Try reading it again"
-            title="Try reading it again"
+            className="dp-btn dp-btn-text"
             onClick={() => session.controls.retry?.()}
           >
-            <RotateCcw size={15} />
+            Try again
           </button>
         ) : null}
         {active ? (
@@ -172,7 +170,15 @@ export function DictationPopup(): JSX.Element | null {
             <Check size={16} />
           </button>
         ) : null}
-        {session.phase !== 'transcribing' ? (
+        {session.phase === 'error' ? (
+          <button
+            type="button"
+            className="dp-btn dp-btn-text"
+            onClick={() => session.controls.cancel()}
+          >
+            Discard
+          </button>
+        ) : session.phase !== 'transcribing' ? (
           <button
             type="button"
             className="dp-btn"

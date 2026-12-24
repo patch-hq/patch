@@ -302,9 +302,6 @@ export function useDictation({
           retry: () => void readAndLand(reading),
         });
       }
-      pushError(errorCopy.failed('transcription'), {
-        detail: `${(e as Error).message} — recording kept`,
-      });
       return;
     }
     if (keptRef.current !== reading) return;
