@@ -34,7 +34,10 @@ describe('chat commands for a chat on another host', () => {
     const app = await buildControl(
       testControlDeps({
         localKey: 'k',
-        daemon: { chatState: { resolve: () => undefined, get: () => undefined } } as never,
+        daemon: {
+          chatState: { resolve: () => undefined, get: () => undefined },
+          snooze: { set: async () => undefined },
+        } as never,
         serverApi: async ({ path }) => {
           asked.push(path);
           return isRelayablePath(path)
