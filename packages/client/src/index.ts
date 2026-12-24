@@ -43,6 +43,7 @@ export * from './lib/link.js';
 export * from './lib/padHost.js';
 export * from './lib/artifactLibrary.js';
 export * from './lib/usePendingConfirm.js';
+export * from './lib/usePendingSetting.js';
 export * from './stores/modelCatalogStore.js';
 export * from './stores/modelOptions.js';
 export * from './stores/modelSwitchStore.js';
