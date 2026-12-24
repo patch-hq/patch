@@ -4,7 +4,6 @@
 import { errorCopy } from '@patch/wire';
 import { getWs } from '../api/ws';
 import { retryTurn as rerunTurn, useChatStore, type ChatEventEntry } from '@patch/client';
-import { sendMessage } from './outbox';
 import { useUiStore } from '../stores/uiStore';
 import { loggedOf } from '@patch/wire/rows';
 
