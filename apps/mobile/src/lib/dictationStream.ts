@@ -15,7 +15,7 @@ import {
 import { failureText, type SurfaceFailure } from '@patch/wire';
 import { readingOf } from '@patch/wire/recording-pieces';
 import { readRecording } from './dictationWhisper';
-import { openNoteSocket, type NoteFailure } from './dictationSocket';
+import { openNoteSocket, socketLost, type NoteFailure } from './dictationSocket';
 
 export function startStreamDictation(
   chatId: string,
@@ -29,13 +29,16 @@ export function startStreamDictation(
   let lost: string | null = null;
   let final: { resolve(text: string): void; reject(e: Error): void } | null = null;
 
-  const capture = createCapture((message) => {
+  const capture = createCapture((message) => fail(message));
+
+  // The microphone, or the host refusing the session (no key), cannot be read around: it is said.
+  function fail(failure: SurfaceFailure): void {
     if (finished || failed) return;
     failed = true;
     socket.close();
     void capture.stop(false);
-    onError(message);
-  });
+    onError(failure);
+  }
 
   function lose(f: NoteFailure): void {
     if (lost !== null) return;
@@ -50,8 +53,11 @@ export function startStreamDictation(
       if (frame.type === 'audio.transcript_partial') onPartial(frame.text);
       else if (frame.type === 'audio.transcript_final') final?.resolve(frame.text);
     },
-    onFail: (f) =>
-      f.failure?.code === 'whisper_unavailable' ? onPreviewError(f.message) : lose(f),
+    onFail: (f) => {
+      if (f.failure?.code === 'whisper_unavailable') onPreviewError(f.message);
+      else if (socketLost(f) || f.failure?.code.endsWith('_unavailable')) lose(f);
+      else fail(f.failure ?? f.message);
+    },
   });
   void capture.open();
   capture.attach((pcm) => socket.send(pcm));
