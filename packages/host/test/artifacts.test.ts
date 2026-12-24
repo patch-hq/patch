@@ -165,6 +165,59 @@ describe('POST /internal/artifact (patch_artifact)', () => {
     }
   });
 
+  it('takes an absolute path in the chat folder as the same artifact as its relative path', async () => {
+    const { app, chatId, folder } = await setup();
+    try {
+      writeFileSync(join(folder, 'a.html'), '<p>1</p>', 'utf8');
+      const publish = (path: string) =>
+        app.inject({
+          method: 'POST',
+          url: '/internal/artifact',
+          headers: chatAuth(chatId),
+          payload: { path },
+        });
+      const relative = await publish('a.html');
+      const absolute = await publish(join(folder, 'a.html'));
+      expect(absolute.statusCode).toBe(200);
+      expect(absolute.json().artifactId).toBe(relative.json().artifactId);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("publishes a page from the chat's own config dir, but not a sibling chat's", async () => {
+    const { app, daemon, chatId, folder, published } = await setup();
+    try {
+      const configDir = daemon.chatFileRoots(chatId)!.extraRoots[0]!;
+      mkdirSync(join(configDir, 'map'), { recursive: true });
+      const page = join(configDir, 'map', 'collisions.html');
+      writeFileSync(page, '<p>1</p>', 'utf8');
+      const publish = (id: string, path: string) =>
+        app.inject({
+          method: 'POST',
+          url: '/internal/artifact',
+          headers: chatAuth(id),
+          payload: { path },
+        });
+
+      const first = await publish(chatId, page);
+      expect(first.statusCode).toBe(200);
+      expect(first.json().path).toBe(page);
+      writeFileSync(page, '<p>2</p>', 'utf8');
+      const again = await publish(chatId, page);
+      expect(again.json().artifactId).toBe(first.json().artifactId);
+      expect(published[1]!.html).toContain('<p>2</p>');
+
+      const sibling = await daemon.spawner.spawn({ folder, prompt: 'hi' });
+      await new Promise((r) => setTimeout(r, 20));
+      const refused = await publish(sibling, page);
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json().message).toContain(folder);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('rejects an unknown chat, an escaping path, a non-HTML file and a missing file', async () => {
     const { app, chatId, folder, events, published } = await setup();
     try {
@@ -210,6 +263,7 @@ describe('POST /internal/artifact (patch_artifact)', () => {
         payload: { path: 'nothing-here.html' },
       });
       expect(missing.statusCode).toBe(404);
+      expect(missing.json().message).toBe(`no file at ${join(folder, 'nothing-here.html')}`);
 
       expect(published).toHaveLength(0);
       expect(events.some((e) => e.type === 'chat.artifact')).toBe(false);

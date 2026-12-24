@@ -721,9 +721,11 @@ markdown or a file path the user has to go and open themselves.
 The tool. `patch_artifact({ path, title? })`, one of the `patch_` MCP tools
 (`06-threads-manager-speakers.md` § Cross-chat toolset).
 
-- `path` is relative to the chat folder and must resolve inside it — an
-  absolute path, a `..` escape, or a missing file is a loud error, rather than a
-  silently-skipped publish.
+- `path` follows the same rule as `view_file`'s `file_path` (§ Viewing files):
+  absolute or chat-folder-relative, resolving inside the chat folder or the
+  chat's own config dir. A path outside them or a missing file is a loud error
+  naming the absolute path or folders involved, rather than a silently-skipped
+  publish.
 - HTML only (`.html` / `.htm`). Patch does not render markdown server-side;
   the agent writes the page it wants shown. Any other extension is an error
   naming the rule. A fragment (no `<html>` element) is wrapped in a minimal
@@ -935,8 +937,8 @@ cost a context window.
   `Read` as the thing that was probably meant.
 - `file_path` may be absolute or chat-folder-relative, because the agent has
   usually just been handling absolute paths and demanding a relative one is
-  friction. It must still resolve INSIDE the chat folder; containment is the
-  boundary, not the spelling of the argument.
+  friction. It must still resolve INSIDE the chat folder or the chat's own
+  config dir; containment is the boundary, not the spelling of the argument.
 - Size caps are on the SOURCE file: 7 MB for an image or a PDF, 50 MB for a video or a downloadable file, 2 MB for an
   HTML page. A PDF is inlined as a base64 data URI, which costs 4/3 — capping
   the source is what stops the wrapped page exceeding the artifact ceiling and
