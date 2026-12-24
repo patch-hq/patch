@@ -233,7 +233,9 @@ test('a read that fails keeps the recording; Retry lands every word once', async
   failNextRead = true;
   await mic(page).click();
   const popup = page.getByTestId('dictation-popup');
-  await expect(popup).toBeVisible({ timeout: 60_000 });
+  await expect(popup).toContainText('Not read: the transcriber is not answering', {
+    timeout: 60_000,
+  });
   await page.screenshot({
     path: join(process.env['PATCH_SHOTS'] ?? test.info().outputDir, 'recording-kept.png'),
   });

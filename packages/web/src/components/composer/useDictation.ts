@@ -295,7 +295,8 @@ export function useDictation({
       if (keptRef.current !== reading) return;
       if (token !== null) {
         const st = useDictationSessionStore.getState();
-        st.setPhase(token, 'error', `Not sent: ${(e as Error).message}`);
+        const what = sendAfterDictationRef.current ? 'Not sent' : 'Not read';
+        st.setPhase(token, 'error', `${what}: ${(e as Error).message}`);
         st.setControls(token, {
           stop: () => undefined,
           cancel: cancelRecording,
