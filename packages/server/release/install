@@ -230,16 +230,18 @@ i=0
 until mkdir "${LOCK}" 2>/dev/null; do
   HOLDER=$(cat "${LOCK}/pid" 2>/dev/null || true)
   if [ -n "${HOLDER}" ] && ! kill -0 "${HOLDER}" 2>/dev/null; then
-    # Steal by renaming, then check what was taken: between reading HOLDER and
-    # here the dead holder's lock may have been replaced by a live one, which
-    # must go back untouched rather than be deleted.
-    STALE="${LOCK}.stale.$$"
-    if mv "${LOCK}" "${STALE}" 2>/dev/null; then
-      if [ "$(cat "${STALE}/pid" 2>/dev/null || true)" = "${HOLDER}" ]; then
-        rm -rf "${STALE}"
-      else
-        mv "${STALE}" "${LOCK}"
+    # Only one stealer at a time, and the lock is never moved: renaming a live
+    # lock away (to put it back) left a gap in which a third install could take
+    # the lock, and two installs then ran together. A dead holder cannot release,
+    # so while the stealer holds the steal lock the same dead pid is still there
+    # to be re-read, or the lock is a new holder's and is left alone.
+    if mkdir "${LOCK}.steal" 2>/dev/null; then
+      if [ "$(cat "${LOCK}/pid" 2>/dev/null || true)" = "${HOLDER}" ]; then
+        rm -rf "${LOCK}"
       fi
+      rmdir "${LOCK}.steal"
+    else
+      sleep 1
     fi
     continue
   fi
