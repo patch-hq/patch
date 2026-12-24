@@ -329,3 +329,28 @@ describe('an edit that forks the chat', () => {
     expect(forkLocalId('c1', 4, 'a', ['f1'])).not.toBe(forkLocalId('c1', 4, 'a', ['f2']));
   });
 });
+
+describe('the lane of an answer or a call command', () => {
+  it('is the chat’s when it names one, and its own when it does not', () => {
+    const lane = (name: 'chat.answer' | 'call.command', body: object) =>
+      (changeKinds[name] as unknown as { lane(b: unknown): string }).lane(body);
+    expect(lane('chat.answer', { chatId: 'c1', requestId: 'r' })).toBe('c1/answer/r');
+    expect(lane('chat.answer', { requestId: 'r' })).toBe('chat/answer/r');
+    expect(lane('call.command', { callId: 'k', chatId: 'c', requestId: 'q' })).toBe('call/k');
+    expect(lane('call.command', { chatId: 'c', requestId: 'q' })).toBe('call/c');
+    expect(lane('call.command', { requestId: 'q' })).toBe('call/q');
+  });
+
+  it('a call command that ends in the caller’s own abort is not told as a failure', async () => {
+    const stop = new AbortController();
+    const sent = changeKinds['call.command'].send(
+      { type: 'call.command', requestId: 'q', op: 'end', callId: 'k' },
+      stop.signal,
+      'q',
+    );
+    await settle();
+    stop.abort(new Error('hold ended'));
+    await expect(sent).rejects.toThrow('hold ended');
+    expect(toasts.errors).toHaveLength(0);
+  });
+});

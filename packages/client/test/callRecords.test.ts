@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { SWITCH_NOTICE_MAX_MS } from '@patch/wire/call-bar';
 import type { CallStore } from '@patch/wire/call-controller';
 import { heldBy, type CallRecord } from '@patch/wire/call-model';
-import { createCallRecordSlice, createCallSurface } from '../src/index.js';
+import { createCallRecordSlice, createCallSurface, usePresenceStore } from '../src/index.js';
 import { wire } from './memory.js';
 
 const ME = 'me';
@@ -84,7 +84,8 @@ it('takes the switch notice down after its cap, once, whatever the new chat does
   expect(s.getState().switchedTo).toBeNull();
 });
 
-it('gives a surface its place among the calls, asking the host through the shared delivery', () => {
+it('gives a surface its place among the calls, asking the host through the shared delivery', async () => {
+  usePresenceStore.setState({ connection: 'connected' });
   const s = store();
   const surface = createCallSurface({
     surfaceId: () => ME,
@@ -93,5 +94,7 @@ it('gives a surface its place among the calls, asking the host through the share
   });
   expect(surface.id()).toBe(ME);
   surface.request({ op: 'end', callId: 'call' });
-  expect(wire.sent).toMatchObject([{ type: 'call.command', op: 'end', callId: 'call' }]);
+  await vi.waitFor(() =>
+    expect(wire.sent).toMatchObject([{ type: 'call.command', op: 'end', callId: 'call' }]),
+  );
 });
