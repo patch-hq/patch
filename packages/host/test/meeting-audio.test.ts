@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MeetingAnalysis, WireEvent } from '@patch/wire';
-import { MeetingManager, type MeetingDeps } from '../src/meeting.js';
+import type { WireEvent } from '@patch/wire';
+import { MeetingManager, type MeetingAnalysis, type MeetingDeps } from '../src/meeting.js';
 import { addSeq, hasSeq } from '../src/meetingAudio.js';
 
 const logger = pino({ level: 'silent' });
