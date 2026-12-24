@@ -278,7 +278,8 @@ export function ComposerInput({
           onMouseLeave={(e) => {
             if (dictation.holding()) dictation.onMicUp(e.timeStamp);
           }}
-          disabled={micState === 'transcribing'}
+          // A read waiting for the link does not hold the mic: a new dictation sets it aside.
+          disabled={micState === 'transcribing' && !waiting}
         >
           <Mic size={ICON_SIZE} aria-hidden />
         </button>

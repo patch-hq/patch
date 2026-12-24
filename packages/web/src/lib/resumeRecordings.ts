@@ -79,12 +79,20 @@ async function takeUp(meta: RecordingMeta<DictationTarget>, release: () => void)
     return;
   }
   const reading = readingOf(pcm);
+  // Set aside by a new dictation: the answer to a read still on its way lands nowhere, and the recording is taken up later.
+  let setAside = false;
+  const aside = (): void => {
+    setAside = true;
+    unfollow();
+    sessions().end(token);
+    release();
+  };
   const discard = (): void => {
     unfollow();
     sessions().end(token);
     void confirm(meta.id, release);
   };
-  const token = sessions().begin(meta.target, { stop: () => undefined, cancel: discard });
+  const token = sessions().begin(meta.target, { stop: () => undefined, cancel: discard, aside });
   // A chat made from the new-chat draft this was going into: the recording follows it, and so do the words.
   const unfollow = followRetargets(token, (target) => {
     void recordings.store.patch(meta.id, { target });
@@ -95,14 +103,17 @@ async function takeUp(meta: RecordingMeta<DictationTarget>, release: () => void)
     try {
       words = await transcribeReading(reading);
     } catch (e) {
+      if (setAside) return;
       sessions().setPhase(token, 'error', `Not read: ${(e as Error).message}`);
       sessions().setControls(token, {
         stop: () => undefined,
         cancel: discard,
+        aside,
         retry: () => void read(),
       });
       return;
     }
+    if (setAside) return;
     // The words are put where they go first, and only then marked landed and the audio let go.
     try {
       if (words) {

@@ -317,12 +317,12 @@ export interface StartOptions {
 
 function start(o: StartOptions): void {
   const waiting = store.getState().session;
-  // A recording being read again (kept, or taken up at launch) has the session until its words land or it is discarded.
   if (waiting && (waiting.reading || waiting.recording?.log === null)) {
-    toast(errorCopy.title('dictationBusy'), 'The last recording is still waiting to be read');
-    return;
-  }
-  cancel();
+    // A recording waiting to be read again (kept, or taken up at launch) is set aside, not thrown away: its audio
+    // and its Send stay on the device, and it is taken up in order when this dictation ends.
+    dropRow(waiting);
+    store.setState({ session: null });
+  } else cancel();
   const id = nextId++;
   const recordingId = randomUUID();
   const log = startRecordingLog(

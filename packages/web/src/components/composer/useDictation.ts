@@ -203,7 +203,7 @@ export function useDictation({
     if (!kept) return;
     releasingRef.current = kept.log.end().catch(sayRecordingFailed).finally(kept.release);
   }
-  function settle(): void {
+  function settle(resume = true): void {
     closeRecording();
     keptRef.current = null;
     setNotice(null);
@@ -211,9 +211,16 @@ export function useDictation({
     setMicState('idle');
     publishEnd();
     // A recording that was waiting while this dictation had the microphone, or this one's own if it is still kept.
-    void releasingRef.current
-      .then(() => resumeRecordings())
-      .catch((e: Error) => sayRecordingFailed(e));
+    if (resume)
+      void releasingRef.current
+        .then(() => resumeRecordings())
+        .catch((e: Error) => sayRecordingFailed(e));
+  }
+  /** A new dictation is starting: this one's recording waits on the device, and an answer still on its way lands nowhere. */
+  function asideRecording(): void {
+    keptRef.current = null;
+    sendAfterDictationRef.current = false;
+    settle(false);
   }
 
   function startLivePreview(rec: VoiceRecording, gen: number, previewChatId: string): void {
@@ -394,7 +401,11 @@ export function useDictation({
     if (token !== null) {
       const st = useDictationSessionStore.getState();
       st.setPhase(token, 'transcribing');
-      st.setControls(token, { stop: () => undefined, cancel: cancelRecording });
+      st.setControls(token, {
+        stop: () => undefined,
+        cancel: cancelRecording,
+        aside: asideRecording,
+      });
     }
     const keep = (e: Error): void => {
       if (token === null) return;
@@ -404,6 +415,7 @@ export function useDictation({
       st.setControls(token, {
         stop: () => undefined,
         cancel: cancelRecording,
+        aside: asideRecording,
         retry: () => void readAndLand(reading),
       });
     };
@@ -610,20 +622,16 @@ export function useDictation({
       void commitRecording();
       return;
     }
-    if (keptRef.current) {
-      pushError(errorCopy.title('dictationBusy'), {
-        detail: 'The last recording is still waiting to be read',
-      });
-      return;
-    }
+    // A recording waiting to be read is set aside, not refused: its audio stays on the device and it is taken up
+    // in order when this dictation ends.
+    if (keptRef.current) asideRecording();
     const other = useDictationSessionStore.getState().session;
     if (other && other.token !== sessionTokenRef.current) {
-      if (other.phase === 'listening' || other.phase === 'starting') other.controls.stop();
-      else
-        pushError(errorCopy.title('dictationBusy'), {
-          detail: 'The last dictation is still being read',
-        });
-      return;
+      if (other.phase === 'listening' || other.phase === 'starting') {
+        other.controls.stop();
+        return;
+      }
+      other.controls.aside?.();
     }
     pressAt.current = at;
     void beginRecording();
