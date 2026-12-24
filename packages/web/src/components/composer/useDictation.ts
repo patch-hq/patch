@@ -265,10 +265,6 @@ export function useDictation({
       let gave: (() => void) | undefined;
       try {
         const accountId = recordings.accountId();
-        if (!(await roomToRecord()))
-          throw new Error(
-            'Not enough space to record: free some space on this device and try again',
-          );
         const id = crypto.randomUUID();
         // Other pages of this browser leave a recording alone while this one holds its lock.
         held = holdRecording(id);
@@ -277,7 +273,7 @@ export function useDictation({
         const previewChat = (resolveChatId ? resolveChatId() : Promise.resolve(chatId)).catch(
           () => null,
         );
-        const [rec, release] = await Promise.all([
+        const [rec, release, room] = await Promise.all([
           factory().then((r) => {
             // The recorder resolves on the first audio frame: only now is it listening.
             if (gen === recGenRef.current) {
@@ -288,6 +284,7 @@ export function useDictation({
             return r;
           }),
           held,
+          roomToRecord(),
         ]);
         if (!release) throw new Error('another page holds this recording');
         gave = release;
@@ -295,6 +292,12 @@ export function useDictation({
           rec.cancel();
           release();
           return;
+        }
+        if (!room) {
+          rec.cancel();
+          throw new Error(
+            'Not enough space to record: free some space on this device and try again',
+          );
         }
         recordingRef.current = rec;
         const target = useDictationSessionStore.getState().session?.target;
