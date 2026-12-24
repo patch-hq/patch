@@ -195,6 +195,10 @@ export interface StartOptions {
 }
 
 function start(o: StartOptions): void {
+  if (store.getState().session?.reading) {
+    toast(errorCopy.title('dictationBusy'), 'The last recording is still waiting to be read');
+    return;
+  }
   cancel();
   const id = nextId++;
   store.setState({
@@ -264,10 +268,10 @@ async function retry(): Promise<void> {
   if (!live) return;
   if (text instanceof Error) {
     toast(errorCopy.failed('transcription'), `${text.message} — recording kept`);
-    keep(live, reading, `transcription failed: ${text.message} — recording kept`);
+    keep(live, reading, text.message);
   } else if (text.length === 0) {
     toast(errorCopy.title('nothingHeard'), 'Recording kept');
-    keep(live, reading, 'no speech recognised — recording kept');
+    keep(live, reading, 'no speech recognised');
   } else settle(s.id, { kind: 'text', text });
 }
 

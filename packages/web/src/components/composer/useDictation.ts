@@ -17,6 +17,7 @@ import {
   startDictationPreview,
   type DictationPreview,
   type DictationPreviewCallbacks,
+  PreviewRefused,
 } from '../../lib/dictationPreview.js';
 import { openFeatureSetup } from '../../lib/featureSetup.js';
 import { startLocalDictationPreview } from '../../lib/localDictationPreview.js';
@@ -176,9 +177,11 @@ export function useDictation({
         // Live words are optional beside a recording (spec/07 § Dictation into
         // the composer): only a streaming engine, whose stream is the
         // transcript, says that it failed.
-        onPreviewError: (message: string) => {
+        onPreviewError: (message: string, refused?: boolean) => {
           console.error(`[patch-voice] no live words: ${message}`);
-          if (streamingEngine(engine)) setNotice(LIVE_WORDS_STOPPED);
+          if (!streamingEngine(engine)) return;
+          if (refused) pushError(errorCopy.failed('dictation'), { detail: message });
+          else setNotice(LIVE_WORDS_STOPPED);
         },
       });
       rec.onPcm((pcm) => previewRef.current?.push(pcm));
@@ -337,7 +340,8 @@ export function useDictation({
         if (!livePreview) throw new Error('the live dictation never opened');
         try {
           transcript = await livePreview.finish();
-        } catch {
+        } catch (e) {
+          if (e instanceof PreviewRefused) throw e;
           handedOver = true;
           await readAndLand(readingOf(await wavBlobToPcm16(clip)));
           return;

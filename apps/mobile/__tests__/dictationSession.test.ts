@@ -256,6 +256,28 @@ describe('dictation session — send pressed mid-dictation', () => {
     expect(session()).toBeNull();
   });
 
+  it('a new dictation does not replace a kept recording: it is refused and the recording stays', async () => {
+    const run = begin();
+    const stopping = dictationSession.stop();
+    run.settleWith({ kind: 'failed', reading: recording(), reason: 'timeout' });
+    await stopping;
+    const kept = session()!.reading;
+    const before = toasts();
+    const factory = vi.fn();
+    dictationSession.start({
+      target: { key: 'c2', draft: false, label: 'Other' },
+      chatId: 'c2',
+      engine: 'whisper',
+      tidy: false,
+      editor: false,
+      factory: factory as unknown as typeof dictationModule.startDictation,
+    });
+    expect(factory).not.toHaveBeenCalled();
+    expect(session()).toMatchObject({ phase: 'error', reading: kept });
+    expect(session()!.target.key).toBe('c1');
+    expect(toasts()).toBe(before + 1);
+  });
+
   it('Send pressed on a kept recording waits for its words and sends them once, however often it is pressed', async () => {
     const run = begin();
     const stopping = dictationSession.stop();

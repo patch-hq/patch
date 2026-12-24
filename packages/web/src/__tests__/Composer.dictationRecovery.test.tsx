@@ -9,6 +9,7 @@ import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { usePreferencesStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { Composer } from '../components/Composer.js';
 import { api } from '../api/rest.js';
+import { composerMicFor } from '../lib/composerMic.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { startDictationPreview } from '../lib/dictationPreview.js';
@@ -42,7 +43,7 @@ function setup(host: 'whole' | 'slow-error') {
       heard.push(pcm);
     },
     finishDictation: () => {
-      if (host === 'whole') cbs!.onTranscriptFinal(words(Math.ceil(fed / WORD)));
+      if (host === 'whole') cbs!.onTranscriptFinal(words(Math.ceil(fed / WORD)), true);
       else
         cbs!.onHostError({
           code: 'deepgram_unavailable',
@@ -209,6 +210,14 @@ describe('web dictation survives a bad connection', () => {
     fireEvent.click(screen.getByTestId('send-btn'));
     await waitFor(() => expect(session()?.phase).toBe('error'));
     expect(d.onSend).not.toHaveBeenCalled();
+    // A new press does not replace the kept recording.
+    const kept = session()!.token;
+    act(() => composerMicFor('c1')!.down(Date.now()));
+    await act(async () => {});
+    expect(session()).toMatchObject({ token: kept, phase: 'error' });
+    expect(
+      useUiStore.getState().errors.some((e) => /waiting to be read/.test(e.detail ?? '')),
+    ).toBe(true);
     act(() => session()!.controls.retry!());
     await waitFor(() => expect(d.onSend).toHaveBeenCalledTimes(1));
     expect(d.onSend.mock.calls[0]![0]).toBe(words(75));

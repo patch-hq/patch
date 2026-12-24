@@ -12,7 +12,7 @@ import {
   withTimeout,
   type DictationHandle,
 } from './dictationCapture';
-import { failureText, type SurfaceFailure } from '@patch/wire';
+import { DICTATION_STREAM_LOST, failureText, type SurfaceFailure } from '@patch/wire';
 import { readingOf } from '@patch/wire/recording-pieces';
 import { readRecording } from './dictationWhisper';
 import { openNoteSocket, socketLost, type NoteFailure } from './dictationSocket';
@@ -55,7 +55,11 @@ export function startStreamDictation(
     },
     onFail: (f) => {
       if (f.failure?.code === 'whisper_unavailable') onPreviewError(f.message);
-      else if (socketLost(f) || f.failure?.code.endsWith('_unavailable')) lose(f);
+      else if (
+        socketLost(f) ||
+        (f.failure !== undefined && DICTATION_STREAM_LOST.has(f.failure.code))
+      )
+        lose(f);
       else fail(f.failure ?? f.message);
     },
   });
