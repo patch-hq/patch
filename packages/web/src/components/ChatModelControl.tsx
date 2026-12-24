@@ -18,7 +18,7 @@ import {
   isRunning,
   useChatStore,
   useModelSwitchStore,
-  usePendingConfirm,
+  usePendingSetting,
   usePresenceStore,
   usePreferencesStore,
   draftLinkedChat,
@@ -29,7 +29,6 @@ import {
 import { useUiStore } from '../stores/uiStore.js';
 import { ModelPicker } from './ModelPicker.js';
 import { PopupSelect } from './PopupSelect.js';
-import { getActiveWs } from '../api/ws.js';
 import { openPath } from '../lib/open.js';
 import { formatReset } from '../lib/usage.js';
 
@@ -68,7 +67,10 @@ export function AccountControl({
   const shared = usePreferencesStore((s) => s.shared);
   const hosts = usePresenceStore((s) => s.hosts);
   const settled = row.preferredAccountId ?? null;
-  const pending = usePendingConfirm<string | null>({
+  const pending = usePendingSetting<string | null>({
+    chatId,
+    name: 'chat.account',
+    valueOf: (b: { preferredAccountId: string | null }) => b.preferredAccountId,
     settled: (value) => settled === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
     onFail: () =>
@@ -112,13 +114,8 @@ export function AccountControl({
       value={changeLabel !== undefined ? '__change' : (choice.pinned ?? '')}
       onChange={(v) => {
         const next = v === '' ? null : v;
-        if (next === settled) return;
-        pending.request(next);
-        getActiveWs()?.send({
-          type: 'chat.account_request',
-          chatId: row.chatId,
-          preferredAccountId: next,
-        });
+        if (next === pending.shown(settled)) return;
+        changeNow('chat.account', { chatId: row.chatId, preferredAccountId: next });
       }}
       options={[
         ...(changeLabel !== undefined
@@ -154,7 +151,10 @@ export function ModelControl({
   // one. NO FALLBACK: a host that never answers is reported, not waited on
   // forever.
   const [modelOpen, setModelOpen] = useState(false);
-  const pendingModel = usePendingConfirm<string | null>({
+  const pendingModel = usePendingSetting<string | null>({
+    chatId,
+    name: 'chat.model',
+    valueOf: (b: { model: string | null }) => b.model,
     settled: (value) => row.model === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
     onFail: () => {
@@ -193,7 +193,6 @@ export function ModelControl({
   }
 
   function sendModelChange(modelId: string): void {
-    pendingModel.request(modelId);
     const userCount = (useChatStore.getState().timelines[row.chatId] ?? []).filter(
       (e) => e.kind === 'message' && e.role === 'user',
     ).length;
@@ -203,7 +202,7 @@ export function ModelControl({
 
   function chooseModel(modelId: string): void {
     setModelOpen(false);
-    if (modelId === row.model) return;
+    if (modelId === pendingModel.shown(row.model)) return;
     const crossProvider =
       row.model != null && harnessForModel(modelId) !== harnessForModel(row.model);
     if (crossProvider && !isReservedSpecialThread(row.chatId)) {

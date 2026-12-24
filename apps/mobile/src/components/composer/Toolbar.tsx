@@ -45,22 +45,17 @@ export function Toolbar({
   setup,
   chatHostId,
   running,
-  linkDown,
 }: {
   settings: ChatSettings;
   setup: NewChatSetup | undefined;
   chatHostId: string | null;
   running: boolean;
-  linkDown: boolean;
 }): React.ReactElement {
   const colors = useTheme();
   const mode = usePopover();
   const effort = usePopover();
   const account = usePopover();
   const ModeIcon = permissionModeIcon(settings.permissionMode ?? 'default');
-  // A change is a socket frame with nothing to queue it into: disabled, visibly,
-  // rather than dropped. Before the chat exists it is only a pick.
-  const frozen = linkDown && !setup;
   const button = (pressed: boolean) => ({
     width: ACTION_SIZE,
     height: ACTION_HEIGHT,
@@ -78,7 +73,6 @@ export function Toolbar({
         ref={mode.ref}
         testID="permission-mode-padlock"
         onPress={mode.open}
-        disabled={frozen}
         style={({ pressed }) => button(pressed)}
         accessibilityRole="button"
         accessibilityLabel={`Permission mode: ${
@@ -98,7 +92,6 @@ export function Toolbar({
         selected={settings.chatModelShown}
         pending={settings.modelPending}
         onSelect={settings.chooseModel}
-        disabled={frozen}
         variant="compact"
         testID="composer-model-pill"
         note={
@@ -114,7 +107,6 @@ export function Toolbar({
           ref={effort.ref}
           testID="composer-effort"
           onPress={effort.open}
-          disabled={frozen}
           style={({ pressed }) => ({
             ...button(pressed),
             opacity: settings.effortPending ? 0.55 : 1,

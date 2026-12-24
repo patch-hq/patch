@@ -248,7 +248,6 @@ export function Composer({
               setup={setup}
               chatHostId={row?.hostId ? row.hostId : null}
               running={isRunning(row)}
-              linkDown={link.linkDown}
             />
           )}
           <View testID="composer-actions-spacer" style={{ flex: 1, minWidth: space.xs }} />

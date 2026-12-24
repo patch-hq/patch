@@ -238,6 +238,7 @@ const TITLES = {
   modelNotSwitched: 'Model not switched',
   effortNotSwitched: 'Effort not switched',
   accountNotSwitched: 'Account not switched',
+  modeNotSwitched: 'Approval mode not switched',
   effortUnavailable: 'No effort levels',
   // Input that needs fixing.
   nameNeeded: 'Name needed',
