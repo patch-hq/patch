@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { decode, rootBranch, rootBranchId, type WireEvent } from '@patch/wire';
 import type { ConnectedSurface } from '../src/areas/connections.js';
 import type { ChatSummary } from '@patch/wire';
-import { CATCH_UP_BUFFER, ChatHistory } from '../src/ws/history.js';
+import { CATCH_UP_BUFFER, ChatHistory, HISTORY_PAGE_BYTES } from '../src/ws/history.js';
 import { fanOut, SLOW_SURFACE_BYTES } from '../src/ws/host-frames/fan-out.js';
 import { message, openStore } from './records/fixture.js';
 
@@ -158,5 +158,29 @@ describe("delivering a subagent chat's state", () => {
     expect(watching.sent).toEqual([state]);
     expect(other.sent).toEqual([]);
     expect(tap).not.toHaveBeenCalled();
+  });
+});
+
+describe('a page on its way to a surface', () => {
+  it('stops at the byte cap and says there is more, so a frame crosses a thin link inside its patience', async () => {
+    const { store: records } = await openStore();
+    const big = Math.floor(HISTORY_PAGE_BYTES / 2) + 1000;
+    await records.append(
+      [0, 1, 2, 3].map((seq) => message('c', seq, { content: 'x'.repeat(big) })),
+    );
+    const history = new ChatHistory({
+      logger: { error: () => undefined },
+      chatState: { open: async () => row, held: () => row },
+      records,
+    });
+    const { conn, sent } = surface();
+    history.watch(conn, { requestId: 'r', chatId: 'c', after: -1, limit: 500 });
+    await vi.waitFor(() => expect(sent.some((e) => e.type === 'chat.history')).toBe(true));
+    const page = sent.find((e) => e.type === 'chat.history') as {
+      entries: unknown[];
+      more: boolean;
+    };
+    expect(page.entries).toHaveLength(1);
+    expect(page.more).toBe(true);
   });
 });

@@ -80,6 +80,36 @@ describe('the reads the server answers surfaces and agents from', () => {
     expect(await store.readBlob('c', 'f'.repeat(64))).toBeNull();
   });
 
+  it('ends a page that would pass the byte cap and says there is more, whichever way it reads', async () => {
+    const { store } = await openStore();
+    const text = (n: number) => 'x'.repeat(n);
+    await store.append([0, 1, 2, 3, 4].map((seq) => message('c', seq, { content: text(1000) })));
+    const seqs = (entries: unknown[]) => entries.map((e) => (e as { seq: number }).seq);
+    const forward = await store.page('c', { after: -1, limit: 10, maxBytes: 2500 });
+    expect(seqs(forward.entries)).toEqual([0, 1]);
+    expect(forward.more).toBe(true);
+    const backward = await store.page('c', { limit: 10, maxBytes: 2500 });
+    expect(seqs(backward.entries)).toEqual([3, 4]);
+    expect(backward.more).toBe(true);
+    const earlier = await store.page('c', { before: 3, limit: 10, maxBytes: 2500 });
+    expect(seqs(earlier.entries)).toEqual([1, 2]);
+    expect(await store.page('c', { limit: 10 })).toMatchObject({ more: false });
+  });
+
+  it('a single entry bigger than the byte cap still makes a page, alone', async () => {
+    const { store } = await openStore();
+    await store.append([
+      message('c', 0, { content: 'y'.repeat(5000) }),
+      message('c', 1, { content: 'ok' }),
+    ]);
+    const page = await store.page('c', { after: -1, limit: 10, maxBytes: 100 });
+    expect(page.entries).toHaveLength(1);
+    expect(page.more).toBe(true);
+    const next = await store.page('c', { after: 0, limit: 10, maxBytes: 100 });
+    expect(next.entries).toHaveLength(1);
+    expect(next.more).toBe(false);
+  });
+
   it('says which chats a write added to or changed, once it is on the disk', async () => {
     const { store } = await openStore();
     const told: string[][] = [];

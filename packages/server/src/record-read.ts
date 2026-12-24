@@ -146,7 +146,21 @@ export interface PageAsk {
   after?: number;
   before?: number;
   limit: number;
+  /** The most bytes of entries a page carries, with at least one: a bigger run ends the page and says `more`. */
+  maxBytes?: number;
   track: TrackWhere | null;
+}
+
+/** How many of the rows, nearest first, make a page of at most `limit` rows and `maxBytes` bytes, and never none. */
+function pageSize(rows: EventRow[], limit: number, maxBytes: number): number {
+  let bytes = 0;
+  let n = 0;
+  for (const row of rows.slice(0, limit)) {
+    bytes += Buffer.byteLength(row.body);
+    if (n > 0 && bytes > maxBytes) break;
+    n++;
+  }
+  return n;
 }
 
 export const RECORD_READ = defineOps('record.read', {
@@ -160,10 +174,11 @@ export const RECORD_READ = defineOps('record.read', {
       forward ? S.after : S.before,
       forward ? { ...base, after: p.after! } : { ...base, before: p.before ?? LAST_SEQ },
     );
-    const more = found.length > p.limit;
+    const size = pageSize(found, p.limit, p.maxBytes ?? Infinity);
+    const more = found.length > size;
     // Backwards, the extra row is the entry just before the page: where the page's own questions begin.
-    const previous = !forward && more ? found[p.limit]!.seq : -1;
-    const rows = forward ? found.slice(0, p.limit) : found.slice(0, p.limit).reverse();
+    const previous = !forward && more ? found[size]!.seq : -1;
+    const rows = forward ? found.slice(0, size) : found.slice(0, size).reverse();
     const reachesEnd = forward ? !more : p.before === undefined;
     const asked = answeredIn(
       tx,
