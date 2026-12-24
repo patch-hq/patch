@@ -17,12 +17,13 @@ import {
   sayServerTooOld,
 } from './frames.js';
 import { History, type HistoryPort } from './history.js';
-import { Liveness } from './liveness.js';
+import { Liveness, PATIENT_LIMIT_MS } from './liveness.js';
 import { Redial, TOO_OLD_RETRY_MS } from './reconnect.js';
 import type { Signal } from './signal.js';
 import { EventRegistry, type EventOf } from './registry.js';
 
 const OPEN = 1;
+const HEARTBEAT: WireEvent = { type: 'surface.heartbeat' };
 
 /** What `send` throws with no open socket: the offline case, which callers that queue for later tell apart from a real failure. */
 export const NOT_CONNECTED_MESSAGE = 'Connection: not connected';
@@ -70,7 +71,7 @@ export interface LinkHooks {
     dropped: boolean;
   }): void;
   retryAt?(at: number | null): void;
-  /** The open socket answered `proveLink`. */
+  /** The socket answered a frame it owed an answer to. */
   proven?(): void;
   /** The server greeted us: the connection has started the heartbeat, announced the open chat and resumed the feed. */
   authenticated?(ok: AuthOk): void;
@@ -131,18 +132,16 @@ export class Connection {
         })
       : null;
     this.liveness = new Liveness({
-      ...link,
-      dead: () => this.forceReconnect('no traffic from the server'),
+      beat: () => this.safeSend(HEARTBEAT),
+      queued: () => this.ws?.bufferedAmount ?? 0,
+      waiting: () => options.ledger.waiting,
+      dead: () => this.forceReconnect('no answer from the server'),
       alive: () => this.emit('proven'),
     });
     this.redial = new Redial({
       dial: () => this.dial(),
       retryAt: (at) => this.emit('retryAt', at),
       restartOver: () => this.publish({ updating: false }),
-      dialTimedOut: () => {
-        console.warn('[patch] connect attempt timed out, redialling');
-        this.reconnectNow();
-      },
     });
     this.credentials = new Credentials({
       isClosed: () => this.closed,
@@ -253,31 +252,30 @@ export class Connection {
     this.dial();
   }
 
-  /** The device has a network again: a dial that failed without one says nothing about the server, so dial afresh. */
-  networkReturned(): void {
-    if (this.closed || this.isOpen) return;
+  /**
+   * Something says the link may be gone: a request got no answer, the network changed, the machine woke. An open
+   * socket must answer a heartbeat or be dropped. With none, the device dials now, afresh: a dial that failed on
+   * the old network says nothing about the server.
+   */
+  suspect(): void {
+    if (this.closed) return;
+    if (this.isOpen) return this.safeSend(HEARTBEAT);
     this.publish({ dialFailed: false });
     this.reconnectNow();
   }
 
-  /** Something suggests the link is gone (a request got no answer): it must answer a heartbeat or be dropped. */
-  proveLink(): void {
-    this.liveness.probe();
-  }
-
   /**
-   * The socket looks open but nothing is coming back: drop it and redial after the backoff, which re-registers
-   * this surface and redelivers what is pending. Waiting matters: a server too slow to answer is not helped by a
-   * fresh dial and everything that follows it.
+   * The socket is not answering: drop it and redial after the backoff, which re-registers this surface and
+   * redelivers what is pending. Waiting matters: a server too slow to answer is not helped by a fresh dial and
+   * everything that follows it. A dial that never finished is a dial that failed.
    */
-  forceReconnect(reason: string): boolean {
-    if (!this.isOpen) return false;
-    console.warn(`[patch] forcing WS reconnect: ${reason}`);
-    this.publish({ state: 'reconnecting' });
+  forceReconnect(reason: string): void {
+    if (this.closed || this.ws === null) return;
+    console.warn(`[patch] link lost: ${reason}`);
     this.abandonSocket();
     this.options.ledger.socketClosed();
+    this.publish({ state: 'reconnecting', ...(this.greeted ? {} : { dialFailed: true }) });
     this.redial.schedule();
-    return true;
   }
 
   /** The desktop menu-bar popover hides without a visibility change; its main process drives these. */
@@ -312,8 +310,11 @@ export class Connection {
     this.feed.sync();
   }
 
+  /** A heartbeat owes an answer. Any other frame is followed by one, so the answer proves it arrived, unless the link was asked a moment ago. */
   private transmit(ws: WebSocket, event: WireEvent): void {
     ws.send(encode(event));
+    if (event.type === HEARTBEAT.type) this.liveness.owe();
+    else if (this.greeted && this.liveness.probeDue()) this.transmit(ws, HEARTBEAT);
     // The hub reads `chatId: null` as "unsubscribe from everything" bar the followed chats.
     if (event.type === 'chat.focus_change' && event.chatId === null)
       this.options.ledger.dropWatch(this.feed.held());
@@ -372,23 +373,22 @@ export class Connection {
     const url = platform.socketUrl();
     const ws = new WebSocket(url);
     this.ws = ws;
-    this.liveness.reset();
-    this.redial.watchDial();
+    this.liveness.owe(PATIENT_LIMIT_MS);
     this.options.ledger.socketClosed();
     this.feed.reset();
     this.serverTooOld = false;
 
     ws.onopen = () => {
-      this.redial.clearDialWatch();
-      this.liveness.inbound();
+      this.liveness.heard();
       ws.send(encode(platform.hello(credential)));
+      this.liveness.owe();
       this.emit('opened', url);
     };
 
     ws.onmessage = (msg) => {
       // A socket already replaced can still deliver a frame it had in flight; answering on the successor may still be CONNECTING.
       if (this.ws !== ws || this.serverTooOld) return;
-      this.liveness.inbound();
+      this.liveness.heard();
       const data = typeof msg.data === 'string' ? msg.data : '';
       const older = olderServerProtocol(data);
       if (older !== null) {
@@ -410,7 +410,6 @@ export class Connection {
   private socketClosed(ws: WebSocket, ev: { code?: number; reason?: string }): void {
     const current = this.ws === ws;
     if (current) {
-      this.redial.clearDialWatch();
       this.ws = null;
       this.liveness.stop();
       this.options.ledger.socketClosed();
