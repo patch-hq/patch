@@ -194,7 +194,7 @@ function expectOneRun(text: string, minWords: number): number[] {
   return nums;
 }
 
-test('the link drops mid-dictation: the live words stop, and every word lands once, in order', async ({
+test('the link drops mid-dictation: it can be stopped offline, and every word lands once, in order', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -211,8 +211,10 @@ test('the link drops mid-dictation: the live words stop, and every word lands on
     path: join(process.env['PATCH_SHOTS'] ?? test.info().outputDir, 'live-words-stopped.png'),
   });
   await page.waitForTimeout(8000);
-  link.heal();
   await mic(page).click();
+  await expect(page.getByTestId('dictation-notice')).toBeHidden();
+  expect(reads).toHaveLength(0);
+  link.heal();
   await expect
     .poll(async () => (await input(page).inputValue()).length, { timeout: 60_000 })
     .toBeGreaterThan(0);

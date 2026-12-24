@@ -668,6 +668,11 @@ describe('delivery status (spec/12 § Host-offline UX)', () => {
       'Sends after the message above',
     );
     expect(() => findHost(r.root, byTestId('delivery-retry-now'))).toThrow();
+    // A line wider than the bubble must not pull the bubble off the right edge.
+    const mine = findHost(r.root, byTestId('message-user'));
+    expect(findHost(mine, byTestId('message-row')).props['style']).toMatchObject({
+      alignSelf: 'flex-end',
+    });
   });
 
   it('says nothing under a message on its way with nothing to wait for', () => {
