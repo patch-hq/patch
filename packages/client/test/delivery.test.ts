@@ -4,7 +4,6 @@ import { errorCopy, type WireEvent } from '@patch/wire';
 import {
   callCommands,
   deliveryStateOf,
-  echo,
   hostReturned,
   observeDelivery,
   outbox,
