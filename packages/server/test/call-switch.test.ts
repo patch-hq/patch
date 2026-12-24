@@ -21,7 +21,13 @@ const live: CallRecord = {
  * `old` hosts cannot move calls. Agents control chats unless `switchOn` is false.
  */
 function build(
-  opts: { old?: string[]; offline?: string[]; unrestricting?: string[]; switchOn?: boolean } = {},
+  opts: {
+    old?: string[];
+    offline?: string[];
+    unrestricting?: string[];
+    starting?: string[];
+    switchOn?: boolean;
+  } = {},
 ) {
   const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as never;
   const toHost: Array<{ hostId: string; event: WireEvent }> = [];
@@ -55,7 +61,8 @@ function build(
     gate,
     restricts: (hostId) => !(opts.unrestricting ?? []).includes(hostId),
     isOnline: (hostId) => !(opts.offline ?? []).includes(hostId),
-    callMoves: (hostId) => !(opts.old ?? []).includes(hostId),
+    callMoves: (hostId) => ![...(opts.old ?? []), ...(opts.starting ?? [])].includes(hostId),
+    hostDescribed: (hostId) => !(opts.starting ?? []).includes(hostId),
     hostLabel: (hostId) => `Computer ${hostId}`,
     refuseAway: (hostId) => ({
       error: 'host_offline',
@@ -84,6 +91,15 @@ describe('switching a call to another chat', () => {
     expect(calls.find({ callId: 'call-1' })).toMatchObject({ hostId: 'h1' });
   });
 
+  it('a host still connecting after a server restart is to be tried again, not updated', async () => {
+    const { switcher, sent } = build({ starting: ['h2'] });
+    expect(await switcher.switchCall('call-1', 'far')).toMatchObject({
+      code: 'host_starting',
+      message: expect.stringContaining('Try again in a moment'),
+    });
+    expect(sent('call.take')).toEqual([]);
+  });
+
   it('takes, then releases, naming a chat with no name by its folder; the old host has no say after', async () => {
     const { switcher, sent, calls } = build();
     const moving = switcher.switchCall('call-1', 'far');
@@ -100,7 +116,8 @@ describe('switching a call to another chat', () => {
     expect(sent('call.release')).toEqual([]);
     await switcher.fromHost(answer, 'h2');
     expect(await moving).toEqual({ moved: true, callId: 'call-1' });
-    expect(sent('call.release')).toMatchObject([{ hostId: 'h1' }]);
+    expect(sent('call.release')).toMatchObject([{ hostId: 'h1', event: { toName: 'garden' } }]);
+    expect(sent('call.release')[0]!.event).not.toHaveProperty('abandoned');
     calls.fromHost('h1', { type: 'call.record', record: { ...live, state: 'ended', rev: 50 } });
     expect(calls.records()).toEqual([record]);
   });
@@ -130,8 +147,14 @@ describe('switching a call to another chat', () => {
   ])('a call %s while it is being taken stays as the user left it', async (_what, change) => {
     const { result, sent, calls } = await takenWhile(change);
     expect(result).toMatchObject({ moved: false });
-    expect(sent('call.release')).toMatchObject([{ hostId: 'h2' }]);
+    expect(sent('call.release')).toMatchObject([{ hostId: 'h2', event: { abandoned: true } }]);
     expect(calls.records().some((r) => r.chatId === 'far')).toBe(false);
+    // A host that missed that still states the call, and is told the same again.
+    calls.fromHost('h2', { type: 'call.record', record: { ...live, chatId: 'far', rev: 9 } });
+    expect(sent('call.release')).toMatchObject([
+      { hostId: 'h2', event: { abandoned: true } },
+      { hostId: 'h2', event: { abandoned: true } },
+    ]);
   });
 
   it('what the old host said meanwhile never outranks the record as taken', async () => {

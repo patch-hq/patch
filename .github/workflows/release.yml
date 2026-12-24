@@ -18,8 +18,8 @@
 # keys. `sign` installs nothing and runs one
 # script that imports only Node's own modules (scripts/sign-release.mjs) and the
 # runner's own apksigner, so no build dependency can read those keys or publish
-# a file (spec/11 § Release verification). The `mac` job still signs inside its
-# own build.
+# a file (spec/11 § Release verification). Only the `mac-sign` job sees the
+# Developer ID certificate and the Apple key, and it too installs nothing.
 #
 # Secrets:
 #   PATCH_RELEASE_SIGNING_KEY        the project release key: signs release.json, which every
@@ -65,10 +65,12 @@ permissions:
 #
 # A test run that was cancelled or failed also starts this workflow (the gate
 # skips it). Those runs take a group of their own, so they cannot replace a
-# waiting release for a green commit.
+# waiting release for a green commit. A rehearsal publishes nothing, so it
+# queues only behind rehearsals of its own branch.
 concurrency:
   group: >-
-    ${{ github.event_name == 'workflow_dispatch' ||
+    ${{ inputs.rehearsal && format('rehearsal-{0}', github.ref) ||
+        github.event_name == 'workflow_dispatch' ||
         (github.event.workflow_run.conclusion == 'success' &&
          github.event.workflow_run.event == 'push' &&
          github.event.workflow_run.head_branch == 'main')
@@ -429,9 +431,13 @@ jobs:
     needs: [gate]
     if: github.repository == 'patch-hq/patch' && !(inputs.rehearsal && inputs.without_mac)
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
+    # Builds the host and the app unsigned: this job runs dependency code, so it
+    # holds no certificate. `mac-sign` signs what it uploads.
     # Reads the previous release, to carry the last app build forward.
     permissions:
       contents: read
+    outputs:
+      build: ${{ steps.scope.outputs.build }}
     # Normally ~10 minutes. Without a limit a hung step held the release queue
     # (one run at a time) for GitHub's default six hours, and every newer
     # release waited behind it until it was cancelled.
@@ -479,6 +485,110 @@ jobs:
           echo "Mac app: $DECISION (previous release ${PREV:-none}, last app build ${BASE:-none})"
           echo "build=$([ "$DECISION" = build ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "prev=$PREV" >> "$GITHUB_OUTPUT"
+      - name: Build the host's JavaScript
+        run: pnpm turbo build --filter=@patch/host... --output-logs=errors-only
+      - name: Fetch the pinned runtime, native addon and model
+        run: node scripts/fetch-vendor.mjs --out="$RUNNER_TEMP/vendor" --targets=darwin-arm64
+      - name: Build the host artifact
+        run: |
+          set -euo pipefail
+          # Into dist/host, where the desktop build picks the host up. Ad hoc: mac-sign signs it.
+          PATCH_BUILD_VENDOR="$RUNNER_TEMP/vendor" \
+          PATCH_CODESIGN_IDENTITY=- \
+          PATCH_BUILD_TARGETS=darwin-arm64 \
+          node scripts/build-host.mjs
+          mkdir -p "$RUNNER_TEMP/unsigned/host"
+          cp dist/host/*.tar.gz "$RUNNER_TEMP/unsigned/host/"
+          cp dist/host/host-latest.json "$RUNNER_TEMP/unsigned/host/host-latest-darwin-arm64.json"
+      - name: Build the desktop app
+        if: steps.scope.outputs.build == 'true'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          PATCH_SKIP_NOTARIZE: '1'
+        run: |
+          set -euo pipefail
+          pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only
+          pnpm --filter @patch/desktop dist --skip-sign-check
+      - name: Collect the unsigned app
+        if: steps.scope.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
+          REL=packages/desktop/release
+          ZIP="Patch-$VERSION-arm64-mac.zip"
+          DMG="Patch-$VERSION-arm64.dmg"
+          OUT="$RUNNER_TEMP/unsigned/app"
+          mkdir -p "$OUT"
+          tar -cf "$OUT/Patch.app.tar" -C "$REL/mac-arm64" Patch.app
+          cp "$REL/$DMG" "$OUT/"
+          # electron-builder's yml has a version but no git sha; this traces the binary to a commit.
+          # `release` says which release this build completes: the server holds its Restart prompt until it matches.
+          printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s","dmg":"%s","release":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$ZIP" "$DMG" "$VERSION" > "$OUT/desktop-latest.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-unsigned
+          if-no-files-found: error
+          retention-days: 1
+          path: ${{ runner.temp }}/unsigned
+      - name: Carry the last Mac app build forward unchanged
+        if: steps.scope.outputs.build != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREV: ${{ steps.scope.outputs.prev }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/carried"
+          # The old build now completes this release too.
+          RELEASE=$(node scripts/version.mjs --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).version)')
+          node -e 'const f=process.argv[1],j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.release=process.argv[2];require("fs").writeFileSync(f,JSON.stringify(j)+"\n")' "$RUNNER_TEMP/prev/desktop-latest.json" "$RELEASE"
+          cp "$RUNNER_TEMP/prev/desktop-latest.json" "$RUNNER_TEMP/carried/"
+          ZIP=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).file)' "$RUNNER_TEMP/carried/desktop-latest.json")
+          # A build from before the disk image has none to carry.
+          DMG=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).dmg ?? "")' "$RUNNER_TEMP/carried/desktop-latest.json")
+          "$GH_RETRY" release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/carried" \
+            --pattern latest-mac.yml --pattern "$ZIP" --pattern "$ZIP.blockmap" ${DMG:+--pattern "$DMG"}
+          # NO FALLBACK: the feed and the zip it names must both be there.
+          test -f "$RUNNER_TEMP/carried/latest-mac.yml"
+          test -f "$RUNNER_TEMP/carried/$ZIP"
+          grep -q "$ZIP" "$RUNNER_TEMP/carried/latest-mac.yml"
+          if [ -n "$DMG" ]; then test -f "$RUNNER_TEMP/carried/$DMG"; fi
+      - uses: actions/upload-artifact@v4
+        if: steps.scope.outputs.build != 'true'
+        with:
+          name: mac-carried
+          if-no-files-found: error
+          path: ${{ runner.temp }}/carried/*
+
+  # The only job that holds the Developer ID certificate and the Apple key. It
+  # installs nothing and runs one script, which uses Node and Apple's tools only.
+  mac-sign:
+    needs: [mac]
+    runs-on: macos-15
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/mac-sign.mjs
+            /scripts/build-host.mjs
+            /scripts/version.mjs
+            /scripts/lib/
+            /packages/host/src/installer/service/ops.ts
+            /packages/host/installer/host-entitlements.plist
+            /packages/desktop/build/entitlements.mac.plist
+            /packages/desktop/build/entitlements.node.plist
+            /packages/desktop/scripts/notarize.cjs
+            /release/
+            /.nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mac-unsigned
+          path: ${{ runner.temp }}/unsigned
       - name: Signing keychain and notarisation key
         env:
           P12_B64: ${{ secrets.PATCH_MAC_CERT_P12_B64 }}
@@ -508,50 +618,50 @@ jobs:
           fi
           echo "IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
           printf '%s' "$API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
-      - name: Build the host's JavaScript
-        run: pnpm turbo build --filter=@patch/host... --output-logs=errors-only
-      - name: Fetch the pinned runtime, native addon and model
-        run: node scripts/fetch-vendor.mjs --out="$RUNNER_TEMP/vendor" --targets=darwin-arm64
-      - name: Build and codesign the host artifact
-        run: |
-          set -euo pipefail
-          # Into dist/host, where the desktop build picks the host up.
-          PATCH_BUILD_VENDOR="$RUNNER_TEMP/vendor" \
-          PATCH_CODESIGN_IDENTITY="$IDENTITY" \
-          PATCH_BUILD_TARGETS=darwin-arm64 \
-          node scripts/build-host.mjs
-          mkdir -p "$RUNNER_TEMP/out"
-          cp dist/host/*.tar.gz "$RUNNER_TEMP/out/"
-          cp dist/host/host-latest.json "$RUNNER_TEMP/out/host-latest-darwin-arm64.json"
-      - name: Smoke test the host artifact (install, delete staging, boot, stay up)
-        run: node scripts/host-smoke.mjs --artifact "$(ls "$RUNNER_TEMP"/out/patch-host-*.tar.gz)" --seconds 60
-      - name: Build, sign and notarise the desktop app
-        if: steps.scope.outputs.build == 'true'
+      - name: Sign and notarise
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
-          # Signing walks the bundled server's node_modules and opens every file at once; even a
-          # 65536 fd limit ran out (EMFILE) once the bundle grew. Lift the kernel ceiling first so
-          # the ulimit takes, and print what applied. No fallback: if this fails the run says so.
-          sudo sysctl -w kern.maxfiles=1048576 kern.maxfilesperproc=1048000
-          # A self-hosted runner's launchd hard limit can sit below 1000000 and refuses a higher
-          # soft limit, so take the most the runner allows.
-          hard="$(ulimit -Hn)"
-          if [ "$hard" = unlimited ] || [ "$hard" -gt 1000000 ]; then hard=1000000; fi
-          ulimit -n "$hard"
-          echo "fd limit for signing: $(ulimit -n)"
-          # electron-builder wants the name without its "Developer ID Application: " prefix.
-          export CSC_NAME="${IDENTITY#Developer ID Application: }" APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8"
-          pnpm turbo build --filter=@patch/desktop... --output-logs=errors-only
-          pnpm --filter @patch/desktop dist
+          trap 'rm -f "$RUNNER_TEMP/AuthKey.p8"' EXIT
+          APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8" \
+            node scripts/mac-sign.mjs --in="$RUNNER_TEMP/unsigned" --out="$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac
+          if-no-files-found: error
+          path: ${{ runner.temp }}/out/*
+
+  # Runs what mac-sign made, with no secrets: the release waits for it.
+  mac-verify:
+    needs: [mac, mac-sign]
+    runs-on: macos-15
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: ${{ runner.temp }}/out
+      - name: Smoke test the host artifact (install, delete staging, boot, stay up)
+        run: node scripts/host-smoke.mjs --artifact "$(ls "$RUNNER_TEMP"/out/patch-host-*.tar.gz)" --seconds 60
       - name: Check the app is what it claims to be
-        if: steps.scope.outputs.build == 'true'
+        if: needs.mac.outputs.build == 'true'
         run: |
           set -euo pipefail
-          APP=packages/desktop/release/mac-arm64/Patch.app
+          ditto -x -k "$(ls "$RUNNER_TEMP"/out/Patch-*-arm64-mac.zip)" "$RUNNER_TEMP/app"
+          APP="$RUNNER_TEMP/app/Patch.app"
           codesign --verify --deep --strict "$APP"
           codesign -dv "$APP" 2>&1 | grep -q 'Identifier=dev.patchhq.app'
           # The app no longer disables library validation, so every native addon it (and its
@@ -579,33 +689,19 @@ jobs:
           xcrun stapler validate "$APP"
           # The host build "On this computer" installs rides inside, notarised with it.
           ls "$APP/Contents/Resources/host/"patch-host-*-darwin-arm64.tar.gz
-          PATCH_REAL_DESKTOP=1 PATCH_TEST_DESKTOP_BINARY="$PWD/$APP/Contents/MacOS/Patch" \
+          PATCH_REAL_DESKTOP=1 PATCH_TEST_DESKTOP_BINARY="$APP/Contents/MacOS/Patch" \
             node --test packages/desktop/scripts/single-instance.test.cjs
       - name: Size budget
-        if: steps.scope.outputs.build == 'true'
+        if: needs.mac.outputs.build == 'true'
         # Installed ~950 MB once (the host carried twice, every platform's native
         # modules). The budget is a ceiling above the measured size; lower it when
         # the app shrinks, never raise it to get a release through.
-        run: node scripts/check-app-size.mjs packages/desktop/release/mac-arm64/Patch.app 720
-      - name: Notarise the disk image
-        if: steps.scope.outputs.build == 'true'
-        env:
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: node scripts/check-app-size.mjs "$RUNNER_TEMP/app/Patch.app" 720
+      - name: The disk image opens as the install window
+        if: needs.mac.outputs.build == 'true'
         run: |
           set -euo pipefail
-          # The app inside is already notarised and stapled; the dmg the website
-          # hands out is notarised too, so Gatekeeper accepts the download itself.
-          DMG=$(ls packages/desktop/release/Patch-*-arm64.dmg)
-          codesign --sign "$IDENTITY" --timestamp "$DMG"
-          xcrun notarytool submit "$DMG" --key "$RUNNER_TEMP/AuthKey.p8" \
-            --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
-          for attempt in 1 2 3; do
-            if xcrun stapler staple "$DMG"; then break; fi
-            [ "$attempt" = 3 ] && exit 1
-            sleep 20
-          done
-          spctl -a -vvv -t open --context context:primary-signature "$DMG"
+          DMG=$(ls "$RUNNER_TEMP"/out/Patch-*-arm64.dmg)
           # It opens as the install window: Patch, an Applications shortcut, the background.
           # Mounted where a double-click mounts it (/Volumes/<name>): the window's
           # background is found by that path, so a mount elsewhere shows none.
@@ -631,12 +727,12 @@ jobs:
       # when it is moved again. The runner is disposable, so installing a host
       # or a login item here replaces nothing.
       - name: First run of the notarised app, "On this computer"
-        if: steps.scope.outputs.build == 'true'
+        if: needs.mac.outputs.build == 'true'
         env:
           PATCH_SMOKE_SHOTS: ${{ runner.temp }}/first-run
         run: |
           set -euo pipefail
-          ZIP=$(ls packages/desktop/release/Patch-*-arm64-mac.zip)
+          ZIP=$(ls "$RUNNER_TEMP"/out/Patch-*-arm64-mac.zip)
           DL="$RUNNER_TEMP/download"
           mkdir -p "$DL"
           cp "$ZIP" "$DL/"
@@ -651,52 +747,26 @@ jobs:
           mv /Applications/Patch.app "$HOME/Applications/Patch.app"
           node packages/desktop/scripts/smoke-app-location.mjs login-item "$HOME/Applications/Patch.app" /Applications/Patch.app
       - uses: actions/upload-artifact@v4
-        if: always() && steps.scope.outputs.build == 'true'
+        if: always() && needs.mac.outputs.build == 'true'
         with:
           name: mac-first-run
           path: ${{ runner.temp }}/first-run
           if-no-files-found: ignore
-      - name: Collect the desktop release
-        if: steps.scope.outputs.build == 'true'
+      # electron-updater downloads only what changed, using this map of the zip.
+      - name: Block map
+        if: needs.mac.outputs.build == 'true'
         run: |
           set -euo pipefail
-          read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
-          REL=packages/desktop/release
-          ZIP="Patch-$VERSION-arm64-mac.zip"
-          DMG="Patch-$VERSION-arm64.dmg"
-          cp "$REL/latest-mac.yml" "$REL/$ZIP" "$REL/$DMG" "$RUNNER_TEMP/out/"
-          if [ -f "$REL/$ZIP.blockmap" ]; then cp "$REL/$ZIP.blockmap" "$RUNNER_TEMP/out/"; fi
-          # electron-builder's yml has a version but no git sha; this traces the binary to a commit.
-          # `release` says which release this build completes: the server holds its Restart prompt until it matches.
-          printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s","dmg":"%s","release":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$ZIP" "$DMG" "$VERSION" > "$RUNNER_TEMP/out/desktop-latest.json"
-          rm -f "$RUNNER_TEMP/AuthKey.p8"
-      - name: Carry the last Mac app build forward unchanged
-        if: steps.scope.outputs.build != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PREV: ${{ steps.scope.outputs.prev }}
-        run: |
-          set -euo pipefail
-          rm -f "$RUNNER_TEMP/AuthKey.p8"
-          # The old build now completes this release too.
-          RELEASE=$(node scripts/version.mjs --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).version)')
-          node -e 'const f=process.argv[1],j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.release=process.argv[2];require("fs").writeFileSync(f,JSON.stringify(j)+"\n")' "$RUNNER_TEMP/prev/desktop-latest.json" "$RELEASE"
-          cp "$RUNNER_TEMP/prev/desktop-latest.json" "$RUNNER_TEMP/out/"
-          ZIP=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).file)' "$RUNNER_TEMP/out/desktop-latest.json")
-          # A build from before the disk image has none to carry.
-          DMG=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).dmg ?? "")' "$RUNNER_TEMP/out/desktop-latest.json")
-          "$GH_RETRY" release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/out" \
-            --pattern latest-mac.yml --pattern "$ZIP" --pattern "$ZIP.blockmap" ${DMG:+--pattern "$DMG"}
-          # NO FALLBACK: the feed and the zip it names must both be there.
-          test -f "$RUNNER_TEMP/out/latest-mac.yml"
-          test -f "$RUNNER_TEMP/out/$ZIP"
-          grep -q "$ZIP" "$RUNNER_TEMP/out/latest-mac.yml"
-          if [ -n "$DMG" ]; then test -f "$RUNNER_TEMP/out/$DMG"; fi
+          TOOL=$(node -e 'const {createRequire}=require("module");const from=(r,id)=>createRequire(r.resolve(id+"/package.json"));const desktop=createRequire(require("path").resolve("packages/desktop/package.json"));console.log(from(from(desktop,"electron-builder"),"app-builder-lib")("app-builder-bin").appBuilderPath)')
+          ZIP=$(ls "$RUNNER_TEMP"/out/Patch-*-arm64-mac.zip)
+          mkdir -p "$RUNNER_TEMP/blockmap"
+          "$TOOL" blockmap --input "$ZIP" --output "$RUNNER_TEMP/blockmap/$(basename "$ZIP").blockmap"
       - uses: actions/upload-artifact@v4
+        if: needs.mac.outputs.build == 'true'
         with:
-          name: mac
+          name: mac-blockmap
           if-no-files-found: error
-          path: ${{ runner.temp }}/out/*
+          path: ${{ runner.temp }}/blockmap/*
 
   # The Linux desktop app: one x86_64 AppImage carrying the server release and
   # the linux-x64 host build from the `host` job, so "On this computer" works with
@@ -951,9 +1021,23 @@ jobs:
       needs.host.result == 'success' && needs.linux-desktop.result == 'success' &&
       needs.android.result == 'success' && needs.tv.result == 'success' &&
       needs.mobile-update.result == 'success' &&
-      (needs.mac.result == 'success' ||
+      ((needs.mac.result == 'success' && needs.mac-sign.result == 'success' &&
+        needs.mac-verify.result == 'success') ||
        (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))
-    needs: [gate, server, proof, host, mac, linux-desktop, android, tv, mobile-update]
+    needs:
+      [
+        gate,
+        server,
+        proof,
+        host,
+        mac,
+        mac-sign,
+        mac-verify,
+        linux-desktop,
+        android,
+        tv,
+        mobile-update,
+      ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -997,7 +1081,7 @@ jobs:
           for dir in artifacts/*/; do
             name=$(basename "$dir")
             case "$name" in
-              mac-first-run) echo "not published: $name"; continue ;;
+              mac-unsigned | mac-first-run) echo "not published: $name"; continue ;;
             esac
             cp -a "$dir". assets/
           done

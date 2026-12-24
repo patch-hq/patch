@@ -290,7 +290,7 @@ export function registerChatsCommands(program: Command): void {
             ? await t.call(chatResumeNow, { params: { id } })
             : await t.post<{ ok: true; resumed?: boolean }>(`/api/chats/${id}/resume-now`);
         if (opts.json) emitJson(res);
-        else emitText(res.resumed === false ? 'nothing parked' : 'resumed');
+        else emitText(res.resumed === false ? 'nothing was waiting on the main branch' : 'resumed');
       });
     });
 
@@ -362,8 +362,12 @@ export function registerChatsCommands(program: Command): void {
         const res =
           t.kind === 'uds'
             ? await t.call(chatModel, { params: { id }, body: { model } })
-            : await t.post<{ ok: true }>(`/api/chats/${id}/model`, { model });
+            : await t.post<{ ok: true; queued?: boolean }>(`/api/chats/${id}/model`, { model });
         if (opts.json) emitJson(res);
+        else if (res.queued)
+          emitText(
+            `its computer is away; the model is set to ${model} when it is back, if it has it`,
+          );
         else emitText(`model set to ${model}`);
       });
     });

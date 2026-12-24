@@ -51,12 +51,14 @@ export function buildChatsArea(
     attachmentsDir: drafts.attachmentsDir,
     dropHeld,
     rehome: deps.rehome,
+    refuseAway: core.refuseAway,
     idGenerator,
     accountReport: (hostId, backendId) => hub.accountReport(hostId, backendId),
     broadcastChatState: (event) => hub.broadcastChatState(event),
     // Read per request so a change in Settings reaches the next spawn.
     defaultModel: () => settings.current().defaultModel ?? DEFAULT_SETTINGS.defaultModel,
     ...(opts.spawnErrorWaitMs !== undefined ? { spawnErrorWaitMs: opts.spawnErrorWaitMs } : {}),
+    ...(opts.hostAnswerWaitMs !== undefined ? { hostAnswerWaitMs: opts.hostAnswerWaitMs } : {}),
   });
   registerChatQueryRoutes(app, {
     registry,

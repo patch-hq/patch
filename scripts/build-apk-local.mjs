@@ -37,6 +37,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from './lib/is-main.mjs';
+import { apkVersionCode } from './version.mjs';
 
 export const FLAVORS = ['main', 'voice'];
 
@@ -90,6 +91,7 @@ export function gradleEnv({ base, info, signing, home, platform }) {
     ANDROID_HOME: androidHome,
     ANDROID_SDK_ROOT: androidHome,
     NODE_ENV: 'production',
+    ORG_GRADLE_PROJECT_PATCH_VERSION_CODE: String(apkVersionCode(info.version)),
     EXPO_PUBLIC_PATCH_VERSION: info.version,
     EXPO_PUBLIC_PATCH_GIT_SHA: info.gitSha,
     EXPO_PUBLIC_PATCH_BUILT_AT: info.builtAt,

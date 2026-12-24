@@ -22,6 +22,17 @@ function mismatch(req: FastifyRequest): Error {
   );
 }
 
+/** Which handlers take a host, so the table and the routes can be held to each other when the server starts. */
+const takesHost = new WeakMap<object, boolean>();
+
+/** Whether a route's handler takes a host caller; undefined for one that reads the caller itself. */
+export const handlerTakesHost = (handler: object): boolean | undefined => takesHost.get(handler);
+
+function taking<R extends RouteGenericInterface>(host: boolean, route: Route<R>): Route<R> {
+  takesHost.set(route, host);
+  return route;
+}
+
 /**
  * An `onRequest` hook for a route that takes a large body: anyone not signed in
  * gets the 401 before any of it is read. It reads the caller the authority hook
@@ -47,11 +58,11 @@ export function authed<R extends RouteGenericInterface = RouteGenericInterface>(
   _registry: Registry,
   handler: Handler<R, AuthedCaller>,
 ): Route<R> {
-  return async (req, reply) => {
+  return taking(false, async (req, reply) => {
     const { caller } = req;
     if (caller.kind !== 'surface' && caller.kind !== 'device') throw mismatch(req);
     return handler(req, reply, caller);
-  };
+  });
 }
 
 /** Handler for a route the table opens to hosts only; it is handed the host's id. */
@@ -59,20 +70,20 @@ export function hostAuthed<R extends RouteGenericInterface = RouteGenericInterfa
   _registry: Registry,
   handler: Handler<R, string>,
 ): Route<R> {
-  return async (req, reply) => {
+  return taking(true, async (req, reply) => {
     const { caller } = req;
     if (caller.kind !== 'host') throw mismatch(req);
     return handler(req, reply, caller.hostId);
-  };
+  });
 }
 
 /** Handler for a route the table opens to more than one kind of caller: it is handed the caller and deals with each kind. */
 export function called<R extends RouteGenericInterface = RouteGenericInterface>(
   handler: Handler<R, Exclude<Caller, PublicCaller>>,
 ): Route<R> {
-  return async (req, reply) => {
+  return taking(true, async (req, reply) => {
     const { caller } = req;
     if (caller.kind === 'public') throw mismatch(req);
     return handler(req, reply, caller);
-  };
+  });
 }
