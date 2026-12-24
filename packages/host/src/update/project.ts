@@ -1,6 +1,6 @@
 // The record as a host reports it on `host.host`: the new `update` shape, and the older
 // fields derived from it so older surfaces and servers keep working. Delete
-// `legacyUpdateFields` when the minimum supported protocol passes the builds that read them.
+// `updateFlags` when the minimum supported protocol passes the builds that read them.
 
 import type { HostInfoEvent, HostUpdateStatus } from '@patch/wire';
 import { isStuck } from './policy.js';
@@ -52,7 +52,10 @@ type UpdateFlags = Pick<
 
 export function updateFlags(rec: UpdateRecord): UpdateFlags {
   const o = rec.outcome?.version === rec.wanted ? rec.outcome : undefined;
-  const refused = o?.result === 'failed' && o.code !== 'artifact-pending' ? o : undefined;
+  const refused =
+    (o?.result === 'failed' && o.code !== 'artifact-pending') || o?.result === 'rolled-back'
+      ? o
+      : undefined;
   const held = o?.result === 'held';
   return {
     updateAvailable: rec.wanted !== undefined,
