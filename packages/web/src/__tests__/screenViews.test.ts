@@ -1,7 +1,15 @@
 // The display page's call and dictation layouts (spec/16 § Screens), built without a browser.
 
-import { describe, it, expect, vi } from 'vitest';
-import { callView, chatView, formatClock, type ChatProps } from '../screen/views.js';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import {
+  artifactView,
+  callView,
+  chatView,
+  formatClock,
+  readingMs,
+  type ArtifactProps,
+  type ChatProps,
+} from '../screen/views.js';
 import { type ChatRow } from '@patch/client';
 
 const row = {
@@ -61,7 +69,7 @@ describe('callView', () => {
 
 describe('chatView', () => {
   const nothing = (): void => {};
-  const idle = { kind: 'idle' as const, call: nothing, oneWay: nothing, dictate: nothing };
+  const idle = { kind: 'idle' as const, call: nothing, dictate: nothing };
   const base: ChatProps = {
     row,
     items: [],
@@ -78,13 +86,12 @@ describe('chatView', () => {
       .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name)!
       .click();
 
-  it('offers a call, a one-way call and Dictate when idle', () => {
-    const [call, oneWay, dictate] = [vi.fn(), vi.fn(), vi.fn()];
-    const v = chatView({ ...base, foot: { kind: 'idle', call, oneWay, dictate } });
+  it('offers a call and Dictate when idle', () => {
+    const [call, dictate] = [vi.fn(), vi.fn()];
+    const v = chatView({ ...base, foot: { kind: 'idle', call, dictate } });
     press(v.root, 'Call');
-    press(v.root, 'One-way call');
     press(v.root, 'Dictate');
-    for (const f of [call, oneWay, dictate]) expect(f).toHaveBeenCalledOnce();
+    for (const f of [call, dictate]) expect(f).toHaveBeenCalledOnce();
   });
   it('shows the live words with Cancel and Send while dictating; Send waits while transcribing', () => {
     const cancel = vi.fn();
@@ -126,5 +133,85 @@ describe('chatView', () => {
       'Rest it',
     ]);
     expect(v.root.querySelector('.m.ag')).toBe(node);
+  });
+});
+
+describe('artifactView', () => {
+  const nothing = (): void => {};
+  const said = [
+    { key: '1', you: true, text: 'How long?' },
+    { key: '2', you: false, text: 'Ten minutes.' },
+  ];
+  const base: ArtifactProps = {
+    back: nothing,
+    foot: { kind: 'idle', call: nothing, dictate: nothing },
+    said,
+    clock: () => '10:49',
+  };
+  const dictating = {
+    kind: 'dictating' as const,
+    words: '',
+    status: 'listening' as const,
+    elapsedMs: (n: number) => n,
+    cancel: nothing,
+    send: nothing,
+  };
+  const named = (root: HTMLElement, name: string): HTMLButtonElement =>
+    root.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
+  const up = (root: HTMLElement): boolean =>
+    !root.querySelector('.said')!.classList.contains('gone');
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('shows a new answer, fades it once read, and marks Chat for whoever missed it', () => {
+    const { root, sync } = artifactView(base);
+    expect(up(root)).toBe(false);
+    const next = [said[0]!, { key: '3', you: false, text: 'Turn them now.' }];
+    sync({ ...base, said: next });
+    expect(up(root)).toBe(true);
+    vi.advanceTimersByTime(readingMs(next) - 1);
+    expect(up(root)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(up(root)).toBe(false);
+    expect(named(root, 'Chat').classList.contains('fresh')).toBe(true);
+    named(root, 'Chat').click();
+    expect(up(root)).toBe(true);
+    root.querySelector<HTMLElement>('.said .ag')!.click();
+    expect(up(root)).toBe(false);
+    vi.advanceTimersByTime(60_000);
+    expect(named(root, 'Chat').classList.contains('fresh')).toBe(false);
+  });
+  it('keeps dictated words up until they are sent, and dropping them brings nothing back', () => {
+    const { root, sync } = artifactView(base);
+    sync({ ...base, foot: dictating, said: [] });
+    expect(up(root)).toBe(false);
+    sync({ ...base, foot: dictating, said: [{ key: 'heard', you: true, text: 'It is in' }] });
+    vi.advanceTimersByTime(120_000);
+    expect(up(root)).toBe(true);
+    expect(root.querySelector('.said')!.textContent).toBe('It is in');
+    sync(base);
+    expect(up(root)).toBe(false);
+  });
+  it('switches speaking off and on within the call', () => {
+    const setSpeaks = vi.fn();
+    const call = {
+      kind: 'call' as const,
+      label: 'On a call',
+      speaks: true,
+      setSpeaks,
+      cost: null,
+      muted: false,
+      words: '',
+      elapsedMs: (n: number) => n,
+      mute: nothing,
+      end: nothing,
+    };
+    const { root, sync } = artifactView({ ...base, foot: call });
+    named(root, 'Speak').click();
+    expect(setSpeaks).toHaveBeenLastCalledWith(false);
+    sync({ ...base, foot: { ...call, speaks: false } });
+    expect(named(root, 'Speak').getAttribute('aria-pressed')).toBe('false');
+    named(root, 'Speak').click();
+    expect(setSpeaks).toHaveBeenLastCalledWith(true);
   });
 });
