@@ -26,6 +26,8 @@ interface Account {
     string,
     Array<{ role: 'user' | 'assistant'; content: string } | { type: 'chat.artifact' }>
   >;
+  /** Shared settings that differ from the defaults. */
+  preferences?: object;
   /** What the screen sent over the account socket. */
   sent: Array<Record<string, unknown>>;
   /** Push a frame to the screen's account socket. */
@@ -124,7 +126,13 @@ async function playAccount(page: Page, acct: Partial<Account> = {}): Promise<Acc
   await page.route('**/api/chats', (route) => route.fulfill({ json: { chats: account.chats } }));
   await page.route('**/api/chats/folders', (route) => route.fulfill({ json: { folders: [] } }));
   await page.route('**/api/settings', (route) =>
-    route.fulfill({ json: { preferences: DEFAULT_SHARED_SETTINGS, account: null, devices: [] } }),
+    route.fulfill({
+      json: {
+        preferences: { ...DEFAULT_SHARED_SETTINGS, ...account.preferences },
+        account: null,
+        devices: [],
+      },
+    }),
   );
   return account;
 }
@@ -984,7 +992,11 @@ test('timers sit at the top of the chat and open from there; the page and the ch
 });
 
 test('a one-way call sends what is said after a pause and keeps listening', async ({ page }) => {
-  const s = await open(page, { chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')] });
+  // Only a screen the account trusts may send a one-way call's words.
+  const s = await open(page, {
+    chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
+    preferences: { voiceTrustedDevices: ['scr1'] },
+  });
   await page.route('**/api/auth/me', (r) =>
     r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
   );
@@ -1060,6 +1072,10 @@ for (const [way, size] of [
     await page.setViewportSize(size);
     const url = '/api/chats/c1/artifact/a1?sig=x';
     let version = 1;
+    // The card's address is bare: the screen asks for a signed link before loading it.
+    await page.route('**/api/chats/c1/artifact/a1/view', (route) =>
+      route.fulfill({ json: { url: '/api/chats/c1/artifact/a1' } }),
+    );
     await page.route('**/api/chats/c1/artifact/a1?**', (route) =>
       route.fulfill({
         contentType: 'text/html',
