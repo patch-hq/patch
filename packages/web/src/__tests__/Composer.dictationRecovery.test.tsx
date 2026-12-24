@@ -236,3 +236,126 @@ describe('web dictation survives a bad connection', () => {
     expect(reads).toBe(0);
   });
 });
+
+/**
+ * The same incident with a host that settles words as it hears them (`audio.dictation_confirmed`) and a preview
+ * that carries on: each session is a new fake host session that is heard from the sample it was given.
+ */
+function setupResuming() {
+  const sessions: { heard: number; cbs: AudioSessionCallbacks; open: boolean }[] = [];
+  const chunks: Int16Array[] = [];
+  let pcmCb: ((pcm: Int16Array) => void) | null = null;
+  let fed = 0;
+  const wordsHeard = (marks: number[]): string => marks.map((m) => `w${m}`).join(' ');
+  const rec = {
+    onLevel: () => {},
+    onPcm: (cb: (pcm: Int16Array) => void) => {
+      pcmCb = cb;
+    },
+    stop: vi.fn(async () => pcm16ToWavBlob(Int16Array.from(chunks.flatMap((c) => [...c])))),
+    cancel: vi.fn(),
+  };
+  return {
+    rec,
+    sessions,
+    previewFactory: ((chatId, callbacks, _open, resume) =>
+      startDictationPreview(
+        chatId,
+        callbacks,
+        async (o) => {
+          const me = { heard: 0, cbs: o.callbacks, open: true, marks: [] as number[] };
+          sessions.push(me);
+          return {
+            sessionId: 's',
+            chatId: 'c1',
+            setMuted: () => {},
+            isMuted: () => false,
+            send: () => true,
+            setSessionMode: () => {},
+            speak: () => {},
+            end: () => {},
+            sendPcm: (pcm: Int16Array) => {
+              if (!me.open) throw new Error('the audio session is not open');
+              for (const v of pcm) {
+                if (me.heard % WORD === 0) me.marks.push(v);
+                me.heard++;
+                if (me.heard % WORD === 0)
+                  o.callbacks.onDictationConfirmed?.(me.heard, wordsHeard(me.marks));
+              }
+            },
+            finishDictation: () => o.callbacks.onTranscriptFinal(wordsHeard(me.marks), true),
+          } as AudioSession;
+        },
+        resume,
+      )) as typeof startDictationPreview,
+    speak(seconds: number): void {
+      for (let i = 0; i < (seconds * 16000) / 640; i++) {
+        const pcm = new Int16Array(640);
+        for (let j = 0; j < 640; j++) pcm[j] = Math.floor((fed + j) / WORD) + 1;
+        fed += 640;
+        chunks.push(pcm);
+        act(() => pcmCb?.(pcm));
+      }
+    },
+    drop(): void {
+      const last = sessions.at(-1)!;
+      last.open = false;
+      act(() => last.cbs.onClose());
+    },
+  };
+}
+
+async function dictateResuming() {
+  const h = setupResuming();
+  render(
+    <MemoryRouter>
+      <Composer
+        chatId="c1"
+        hostId="d1"
+        onSend={vi.fn()}
+        previewFactory={h.previewFactory}
+        recorderFactory={async () => h.rec as unknown as VoiceRecording}
+      />
+    </MemoryRouter>,
+  );
+  const mic = screen.getByTestId('voice-note-btn');
+  fireEvent.mouseDown(mic);
+  fireEvent.mouseUp(mic);
+  await waitFor(() => expect(session()?.phase).toBe('listening'));
+  await act(async () => {});
+  return { ...h, mic };
+}
+
+describe('web dictation carries on from where the host stopped', () => {
+  const heardSeconds = (h: { sessions: { heard: number }[] }): number =>
+    h.sessions.reduce((n, s) => n + s.heard, 0) / 16000;
+
+  it('the incident with the link up: 90 s, a drop at 35 s — a new session is given only what the host had not settled, nothing is read', async () => {
+    const d = await dictateResuming();
+    d.speak(35);
+    d.drop();
+    await act(async () => {});
+    expect(d.sessions).toHaveLength(2);
+    d.speak(55);
+    fireEvent.mouseDown(d.mic);
+    await waitFor(() => expect(input().value).toBe(words(225)));
+    expect(reads).toBe(0);
+    // 90 s, and the 0.2 s after the last settled word heard again: the unsettled tail only.
+    expect(heardSeconds(d)).toBeCloseTo(90.2, 5);
+    expect(screen.queryByTestId('dictation-notice')).toBeNull();
+  });
+
+  it('with the link down the live words stop, and the stop reads only what the host had not settled', async () => {
+    usePresenceStore.getState().setConnection('offline');
+    const d = await dictateResuming();
+    d.speak(35);
+    d.drop();
+    expect(screen.getByTestId('dictation-notice')).toBeTruthy();
+    d.speak(55);
+    fireEvent.mouseDown(d.mic);
+    await waitFor(() => expect(input().value).toBe(words(225)));
+    expect(reads).toBe(1);
+    expect(readSeconds).toBeCloseTo(55.2, 5);
+    expect(d.sessions).toHaveLength(1);
+  });
+});

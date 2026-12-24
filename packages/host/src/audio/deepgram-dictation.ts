@@ -49,6 +49,8 @@ interface DeepgramResult {
 
 export interface DeepgramDictationDeps {
   logger: Logger;
+  /** The surface resumes from `audio.dictation_confirmed`. */
+  resumable?: boolean;
   apiKey: KeySource;
   sendAudio: (ev: AudioEvent) => void;
   /** The host's Whisper, for tidy-up. Undefined: tidy-up is off. */
@@ -80,10 +82,16 @@ export class DeepgramDictationSession implements DictationSession {
     sessionId: string,
     private readonly deps: DeepgramDictationDeps,
   ) {
-    this.run = new DictationRun(sessionId, deps.logger, deps.sendAudio, {
-      name: 'deepgram',
-      code: 'deepgram_unavailable',
-    });
+    this.run = new DictationRun(
+      sessionId,
+      deps.logger,
+      deps.sendAudio,
+      {
+        name: 'deepgram',
+        code: 'deepgram_unavailable',
+      },
+      deps.resumable === true,
+    );
     this.ledger = new PhraseLedger({
       run: this.run,
       tidyWith: deps.tidyWith,

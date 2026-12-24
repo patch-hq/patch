@@ -55,6 +55,8 @@ export interface AudioSessionCallbacks {
    * shows it as heard-but-not-sent rather than echoing it into the chat.
    */
   onTranscriptFinal(text: string, addressed: boolean): void;
+  /** A resumable dictation: the words up to `samples` of this session's audio are settled (`audio.dictation_confirmed`). */
+  onDictationConfirmed?(samples: number, text: string): void;
   /**
    * Turn-cycle state transition (`audio.state`). Optional: a voice NOTE has no
    * phase indicator to drive, a sustained session does.
@@ -124,6 +126,8 @@ export interface OpenAudioSessionOpts {
    * arrives anyway is reported through `onError`, not dropped.
    */
   silent?: boolean;
+  /** A dictation that can carry on from `audio.dictation_confirmed` in a new session after a drop. */
+  resumable?: boolean;
   /** Test seam: inject a WebSocket factory + a media-stream factory. */
   deps?: AudioSessionDeps;
 }
@@ -513,6 +517,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
         ...(opts.speech !== undefined ? opts.speech : {}),
         ...(opts.callId !== undefined ? { callId: opts.callId } : {}),
         ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),
+        ...(opts.resumable === true ? { resumable: true } : {}),
       };
       ws.send(JSON.stringify(start));
       settled = true;
@@ -611,6 +616,9 @@ function dispatchFrame(frame: AudioEvent, cb: AudioSessionCallbacks, stopTts: ()
       return;
     case 'audio.transcript_final':
       cb.onTranscriptFinal(frame.text, frame.addressed !== false);
+      return;
+    case 'audio.dictation_confirmed':
+      cb.onDictationConfirmed?.(frame.samples, frame.text);
       return;
     case 'audio.tts_chunk':
       cb.onTtsStart();

@@ -5,9 +5,12 @@
 // captures the note (the failure that got the first streaming attempt reverted).
 
 import { type SurfaceFailure, type VoiceFailure } from '@patch/wire';
+import { joinWords } from '@patch/client';
 import { readPieces, readingOf, type Reading } from '@patch/wire/recording-pieces';
 import { api } from '../api/rest';
 import {
+  MIN_UTTERANCE_MS,
+  SAMPLE_RATE,
   createCapture,
   writeWav,
   type Capture,
@@ -29,15 +32,26 @@ async function readPiece(pcm: Int16Array): Promise<string> {
 export const transcribeReading = (reading: Reading): Promise<string> =>
   readPieces(reading, readPiece);
 
-/** The words of a stopped recording, read once; a read that fails keeps the recording for Try again. */
-export async function readRecording(capture: Capture): Promise<DictationOutcome> {
+/**
+ * The words of a stopped recording, read once; a read that fails keeps the recording for Try again. With a `tail`
+ * only the recording from `tail.from` is read, and `tail.prefix` (the words the live leg had settled) leads it; a
+ * tail read that fails keeps the whole recording, so Try again has every word.
+ */
+export async function readRecording(
+  capture: Capture,
+  tail?: { from: number; prefix: string },
+): Promise<DictationOutcome> {
   const clip = capture.clip();
   if (!(clip instanceof Int16Array)) return clip;
-  const reading = readingOf(clip);
+  const part = tail && tail.from > 0 ? clip.subarray(tail.from) : clip;
+  if (tail && tail.from > 0 && part.length < (MIN_UTTERANCE_MS / 1000) * SAMPLE_RATE)
+    return capture.outcome(tail.prefix);
+  const reading = readingOf(part);
   try {
-    return capture.outcome(await transcribeReading(reading));
+    const words = await transcribeReading(reading);
+    return capture.outcome(tail ? joinWords(tail.prefix, words) : words);
   } catch (e) {
-    return { kind: 'failed', reading, reason: (e as Error).message };
+    return { kind: 'failed', reading: readingOf(clip), reason: (e as Error).message };
   }
 }
 

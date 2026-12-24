@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { startDictationPreview, type OpenSession } from '../lib/dictationPreview.js';
 import type { AudioSession, AudioSessionCallbacks } from '../lib/audioSession.js';
+import { usePresenceStore } from '@patch/client';
 
 function fakeSession(over: Partial<AudioSession> = {}): AudioSession {
   return {
@@ -215,5 +216,128 @@ describe('dictation preview', () => {
       await new Promise((r) => setTimeout(r, 0));
       await expect(preview.finish()).rejects.toThrow('no key');
     });
+  });
+});
+
+describe('dictation preview — a streaming engine carries on after a drop', () => {
+  /** An opener that hands out a new session each time, so a test sees what each was sent. */
+  function sessions() {
+    const opened: { opts: Parameters<OpenSession>[0]; sent: number[]; finished: number }[] = [];
+    const open = (async (o: Parameters<OpenSession>[0]) => {
+      const rec = { opts: o, sent: [] as number[], finished: 0 };
+      opened.push(rec);
+      return fakeSession({
+        sendPcm: (pcm) => void rec.sent.push(...pcm),
+        finishDictation: () => void rec.finished++,
+      });
+    }) as OpenSession;
+    return { open, opened };
+  }
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  it('asks to be resumable, and opens a new session that is sent the audio after the settled mark', async () => {
+    usePresenceStore.setState({ connection: 'connected' });
+    const { open, opened } = sessions();
+    const partials: string[] = [];
+    const preview = startDictationPreview(
+      'chat1',
+      { onPartial: (t) => partials.push(t), onPreviewError: () => {} },
+      open,
+      true,
+    );
+    await settle();
+    expect(opened[0]!.opts.resumable).toBe(true);
+    for (const v of [1, 2, 3, 4, 5, 6]) preview.push(Int16Array.from([v]));
+    opened[0]!.opts.callbacks.onDictationConfirmed!(3, 'one two');
+    opened[0]!.opts.callbacks.onClose('gone');
+    await settle();
+    expect(opened).toHaveLength(2);
+    expect(opened[1]!.sent).toEqual([4, 5, 6]);
+    opened[1]!.opts.callbacks.onTranscriptPartial('three');
+    expect(partials).toEqual(['one two three']);
+    const done = preview.finish();
+    await settle();
+    expect(opened[1]!.finished).toBe(1);
+    opened[1]!.opts.callbacks.onTranscriptFinal('three four', true);
+    await expect(done).resolves.toBe('one two three four');
+  });
+
+  it('with the link down says so, waits, and when finish comes says where to read from', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    const { open, opened } = sessions();
+    const errors: string[] = [];
+    const preview = startDictationPreview(
+      'chat1',
+      { onPartial: () => {}, onPreviewError: (m) => errors.push(m) },
+      open,
+      true,
+    );
+    await settle();
+    for (const v of [1, 2, 3, 4]) preview.push(Int16Array.from([v]));
+    opened[0]!.opts.callbacks.onDictationConfirmed!(2, 'one');
+    opened[0]!.opts.callbacks.onError('socket failed');
+    await settle();
+    expect(errors).toEqual(['socket failed']);
+    expect(opened).toHaveLength(1);
+    await expect(preview.finish()).rejects.toThrow();
+    expect(preview.tail!()).toEqual({ from: 2, prefix: 'one' });
+    preview.stop();
+  });
+
+  it('says when the live words are back', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    const { open, opened } = sessions();
+    const back = vi.fn();
+    const preview = startDictationPreview(
+      'chat1',
+      { onPartial: () => {}, onPreviewError: () => {}, onPreviewBack: back },
+      open,
+      true,
+    );
+    await settle();
+    preview.push(Int16Array.from([1]));
+    opened[0]!.opts.callbacks.onClose('gone');
+    await settle();
+    usePresenceStore.setState({ connection: 'connected' });
+    await settle();
+    opened[1]!.opts.callbacks.onTranscriptPartial('hi');
+    expect(back).toHaveBeenCalledTimes(1);
+    preview.stop();
+  });
+
+  it('a host that refuses the session is not asked again', async () => {
+    usePresenceStore.setState({ connection: 'connected' });
+    const { open, opened } = sessions();
+    const errors: string[] = [];
+    startDictationPreview(
+      'chat1',
+      { onPartial: () => {}, onPreviewError: (m) => errors.push(m) },
+      open,
+      true,
+    );
+    await settle();
+    opened[0]!.opts.callbacks.onHostError({ code: 'voice_key_missing', message: 'no key' });
+    await settle();
+    expect(opened).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('without resume (a preview beside a recording) a drop only stops the live words', async () => {
+    usePresenceStore.setState({ connection: 'connected' });
+    const { open, opened } = sessions();
+    const errors: string[] = [];
+    startDictationPreview(
+      'chat1',
+      { onPartial: () => {}, onPreviewError: (m) => errors.push(m) },
+      open,
+    );
+    await settle();
+    expect(opened[0]!.opts.resumable).toBeUndefined();
+    opened[0]!.opts.callbacks.onClose('gone');
+    await settle();
+    expect(opened).toHaveLength(1);
+    expect(errors).toHaveLength(1);
   });
 });
