@@ -68,7 +68,6 @@ describe('a stalled main thread names what it was doing', () => {
     await new Promise((r) => setTimeout(r, 150));
     blockOnASynchronousChild(1.8);
     await reported();
-    const report = JSON.parse(lines.find((l) => l.includes('what the main thread was doing'))!);
     show('child wait');
   });
 
