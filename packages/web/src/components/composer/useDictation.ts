@@ -316,9 +316,7 @@ export function useDictation({
         }
         if (!room) {
           rec.cancel();
-          throw new Error(
-            'Not enough space to record: free some space on this device and try again',
-          );
+          throw new Error('No space to record: free some space on this device and try again');
         }
         recordingRef.current = rec;
         const target = useDictationSessionStore.getState().session?.target;
