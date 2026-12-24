@@ -12,8 +12,7 @@
 # published. No secrets are needed.
 #
 # Part of the release gate: test.yml calls it on every push to main, so no
-# commit is published until the first run passes on it, unless GitHub never
-# assigns the job a Mac (test.yml § tests). Never on a PR: a macOS
+# commit is published until the first run passes on it. Never on a PR: a macOS
 # runner is the scarce kind in the account's shared pool, and main's runs
 # queue one at a time. Runs by hand too, to try a branch before it merges.
 

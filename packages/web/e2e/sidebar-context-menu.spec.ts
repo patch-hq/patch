@@ -15,6 +15,9 @@ test.describe('sidebar row context menu', () => {
   test.beforeEach(async ({ page }) => {
     await serverAppliesPersonChanges(page);
     await page.goto(HARNESS);
+    // Settled: the composer has taken its focus on open. Before that, it can
+    // take focus at any point in a test, wherever the test has put it.
+    await expect(page.getByTestId('composer-input')).toBeFocused();
   });
 
   async function firstRowId(page: import('@playwright/test').Page): Promise<string> {
@@ -107,10 +110,11 @@ test.describe('sidebar row context menu', () => {
     await page.keyboard.press('Enter');
 
     await expect(page.getByTestId(`chat-context-menu-${id}`)).toHaveCount(0);
-    // The pointer is still on the row, so the tools cover the slot and the pin
-    // BUTTON reads active; stepping off shows the rest-state pin by the time.
+    // Focus is back on the row from the keyboard, so its tools cover the slot
+    // and the pin BUTTON reads active; leaving the row shows the rest-state pin.
+    await expect(page.getByTestId(`chat-row-${id}`)).toBeFocused();
     await expect(page.getByTestId(`pin-btn-${id}`)).toHaveClass(/is-pinned/);
-    await page.mouse.move(900, 500);
+    await page.getByTestId('composer-input').click();
     await expect(page.getByTestId(`row-pin-${id}`)).toBeVisible();
   });
 });
