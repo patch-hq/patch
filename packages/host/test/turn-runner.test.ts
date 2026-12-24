@@ -12,6 +12,8 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { TurnFailedError } from '../src/providers/claude/limits.js';
+import type { CredentialResult } from '../src/providerAdapters.js';
+import { CredentialUnanswered } from '../src/credentialBroker.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import {
   fakeAccountService,
@@ -46,6 +48,8 @@ function world(
   const clock = { now: NOW };
   const state = testAccountState(opts.accounts ?? ['a1'], { now: () => clock.now });
   const script: Step[] = [];
+  /** What the server says to each credential ask, in order; it hands over once the script is spent. */
+  const credentials: CredentialResult[] = [];
   const runs: { prompt: string; model: string | undefined }[] = [];
   const backend: SdkBackend = withSessions({
     run: (o): AsyncGenerator<SdkEnvelope> => {
@@ -67,11 +71,12 @@ function world(
       sdkBackend: backend,
       ...withAvailability(
         fakeAccountService({
-          resolveCredential: async (_m, turn) => ({
-            ok: true as const,
-            accessToken: 'tok',
-            accountId: turn?.chosenAccountId,
-          }),
+          resolveCredential: async (_m, turn) =>
+            credentials.shift() ?? {
+              ok: true as const,
+              accessToken: 'tok',
+              accountId: turn?.chosenAccountId,
+            },
           label: (id) => id,
         }),
         {
@@ -89,7 +94,7 @@ function world(
     hosts.push(daemon);
     return { daemon, ledger: state.ledger, events };
   };
-  return { folder, script, runs, clock, start };
+  return { folder, script, credentials, runs, clock, start };
 }
 type World = ReturnType<typeof world>;
 
@@ -203,6 +208,113 @@ describe('a turn whose credential was refused', () => {
     await vi.waitFor(() => expect(daemon.sessionTurns.owes(chatId)).toBe(false));
     expect(events.some((e) => e.type === 'host.unauthenticated')).toBe(true);
     expect(errors(events)).toEqual([]);
+  });
+});
+
+const SILENT: CredentialResult = {
+  ok: false,
+  reason: 'Work: The server did not hand over the credential in time',
+  unanswered: true,
+};
+const answered = (d: Daemon) =>
+  d.availability.reachability.noteAnswer(d.availability.reachability.server);
+const signedOutEvents = (events: WireEvent[]) =>
+  events.filter((e) => e.type === 'host.unauthenticated');
+
+describe('a turn whose credential the server has not handed over', () => {
+  it('waits for the server, says nothing is signed out, and runs once when the server answers', async () => {
+    const w = world();
+    const { daemon, events, chatId } = await chatOn(w);
+    w.credentials.push(SILENT);
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('outage'));
+    expect(signedOutEvents(events)).toEqual([]);
+    expect(errors(events)).toEqual([]);
+    expect(w.runs).toHaveLength(0);
+    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
+    expect(daemon.sessionTurns.owes(chatId)).toBe(true);
+    expect(lastFacts(events)?.retrying).toMatchObject({
+      cause: 'outage',
+      provider: 'the Patch server',
+    });
+
+    answered(daemon);
+    await vi.waitFor(() => expect(w.runs).toHaveLength(1));
+    await vi.waitFor(() => expect(daemon.sessionTurns.owes(chatId)).toBe(false));
+    await settle();
+    expect(w.runs).toHaveLength(1);
+    expect(signedOutEvents(events)).toEqual([]);
+  });
+
+  it('tries again by itself when the backoff passes', async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const w = world();
+    const { daemon, chatId } = await chatOn(w);
+    w.credentials.push(SILENT);
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(waits(daemon, chatId)).toBe('outage');
+    await vi.advanceTimersByTimeAsync(5_100);
+    await vi.waitFor(() => expect(w.runs).toHaveLength(1));
+  });
+
+  it('a real refusal after the wait is a sign-in problem, exactly as before', async () => {
+    const w = world();
+    const { daemon, events, chatId } = await chatOn(w);
+    w.credentials.push(SILENT, { ok: false, reason: 'Work: no such credential' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('outage'));
+    answered(daemon);
+    await vi.waitFor(() => expect(errors(events)).toHaveLength(1));
+    expect(errors(events)[0]).toMatchObject({ error: { code: 'claude_oauth_missing' } });
+    expect(signedOutEvents(events)).toHaveLength(1);
+    expect(w.runs).toHaveLength(0);
+  });
+
+  it('Stop while it waits ends the turn, and the server answering later runs nothing', async () => {
+    const w = world();
+    const { daemon, events, chatId } = await chatOn(w);
+    w.credentials.push(SILENT);
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('outage'));
+    await daemon.stopChat(chatId, 'user');
+    expect(daemon.sessionTurns.owes(chatId)).toBe(false);
+    expect(daemon.sessionTurns.waitOf(chatId)).toBeUndefined();
+    answered(daemon);
+    await settle();
+    expect(w.runs).toHaveLength(0);
+    expect(errors(events)).toEqual([]);
+  });
+
+  it('a host restart finds the turn owed, and it runs once the server answers', async () => {
+    const w = world();
+    const first = await chatOn(w);
+    w.credentials.push(SILENT);
+    await first.daemon.intake.sendInput({ chatId: first.chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(waits(first.daemon, first.chatId)).toBe('outage'));
+    first.daemon.shutdown();
+
+    w.credentials.push(SILENT);
+    const next = w.start();
+    next.daemon.startup.hydrate();
+    await vi.waitFor(() => expect(waits(next.daemon, first.chatId)).toBe('outage'));
+    expect(w.runs).toHaveLength(0);
+    expect(signedOutEvents(next.events)).toEqual([]);
+
+    answered(next.daemon);
+    await vi.waitFor(() => expect(w.runs).toHaveLength(1));
+  });
+
+  it('a process that fails to start on the server not answering waits the same way', async () => {
+    const w = world();
+    const { daemon, events, chatId } = await chatOn(w);
+    w.script.push(new CredentialUnanswered('Work: The server did not hand over the credential'));
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('outage'));
+    expect(errors(events)).toEqual([]);
+    expect(signedOutEvents(events)).toEqual([]);
+    answered(daemon);
+    await vi.waitFor(() => expect(w.runs).toHaveLength(2));
   });
 });
 
