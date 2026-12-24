@@ -15,7 +15,7 @@
 import { usePresenceStore, useLinkDown, type HostPresence } from '@patch/client';
 import { DEV_CHANNEL_WARNING } from '@patch/wire/settings';
 import React from 'react';
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import * as Application from 'expo-application';
 import * as Updates from 'expo-updates';
 import { useUpdates } from 'expo-updates';
@@ -96,7 +96,7 @@ interface VersionReportState {
 }
 
 /** The server's version report, read once for every row on the page that needs it. */
-const useVersionReport = create<VersionReportState>((set) => ({
+const useVersionReport = createAccountStore<VersionReportState>((set) => ({
   report: null,
   error: null,
   read: () => {

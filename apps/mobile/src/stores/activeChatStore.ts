@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 
 interface ActiveChatState {
   /** The chat on screen, or null. */
@@ -6,7 +6,7 @@ interface ActiveChatState {
   setActiveChat(chatId: string | null): void;
 }
 
-export const useActiveChatStore = create<ActiveChatState>((set) => ({
+export const useActiveChatStore = createAccountStore<ActiveChatState>((set) => ({
   activeChatId: null,
   setActiveChat: (activeChatId) => set({ activeChatId }),
 }));

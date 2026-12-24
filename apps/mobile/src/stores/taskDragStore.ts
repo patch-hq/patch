@@ -3,7 +3,7 @@
 // scrolling. Only what drawing needs lives here; the measuring and gesture are
 // in components/chats/TaskDrag.tsx.
 
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import type { TaskOp } from '@patch/wire';
 import type { DragSubject, DropTarget } from '../lib/taskDrop';
 
@@ -31,7 +31,7 @@ interface TaskDragState {
 const sameTarget = (a: DropTarget | null, b: DropTarget | null): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
 
-export const useTaskDragStore = create<TaskDragState>((set, get) => ({
+export const useTaskDragStore = createAccountStore<TaskDragState>((set, get) => ({
   drag: null,
   edge: null,
   armed: false,

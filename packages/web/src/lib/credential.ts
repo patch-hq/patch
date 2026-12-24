@@ -39,6 +39,23 @@ export function isWellFormedCredential(jwt: string): boolean {
   }
 }
 
+/** The key the credential is stored under: another tab's change to it is what tells this one the account changed. */
+export const credentialStorageKey = (): string => STORAGE_KEY;
+
+/** The id of the account `jwt` belongs to (its `sub`), or undefined when `jwt` is absent or names none. */
+export function accountIdOf(jwt: string | null): string | undefined {
+  const payload = jwt?.split('.')[1];
+  if (payload === undefined || payload.length === 0) return undefined;
+  try {
+    const { sub } = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as {
+      sub?: unknown;
+    };
+    return typeof sub === 'string' ? sub : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function loadCredential(): string | null {
   try {
     const v = window.localStorage.getItem(STORAGE_KEY);
@@ -145,7 +162,8 @@ export function maybeAcceptDevCredential(): string | null {
  * been given one and the page has nowhere else to receive it. A fragment never
  * leaves the host, and it is taken ONLY inside the shell (`window.patch`),
  * never in a browser, where a link carrying one would sign a visitor in as
- * someone else. The fragment is removed once taken.
+ * someone else. The fragment is removed once taken. The caller stores it
+ * (`pairCredential`), because storing it may mean leaving another account first.
  */
 export function acceptHandedCredential(): string | null {
   if (typeof window === 'undefined' || (window as { patch?: unknown }).patch === undefined)
@@ -156,7 +174,6 @@ export function acceptHandedCredential(): string | null {
   if (!isWellFormedCredential(jwt)) {
     throw new Error('The desktop app handed over something that is not a credential');
   }
-  saveCredential(jwt);
   window.history.replaceState({}, '', window.location.pathname + window.location.search);
   return jwt;
 }

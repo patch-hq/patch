@@ -4,7 +4,7 @@
 //
 // NO FALLBACK: corrupt or absent storage yields no drafts, never guessed ones.
 
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import { store } from '../lib/credential';
 
 const KEY = 'patch.task-drafts.v1';
@@ -45,8 +45,8 @@ interface TaskDraftStore {
   _reset(): void;
 }
 
-export const useTaskDraftStore = create<TaskDraftStore>((set, get) => ({
-  drafts: load(),
+export const useTaskDraftStore = createAccountStore<TaskDraftStore>((set, get) => ({
+  drafts: {},
 
   set(chatId, draft) {
     const drafts = { ...get().drafts };
@@ -61,3 +61,5 @@ export const useTaskDraftStore = create<TaskDraftStore>((set, get) => ({
     set({ drafts: {} });
   },
 }));
+
+useTaskDraftStore.setState({ drafts: load() });

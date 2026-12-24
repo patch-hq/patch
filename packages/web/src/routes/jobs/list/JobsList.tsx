@@ -3,10 +3,13 @@
 // The jobs query is the one source; the filter and sort live in uiStore so
 // they survive leaving the tab.
 
+import { jobsCopy, useLoad } from '@patch/client';
+import { errorCopy } from '@patch/wire';
 import { webhookPreset } from '@patch/wire/jobs';
 import { useAddresses } from '../editor/useAddresses.js';
 import { useCallback, useDeferredValue, useMemo, useState, type JSX, type MouseEvent } from 'react';
 import { ContextMenu, useContextMenu } from '../../../components/ContextMenu.js';
+import { LoadState } from '../../../components/LoadState.js';
 import { hasUnsetModelJob, jobModels } from '../../../lib/jobFilter.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { ArchivedLinks } from './ArchivedLinks.js';
@@ -27,7 +30,8 @@ export function JobsList(): JSX.Element {
   const menu = useContextMenu();
   const [menuId, setMenuId] = useState<string | null>(null);
 
-  const { data, isLoading, error, refetch } = useJobsQuery();
+  const { data } = useJobsQuery();
+  const { view: load, retry } = useLoad(jobsCopy());
 
   const jobs = useMemo(() => data?.jobs ?? [], [data]);
   const set = useMemo(() => sequencesOf(jobs), [jobs]);
@@ -59,17 +63,6 @@ export function JobsList(): JSX.Element {
   );
   const menuJob = menuId === null ? undefined : jobs.find((j) => j.id === menuId);
 
-  if (error) {
-    return (
-      <div className="route-error" data-testid="jobs-error">
-        Failed to load jobs: {(error as Error).message}
-        <button type="button" className="btn btn-lg" onClick={() => refetch()}>
-          Retry
-        </button>
-      </div>
-    );
-  }
-
   const row = { onToggle: actions.toggle, onMenu };
   const headed =
     view.groups.length > 1 || view.groups[0]?.group != null || view.sequences.length > 0;
@@ -87,8 +80,14 @@ export function JobsList(): JSX.Element {
         models={jobModels(jobs)}
         hasUnsetModel={hasUnsetModelJob(jobs)}
       />
-      {isLoading ? <p className="jl-empty">Loading…</p> : null}
-      {nothing && !isLoading ? (
+      {load === 'shown' ? null : (
+        <LoadState
+          view={load}
+          failed={errorCopy.title('loadListFailed')}
+          onRetry={() => void retry()}
+        />
+      )}
+      {nothing && load === 'shown' ? (
         <p className="jl-empty" data-testid={jobs.length === 0 ? 'jobs-empty' : 'jobs-no-matches'}>
           {nothing}
         </p>

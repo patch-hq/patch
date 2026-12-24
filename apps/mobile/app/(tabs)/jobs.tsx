@@ -53,6 +53,7 @@ import {
 } from '../../src/lib/jobDescribe';
 import { filterJobs } from '../../src/lib/jobsFilter';
 import {
+  errorCopy,
   groupJobs,
   isArchivedJob,
   isExpiredJob,
@@ -479,7 +480,11 @@ export default function Jobs(): React.ReactElement {
           ) : null}
           <ScrollView contentContainerStyle={{ padding: space.lg }}>
             {loading ? (
-              <NotLoaded error={held.error} />
+              <NotLoaded
+                error={held.view === 'failed' ? errorCopy.title('loadListFailed').text : null}
+                view={held.view}
+                onRetry={() => void held.retry()}
+              />
             ) : jobs.length === 0 ? (
               <EmptyState
                 icon={Clock}

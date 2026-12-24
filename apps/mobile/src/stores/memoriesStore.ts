@@ -2,14 +2,14 @@
 // (`memories.changed`, spec/02 § Memories). The page reads its list again when
 // `version` moves.
 
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 
 interface MemoriesState {
   version: number;
   changed(): void;
 }
 
-export const useMemoriesStore = create<MemoriesState>((set) => ({
+export const useMemoriesStore = createAccountStore<MemoriesState>((set) => ({
   version: 0,
   changed() {
     set((s) => ({ version: s.version + 1 }));

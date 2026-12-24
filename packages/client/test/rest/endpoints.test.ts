@@ -38,6 +38,7 @@ const args: Record<string, unknown[]> = {
   callCommand: [{ requestId: 'r', op: 'end', callId: 'k' }],
   backgroundTaskStats: ['c', ['t1', 't2']],
   searchChats: ['q', { exclude: [], signal: new AbortController().signal }],
+  settings: [],
 };
 
 describe('every endpoint', () => {

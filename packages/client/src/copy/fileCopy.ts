@@ -19,8 +19,8 @@ function base64Of(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-async function loadFile(path: string): Promise<CopiedFile> {
-  const res = await requestResponse(path);
+async function loadFile(path: string, signal: AbortSignal): Promise<CopiedFile> {
+  const res = await requestResponse(path, { signal });
   const contentType = res.headers.get('content-type') ?? 'application/octet-stream';
   return isText(contentType)
     ? { contentType, text: await res.text() }
@@ -29,4 +29,4 @@ async function loadFile(path: string): Promise<CopiedFile> {
 
 /** The copy of the file the server serves at `path`, such as a Pad screen's page and its assets. */
 export const fileCopy = (path: string): DeviceCopy<CopiedFile> =>
-  deviceCopy(`file:${path}`, () => loadFile(path));
+  deviceCopy(`file:${path}`, (signal) => loadFile(path, signal));
