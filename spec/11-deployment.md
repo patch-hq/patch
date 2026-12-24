@@ -464,8 +464,8 @@ Updating one part on its own while the switch is off is a bug.
   itself. Settings → Updates shows the version, the one available, and one
   button, Update everything (`POST /api/update-all`). That lifts the hold for
   one release: the server mirrors and installs it, then tells every host to
-  update. The hold returns once the server and every online host are on it, or
-  after two hours if that never happens.
+  update. The hold returns once the server is on it and every online host is on it
+  or has reported why it could not be, or after two hours if that never happens.
 - `GET /api/version` reports `release: { available, autoUpdate, updating, failed? }`.
   `failed: { version, reason, at }` is a release the server tried to install and
   refused before switching to it. The server does not try it
