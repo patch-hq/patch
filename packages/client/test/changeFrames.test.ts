@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TryLater } from '@patch/outbox';
-import { changeFrames, changeKinds, outbox, submitChange, usePresenceStore } from '../src/index.js';
-import { memory, wire } from './memory.js';
+import {
+  changeFrames,
+  changeKinds,
+  changeNow,
+  outbox,
+  submitChange,
+  usePresenceStore,
+} from '../src/index.js';
+import { stopBranch } from '../src/lib/sideThreadActions.js';
+import { memory, toasts, wire } from './memory.js';
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 const signal = new AbortController().signal;
@@ -12,6 +20,7 @@ beforeEach(() => {
   usePresenceStore.setState({ connection: 'connected', hostOnline: true });
   memory.clear();
   wire.reset();
+  toasts.reset();
   changeFrames.takesChanges(true);
 });
 afterEach(() => changeFrames.dropped());
@@ -81,3 +90,87 @@ describe('a stop, through the outbox', () => {
 });
 
 vi.useRealTimers();
+
+describe('every frame kind', () => {
+  const cases = [
+    ['chat.stop', { chatId: 'c1' }, { type: 'chat.stop_request', chatId: 'c1' }],
+    [
+      'chat.stop',
+      { chatId: 'c1', branchId: 'b1' },
+      { type: 'chat.stop_request', chatId: 'c1', branchId: 'b1' },
+    ],
+    [
+      'chat.model',
+      { chatId: 'c1', model: 'm' },
+      { type: 'chat.model_request', chatId: 'c1', model: 'm' },
+    ],
+    [
+      'chat.settings',
+      { chatId: 'c1', permissionMode: 'plan' },
+      { type: 'chat.settings', chatId: 'c1', permissionMode: 'plan' },
+    ],
+    [
+      'chat.account',
+      { chatId: 'c1', preferredAccountId: null },
+      { type: 'chat.account_request', chatId: 'c1', preferredAccountId: null },
+    ],
+    ['chat.continue', { chatId: 'c1' }, { type: 'chat.continue_request', chatId: 'c1' }],
+    [
+      'chat.effort',
+      { chatId: 'c1', effort: 'high' },
+      { type: 'chat.effort_request', chatId: 'c1', effort: 'high' },
+    ],
+    [
+      'chat.unqueue',
+      { chatId: 'c1', localId: 'L1' },
+      { type: 'chat.unqueue_request', chatId: 'c1', localId: 'L1' },
+    ],
+    [
+      'chat.promote',
+      { chatId: 'c1', localId: 'L1' },
+      { type: 'chat.promote_request', chatId: 'c1', localId: 'L1' },
+    ],
+    [
+      'chat.queueEdit',
+      { chatId: 'c1', localId: 'L1', message: 'x' },
+      { type: 'chat.edit_queued_request', chatId: 'c1', localId: 'L1', message: 'x' },
+    ],
+  ] as const;
+
+  it.each(cases)(
+    '%s sends its frame under the change id, and again the same',
+    async (name, body, frame) => {
+      const kind = changeKinds[name] as unknown as {
+        lane(b: unknown): string;
+        send(b: unknown, s: AbortSignal, id: string): Promise<void>;
+      };
+      expect(kind.lane(body)).toContain('c1');
+      for (const id of ['a', 'a']) {
+        const sent = kind.send(body, signal, id);
+        await settle();
+        changeFrames.result({ type: 'change.result', id, outcome: 'done' });
+        await sent;
+      }
+      expect(wire.sent).toEqual([
+        { type: 'change', id: 'a', event: frame },
+        { type: 'change', id: 'a', event: frame },
+      ]);
+    },
+  );
+});
+
+describe('a change nobody waits on', () => {
+  it('says so when the device cannot store it', async () => {
+    const store = vi.spyOn(outbox, 'submit').mockRejectedValueOnce(new Error('disk full'));
+    changeNow('chat.continue', { chatId: 'c1' });
+    await vi.waitFor(() => expect(toasts.errors).toHaveLength(1));
+    store.mockRestore();
+  });
+
+  it('is said too for a branch stop', async () => {
+    const store = vi.spyOn(outbox, 'submit').mockRejectedValueOnce(new Error('disk full'));
+    stopBranch('c1', 'b1');
+    await vi.waitFor(() => expect(toasts.errors).toHaveLength(1));
+    store.mockRestore();
+  });
+});
