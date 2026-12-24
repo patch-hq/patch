@@ -131,6 +131,7 @@ export function openNoteSocket(
               chatId,
               role: 'voice-note',
               token: tok.token,
+              ...(policy === 'authoritative' ? { resumable: true } : {}),
             }),
           );
           opened = true;

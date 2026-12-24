@@ -57,6 +57,8 @@ export interface SessionInit {
   addressWord?: string;
   /** Seconds after Patch speaks in which an utterance counts as addressed; undefined is 0, off. */
   followUpSeconds?: number;
+  /** A dictation whose surface carries on from `audio.dictation_confirmed` after a drop. */
+  resumable?: boolean;
   /** Smart Turn's finished threshold, and Silero's, for a hands-free session's gate (spec/07 § Session modes). */
   turnComplete?: number;
   vadThreshold?: number;
