@@ -3,16 +3,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChatStore } from '@patch/client';
 
-const { send, sendMessage } = vi.hoisted(() => ({
+const { send, rerun } = vi.hoisted(() => ({
   send: vi.fn(),
-  sendMessage: vi.fn(async () => 'local-1'),
+  rerun: vi.fn(async () => 'retry-1-1'),
 }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
-vi.mock('../src/lib/outbox', () => ({ sendMessage }));
+vi.mock('../src/lib/outbox', () => ({ sendMessage: vi.fn() }));
+vi.mock('@patch/client', async (original) => ({
+  ...(await original<typeof import('@patch/client')>()),
+  retryTurn: rerun,
+}));
 
 beforeEach(() => {
   send.mockClear();
-  sendMessage.mockClear();
+  rerun.mockClear();
   useChatStore.setState({
     timelines: {
       c1: [
@@ -28,15 +32,15 @@ describe('retryTurn', () => {
   it('sends the user turn again naming its seq, and makes no branch', async () => {
     const { retryTurn } = await import('../src/lib/turnForks');
     retryTurn('c1', { role: 'user', seq: 1 });
-    expect(sendMessage).toHaveBeenCalledWith('c1', 'ask', [], { retryOfSeq: 1 });
+    expect(rerun).toHaveBeenCalledWith('c1', expect.objectContaining({ seq: 1, content: 'ask' }));
     expect(send).not.toHaveBeenCalled();
     expect(useChatStore.getState().timelines['c1']).toHaveLength(3);
   });
 
-  it('has nothing to retry on a reply, or on a turn with attachments', async () => {
+  it('has nothing to retry on a reply, and sends a turn with attachments again with them', async () => {
     const { retrySource } = await import('../src/lib/turnForks');
     expect(retrySource('c1', { role: 'assistant', seq: 2 })).toBeNull();
-    expect(retrySource('c1', { role: 'user', seq: 3 })).toBeNull();
+    expect(retrySource('c1', { role: 'user', seq: 3 })).toMatchObject({ seq: 3 });
   });
 });
 

@@ -2,7 +2,8 @@ import type { AttachmentRef, ChatInputEvent, McpAppRef } from '@patch/wire';
 
 /** How long a change the phone still owns waits to reach the server before it is shown as not sent. */
 export const HOLD_MS = 60 * 60 * 1000;
-export const NOT_SENT_IN_AN_HOUR = 'not sent within an hour';
+export const NOT_SENT_IN_AN_HOUR = 'Not sent within an hour';
+export const NOT_CONFIRMED_IN_AN_HOUR = 'Not confirmed within an hour';
 
 export interface OutboxFile {
   /** Names the file within its turn; also the id it has on a draft it was attached to. */
@@ -48,7 +49,8 @@ interface Queued {
   localId: string;
   /** Orders the lane, and starts the hour (unless sent again): `Date.now() * 1000` plus a counter. */
   at: number;
-  attempts: number;
+  /** When it was last given to the link, and not taken back since: the server may have it, unconfirmed. */
+  handedAt?: number;
   /** When the user sent it again: the hour counts from here instead of from `at`. */
   sentAgainAt?: number;
   /** Terminal until the user sends it again or discards it; `message` is what to show. */
@@ -88,9 +90,8 @@ export const laneOf = (entry: QueueEntry): string =>
 export const expiresAt = (entry: QueueEntry): number =>
   (entry.sentAgainAt ?? Math.floor(entry.at / 1000)) + HOLD_MS;
 
-/** Not yet handed to the server and past its hour: it is not sent, whatever has not happened to it since. */
-export const isExpired = (entry: QueueEntry, now: number): boolean =>
-  entry.attempts === 0 && now >= expiresAt(entry);
+/** Past its hour without the server's answer: it is not sent again, whatever has happened to it since. */
+export const isExpired = (entry: QueueEntry, now: number): boolean => now >= expiresAt(entry);
 
 /** Every file is served under the turn's chat: uploaded, and moved off its new-chat draft. */
 export const filesOnChat = (entry: OutboxEntry): boolean =>
@@ -127,10 +128,20 @@ export class TryLater extends Error {
   }
 }
 
-/** The reason to show beside a not-sent entry. */
+/** The reason to show beside a not-sent entry; a failure past the hour keeps the refusal's own words. */
 export function notSentReason(entry: QueueEntry, now = Date.now()): string | null {
   if (entry.failure) return entry.failure.message;
-  return isExpired(entry, now) ? NOT_SENT_IN_AN_HOUR : null;
+  if (!isExpired(entry, now)) return null;
+  return entry.handedAt === undefined ? NOT_SENT_IN_AN_HOUR : NOT_CONFIRMED_IN_AN_HOUR;
+}
+
+/** The whole line under an entry that is not sent: a refusal says why; an hour that ran out says only that, as it was not sent or not confirmed. */
+export function notSentText(entry: QueueEntry, now = Date.now()): string | null {
+  const reason = notSentReason(entry, now);
+  if (reason === null) return null;
+  return reason === NOT_CONFIRMED_IN_AN_HOUR || reason === NOT_SENT_IN_AN_HOUR
+    ? reason
+    : `Not sent: ${reason}`;
 }
 
 export interface QueueStats {
@@ -162,10 +173,8 @@ export function statsOf(
       continue;
     }
     if (isHeld(entry)) stats.waiting += 1;
-    if (entry.attempts === 0) {
-      const at = expiresAt(entry);
-      stats.nextExpiry = stats.nextExpiry === null ? at : Math.min(stats.nextExpiry, at);
-    }
+    const at = expiresAt(entry);
+    stats.nextExpiry = stats.nextExpiry === null ? at : Math.min(stats.nextExpiry, at);
   }
   return stats;
 }

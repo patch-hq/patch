@@ -265,7 +265,6 @@ describe('what is waiting is counted by what the person did', () => {
     body: {},
     localId: `${name}-${n}`,
     at: at + n,
-    attempts: 0,
   });
   const turnIn = (chatId: string, n: number): QueueEntry => ({
     kind: 'turn',
@@ -275,7 +274,6 @@ describe('what is waiting is counted by what the person did', () => {
     disabledTools: [],
     localId: `t-${n}`,
     at: at + n,
-    attempts: 0,
     promoted: true,
   });
 

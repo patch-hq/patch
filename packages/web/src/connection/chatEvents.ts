@@ -61,7 +61,7 @@ export function registerChatEvents(conn: Connection): void {
           noteArrival(event.chatId, 'active');
           break;
       }
-      observeDelivery(event);
+      return observeDelivery(event);
     },
     answered(event, decision) {
       permissionResponses.ack(event.requestId);

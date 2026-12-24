@@ -246,7 +246,9 @@ describe('what a screen reads from the outbox', () => {
     const id = await submit('chat.pin', { chatId: 'a', pinned: true });
     await act(settle);
     expect(stats.current()).toMatchObject({ waiting: 0, notSent: 1 });
-    expect(lane.current().map((c) => [c.phase, c.reason])).toEqual([['notSent', 'Host refused']]);
+    expect(lane.current().map((c) => [c.phase, c.line])).toEqual([
+      ['notSent', 'Not sent: Host refused'],
+    ]);
     vi.spyOn(api, 'pinChat').mockResolvedValue({});
     act(() => sendAgain('a', id));
     await act(settle);

@@ -75,7 +75,7 @@ function DeliveryLine({
     return (
       <View style={row}>
         <Text testID="delivery-not-sent" style={{ color: colors.red, fontSize: textMin }}>
-          {state.line ? `Not sent: ${state.line}` : 'Not sent'}
+          {state.line ?? 'Not sent'}
         </Text>
         {state.detail !== null ? (
           <Pressable
@@ -113,15 +113,27 @@ function DeliveryLine({
       </View>
     );
   }
-  if (state.phase !== 'waiting') return null;
+  if (state.line === null || (state.phase !== 'waiting' && state.phase !== 'sending')) return null;
   return (
     <View style={{ ...row, gap: 4 }}>
-      <View testID="delivery-pending-icon">
-        <Clock size={textMin} color={colors.ink3} />
-      </View>
+      {state.phase === 'waiting' ? (
+        <View testID="delivery-pending-icon">
+          <Clock size={textMin} color={colors.ink3} />
+        </View>
+      ) : null}
       <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
         {state.line}
       </Text>
+      {state.retryable ? (
+        <Pressable
+          testID="delivery-retry-now"
+          accessibilityRole="button"
+          onPress={() => sendAgain(chatId, localId)}
+          hitSlop={8}
+        >
+          <Text style={{ color: colors.ink, fontSize: textMin, fontWeight: '600' }}>Retry</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -146,17 +158,19 @@ export function MessageFooter({
   chatId,
   entry,
   delivery,
+  deliveryId,
 }: {
   chatId: string;
   entry: ChatEventEntry;
   delivery: DeliveryState | null;
+  deliveryId?: string | undefined;
 }): React.ReactElement {
   return (
     <>
       {isLogged(entry) ? <SideThreadMarkers chatId={chatId} seq={entry.seq} /> : null}
       {entry.transcribing ? <Transcribing /> : null}
-      {delivery && entry.localId ? (
-        <DeliveryLine chatId={chatId} localId={entry.localId} state={delivery} />
+      {delivery && deliveryId ? (
+        <DeliveryLine chatId={chatId} localId={deliveryId} state={delivery} />
       ) : null}
       {entry.hookAdvise && entry.hookAdvise.length > 0 ? (
         <View testID="hook-advise-group" style={{ marginTop: space.xs }}>

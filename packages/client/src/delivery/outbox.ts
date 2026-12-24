@@ -16,7 +16,7 @@ import { ApiError } from '../rest/request.js';
 import { attachmentsApi } from '../rest/endpoints/attachments.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
 import { changeLanded } from '../changes/landed.js';
-import { errorCopy, isTransientChatError, type WireEvent } from '@patch/wire';
+import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
 import { useChatStore } from '../chat/store.js';
 import { deliveryPlatform, platform } from '../platform.js';
 import { useToolsStore } from '../stores/toolsStore.js';
@@ -111,7 +111,7 @@ export function echo(entry: OutboxEntry): void {
   const { chatId, localId } = entry;
   if (entry.retryOfSeq !== undefined) {
     // A retry folds into the bubble it re-runs; it has no row of its own.
-    chats.beginRetryAttempt(chatId, entry.retryOfSeq);
+    chats.beginRetryAttempt(chatId, entry.retryOfSeq, localId);
     return;
   }
   const shown = chats.timelines[chatId]?.find((e) => e.localId === localId);
@@ -137,16 +137,14 @@ export function echo(entry: OutboxEntry): void {
 function mirror(change: OutboxChange): void {
   const chats = useChatStore.getState();
   if (change.type === 'remove') {
-    if (!change.delivered) chats.removeLocalMessage(change.lane, change.localId);
+    if (!change.delivered) {
+      chats.removeLocalMessage(change.lane, change.localId);
+      chats.cancelRetryAttempt(change.lane, change.localId);
+    }
     return;
   }
   const { entry } = change;
   if (entry.kind !== 'turn') return;
-  if (change.type === 'failed' && entry.retryOfSeq !== undefined) {
-    chats.cancelRetryAttempt(entry.chatId, entry.retryOfSeq);
-    platform().toast.error(errorCopy.failed('send'), { detail: entry.failure!.message });
-    return;
-  }
   echo(entry);
 }
 outbox.subscribe(mirror);
@@ -167,28 +165,76 @@ useChatStore.subscribe((state, prev) => {
   if (state.ledger.rostered !== prev.ledger.rostered) settleSpawnsOfListedChats();
 });
 
-/** Every input that is taken is acked by its localId (the host, or the server's queue when it holds it). */
-export function observeDelivery(event: WireEvent): void {
+/**
+ * What the server and the host say about a turn, read by its localId alone: an ack or a queued notice is the end of its
+ * delivery; a `chat.dequeued` that cancelled it ends a retry's pending attempt; a `chat.error` that names it refuses it (or, for a try-later code, holds it for its host). Any other
+ * `chat.error` is the chat's and leaves the outbox alone. Returns `false` for a refusal the outbox has taken and the
+ * transcript does not record, so it is drawn once, under the message.
+ */
+export function observeDelivery(event: WireEvent): void | false {
   if (event.type === 'chat.input_ack' || event.type === 'chat.queued') {
     outbox.ack(event.chatId, event.localId);
-  } else if (event.type === 'chat.error') {
-    // A try-later answer is not a refusal: the turn waits for its host and goes again.
-    if (isTransientChatError(event.error.code)) outbox.tryLater(event.chatId);
-    else outbox.refused(event.chatId);
+    return;
   }
+  if (event.type === 'chat.dequeued' && event.reason === 'cancelled') {
+    useChatStore.getState().cancelRetryAttempt(event.chatId, event.localId);
+    return;
+  }
+  if (event.type !== 'chat.error' || event.rejectedLocalId === undefined) return;
+  const { chatId, rejectedLocalId, error } = event;
+  if (isTransientChatError(error.code)) {
+    outbox.tryLater(chatId, rejectedLocalId);
+    return;
+  }
+  const human = errorCopy.fromCode({ code: error.code, message: error.message }, 'host');
+  const refused = outbox.refuse(chatId, rejectedLocalId, human.title.text, human.detail);
+  return refused && event.seq === undefined ? false : undefined;
 }
 
-/** Store `turn` in the outbox. Resolves with its localId, or null after saying why it could not be stored. */
+/** Store `turn` in the outbox, under `localId` when it is a retry still pending, which is sent again under its own id. Resolves with its localId, or null after saying why it could not be stored. */
 export async function sendTurn(
   turn: Omit<OutboxTurn, 'disabledTools'> & Partial<Pick<OutboxTurn, 'disabledTools'>>,
+  localId?: string,
 ): Promise<string | null> {
   try {
-    return await outbox.enqueue({
-      disabledTools: useToolsStore.getState().disabledFor(turn.chatId),
-      ...turn,
-    });
+    return await outbox.enqueue(
+      { disabledTools: useToolsStore.getState().disabledFor(turn.chatId), ...turn },
+      localId,
+    );
   } catch (err) {
     platform().toast.error(errorCopy.failed('send'), { detail: err as Error });
     return null;
   }
+}
+
+/**
+ * Retry a message that was sent: its turn runs again where it is, folded into its bubble (spec/12 § Retry in place).
+ * A retry still pending on the bubble holds its own id, which a press sends again (the host takes it once); with none
+ * pending a press is a new retry under a new id.
+ */
+export function retryTurn(
+  chatId: string,
+  entry: {
+    seq: number;
+    content?: string | undefined;
+    attachments?: readonly AttachmentRef[] | undefined;
+    attempts?: readonly { localId?: string | undefined; pending?: true | undefined }[] | undefined;
+  },
+): Promise<string | null> {
+  const last = entry.attempts?.at(-1);
+  return sendTurn(
+    {
+      chatId,
+      text: entry.content ?? '',
+      files: (entry.attachments ?? []).map((ref) => ({
+        key: ref.id,
+        name: ref.name,
+        mimeType: ref.mimeType,
+        kind: ref.kind,
+        ref,
+      })),
+      retryOfSeq: entry.seq,
+    },
+    last?.pending ? last.localId : undefined,
+  );
 }
