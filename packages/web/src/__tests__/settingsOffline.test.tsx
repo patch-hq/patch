@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render as rtlRender, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
-import { ChatModelControl } from '../components/ChatModelControl.js';
+import { AccountControl, ChatModelControl } from '../components/ChatModelControl.js';
 import { EffortControl } from '../components/EffortControl.js';
 import {
   type ChatRow,
@@ -14,6 +14,7 @@ import {
   outbox,
   useChatStore,
   usePresenceStore,
+  usePreferencesStore,
   setHostModels,
   resetModelCatalog,
 } from '@patch/client';
@@ -207,5 +208,36 @@ describe('settings picked with no connection', () => {
     expect(modelPill()).toBe('Sonnet 4.6');
     expect(effortPill().title).toBe('Thinking effort: the model decides');
     expect(errors()).toBe(0);
+  });
+
+  it('a pick back to the chat’s real model replaces the held one instead of being dropped', async () => {
+    mount();
+    pickModel();
+    fireEvent.click(screen.getByTestId('chat-model'));
+    fireEvent.click(screen.getByTestId('model-option-claude-sonnet-4-6'));
+    await flush();
+    const held = outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.model');
+    expect(held.map((e) => (e.kind === 'change' ? e.body : null))).toEqual([
+      { chatId: 'c1', model: 'claude-sonnet-4-6' },
+    ]);
+  });
+
+  it('a pick back to the chat’s real account replaces the held one instead of being dropped', async () => {
+    const mk = (id: string, label: string) => ({ id, label, connected: true });
+    usePreferencesStore.setState({
+      shared: { secrets: { claude: [mk('a1', 'Default'), mk('a2', 'work')], codex: [] } },
+    } as never);
+    rtlRender(<AccountControl chatId="c1" />);
+    const choose = (name: RegExp): void => {
+      fireEvent.click(screen.getByTestId('chat-account'));
+      fireEvent.click(screen.getAllByRole('option').find((o) => name.test(o.textContent ?? ''))!);
+    };
+    choose(/^work/);
+    choose(/^Automatic/);
+    await flush();
+    const held = outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.account');
+    expect(held.map((e) => (e.kind === 'change' ? e.body : null))).toEqual([
+      { chatId: 'c1', preferredAccountId: null },
+    ]);
   });
 });

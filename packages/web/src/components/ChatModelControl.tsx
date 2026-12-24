@@ -114,7 +114,7 @@ export function AccountControl({
       value={changeLabel !== undefined ? '__change' : (choice.pinned ?? '')}
       onChange={(v) => {
         const next = v === '' ? null : v;
-        if (next === settled) return;
+        if (next === pending.shown(settled)) return;
         changeNow('chat.account', { chatId: row.chatId, preferredAccountId: next });
       }}
       options={[
@@ -202,7 +202,7 @@ export function ModelControl({
 
   function chooseModel(modelId: string): void {
     setModelOpen(false);
-    if (modelId === row.model) return;
+    if (modelId === pendingModel.shown(row.model)) return;
     const crossProvider =
       row.model != null && harnessForModel(modelId) !== harnessForModel(row.model);
     if (crossProvider && !isReservedSpecialThread(row.chatId)) {
