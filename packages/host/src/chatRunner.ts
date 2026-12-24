@@ -832,6 +832,17 @@ export class Daemon implements ChatContext {
   }
 
   /**
+   * One chat as the host holds it: its loaded state, else its meta read for this call and not kept.
+   * Never loads the chat (`chatState.get` does), so asking about every chat opens none of them.
+   */
+  peekChat(chatId: string): ChatState | undefined {
+    const loaded = this.chatState.loaded(chatId);
+    if (loaded) return loaded;
+    const meta = this.opts.metaStore.read(chatId);
+    return meta ? chatStateFromMeta(meta) : undefined;
+  }
+
+  /**
    * Every chat on this host, loaded or not. A chat that is not loaded is read
    * from its meta for this call and not kept (spec/02 § Chat loading): a
    * listing or search over all chats must not load them all.

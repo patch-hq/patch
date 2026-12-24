@@ -107,7 +107,9 @@ export class Startup {
   }
 
   /** Load the chats with live or owed work (spec/02 § Chat loading) from the live list, or build the list with one full scan; every other chat opens when something names it. */
-  hydrate(options: { deferWorkUntilReconciled?: boolean } = {}): void {
+  hydrate(
+    options: { deferWorkUntilReconciled?: boolean; previousRunStoppedInOrder?: boolean } = {},
+  ): void {
     const started = Date.now();
     const metas = this.metasToLoadAtStart();
     this.loadChats(metas);
@@ -115,7 +117,8 @@ export class Startup {
       { count: metas.length, tookMs: Date.now() - started },
       'chat_state hydrated from disk (chats with live or owed work)',
     );
-    this.resendLogTails(metas);
+    // Nothing is owed after a run that stopped in order; one that did not is asked again for the last records of each chat.
+    if (options.previousRunStoppedInOrder !== true) this.resendLogTails(metas);
     this.host.running.start();
     this.startLiveListTrim();
     // Messages that arrive before the work starts are accepted and wait in their ledgers: a runner starts nothing until it does.
@@ -125,7 +128,7 @@ export class Startup {
     } else void this.startHydratedWork(metas);
   }
 
-  /** A host killed between writing the log and handing an entry to the outbox owes the server that entry: the last few records of every loaded chat are offered again, and a duplicate is taken as one. */
+  /** A host killed between writing the log and handing an entry to the outbox owes the server that entry: the last few records of every loaded chat are offered again, and a duplicate is taken as one. Only a run that did not stop in order can owe one (`previousRunStoppedInOrder`). */
   private resendLogTails(metas: ChatMeta[]): void {
     if (!this.host.opts.recordOnly) return;
     for (const m of metas) {
