@@ -307,9 +307,9 @@ overrunning is recorded as a failed check, never as up to date. An attempt that
 could stall forever blocks every later request, because requests join the
 attempt in flight.
 
-A host keeps the version it runs and, while an update is on probation, the version
-it would roll back to (`02-host.md` § Update probation); older version folders are
-removed once the update is committed.
+A host keeps the version it runs and, until the new host is ready, the version it
+would put back (`02-host.md` § Judging a new host); older version folders are
+removed once the new host has said it is ready.
 
 ## Env
 

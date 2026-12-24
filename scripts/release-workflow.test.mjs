@@ -21,14 +21,21 @@ const jobs = Object.fromEntries(
 const condition = (job) =>
   /\n    if: (>-\n(?:      .*\n)+|.*\n)/.exec(jobs[job])[1].replace(/\s+/g, ' ');
 
-test('only the sign job holds the project keys and a write token', () => {
+test('only the sign job holds the project keys; it and the tagging gate hold a write token', () => {
   for (const [name, text] of Object.entries(jobs)) {
     const holdsKeys = /secrets\.PATCH_(RELEASE|ARTIFACT|UPDATE|ANDROID)_/.test(text);
     const writes = /contents: write/.test(text);
     assert.equal(holdsKeys, name === 'sign', `${name} and the project keys`);
-    assert.equal(writes, name === 'sign', `${name} and contents: write`);
+    assert.equal(writes, name === 'sign' || name === 'gate', `${name} and contents: write`);
   }
   assert.match(workflow, /\npermissions:\n  contents: read\n/);
+});
+
+test('the gate job does nothing with its write token but tag the commit', () => {
+  assert.deepEqual(jobs.gate.match(/uses: .*/g), ['uses: actions/checkout@v4']);
+  assert.deepEqual(jobs.gate.match(/\brun: .*/g), [
+    'run: git push origin "$RELEASE_SHA:refs/tags/dev-$(node scripts/version.mjs)"',
+  ]);
 });
 
 test('the sign job installs nothing and runs one script', () => {

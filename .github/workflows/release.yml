@@ -13,8 +13,9 @@
 # Runs only in the project's public repository (every job is guarded below):
 # Actions minutes are free for public repositories.
 #
-# Only the `sign` job can write to the repository, and only it sees the release,
-# artifact, phone-update and Android keys. It installs nothing and runs one
+# Two jobs can write to the repository: `gate`, which only tags the commit, and
+# `sign`, the only one that sees the release, artifact, phone-update and Android
+# keys. `sign` installs nothing and runs one
 # script that imports only Node's own modules (scripts/sign-release.mjs) and the
 # runner's own apksigner, so no build dependency can read those keys or publish
 # a file (spec/11 § Release verification). The `mac` job still signs inside its
@@ -93,8 +94,20 @@ jobs:
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-latest
+    # For the tag alone: this job checks out, reads the version and pushes it.
+    permissions:
+      contents: write
     steps:
-      - run: echo "releasing $RELEASE_SHA"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0 # the patch component of the version is the commit count
+      # GitHub lets this job's token put a tag on a commit only while the commit's
+      # workflow files are on a branch or tag. Tagged now, the commit can be
+      # published after main's workflows change; refused now, nothing is built.
+      - name: Tag the commit
+        if: github.event_name == 'workflow_run' || github.ref == 'refs/heads/main'
+        run: git push origin "$RELEASE_SHA:refs/tags/dev-$(node scripts/version.mjs)"
 
   server:
     needs: [gate]
@@ -1114,7 +1127,7 @@ jobs:
               break
             fi
             [ "$attempt" = 5 ] && exit 1
-            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes || true
             sleep $((attempt * 30))
           done
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
