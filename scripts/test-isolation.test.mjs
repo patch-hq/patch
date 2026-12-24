@@ -69,3 +69,44 @@ test('this run is itself isolated', () => {
   );
   assert.match(process.env.HOME, /\/test-results\/home-[^/]+$/);
 });
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test(
+  'a run cut off outright takes what it started with it, even what left its process group',
+  { skip: process.platform !== 'linux' },
+  async () => {
+    const isolateUrl = new URL('./test-isolation/isolate.mjs', import.meta.url).href;
+    // A run that starts a straggler in a session of its own, says its pid, and is then SIGKILLed.
+    const script = `
+      import { spawn } from 'node:child_process';
+      const { isolate } = await import(${JSON.stringify(isolateUrl)});
+      isolate();
+      const straggler = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+      straggler.unref();
+      console.log(straggler.pid);
+      setInterval(() => {}, 1000);
+    `;
+    const { spawn } = await import('node:child_process');
+    const env = { ...machine() };
+    delete env[RUN_DIR_ENV];
+    const run = spawn(process.execPath, ['--input-type=module', '-e', script], {
+      env,
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    const pid = await new Promise((resolve) =>
+      run.stdout.once('data', (d) => resolve(Number(String(d).trim()))),
+    );
+    assert.ok(alive(pid));
+    run.kill('SIGKILL');
+    for (let i = 0; i < 200 && alive(pid); i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(alive(pid), false, 'the straggler outlived its run');
+  },
+);

@@ -344,7 +344,7 @@ describe('a durable turn', () => {
     expect(errors).toEqual([]);
   }, 20000);
 
-  it('a turn directory removed while the runner is still up ends as killed, not as an unreachable runner', async () => {
+  it('a runner whose directory was removed ends as killed, not as an unexplained runner exit', async () => {
     const { cfg, cwd } = fresh();
     const idle = join(root, 'idle2-runner.cjs');
     writeFileSync(
@@ -364,8 +364,8 @@ describe('a durable turn', () => {
     for (let i = 0; i < 200 && !existsSync(join(turn.dir, 'runner.json')); i++) await sleep(25);
     const pid = JSON.parse(readFileSync(join(turn.dir, 'runner.json'), 'utf8')).pid as number;
     rmSync(turn.dir, { recursive: true, force: true });
-    await ended;
     process.kill(pid, 'SIGKILL');
+    await ended;
     expect(errors).toEqual([]);
   }, 8000);
 
@@ -553,3 +553,109 @@ describe('durable turn helpers', () => {
     expect(existsSync(join(versions, 'v4'))).toBe(true);
   });
 });
+
+describe('a runner slow to start', () => {
+  /** The real runner, started only once `gate` exists: a machine too busy to run it yet. */
+  function gatedRunner(cfg: DurableTurnConfig, gate: string): DurableTurnConfig {
+    const wrapper = join(root, 'gated-runner.mjs');
+    writeFileSync(
+      wrapper,
+      `import { existsSync } from 'node:fs';\nwhile (!existsSync(${JSON.stringify(gate)})) await new Promise((r) => setTimeout(r, 50));\nawait import(${JSON.stringify(pathToFileURL(resolve(here, '../src/bin/turn-runner.ts')).href)});\n`,
+    );
+    return { ...cfg, runner: { command: process.execPath, args: ['--import', tsx, wrapper] } };
+  }
+
+  it('is waited for, however long it takes, and runs the one agent', async () => {
+    const { cfg, cwd } = fresh();
+    const gate = join(root, 'gate');
+    const turn = new ClaudeRunner({
+      config: gatedRunner(cfg, gate),
+      chatId: 'slow',
+      localId: 'L',
+      log,
+    });
+    const proc = turn.spawn({ ...spawnOpts, cwd });
+    const errors: Error[] = [];
+    proc.on('error', (e) => errors.push(e));
+    const d = drive(proc);
+    // Longer than any wait the host could set itself: it is waiting on the runner, not a clock.
+    await sleep(11_000);
+    writeFileSync(gate, '');
+    d.send(initialize('r1'));
+    d.send(prompt);
+    await d.until(() => texts(d.lines).includes('a1'), 'a1');
+    writeFileSync(join(cwd, 'go'), '');
+    await d.until(() => d.lines.some((l) => l['type'] === 'result'), 'result');
+    d.send({ type: 'control_request', request_id: 'x', request: { subtype: 'noop' } });
+    await d.exited;
+    turn.release();
+    expect(errors).toEqual([]);
+    expect(texts(d.lines)).toEqual(['a1', 'a2']);
+  }, 30_000);
+
+  it('stopped before it is reached, is ended and gone before the turn says so', async () => {
+    const { cfg, cwd } = fresh();
+    const turn = new ClaudeRunner({
+      config: gatedRunner(cfg, join(root, 'never')),
+      chatId: 'stuck',
+      localId: 'L',
+      log,
+    });
+    const proc = turn.spawn({ ...spawnOpts, cwd });
+    const errors: Error[] = [];
+    proc.on('error', (e) => errors.push(e));
+    const pid = (await new Promise<number>((r) => {
+      const look = (): void => {
+        const found = runnerPidsFor(turn.dir);
+        if (found.length > 0) r(found[0] as number);
+        else setTimeout(look, 25);
+      };
+      look();
+    })) as number;
+    turn.release();
+    await turn.untilGone();
+    expect(errors).toEqual([]);
+    expect(isAlive(pid)).toBe(false);
+    expect(existsSync(turn.dir)).toBe(false);
+  }, 15_000);
+
+  it('ending a runner ends the agent it started', async () => {
+    const { cfg, cwd } = fresh();
+    const turn = new ClaudeRunner({ config: cfg, chatId: 'term', localId: 'L', log });
+    const d = drive(turn.spawn({ ...spawnOpts, cwd }));
+    d.send(initialize('r1'));
+    d.send(prompt);
+    await d.until(() => texts(d.lines).includes('a1'), 'a1');
+    const info = JSON.parse(readFileSync(join(turn.dir, 'runner.json'), 'utf8')) as {
+      pid: number;
+      claudePid: number;
+    };
+    process.kill(info.pid, 'SIGTERM');
+    await d.exited;
+    await until(() => !isAlive(info.claudePid) && !isAlive(info.pid), 'runner and agent to go');
+    turn.release();
+  }, 20_000);
+});
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Processes started with `dir` as an argument: the runner, before it has written anything. */
+function runnerPidsFor(dir: string): number[] {
+  return readdirSync('/proc')
+    .filter((p) => /^\d+$/.test(p))
+    .filter((p) => {
+      try {
+        return readFileSync(`/proc/${p}/cmdline`, 'utf8').split('\0').includes(dir);
+      } catch {
+        return false;
+      }
+    })
+    .map(Number);
+}

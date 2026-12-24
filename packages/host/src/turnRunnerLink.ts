@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { join } from 'node:path';
-import type { Writable } from 'node:stream';
+import type { Readable, Writable } from 'node:stream';
 import { inWorkSlice } from './workSlice.js';
 import { isDetachingDurableTurns } from './liveTurns.js';
 import { OutReader } from './outReader.js';
@@ -22,7 +22,7 @@ import {
   type DurableTurnRequest,
   type TurnOnDisk,
 } from './turnDir.js';
-import { RUNNER_EXIT, RUNNER_SOCKET, type RunnerExit } from './turnRunner.js';
+import { RUNNER_EXIT, RUNNER_READY, RUNNER_SOCKET, type RunnerExit } from './turnRunner.js';
 
 /** What the owner of a link hears about the runner's output. */
 export interface RunnerOutput {
@@ -66,6 +66,8 @@ export class RunnerLink {
   private over = false;
   private runnerProtocol: number | undefined;
   private drainScheduled = false;
+  /** What the runner this link launched says once its socket is up; unset for a runner it attached to. */
+  private readyLine: Readable | undefined;
   private readonly reader: OutReader;
   private out: RunnerOutput | undefined;
 
@@ -137,7 +139,7 @@ export class RunnerLink {
       // Its own session: launchd/systemd stopping the host, or the host's own
       // process group going, must not reach it.
       detached: true,
-      stdio: ['pipe', 'ignore', logFd],
+      stdio: ['pipe', 'pipe', logFd],
       windowsHide: true,
     });
     closeSync(logFd);
@@ -146,6 +148,9 @@ export class RunnerLink {
     stdin.end(JSON.stringify(launch.spec));
     child.on('error', (err) => launch.onFail(`could not start the turn runner: ${err.message}`));
     child.unref();
+    const ready = child.stdout as Readable & { unref(): void };
+    ready.unref();
+    this.readyLine = ready;
     return child;
   }
 
@@ -158,10 +163,27 @@ export class RunnerLink {
   follow(out: RunnerOutput, runnerFinished: boolean): void {
     this.out = out;
     if (runnerFinished) this.queueDrain();
+    else if (this.readyLine) this.connectWhenReady(this.readyLine);
     else this.connectSocket();
   }
 
-  private connectSocket(attempt = 0): void {
+  /**
+   * A runner it launched is reached once it says its socket is up, however long that takes. One that exits
+   * first never got there: its exit is its owner's to report.
+   */
+  private connectWhenReady(ready: Readable): void {
+    let said = '';
+    ready.setEncoding('utf8');
+    ready.on('data', (chunk: string) => {
+      said += chunk;
+    });
+    ready.on('end', () => {
+      if (said === `${RUNNER_READY}\n`) this.connectSocket();
+    });
+    ready.on('error', () => undefined);
+  }
+
+  private connectSocket(): void {
     const sock = connect(join(this.dir, RUNNER_SOCKET));
     sock.once('connect', () => {
       this.sock = sock;
@@ -190,10 +212,6 @@ export class RunnerLink {
       }
       if (existsSync(join(this.dir, RUNNER_EXIT))) {
         this.queueDrain();
-        return;
-      }
-      if ((err.code === 'ENOENT' || err.code === 'ECONNREFUSED') && attempt < 400) {
-        setTimeout(() => this.connectSocket(attempt + 1), 25);
         return;
       }
       this.settle((o) => o.unreachable(`could not reach the turn runner: ${err.message}`));
@@ -270,6 +288,7 @@ export class RunnerLink {
   detach(): void {
     this.persistConsumed();
     this.letGo = true;
+    this.readyLine?.destroy();
     this.sock?.destroy();
     this.reader.close();
   }
@@ -277,6 +296,7 @@ export class RunnerLink {
   /** Stop following: the owner has ended the turn itself. */
   stop(): void {
     this.over = true;
+    this.readyLine?.destroy();
     this.reader.close();
   }
 }

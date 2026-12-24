@@ -260,7 +260,9 @@ export class JobDispatcher {
 
   /**
    * The host has not answered. It may have been frozen rather than gone, but its inbox keeps delivering what
-   * it was sent, so the fire is not sent again: it is recorded as unconfirmed. A script keeps listening.
+   * it was sent, so the fire is not sent again: it is recorded as unconfirmed. A script keeps listening. A chat
+   * keeps its slot, as one that landed does, until it reports itself finished or the slot's bound: the host
+   * may yet start it, and the next one sent beside it would break the limit.
    */
   private ackDue(id: string): void {
     const f = this.store.get(id);
@@ -271,7 +273,8 @@ export class JobDispatcher {
     );
     if (f.delivery.kind === 'exec') this.listenForResult(f);
     else {
-      this.finish(f);
+      if (f.slot) this.store.update(f, { state: 'running' });
+      else this.finish(f);
       if (f.delivery.sentAs === 'spawn')
         this.chatNotMade(f.delivery.chatId, 'the chat it was for was never confirmed by its host');
     }
