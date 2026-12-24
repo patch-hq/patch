@@ -40,6 +40,8 @@ export interface DictationControls {
   cancel(): void;
   /** Read the recording again after a failure; absent when it cannot be. */
   retry?(): void;
+  /** Let go of a recording that is waiting to be read, keeping its audio on the device for a later take-up. */
+  aside?(): void;
 }
 
 export interface DictationSession {
