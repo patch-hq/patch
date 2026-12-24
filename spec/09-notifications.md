@@ -450,6 +450,8 @@ A turn settling is not always the chat finishing. The chat can settle `idle` whi
 
 So when a `user` turn settles and either holds, the notification is owed rather than sent. It goes out on the next idle frame at which neither holds — whether that frame ends a machine turn (the one that reports a background completion, or a goal continuation) or is the goal being met with no turn at all. A machine turn on its own still never starts a debt, a stop clears one, and a failure clears one. Absent `backgroundTasks` counts as none: it is not a measurement, so it holds nothing back.
 
+A message the user has just sent makes the chat owe a notification once its turn is seen running. Until then an idle frame belongs to the turn before it, which has already been announced, and rings nothing.
+
 ## A turn that failed
 
 A turn that errors out is the same news as one that finishes — the thing the user was waiting on is not coming — so it rings the same doorbell. It fires on the edge into `failed` (`12-error-and-offline.md` § Chat status; from `running`, or a pre-flight failure such as a missing folder), reads `<name> failed: <error>`, and is delivered exactly as § Chat completion is, to the same audience: a `user` turn, not stopped, on a chat that is not archived, deleted, snoozed (§ Snoozed chats), hidden, a special thread, or a job's with `notifyOnComplete: false`. The error is the failure's reason, flattened to one line and cut to 200 characters.
