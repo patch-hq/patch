@@ -516,7 +516,7 @@ describe('a meeting that holds clips', () => {
       const m = make();
       m.start('c1');
       await put(m, 'the first words said', clip(0));
-      await m.end('c1', wants);
+      await m.end('c1', { held: wants });
       expect(m.get('c1')!.status).toBe('ended');
       expect(written(m)).toBe(false);
       await put(m, 'and the second', clip(1));
@@ -528,7 +528,7 @@ describe('a meeting that holds clips', () => {
       const first = make();
       first.start('c1');
       await put(first, 'the first words said', clip(0));
-      await first.end('c1', wants);
+      await first.end('c1', { held: wants });
       const again = make();
       await again.resumeAudio();
       expect(written(again)).toBe(false);
@@ -540,9 +540,9 @@ describe('a meeting that holds clips', () => {
       const m = make();
       m.start('c1');
       await put(m, 'the first words said', clip(0));
-      await m.end('c1', wants);
+      await m.end('c1', { held: wants });
       expect(written(m)).toBe(false);
-      await m.end('c1', {});
+      await m.end('c1', { held: {} });
       await vi.waitFor(() => expect(written(m)).toBe(true));
     });
 
@@ -555,6 +555,70 @@ describe('a meeting that holds clips', () => {
       analyse.mockClear();
       await put(m, 'late', clip(1));
       await vi.waitFor(() => expect(analyse).toHaveBeenCalledTimes(1));
+    });
+  });
+  describe('a control that waited to be sent is placed where it was pressed', () => {
+    it('Pause and Resume pressed offline open and close the stretches at the pressed times, on the surface clock', async () => {
+      const m = make();
+      m.start('c1');
+      // Pressed 20 s and 30 s in, sent an hour later from a clock 5 minutes fast.
+      const skew = 300_000;
+      clock += 3_600_000;
+      const sent = clock + skew;
+      m.pause('c1', m.timeOf({ at: 1_000_000 + 20_000 + skew, sentAt: sent }));
+      m.resume('c1', m.timeOf({ at: 1_000_000 + 30_000 + skew, sentAt: sent }));
+      await put(m, 'x', clip(0, 1_000_000 + 25_000, clock));
+      expect(m.get('c1')!.stretches).toEqual([
+        { from: 1_000_000, to: 1_000_000 + 20_000 },
+        { from: 1_000_000 + 30_000 },
+      ]);
+    });
+
+    it('an End pressed offline ends the meeting at the pressed time, not the arrival', async () => {
+      const m = make();
+      m.start('c1');
+      clock += 3_600_000;
+      await m.end('c1', { at: m.timeOf({ at: 1_000_000 + 45_000, sentAt: clock }) });
+      expect(m.get('c1')!.stretches).toEqual([{ from: 1_000_000, to: 1_000_000 + 45_000 }]);
+    });
+  });
+
+  describe('what the notes wait for is said on the meeting', () => {
+    const wants = { 'cap1/mic': [[0, 1]] as [number, number][] };
+    it('names the clips and the device while it waits, and clears when they come', async () => {
+      const m = make();
+      m.start('c1');
+      await put(m, 'the first words said', clip(0));
+      await m.end('c1', { held: wants, device: 'Pixel' });
+      expect(m.get('c1')!.audio!.waiting).toEqual({ clips: 1, device: 'Pixel' });
+      await put(m, 'and the second', clip(1));
+      await vi.waitFor(() => expect(m.get('c1')!.writeup).toBeTruthy());
+      expect(m.get('c1')!.audio!.waiting).toBeUndefined();
+    });
+
+    it('Finish without (an End with nothing held) finishes the notes and clears the wait', async () => {
+      const m = make();
+      m.start('c1');
+      await put(m, 'the first words said', clip(0));
+      await m.end('c1', { held: wants, device: 'Pixel' });
+      await m.end('c1', { held: {} });
+      await vi.waitFor(() => expect(m.get('c1')!.writeup).toBeTruthy());
+      expect(m.get('c1')!.audio!.waiting).toBeUndefined();
+    });
+  });
+
+  describe('notes the person edited', () => {
+    it('are not written over by audio that arrives late, but Regenerate replaces them', async () => {
+      const m = make();
+      m.start('c1');
+      await put(m, 'the first words said', clip(0));
+      await m.end('c1');
+      m.setWriteup('c1', { title: 'mine', sections: [] });
+      await put(m, 'a late clip of words', clip(1));
+      await vi.waitFor(() => expect(analyse).toHaveBeenCalledTimes(2));
+      expect(m.get('c1')!.writeup!.title).toBe('mine');
+      await m.regenerateWriteup('c1');
+      expect(m.get('c1')!.writeup!.title).toBe('t');
     });
   });
 });

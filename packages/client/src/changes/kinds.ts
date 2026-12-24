@@ -89,7 +89,17 @@ export const changeKinds = {
    */
   'meeting.control': kind<Omit<MeetingControlRequestEvent, 'type'>>({
     lane: (b) => `${b.chatId}/meeting`,
-    send: (b, signal, id) => frame(id, { type: 'meeting.control_request', ...b }, signal),
+    // `at` is when the button was pressed; `sentAt` is this clock when it leaves, so the host can place the press on its own.
+    send: (b, signal, id) =>
+      frame(
+        id,
+        {
+          type: 'meeting.control_request',
+          ...b,
+          ...(b.at !== undefined ? { sentAt: Date.now() } : {}),
+        },
+        signal,
+      ),
   }),
   /** Read the clips a host holds that could not be read; the newest ask is the only one that matters. */
   'meeting.audioRetry': kind<{ chatId: string }>({

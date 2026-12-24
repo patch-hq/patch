@@ -237,7 +237,7 @@ function clipRefused(err: unknown): boolean {
 /** The meeting stopped running at `t`. */
 function closeStretch(state: MeetingState, t: number): void {
   const last = state.stretches?.[state.stretches.length - 1];
-  if (last && last.to === undefined) last.to = t;
+  if (last && last.to === undefined) last.to = Math.max(last.from, t);
 }
 
 /** The meeting is running again from `t`. */
@@ -354,6 +354,10 @@ interface Runtime {
   retry: Promise<void>;
   /** The clips an End is waiting for (by `capture/lane`), until the host holds them all: only then are the notes finished. */
   endWaits: Record<string, Ranges> | undefined;
+  /** The device that holds the clips an End waits for, for the meeting to say so. */
+  endDevice: string | undefined;
+  /** The write-up is the person's own words: late audio never writes over it (only Regenerate does). */
+  writeupMine: boolean;
   /** A pass over late lines is queued or running. */
   finishing: boolean;
 }
@@ -490,12 +494,20 @@ export class MeetingManager {
 
   // ---- controls ----
 
-  start(chatId: string, settings?: MeetingSettings): void {
+  /** When a control pressed at `at` on a surface whose clock said `sentAt` as it sent happened, on this host's clock. */
+  timeOf(e: { at?: number; sentAt?: number }): number | undefined {
+    return e.at !== undefined && e.sentAt !== undefined
+      ? e.at + (this.now() - e.sentAt)
+      : undefined;
+  }
+
+  /** `at`: when it was pressed (host clock), for a start that waited in a surface's outbox; otherwise now. */
+  start(chatId: string, settings?: MeetingSettings, at?: number): void {
     const existing = this.load(chatId);
     if (existing && existing.state.status !== 'ended') {
       throw new MeetingError(`chat ${chatId} already has a ${existing.state.status} meeting`);
     }
-    const t = this.now();
+    const t = at ?? this.now();
     const rt: Runtime = {
       state: {
         status: 'live',
@@ -533,6 +545,8 @@ export class MeetingManager {
       backlogOn: { mic: false, system: false },
       retry: Promise.resolve(),
       endWaits: undefined,
+      endDevice: undefined,
+      writeupMine: false,
       finishing: false,
     };
     this.runtimes.set(chatId, rt);
@@ -556,9 +570,9 @@ export class MeetingManager {
     this.commit(chatId, rt);
   }
 
-  pause(chatId: string): void {
+  pause(chatId: string, at?: number): void {
     const rt = this.requireStatus(chatId, 'live');
-    const t = this.now();
+    const t = at ?? this.now();
     rt.state.elapsedBaseMs = meetingElapsedMs(rt.state, t);
     delete rt.state.resumedAt;
     rt.state.status = 'paused';
@@ -568,7 +582,7 @@ export class MeetingManager {
   }
 
   /** Resumes a paused meeting, or reopens one that has ended (its write-up stays until it ends again). */
-  resume(chatId: string): void {
+  resume(chatId: string, at?: number): void {
     const rt = this.load(chatId);
     if (!rt) throw new MeetingError(`chat ${chatId} has no meeting`);
     if (rt.state.status === 'live') {
@@ -576,8 +590,9 @@ export class MeetingManager {
     }
     delete rt.state.endedAt;
     rt.endWaits = undefined;
+    rt.endDevice = undefined;
     rt.state.status = 'live';
-    rt.state.resumedAt = this.now();
+    rt.state.resumedAt = at ?? this.now();
     openStretch(rt.state, rt.state.resumedAt);
     this.armTimer(chatId, rt);
     this.commit(chatId, rt);
@@ -588,7 +603,11 @@ export class MeetingManager {
    * held), the notes wait until the host holds every one of them, however long that takes; the meeting is ended at
    * once. An End sent again for a meeting still waiting replaces the list.
    */
-  async end(chatId: string, held?: Record<string, Ranges>): Promise<void> {
+  async end(
+    chatId: string,
+    o: { held?: Record<string, Ranges>; at?: number; device?: string } = {},
+  ): Promise<void> {
+    const { held } = o;
     const rt = this.load(chatId);
     if (rt && rt.state.status === 'ended' && held !== undefined) {
       // An End sent again with a list: it replaces the one the notes are waiting on, and is nothing if they are not.
@@ -600,27 +619,29 @@ export class MeetingManager {
     if (!rt || rt.state.status === 'ended') {
       throw new MeetingError(`chat ${chatId} has no meeting to end`);
     }
-    const t = this.now();
+    const t = o.at ?? this.now();
     rt.state.elapsedBaseMs = meetingElapsedMs(rt.state, t);
     delete rt.state.resumedAt;
     rt.state.status = 'ended';
     rt.state.endedAt = t;
     closeStretch(rt.state, t);
     this.disarmTimer(rt);
-    if (held !== undefined) rt.endWaits = held;
+    if (held !== undefined) {
+      rt.endWaits = held;
+      rt.endDevice = o.device;
+    }
     this.commit(chatId, rt);
     if (held !== undefined) return this.maybeFinish(chatId, rt);
     await this.finish(chatId, rt, true);
   }
 
-  /** Whether the host holds every clip in `wanted`. */
-  private holdsAll(rt: Runtime, wanted: Record<string, Ranges>): boolean {
-    return Object.entries(wanted).every(([key, ranges]) =>
-      ranges.every(([a, b]) => {
-        for (let n = a; n <= b; n++) if (!hasSeq(rt.state.audio?.received[key], n)) return false;
-        return true;
-      }),
-    );
+  /** How many of the clips in `wanted` the host does not hold yet. */
+  private missing(rt: Runtime, wanted: Record<string, Ranges>): number {
+    let n = 0;
+    for (const [key, ranges] of Object.entries(wanted))
+      for (const [a, b] of ranges)
+        for (let s = a; s <= b; s++) if (!hasSeq(rt.state.audio?.received[key], s)) n++;
+    return n;
   }
 
   /**
@@ -630,8 +651,9 @@ export class MeetingManager {
   private maybeFinish(chatId: string, rt: Runtime): Promise<void> {
     if (rt.state.status !== 'ended') return Promise.resolve();
     if (rt.endWaits) {
-      if (!this.holdsAll(rt, rt.endWaits)) return Promise.resolve();
+      if (this.missing(rt, rt.endWaits) > 0) return Promise.resolve();
       rt.endWaits = undefined;
+      rt.endDevice = undefined;
       return this.finish(chatId, rt, true);
     }
     if (rt.finishing) return Promise.resolve();
@@ -647,7 +669,8 @@ export class MeetingManager {
     await this.enqueue(rt, async () => {
       if (!always && rt.analysedUpTo >= rt.state.transcript.length) return;
       await this.analyse(chatId, rt, true);
-      await this.writeUp(chatId, rt);
+      // A write-up the person has edited is theirs: audio that comes late never writes over it (Regenerate does).
+      if (!rt.writeupMine) await this.writeUp(chatId, rt);
     });
   }
 
@@ -671,6 +694,7 @@ export class MeetingManager {
   /** Writes the final write-up again from the transcript and My notes as they are now. */
   async regenerateWriteup(chatId: string): Promise<void> {
     const rt = this.requireStatus(chatId, 'ended');
+    rt.writeupMine = false;
     await this.enqueue(rt, () => this.writeUp(chatId, rt));
   }
 
@@ -679,6 +703,7 @@ export class MeetingManager {
     const rt = this.load(chatId);
     if (!rt) throw new MeetingError(`chat ${chatId} has no meeting`);
     rt.state.writeup = MeetingWriteup.parse(writeup);
+    rt.writeupMine = true;
     this.commit(chatId, rt);
   }
 
@@ -1668,6 +1693,8 @@ export class MeetingManager {
       researchedUpTo?: number;
       readClips?: Record<string, Ranges>;
       endWaits?: Record<string, Ranges>;
+      endDevice?: string;
+      writeupMine?: boolean;
     };
     const state = MeetingState.parse(parsed.state);
     const rt: Runtime = {
@@ -1689,10 +1716,14 @@ export class MeetingManager {
       backlogOn: { mic: false, system: false },
       retry: Promise.resolve(),
       endWaits: undefined,
+      endDevice: undefined,
+      writeupMine: false,
       finishing: false,
     };
     rt.read = parsed.readClips ?? {};
     rt.endWaits = parsed.endWaits;
+    rt.endDevice = parsed.endDevice;
+    rt.writeupMine = parsed.writeupMine ?? false;
     // This host keeps clips: it says so on every meeting it holds.
     rt.state.audio ??= { received: {}, failed: 0 };
     rt.state.audio.failed = 0;
@@ -1725,6 +1756,13 @@ export class MeetingManager {
     const unanalysed = rt.state.transcript.slice(rt.analysedUpTo);
     const text = unanalysed.map((l) => l.text).join(' ');
     rt.state.live = rt.state.status === 'ended' || text === '' ? null : text.slice(-MAX_LIVE_CHARS);
+    // What the notes are still waiting for is on the state, for every surface that shows the meeting.
+    if (rt.state.audio) {
+      const clips = rt.endWaits ? this.missing(rt, rt.endWaits) : 0;
+      if (clips > 0) {
+        rt.state.audio.waiting = { clips, ...(rt.endDevice ? { device: rt.endDevice } : {}) };
+      } else delete rt.state.audio.waiting;
+    }
     const f = this.file(chatId);
     const tmp = `${f}.tmp`;
     writeFileSync(
@@ -1736,6 +1774,8 @@ export class MeetingManager {
         researchedUpTo: rt.researchedUpTo,
         readClips: rt.read,
         ...(rt.endWaits ? { endWaits: rt.endWaits } : {}),
+        ...(rt.endDevice ? { endDevice: rt.endDevice } : {}),
+        ...(rt.writeupMine ? { writeupMine: true } : {}),
       }),
     );
     renameSync(tmp, f);

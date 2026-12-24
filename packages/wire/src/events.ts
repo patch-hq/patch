@@ -6186,6 +6186,15 @@ export const MeetingControlRequestEvent = z
     held: z
       .record(z.string(), z.array(z.tuple([z.number().int().min(0), z.number().int().min(0)])))
       .optional(),
+    /** With `end` and `held`: which device holds them, so the meeting can say what its notes are waiting for. */
+    device: z.string().min(1).optional(),
+    /**
+     * With `start`, `pause`, `resume` and `end`: when the person pressed it (the surface's clock) and what that clock
+     * said as the frame was sent. A control that waited in the outbox takes effect when it was pressed, read on the
+     * host's clock by the difference, as a clip's capture time is. Both or neither.
+     */
+    at: z.number().int().positive().optional(),
+    sentAt: z.number().int().positive().optional(),
   })
   .strict();
 export type MeetingControlRequestEvent = z.infer<typeof MeetingControlRequestEvent>;

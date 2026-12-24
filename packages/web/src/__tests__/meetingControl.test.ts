@@ -12,6 +12,7 @@ import {
   setMeetingEngine,
   getRecordRaw,
   setRecordRaw,
+  pauseMeeting,
 } from '../lib/meetingControl.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
@@ -120,5 +121,16 @@ describe('opt-in raw recording', () => {
       }),
     );
     expect(useMeetingStore.getState().capturingChatId).toBeNull();
+  });
+});
+
+describe('a control keeps the time it was pressed', () => {
+  it('Pause carries the time of the press, however long it waits in the queue', () => {
+    const before = Date.now();
+    pauseMeeting('c1');
+    expect(controls()).toEqual([
+      expect.objectContaining({ action: 'pause', at: expect.any(Number) }),
+    ]);
+    expect((controls()[0] as { at: number }).at).toBeGreaterThanOrEqual(before);
   });
 });
