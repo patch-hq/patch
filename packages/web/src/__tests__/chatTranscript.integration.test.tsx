@@ -229,7 +229,7 @@ beforeEach(() => {
   usePresenceStore.setState({
     connection: 'offline',
     hostOnline: false,
-    accountId: null,
+    accountId: 'test-account',
     surfaceId: null,
     hosts: {},
   });
@@ -317,6 +317,7 @@ describe('integration: voice-note full loop (the bug)', () => {
       'c1',
       { name: 'voice-note.wav', source: expect.any(Blob) },
       '',
+      expect.any(String),
     );
 
     // THE ASSERTION: the transcribed user turn renders in the transcript.

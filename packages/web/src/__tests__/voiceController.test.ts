@@ -52,8 +52,15 @@ import {
 import { CALL_RESUME_DELAYS_MS } from '@patch/wire/call-line';
 import { CALL_RESUME_WINDOW_MS } from '@patch/wire/audio';
 import { useVoiceStore } from '../stores/voiceStore.js';
+import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { startDirectCall } from '../lib/direct/directCall.js';
-import { callCommands, useChatStore, usePreferencesStore, requirePreferences } from '@patch/client';
+import {
+  callCommands,
+  useChatStore,
+  usePreferencesStore,
+  usePresenceStore,
+  requirePreferences,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { useVoicePickerStore } from '../stores/voicePickerStore.js';
@@ -132,6 +139,7 @@ async function up(...args: Parameters<typeof startVoiceCall>): Promise<void> {
 
 describe('voiceController', () => {
   beforeEach(() => {
+    usePresenceStore.setState({ accountId: 'test-account' });
     endSpy = vi.fn();
     muteSpy = vi.fn();
     recStopSpy = vi.fn();
@@ -287,6 +295,7 @@ describe('voiceController', () => {
       'c1',
       { name: 'voice-note.wav', source: expect.any(Blob) },
       '',
+      expect.any(String),
     );
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     const echoed = tl.find((e) => e.role === 'user' && e.content === 'buy oat milk');
@@ -358,7 +367,8 @@ describe('voiceController', () => {
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl.some((e) => e.transcribing === true)).toBe(false);
     expect(tl.some((e) => e.role === 'user')).toBe(false);
-    expect(useUiStore.getState().errors[0]?.message).toBe('Voice note failed');
+    // The note is kept on the device, waiting with Retry and Discard.
+    expect(useDictationSessionStore.getState().session?.error).toBe('Not sent: groq 500');
   });
 
   it('sendVoiceNote does NOT echo an empty/whitespace-only returned transcript', async () => {
@@ -371,13 +381,13 @@ describe('voiceController', () => {
     expect(useVoiceStore.getState().note).toBeNull();
   });
 
-  it('a failed upload surfaces a toast and clears the note (NO silent drop)', async () => {
+  it('a failed upload keeps the note waiting on the device and clears the overlay (NO silent drop)', async () => {
     useUiStore.getState().clearToasts();
     voiceNoteSpy.mockRejectedValue(new Error('groq 500'));
     await startVoiceNote('c1', 'ptt');
     await sendVoiceNote();
     expect(useVoiceStore.getState().note).toBeNull();
-    expect(useUiStore.getState().errors[0]?.message).toBe('Voice note failed');
+    expect(useDictationSessionStore.getState().session?.phase).toBe('error');
   });
 
   it('a failed recorder start surfaces a toast and clears the note', async () => {

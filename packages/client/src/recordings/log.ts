@@ -5,6 +5,32 @@
 /** One second of 16 kHz audio: the most a kill can lose. */
 export const BLOCK_SAMPLES = 16_000;
 
+/**
+ * A voice note kept as a recording: its clip (a whole file, not 16 kHz audio) is stored as bytes, and these facts say how
+ * to send it. `localId` is minted once and sent with every try, so the host takes the turn once however often it is sent.
+ */
+export interface NoteFacts {
+  localId: string;
+  chatId: string;
+  /** Text typed into the composer before the note, which leads the turn. */
+  prefix: string;
+  format: 'wav' | 'm4a';
+  /** The clip's length in bytes; the stored audio is padded to whole samples. */
+  bytes: number;
+}
+
+/** A clip's bytes as the samples the store keeps. */
+export function bytesToSamples(bytes: Uint8Array): Int16Array {
+  const padded = new Uint8Array(bytes.length + (bytes.length % 2));
+  padded.set(bytes);
+  return new Int16Array(padded.buffer);
+}
+
+/** The first `length` bytes of stored samples: the clip, without its padding. */
+export function samplesToBytes(samples: Int16Array, length: number): Uint8Array {
+  return new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength).slice(0, length);
+}
+
 export interface RecordingMeta<T = unknown> {
   id: string;
   accountId: string;
@@ -15,6 +41,8 @@ export interface RecordingMeta<T = unknown> {
   sendAfter: boolean;
   /** The words have been put where they go; a launch that finds this only removes the audio, so they never land twice. */
   landed: boolean;
+  /** Set when this is a voice note rather than a dictation: sent as a note, removed when the server has it. */
+  note?: NoteFacts;
 }
 
 /** The device's storage for recordings; a surface supplies one (files on the phone, IndexedDB on the web). */
