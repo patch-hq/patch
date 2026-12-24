@@ -59,7 +59,7 @@ describe('deliveryStateOf', () => {
     });
     expect(deliveryStateOf(turn(), false, null, null, later)).toMatchObject({
       phase: 'notSent',
-      line: 'Not sent: not sent within an hour',
+      line: 'Not sent within an hour',
     });
   });
 
@@ -129,7 +129,7 @@ describe('deliveryStateOf', () => {
     const old = turn({ at: (now - 2 * 60 * 60 * 1000) * 1000 });
     expect(deliveryStateOf(old, false, null, null, now)).toMatchObject({
       phase: 'notSent',
-      line: 'Not sent: not sent within an hour',
+      line: 'Not sent within an hour',
     });
   });
 

@@ -2,7 +2,7 @@ import type { AttachmentRef, ChatInputEvent, McpAppRef } from '@patch/wire';
 
 /** How long a change the phone still owns waits to reach the server before it is shown as not sent. */
 export const HOLD_MS = 60 * 60 * 1000;
-export const NOT_SENT_IN_AN_HOUR = 'not sent within an hour';
+export const NOT_SENT_IN_AN_HOUR = 'Not sent within an hour';
 export const NOT_CONFIRMED_IN_AN_HOUR = 'Not confirmed within an hour';
 
 export interface OutboxFile {
@@ -135,11 +135,13 @@ export function notSentReason(entry: QueueEntry, now = Date.now()): string | nul
   return entry.handedAt === undefined ? NOT_SENT_IN_AN_HOUR : NOT_CONFIRMED_IN_AN_HOUR;
 }
 
-/** The whole line under an entry that is not sent: a refusal says why; an hour that ran out after it was handed over says only that it was not confirmed. */
+/** The whole line under an entry that is not sent: a refusal says why; an hour that ran out says only that, as it was not sent or not confirmed. */
 export function notSentText(entry: QueueEntry, now = Date.now()): string | null {
   const reason = notSentReason(entry, now);
   if (reason === null) return null;
-  return reason === NOT_CONFIRMED_IN_AN_HOUR ? reason : `Not sent: ${reason}`;
+  return reason === NOT_CONFIRMED_IN_AN_HOUR || reason === NOT_SENT_IN_AN_HOUR
+    ? reason
+    : `Not sent: ${reason}`;
 }
 
 export interface QueueStats {

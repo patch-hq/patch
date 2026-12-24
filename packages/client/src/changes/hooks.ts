@@ -3,7 +3,7 @@ import { outbox } from '../delivery/outbox.js';
 import type { ChatRow } from '../chat/row.js';
 import {
   phaseOf,
-  notSentReason,
+  notSentText,
   notSentDetail,
   type OutboxPhase,
   type QueueEntry,
@@ -42,8 +42,8 @@ export function useQueueStats(): QueueStats {
 export interface ChangeView {
   entry: QueueEntry;
   phase: OutboxPhase;
-  /** Why it is not sent: the server's refusal, or that its hour ran out. */
-  reason: string | null;
+  /** The whole line saying why it is not sent: the server's refusal, or that its hour ran out. */
+  line: string | null;
   /** What the server said, for a Details line; never the reason. */
   detail: string | null;
 }
@@ -61,7 +61,7 @@ export function useLaneChanges(lane: string): ChangeView[] {
       .map((entry) => ({
         entry,
         phase: phaseOf(entry, now),
-        reason: notSentReason(entry, now),
+        line: notSentText(entry, now),
         detail: notSentDetail(entry),
       }));
   }, [v, lane, stats]);

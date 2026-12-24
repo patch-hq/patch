@@ -155,7 +155,7 @@ export function NotSentChanges({ lane }: { lane: string }): JSX.Element | null {
           key={c.entry.localId}
           lane={lane}
           localId={c.entry.localId}
-          text={c.reason === null ? null : `Not sent: ${c.reason}`}
+          text={c.line}
           detail={c.detail}
           what={c.entry.kind === 'change' ? CHANGE_LABEL[c.entry.name] : undefined}
         />
