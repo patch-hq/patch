@@ -288,6 +288,26 @@ describe('host hello brings a stale host in step', () => {
     }
   });
 
+  it('Update everything leaves the hosts until the server has the newest release', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    publish(VERSION);
+    writeFileSync(
+      join(downloads, 'release-available.json'),
+      JSON.stringify({ tag: 'dev-999.0.0', version: '999.0.0', seenAt: '2026-12-24T00:00:00Z' }),
+    );
+    const c = await connectHost(MIN_SUPPORTED_HOST_VERSION, { autoUpdateHosts: false });
+    try {
+      await c.report();
+      expect(await c.updateEverything()).toBe(202);
+      vi.advanceTimersByTime(30_000);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(c.frames.filter((f) => f.startsWith('host.update'))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      await c.close();
+    }
+  });
+
   it('sends nothing to a host already on the server version', async () => {
     publish(VERSION);
     const c = await connectHost(VERSION);
