@@ -353,6 +353,11 @@ export const MeetingAudioLedger = z
     ),
     /** Clips the host holds whose words are not in the record yet because reading them failed; they are read again. */
     failed: z.number().int().min(0),
+    /** The meeting has ended but its notes wait for audio a device still holds: how many clips, and on which device. */
+    waiting: z
+      .object({ clips: z.number().int().min(1), device: z.string().min(1).optional() })
+      .strict()
+      .optional(),
   })
   .strict();
 export type MeetingAudioLedger = z.infer<typeof MeetingAudioLedger>;
