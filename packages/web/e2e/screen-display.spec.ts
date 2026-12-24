@@ -1273,7 +1273,7 @@ for (const [way, size] of [
     const box = (await page.locator('iframe[title="Christmas plan"]').boundingBox())!;
     expect((box.width * box.height) / (size.width * size.height)).toBeGreaterThan(0.84);
 
-    // The last exchange floats over it from the Chat button. A swipe takes a message away, and a tap goes to the chat.
+    // The last answer floats over it from the Chat button. A swipe takes a message away, and a tap goes to the chat.
     await frame.getByLabel('Baste').check();
     await expect(page.locator('.av .clock')).toHaveText(/^\d\d:\d\d$/);
     const chat = page.getByRole('button', { name: 'Chat', exact: true });
@@ -1281,7 +1281,7 @@ for (const [way, size] of [
     await expect(said).toBeHidden();
     await chat.click();
     await expect(said).toBeVisible();
-    await expect(said.locator('.m')).toHaveText(['Make me a plan', 'Done.']);
+    await expect(said.locator('.m')).toHaveText(['Done.']);
     await page.screenshot({ path: info.outputPath('said.png') });
     const swipe = async (text: string): Promise<void> => {
       const m = (await said.getByText(text).boundingBox())!;
@@ -1292,9 +1292,6 @@ for (const [way, size] of [
       await page.mouse.up();
     };
     await swipe('Done.');
-    await expect(said.getByText('Done.')).toBeHidden();
-    await expect(said.getByText('Make me a plan')).toBeVisible();
-    await swipe('Make me a plan');
     await expect(said).toBeHidden();
     await chat.click();
     await said.getByText('Done.').click();
@@ -1304,6 +1301,15 @@ for (const [way, size] of [
 
     // A new answer shows by itself, then fades and marks the button for whoever missed it.
     await expect(chat).not.toHaveClass(/fresh/);
+    // What the user sent does not pop up, whichever device it was sent from.
+    s.account.push({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 3,
+      ts: Date.now(),
+      role: 'user',
+      content: 'What now?',
+    });
     s.account.push({
       type: 'chat.message',
       chatId: 'c1',
@@ -1312,7 +1318,8 @@ for (const [way, size] of [
       role: 'assistant',
       content: 'Turn the potatoes.',
     });
-    await expect(said.getByText('Turn the potatoes.')).toBeVisible();
+    await expect(said.locator('.m')).toHaveText(['Turn the potatoes.']);
+    await expect(said).toBeVisible();
     await expect(said).toBeHidden({ timeout: 20_000 });
     await expect(chat).toHaveClass(/fresh/);
     await chat.click();

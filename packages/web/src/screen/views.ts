@@ -589,7 +589,7 @@ export interface ArtifactProps {
   back(): void;
   /** How to talk to the chat that made it, or the talking under way. */
   foot: ChatFoot;
-  /** The last thing said each way, and what is being heard. */
+  /** The chat's newest answer, and what is being heard. */
   said: readonly Line[];
   clock(now: number): string;
 }

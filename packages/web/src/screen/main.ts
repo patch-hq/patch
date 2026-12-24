@@ -34,7 +34,7 @@ import {
   groupForScreen,
   inOrderOf,
   type ScreenChats,
-  lastSaid,
+  newestAnswer,
   threadItems,
   type ChatArtifact,
 } from './chats.js';
@@ -783,7 +783,7 @@ function artifactProps(chatId: string): ArtifactProps {
   return {
     back: () => go({ at: 'chat', chatId }),
     foot,
-    said: foot.kind === 'dictating' ? heard : [...lastSaid(items), ...heard].slice(-2),
+    said: foot.kind === 'dictating' ? heard : [...newestAnswer(items), ...heard],
     clock: (n) => clockText(new Date(n)).time,
   };
 }

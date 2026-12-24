@@ -169,14 +169,10 @@ export function callTurns(
   return shown;
 }
 
-/** The last thing the user said and the chat's newest answer to it. */
-export function lastSaid(
+/** The chat's newest answer. What the user sent does not pop up: they know what they said. */
+export function newestAnswer(
   items: readonly ThreadItem[],
-): { key: string; you: boolean; text: string }[] {
-  const said = items.filter((i) => i.kind === 'me' || i.kind === 'agent');
-  const me = said.map((i) => i.kind).lastIndexOf('me');
-  const answer = said.slice(me + 1).at(-1);
-  return [said[me], answer]
-    .filter((i) => i !== undefined)
-    .map((i) => ({ key: i.key, you: i.kind === 'me', text: i.text }));
+): { key: string; you: false; text: string }[] {
+  const last = items.filter((i) => i.kind === 'agent').at(-1);
+  return last ? [{ key: last.key, you: false, text: last.text }] : [];
 }
