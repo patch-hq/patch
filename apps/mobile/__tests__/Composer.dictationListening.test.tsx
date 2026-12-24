@@ -370,7 +370,7 @@ describe('Composer — a phone with no room', () => {
     const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
     await actAsync(() => mic(r)['onPress']!());
     expect(finish).toHaveBeenCalledWith(false);
-    expect(toastText(useUiStore.getState().errors.at(-1)!)).toContain('Not enough space to record');
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toContain('No space to record');
     expect(queryHost(r.root, byTestId('dictation-level'))).toBeNull();
   });
 });
