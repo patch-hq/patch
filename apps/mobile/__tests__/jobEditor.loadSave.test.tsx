@@ -207,6 +207,20 @@ describe('JobEditor — create vs edit mode', () => {
     expect(patchJobSpy.mock.calls[0]?.slice(0, 2)).toEqual(['job-1', { name: 'Renamed' }]);
   });
 
+  it('loads a job whose list row carries latestRun and nextFireAt', async () => {
+    __setLocalSearchParams({ id: 'job-1' });
+    storedJob.mockResolvedValue({
+      ...baseJob,
+      latestRun: { ts: 1, status: 'ok' },
+      nextFireAt: 1_800_000_000_000,
+    });
+    const r = renderRN(<JobEditor />);
+    await flush();
+    expect(__getLastAlert()).toBeNull();
+    expect(findHost(r.root, byTestId('job-name')).props.value).toBe('Nightly digest');
+    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(0);
+  });
+
   it('prefills the natural-language schedule text via describeCron for a loaded cron job', async () => {
     __setLocalSearchParams({ id: 'job-1' });
     storedJob.mockResolvedValue(baseJob);
