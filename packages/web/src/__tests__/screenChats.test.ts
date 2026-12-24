@@ -6,6 +6,7 @@ import {
   callTurns,
   chatArtifacts,
   groupForScreen,
+  inOrderOf,
   stateLabel,
   stateOf,
   threadItems,
@@ -34,6 +35,22 @@ function row(chatId: string, over: Partial<ChatRow> & { state?: string } = {}): 
     ...rest,
   } as unknown as ChatRow;
 }
+
+describe('inOrderOf', () => {
+  it('keeps the order shown; only a chat that changes group moves, to the end of the new one', () => {
+    const at = (id: string, lastUpdated: number, state = 'idle') => row(id, { lastUpdated, state });
+    const was = groupForScreen([at('a', 3), at('b', 2), at('c', 1), at('w', 1, 'running')]);
+    const now = groupForScreen([
+      at('a', 3),
+      at('b', 9, 'running'),
+      at('c', 8),
+      at('w', 1, 'running'),
+    ]);
+    const g = inOrderOf(was, now);
+    expect(g.idle.map((r) => r.chatId)).toEqual(['a', 'c']);
+    expect(g.working.map((r) => r.chatId)).toEqual(['w', 'b']);
+  });
+});
 
 describe('groupForScreen', () => {
   it('puts chats waiting on the user first, then working, then idle', () => {
