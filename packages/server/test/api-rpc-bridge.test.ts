@@ -11,6 +11,8 @@ import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { isRelayablePath } from '../src/api-rpc-bridge.js';
+import { buildControl } from '../../host/src/control/app.js';
+import { testControlDeps } from '../../host/test/helpers/controlDeps.js';
 
 type Res = Extract<WireEvent, { type: 'patch.api.response' }>;
 let n = 0;
@@ -23,6 +25,47 @@ describe('isRelayablePath: chat rename and pin', () => {
   it('still refuses other chat paths', () => {
     expect(isRelayablePath('/api/chats/c1/delete')).toBe(false);
     expect(isRelayablePath('/api/chats/c1/rename/extra')).toBe(false);
+  });
+});
+
+describe('chat commands for a chat on another host', () => {
+  it('the paths a host really asks for are all ones the server runs, and snoozing is not', async () => {
+    const asked: string[] = [];
+    const app = await buildControl(
+      testControlDeps({
+        localKey: 'k',
+        daemon: { chatState: { resolve: () => undefined, get: () => undefined } } as never,
+        serverApi: async ({ path }) => {
+          asked.push(path);
+          return isRelayablePath(path)
+            ? { status: 200, body: { ok: true, continued: true } }
+            : { status: 403, body: { error: 'path_not_relayable' } };
+        },
+      }),
+    );
+    const post = (action: string, payload: object = {}) =>
+      app.inject({
+        method: 'POST',
+        url: `/chats/far-chat/${action}`,
+        headers: { authorization: 'Bearer k' },
+        payload,
+      });
+    try {
+      for (const [action, body] of [
+        ['resume-now', {}],
+        ['continue-turn', {}],
+        ['model', { model: 'm' }],
+        ['archive', { archived: true }],
+      ] as const) {
+        expect((await post(action, body)).statusCode, action).toBe(200);
+      }
+      expect(asked).toHaveLength(4);
+      expect((await post('snooze', { snoozedUntil: null })).statusCode).toBe(404);
+      expect(asked).toHaveLength(4);
+    } finally {
+      await app.close();
+    }
+    expect(isRelayablePath('/api/chats/far-chat/snooze')).toBe(false);
   });
 });
 

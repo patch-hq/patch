@@ -49,14 +49,20 @@ export function isRelayablePath(path: string): boolean {
   if (bare === '/api/auth/me') return true;
   // `patch hosts add` from a host machine: the same join code the app's Add host mints.
   if (bare === '/api/auth/daemon/join/start') return true;
-  // A chat on another machine is archived, hidden, moved, renamed or pinned
-  // through the server, which forwards to its owner: the chat ops a host's CLI
+  // A chat on another machine is archived, hidden, moved, renamed, pinned, resumed,
+  // continued or given another model through the server, which forwards to its owner: the chat ops a host's CLI
   // relays (stop/send have their own host-to-host path). The account-wide chat
-  // list is how the CLI turns a name or id prefix into a chat id for those.
+  // list is how the CLI turns a name or id prefix into a chat id for those. Snoozing is
+  // not one of them: `patch.snooze` does it, behind the account's Let agents control chats.
   if (bare === '/api/chats') return true;
   // spec/09 § `patch_report` — the agent's report, the chat named by the host.
   if (bare === '/api/reports/agent') return true;
-  if (/^\/api\/chats\/[^/]+\/(archive|hide|move|rename|pin)$/.test(bare)) return true;
+  if (
+    /^\/api\/chats\/[^/]+\/(archive|hide|move|rename|pin|resume-now|continue-turn|model)$/.test(
+      bare,
+    )
+  )
+    return true;
   // An agent lists and archives its own chat's artifacts (`patch_artifact_list` / `patch_artifact_archive`).
   // `patch_manager`: read the Manager's row (is it disabled) and switch it on or off. The Manager only, no other chat.
   if (bare === '/api/chats/thread_manager' || bare === '/api/chats/thread_manager/disable')
