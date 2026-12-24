@@ -88,8 +88,6 @@ if (!root) throw new Error('#root missing');
 initWindowChrome();
 flushFilesOnLeave();
 markUnsavedFiles();
-// The saved layout and the URL are read once, here; after this the layout is the only state.
-bootLayout();
 
 // Render the call sounds now, so the first press of a call button has one ready
 // to start in its own task.
@@ -127,6 +125,9 @@ async function start(): Promise<void> {
   if (handed !== null) await pairCredential(handed);
   else maybeAcceptDevCredential();
   recordOwner();
+  // The saved layout and the URL are read once, here; after this the layout is the only state. It writes the
+  // address, so a credential in the address is taken first.
+  bootLayout();
 }
 
 start().then(
