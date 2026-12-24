@@ -857,11 +857,17 @@ describe('chat voice glue', () => {
     glue.releaseCall('call-9', 'Third chat');
     expect(lines()).toHaveLength(2);
 
+    // Taken, then given up by the server: it says the call never came, not that it went on.
+    await take();
+    glue.releaseCall('call-9', 'another chat', true);
+    expect(lines().at(-1)).toBe('[call] Call did not switch here');
+    expect(lines()).toHaveLength(4);
+
     // Refused with nothing changed: a chat that is not here, and a chat already on a call.
     await expect(take({ chatId: 'nowhere' })).rejects.toThrow('not here any more');
     openCall('call-2', chatId, null);
     await expect(take()).rejects.toThrow('on a call already');
-    expect(lines()).toHaveLength(2);
+    expect(lines()).toHaveLength(4);
   });
 
   it('move call: a take the server gave up on while it was being prepared does nothing', async () => {

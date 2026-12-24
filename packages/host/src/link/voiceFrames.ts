@@ -193,7 +193,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
           },
         );
       },
-      'call.release': (event) => chatVoice.releaseCall(event.callId, event.toName),
+      'call.release': (event) => chatVoice.releaseCall(event.callId, event.toName, event.abandoned),
       'patch.call_action': (event, sender) => {
         const answer = (
           outcome: Pick<PatchCallActionResponseEvent, 'ok' | 'outcome' | 'error'>,
