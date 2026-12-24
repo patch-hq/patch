@@ -58,6 +58,11 @@ export function buildUpdatesArea(
 
   const hostsBehind = (): AuthOkHost[] =>
     hub.hosts().filter((h) => h.online && h.host && isNewer(VERSION, h.host.hostVersion));
+  /** Hosts wait while a newer release is still to reach the server: a host told to update would go past it. */
+  const serverFirst = (): boolean => {
+    const available = readAvailableRelease(downloads.dir)?.version ?? null;
+    return available !== null && isNewer(available, VERSION);
+  };
   const tellToUpdate = (hosts: AuthOkHost[]): void => {
     for (const { hostId } of hosts) {
       hostLink.sendTo(hostId, UPDATE_ALL_SURFACE_ID, { type: 'host.update', hostId });
@@ -72,14 +77,12 @@ export function buildUpdatesArea(
       log.info({ running: VERSION }, 'update everything requested');
       updateControl.requestUpdateAll();
       // Asking again is also what retries a host whose update failed.
-      tellToUpdate(hostsBehind());
+      if (!serverFirst()) tellToUpdate(hostsBehind());
       return reply.code(202).send({ ok: true });
     }),
   );
   const updateAllDone = setInterval(() => {
-    if (!updateControl.updateAllPending()) return;
-    const available = readAvailableRelease(downloads.dir)?.version ?? null;
-    if (available && isNewer(available, VERSION)) return;
+    if (!updateControl.updateAllPending() || serverFirst()) return;
     const waiting = hostsBehind().filter((h) => h.host?.updateRefused === undefined);
     if (waiting.length > 0) {
       tellToUpdate(waiting);
