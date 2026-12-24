@@ -53,7 +53,7 @@ describe('meeting speaker names (desktop shell)', () => {
     vi.useRealTimers();
     useMeetingStore.getState().reset();
     // A host that keeps no clips: the clips go as today's frames.
-    usePresenceStore.setState({ connection: 'connected' });
+    usePresenceStore.setState({ connection: 'connected', hostOnline: true });
     useMeetingStore.setState({ byChat: { c1: { id: 'm', status: 'running' } as never } });
     Object.defineProperty(globalThis.navigator, 'mediaDevices', {
       value: { getUserMedia: async () => ({ getTracks: () => [], getAudioTracks: () => [] }) },

@@ -40,7 +40,7 @@ const state = (audio?: MeetingState['audio']): MeetingState =>
   ({ id: 'm', status: 'running', ...(audio ? { audio } : {}) }) as unknown as MeetingState;
 const sentFrames = vi.fn();
 const link = (): void => {
-  usePresenceStore.setState({ connection: 'connected' });
+  usePresenceStore.setState({ connection: 'connected', hostOnline: true });
   setActiveWs({ send: sentFrames } as never);
 };
 
@@ -49,6 +49,8 @@ beforeEach(async () => {
   __resetMeetingAudioForTests();
   sentFrames.mockReset();
   useMeetingStore.setState({ byChat: {} });
+  useChatStore.setState({ chats: {} });
+  usePresenceStore.setState({ hosts: {} });
   link();
 });
 
@@ -210,5 +212,35 @@ describe('meeting audio held on this device', () => {
     audio.mockRestore();
     expect(sentFrames).not.toHaveBeenCalled();
     expect(await meetingClipStore.facts()).toHaveLength(0);
+  });
+
+  describe('a host that is down', () => {
+    const hosts = (h1: boolean) =>
+      ({ h1: { hostId: 'h1', online: h1 }, h2: { hostId: 'h2', online: true } }) as never;
+    const twoChats = (h1: boolean): void => {
+      useChatStore.setState({ chats: { c1: { hostId: 'h1' }, c2: { hostId: 'h2' } } } as never);
+      usePresenceStore.setState({ hosts: hosts(h1) });
+      const open = state({ received: {}, failed: 0 });
+      useMeetingStore.setState({ byChat: { c1: open, c2: open } });
+    };
+
+    it('takes no place in flight: another host’s meeting still sends', async () => {
+      twoChats(false);
+      for (let i = 0; i < MAX_CLIPS_IN_FLIGHT + 1; i++) await meetingClipStore.put(clip(i));
+      await meetingClipStore.put(clip(0, { chatId: 'c2' }));
+      await flushMeetingAudio();
+      const chats = sentFrames.mock.calls.map((c) => c[0].chatId);
+      expect(chats).toEqual(['c2']);
+    });
+
+    it('sends when it comes back, though it was down when the page opened', async () => {
+      twoChats(false);
+      startMeetingAudio();
+      await meetingClipStore.put(clip(0));
+      await flushMeetingAudio();
+      expect(sentFrames).not.toHaveBeenCalled();
+      usePresenceStore.setState({ hosts: hosts(true) });
+      await vi.waitFor(() => expect(sentFrames).toHaveBeenCalledTimes(1));
+    });
   });
 });

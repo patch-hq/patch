@@ -63,7 +63,8 @@ async function flushNow(): Promise<void> {
       sent.delete(c.key);
       continue;
     }
-    if (!linked) continue;
+    // A clip for a host that is down takes no place in flight: another host's meeting still sends.
+    if (!linked || !hostUp(c.chatId, usePresenceStore.getState())) continue;
     const ws = getActiveWs();
     if (!ws) continue;
     if (m.audio) {
@@ -183,7 +184,6 @@ export function startMeetingAudio(): void {
       void flushMeetingAudio();
     }),
   );
-  const up = new Map<string, boolean>();
   unsubscribe.push(
     usePresenceStore.subscribe((s, prev) => {
       if (s.connection !== prev.connection) {
@@ -194,14 +194,9 @@ export function startMeetingAudio(): void {
       // Only a chat's own host coming back (or going) makes its clips go again: another host's update does not.
       let changed = false;
       for (const chatId of Object.keys(useHeldMeetingAudio.getState().byChat)) {
-        const now = hostUp(chatId, s);
-        if (up.get(chatId) !== now) {
-          if (up.has(chatId)) {
-            forget(chatId);
-            changed = true;
-          }
-          up.set(chatId, now);
-        }
+        if (hostUp(chatId, prev) === hostUp(chatId, s)) continue;
+        forget(chatId);
+        changed = true;
       }
       if (changed) void flushMeetingAudio();
     }),
