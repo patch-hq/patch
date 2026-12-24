@@ -5,12 +5,17 @@
 import type { ChatRow } from '../chat/row.js';
 import { newRow } from '../chat/rows.js';
 import {
+  errorCopy,
   taskOpFrame,
+  type CallCommandEvent,
+  type ChatPermissionResponseEvent,
   type ChatAccountRequestEvent,
   type ChatEffortRequestEvent,
   type ChatModelRequestEvent,
   type ChatSettingsEvent,
 } from '@patch/wire';
+import { TryLater } from '@patch/outbox';
+import { platform } from '../platform.js';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
 import { changeFrames } from './frames.js';
 
@@ -32,7 +37,45 @@ const kind = <B>(k: Kind<B>): Kind<B> => k;
 /** A frame the server takes over the socket, as a change under the change's own id: done when the server says it has it. */
 const frame = changeFrames.send;
 
+/** The host's `chat.permission_response` echo is the answer's own done: the server's say-so is only that it holds it. */
+export const answerLane = (chatId: string | undefined, requestId: string): string =>
+  `${chatId ?? 'chat'}/answer/${requestId}`;
+
 export const changeKinds = {
+  /**
+   * An answer to a permission or question card. The card resolves the moment it is tapped, so the answer is held
+   * until the host echoes the request (sent for an expiry too). A repeat of it, here or on redelivery, is one
+   * entry, and the host answers a repeat with the same echo.
+   */
+  'chat.answer': kind<ChatPermissionResponseEvent>({
+    lane: (b) => answerLane(b.chatId, b.requestId),
+    idOf: (b) => b.requestId,
+    send: async (b, signal, id) => {
+      // Whatever ends this attempt stops waiting for the echo: a change held for the host must not leave one behind.
+      const attempt = new AbortController();
+      try {
+        const echo = changeFrames.awaitEcho(b.requestId, AbortSignal.any([signal, attempt.signal]));
+        await frame(id, b, signal);
+        await echo;
+      } finally {
+        attempt.abort();
+      }
+    },
+  }),
+  /** A command for a call: done when the server has handed it to the call's host. Now or never, so an away host refuses it. */
+  'call.command': kind<CallCommandEvent>({
+    lane: (b) => `call/${b.callId ?? b.chatId ?? b.requestId}`,
+    idOf: (b) => b.requestId,
+    send: async (b, signal, id) => {
+      try {
+        await frame(id, b, signal, { live: true });
+      } catch (e) {
+        if (e instanceof TryLater || signal.aborted) throw e;
+        // A call cannot wait for the host, so it is not kept to send again: the person is told now.
+        platform().toast.error(errorCopy.failed('send'), { detail: e as Error });
+      }
+    },
+  }),
   'chat.spawn': kind<Spawn>({
     lane: (b) => b.chatId,
     idOf: (b) => b.chatId,

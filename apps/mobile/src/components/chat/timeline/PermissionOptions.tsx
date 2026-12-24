@@ -1,6 +1,6 @@
 import React from 'react';
 import { TextInput, View } from 'react-native';
-import { type ChatEventEntry, useHostName, permissionResponses, useChatStore } from '@patch/client';
+import { type ChatEventEntry, useHostName, changeNow, useChatStore } from '@patch/client';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
@@ -13,7 +13,7 @@ const HOST_STORED_TOOLS = new Set(['Computer use', 'Screen control']);
 /** Answer the card locally rather than wait for the host's echo, or the options stay tappable over the round trip. */
 function respond(chatId: string, requestId: string, decision: Decision, reason?: string): void {
   const approve = decision !== 'deny';
-  permissionResponses.send({
+  changeNow('chat.answer', {
     type: 'chat.permission_response',
     chatId,
     requestId,

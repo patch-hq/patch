@@ -42,8 +42,13 @@ export function surfaceFrameTable(deps: SurfaceFramesDeps): FrameTable {
   };
 }
 
+/** How many finished change ids are remembered. A resend arrives within a drop of the socket, so the newest are the ones that matter. */
+const DONE_KEPT = 2000;
+
 export class SurfaceFrames {
   private readonly handlers: Map<string, Handler>;
+  /** Changes answered done, by account and id: a resend of one (its answer lost with a socket) is answered done, not done twice. */
+  private readonly done = new Set<string>();
 
   constructor(private readonly deps: SurfaceFramesDeps) {
     this.handlers = new Map(Object.entries(surfaceFrameTable(deps)) as [string, Handler][]);
@@ -100,7 +105,14 @@ export class SurfaceFrames {
     if (!inner.success || inner.data.type === 'change' || !sentBy('surface', inner.data.type)) {
       return { refused: `not a frame this server takes: ${event.event.type}` };
     }
-    return this.run(conn, inner.data, log);
+    const key = `${conn.accountId}\0${event.id}`;
+    if (this.done.has(key)) return null;
+    const answer = await this.run(conn, inner.data, log);
+    if (answer === null) {
+      this.done.add(key);
+      if (this.done.size > DONE_KEPT) this.done.delete(this.done.values().next().value!);
+    }
+    return answer;
   }
 
   private async dispatch(conn: ConnectedSurface, event: WireEvent, log: Logger): Promise<Answer> {

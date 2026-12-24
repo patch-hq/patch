@@ -12,9 +12,13 @@ import { untilConnected } from '../rest/hold.js';
 interface Waiter {
   done(): void;
   fail(e: Error): void;
+  /** A change that is now or never: a host that is not reachable refuses it rather than holding it. */
+  live?: true;
 }
 
 const waiting = new Map<string, Waiter>();
+/** What waits for the host to say it has it (an answer's echo), by the request it names. */
+const echoing = new Map<string, Waiter>();
 let serverTakesChanges = false;
 
 export const changeFrames = {
@@ -23,7 +27,12 @@ export const changeFrames = {
     serverTakesChanges = on;
   },
 
-  async send(id: string, event: WireEvent, signal: AbortSignal): Promise<void> {
+  async send(
+    id: string,
+    event: WireEvent,
+    signal: AbortSignal,
+    opts: { live?: true } = {},
+  ): Promise<void> {
     await untilConnected(signal);
     try {
       if (!serverTakesChanges) {
@@ -33,7 +42,7 @@ export const changeFrames = {
         return;
       }
       const answered = new Promise<void>((done, fail) => {
-        waiting.set(id, { done, fail });
+        waiting.set(id, { done, fail, ...opts });
         signal.addEventListener(
           'abort',
           () => {
@@ -59,13 +68,47 @@ export const changeFrames = {
     waiting.delete(event.id);
     // `stale` is that what the change meant has already come about or passed: nothing is owed.
     if (event.outcome === 'done' || event.outcome === 'stale') waiter.done();
-    else if (event.outcome === 'later') waiter.fail(new TryLater('host'));
+    else if (event.outcome === 'later')
+      waiter.fail(
+        waiter.live
+          ? new Error('The host is not connected, so that did not reach it')
+          : new TryLater('host'),
+      );
     else waiter.fail(new Error(event.message));
+  },
+
+  /** Wait until the host echoes `requestId`: for an answer, that is when it is done. */
+  awaitEcho(requestId: string, signal: AbortSignal): Promise<void> {
+    const echoed = new Promise<void>((done, fail) => {
+      echoing.set(requestId, { done, fail });
+      signal.addEventListener(
+        'abort',
+        () => {
+          echoing.delete(requestId);
+          fail(signal.reason);
+        },
+        { once: true },
+      );
+    });
+    // Whoever waits sees a refusal; one that comes before it is waited on is not an unhandled rejection.
+    echoed.catch(() => undefined);
+    return echoed;
+  },
+
+  /** The host echoed `requestId`. False when nothing here was waiting on it. */
+  echoed(requestId: string): boolean {
+    const waiter = echoing.get(requestId);
+    if (!waiter) return false;
+    echoing.delete(requestId);
+    waiter.done();
+    return true;
   },
 
   /** The socket closed: what waits for an answer will not get one, and goes again when the link is back. */
   dropped(): void {
-    for (const waiter of [...waiting.values()]) waiter.fail(new TryLater('link'));
+    for (const waiter of [...waiting.values(), ...echoing.values()])
+      waiter.fail(new TryLater('link'));
     waiting.clear();
+    echoing.clear();
   },
 };

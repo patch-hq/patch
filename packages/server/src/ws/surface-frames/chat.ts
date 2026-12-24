@@ -280,7 +280,8 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       }
       relayToHost(conn, { ...request, forkPoint: point } as never, log);
     }),
-    'chat.permission_response': (event, conn, log) => void relayToHost(conn, event, log),
+    'chat.permission_response': (event, conn, log) =>
+      relayToHost(conn, event, log) ? undefined : 'later',
     'chat.continue_request': async ({ turnId, ...event }, conn) => {
       const status = (await deps.chatState.open(event.chatId))?.chatStatus;
       // The failure the person saw is no longer the latest: there is nothing left to continue.

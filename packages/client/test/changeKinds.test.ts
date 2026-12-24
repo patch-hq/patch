@@ -96,10 +96,9 @@ describe('change kinds send an absolute value or a device-chosen id', () => {
   ];
   it.each(cases)('%s → %s', async (name, body, fn, args) => {
     const spy = vi.spyOn(api, fn as never).mockResolvedValue({} as never);
-    await (changeKinds[name] as { send(b: unknown, s: AbortSignal): Promise<unknown> }).send(
-      body,
-      signal,
-    );
+    await (
+      changeKinds[name] as { send(b: unknown, s: AbortSignal, id: string): Promise<unknown> }
+    ).send(body, signal, 'id1');
     expect(spy).toHaveBeenCalledWith(...args);
     const kind = changeKinds[name] as { lane(b: unknown): string; idOf?(b: unknown): string };
     expect(kind.lane(body)).toBe(

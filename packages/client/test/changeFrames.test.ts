@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TryLater } from '@patch/outbox';
 import {
+  answerEchoed,
   changeFrames,
   changeKinds,
   changeNow,
@@ -23,7 +24,10 @@ beforeEach(() => {
   toasts.reset();
   changeFrames.takesChanges(true);
 });
-afterEach(() => changeFrames.dropped());
+afterEach(() => {
+  changeFrames.dropped();
+  for (const e of outbox.list()) outbox.discard(e.kind === 'change' ? e.lane : e.chatId, e.localId);
+});
 
 describe('a frame sent as a change', () => {
   it('goes under its id and is done when the server says so', async () => {
@@ -218,5 +222,82 @@ describe('a change for a host that is away', () => {
     changeFrames.result({ type: 'change.result', id, outcome: 'done' });
     await settle();
     expect(outbox.list().map((e) => e.localId)).not.toContain(id);
+  });
+});
+
+describe('an answer to a permission card', () => {
+  const answer = {
+    type: 'chat.permission_response',
+    chatId: 'c1',
+    requestId: 'r1',
+    approve: true,
+  } as const;
+  const held = () => outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.answer');
+
+  it('is not done when the server has it, only when the host echoes it', async () => {
+    await submitChange('chat.answer', answer);
+    await settle();
+    expect(wire.sent).toEqual([{ type: 'change', id: 'r1', event: answer }]);
+    changeFrames.result({ type: 'change.result', id: 'r1', outcome: 'done' });
+    await settle();
+    expect(held()).toHaveLength(1);
+    answerEchoed('c1', 'r1');
+    await settle();
+    expect(held()).toHaveLength(0);
+  });
+
+  it('pressed twice is one answer', async () => {
+    await submitChange('chat.answer', answer);
+    await submitChange('chat.answer', answer);
+    await settle();
+    expect(held()).toHaveLength(1);
+  });
+
+  it('goes again, under the same id, when the socket drops before the echo, and the host’s repeat echo ends it', async () => {
+    await submitChange('chat.answer', answer);
+    await settle();
+    changeFrames.result({ type: 'change.result', id: 'r1', outcome: 'done' });
+    changeFrames.dropped();
+    await settle();
+    outbox.reconnected();
+    await settle();
+    expect(wire.sent.map((e) => (e as { id?: string }).id)).toEqual(['r1', 'r1']);
+    changeFrames.result({ type: 'change.result', id: 'r1', outcome: 'done' });
+    answerEchoed('c1', 'r1');
+    await settle();
+    expect(held()).toHaveLength(0);
+  });
+
+  it('is done by an echo that comes while it is parked for an away host, or after a reload', async () => {
+    await submitChange('chat.answer', answer);
+    await settle();
+    changeFrames.result({ type: 'change.result', id: 'r1', outcome: 'later' });
+    await settle();
+    expect(held()).toHaveLength(1);
+    answerEchoed('c1', 'r1');
+    await settle();
+    expect(held()).toHaveLength(0);
+  });
+});
+
+describe('a command for a call', () => {
+  const end = { type: 'call.command', requestId: 'end-1', op: 'end', callId: 'k1' } as const;
+
+  it('is done when the server hands it on', async () => {
+    await submitChange('call.command', end);
+    await settle();
+    expect(wire.sent).toEqual([{ type: 'change', id: 'end-1', event: end }]);
+    changeFrames.result({ type: 'change.result', id: 'end-1', outcome: 'done' });
+    await settle();
+    expect(outbox.list()).toHaveLength(0);
+  });
+
+  it('is not held for an away host: it says so and is gone', async () => {
+    await submitChange('call.command', end);
+    await settle();
+    changeFrames.result({ type: 'change.result', id: 'end-1', outcome: 'later' });
+    await settle();
+    expect(toasts.errors).toHaveLength(1);
+    expect(outbox.list()).toHaveLength(0);
   });
 });

@@ -293,7 +293,7 @@ describe('server-run queue through the hub', () => {
       const t = await start();
       try {
         await t.state('errored');
-        const status = await t.client.waitFor(
+        await t.client.waitFor(
           'chat.state',
           (e) => e.chatId === 'c1' && e.chatStatus?.state === 'failed',
         );
@@ -307,6 +307,29 @@ describe('server-run queue through the hub', () => {
         expect(
           t.hostLink.sent.filter((s) => s.event.type === 'chat.continue_request'),
         ).toHaveLength(0);
+      } finally {
+        await t.client.close();
+        await t.built.app.close();
+      }
+    });
+  });
+
+  describe('a change sent twice under one id', () => {
+    it('is done once, and the second is answered done without reaching the host again', async () => {
+      const t = await start();
+      try {
+        for (const n of [1, 2]) {
+          const answered = t.client.waitFor('change.result', (e) => e.id === 'twice');
+          t.client.send({
+            type: 'change',
+            id: 'twice',
+            event: { type: 'chat.model_request', chatId: 'c1', model: 'm' },
+          });
+          expect(await answered, `send ${n}`).toMatchObject({ outcome: 'done' });
+        }
+        expect(t.hostLink.sent.filter((s) => s.event.type === 'chat.model_request')).toHaveLength(
+          1,
+        );
       } finally {
         await t.client.close();
         await t.built.app.close();

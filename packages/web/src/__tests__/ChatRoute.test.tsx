@@ -19,7 +19,6 @@ import {
   observeDelivery,
   outbox,
   retryTurn,
-  permissionResponses,
   useChatStore,
   usePresenceStore,
   useToolsStore,
@@ -158,7 +157,8 @@ describe('ChatRoute regression', () => {
   afterEach(() => {
     cleanup();
     resetOutbox();
-    permissionResponses.reset();
+    changeFrames.takesChanges(false);
+    changeFrames.dropped();
     setActiveWs(null);
   });
 
@@ -1544,7 +1544,7 @@ describe('ChatRoute regression', () => {
     expect(labels).toEqual(['Approve 1', 'Always allow 2', 'Deny 3']);
   });
 
-  it('offers "Yes, allow all <tool> during this session" and sends approve_with_session_allow', () => {
+  it('offers "Yes, allow all <tool> during this session" and sends approve_with_session_allow', async () => {
     seedChat(
       'c-perm-sess',
       [
@@ -1563,16 +1563,18 @@ describe('ChatRoute regression', () => {
     renderChatSending('c-perm-sess', ws);
     fireEvent.click(screen.getByTestId('permission-approve-session'));
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.permission_response',
-      chatId: 'c-perm-sess',
-      requestId: 'req-sess',
-      approve: true,
-      decision: 'approve_with_session_allow',
-    });
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.permission_response',
+        chatId: 'c-perm-sess',
+        requestId: 'req-sess',
+        approve: true,
+        decision: 'approve_with_session_allow',
+      }),
+    );
   });
 
-  it('offers "Approve all outstanding" on every card once two requests are outstanding, and sweeps both (spec/14)', () => {
+  it('offers "Approve all outstanding" on every card once two requests are outstanding, and sweeps both (spec/14)', async () => {
     const send = vi.fn();
     seedChat('c-perm-two', [
       { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-a' },
@@ -1589,12 +1591,24 @@ describe('ChatRoute regression', () => {
     expect(screen.getAllByTestId('permission').map((c) => c.getAttribute('data-resolved'))).toEqual(
       ['approve', 'approve'],
     );
-    expect(
-      send.mock.calls.map(([f]) => f).filter((f) => f.type === 'chat.permission_response'),
-    ).toEqual([
-      { type: 'chat.permission_response', chatId: 'c-perm-two', requestId: 'req-a', approve: true },
-      { type: 'chat.permission_response', chatId: 'c-perm-two', requestId: 'req-b', approve: true },
-    ]);
+    await vi.waitFor(() =>
+      expect(
+        send.mock.calls.map(([f]) => f).filter((f) => f.type === 'chat.permission_response'),
+      ).toEqual([
+        {
+          type: 'chat.permission_response',
+          chatId: 'c-perm-two',
+          requestId: 'req-a',
+          approve: true,
+        },
+        {
+          type: 'chat.permission_response',
+          chatId: 'c-perm-two',
+          requestId: 'req-b',
+          approve: true,
+        },
+      ]),
+    );
   });
 
   it('drops the sweep again once resolving leaves a single request outstanding (spec/14)', () => {
@@ -1672,7 +1686,7 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('deny');
   });
 
-  it('resolves a permission via the 2 (allow for session) keyboard chord on the focused card', () => {
+  it('resolves a permission via the 2 (allow for session) keyboard chord on the focused card', async () => {
     seedChat(
       'c-perm-key-2',
       [
@@ -1693,8 +1707,10 @@ describe('ChatRoute regression', () => {
     const card = screen.getByTestId('permission');
     fireEvent.keyDown(card, { key: '2' });
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ requestId: 'req-key-2', decision: 'approve_with_session_allow' }),
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ requestId: 'req-key-2', decision: 'approve_with_session_allow' }),
+      ),
     );
   });
 
@@ -1735,7 +1751,7 @@ describe('ChatRoute regression', () => {
     expect((ws as unknown as { send: ReturnType<typeof vi.fn> }).send).not.toHaveBeenCalled();
   });
 
-  it('resolves a permission via the single Approve button (not approve-all)', () => {
+  it('resolves a permission via the single Approve button (not approve-all)', async () => {
     const send = vi.fn();
     seedChat('c-perm-single-approve', [
       { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-sa' },
@@ -1747,15 +1763,17 @@ describe('ChatRoute regression', () => {
     const [approveBtn] = screen.getByTestId('permission').querySelectorAll('button');
     fireEvent.click(approveBtn!);
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.permission_response',
-      chatId: 'c-perm-single-approve',
-      requestId: 'req-sa',
-      approve: true,
-    });
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.permission_response',
+        chatId: 'c-perm-single-approve',
+        requestId: 'req-sa',
+        approve: true,
+      }),
+    );
   });
 
-  it('resolves a permission via the single Deny button', () => {
+  it('resolves a permission via the single Deny button', async () => {
     const send = vi.fn();
     seedChat('c-perm-single-deny', [
       { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-sd' },
@@ -1766,15 +1784,17 @@ describe('ChatRoute regression', () => {
     fireEvent.click(screen.getByTestId('permission-deny'));
     fireEvent.click(screen.getByTestId('permission-deny-confirm'));
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('deny');
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.permission_response',
-      chatId: 'c-perm-single-deny',
-      requestId: 'req-sd',
-      approve: false,
-    });
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.permission_response',
+        chatId: 'c-perm-single-deny',
+        requestId: 'req-sd',
+        approve: false,
+      }),
+    );
   });
 
-  it('sends the typed reason with a deny', () => {
+  it('sends the typed reason with a deny', async () => {
     const send = vi.fn();
     seedChat('c-perm-reason', [{ seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-rs' }]);
     renderChatSending('c-perm-reason', { send, requestHistory() {} } as unknown as Parameters<
@@ -1788,14 +1808,16 @@ describe('ChatRoute regression', () => {
     fireEvent.keyDown(screen.getByTestId('permission-reason-input'), { key: '1' });
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBeNull();
     fireEvent.click(screen.getByTestId('permission-deny-confirm'));
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.permission_response',
-      chatId: 'c-perm-reason',
-      requestId: 'req-rs',
-      approve: false,
-      decision: 'deny',
-      reason: 'use 3 files not 1',
-    });
+    await vi.waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.permission_response',
+        chatId: 'c-perm-reason',
+        requestId: 'req-rs',
+        approve: false,
+        decision: 'deny',
+        reason: 'use 3 files not 1',
+      }),
+    );
   });
 
   it('renders a permission card with no description (no trailing " — ..." suffix)', () => {
@@ -1821,7 +1843,7 @@ describe('ChatRoute regression', () => {
     // that fails at the moment of the tap (a zombie link, a mid-reconnect
     // socket) used to block the card AND surface an error the user could do
     // nothing useful with. It now resolves the card like any other answer and
-    // lets `permissionResponses` redeliver once the link is good,
+    // lets the outbox redeliver once the link is good,
     // rather than leaving an already-answered question stuck looking pending.
     const send = vi.fn(() => {
       throw new Error('socket gone');
@@ -1839,7 +1861,9 @@ describe('ChatRoute regression', () => {
     );
     // Still pending delivery — the host never actually heard the first
     // attempt land.
-    expect(permissionResponses.size()).toBe(1);
+    expect(
+      outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.answer'),
+    ).toHaveLength(1);
   });
 
   // ---- Composer wiring: send / stop / unqueue / retry ----

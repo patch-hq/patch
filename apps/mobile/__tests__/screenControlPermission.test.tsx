@@ -24,7 +24,7 @@ import { mockClientApi } from './testUtils/mockClientApi';
 const ws = vi.hoisted(() => ({ safeSend: vi.fn(), send: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
 vi.mock('../src/lib/permissionDeliveryTracker', () => ({
-  permissionResponses: { send: vi.fn() },
+  changeNow: vi.fn(),
 }));
 mockClientApi({
   computerUse: vi.fn(),

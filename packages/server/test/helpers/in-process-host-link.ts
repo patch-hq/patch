@@ -85,6 +85,7 @@ export class InProcessHostLink implements HostLink {
   }
 
   sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+    if (!this.reachable) return false;
     this.sent.push({ surfaceId, event, hostId });
     return true;
   }
