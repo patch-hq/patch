@@ -51,6 +51,8 @@ afterEach(() => {
   vi.doUnmock('../src/lib/permissionGate');
   vi.doUnmock('../src/lib/ringModule');
   vi.doUnmock('../src/lib/preferences');
+  vi.doUnmock('../src/lib/dictationSession');
+  vi.doUnmock('../src/lib/push');
 });
 
 describe('expoExtra', () => {
@@ -132,6 +134,27 @@ describe('bootstrap()', () => {
     const { bootstrap } = await import('../src/lib/bootstrap');
     await bootstrap();
     await vi.waitFor(() => expect(logged).toHaveBeenCalledWith('push init:', 'push boom'));
+  });
+
+  it('a recording that cannot be taken up is said, and push still sets up', async () => {
+    const { saveCredential } = await import('../src/lib/credential');
+    saveCredential('a.b.c');
+    const initPush = vi.fn(async () => undefined);
+    vi.doMock('../src/lib/push', () => ({ resetPush: vi.fn(), initPush }));
+    vi.doMock('../src/lib/dictationSession', () => ({
+      resumeRecordings: vi.fn(async () => {
+        throw new Error('the recordings folder cannot be read');
+      }),
+    }));
+    const { bootstrap } = await import('../src/lib/bootstrap');
+    const { useUiStore } = await import('../src/stores/uiStore');
+    await bootstrap();
+    expect(initPush).toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(
+        useUiStore.getState().errors.some((e) => toastText(e).includes('Recording failed')),
+      ).toBe(true),
+    );
   });
 
   it('surfaces a native-ring start failure as a banner but still boots', async () => {

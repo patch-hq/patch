@@ -39,6 +39,7 @@ test.beforeAll(async () => {
     },
   });
   await stack.seedChat('chat-dictation', 3, 'dictation');
+  await stack.seedChat('chat-dictation-offline', 3, 'dictation offline');
 });
 test.afterAll(async () => stack?.close());
 
@@ -67,6 +68,32 @@ test('the link drops mid-dictation: it can be stopped offline, and every word la
     .poll(async () => (await input(page).inputValue()).length, { timeout: 60_000 })
     .toBeGreaterThan(0);
   const nums = expectOneRun(await input(page).inputValue(), 15);
+  expect(reads).toHaveLength(1);
+  expect(reads[0]!.words.length).toBe(nums.length);
+});
+
+test('dictation starts with no connection, stops with none, and every word lands once when the link is back', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  reads = [];
+  await setUp(stack, page, 'whole');
+  const link = await badLink(page);
+  await open(stack, page, 'chat-dictation-offline');
+  link.down();
+  await link.rest.down();
+  // The mic is not greyed out: with no link it records to the device, and there are no live words.
+  await expect(mic(page)).toBeEnabled();
+  await mic(page).click();
+  await page.waitForTimeout(8000);
+  await mic(page).click();
+  expect(reads).toHaveLength(0);
+  link.heal();
+  link.rest.heal();
+  await expect
+    .poll(async () => (await input(page).inputValue()).length, { timeout: 60_000 })
+    .toBeGreaterThan(0);
+  const nums = expectOneRun(await input(page).inputValue(), 8);
   expect(reads).toHaveLength(1);
   expect(reads[0]!.words.length).toBe(nums.length);
 });

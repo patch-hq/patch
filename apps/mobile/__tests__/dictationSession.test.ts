@@ -26,6 +26,7 @@ vi.mock('../src/lib/dictation', async (orig) => ({
 
 import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
 import { registerWordSink } from '../src/lib/dictationWords';
+import { recordings } from '../src/lib/recordings';
 
 const session = () => useDictationSessionStore.getState().session;
 const toasts = () => useUiStore.getState().errors.length;
@@ -35,6 +36,8 @@ interface Run {
   error: (m: SurfaceFailure) => void;
   finish: ReturnType<typeof vi.fn>;
   settleWith: (o: DictationOutcome) => void;
+  /** The microphone gives `seconds` of audio. */
+  frames: (seconds: number) => void;
 }
 
 /** Start a dictation whose finish() resolves when the test says so. */
@@ -50,9 +53,18 @@ function begin(key = 'c1', draft = false): Run {
     engine: 'whisper',
     tidy: false,
     editor: false,
-    factory: ((_c: string, onPartial: Run['partial'], onError: Run['error']) => {
+    factory: ((
+      _c: string,
+      onPartial: Run['partial'],
+      onError: Run['error'],
+      _pe: unknown,
+      o: { onFrame: (pcm: Int16Array) => void },
+    ) => {
       run.partial = onPartial;
       run.error = onError;
+      run.frames = (seconds) => {
+        for (let i = 0; i < seconds; i++) o.onFrame(new Int16Array(16000));
+      };
       return { finish: run.finish };
     }) as unknown as typeof dictationModule.startDictation,
   });
@@ -64,8 +76,9 @@ const recording = () => readingOf(new Int16Array(16000));
 const rows = (id: string) =>
   (useChatStore.getState().timelines[id] ?? []).filter((e) => e.transcribing);
 
-beforeEach(() => {
+beforeEach(async () => {
   __clearAllMmkv();
+  for (const m of await recordings.store.list('a1')) await recordings.store.remove(m.id);
   useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
   useComposerDraftStore.getState()._reset();
   useChatStore.getState()._reset();
@@ -142,12 +155,14 @@ describe('dictation session — ending', () => {
 });
 
 describe('dictation session — one settle', () => {
-  it('an engine error lands the words already heard, once, and says so', async () => {
+  it('an engine error reads what was recorded instead, lands those words once, and says so', async () => {
     const run = begin();
     run.partial('half a thought');
+    run.frames(2);
+    transcribe.mockResolvedValue('the whole thought');
     run.error('the recogniser died');
     await flush();
-    expect(getComposerDraft('c1')).toBe('half a thought');
+    expect(getComposerDraft('c1')).toBe('the whole thought');
     expect(toasts()).toBe(1);
     expect(session()).toBeNull();
   });
@@ -164,26 +179,33 @@ describe('dictation session — one settle', () => {
     expect(toast?.action?.label).toBe('Report a problem');
   });
 
-  it('the engine error and finish() reporting the same words land them once', async () => {
+  it('the engine error and finish() reporting the same failure read the recording once', async () => {
     const run = begin();
     run.partial('same words');
+    run.frames(2);
+    transcribe.mockResolvedValue('same words');
     const stopping = dictationSession.stop();
     run.error('died while finishing');
     run.settleWith({ kind: 'partial', text: 'same words', reason: 'died while finishing' });
     await stopping;
     await flush();
     expect(getComposerDraft('c1')).toBe('same words');
+    expect(transcribe).toHaveBeenCalledTimes(1);
     expect(toasts()).toBe(1);
   });
 
   it('finish() settling first leaves the engine’s later error with nothing to do', async () => {
     const run = begin();
     run.partial('same words');
+    run.frames(2);
+    transcribe.mockResolvedValue('same words');
     const stopping = dictationSession.stop();
     run.settleWith({ kind: 'partial', text: 'same words', reason: 'died' });
     await stopping;
     run.error('died');
+    await flush();
     expect(getComposerDraft('c1')).toBe('same words');
+    expect(transcribe).toHaveBeenCalledTimes(1);
     expect(toasts()).toBe(1);
   });
 });
@@ -231,14 +253,28 @@ describe('dictation session — send pressed mid-dictation', () => {
     expect(sent).toHaveBeenCalledWith('c1', 'typed', [], { held: true });
   });
 
-  it('a cut-off transcript is never sent', async () => {
+  it('a cut-off transcript is never sent: the recording is read, and the whole read is', async () => {
     setComposerDraft('c1', 'typed');
     const run = begin();
+    run.frames(2);
     dictationSession.requestSend();
+    transcribe.mockResolvedValue('the whole of it');
+    run.settleWith({ kind: 'partial', text: 'half', reason: 'died' });
+    await flush();
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveBeenCalledWith('c1', 'typed the whole of it', [], { held: true });
+    expect(rows('c1')).toHaveLength(0);
+  });
+
+  it('a cut-off transcript whose recording cannot be read is not sent, and stays kept', async () => {
+    const run = begin();
+    run.frames(2);
+    dictationSession.requestSend();
+    transcribe.mockRejectedValue(new Error('offline'));
     run.settleWith({ kind: 'partial', text: 'half', reason: 'died' });
     await flush();
     expect(sent).not.toHaveBeenCalled();
-    expect(rows('c1')).toHaveLength(0);
+    expect(session()).toMatchObject({ phase: 'error', sendAfter: true });
   });
 
   it('a failed read keeps the Send pressed: the row stays, nothing is sent, and Try again sends it once', async () => {
@@ -355,15 +391,21 @@ describe('dictation session — a kept recording', () => {
     expect(session()).toBeNull();
   });
 
-  it('a read that finds no speech, or fails again, keeps it and says why', async () => {
+  it('a read that fails again keeps it and says why', async () => {
+    await failed();
+    transcribe.mockRejectedValueOnce(new Error('down'));
+    await dictationSession.retry();
+    expect(session()).toMatchObject({ phase: 'error', reading: kept });
+    expect(session()?.error).toContain('down');
+    expect(toasts()).toBe(2);
+  });
+
+  it('a read that finds no speech says so and lets the recording go', async () => {
     await failed();
     transcribe.mockResolvedValueOnce('');
     await dictationSession.retry();
-    expect(session()).toMatchObject({ phase: 'error', reading: kept });
-    transcribe.mockRejectedValueOnce(new Error('down'));
-    await dictationSession.retry();
-    expect(session()?.error).toContain('down');
-    expect(toasts()).toBe(3);
+    expect(session()).toBeNull();
+    expect(useUiStore.getState().errors.at(-1)?.message).toBe('Nothing heard');
   });
 
   it('discarding it ends the session without landing anything', async () => {

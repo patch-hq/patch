@@ -4,6 +4,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import type { RecordingMeta, RecordingStore } from '@patch/client';
 import { base64ToBytes } from './base64';
+import { errorCopy } from '@patch/wire';
+import { useUiStore } from '../stores/uiStore';
 import { encodeBase64 } from './pcmWav';
 import type { DictationTarget } from './dictationSession';
 
@@ -11,6 +13,16 @@ const dir = (): string => `${FileSystem.documentDirectory}recordings/`;
 const pcmUri = (id: string): string => `${dir()}${id}.pcm`;
 const metaUri = (id: string): string => `${dir()}${id}.json`;
 const base64 = { encoding: FileSystem.EncodingType.Base64 };
+
+/** A change to the facts is written beside them and moved over, so a kill mid-write leaves the old facts whole. */
+async function writeMeta(meta: RecordingMeta<DictationTarget>): Promise<void> {
+  const tmp = `${metaUri(meta.id)}.tmp`;
+  await FileSystem.writeAsStringAsync(tmp, JSON.stringify(meta));
+  await FileSystem.moveAsync({ from: tmp, to: metaUri(meta.id) });
+}
+
+// A recording whose facts cannot be read is said once per launch; its audio is left where it is.
+const said = new Set<string>();
 
 async function readMeta(id: string): Promise<RecordingMeta<DictationTarget>> {
   return JSON.parse(
@@ -22,7 +34,7 @@ export const recordingStore: RecordingStore<DictationTarget> = {
   async create(meta) {
     await FileSystem.makeDirectoryAsync(dir(), { intermediates: true });
     await FileSystem.writeAsStringAsync(pcmUri(meta.id), '', base64);
-    await FileSystem.writeAsStringAsync(metaUri(meta.id), JSON.stringify(meta));
+    await writeMeta(meta);
   },
   async append(id, pcm) {
     await FileSystem.writeAsStringAsync(
@@ -39,21 +51,34 @@ export const recordingStore: RecordingStore<DictationTarget> = {
     return new Int16Array(bytes.buffer, 0, bytes.length >> 1);
   },
   async patch(id, change) {
-    await FileSystem.writeAsStringAsync(
-      metaUri(id),
-      JSON.stringify({ ...(await readMeta(id)), ...change }),
-    );
+    await writeMeta({ ...(await readMeta(id)), ...change });
   },
   async list(accountId) {
     await FileSystem.makeDirectoryAsync(dir(), { intermediates: true });
     const names = await FileSystem.readDirectoryAsync(dir());
     const metas = await Promise.all(
-      names.filter((n) => n.endsWith('.json')).map((n) => readMeta(n.slice(0, -'.json'.length))),
+      names
+        .filter((n) => n.endsWith('.json'))
+        .map(async (n) => {
+          const id = n.slice(0, -'.json'.length);
+          try {
+            return await readMeta(id);
+          } catch (e) {
+            if (!said.has(id)) {
+              said.add(id);
+              useUiStore.getState().pushError(errorCopy.title('recordingFailed'), {
+                detail: `A recording's details cannot be read; its audio is kept: ${(e as Error).message}`,
+              });
+            }
+            return null;
+          }
+        }),
     );
-    return metas.filter((m) => m.accountId === accountId);
+    return metas.filter((m): m is RecordingMeta<DictationTarget> => m?.accountId === accountId);
   },
   async remove(id) {
     await FileSystem.deleteAsync(pcmUri(id), { idempotent: true });
     await FileSystem.deleteAsync(metaUri(id), { idempotent: true });
+    await FileSystem.deleteAsync(`${metaUri(id)}.tmp`, { idempotent: true });
   },
 };

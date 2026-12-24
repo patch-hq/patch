@@ -11,6 +11,7 @@ import {
   type ErrorTitle,
   type TitleKey,
 } from './error-copy.js';
+import { LIVE_WORDS_STOPPED } from './chat-status-label.js';
 import { openEnum, type Open } from './openEnum.js';
 import { LimitedProvider } from './providerLimit.js';
 
@@ -54,6 +55,17 @@ export const DICTATION_STREAM_LOST: ReadonlySet<string> = new Set([
   'elevenlabs_unavailable',
   'local_unavailable',
 ]);
+
+/**
+ * What a surface says when the live words of a dictation stop, the one place that decides how. A stream that
+ * could not vouch for the audio (`DICTATION_STREAM_LOST`, or no host answer at all: a dropped socket) just
+ * stopped. Any other failure is the host refusing the session over its setup, and its own message is the reason.
+ * Either way the microphone carries on and the whole recording is read at the stop.
+ */
+export function liveWordsNotice(failure: VoiceFailure | undefined): string {
+  if (failure === undefined || DICTATION_STREAM_LOST.has(failure.code)) return LIVE_WORDS_STOPPED;
+  return `Live words off: ${failure.message.replace(/\.$/, '')}. All of it is kept and read when you stop.`;
+}
 
 /** A code this build knows. A decoded one may also be `UnknownEnumValue`. */
 export type AudioErrorCode = (typeof AudioErrorCode.options)[number];

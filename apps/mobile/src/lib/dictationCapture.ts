@@ -167,8 +167,10 @@ export interface Capture {
   outcome(text: string): DictationOutcome;
 }
 
-/** `onFail` is told, with the sentence to show, when the mic could not start or died. */
-/** `onFrame` hears every frame as it is captured: the recording's copy on the device is written from it. */
+/**
+ * `onFail` is told, with the sentence to show, when the mic could not start or died. `onFrame` hears every
+ * frame as it is captured: the recording's copy on the device is written from it.
+ */
 export function createCapture(
   onFail: (message: string) => void,
   onFrame?: (pcm: Int16Array) => void,

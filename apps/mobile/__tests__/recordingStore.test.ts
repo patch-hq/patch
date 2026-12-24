@@ -3,6 +3,13 @@
 
 import { describe, it, expect } from 'vitest';
 import { recordingStore } from '../src/lib/recordingStore';
+import { useUiStore } from '../src/stores/uiStore';
+import * as FS from 'expo-file-system/legacy';
+
+const stub = FS as unknown as {
+  __tearNextWrite(): void;
+  __setFile(uri: string, text: string): void;
+};
 
 const meta = (id: string, accountId: string) => ({
   id,
@@ -29,5 +36,29 @@ describe('recordings on the phone’s files', () => {
     expect((await recordingStore.list('a1')).find((m) => m.id === 'r3')?.sendAfter).toBe(true);
     await recordingStore.remove('r3');
     expect((await recordingStore.list('a1')).find((m) => m.id === 'r3')).toBeUndefined();
+  });
+
+  it('a kill while its facts are being changed leaves the old facts whole, not torn', async () => {
+    await recordingStore.create(meta('r4', 'a1'));
+    stub.__tearNextWrite();
+    await expect(recordingStore.patch('r4', { sendAfter: true })).rejects.toThrow('killed');
+    const [again] = (await recordingStore.list('a1')).filter((m) => m.id === 'r4');
+    expect(again?.sendAfter).toBe(false);
+    await recordingStore.remove('r4');
+  });
+
+  it('one recording whose facts cannot be read is said, keeps its audio and hides none of the others', async () => {
+    await recordingStore.create(meta('r5', 'a1'));
+    await recordingStore.create(meta('r6', 'a1'));
+    await recordingStore.append('r5', Int16Array.from([1, 2]));
+    stub.__setFile(`${FS.documentDirectory}recordings/r5.json`, '{"id":"r5","acc');
+    useUiStore.setState({ errors: [] });
+    expect((await recordingStore.list('a1')).map((m) => m.id)).not.toContain('r5');
+    expect((await recordingStore.list('a1')).map((m) => m.id)).toContain('r6');
+    expect(useUiStore.getState().errors).toHaveLength(1);
+    expect([...(await recordingStore.read('r5'))]).toEqual([1, 2]);
+    await recordingStore.list('a1');
+    expect(useUiStore.getState().errors).toHaveLength(1);
+    await recordingStore.remove('r6');
   });
 });

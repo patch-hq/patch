@@ -38,7 +38,7 @@ export interface DictationOptions {
   /** Phone engine: read each finished phrase again with Whisper, as it goes. */
   tidy?: boolean;
   /** Stream engines: the live words have stopped (why); the recording goes on and is read at the stop. */
-  onLiveLost?: (reason: string) => void;
+  onLiveLost?: (notice: string) => void;
   /** Every frame of the microphone as it is captured, for the recording kept on the device. */
   onFrame?: (pcm: Int16Array) => void;
 }
@@ -68,10 +68,9 @@ export function startDictation(
       chatId,
       onPartial,
       logged,
-      onPreviewError,
-      (reason) => {
-        devLog('dictation', 'live words lost', { reason }, 'warn');
-        options.onLiveLost?.(reason);
+      (notice) => {
+        devLog('dictation', 'live words stopped', { notice }, 'warn');
+        options.onLiveLost?.(notice);
       },
       options.onFrame,
     );

@@ -1,6 +1,7 @@
 // A page that opens with a recording still on the device takes it up: read it, land its words where the
-// dictation was, remove the audio. Words are marked landed first, so a crash between landing and removal
-// only removes the audio on the next open (spec/07 § Nothing said is lost).
+// dictation was, remove the audio. The words are put in place first and only then marked landed, so a crash
+// before the mark reads the recording again and puts the words in twice (which the person can see and delete),
+// never none; a crash after it only removes the audio (spec/07 § Nothing said is lost).
 
 import type { RecordingMeta } from '@patch/client';
 import { errorCopy } from '@patch/wire';
@@ -11,8 +12,7 @@ import {
   type DictationTarget,
 } from '../stores/dictationSessionStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { appendToDraft, keepInNewDraft } from './composerDraftText.js';
-import { landLateWords } from './composerMic.js';
+import { landWords } from './composerDraftText.js';
 import { holdRecording } from './recordingLock.js';
 import { recordings } from './recordings.js';
 import { transcribeReading } from './transcribeReading.js';
@@ -44,8 +44,18 @@ export async function resumeRecordings(): Promise<void> {
 }
 
 async function takeUp(meta: RecordingMeta<DictationTarget>, release: () => void): Promise<void> {
+  const nothingHeard = (): void =>
+    useUiStore
+      .getState()
+      .pushError(errorCopy.title('nothingHeard'), { detail: 'Recording removed' });
   const pcm = meta.landed ? new Int16Array(0) : await recordings.store.read(meta.id);
-  if (meta.landed || pcm.length === 0) {
+  if (meta.landed) {
+    // Its words landed before the page went; only the audio is left.
+    await confirm(meta.id, release);
+    return;
+  }
+  if (pcm.length === 0) {
+    nothingHeard();
     await confirm(meta.id, release);
     return;
   }
@@ -74,19 +84,15 @@ async function takeUp(meta: RecordingMeta<DictationTarget>, release: () => void)
       });
       return;
     }
-    await recordings.store.patch(meta.id, { landed: true });
+    // The words are put where they go first, and only then marked landed and the audio let go.
     if (words) {
       const target = sessions().session?.target ?? meta.target;
-      const key = { chatId: target.id, newChatDraftId: target.draftId };
-      landLateWords(target.draftId ?? target.id, words, () => {
-        if (!appendToDraft(key, words)) {
-          keepInNewDraft(words);
-          useUiStore.getState().pushError(errorCopy.title('wordsInNewDraft'), {
-            detail: 'the new-chat draft is gone: the words are in a new chat draft',
-          });
-        }
-      });
-    }
+      if (landWords(target, words).newDraft)
+        useUiStore.getState().pushError(errorCopy.title('wordsInNewDraft'), {
+          detail: 'the input is gone: the words are in a new chat draft',
+        });
+      await recordings.store.patch(meta.id, { landed: true });
+    } else nothingHeard();
     unfollow();
     sessions().end(token);
     await confirm(meta.id, release);

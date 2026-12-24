@@ -32,29 +32,31 @@ const kill = () =>
 const frame = (v: number) => new Int16Array(16000).fill(v);
 
 /** Start a dictation on a fake engine that feeds `seconds` of audio, each second holding its own number. */
-function dictate(seconds: number) {
+function dictate(seconds: number, target = { key: 'c1', draft: false, label: 'Chat' }) {
   let onFrame!: (pcm: Int16Array) => void;
+  let onError!: (f: string) => void;
   let resolve!: (o: dictationModule.DictationOutcome) => void;
   const done = new Promise<dictationModule.DictationOutcome>((r) => (resolve = r));
   dictationSession.start({
-    target: { key: 'c1', draft: false, label: 'Chat' },
-    chatId: 'c1',
+    target,
+    chatId: target.key,
     engine: 'whisper',
     tidy: false,
     editor: false,
     factory: ((
       _c: string,
       _p: unknown,
-      _e: unknown,
+      e: typeof onError,
       _pe: unknown,
       o: { onFrame: typeof onFrame },
     ) => {
       onFrame = o.onFrame;
+      onError = e;
       return { finish: () => done };
     }) as unknown as typeof dictationModule.startDictation,
   });
   for (let i = 1; i <= seconds; i++) onFrame(frame(i));
-  return { settleWith: resolve };
+  return { settleWith: resolve, fail: (m: string) => onError(m) };
 }
 
 beforeEach(async () => {
@@ -184,5 +186,107 @@ describe('a dictation kept on the phone as it is spoken', () => {
     });
     expect(factory).not.toHaveBeenCalled();
     expect(session()!.id).toBe(first);
+  });
+
+  describe('the audio goes only when its words landed, the person discards it, or it held no speech', () => {
+    const endings: Array<[string, (run: ReturnType<typeof dictate>) => void]> = [
+      ['the engine fails', (run) => run.fail('the recogniser died')],
+      ['finish throws', (run) => run.settleWith(Promise.reject(new Error('it threw')) as never)],
+      [
+        'the engine hands back only part',
+        (run) => run.settleWith({ kind: 'partial', text: 'half', reason: 'died' }),
+      ],
+      ['finish reports discarded', (run) => run.settleWith({ kind: 'discarded' })],
+    ];
+    for (const [name, end] of endings) {
+      it(`${name}: what the device has is read, and the audio stays until those words land`, async () => {
+        const run = dictate(4);
+        let answer!: (t: string) => void;
+        transcribe.mockReturnValue(new Promise<string>((r) => (answer = r)));
+        void dictationSession.stop();
+        end(run);
+        await flush();
+        expect(transcribe).toHaveBeenCalledTimes(1);
+        expect((transcribe.mock.calls[0]![0] as ReturnType<typeof readingOf>).pcm.length).toBe(
+          4 * 16000,
+        );
+        expect(await recordings.store.list('a1')).toHaveLength(1);
+        answer('all four seconds');
+        await flush();
+        expect(getComposerDraft('c1')).toBe('all four seconds');
+        expect(await recordings.store.list('a1')).toHaveLength(0);
+      });
+
+      it(`${name}: a read that fails keeps it, with Try again`, async () => {
+        const run = dictate(4);
+        transcribe.mockRejectedValue(new Error('offline'));
+        void dictationSession.stop();
+        end(run);
+        await flush();
+        expect(session()).toMatchObject({ phase: 'error', error: 'offline' });
+        expect(await recordings.store.list('a1')).toHaveLength(1);
+        transcribe.mockResolvedValue('later');
+        await dictationSession.retry();
+        await flush();
+        expect(getComposerDraft('c1')).toBe('later');
+        expect(await recordings.store.list('a1')).toHaveLength(0);
+      });
+    }
+
+    it('a read that holds no speech is said, and then the audio goes', async () => {
+      const run = dictate(4);
+      void dictationSession.stop();
+      run.settleWith({ kind: 'no-speech' });
+      await flush();
+      expect(useUiStore.getState().errors.at(-1)?.message).toBe('Nothing heard');
+      expect(await recordings.store.list('a1')).toHaveLength(0);
+    });
+
+    it('a recording left from the last launch with no speech in it is said, not removed silently', async () => {
+      dictate(1);
+      await flush();
+      kill();
+      transcribe.mockResolvedValue('');
+      await resumeRecordings();
+      await flush();
+      expect(useUiStore.getState().errors.at(-1)?.message).toBe('Nothing heard');
+      expect(await recordings.store.list('a1')).toHaveLength(0);
+    });
+  });
+
+  it('words are landed before the audio is let go: when they cannot land, the audio is kept and not marked', async () => {
+    const run = dictate(3, { key: 'draft-gone', draft: true, label: 'New chat' });
+    const stopping = dictationSession.stop();
+    run.settleWith({ kind: 'text', text: 'words with nowhere to go' });
+    await stopping;
+    await flush();
+    const [kept] = await recordings.store.list('a1');
+    expect(kept).toMatchObject({ landed: false });
+    expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
+  });
+
+  it('a waiting recording is taken up when the dictation that held the microphone ends', async () => {
+    const waiting = {
+      id: 'old',
+      accountId: 'a1',
+      startedAt: 1,
+      target: { key: 'c2', draft: false, label: 'Other' },
+      sendAfter: false,
+      landed: false,
+    };
+    await recordings.store.create(waiting);
+    await recordings.store.append('old', frame(9));
+    await recordings.store.append('old', frame(9));
+    const run = dictate(2);
+    await resumeRecordings();
+    expect(transcribe).not.toHaveBeenCalled();
+    transcribe.mockResolvedValue('from the old one');
+    const stopping = dictationSession.stop();
+    run.settleWith({ kind: 'text', text: 'new words' });
+    await stopping;
+    await flush();
+    expect(getComposerDraft('c1')).toBe('new words');
+    expect(getComposerDraft('c2')).toBe('from the old one');
+    expect(await recordings.store.list('a1')).toHaveLength(0);
   });
 });

@@ -1572,10 +1572,13 @@ describe('Composer', () => {
       expect(input.value).toBe('');
     });
 
-    it('the voice-note button title reflects daemon-offline unavailability vs the normal hint', () => {
+    it('the dictation button stays available with the host offline: it records, and reads when the host is back', () => {
       usePresenceStore.getState().setHostOnline('d1', false);
       render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
-      expect(screen.getByTestId('voice-note-btn').getAttribute('title')).toContain('unavailable');
+      expect(screen.getByTestId('voice-note-btn')).not.toBeDisabled();
+      expect(screen.getByTestId('voice-note-btn').getAttribute('title')).not.toContain(
+        'unavailable',
+      );
       usePresenceStore.getState().setHostOnline('d1', true);
     });
 
@@ -2825,11 +2828,11 @@ describe('Composer', () => {
       expect(startCall).not.toHaveBeenCalled();
     });
 
-    it('is disabled while the host is offline, same as the mic', () => {
+    it('is disabled while the host is offline; dictation is not', () => {
       usePresenceStore.getState().setHostOnline('d1', false);
       render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
       expect(screen.getByTestId('call-btn')).toBeDisabled();
-      expect(screen.getByTestId('voice-note-btn')).toBeDisabled();
+      expect(screen.getByTestId('voice-note-btn')).not.toBeDisabled();
     });
   });
 });

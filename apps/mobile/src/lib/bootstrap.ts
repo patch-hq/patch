@@ -64,7 +64,10 @@ export async function bootstrap(): Promise<void> {
   }
   await resumeOutbox();
   // A dictation the last run did not finish (the app was killed or updated) is read and landed where it was spoken.
-  await resumeRecordings();
+  // Its reading waits on the network and its failure is said; neither holds the rest of the launch.
+  resumeRecordings().catch((e: Error) =>
+    useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: e }),
+  );
 
   // Push sets up the native notification path.
   // Their failure is surfaced LOUDLY as a UI banner (no silent fallback),

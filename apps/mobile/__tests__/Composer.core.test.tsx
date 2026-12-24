@@ -18,7 +18,6 @@ import {
   findAllHost,
   byLabel,
   byType,
-  byTestId,
   actSync,
   renderRN,
   update,
@@ -157,7 +156,7 @@ describe('Composer — draft + text-only send', () => {
   });
 });
 
-describe('Composer — daemon-offline / link-down disabled controls (spec/12)', () => {
+describe('Composer — daemon-offline / link-down controls (spec/12)', () => {
   it('fully connected + host online: every control enabled, Send says "Send message"', () => {
     setPresence('connected', 'online');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
@@ -172,16 +171,14 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     expect(findHost(r.root, byLabel('Send message')).props['disabled']).toBe(false);
   });
 
-  it('WS connected but host offline: mic disabled (named reason), + usable, Send still enabled but QUEUED', async () => {
+  it('WS connected but host offline: the mic still starts, + usable, Send still enabled but QUEUED', async () => {
     setPresence('connected', 'offline');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const reason = 'Host offline — paused until your host reconnects.';
     expect(findHost(r.root, byLabel('Add to message')).props['disabled']).toBe(false);
-    // The mic is never a disabled Pressable — that would let the tap fall
-    // through to the text field and raise the keyboard (spec/15 § Composer).
-    expect(
-      findHost(r.root, byLabel(`Dictate unavailable — ${reason}`)).props['accessibilityState'],
-    ).toEqual({ disabled: true });
+    // A dictation with no host is recorded to the device and read when the host is back.
+    expect(findHost(r.root, byLabel('Dictate into message')).props['accessibilityState']).toEqual({
+      disabled: false,
+    });
     const input = findHost(r.root, byType('TextInput'));
     input.props['onChangeText']('hi');
     update(r, <Composer chatId="c1" folder="work" />);
@@ -194,13 +191,13 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     expect(submitSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('WS connecting: voice disabled, + usable, with "Connecting…"; text still types and sends (queued)', async () => {
+  it('WS connecting: the mic is usable, + usable; text still types and sends (queued)', async () => {
     setPresence('connecting', 'unknown');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     expect(findHost(r.root, byLabel('Add to message')).props['disabled']).toBe(false);
-    expect(
-      findHost(r.root, byLabel('Dictate unavailable — Connecting…')).props['accessibilityState'],
-    ).toEqual({ disabled: true });
+    expect(findHost(r.root, byLabel('Dictate into message')).props['accessibilityState']).toEqual({
+      disabled: false,
+    });
     const input = findHost(r.root, byType('TextInput'));
     expect(input.props['placeholder']).toBe('Message');
     // Typing AND sending stay possible while the link is down (Todoist
@@ -216,52 +213,21 @@ describe('Composer — daemon-offline / link-down disabled controls (spec/12)', 
     expect(outbox.list()).toHaveLength(1);
   });
 
-  it('WS offline: voice named "Needs a connection"; send stays queued+enabled', () => {
-    setPresence('offline', 'unknown');
+  it.each([
+    ['offline', 'unknown'],
+    ['reconnecting', 'unknown'],
+    ['connected', 'unknown'],
+  ] as const)('WS %s / host %s: the mic is usable; send stays queued+enabled', (conn, host) => {
+    setPresence(conn, host);
     const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const reason = 'Needs a connection';
-    expect(findAllHost(r.root, byLabel(`Dictate unavailable — ${reason}`))).toHaveLength(1);
-    expect(findHost(r.root, byType('TextInput')).props['placeholder']).toBe('Message');
-    const input = findHost(r.root, byType('TextInput'));
-    input.props['onChangeText']('hi');
-    update(r, <Composer chatId="c1" folder="work" />);
-    const send = findHost(r.root, byLabel('Send message (queued until the agent reconnects)'));
-    expect(send.props['disabled']).toBe(false);
-  });
-
-  it('WS reconnecting: voice named "Needs a connection"; send stays queued+enabled', () => {
-    setPresence('reconnecting', 'unknown');
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const reason = 'Needs a connection';
-    expect(findAllHost(r.root, byLabel(`Dictate unavailable — ${reason}`))).toHaveLength(1);
-    const input = findHost(r.root, byType('TextInput'));
-    input.props['onChangeText']('hi');
-    update(r, <Composer chatId="c1" folder="work" />);
-    const send = findHost(r.root, byLabel('Send message (queued until the agent reconnects)'));
-    expect(send.props['disabled']).toBe(false);
-  });
-
-  it('host unknown (connected WS, presence not yet greeted): "Connecting to host…"', () => {
-    setPresence('connected', 'unknown');
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    const reason = 'Connecting to host…';
-    expect(findAllHost(r.root, byLabel(`Dictate unavailable — ${reason}`))).toHaveLength(1);
-  });
-
-  it('pressing a disabled mic button never starts a note', () => {
-    setPresence('connected', 'offline'); // disabled = true
-    const r = renderRN(<Composer chatId="c1" folder="work" />);
-    // The mic keeps its handlers (so a tap never falls through to the text
-    // field), and each one does nothing while it is unavailable.
-    const mic = findAllHost(r.root, byType('Pressable')).find((p) =>
-      String(p.props['accessibilityLabel']).startsWith('Dictate unavailable'),
-    )!;
-    actSync(() => {
-      (mic.props['onPress'] as () => void)();
-      (mic.props['onLongPress'] as () => void)();
+    expect(findHost(r.root, byLabel('Dictate into message')).props['accessibilityState']).toEqual({
+      disabled: false,
     });
-    expect(findAllHost(r.root, byTestId('dictation-line'))).toHaveLength(0);
-    expect(findAllHost(r.root, byTestId('mic-menu-keep-dictating'))).toHaveLength(0);
+    const input = findHost(r.root, byType('TextInput'));
+    input.props['onChangeText']('hi');
+    update(r, <Composer chatId="c1" folder="work" />);
+    const send = findHost(r.root, byLabel('Send message (queued until the agent reconnects)'));
+    expect(send.props['disabled']).toBe(false);
   });
 });
 

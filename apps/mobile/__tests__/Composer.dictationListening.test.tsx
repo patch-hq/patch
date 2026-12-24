@@ -334,7 +334,7 @@ describe('Composer — the waveform follows the mic while dictating', () => {
 describe('Composer — the connection goes while dictating', () => {
   const drop = () => usePresenceStore.setState({ connection: 'disconnected', hostOnline: false });
 
-  it('the mic still stops the recording, though it cannot start one', async () => {
+  it('the mic stops the recording with no connection, and starts another', async () => {
     const { factory, finish } = makeFactory();
     const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
     await actAsync(() => mic(r)['onPress']!());
@@ -343,7 +343,7 @@ describe('Composer — the connection goes while dictating', () => {
     expect(finish).toHaveBeenCalledWith(true);
     const idle = findHost(r.root, byTestId('composer-mic')).props as Record<string, () => void>;
     await actAsync(() => idle['onPress']!());
-    expect(factory).toHaveBeenCalledTimes(1);
+    expect(factory).toHaveBeenCalledTimes(2);
   });
 
   it('the notice that live words stopped is whole, and a screen reader can reach it', async () => {
@@ -351,9 +351,9 @@ describe('Composer — the connection goes while dictating', () => {
     const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
     await actAsync(() => mic(r)['onPress']!());
     const options = (factory as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![4] as {
-      onLiveLost: (why: string) => void;
+      onLiveLost: (notice: string) => void;
     };
-    await actAsync(() => options.onLiveLost('bad link'));
+    await actAsync(() => options.onLiveLost(LIVE_WORDS_STOPPED));
     const notice = findHost(r.root, byTestId('dictation-notice'));
     expect(textOf(notice)).toBe(LIVE_WORDS_STOPPED);
     expect(notice.props['numberOfLines']).toBeUndefined();

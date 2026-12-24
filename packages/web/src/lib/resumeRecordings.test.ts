@@ -9,6 +9,7 @@ import {
 import { recordings } from './recordings.js';
 import { resumeRecordings } from './resumeRecordings.js';
 import { holdRecording } from './recordingLock.js';
+import { useUiStore } from '../stores/uiStore.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 
 const transcribe = vi.hoisted(() => vi.fn());
@@ -143,6 +144,14 @@ describe('a recording on the device when the page opens', () => {
     await resumeRecordings();
     const drafts = Object.values(useNewChatDraftStore.getState().drafts);
     expect(drafts.map((d) => d.text)).toContain('buy oat milk');
+    expect(await recordings.store.list('a1')).toEqual([]);
+  });
+
+  it('a recording that holds no speech is said, not removed silently', async () => {
+    await record('r1');
+    transcribe.mockResolvedValue({ transcript: '  ' });
+    await resumeRecordings();
+    expect(useUiStore.getState().errors.some((e) => e.message === 'Nothing heard')).toBe(true);
     expect(await recordings.store.list('a1')).toEqual([]);
   });
 });
