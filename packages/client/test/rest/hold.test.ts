@@ -213,6 +213,23 @@ describe('a request with no answer', () => {
     expect(JSON.parse(fetchMock.mock.calls[0]![1].body as string).id).toMatch(/^pad-[a-z0-9]+$/);
   });
 
+  it('sends a voice note again only when it carries its localId', async () => {
+    const audio = { name: 'a.wav', source: new Blob(['x']) };
+    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+    link('reconnecting');
+    await expect(api.voiceNote('c1', audio)).rejects.toSatisfy(isNotReached);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockReset();
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValueOnce(answer({ ok: true, transcript: 't', text: 't' }));
+    const done = api.voiceNote('c1', audio, '', 'note-1');
+    await new Promise((r) => setTimeout(r, 5));
+    link('connected');
+    await done;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('is released by its own signal, not by the clock', async () => {
     fetchMock.mockRejectedValue(new TypeError('Network request failed'));
     link('reconnecting');

@@ -38,6 +38,8 @@ export const voiceApi = {
   ): Promise<{ ok: true; transcript: string; text: string }> =>
     request('/api/voice/note', {
       method: 'POST',
+      // With its localId it is the same turn however often it arrives.
+      repeatable: localId !== undefined,
       form: {
         fields: {
           chatId,
