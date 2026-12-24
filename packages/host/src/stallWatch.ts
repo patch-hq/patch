@@ -118,7 +118,8 @@ function summarise(profile, stuck, capturedMs) {
     .map(([k]) => ({ at: k, hotLine: hotLine(k), selfPct: pct(self.get(k) || 0), totalPct: pct(total.get(k) || 0) }));
   return {
     stuckMs: stuck, capturedMs, samples: profile.samples.length,
-    nativePct: pct(native), gcPct: pct(gc),
+    // No sample at all: the thread never ran JavaScript while profiled (blocked in the kernel), which is all native.
+    nativePct: all > 0 ? pct(native) : 100, gcPct: pct(gc),
     busiest: rank(total), hottest: rank(self).sort((a, b) => b.selfPct - a.selfPct),
   };
 }
