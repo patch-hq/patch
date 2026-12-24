@@ -84,7 +84,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import {
@@ -287,6 +287,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         modelBytes: Buffer | undefined;
         filename: string;
         mimeType: string;
+        key: string | undefined;
       }
     | { ok: false; status: number; error: string }
   > {
@@ -297,10 +298,16 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     let modelBytes: Buffer | undefined;
     let filename = 'attachment';
     let mimeType = 'application/octet-stream';
+    let key: string | undefined;
     try {
       const parts = req.parts({ limits: { files: 2 } });
       for await (const part of parts) {
-        if (part.type !== 'file') continue;
+        if (part.type !== 'file') {
+          if (part.fieldname === 'key' && typeof part.value === 'string' && part.value !== '') {
+            key = part.value;
+          }
+          continue;
+        }
         if (part.fieldname === 'model') {
           modelBytes = await part.toBuffer();
           continue;
@@ -341,7 +348,17 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
       return { ok: false, status: 413, error: 'attachment too large' };
     }
-    return { ok: true, bytes, modelBytes, filename, mimeType };
+    return { ok: true, bytes, modelBytes, filename, mimeType, key };
+  }
+
+  /**
+   * The id an upload is stored under. A device-chosen `key` makes it the same id every time that key arrives in
+   * the same place, so a file sent again after its answer was lost is the file already held, not another one.
+   * With no key (an older client) it is a fresh id.
+   */
+  function idFor(scope: string, key: string | undefined): string {
+    if (key === undefined) return deps.idGenerator();
+    return createHash('sha256').update(`${scope}\0${key}`).digest('hex').slice(0, 26);
   }
 
   // ==== composer drafts (existing chat) ====================================
@@ -363,7 +380,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       );
       const intake = await readMultipartFile(req, { chatId }, startedAt);
       if (!intake.ok) return multipartError(reply, intake.error);
-      const { bytes, modelBytes, filename, mimeType } = intake;
+      const { bytes, modelBytes, filename, mimeType, key } = intake;
 
       // NO SILENT FALLBACK (mirrors /voice/note): an attachment for an unknown
       // chatId must be rejected, not stored-then-orphaned.
@@ -373,7 +390,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         return reply.code(503).send(deps.refuseAway(chat.hostId));
       }
 
-      const id = deps.idGenerator();
+      const id = idFor(chatId, key);
       const kind = kindForMime(mimeType);
 
       // (a) Store the server's serving-copy + a metadata sidecar. The id is the
@@ -437,7 +454,10 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       // chip on every other open surface (spec/14 & spec/15 § Composer →
       // Attachments). A draft with no text yet still gets an entry: the store
       // creates one whenever text OR attachments are non-empty.
-      deps.composerAttachments.set(chatId, [...deps.composerAttachments.get(chatId), ref]);
+      deps.composerAttachments.set(chatId, [
+        ...deps.composerAttachments.get(chatId).filter((a) => a.id !== id),
+        ref,
+      ]);
 
       return reply.code(200).send({ ok: true, ref });
     }),
@@ -527,9 +547,9 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       }
       const intake = await readMultipartFile(req, { draftId }, Date.now());
       if (!intake.ok) return multipartError(reply, intake.error);
-      const { bytes, modelBytes, filename, mimeType } = intake;
+      const { bytes, modelBytes, filename, mimeType, key } = intake;
 
-      const id = deps.idGenerator();
+      const id = idFor(draftId, key);
       const kind = kindForMime(mimeType);
       try {
         const dir = join(deps.newChatDraftAttachmentsDir, draftId);
@@ -555,7 +575,10 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         kind,
         url: `/api/new-chat-drafts/${draftId}/attachment/${id}`,
       };
-      deps.newChatAttachments.set(draftId, [...deps.newChatAttachments.get(draftId), ref]);
+      deps.newChatAttachments.set(draftId, [
+        ...deps.newChatAttachments.get(draftId).filter((a) => a.id !== id),
+        ref,
+      ]);
 
       return reply.code(200).send({ ok: true, ref });
     }),
