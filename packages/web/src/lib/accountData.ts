@@ -2,16 +2,20 @@
 // own device keys and the caches that live in IndexedDB. The desktop app is this page in a shell, so it is the same.
 
 import {
+  OWNER_KEY,
+  clearDeviceCopies,
+  clearMediaLinks,
   isOtherAccount,
   leaveAccount as leave,
   recordOwner as record,
   setOwner,
+  usePreferencesStore,
 } from '@patch/client';
 import { clearChatList } from './chatListCache.js';
 import { accountIdOf, credentialStorageKey, loadCredential, saveCredential } from './credential.js';
+import { forgetOpenedPads } from './openedPads.js';
 import { clearBlobs } from './outboxBlobs.js';
 import { clearTranscripts } from './transcriptCache.js';
-import { OWNER_KEY } from '@patch/client';
 
 /** What this browser keeps whoever is signed in: its own key and id, its layout and shortcuts, and the settings of its microphone and speaker. Every other key is the account's. */
 const DEVICE_KEYS: readonly string[] = [
@@ -42,10 +46,20 @@ const DEVICE_KEYS: readonly string[] = [
   'patch.chat.runningListShowEnded',
 ];
 
+/** What the server sent this browser goes: its chats, settings and pads. What the person made and has not sent stays. */
+export async function dropServerCopies(): Promise<void> {
+  usePreferencesStore.getState().forget();
+  clearDeviceCopies();
+  clearMediaLinks();
+  forgetOpenedPads();
+  window.localStorage.removeItem('patch.feedPos');
+  await Promise.all([clearChatList(), clearTranscripts()]);
+}
+
 /** The account is left: everything of it in this browser is dropped. Resolves when the databases are cleared. */
 export async function leaveAccount(): Promise<void> {
   leave(DEVICE_KEYS);
-  await Promise.all([clearChatList(), clearTranscripts(), clearBlobs()]);
+  await Promise.all([dropServerCopies(), clearBlobs()]);
 }
 
 /** Store `jwt`. Unless it is the account whose data is here, that account is left first. */

@@ -54,7 +54,7 @@ function Boot(): JSX.Element {
       // The app leaves the screen at once; the account's copies go, and the page reloads clean.
       setCredential(null);
       setReason(why);
-      endRejectedSession(why);
+      void endRejectedSession(why);
     };
     window.addEventListener('patch:credential-rejected', onRejected);
     return () => window.removeEventListener('patch:credential-rejected', onRejected);
@@ -104,23 +104,32 @@ warmMicDevices().catch((e: unknown) =>
   console.error(`microphone devices could not be warmed: ${String(e)}`),
 );
 
-// Whose data this browser holds is settled before anything reads it: a credential handed over by the shell
-// for another account leaves the first, and a browser signed in before the owner was kept records it.
-async function start(handed: string | null): Promise<void> {
-  if (handed !== null) await pairCredential(handed);
-  else maybeAcceptDevCredential();
-  recordOwner();
+function draw(screen: JSX.Element): void {
   createRoot(root as HTMLElement).render(
     <StrictMode>
       <AppErrorBoundary resetKey="root">
         <QueryClientProvider client={queryClient}>
-          <BrowserRouter basename={APP_BASE}>
-            <Boot />
-          </BrowserRouter>
+          <BrowserRouter basename={APP_BASE}>{screen}</BrowserRouter>
         </QueryClientProvider>
       </AppErrorBoundary>
     </StrictMode>,
   );
 }
 
-void start(acceptHandedCredential());
+function StartFailed({ error }: { error: Error }): never {
+  throw error;
+}
+
+// Whose data this browser holds is settled before anything reads it: a credential handed over by the shell
+// for another account leaves the first, and a browser signed in before the owner was kept records it.
+async function start(): Promise<void> {
+  const handed = acceptHandedCredential();
+  if (handed !== null) await pairCredential(handed);
+  else maybeAcceptDevCredential();
+  recordOwner();
+}
+
+start().then(
+  () => draw(<Boot />),
+  (e: Error) => draw(<StartFailed error={e} />),
+);

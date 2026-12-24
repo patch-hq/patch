@@ -76,9 +76,9 @@ async function connect(): Promise<void> {
 }
 
 describe('a session the server refuses', () => {
-  it('forgets the credential and keeps what the person made', async () => {
+  it('forgets the credential and the copies of the server, and keeps what the person made', async () => {
     await leaveSomethingUnsent();
-    endRejectedSession('unauthenticated', () => undefined);
+    await endRejectedSession('unauthenticated', () => undefined);
     expect(loadCredential()).toBeNull();
     expect(outbox.list()).toHaveLength(1);
     expect(outboxKeys()).toHaveLength(1);
@@ -87,11 +87,12 @@ describe('a session the server refuses', () => {
       true,
     );
     expect(await getBlob('k1')).toBeDefined();
+    expect(await loadChatList()).toBeNull();
   });
 
   it('sends the unsent message when the same account signs in again', async () => {
     await leaveSomethingUnsent();
-    endRejectedSession('unauthenticated', () => undefined);
+    await endRejectedSession('unauthenticated', () => undefined);
     await pairCredential(jwt('A'));
     await connect();
     await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
@@ -100,7 +101,7 @@ describe('a session the server refuses', () => {
 
   it('gives a different account nothing of the first, and sends nothing of it', async () => {
     await leaveSomethingUnsent();
-    endRejectedSession('unauthenticated', () => undefined);
+    await endRejectedSession('unauthenticated', () => undefined);
     await pairCredential(jwt('B'));
     expect(outbox.list()).toHaveLength(0);
     expect(outboxKeys()).toHaveLength(0);
