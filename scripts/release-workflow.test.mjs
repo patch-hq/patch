@@ -64,6 +64,19 @@ test('the tests job grants every permission a job in the workflows it calls asks
   }
 });
 
+test('no artifact the tests job uploads is published', () => {
+  const gather = /\n +case "\$name" in\n +([^)]*)\)/.exec(jobs.sign)[1].split(' | ');
+  for (const called of ['test.yml', 'desktop-first-run.yml']) {
+    const text = readFileSync(new URL(`../.github/workflows/${called}`, import.meta.url), 'utf8');
+    for (const [, name] of text.matchAll(
+      /uses: actions\/upload-artifact@\S+\n(?: +if: .*\n)? +with:\n +name: (.+)/g,
+    )) {
+      const pattern = name.replace(/\$\{\{[^}]*\}\}/, '*');
+      assert.ok(gather.includes(pattern), `${called}: ${pattern}`);
+    }
+  }
+});
+
 test('a release is published onto its own tag, never creating one, and a refusal is not retried', () => {
   const publish = jobs.sign.slice(jobs.sign.indexOf('- name: Publish the release'));
   assert.doesNotMatch(publish, /--target/);

@@ -1053,6 +1053,7 @@ jobs:
       # Each artifact into its own folder, then only the release's own into
       # assets/. Merging every artifact once published the Mac first-run
       # screenshots (`mac-first-run`, kept for reading a failed run) as release files.
+      # The tests job's artifacts are in this run too: they are for reading a run.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
@@ -1063,7 +1064,7 @@ jobs:
           for dir in artifacts/*/; do
             name=$(basename "$dir")
             case "$name" in
-              mac-unsigned | mac-first-run) echo "not published: $name"; continue ;;
+              mac-unsigned | mac-first-run | first-run-screens | browser-test-results-*) echo "not published: $name"; continue ;;
             esac
             cp -a "$dir". assets/
           done
