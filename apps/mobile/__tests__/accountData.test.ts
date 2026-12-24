@@ -14,6 +14,7 @@ import { recordingStore } from '../src/lib/recordingStore';
 import { deactivateThisDevice } from '../src/lib/signOut';
 import { mobileCredentialPlatform } from '../src/lib/restPlatform';
 import { resumeOutbox } from '../src/lib/hookGate';
+import { useUiStore } from '../src/stores/uiStore';
 import { useTaskDraftStore } from '../src/stores/taskDraftStore';
 import { useComposerDraftStore } from '@patch/client';
 import { captureSends, resetOutbox } from './testUtils/outbox';
@@ -146,6 +147,18 @@ describe('recordings kept on the phone', () => {
     expect(await signOutQuestion('It is removed.')).toBe(
       'It is removed. 1 recording not yet turned into words will be lost.',
     );
+  });
+
+  it('that cannot be counted are said, and the question is still asked', async () => {
+    const all = vi
+      .spyOn(recordingStore, 'all')
+      .mockRejectedValueOnce(new Error('storage unreadable'));
+    useUiStore.setState({ errors: [] });
+    expect(await signOutQuestion('It is removed.')).toBe(
+      'It is removed. The recordings on this device could not be counted.',
+    );
+    expect(JSON.stringify(useUiStore.getState().errors)).toContain('storage unreadable');
+    all.mockRestore();
   });
 
   it('go with the account on sign-out', async () => {

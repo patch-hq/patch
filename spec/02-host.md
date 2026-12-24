@@ -279,6 +279,23 @@ other chat's id (`03-wire-protocol.md`). The server's record, not this list,
 decides that a chat exists: a chat the host no longer lists stays on the server,
 and goes only when it is deleted or removed.
 
+Start-up offers the server the last few records of every loaded chat again,
+for a host killed between writing a record and handing it to the outbox; the
+server drops a duplicate. It does so unless the previous run finished an orderly
+stop. A run marks that in its run record as the last act of the stop, after
+everything it owed the server is on disk. A stop request is not that mark: a
+crash and a host killed part-way through stopping both leave one. No record, an
+unreadable record or a first boot also offer the tails again.
+
+Start-up clean-up (idle chats past the retention period, then idle worktrees)
+runs once per process, not on each snapshot. It walks the chats in short slices
+that give the event loop back, and it never loads a chat to ask about it. A chat
+that is loaded is asked directly whether it is in use. One that is not loaded
+is asked what the live list's full scan asks (an owed message or turn, a snooze
+or wake, a watch), because a chat can be missing from the list; it is removed
+only when that answer is no. The worktree sweep asks which folders are in use at
+each removal, not once at the start of the walk.
+
 ### Migrations
 
 A change to what a host has stored that must happen once is an entry in an ordered list in the host (`hostMigrations.ts`). `host.json` keeps `migrations`, how many have run; the host runs the rest, in order, the first time it applies the shared settings after starting (some need what the settings hold), and records each only after it has finished, so one interrupted by a crash runs again whole. The first clears chat pins (`10-auth.md` § Choosing an account): every chat's `preferredAccountId` is removed except a pin to an account with `auto` off. A chat that is not loaded is cleared in its stored meta and stays unloaded (§ Chat loading), so a surface's row for it shows the old pin until something loads the chat and its state goes out; a loaded chat is cleared and announced like any pin change.

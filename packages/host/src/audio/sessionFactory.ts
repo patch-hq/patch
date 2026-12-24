@@ -164,7 +164,7 @@ function buildOwn(
   gate: SpeakerGate,
 ): Built | Refusal {
   const { sessionId } = init;
-  const base = { logger: log, sendAudio: io.sendAudio };
+  const base = { logger: log, sendAudio: io.sendAudio, resumable: init.resumable === true };
   switch (plan.dictationEngine) {
     case 'local':
       // Parakeet on this computer runs in the desktop app and never opens a session here.

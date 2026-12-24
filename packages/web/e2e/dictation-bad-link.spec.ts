@@ -102,9 +102,12 @@ test('a read that fails keeps the recording; Retry lands every word once', async
   test.setTimeout(120_000);
   reads = [];
   const host = await setUp(stack, page, 'whole');
+  const link = await badLink(page);
   await open(stack, page);
   await mic(page).click();
   await expect.poll(() => host.heard(), { timeout: 20_000 }).toBeGreaterThan(4);
+  // With the link up the live words would carry on in a new session; down, the recording is read at the stop.
+  link.down();
   host.cut();
   await page.waitForTimeout(4000);
   failNextRead = true;
@@ -128,12 +131,15 @@ test('Send pressed while the link is down sends the whole recording once', async
   test.setTimeout(120_000);
   reads = [];
   const host = await setUp(stack, page, 'whole');
+  const link = await badLink(page);
   await open(stack, page);
   await mic(page).click();
   await expect.poll(() => host.heard(), { timeout: 20_000 }).toBeGreaterThan(5);
+  link.down();
   host.cut();
   await page.waitForTimeout(3000);
   await page.getByTestId('send-btn').click();
+  link.heal();
   await expect
     .poll(() => stack.harness.inputsReceived.length, { timeout: 60_000 })
     .toBeGreaterThan(0);
@@ -158,4 +164,25 @@ test('a slow provider with no drop: the host says it did not cover everything an
     .toBeGreaterThan(0);
   expectOneRun(await input(page).inputValue(), 12);
   expect(reads).toHaveLength(1);
+});
+
+test('a drop with the link up: a new session carries on from the settled words, and nothing is read', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  reads = [];
+  const host = await setUp(stack, page, 'settling');
+  await open(stack, page);
+  await mic(page).click();
+  await expect.poll(() => host.heard(), { timeout: 20_000 }).toBeGreaterThan(6);
+  host.cut();
+  await expect.poll(() => host.sessions(), { timeout: 20_000 }).toBe(2);
+  await expect.poll(() => host.heard(), { timeout: 20_000 }).toBeGreaterThan(12);
+  await expect(page.getByTestId('dictation-notice')).toBeHidden();
+  await mic(page).click();
+  await expect
+    .poll(async () => (await input(page).inputValue()).length, { timeout: 60_000 })
+    .toBeGreaterThan(0);
+  expectOneRun(await input(page).inputValue(), 12);
+  expect(reads).toHaveLength(0);
 });

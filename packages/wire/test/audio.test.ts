@@ -50,6 +50,12 @@ const FIXTURES: { [K in AudioEventType]: Extract<AudioEvent, { type: K }> } = {
     text: 'hello',
     sttLatencyMs: 200,
   },
+  'audio.dictation_confirmed': {
+    type: 'audio.dictation_confirmed',
+    sessionId: 'sess1',
+    samples: 32000,
+    text: 'hello there',
+  },
   'audio.tts_chunk': {
     type: 'audio.tts_chunk',
     sessionId: 'sess1',

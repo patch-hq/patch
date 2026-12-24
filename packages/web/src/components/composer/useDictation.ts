@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { joinWords } from '@patch/client';
 import { errorCopy, liveWordsNotice, type VoiceFailure } from '@patch/wire';
 import { readingOf, type Reading } from '@patch/wire/recording-pieces';
 import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
@@ -51,6 +52,9 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
 
 /** Replaceable pieces, so tests can run dictation without a microphone or a network. */
+/** A recording shorter than this (0.3 s at 16 kHz) is not worth reading. */
+const TAIL_MIN_SAMPLES = 4800;
+
 export interface DictationSeams {
   recorderFactory?(deps?: VoiceRecorderDeps): Promise<VoiceRecording>;
   transcribeClip?(clip: Blob): Promise<{ transcript: string }>;
@@ -236,9 +240,7 @@ export function useDictation({
   function startLivePreview(rec: VoiceRecording, gen: number, previewChatId: string): void {
     try {
       const engine = ownDictationEngine(requirePreferences());
-      const openPreview =
-        previewFactory ?? (engine === 'local' ? startLocalDictationPreview : startDictationPreview);
-      previewRef.current = openPreview(previewChatId, {
+      const callbacks: DictationPreviewCallbacks = {
         onPartial: (text: string) => {
           if (gen !== recGenRef.current) return;
           lastPartialRef.current = text;
@@ -253,7 +255,17 @@ export function useDictation({
           console.error(`[patch-voice] no live words: ${message}`);
           if (streamingEngine(engine)) setNotice(liveWordsNotice(failure));
         },
-      });
+        onPreviewBack: () => setNotice(null),
+      };
+      previewRef.current =
+        previewFactory === undefined && engine === 'local'
+          ? startLocalDictationPreview(previewChatId, callbacks)
+          : (previewFactory ?? startDictationPreview)(
+              previewChatId,
+              callbacks,
+              undefined,
+              streamingEngine(engine),
+            );
     } catch (e) {
       previewRef.current = null;
       const engine = ownDictationEngine(requirePreferences());
@@ -304,9 +316,7 @@ export function useDictation({
         }
         if (!room) {
           rec.cancel();
-          throw new Error(
-            'Not enough space to record: free some space on this device and try again',
-          );
+          throw new Error('No space to record: free some space on this device and try again');
         }
         recordingRef.current = rec;
         const target = useDictationSessionStore.getState().session?.target;
@@ -412,7 +422,7 @@ export function useDictation({
    * Read a recording through the transcribe route and land it, or keep it for Retry. The request
    * waits for the link by itself, so a recording read while offline lands when it comes back, once.
    */
-  async function readAndLand(reading: Reading): Promise<void> {
+  async function readAndLand(reading: Reading, prefix = ''): Promise<void> {
     keptRef.current = reading;
     const token = sessionTokenRef.current;
     setMicState('transcribing');
@@ -434,12 +444,12 @@ export function useDictation({
         stop: () => undefined,
         cancel: cancelRecording,
         aside: asideRecording,
-        retry: () => void readAndLand(reading),
+        retry: () => void readAndLand(reading, prefix),
       });
     };
     let transcript: string;
     try {
-      transcript = await transcribeReading(reading, transcribeClip);
+      transcript = joinWords(prefix, await transcribeReading(reading, transcribeClip));
     } catch (e) {
       if (keptRef.current === reading) keep(e as Error);
       return;
@@ -455,7 +465,10 @@ export function useDictation({
   }
 
   /** The recording is what was said: read what the device holds of it, from the clip when there is one, else from the storage. */
-  async function readWhatWasRecorded(clip?: Blob): Promise<void> {
+  async function readWhatWasRecorded(
+    clip?: Blob,
+    tail: { from: number; prefix: string } | null = null,
+  ): Promise<void> {
     let pcm: Int16Array | null = null;
     try {
       if (clip) pcm = await wavBlobToPcm16(clip).catch(() => null);
@@ -477,7 +490,20 @@ export function useDictation({
       pushError(errorCopy.title('nothingRecorded'), { detail: 'Hold a beat longer' });
       return;
     }
-    await readAndLand(readingOf(pcm));
+    // The live words settled the start of it: only the rest is read, and their words lead.
+    if (tail !== null && pcm.length - tail.from >= TAIL_MIN_SAMPLES)
+      await readAndLand(readingOf(pcm.subarray(tail.from)), tail.prefix);
+    else if (tail !== null) {
+      // Nothing worth reading is left after the settled words: they are the transcript.
+      try {
+        land(tail.prefix);
+        settle();
+        return;
+      } catch (e) {
+        console.error(`[patch-voice] reading the recording instead: ${(e as Error).message}`);
+        await readAndLand(readingOf(pcm));
+      }
+    } else await readAndLand(readingOf(pcm));
   }
 
   async function commitRecording(): Promise<void> {
@@ -502,6 +528,7 @@ export function useDictation({
       useDictationSessionStore.getState().setPhase(sessionTokenRef.current, 'transcribing');
     let clip: Blob | undefined;
     let words: string | null = null;
+    let tail: { from: number; prefix: string } | null = null;
     try {
       clip = await rec.stop();
       if (streaming) {
@@ -512,6 +539,7 @@ export function useDictation({
       // Whatever failed, the recording is what was said: it is read instead.
       console.error(`[patch-voice] reading the recording instead: ${(e as Error).message}`);
     } finally {
+      tail = livePreview?.tail?.() ?? null;
       livePreview?.stop();
     }
     if (words !== null) {
@@ -523,7 +551,7 @@ export function useDictation({
         console.error(`[patch-voice] reading the recording instead: ${(e as Error).message}`);
       }
     }
-    await readWhatWasRecorded(clip);
+    await readWhatWasRecorded(clip, tail);
   }
 
   function cancelRecording(): void {

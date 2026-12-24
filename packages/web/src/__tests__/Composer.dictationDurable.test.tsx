@@ -330,9 +330,7 @@ describe('web dictation is kept on the device', () => {
       fireEvent.mouseUp(d.mic);
       await waitFor(() =>
         expect(
-          useUiStore
-            .getState()
-            .errors.some((e) => /Not enough space to record/.test(e.detail ?? '')),
+          useUiStore.getState().errors.some((e) => /No space to record/.test(e.detail ?? '')),
         ).toBe(true),
       );
       expect(session()).toBeNull();

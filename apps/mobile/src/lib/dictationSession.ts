@@ -331,7 +331,13 @@ async function sendNote(id: number): Promise<void> {
   }
   const live = current(id);
   const hooks = noteHooks.get(rec.id);
-  if (!live) return;
+  if (!live) {
+    // Set aside or discarded while it was on its way: the overlay lets go, and the recording (if it is still
+    // there) is sent again later under the same localId.
+    hooks?.failed();
+    noteHooks.delete(rec.id);
+    return;
+  }
   if (transcript instanceof Error) {
     toast(errorCopy.failed('voice note'), `${transcript.message} — recording kept`);
     patch(id, { phase: 'error', error: transcript.message });
