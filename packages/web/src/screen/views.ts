@@ -4,6 +4,7 @@
 // number, a `tick` that updates it in place. No state lives here: the page hands
 // each view what to show and what its buttons do.
 
+import { swipeAway } from './swipeAway.js';
 import type { GlanceCard } from '@patch/wire';
 import { formatCallCost, type LiveCallCost } from '@patch/wire/audio';
 import { formatTotal, fractionLeft, leftMs, timerName, type ScreenTimer } from './model.js';
@@ -603,7 +604,8 @@ export const readingMs = (said: readonly Line[]): number =>
 
 /**
  * The one row over an artifact, which has the rest of the screen (it is in the page's box). What
- * is said floats over its lower part until it has had time to be read, or is tapped away.
+ * is said floats over its lower part until it has had time to be read. A tap on it goes to the
+ * chat, and a swipe takes it away.
  */
 export function artifactView(first: ArtifactProps): ArtifactView {
   let p = first;
@@ -620,7 +622,7 @@ export function artifactView(first: ArtifactProps): ArtifactView {
   );
   root.append(hd, over);
 
-  const chat = iconButton('btn', 'read', 'Chat', () => (up() ? putAway() : show()));
+  const chat = iconButton('btn', 'read', 'Chat', () => (up() ? putAway() : showAll()));
   const up = (): boolean => !over.classList.contains('gone');
   let fading: ReturnType<typeof setTimeout> | undefined;
   const hide = (): void => {
@@ -645,13 +647,18 @@ export function artifactView(first: ArtifactProps): ArtifactView {
     hide();
     chat.classList.remove('fresh');
   };
-  over.addEventListener('click', putAway);
+  over.addEventListener('click', () => p.back());
   over.addEventListener('scroll', () => up() && show(), { capture: true, passive: true });
 
   let saidIs = JSON.stringify(first.said);
   /** What was said when nothing was being dictated: dropping a dictation brings nothing new. */
   let settledIs = saidIs;
   const lines = new Map<string, { node: HTMLElement; text: string }>();
+  const allSwiped = (): boolean => p.said.every((s) => lines.get(s.key)?.node.hidden);
+  const showAll = (): void => {
+    for (const l of lines.values()) l.node.hidden = false;
+    show();
+  };
   const drawSaid = (): void => {
     for (const [key, l] of lines) {
       if (p.said.some((s) => s.key === key)) continue;
@@ -661,7 +668,12 @@ export function artifactView(first: ArtifactProps): ArtifactView {
     for (const s of p.said) {
       let l = lines.get(s.key);
       if (!l) {
-        l = { node: el('div', s.you ? 'm me' : 'm ag'), text: '' };
+        const node = el('div', s.you ? 'm me' : 'm ag');
+        swipeAway(node, () => {
+          node.hidden = true;
+          if (allSwiped()) putAway();
+        });
+        l = { node, text: '' };
         lines.set(s.key, l);
       }
       if (l.text !== s.text) {
@@ -708,7 +720,7 @@ export function artifactView(first: ArtifactProps): ArtifactView {
     if (!dictating) settledIs = is;
     if (fresh && p.said.length > 0) {
       drawSaid();
-      show();
+      if (!allSwiped()) show();
     } else {
       hide();
       drawSaid();

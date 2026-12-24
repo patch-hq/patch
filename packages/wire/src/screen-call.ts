@@ -34,6 +34,21 @@ export const ScreenCallReport = z.object({
 export type ScreenCallReport = z.infer<typeof ScreenCallReport>;
 export type ScreenCall = NonNullable<ScreenCallReport['call']>;
 
+/** The colours a page may name: what `getComputedStyle` gives for an opaque one. */
+export const PAGE_COLOR = /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/;
+
+/** Page → app: the colour at the foot of the artifact it shows, for the strip behind the system's
+ *  navigation bar; null for the display's own. Sent only to an app that asked for it. */
+export const ScreenFootReport = z.object({
+  type: z.literal('patch.screen.foot'),
+  key: z.string(),
+  color: z.string().regex(PAGE_COLOR).nullable(),
+});
+export type ScreenFootReport = z.infer<typeof ScreenFootReport>;
+
+/** The global an app that takes `ScreenFootReport` sets beside the key. */
+export const SCREEN_FOOT_GLOBAL = 'patchScreenFoot';
+
 /** Day and night on a display (spec/16 § Screens): dark from 19:00 to 07:00 by its own clock. */
 export function displaySchemeAt(now: Date): 'light' | 'dark' {
   const h = now.getHours();
@@ -49,7 +64,7 @@ export const SCREEN_CALL_KEY_GLOBAL = 'patchScreenCallKey';
 
 /** The script the app runs in the page's own frame, before the page's, to hand it the key. */
 export function screenCallKeyScript(key: string): string {
-  return `window.${SCREEN_CALL_KEY_GLOBAL} = ${JSON.stringify(key)}; true;`;
+  return `window.${SCREEN_CALL_KEY_GLOBAL} = ${JSON.stringify(key)}; window.${SCREEN_FOOT_GLOBAL} = true; true;`;
 }
 
 /** App → page: a press on the call notification's buttons. */
