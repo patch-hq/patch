@@ -459,7 +459,57 @@ describe('ServerQueue', () => {
     q.enqueue('srf-1', input('L1'));
     // Sent again: the host says whether it has it.
     expect(ids()).toEqual(['L1', 'L1']);
-    expect(injected.filter((e) => e.type === 'chat.input_ack')).toEqual([]);
+    expect(injected.filter((e) => e.type === 'chat.input_ack')).toHaveLength(2);
+  });
+
+  describe('the server confirms a message once it holds it', () => {
+    const acks = (): WireEvent[] => injected.filter((e) => e.type === 'chat.input_ack');
+
+    test('one handed straight to the host is acknowledged to the asking surface, as the one that waits is', async () => {
+      const q = make();
+      await hostFrame(q, state('idle'));
+      q.enqueue('srf-1', input('L1'));
+      expect(ids()).toEqual(['L1']);
+      expect(acks()).toEqual([
+        { type: 'chat.input_ack', chatId: 'c1', localId: 'L1', forSurfaceId: 'srf-1' },
+      ]);
+    });
+
+    test('the host’s own acknowledgement still lands the message, and the server’s does not', async () => {
+      const q = make();
+      await hostFrame(q, state('idle'));
+      q.enqueue('srf-1', input('L1'));
+      q.gate({
+        type: 'chat.input_ack',
+        chatId: 'c1',
+        localId: 'L1',
+        forSurfaceId: 'srf-1',
+      } as WireEvent);
+      expect(q.hasWaiting('c1')).toBe(false);
+      expect(q.owes('c1')).toBe(true);
+      void q.gate({ type: 'chat.input_ack', chatId: 'c1', localId: 'L1' } as WireEvent);
+      expect(q.owes('c1')).toBe(false);
+    });
+
+    test('a message it could not write down is refused, not acknowledged, and not held', async () => {
+      const q = make();
+      await hostFrame(q, state('idle'));
+      online = false;
+      rmSync(dir, { recursive: true, force: true });
+      expect(() => q.enqueue('srf-1', input('L1'))).toThrow(/could not be written/);
+      expect(acks()).toEqual([]);
+      expect(q.hasWaiting('c1')).toBe(false);
+      expect(injected.map((e) => e.type)).not.toContain('chat.queued');
+    });
+
+    test('a message already on the host’s inbox is taken even when the queue file cannot be written', async () => {
+      const q = make();
+      await hostFrame(q, state('idle'));
+      rmSync(dir, { recursive: true, force: true });
+      expect(q.enqueue('srf-1', input('L1'))).toBe(true);
+      expect(ids()).toEqual(['L1']);
+      expect(acks()).toHaveLength(1);
+    });
   });
 
   test('a message the host refuses is no longer in flight', async () => {

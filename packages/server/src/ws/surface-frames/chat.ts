@@ -33,7 +33,7 @@ export interface ChatFrameDeps {
   onChatOpened?: (chatId: string) => void;
   serverQueue?: Pick<
     ServerQueue,
-    'enqueue' | 'dropMachine' | 'unqueue' | 'edit' | 'promote' | 'refuse' | 'passToHost'
+    'enqueue' | 'ack' | 'dropMachine' | 'unqueue' | 'edit' | 'promote' | 'refuse' | 'passToHost'
   >;
   presence: Pick<PresenceTracker, 'setFocus'>;
   activity?: Pick<ActivityLog, 'recordFocus'>;
@@ -48,10 +48,36 @@ export interface ChatFrameDeps {
 
 /** Everything a surface says about one chat that goes on to its host. */
 export function chatFrames(deps: ChatFrameDeps): FrameTable {
+  /** A message the server could not write down was not accepted: the sender is told which one. */
+  const refuseUnsaved = (
+    conn: ConnectedSurface,
+    event: { type: string; chatId?: string },
+    err: Error,
+    log: Logger,
+  ): void => {
+    const { chatId } = event;
+    log.error(
+      { chatId, type: event.type, err: err.message },
+      'could not save a message for the host; refusing it',
+    );
+    if (chatId === undefined) return;
+    deps.connections.sendToSurface(conn.surfaceId, {
+      type: 'chat.error',
+      chatId,
+      error: {
+        code: 'input_not_saved',
+        message: 'The server could not save your message, so it was not sent. Try again.',
+      },
+      ...('localId' in event && typeof event.localId === 'string'
+        ? { rejectedLocalId: event.localId }
+        : {}),
+    });
+  };
+
   /**
    * Send what a person said to the host that owns the chat, through its inbox
-   * (spec/01 § Host inbox). It is on the server's disk before this returns; when
-   * that fails nothing was accepted and the sender is told so.
+   * (spec/01 § Host inbox). It is on the server's disk before this returns true; when
+   * that fails nothing was accepted and the sender is told so. False: not accepted.
    */
   const relayToHost = (
     conn: ConnectedSurface,
@@ -62,25 +88,12 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       }
     >,
     log: Logger,
-  ): void => {
+  ): boolean => {
     try {
-      deps.hostLink.send(conn.surfaceId, event);
+      return deps.hostLink.send(conn.surfaceId, event);
     } catch (err) {
-      const chatId = event.chatId;
-      log.error(
-        { chatId, type: event.type, err: (err as Error).message },
-        'could not save a message for the host; refusing it',
-      );
-      if (chatId === undefined) return;
-      deps.connections.sendToSurface(conn.surfaceId, {
-        type: 'chat.error',
-        chatId,
-        error: {
-          code: 'input_not_saved',
-          message: 'The server could not save your message, so it was not sent. Try again.',
-        },
-        ...('localId' in event ? { rejectedLocalId: event.localId } : {}),
-      });
+      refuseUnsaved(conn, event, err as Error, log);
+      return false;
     }
   };
 
@@ -205,8 +218,14 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
               },
             }
           : sanitized;
-      if (!deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) {
-        relayToHost(conn, sanitizedEvent, log);
+      try {
+        if (!deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) {
+          if (!relayToHost(conn, sanitizedEvent, log)) return;
+          deps.serverQueue?.ack(conn.surfaceId, sanitizedEvent);
+        }
+      } catch (err) {
+        refuseUnsaved(conn, sanitizedEvent, err as Error, log);
+        return;
       }
       if (!fromApp) void deps.onUserInput?.(event.chatId);
     },

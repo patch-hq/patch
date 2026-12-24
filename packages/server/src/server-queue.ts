@@ -47,6 +47,13 @@ export interface QueueItem {
   delivery?: QueueDelivery;
 }
 
+/** The queue could not write a message down, so it holds nothing for it: the surface is told it was not taken. */
+export class InputNotSaved extends Error {
+  constructor() {
+    super('the queue file could not be written');
+  }
+}
+
 /** How many recently delivered ids are kept per chat, to tell a late control from an unknown one. */
 const DELIVERED_KEPT = 100;
 
@@ -184,9 +191,10 @@ export class ServerQueue {
 
   /**
    * A surface sent a message. Returns true when the server took it (and
-   * acknowledged it); false when it goes to the host on another road (an
-   * an open question takes it as the answer).
-   * A message for a chat with nothing running goes straight on, as sent.
+   * acknowledged it, once it is on its disk: the queue file, or the host's inbox for one
+   * that goes straight on); false when it goes to the host on another road (an
+   * open question takes it as the answer). Throws `InputNotSaved` when it could not be
+   * written down, with nothing held.
    */
   enqueue(surfaceId: string, event: ChatInputEvent | HeldRequest): boolean {
     const chat = this.deps.chats.get(event.chatId);
@@ -197,7 +205,7 @@ export class ServerQueue {
       // A redelivery from a surface that did not see the acknowledgement. One in
       // flight goes again: the host is the authority on whether it has it.
       if (held.sent) this.deps.sendTo(chat.hostId, surfaceId, event);
-      else this.ack(surfaceId, event);
+      this.ack(surfaceId, event);
       return true;
     }
     const queueSeq = (this.seqs.get(event.chatId) ?? 0) + 1;
@@ -218,14 +226,15 @@ export class ServerQueue {
     items.push(item);
     this.queues.set(event.chatId, items);
     if (goesNow) this.hand(chat.hostId, event.chatId, item);
-    this.save();
-    if (item.sent) this.owedChanged(event.chatId);
-    else {
-      // Waiting here: the server acknowledges it. One sent on is acknowledged by the host.
-      this.ack(surfaceId, event);
-      this.refresh(event.chatId, item);
-      this.owedChanged(event.chatId);
+    // One handed over is on the host's inbox, which owns it; one waiting here is on this queue's file alone.
+    if (!this.save() && !item.sent) {
+      items.splice(items.indexOf(item), 1);
+      if (items.length === 0) this.queues.delete(event.chatId);
+      throw new InputNotSaved();
     }
+    this.ack(surfaceId, event);
+    if (!item.sent) this.refresh(event.chatId, item);
+    this.owedChanged(event.chatId);
     return true;
   }
 
@@ -694,7 +703,8 @@ export class ServerQueue {
     this.owedChanged(chatId);
   }
 
-  private ack(surfaceId: string, event: ChatInputEvent): void {
+  /** The server holds the message: it is the surface's no more, and `gate` still takes the host's own acknowledgement for it landing. */
+  ack(surfaceId: string, event: ChatInputEvent): void {
     this.deps.inject({
       type: 'chat.input_ack',
       chatId: event.chatId,
@@ -733,8 +743,9 @@ export class ServerQueue {
     }
   }
 
-  private save(): void {
-    if (this.path === null) return;
+  /** Whether the queue is on disk: a failed write is logged and left for the next one, and says so to a caller that cannot go on without it. */
+  private save(): boolean {
+    if (this.path === null) return true;
     const data: Persisted = {
       queues: Object.fromEntries(this.queues),
       requests: Object.fromEntries(this.requests),
@@ -744,8 +755,10 @@ export class ServerQueue {
       const tmp = `${this.path}.tmp`;
       writeFileSync(tmp, JSON.stringify(data));
       renameSync(tmp, this.path);
+      return true;
     } catch (err) {
       this.deps.logger.warn({ err }, 'server-queue: could not write the queue');
+      return false;
     }
   }
 }

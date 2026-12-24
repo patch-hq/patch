@@ -547,8 +547,7 @@ export class InboundHostLink implements HostLink {
       const registered = this.opts.registeredHostIds?.() ?? [];
       if (registered.length > 1) {
         this.tellChatHostUnknown(chatId, surfaceId, event);
-        // The surface was told in the chat already.
-        return true;
+        return false;
       }
     }
     const registered = this.opts.registeredHostIds?.() ?? [];
@@ -565,8 +564,8 @@ export class InboundHostLink implements HostLink {
 
   /**
    * Tell the requesting surface, in the chat, that this chat's host is not
-   * known. `daemon_unavailable`, not `chat_not_found`: the chat is not gone, and
-   * surfaces treat this code as self-resolving once a `chat.state` lands.
+   * known, naming the message it refuses. `daemon_unavailable`, not `chat_not_found`:
+   * the chat is not gone, and surfaces hold the message until a `chat.state` lands.
    */
   private tellChatHostUnknown(chatId: string, surfaceId: string, event: WireEvent): void {
     this.opts.logger.warn(
@@ -586,6 +585,9 @@ export class InboundHostLink implements HostLink {
             ? "This chat's host is not known to the server. Message not sent."
             : `This chat's host is not known to the server (${names.join(' or ')} offline). Message not sent.`,
       },
+      ...('localId' in event && typeof event.localId === 'string'
+        ? { rejectedLocalId: event.localId }
+        : {}),
       forSurfaceId: surfaceId,
     };
     this.inject(notice, null);
