@@ -108,6 +108,11 @@ export function ComposerInput({
           />
         ),
       )}
+      {dictation.notice ? (
+        <div className="composer-dict-notice" data-testid="dictation-notice" role="status">
+          {dictation.notice}
+        </div>
+      ) : null}
       {micState === 'recording' ? (
         <div
           className="composer-dict-grip"
@@ -238,7 +243,7 @@ export function ComposerInput({
           aria-label="dictate into message"
           aria-pressed={noteActive || micState !== 'idle' || dictation.modeOn}
           title={
-            !offline && !hostOnline
+            !offline && !hostOnline && !dictation.capturing
               ? 'Voice unavailable while the host is offline (audio can’t be queued)'
               : dictationNeedsSetup
                 ? 'Set up dictation'
@@ -275,7 +280,7 @@ export function ComposerInput({
           onMouseLeave={(e) => {
             if (dictation.holding()) dictation.onMicUp(e.timeStamp);
           }}
-          disabled={voiceDisabled || micState === 'transcribing'}
+          disabled={(voiceDisabled && !dictation.capturing) || micState === 'transcribing'}
         >
           <Mic size={ICON_SIZE} aria-hidden />
         </button>

@@ -4,7 +4,7 @@
 // again in place. The host's announcements (`invalidate`) refresh only what has been looked at.
 
 import type { HostFilesEntry } from '@patch/wire';
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 import { api } from '../rest/endpoints/index.js';
 import { fileKey, isUnder, parentOf } from './keys.js';
 
@@ -43,7 +43,7 @@ const messageOf = (err: unknown): string => (err instanceof Error ? err.message 
 const listReads = new Map<string, number>();
 const markReads = new Map<string, { again: boolean }>();
 
-export const useDirStore = create<DirState>((set, get) => {
+export const useDirStore = createAccountStore<DirState>((set, get) => {
   const patchList = (key: string, change: Partial<Listing>): void =>
     set((s) => ({ lists: { ...s.lists, [key]: { ...s.lists[key]!, ...change } } }));
 

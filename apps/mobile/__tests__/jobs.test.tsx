@@ -15,6 +15,7 @@ import {
   findHost,
   findAllHost,
   byTestId,
+  queryHost,
   byType,
   hasText,
   actAsync,
@@ -159,7 +160,7 @@ describe('Jobs — loading + failure', () => {
     expect(hasText(r.root, 'Loading…')).toBe(false);
   });
 
-  it('shows the server error in place, with no Alert, when listJobs is refused', async () => {
+  it('says what failed in the house words, with Retry and no Alert, when listJobs is refused', async () => {
     const d = deferred<{ jobs: unknown[] }>();
     listJobsSpy.mockReturnValue(d.promise);
     const r = renderRN(<Jobs />);
@@ -169,7 +170,9 @@ describe('Jobs — loading + failure', () => {
       await flush();
     });
     expect(hasText(r.root, 'Loading…')).toBe(false);
-    expect(hasText(r.root, 'server said no')).toBe(true);
+    expect(hasText(r.root, 'Couldn’t load list')).toBe(true);
+    expect(hasText(r.root, 'server said no')).toBe(false);
+    expect(queryHost(r.root, byTestId('not-loaded-retry'))).not.toBeNull();
     expect(__getLastAlert()).toBeNull();
   });
 });

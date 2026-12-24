@@ -15,6 +15,8 @@
 //      `localStorage` with a synchronous in-page map, hydrated from the state
 //      the server inlines at serve time and written back through
 //      `PUT .../storage` (same query the page was opened with).
+//   4. A page's live side (`artifact-live.ts`): `GET .../live` tells an open page what
+//      changed, `POST .../ui` takes what was done on it.
 
 import {
   createReadStream,
@@ -26,14 +28,29 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import type { Readable } from 'node:stream';
+import { PassThrough, type Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { PatchArtifactPublishRequestEvent, type WireEvent } from '@patch/wire';
-import { artifactPath, createArtifactLinks, type LinkQuery } from './artifact-links.js';
+import {
+  artifactPath,
+  artifactTabPath,
+  createArtifactLinks,
+  type LinkQuery,
+} from './artifact-links.js';
+import { TEMPLATES, type ArtifactLibrary } from './artifact-library.js';
+import { registerLibraryRoutes } from './artifact-library-routes.js';
 import type { HostLink } from './host-link.js';
+import type { Roster } from './roster.js';
+import {
+  PageRequest,
+  MAX_REQUEST_BYTES,
+  TooManyMessagesError,
+  type ArtifactLive,
+  type LiveEvent,
+} from './artifact-live.js';
 import { serveContent } from './http/content.js';
-import { injectIntoHead, storageShim } from './http/content-shim.js';
+import { injectIntoHead, liveShim, storageShim } from './http/content-shim.js';
 import { LINK_REFUSAL_TEXT } from './links.js';
 import { createMediaLinks } from './media-links.js';
 import { SIGNIN_PAGE_CSP, signInPage, wantsHtml } from './signin-page.js';
@@ -63,10 +80,16 @@ export interface ArtifactRoutesDeps {
   artifactsDir: string;
   /** Signs in-app and view links (artifact-links.ts). */
   linkSecret: Buffer;
+  live: ArtifactLive;
+  library: ArtifactLibrary;
+  roster: Pick<Roster, 'get'>;
 }
 
 /** Ceiling on one artifact's stored key-value state (serialised JSON). */
 const MAX_STORAGE_BYTES = 512 * 1024;
+
+/** Keeps a quiet stream open through a proxy, and is when a link that has ended since is noticed. */
+const LIVE_BEAT_MS = 25_000;
 
 /** What the artifact pane asks of the page it frames: links open outside,
  * and Back/Forward, find and scroll position travel as messages. */
@@ -99,6 +122,11 @@ export function readArtifactStorage(
   return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Record<string, string>) : {};
 }
 
+/** Whether the server holds a page or file under this id. */
+export const artifactPublished = (dir: string, chatId: string, artifactId: string): boolean =>
+  existsSync(join(dir, chatId, `${artifactId}.html`)) ||
+  existsSync(join(dir, chatId, `${artifactId}.meta.json`));
+
 function safeChatId(chatId: string): boolean {
   return chatId.length > 0 && !chatId.includes('/') && !chatId.includes('..');
 }
@@ -112,9 +140,9 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     readArtifactStorage(deps.artifactsDir, chatId, artifactId);
 
   const artifactExists = (chatId: string, artifactId: string): boolean =>
-    existsSync(join(deps.artifactsDir, chatId, `${artifactId}.html`)) ||
-    existsSync(join(deps.artifactsDir, chatId, `${artifactId}.meta.json`));
+    artifactPublished(deps.artifactsDir, chatId, artifactId);
   createMediaLinks(deps.linkSecret).registerRoutes(app, links);
+  registerLibraryRoutes(app, { ...deps, links });
   links.registerRoutes(
     app,
     (chatId, artifactId) =>
@@ -229,6 +257,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
           .send(
             signInPage(
               `${artifactPath(chatId, artifactId)}/view`,
+              artifactTabPath(chatId, artifactId),
               access.refused === 'unauthenticated' ? undefined : LINK_REFUSAL_TEXT[access.refused],
             ),
           );
@@ -288,12 +317,19 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     if (!existsSync(file)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
+    // A template is looked at, not used: nothing done on it is kept or sent.
+    const writes = access.scope === 'write' && chatId !== TEMPLATES;
     const shim =
       storageShim({
         state: readStorage(chatId, artifactId),
-        url:
-          access.scope === 'write' ? `/api/chats/${chatId}/artifact/${artifactId}/storage` : null,
-      }) + ARTIFACT_CHROME;
+        url: writes ? `/api/chats/${chatId}/artifact/${artifactId}/storage` : null,
+      }) +
+      liveShim({
+        ...deps.live.data(chatId, artifactId),
+        base: artifactPath(chatId, artifactId),
+        acts: writes,
+      }) +
+      ARTIFACT_CHROME;
     return serveContent(reply, {
       body: injectIntoHead(readFileSync(file, 'utf8'), shim),
       type: 'text/html; charset=utf-8',
@@ -306,7 +342,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   // the (unauthenticated-by-origin, signed-by-query) calls with open CORS.
   const storageCors = (reply: { header: (k: string, v: string) => unknown }): void => {
     reply.header('access-control-allow-origin', '*');
-    reply.header('access-control-allow-methods', 'GET, PUT, OPTIONS');
+    reply.header('access-control-allow-methods', 'GET, PUT, POST, OPTIONS');
     reply.header('access-control-allow-headers', 'content-type');
   };
   const storagePath = '/api/chats/:chatId/artifact/:artifactId/storage';
@@ -366,6 +402,87 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       const file = storageFile(chatId, artifactId);
       writeFileSync(`${file}.tmp`, raw, 'utf8');
       renameSync(`${file}.tmp`, file);
+      deps.live.tell(chatId, artifactId, 'saved');
+      return reply.code(204).send();
+    },
+  );
+
+  const livePath = '/api/chats/:chatId/artifact/:artifactId/live';
+  type LiveReq = FastifyRequest<{
+    Params: { chatId: string; artifactId: string };
+    Querystring: LinkQuery & { rev?: string };
+  }>;
+  app.get(livePath, { logLevel: 'warn' }, async (req: LiveReq, reply) => {
+    storageCors(reply);
+    const { chatId, artifactId } = req.params;
+    if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
+      return reply.code(404).send({ error: 'artifact not found' });
+    }
+    const access = links.access(req, chatId, artifactId);
+    if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
+    const stream = new PassThrough();
+    const tell = (e: LiveEvent): void => {
+      if (stream.writableEnded) return;
+      const said = e === 'data' ? deps.live.data(chatId, artifactId) : {};
+      stream.write(`event: ${e}\ndata: ${JSON.stringify(said)}\n\n`);
+    };
+    const off = deps.live.listen(chatId, artifactId, tell);
+    const beat = setInterval(() => {
+      if ('refused' in links.access(req, chatId, artifactId)) stream.end();
+      else stream.write(':\n\n');
+    }, LIVE_BEAT_MS);
+    beat.unref();
+    reply.raw.once('close', () => {
+      off();
+      clearInterval(beat);
+      stream.destroy();
+    });
+    stream.write(':\n\n');
+    // What changed while the page was not listening.
+    if (deps.live.data(chatId, artifactId).rev !== Number(req.query.rev)) tell('data');
+    if (access.scope === 'write') tell('saved');
+    return reply
+      .header('content-type', 'text/event-stream')
+      .header('cache-control', 'no-store')
+      .header('x-accel-buffering', 'no')
+      .send(stream);
+  });
+
+  const uiPath = '/api/chats/:chatId/artifact/:artifactId/ui';
+  app.options(uiPath, { logLevel: 'warn' }, async (_req, reply) => {
+    storageCors(reply);
+    return reply.code(204).send();
+  });
+  app.post(
+    uiPath,
+    { logLevel: 'warn', bodyLimit: MAX_REQUEST_BYTES },
+    async (req: StorageReq, reply) => {
+      storageCors(reply);
+      const { chatId, artifactId } = req.params;
+      if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
+        return reply.code(404).send({ error: 'artifact not found' });
+      }
+      const access = links.access(req, chatId, artifactId);
+      if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
+      if (access.scope !== 'write') return reply.code(403).send({ error: 'link_read_only' });
+      let body: unknown = req.body;
+      if (typeof body === 'string') {
+        try {
+          body = JSON.parse(body);
+        } catch {
+          return reply.code(400).send({ error: 'body must be JSON' });
+        }
+      }
+      const parsed = PageRequest.safeParse(body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid request', issues: parsed.error.issues });
+      }
+      try {
+        deps.live.take(chatId, artifactId, parsed.data);
+      } catch (err) {
+        if (!(err instanceof TooManyMessagesError)) throw err;
+        return reply.code(429).send({ error: err.message });
+      }
       return reply.code(204).send();
     },
   );

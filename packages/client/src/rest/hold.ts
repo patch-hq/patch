@@ -1,5 +1,5 @@
 import { createSignal } from '../connection/signal.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { networkChanged, usePresenceStore } from '../stores/presenceStore.js';
 
 /** Something doubts the link while the socket still reads connected (a request got no answer, the machine woke): it has to prove itself now. */
 export const linkSuspect = createSignal<void>();
@@ -72,4 +72,22 @@ export async function holdUntilReached<T>(
       if ((await verdict) === 'answered') throw e;
     }
   }
+}
+
+/**
+ * Says when the connection a read began on may be dead. `replaced`: the socket was replaced (the link came back
+ * after a loss), which says nothing sure about the HTTP connection, so the read may only be sent again beside the
+ * first. `rerouted`: the route changed, so the old connection is gone. A launch's first greeting replaces nothing.
+ * Returns what stops the watch.
+ */
+export function watchConnection(on: { replaced(): void; rerouted(): void }): () => void {
+  const replaceable = usePresenceStore.getState().everConnected;
+  const stops = [
+    networkChanged.subscribe(on.rerouted),
+    usePresenceStore.subscribe((state, before) => {
+      if (replaceable && state.connection === 'connected' && before.connection !== 'connected')
+        on.replaced();
+    }),
+  ];
+  return () => stops.forEach((stop) => stop());
 }

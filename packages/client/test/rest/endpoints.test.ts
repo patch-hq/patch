@@ -38,6 +38,7 @@ const args: Record<string, unknown[]> = {
   callCommand: [{ requestId: 'r', op: 'end', callId: 'k' }],
   backgroundTaskStats: ['c', ['t1', 't2']],
   searchChats: ['q', { exclude: [], signal: new AbortController().signal }],
+  settings: [],
 };
 
 describe('every endpoint', () => {
@@ -71,6 +72,7 @@ describe('the options an endpoint takes', () => {
     await api.revoke('s1');
     await api.surfacePairStart(true);
     await api.surfacePairStart();
+    await api.listArtifacts({ q: 'a b', limit: 60 });
     await api.getChatArtifacts('c', true);
     await api.getChatArtifacts('c');
     await api.setArtifactShare('c', 'a', true);

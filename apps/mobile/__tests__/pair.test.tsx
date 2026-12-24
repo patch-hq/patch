@@ -40,19 +40,13 @@ import { __setCameraPermission } from './stubs/expo-camera';
 const { pairCompleteMock } = vi.hoisted(() => ({ pairCompleteMock: vi.fn() }));
 vi.mock('../src/api/rest', () => ({ api: { pairComplete: pairCompleteMock } }));
 
-const { saveCredentialMock } = vi.hoisted(() => ({ saveCredentialMock: vi.fn() }));
-vi.mock('../src/lib/credential', async () => {
-  const actual =
-    await vi.importActual<typeof import('../src/lib/credential')>('../src/lib/credential');
-  return { ...actual, saveCredential: saveCredentialMock };
-});
-
 const { bootstrapMock, teardownMock } = vi.hoisted(() => ({
   bootstrapMock: vi.fn(async () => {}),
   teardownMock: vi.fn(),
 }));
 vi.mock('../src/lib/bootstrap', () => ({ bootstrap: bootstrapMock, teardown: teardownMock }));
 import Pair from '../app/pair';
+import { clearCredential, loadCredential } from '../src/lib/credential';
 
 // The camera opens only from Scan code on the welcome screen.
 function renderScanner(): ReturnType<typeof renderRN> {
@@ -72,7 +66,7 @@ beforeEach(() => {
   bootstrapMock.mockClear();
   teardownMock.mockClear();
   pairCompleteMock.mockReset();
-  saveCredentialMock.mockReset();
+  clearCredential();
 });
 
 describe('Pair — welcome screen', () => {
@@ -187,7 +181,7 @@ describe('Pair — scan handling', () => {
         label: 'Fairphone 4',
       }),
     );
-    expect(saveCredentialMock).toHaveBeenCalledWith('jwt.token.here');
+    await vi.waitFor(() => expect(loadCredential()).toBe('jwt.token.here'));
     expect(routerMock.replace).toHaveBeenCalledWith('/(tabs)/chats');
   });
 
@@ -246,7 +240,7 @@ describe('Pair — scan handling', () => {
     expect(__getLastAlert()).toBeNull();
     expect(textOf(findHost(r.root, byTestId('pair-problem')))).toBe('That’s not a Patch code');
     expect(hasText(r.root, 'patch-pair://')).toBe(false);
-    expect(saveCredentialMock).not.toHaveBeenCalled();
+    expect(loadCredential()).toBeNull();
     expect(routerMock.replace).not.toHaveBeenCalled();
     // The next frames show the same code: nothing new happens.
     await scan('not-a-pairing-qr');
@@ -272,7 +266,7 @@ describe('Pair — scan handling', () => {
       expect(pairCompleteMock).not.toHaveBeenCalled();
       vi.advanceTimersByTime(3000);
       await scan(NONCE_URL);
-      expect(saveCredentialMock).toHaveBeenCalledWith('jwt.token.here');
+      await vi.waitFor(() => expect(loadCredential()).toBe('jwt.token.here'));
     } finally {
       vi.useRealTimers();
     }

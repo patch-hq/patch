@@ -68,8 +68,11 @@ export function __resetArtifactViewer(): void {
   useArtifactViewerStore.setState({ artifact: null, rev: 0 });
 }
 
-/** `chatId` is the chat the viewer was opened from: messages typed under the page go there. */
-export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactElement | null {
+/**
+ * `chatId` is the chat the viewer was opened from: messages typed under the page go there. Opened
+ * from outside a chat, they go to the artifact's own.
+ */
+export function ArtifactViewerHost({ chatId }: { chatId?: string }): React.ReactElement | null {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const artifact = useArtifactViewerStore((s) => s.artifact);
@@ -81,6 +84,7 @@ export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactE
   const [sharing, setSharing] = useState(false);
   const [shared, setShared] = useState(false);
   const key = artifact?.key;
+  const talkTo = chatId ?? key?.chatId;
   useEffect(() => {
     setSharing(false);
     setShared(false);
@@ -160,7 +164,7 @@ export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactE
         </View>
         {key && sharing ? <ArtifactSharePanel artifact={key} onShared={setShared} /> : null}
         <ArtifactBody key={`${artifact.url}#${rev}`} shown={shown} error={error} rev={rev} />
-        <QuickMessageBox chatId={chatId} />
+        {talkTo === undefined ? null : <QuickMessageBox chatId={talkTo} />}
       </KeyboardAvoidingView>
     </Modal>
   );

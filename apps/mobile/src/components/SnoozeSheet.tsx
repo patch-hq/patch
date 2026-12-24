@@ -7,7 +7,7 @@ import React from 'react';
 import { Pressable, Text } from 'react-native';
 import { ChevronLeft, Settings } from 'lucide-react-native';
 import { useRouter, type Href } from 'expo-router';
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import {
   SNOOZE_TITLES,
   describeSnoozeTarget,
@@ -30,7 +30,7 @@ interface SheetState {
   close(): void;
 }
 
-export const useSnoozeSheetStore = create<SheetState>((set) => ({
+export const useSnoozeSheetStore = createAccountStore<SheetState>((set) => ({
   target: null,
   open: (target) => set({ target }),
   close: () => set({ target: null }),

@@ -3,7 +3,7 @@
 // NO FALLBACK: a failed load leaves `error` set for the bell or drawer to show, rather
 // than presenting an empty list as the truth.
 
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import { api } from '../rest/endpoints/index.js';
 import type { NotificationEntry } from '../rest/endpoints/glance.js';
 
@@ -16,7 +16,7 @@ interface NotificationsState {
   _reset(): void;
 }
 
-export const useNotificationsStore = create<NotificationsState>((set) => ({
+export const useNotificationsStore = createAccountStore<NotificationsState>((set) => ({
   items: [],
   unread: 0,
   error: null,

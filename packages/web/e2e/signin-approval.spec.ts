@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { SETTINGS_PAYLOAD } from './settingsHarness.js';
 
 // spec/10 § Sign-in by approval, in a real browser. The new device: no
 // credential stored, so the sign-in screen asks the (stubbed) server, waits
@@ -68,6 +69,21 @@ test('waits for Allow, takes the code and signs in on the sixth digit', async ({
     { secret: 's1', code: '123456' },
   ]);
   expect(await page.evaluate(() => localStorage.getItem('patch.credential.v1'))).toBe(CREDENTIAL);
+});
+
+test('signing in at an artifact’s address opens that artifact', async ({ page }) => {
+  await stubOthers(page);
+  await page.route('**/api/auth/me', (route) => route.fulfill({ json: {} }));
+  await page.route('**/api/settings', (route) => route.fulfill({ json: SETTINGS_PAYLOAD }));
+  await page.route('**/api/chats/c1/artifacts/a1', (route) =>
+    route.fulfill({ json: { artifactId: 'a1', url: '/api/chats/c1/artifact/a1' } }),
+  );
+  await page.goto('/app/chats/c1/artifacts/a1');
+  await page.getByTestId('signin-token').click();
+  await page.getByTestId('pairing-input').fill(CREDENTIAL);
+  await expect(page.getByTestId('pairing-screen')).toHaveCount(0);
+  await expect(page.getByTestId('artifact-pane')).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/chats\/c1\/artifacts\/a1$/);
 });
 
 test('a denied request comes back with the title saying so', async ({ page }) => {

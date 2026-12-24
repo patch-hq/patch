@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { errorCopy } from '@patch/wire';
+import { LIVE_WORDS_STOPPED, errorCopy } from '@patch/wire';
+import { readPieces, readingOf, type Reading } from '@patch/wire/recording-pieces';
 import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
 import { api } from '../../api/rest.js';
 import { appendWords, appendToDraft } from '../../lib/composerDraftText.js';
@@ -16,10 +17,12 @@ import {
   startDictationPreview,
   type DictationPreview,
   type DictationPreviewCallbacks,
+  PreviewRefused,
 } from '../../lib/dictationPreview.js';
 import { openFeatureSetup } from '../../lib/featureSetup.js';
 import { startLocalDictationPreview } from '../../lib/localDictationPreview.js';
 import { ownDictationEngine } from '../../lib/ownDictation.js';
+import { pcm16ToWavBlob, wavBlobToPcm16 } from '../../lib/pcmWav.js';
 import { smoothLevel } from '../../lib/smoothLevel.js';
 import { useDictationReady } from '../../lib/useDictationReady.js';
 import { TAP_THRESHOLD_MS, sendVoiceNote } from '../../lib/voiceController.js';
@@ -85,6 +88,7 @@ export function useDictation({
   const noteActive = useVoiceStore((s) => s.note !== null);
   const noteStarting = useVoiceStore((s) => s.note?.starting === true);
   const [livePartial, setLivePartial] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
   const pressAt = useRef<number | null>(null);
   const toggledOpen = useRef(false);
   const [micState, setMicState] = useState<'idle' | 'starting' | 'recording' | 'transcribing'>(
@@ -147,7 +151,11 @@ export function useDictation({
     previewRef.current?.stop();
     previewRef.current = null;
   }
+  /** A recording the live words did not cover, waiting for its words; null when nothing is kept. */
+  const keptRef = useRef<Reading | null>(null);
   function settle(): void {
+    keptRef.current = null;
+    setNotice(null);
     setLivePartial('');
     setMicState('idle');
     publishEnd();
@@ -169,10 +177,11 @@ export function useDictation({
         // Live words are optional beside a recording (spec/07 § Dictation into
         // the composer): only a streaming engine, whose stream is the
         // transcript, says that it failed.
-        onPreviewError: (message: string) => {
-          if (streamingEngine(engine))
-            pushError(errorCopy.failed('dictation'), { detail: message });
-          else console.error(`[patch-voice] no live words: ${message}`);
+        onPreviewError: (message: string, refused?: boolean) => {
+          console.error(`[patch-voice] no live words: ${message}`);
+          if (!streamingEngine(engine)) return;
+          if (refused) pushError(errorCopy.failed('dictation'), { detail: message });
+          else setNotice(LIVE_WORDS_STOPPED);
         },
       });
       rec.onPcm((pcm) => previewRef.current?.push(pcm));
@@ -228,6 +237,79 @@ export function useDictation({
     await recPrepareRef.current;
   }
 
+  function land(transcript: string): void {
+    const t = transcript.trim();
+    if (!mountedRef.current) {
+      sendAfterDictationRef.current = false;
+      if (t) landWithoutComposer(t);
+      else pushError(errorCopy.title('nothingHeard'));
+      return;
+    }
+    const cur = valueRef.current;
+    const el = inputRef.current;
+    const landed = insertDictation(
+      cur,
+      cursorPosRef.current ?? el?.selectionStart ?? cur.length,
+      t,
+    );
+    const next = landed.text;
+    const send = sendAfterDictationRef.current;
+    sendAfterDictationRef.current = false;
+    if (send) {
+      if (!submit(next)) {
+        setValue(next);
+        pushError(t ? errorCopy.title('notSent') : errorCopy.title('nothingHeard'));
+      }
+    } else {
+      if (t) {
+        pendingCursorRef.current = landed.caret;
+        setValue(next);
+      }
+      inputRef.current?.focus();
+    }
+  }
+
+  const landRef = useRef(land);
+  landRef.current = land;
+
+  /**
+   * Read a recording through the transcribe route and land it, or keep it for Retry. The request
+   * waits for the link by itself, so a recording read while offline lands when it comes back, once.
+   */
+  async function readAndLand(reading: Reading): Promise<void> {
+    keptRef.current = reading;
+    const token = sessionTokenRef.current;
+    setMicState('transcribing');
+    if (token !== null) {
+      const st = useDictationSessionStore.getState();
+      st.setPhase(token, 'transcribing');
+      st.setControls(token, { stop: () => undefined, cancel: cancelRecording });
+    }
+    let transcript: string;
+    try {
+      transcript = await readPieces(reading, async (pcm) => {
+        const read = await api.voiceTranscribe({ name: 'voice.wav', source: pcm16ToWavBlob(pcm) });
+        return read.transcript.trim();
+      });
+    } catch (e) {
+      if (keptRef.current !== reading) return;
+      if (token !== null) {
+        const st = useDictationSessionStore.getState();
+        const what = sendAfterDictationRef.current ? 'Not sent' : 'Not read';
+        st.setPhase(token, 'error', `${what}: ${(e as Error).message}`);
+        st.setControls(token, {
+          stop: () => undefined,
+          cancel: cancelRecording,
+          retry: () => void readAndLand(reading),
+        });
+      }
+      return;
+    }
+    if (keptRef.current !== reading) return;
+    landRef.current(transcript);
+    settle();
+  }
+
   async function commitRecording(): Promise<void> {
     const prep = recPrepareRef.current;
     if (prep) await prep.catch(() => undefined);
@@ -248,6 +330,7 @@ export function useDictation({
     setMicState('transcribing');
     if (sessionTokenRef.current !== null)
       useDictationSessionStore.getState().setPhase(sessionTokenRef.current, 'transcribing');
+    let handedOver = false;
     try {
       const clip = await rec.stop();
       let transcript: string;
@@ -255,6 +338,11 @@ export function useDictation({
         if (!livePreview) throw new Error('the live dictation never opened');
         try {
           transcript = await livePreview.finish();
+        } catch (e) {
+          if (e instanceof PreviewRefused) throw e;
+          handedOver = true;
+          await readAndLand(readingOf(await wavBlobToPcm16(clip)));
+          return;
         } finally {
           livePreview.stop();
         }
@@ -263,35 +351,7 @@ export function useDictation({
           transcribeClip ?? ((c: Blob) => api.voiceTranscribe({ name: 'voice.wav', source: c }));
         ({ transcript } = await doTranscribe(clip));
       }
-      const t = transcript.trim();
-      if (!mountedRef.current) {
-        sendAfterDictationRef.current = false;
-        if (t) landWithoutComposer(t);
-        else pushError(errorCopy.title('nothingHeard'));
-        return;
-      }
-      const cur = valueRef.current;
-      const el = inputRef.current;
-      const landed = insertDictation(
-        cur,
-        cursorPosRef.current ?? el?.selectionStart ?? cur.length,
-        t,
-      );
-      const next = landed.text;
-      const send = sendAfterDictationRef.current;
-      sendAfterDictationRef.current = false;
-      if (send) {
-        if (!submit(next)) {
-          setValue(next);
-          pushError(t ? errorCopy.title('notSent') : errorCopy.title('nothingHeard'));
-        }
-      } else {
-        if (t) {
-          pendingCursorRef.current = landed.caret;
-          setValue(next);
-        }
-        inputRef.current?.focus();
-      }
+      land(transcript);
     } catch (e) {
       sendAfterDictationRef.current = false;
       const heard = lastPartialRef.current.trim();
@@ -303,7 +363,7 @@ export function useDictation({
       pushError(errorCopy.failed('transcription'), { detail: e as Error });
     } finally {
       lastPartialRef.current = '';
-      settle();
+      if (!handedOver) settle();
     }
   }
 
@@ -398,12 +458,15 @@ export function useDictation({
   }
   useEffect(() => () => stopDictationMode(true), [chatId]);
 
+  /** The mic is open for dictation: it can be stopped with no connection, though not started. */
+  const capturing = micState === 'recording' || micState === 'starting' || dictModeOn;
+
   function onMicDown(at: number): void {
     if (dictModeRef.current) {
       stopDictationMode();
       return;
     }
-    if (voiceDisabled) return;
+    if (voiceDisabled && !capturing) return;
     if (dictationNeedsSetup) {
       openFeatureSetup('dictation', { hostId: hostId ?? undefined });
       return;
@@ -416,6 +479,12 @@ export function useDictation({
     if (toggledOpen.current) {
       toggledOpen.current = false;
       void commitRecording();
+      return;
+    }
+    if (keptRef.current) {
+      pushError(errorCopy.title('dictationBusy'), {
+        detail: 'The last recording is still waiting to be read',
+      });
       return;
     }
     const other = useDictationSessionStore.getState().session;
@@ -495,6 +564,10 @@ export function useDictation({
 
   function requestSend(): void {
     sendAfterDictationRef.current = true;
+    if (keptRef.current && useDictationSessionStore.getState().session?.phase === 'error') {
+      void readAndLand(keptRef.current);
+      return;
+    }
     if (micState === 'recording' || micState === 'starting') {
       toggledOpen.current = false;
       pressAt.current = null;
@@ -514,6 +587,8 @@ export function useDictation({
 
   return {
     micState,
+    capturing,
+    notice: micState === 'recording' ? notice : null,
     livePartial,
     level: micLevel,
     modeOn: dictModeOn,

@@ -114,9 +114,11 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     );
     expect(workflow).toMatch(/\n  relay:\n[^\n]*\n    needs: \[tests, proof\]/);
     expect(workflow).not.toMatch(/PATCH_BROWSER_SHARD/);
-    // The first-run screenshots are an artifact for reading a failed run, never a release file.
+    // Only the release's own artifacts are published; screenshots and the tests' are not.
     expect(workflow).not.toMatch(/merge-multiple: true/);
-    expect(workflow).toMatch(/mac-first-run\) echo "not published/);
+    expect(workflow).toMatch(
+      /mac-blockmap\) cp -a "\$dir"\. assets\/ ;;\n\s*\*\) echo "not published/,
+    );
     const tests = read('.github/workflows/test.yml');
     // ...the cheap layers and the reachable unit suites on every PR, and the full
     // gate with the desktop first run on every push to main, behind one required

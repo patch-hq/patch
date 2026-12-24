@@ -1,7 +1,7 @@
 // The last position another surface reported (spec/05 § Handover). A surface decides what to do
 // with it: whether it is in use, whether it is its own echo, what to open. This only holds it.
 
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import type { ViewPage } from '@patch/wire';
 
 export interface RemotePosition {
@@ -16,6 +16,6 @@ export interface RemotePosition {
   snapshot: boolean;
 }
 
-export const useRemotePositionStore = create<{ remote: RemotePosition | null }>(() => ({
+export const useRemotePositionStore = createAccountStore<{ remote: RemotePosition | null }>(() => ({
   remote: null,
 }));

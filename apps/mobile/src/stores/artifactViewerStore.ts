@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import { forgetServed } from '../lib/servedFile';
 import type { ArtifactKey } from '../lib/pads';
 
@@ -14,7 +14,7 @@ interface ArtifactViewerState {
   close(): void;
 }
 
-export const useArtifactViewerStore = create<ArtifactViewerState>((set) => ({
+export const useArtifactViewerStore = createAccountStore<ArtifactViewerState>((set) => ({
   artifact: null,
   rev: 0,
   open(url, title, key, page = true) {

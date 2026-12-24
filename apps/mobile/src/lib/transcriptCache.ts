@@ -263,7 +263,7 @@ export function loadTranscript(chatId: string): HeldTranscript | null {
  */
 function writeMerged(chatId: string, incoming: unknown[], span: Span): void {
   const events = within(incoming, span);
-  if (store().getString(key(chatId)) === undefined) {
+  if (!store().contains(key(chatId))) {
     store().remove(tailKey(chatId));
     writeBlob(chatId, { branchId: null, events: mergeBySeq([], events), resolutions: {}, span });
     return;
@@ -371,8 +371,8 @@ export function dropTranscript(chatId: string): void {
   store().set(INDEX_KEY, JSON.stringify(index));
 }
 
-/** Test seam: drop anything waiting to be written. */
-export function __resetPendingForTests(): void {
+/** Drop anything waiting to be written: the account it belongs to is gone. */
+export function discardPendingTranscripts(): void {
   pending.clear();
   if (flushTimer !== null) clearTimeout(flushTimer);
   flushTimer = null;

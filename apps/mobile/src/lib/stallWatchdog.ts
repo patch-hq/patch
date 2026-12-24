@@ -6,10 +6,12 @@
 // while it is blocked, so the context is also saved to the session marker as it
 // changes: a freeze that never recovers is then named on the next launch.
 //
+// Every stall also goes to the developer log, so `patch logs pull` can fetch it.
 // A stall over REPORT_STALL_MS that recovers is also handed to `onLongStall`, so
 // it reaches the host log without anyone reading the phone (crashReport.ts).
 
 import { AppState } from 'react-native';
+import { devLog } from './devLog';
 import { logExit, noteContext } from './exitLog';
 
 const TICK_MS = 500;
@@ -90,6 +92,7 @@ export function startStallWatchdog(onLongStall: (detail: string, at: number) => 
           600,
         );
       logExit('stall', detail, now);
+      devLog('stall', 'JS thread blocked', { blockedMs: blocked, detail }, 'warn');
       if (blocked >= REPORT_STALL_MS) onLongStall(detail, now);
     }
     if (context !== saved) {

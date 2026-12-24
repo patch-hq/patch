@@ -670,6 +670,11 @@ describe('delivery status (spec/12 § Host-offline UX)', () => {
       'Sends after the message above',
     );
     expect(() => findHost(r.root, byTestId('delivery-retry-now'))).toThrow();
+    // A line wider than the bubble must not pull the bubble off the right edge.
+    const mine = findHost(r.root, byTestId('message-user'));
+    expect(findHost(mine, byTestId('message-row')).props['style']).toMatchObject({
+      alignSelf: 'flex-end',
+    });
   });
 
   it('says nothing under a message on its way with nothing to wait for', () => {
@@ -1617,7 +1622,7 @@ describe('working indicator', () => {
     });
     update(r, <ChatDetailScreen />);
     expect(findAllHost(r.root, byTestId('message-user'))).toHaveLength(1);
-    expect(hasText(r.root, 'Uploading 0%')).toBe(true);
+    expect(hasText(r.root, 'Uploading…')).toBe(true);
     expect(
       findAllHost(r.root, (i) => i.props['accessibilityLabel'] === 'Claude is working'),
     ).toHaveLength(0);

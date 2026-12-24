@@ -6,7 +6,7 @@
 // per-chat banner per spec/14 ## Offline / error states.
 
 import { useMemo } from 'react';
-import { create } from 'zustand';
+import { createDeviceStore } from './accountStore.js';
 import { errorCopy, type AuthOkHost, type HostAccountEvent, type HostInfoEvent } from '@patch/wire';
 import type { LinkState, LinkStatus } from '../connection/connection.js';
 import { createSignal } from '../connection/signal.js';
@@ -263,140 +263,144 @@ function blankHost(hostId: string): HostPresence {
 const anyOnline = (hosts: Record<string, HostPresence>): boolean =>
   Object.values(hosts).some((h) => h.online);
 
-export const usePresenceStore = create<PresenceState>((set) => ({
-  connection: 'connecting',
-  authRejected: null,
-  hosts: {},
-  hostOnline: false,
-  wsUrl: null,
-  everConnected: false,
-  hostsSeeded: false,
-  failedAttempts: 0,
-  dialFailed: false,
-  updating: false,
-  lastClose: null,
-  nextRetryAt: null,
-  hasInternet: true,
-  setHasInternet(on, route = '') {
-    const was = lastRoute;
-    lastRoute = on ? route : null;
-    set({ hasInternet: on });
-    if (on && was !== undefined && was !== route) networkChanged.emit();
-  },
-  updateNeeded: null,
-  setUpdateNeeded(u) {
-    set({ updateNeeded: u });
-  },
-  accountId: null,
-  surfaceId: null,
-  setAuthRejected(reason) {
-    set({ authRejected: reason });
-  },
-  setConnection(s, flags) {
-    const link = {
-      connection: s,
-      updating: flags?.updating ?? false,
-      dialFailed: flags?.dialFailed ?? false,
-    };
-    set(s === 'connected' ? link : { ...link, hostsSeeded: false });
-  },
-  setHosts(list) {
-    const hosts: Record<string, HostPresence> = {};
-    for (const h of list) {
-      const accounts: Record<string, HostAccount> = {};
-      for (const a of h.accounts) accounts[a.backendId] = { ...a, seq: 1 };
-      // A registered host always has a name; an empty one is the server's fault and is said, not covered over.
-      if (h.host?.hostName === '' || h.registeredName === '') {
-        platform().toast.error(errorCopy.title('hostUnnamed'), {
-          detail: `Host ${h.hostId} reports an empty name.`,
-        });
+export const usePresenceStore = createDeviceStore<PresenceState>(
+  'the link to the server is a fact of this device',
+  (set) => ({
+    connection: 'connecting',
+    authRejected: null,
+    hosts: {},
+    hostOnline: false,
+    wsUrl: null,
+    everConnected: false,
+    hostsSeeded: false,
+    failedAttempts: 0,
+    dialFailed: false,
+    updating: false,
+    lastClose: null,
+    nextRetryAt: null,
+    hasInternet: true,
+    setHasInternet(on, route = '') {
+      const was = lastRoute;
+      lastRoute = on ? route : null;
+      set({ hasInternet: on });
+      if (on && was !== undefined && was !== route) networkChanged.emit();
+    },
+    updateNeeded: null,
+    setUpdateNeeded(u) {
+      set({ updateNeeded: u });
+    },
+    accountId: null,
+    surfaceId: null,
+    setAuthRejected(reason) {
+      set({ authRejected: reason });
+    },
+    setConnection(s, flags) {
+      const link = {
+        connection: s,
+        updating: flags?.updating ?? false,
+        dialFailed: flags?.dialFailed ?? false,
+      };
+      set(s === 'connected' ? link : { ...link, hostsSeeded: false });
+    },
+    setHosts(list) {
+      const hosts: Record<string, HostPresence> = {};
+      for (const h of list) {
+        const accounts: Record<string, HostAccount> = {};
+        for (const a of h.accounts) accounts[a.backendId] = { ...a, seq: 1 };
+        // A registered host always has a name; an empty one is the server's fault and is said, not covered over.
+        if (h.host?.hostName === '' || h.registeredName === '') {
+          platform().toast.error(errorCopy.title('hostUnnamed'), {
+            detail: `Host ${h.hostId} reports an empty name.`,
+          });
+        }
+        hosts[h.hostId] = {
+          hostId: h.hostId,
+          online: h.online,
+          lastSeenAt: h.lastSeenAt,
+          host: h.host,
+          registeredName: h.registeredName ?? null,
+          accounts,
+          folders: null,
+        };
       }
-      hosts[h.hostId] = {
-        hostId: h.hostId,
-        online: h.online,
-        lastSeenAt: h.lastSeenAt,
-        host: h.host,
-        registeredName: h.registeredName ?? null,
-        accounts,
-        folders: null,
-      };
-    }
-    set({ hosts, hostOnline: anyOnline(hosts), hostsSeeded: true });
-  },
-  removeHost(hostId) {
-    set((s) => {
-      if (!(hostId in s.hosts)) return {};
-      const hosts = { ...s.hosts };
-      delete hosts[hostId];
-      return { hosts, hostOnline: anyOnline(hosts), hostsSeeded: true };
-    });
-  },
-  setHostOnline(hostId, online, offlineReason) {
-    set((s) => {
-      const prev = s.hosts[hostId] ?? blankHost(hostId);
-      const hosts = {
-        ...s.hosts,
-        [hostId]: {
-          ...prev,
-          online,
-          ...(online
-            ? { lastSeenAt: Date.now(), offlineReason: null, offlineAt: null }
-            : {
-                offlineReason: offlineReason ?? null,
-                offlineAt: prev.online ? Date.now() : (prev.offlineAt ?? Date.now()),
-              }),
-        },
-      };
-      return { hosts, hostOnline: anyOnline(hosts), hostsSeeded: true };
-    });
-  },
-  setHostReport(report) {
-    set((s) => {
-      // Strip the wire envelope; the store holds the payload.
-      const { type: _envelope, ...host } = report;
-      void _envelope;
-      const prev = s.hosts[report.hostId] ?? blankHost(report.hostId);
-      const hosts = { ...s.hosts, [report.hostId]: { ...prev, host } };
-      return { hosts };
-    });
-  },
-  setHostAccount(report) {
-    set((s) => {
-      const { type: _envelope, ...account } = report;
-      void _envelope;
-      const prev = s.hosts[report.hostId] ?? blankHost(report.hostId);
-      const seq = (prev.accounts[report.backendId]?.seq ?? 0) + 1;
-      const hosts = {
-        ...s.hosts,
-        [report.hostId]: {
-          ...prev,
-          accounts: { ...prev.accounts, [report.backendId]: { ...account, seq } },
-        },
-      };
-      return { hosts };
-    });
-  },
-  setHostFolders(hostId, roots, recent) {
-    set((s) => {
-      const prev = s.hosts[hostId] ?? blankHost(hostId);
-      // Both events carry the COMPLETE registry for ONE host, so it replaces
-      // that host's lists outright and leaves every other host's alone.
-      return { hosts: { ...s.hosts, [hostId]: { ...prev, folders: { roots, recent } } } };
-    });
-  },
-  noteWsOpen(url) {
-    set({ wsUrl: url });
-  },
-  noteGreeted() {
-    set({ everConnected: true, failedAttempts: 0, nextRetryAt: null });
-  },
-  setNextRetryAt(at) {
-    set({ nextRetryAt: at });
-  },
-  noteWsClose(info) {
-    set((s) => ({ lastClose: info, failedAttempts: s.failedAttempts + 1 }));
-  },
-  setIdentity(accountId, surfaceId) {
-    set({ accountId, surfaceId });
-  },
-}));
+      set({ hosts, hostOnline: anyOnline(hosts), hostsSeeded: true });
+    },
+    removeHost(hostId) {
+      set((s) => {
+        if (!(hostId in s.hosts)) return {};
+        const hosts = { ...s.hosts };
+        delete hosts[hostId];
+        return { hosts, hostOnline: anyOnline(hosts), hostsSeeded: true };
+      });
+    },
+    setHostOnline(hostId, online, offlineReason) {
+      set((s) => {
+        const prev = s.hosts[hostId] ?? blankHost(hostId);
+        const hosts = {
+          ...s.hosts,
+          [hostId]: {
+            ...prev,
+            online,
+            ...(online
+              ? { lastSeenAt: Date.now(), offlineReason: null, offlineAt: null }
+              : {
+                  offlineReason: offlineReason ?? null,
+                  offlineAt: prev.online ? Date.now() : (prev.offlineAt ?? Date.now()),
+                }),
+          },
+        };
+        return { hosts, hostOnline: anyOnline(hosts), hostsSeeded: true };
+      });
+    },
+    setHostReport(report) {
+      set((s) => {
+        // Strip the wire envelope; the store holds the payload.
+        const { type: _envelope, ...host } = report;
+        void _envelope;
+        const prev = s.hosts[report.hostId] ?? blankHost(report.hostId);
+        const hosts = { ...s.hosts, [report.hostId]: { ...prev, host } };
+        return { hosts };
+      });
+    },
+    setHostAccount(report) {
+      set((s) => {
+        const { type: _envelope, ...account } = report;
+        void _envelope;
+        const prev = s.hosts[report.hostId] ?? blankHost(report.hostId);
+        const seq = (prev.accounts[report.backendId]?.seq ?? 0) + 1;
+        const hosts = {
+          ...s.hosts,
+          [report.hostId]: {
+            ...prev,
+            accounts: { ...prev.accounts, [report.backendId]: { ...account, seq } },
+          },
+        };
+        return { hosts };
+      });
+    },
+    setHostFolders(hostId, roots, recent) {
+      set((s) => {
+        const prev = s.hosts[hostId] ?? blankHost(hostId);
+        // Both events carry the COMPLETE registry for ONE host, so it replaces
+        // that host's lists outright and leaves every other host's alone.
+        return { hosts: { ...s.hosts, [hostId]: { ...prev, folders: { roots, recent } } } };
+      });
+    },
+    noteWsOpen(url) {
+      set({ wsUrl: url });
+    },
+    noteGreeted() {
+      set({ everConnected: true, failedAttempts: 0, nextRetryAt: null });
+    },
+    setNextRetryAt(at) {
+      set({ nextRetryAt: at });
+    },
+    noteWsClose(info) {
+      set((s) => ({ lastClose: info, failedAttempts: s.failedAttempts + 1 }));
+    },
+    setIdentity(accountId, surfaceId) {
+      set({ accountId, surfaceId });
+    },
+  }),
+  { hosts: {}, hostOnline: false, hostsSeeded: false, accountId: null, surfaceId: null },
+);

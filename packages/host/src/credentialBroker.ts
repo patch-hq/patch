@@ -47,6 +47,8 @@ interface Pending {
 
 export class CredentialBroker {
   private readonly pending = new Map<string, Pending>();
+  /** Standing reads the server left unanswered, until it is next heard from. */
+  private unanswered: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
   private closed = false;
   private inFlight = 0;
 
@@ -89,6 +91,25 @@ export class CredentialBroker {
     });
   }
 
+  /**
+   * A read whose result stands until something changes (a list, a balance), so a silent server must
+   * not become its result: it is made again each time the server is next heard from.
+   */
+  async untilAnswered<T>(read: () => Promise<T>): Promise<T> {
+    for (;;) {
+      try {
+        return await read();
+      } catch (err) {
+        if (!(err instanceof CredentialUnanswered)) throw err;
+        await new Promise<void>((resolve, reject) => this.unanswered.push({ resolve, reject }));
+      }
+    }
+  }
+
+  private heard(): void {
+    for (const waiting of this.unanswered.splice(0)) waiting.resolve();
+  }
+
   /** The server has this long, from the ask, to answer; a place in the queue is part of the wait. */
   private arm(requestId: string, entry: Pending): void {
     clearTimeout(entry.timer);
@@ -127,13 +148,16 @@ export class CredentialBroker {
       this.arm(requestId, entry);
     }
     this.drain();
+    this.heard();
   }
 
   answer(event: CredentialResponseEvent): void {
+    // An answer too late for its ask still says the server is answering.
+    this.o.answered?.();
+    this.heard();
     const entry = this.pending.get(event.requestId);
     if (!entry) return;
     this.release(event.requestId, entry);
-    this.o.answered?.();
     if (event.value === undefined) {
       entry.reject(new Error(event.error ?? 'The server gave no credential'));
       return;
@@ -151,5 +175,8 @@ export class CredentialBroker {
       entry.reject(new Error('The host is shutting down'));
     }
     this.pending.clear();
+    for (const waiting of this.unanswered.splice(0)) {
+      waiting.reject(new Error('The host is shutting down'));
+    }
   }
 }

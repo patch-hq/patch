@@ -44,7 +44,10 @@ export class HostDictationSession implements DictationSession {
     sessionId: string,
     private readonly deps: HostDictationDeps,
   ) {
-    this.run = new DictationRun(sessionId, deps.logger, deps.sendAudio);
+    this.run = new DictationRun(sessionId, deps.logger, deps.sendAudio, {
+      name: 'host',
+      code: 'local_unavailable',
+    });
     this.ledger = new PhraseLedger({
       run: this.run,
       tidyWith: deps.accurate,
@@ -78,6 +81,7 @@ export class HostDictationSession implements DictationSession {
       this.fail('the streaming recogniser did not finish in time');
       return;
     }
+    this.run.answered(this.run.fed);
     this.ledger.interim = '';
     await this.ledger.finish();
   }
@@ -105,7 +109,7 @@ export class HostDictationSession implements DictationSession {
     this.run.fail(
       {
         type: 'audio.error',
-        code: 'whisper_unavailable',
+        code: 'local_unavailable',
         message: `Live dictation failed: ${message}`,
         sessionId: this.run.sessionId,
       },

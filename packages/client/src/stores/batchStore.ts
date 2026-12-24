@@ -3,7 +3,7 @@
 // plus the local "start picker open" flag (`mode`). It computes nothing; the server decides when
 // to check in and suppresses the per-chat doorbell for a member (spec/09 § Chat completion).
 
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import { api } from '../rest/endpoints/index.js';
 import type { BatchCheckInChoice, BatchRecord, BatchResponse } from '../rest/endpoints/glance.js';
 import { useExperimental } from './preferencesStore.js';
@@ -36,7 +36,7 @@ interface BatchState {
  */
 let changeEpoch = 0;
 
-export const useBatchStore = create<BatchState>((set, get) => {
+export const useBatchStore = createAccountStore<BatchState>((set, get) => {
   // A batch ending hands the Chats tab back to the normal list, not to the start picker.
   const settle = (next: BatchResponse): void => {
     const ended = get().batch !== null && next.batch === null;

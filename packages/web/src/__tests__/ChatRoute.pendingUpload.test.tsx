@@ -10,7 +10,7 @@
 //
 //   - Send with an attachment (still uploading) clears the composer and puts
 //     the message in the stream AT ONCE, its image drawn from the local copy,
-//     marked `Uploading 0%` — nothing is on the wire yet
+//     marked `Uploading…` — nothing is on the wire yet
 //   - once every upload has landed the turn goes out as an ordinary send, with
 //     every ref, under the bubble's own localId — the outbox WAITS for the
 //     already-running attach-time upload rather than starting a second one
@@ -146,7 +146,7 @@ describe('ChatRoute — a message with attachments shows at once, pending, while
     await waitFor(() => expect(screen.queryAllByTestId('composer-attachment')).toHaveLength(0));
     await waitFor(() => expect(userMsgs().at(-1)).toHaveTextContent('look at this'));
     const msg = userMsgs().at(-1)!;
-    expect(within(msg).getByTestId('upload-status')).toHaveTextContent('Uploading 0%');
+    expect(within(msg).getByTestId('upload-status')).toHaveTextContent('Uploading…');
     expect(within(msg).getByRole('img', { name: 'photo.png' })).toHaveAttribute(
       'src',
       'blob:local-1',

@@ -77,6 +77,8 @@ export interface RestPlatform {
   ): Promise<{ body: RequestBody; headers: Record<string, string> }>;
   /** A `fetch` whose response body can be read as it arrives. */
   streamFetch: typeof fetch;
+  /** Whether XMLHttpRequest, which reports how much of a body has gone, reaches the server: not through a relay, which carries only `fetch`. */
+  reportsUploads(): boolean;
 }
 
 export interface ConnectionPlatform {

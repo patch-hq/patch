@@ -44,7 +44,7 @@ export interface ChatFileRoots {
  * not the spelling of the argument, is the boundary. A file outside `folder` is
  * keyed by its absolute path, so it cannot collide with a same-named file in it.
  */
-function resolveChatFile(
+export function resolveChatFile(
   folder: string,
   path: string,
   extraRoots: readonly string[],
@@ -182,7 +182,7 @@ const VIEW_LIMITS: Record<ViewFileKind, [label: string, max: number]> = {
 };
 
 /** The size of a file under `limit` bytes; a missing file is `ArtifactNotFoundError`, a directory or oversize one `ArtifactInputError`. */
-function statWithin(absPath: string, label: string, limit: number): number {
+export function statWithin(absPath: string, label: string, limit: number): number {
   let size: number;
   try {
     const stat = statSync(absPath);

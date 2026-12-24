@@ -19,13 +19,17 @@ export interface DeliveryState {
   line: string | null;
   /** What the server said, for a Details line. */
   detail: string | null;
-  /** Files out of the total are on the server, `percent` of all the bytes; `failed` is the upload that did not make it. */
+  /** Files out of the total are on the server, `percent` with each file counted alike; `failed` is the upload that did not make it. */
   upload: { done: number; total: number; failed: boolean; percent: number } | null;
   /** Whether pressing Retry on its line would do something: not while it waits only for the message above. */
   retryable: boolean;
 }
 
 const NONE = { line: null, detail: null, upload: null, retryable: false } as const;
+
+/** An upload says how much has gone once anything is known to have: a relay carries the bytes without saying. */
+export const uploadingWords = (percent: number): string =>
+  percent === 0 ? 'Uploading…' : `Uploading ${percent}%`;
 
 /** How long a handed-over message may go unanswered before it is said to be sending: a send the server confirms at once says nothing. */
 export const SENDING_AFTER_MS = 1000;

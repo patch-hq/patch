@@ -3,7 +3,7 @@
 // owns all of it; this only mirrors it. How a surface shows it (preview, card, open) is the
 // surface's own and lives in its own store.
 
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import type {
   PatchBrowserHandoffStateEvent,
   PatchBrowserViewFormEvent,
@@ -45,7 +45,7 @@ interface BrowserHandoffStoreState {
   reset(): void;
 }
 
-export const useBrowserHandoffStore = create<BrowserHandoffStoreState>((set) => ({
+export const useBrowserHandoffStore = createAccountStore<BrowserHandoffStoreState>((set) => ({
   status: {},
   frames: {},
   handoffs: {},

@@ -4,8 +4,10 @@
 // it, so a reload never swaps content for an error or an empty state. Anything that can be serialised is
 // a copy: lists, records, and served files (`fileCopy`).
 
-import { create, type StoreApi, type UseBoundStore } from 'zustand';
+import { createStore, useStore, type StoreApi, type UseBoundStore } from 'zustand';
 import { platform } from '../platform.js';
+import { isNotReached } from '../rest/hold.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 
 export interface Copy<T> {
   value: T | undefined;
@@ -13,14 +15,17 @@ export interface Copy<T> {
   at: number | null;
   /** Why the latest refresh was refused, with the value still held; null once one succeeds. */
   error: string | null;
-  refreshing: boolean;
+  /** When the ask now out began (ms); null when none is. */
+  since: number | null;
 }
 
 export interface DeviceCopy<T> {
   readonly key: string;
   readonly use: UseBoundStore<StoreApi<Copy<T>>>;
-  /** Asks the server again. Never rejects; the outcome is `error` or a newer `value`. */
+  /** Asks the server, unless an ask is already out. Never rejects; the outcome is `error` or a newer `value`. */
   refresh(): Promise<void>;
+  /** Replaces the ask that is out with a new one: the old one is cancelled and its answer, if it comes, writes nothing. */
+  retry(): Promise<void>;
   /** A newer good answer that arrived another way (the socket's greeting). */
   set(value: T): void;
 }
@@ -30,7 +35,15 @@ const store = (): ReturnType<typeof platform>['storage'] => {
   const p = platform();
   return p.copyStorage ?? p.storage;
 };
-const registry = new Map<string, DeviceCopy<never>>();
+const registry = new Map<string, { copy: DeviceCopy<never>; drop(): void }>();
+/** The copies whose last ask got no answer; each asks again, once, when the link next returns, if a screen is still showing it. */
+const unanswered = new Set<() => void>();
+usePresenceStore.subscribe((state, before) => {
+  if (state.connection !== 'connected' || before.connection === 'connected') return;
+  const owing = [...unanswered];
+  unanswered.clear();
+  for (const again of owing) again();
+});
 
 function readStored<T>(key: string): { value: T; at: number } | undefined {
   const raw = store().getString(PREFIX + key);
@@ -44,48 +57,89 @@ function readStored<T>(key: string): { value: T; at: number } | undefined {
   }
 }
 
-/** The copy for `key`, one per key however many places ask. `load` is the server's answer. */
-export function deviceCopy<T>(key: string, load: () => Promise<T>): DeviceCopy<T> {
+/** The copy for `key`, one per key however many places ask. `load` is the server's answer; `signal` ends when its ask is replaced or the account leaves. */
+export function deviceCopy<T>(
+  key: string,
+  load: (signal: AbortSignal) => Promise<T>,
+): DeviceCopy<T> {
   const known = registry.get(key);
-  if (known) return known as DeviceCopy<T>;
+  if (known) return known.copy as DeviceCopy<T>;
   const stored = readStored<T>(key);
-  const use = create<Copy<T>>(() => ({
+  const api = createStore<Copy<T>>(() => ({
     value: stored?.value,
     at: stored?.at ?? null,
     error: null,
-    refreshing: false,
+    since: null,
   }));
+  let listening = 0;
+  const subscribe = api.subscribe;
+  api.subscribe = (listener) => {
+    listening++;
+    const off = subscribe(listener);
+    return () => {
+      listening--;
+      off();
+    };
+  };
+  const use = Object.assign(
+    <S>(select: (state: Copy<T>) => S = (state) => state as S) => useStore(api, select),
+    api,
+  ) as UseBoundStore<StoreApi<Copy<T>>>;
   const keep = (value: T): void => {
     const at = Date.now();
     use.setState({ value, at, error: null });
     store().set(PREFIX + key, JSON.stringify({ value, at }));
   };
+  const again = (): void => void (listening > 0 && copy.refresh());
+  let flight: AbortController | null = null;
   let running: Promise<void> | null = null;
+  const start = (): Promise<void> => {
+    const mine = new AbortController();
+    flight = mine;
+    unanswered.delete(again);
+    use.setState({ since: Date.now() });
+    const answer = new Promise<T>((resolve, reject) => {
+      mine.signal.addEventListener('abort', () => reject(mine.signal.reason), { once: true });
+      load(mine.signal).then(resolve, reject);
+    });
+    return (running = answer
+      .then(
+        (value) => flight === mine && keep(value),
+        (e: unknown) => {
+          if (flight !== mine) return;
+          use.setState({ error: (e as Error).message });
+          if (isNotReached(e)) unanswered.add(again);
+        },
+      )
+      .then(() => {
+        if (flight !== mine) return;
+        flight = running = null;
+        use.setState({ since: null });
+      }));
+  };
   const copy: DeviceCopy<T> = {
     key,
     use,
     set: keep,
-    refresh: () =>
-      (running ??= (async () => {
-        use.setState({ refreshing: true });
-        try {
-          keep(await load());
-        } catch (e) {
-          use.setState({ error: (e as Error).message });
-        } finally {
-          use.setState({ refreshing: false });
-          running = null;
-        }
-      })()),
+    refresh: () => running ?? start(),
+    retry() {
+      flight?.abort();
+      return start();
+    },
   };
-  registry.set(key, copy as DeviceCopy<never>);
+  const drop = (): void => {
+    flight?.abort();
+    flight = running = null;
+    unanswered.delete(again);
+    use.setState({ value: undefined, at: null, error: null, since: null });
+  };
+  registry.set(key, { copy: copy as DeviceCopy<never>, drop });
   return copy;
 }
 
 /** Sign-out: every copy belongs to the signed-in account. */
 export function clearDeviceCopies(): void {
+  for (const { drop } of registry.values()) drop();
   for (const key of store().keys(PREFIX)) store().remove(key);
-  for (const copy of registry.values())
-    copy.use.setState({ value: undefined, at: null, error: null });
   registry.clear();
 }

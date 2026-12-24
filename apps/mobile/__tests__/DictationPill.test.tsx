@@ -76,7 +76,7 @@ describe('DictationPill', () => {
     actSync(() => undefined);
     expect(st().session?.phase).toBe('transcribing');
     await actAsync(async () => fail({ kind: 'failed', uri: 'file:///c.wav', reason: 'timeout' }));
-    expect(textOf(findHost(r.root, byTestId('dictation-pill-text')))).toBe('timeout');
+    expect(textOf(findHost(r.root, byTestId('dictation-pill-text')))).toBe('Not read: timeout');
     expect(queryHost(r.root, byTestId('dictation-pill-retry'))).toBeNull();
     expect(queryHost(r.root, byTestId('dictation-pill-cancel'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('dictation-pill-send'))).toBeNull();

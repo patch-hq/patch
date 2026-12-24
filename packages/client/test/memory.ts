@@ -195,6 +195,7 @@ export const platformBase: PlatformAdapter = {
       return { body: form, headers: {} };
     },
     streamFetch: (input, init) => fetch(input, init),
+    reportsUploads: () => true,
   },
   chats,
 };

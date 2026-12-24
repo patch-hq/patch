@@ -1,9 +1,9 @@
 // What the host knows about voice: engines, keys, credits, catalogs, hosted engines, components, and the speech stack.
 
 import { existsSync } from 'node:fs';
-import { requireKey } from '../audio/keySource.js';
+import { requireKey, type HeldKey } from '../audio/keySource.js';
 import { join } from 'node:path';
-import { providerLimitMessage } from '@patch/wire';
+import { providerLimitMessage, type ProviderKeyId } from '@patch/wire';
 import { hostGaps, refusalMessage, type VoiceHostFacts } from '@patch/wire/audio';
 import type { Logger } from 'pino';
 import { createCartesiaTts } from '../audio/cartesia-tts.js';
@@ -24,6 +24,7 @@ import { createVoiceLedger } from '../audio/voiceLedger.js';
 import { TurnModelUnavailableError } from '../link/voiceRequests.js';
 import { ComponentManager, componentRuntimeDir } from '../components.js';
 import type { HostConfig } from '../config.js';
+import type { CredentialBroker } from '../credentialBroker.js';
 import type { HostLifecycle } from '../hostLifecycle.js';
 import type { HostSettings } from '../hostSettings.js';
 import type { HostStateStore } from '../hostState.js';
@@ -45,6 +46,7 @@ export interface VoiceHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   settings: HostSettings;
   hostState: Pick<HostStateStore, 'get' | 'update'>;
   providerKeys: ProviderKeyStore;
+  untilAnswered: CredentialBroker['untilAnswered'];
   hostId: string;
   /** The host's description changed. */
   publish: () => void;
@@ -58,9 +60,14 @@ export function createVoiceHost(d: VoiceHostDeps) {
   let speech: Speech | undefined;
   let turnDetector: Promise<TurnDetector> | null = null;
 
+  /** A provider's key for a read that is kept. */
+  const standingKey = (id: ProviderKeyId): HeldKey => {
+    const key = providerKeys.source(id);
+    return { has: key.has, read: () => d.untilAnswered(key.read) };
+  };
   const catalog = new VoiceCatalogStore({
     ...(d.catalogFetch ? { fetchImpl: d.catalogFetch } : {}),
-    key: (provider) => providerKeys.source(provider),
+    key: standingKey,
     anthropicWorkspace: () => providerKeys.anthropicWorkspace(),
     onChange: publish,
     onError: (provider, message) =>
@@ -177,7 +184,7 @@ export function createVoiceHost(d: VoiceHostDeps) {
   });
   const readPlan = async (): Promise<PlanCredits> =>
     fetchPlanCredits({
-      apiKey: await requireKey(providerKeys.source('elevenlabs'), 'ElevenLabs'),
+      apiKey: await requireKey(standingKey('elevenlabs'), 'ElevenLabs'),
     });
   /** ElevenLabs' plan as just read: kept for Settings, and what it says about credits is recorded. */
   function notePlan(p: PlanCredits): void {
@@ -279,6 +286,7 @@ export function createVoiceHost(d: VoiceHostDeps) {
         config,
         components,
         providerKeys,
+        untilAnswered: d.untilAnswered,
         hostState: d.hostState,
         settings,
         lifecycle: d.lifecycle,

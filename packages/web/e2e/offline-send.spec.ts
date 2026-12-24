@@ -36,7 +36,9 @@ test('a message sent offline is held and says so, with no toast', async ({ page 
 
   await page.getByTestId('composer-input').fill('sent while offline');
   await page.getByTestId('composer-input').press('Enter');
-  await expect(page.getByTestId('delivery-pending')).toContainText('Sends when you’re back online');
+  await expect(page.getByTestId('delivery-pending')).toHaveText(
+    /^Sends when you’re back online\s*Retry$/,
+  );
   await expect(page.getByTestId('offline-line')).toContainText('1 waiting to send');
   // The link is said once, in the status line: never in the box.
   await expect(page.getByTestId('composer-input')).toHaveAttribute('placeholder', 'Type a message');

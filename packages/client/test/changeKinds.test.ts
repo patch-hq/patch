@@ -13,7 +13,9 @@ import {
   jobsCopy,
   outbox,
   padCopy,
+  artifactsCopy,
   padsCopy,
+  templatesCopy,
   pendingChatRow,
   projectsCopy,
   changeFrames,
@@ -325,6 +327,8 @@ describe('device copies of what the server lists', () => {
     ['chat folders', chatFoldersCopy, 'listChatFolders'],
     ['jobs', jobsCopy, 'listJobs'],
     ['pads', padsCopy, 'listPads'],
+    ['artifacts', artifactsCopy, 'listArtifacts'],
+    ['templates', templatesCopy, 'listArtifactTemplates'],
     ['one pad', () => padCopy('p1'), 'getPad'],
   ] as const)('%s keep the last good answer', async (_n, copy, fn) => {
     vi.spyOn(api, fn as never).mockResolvedValue({ marker: fn } as never);

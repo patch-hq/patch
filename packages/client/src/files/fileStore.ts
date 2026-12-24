@@ -8,7 +8,7 @@
 // user's next edit or Undo settles it: the text then is the result, based on the disk version.
 // Autosave is the one timer here.
 
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 import { ApiError } from '../rest/request.js';
 import { api } from '../rest/endpoints/index.js';
 import { fileErrorText } from './errorText.js';
@@ -78,7 +78,7 @@ const sources = new Map<string, () => string>();
 /** Editors mounted on each file; a file with one is never evicted. */
 const mounted = new Map<string, number>();
 
-export const useFilesStore = create<FilesState>((set, get) => {
+export const useFilesStore = createAccountStore<FilesState>((set, get) => {
   const patch = (key: string, change: Partial<FileState>): void =>
     set((s) => {
       const held = s.files[key];

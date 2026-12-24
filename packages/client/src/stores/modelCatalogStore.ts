@@ -9,7 +9,7 @@
 // re-read on `reload` after a failure.
 
 import { useEffect } from 'react';
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import { api } from '../rest/index.js';
 import { usePresenceStore, type HostPresence } from './presenceStore.js';
 
@@ -36,7 +36,7 @@ export interface HostCatalog {
 
 const IDLE: HostCatalog = { models: [], status: 'idle' };
 
-const useCatalogues = create<Record<string, HostCatalog>>(() => ({}));
+const useCatalogues = createAccountStore<Record<string, HostCatalog>>(() => ({}));
 const requests = new Map<string, Promise<void>>();
 const accountsSeen = new Map<string, string>();
 

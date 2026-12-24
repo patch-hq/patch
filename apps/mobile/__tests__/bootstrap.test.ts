@@ -106,7 +106,9 @@ describe('bootstrap()', () => {
     await bootstrap();
     expect(wsMock.connect).toHaveBeenCalled();
     expect(useChatStore.getState().chats['c1']).toBeDefined();
-    expect(useFolderStore.getState().foldersFor('d1')).toEqual(['~/x', '~/y']);
+    await vi.waitFor(() =>
+      expect(useFolderStore.getState().foldersFor('d1')).toEqual(['~/x', '~/y']),
+    );
   });
 
   it('is idempotent — a second call does nothing further', async () => {
@@ -241,7 +243,7 @@ describe('teardown()', () => {
   });
 });
 
-describe('teardown() — the next account starts from nothing', () => {
+describe('leaveAccount() — the next account starts from nothing', () => {
   it("forgets the previous account's cached address word and voice config", async () => {
     apiMocks.settings.mockResolvedValue({
       preferences: {
@@ -253,12 +255,12 @@ describe('teardown() — the next account starts from nothing', () => {
     });
     const prefs = await import('../src/lib/preferences');
     const { usePreferencesStore, addressWordOrNull } = await import('@patch/client');
-    const { teardown } = await import('../src/lib/bootstrap');
+    const { leaveAccount } = await import('../src/lib/accountData');
     await prefs.loadPreferences();
     expect(addressWordOrNull()).toBe('jarvis');
     expect(usePreferencesStore.getState().preferences).not.toBeNull();
 
-    teardown();
+    await leaveAccount();
 
     expect(usePreferencesStore.getState().preferences).toBeNull();
     expect(addressWordOrNull()).toBeNull();

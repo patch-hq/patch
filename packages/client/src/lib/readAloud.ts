@@ -3,7 +3,8 @@
 // only how a clip is played.
 
 import { useEffect, useRef } from 'react';
-import { create, type StoreApi, type UseBoundStore } from 'zustand';
+import type { StoreApi, UseBoundStore } from 'zustand';
+import { createDeviceStore } from '../stores/accountStore.js';
 import { errorCopy, TTS_CLIP_MAX_CHARS } from '@patch/wire';
 import { loggedOf } from '@patch/wire/rows';
 import type { ChatEventEntry } from '../chat/types.js';
@@ -75,57 +76,60 @@ export function createReadAloud(player: ClipPlayer): ReadAloudStore {
   let generation = 0;
   /** Whether somebody pressed the message being read. Read everything never cuts one off. */
   let pressed = false;
-  const store = create<ReadAloudState>((set, get) => ({
-    speaking: null,
-    loading: false,
-    readAll: platform().storage.getString(READ_ALL_KEY) === '1',
-    speak(key, markdown, opts) {
-      if (opts?.quiet && pressed && get().speaking !== null) return;
-      pressed = !opts?.quiet;
-      player.stop();
-      const mine = ++generation;
-      set({ speaking: key, loading: true });
-      const read = async (): Promise<void> => {
-        const chatId = chatIdOfKey(key);
-        const clips = speechClips(plainSpeech(markdown));
-        if (clips.length === 0) throw new Error('Nothing to read in that message');
-        const fetchClip = (i: number): Promise<ArrayBuffer> => {
-          const wav = api.ttsClip(chatId, clips[i]!);
-          // Fetched ahead of its turn: a failure is thrown when the turn comes.
-          wav.catch(() => undefined);
-          return wav;
+  const store = createDeviceStore<ReadAloudState>(
+    "what this device's speaker is saying now",
+    (set, get) => ({
+      speaking: null,
+      loading: false,
+      readAll: platform().storage.getString(READ_ALL_KEY) === '1',
+      speak(key, markdown, opts) {
+        if (opts?.quiet && pressed && get().speaking !== null) return;
+        pressed = !opts?.quiet;
+        player.stop();
+        const mine = ++generation;
+        set({ speaking: key, loading: true });
+        const read = async (): Promise<void> => {
+          const chatId = chatIdOfKey(key);
+          const clips = speechClips(plainSpeech(markdown));
+          if (clips.length === 0) throw new Error('Nothing to read in that message');
+          const fetchClip = (i: number): Promise<ArrayBuffer> => {
+            const wav = api.ttsClip(chatId, clips[i]!);
+            // Fetched ahead of its turn: a failure is thrown when the turn comes.
+            wav.catch(() => undefined);
+            return wav;
+          };
+          let next = fetchClip(0);
+          for (let i = 0; i < clips.length; i++) {
+            const wav = await next;
+            if (generation !== mine) return;
+            if (i + 1 < clips.length) next = fetchClip(i + 1);
+            set({ loading: false });
+            await player.play(wav);
+            if (generation !== mine) return;
+          }
         };
-        let next = fetchClip(0);
-        for (let i = 0; i < clips.length; i++) {
-          const wav = await next;
-          if (generation !== mine) return;
-          if (i + 1 < clips.length) next = fetchClip(i + 1);
-          set({ loading: false });
-          await player.play(wav);
-          if (generation !== mine) return;
-        }
-      };
-      read()
-        .catch((e: unknown) => {
-          if (generation !== mine) return;
-          if (opts?.quiet) console.error('Read aloud skipped', e);
-          else platform().toast.error(errorCopy.failed('read aloud'), { detail: problemText(e) });
-        })
-        .finally(() => {
-          if (generation === mine) get().stop();
-        });
-    },
-    stop() {
-      generation++;
-      player.stop();
-      set({ speaking: null, loading: false });
-    },
-    setReadAll(on) {
-      platform().storage.set(READ_ALL_KEY, on ? '1' : '0');
-      if (!on) get().stop();
-      set({ readAll: on });
-    },
-  }));
+        read()
+          .catch((e: unknown) => {
+            if (generation !== mine) return;
+            if (opts?.quiet) console.error('Read aloud skipped', e);
+            else platform().toast.error(errorCopy.failed('read aloud'), { detail: problemText(e) });
+          })
+          .finally(() => {
+            if (generation === mine) get().stop();
+          });
+      },
+      stop() {
+        generation++;
+        player.stop();
+        set({ speaking: null, loading: false });
+      },
+      setReadAll(on) {
+        platform().storage.set(READ_ALL_KEY, on ? '1' : '0');
+        if (!on) get().stop();
+        set({ readAll: on });
+      },
+    }),
+  );
   // Off is off: turning the feature on again never resumes Read everything on this device.
   usePreferencesStore.subscribe(({ preferences }) => {
     const { speaking, readAll, setReadAll } = store.getState();

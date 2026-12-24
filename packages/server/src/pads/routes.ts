@@ -62,6 +62,7 @@ import {
 } from './store.js';
 import { authed, refuseUnsigned } from '../http/authed.js';
 import { serveContent } from '../http/content.js';
+import { localOrigin } from '../http/local-origin.js';
 import { injectIntoHead, storageShim } from '../http/content-shim.js';
 import { count } from '@patch/wire';
 
@@ -255,18 +256,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
    * browser does: sandboxed, with its frame half.
    */
   function filesUrl(id: string): string {
-    const at = app.server.address();
-    if (at === null || typeof at === 'string') {
-      throw new PadError(500, 'the server is not listening on a port, so a Pad cannot be drawn');
-    }
-    const host =
-      at.family === 'IPv6'
-        ? `[${at.address === '::' ? '::1' : at.address}]`
-        : at.address === '0.0.0.0'
-          ? '127.0.0.1'
-          : at.address;
-    const scheme = app.initialConfig.https ? 'https' : 'http';
-    return `${scheme}://${host}:${at.port}${designBase(store.mustGet(id))}/f/`;
+    return `${localOrigin(app)}${designBase(store.mustGet(id))}/f/`;
   }
 
   // ---------------------------------------------------------------- core --

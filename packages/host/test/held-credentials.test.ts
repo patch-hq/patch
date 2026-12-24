@@ -99,6 +99,57 @@ describe('a server that does not answer', () => {
   });
 });
 
+describe('a read that stands until something changes', () => {
+  const late = (sent: Array<{ requestId: string }>, n: number) => ({
+    type: 'credential.response' as const,
+    requestId: sent[n]!.requestId,
+    value: 'late',
+  });
+
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  async function leftUnanswered() {
+    const { broker: b, sent } = broker({ is: true });
+    const got = b.untilAnswered(() => b.get('providerKey', 'deepinfra', { purpose: 'voice' }));
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(sent).toHaveLength(1);
+    return { b, sent, got };
+  }
+
+  it('is made again when the server answers, even too late for the ask', async () => {
+    const { b, sent, got } = await leftUnanswered();
+    b.answer(late(sent, 0));
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    b.answer({ type: 'credential.response', requestId: sent[1]!.requestId, value: 'v' });
+    expect(await got).toEqual({ value: 'v' });
+  });
+
+  it('is made again on a reconnect', async () => {
+    const { b, sent, got } = await leftUnanswered();
+    b.connected();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    b.answer({ type: 'credential.response', requestId: sent[1]!.requestId, value: 'v' });
+    expect(await got).toEqual({ value: 'v' });
+  });
+
+  it('ends on a refusal, and when the host shuts down', async () => {
+    const refused = await leftUnanswered();
+    refused.b.connected();
+    await vi.waitFor(() => expect(refused.sent).toHaveLength(2));
+    refused.b.answer({
+      type: 'credential.response',
+      requestId: refused.sent[1]!.requestId,
+      error: 'no',
+    });
+    await expect(refused.got).rejects.toThrow('no');
+
+    const closing = await leftUnanswered();
+    closing.b.close();
+    await expect(closing.got).rejects.toThrow('The host is shutting down');
+  });
+});
+
 describe('Claude accounts the server holds', () => {
   function held() {
     const storePath = join(home, 'claude-oauth.json');

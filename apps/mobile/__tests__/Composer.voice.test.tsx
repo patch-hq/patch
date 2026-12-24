@@ -82,6 +82,8 @@ import { Composer } from '../src/components/Composer';
 import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { toastText } from './helpers/errorTitle';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
+import { dictationSession } from '../src/lib/dictationSession';
+import { readingOf } from '@patch/wire/recording-pieces';
 import { mockClientApi } from './testUtils/mockClientApi';
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
@@ -164,7 +166,7 @@ describe('Composer — dictation mic (tap-toggle)', () => {
       expect.any(Function),
       expect.any(Function),
       expect.any(Function),
-      { engine: 'whisper', tidy: false },
+      { engine: 'whisper', tidy: false, onLiveLost: expect.any(Function) },
     );
   });
 
@@ -182,7 +184,7 @@ describe('Composer — dictation mic (tap-toggle)', () => {
       expect.any(Function),
       expect.any(Function),
       expect.any(Function),
-      { engine: 'whisper', tidy: false },
+      { engine: 'whisper', tidy: false, onLiveLost: expect.any(Function) },
     );
     update(r, <Composer chatId="c1" folder="work" dictationFactory={factory} />);
     // Still recording — chatId untouched in voiceStore and nothing sent yet.
@@ -352,7 +354,7 @@ describe('Composer — send while dictating', () => {
     expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Nothing heard');
   });
 
-  it('a timed-out transcription keeps the recording and Retry lands the words', async () => {
+  it('a timed-out transcription keeps the recording and Send pressed; Retry sends it once', async () => {
     const { factory, sessions } = makeDictationFactory();
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
     await actAsync(() => {
@@ -360,7 +362,7 @@ describe('Composer — send while dictating', () => {
     });
     sessions[0]!.finish.mockResolvedValueOnce({
       kind: 'failed',
-      uri: 'file:///c/dictation-1.wav',
+      reading: readingOf(new Int16Array(16_000)),
       reason: 'transcription timed out after 45s',
     });
     await actAsync(() => {
@@ -370,15 +372,15 @@ describe('Composer — send while dictating', () => {
     expect(submitSpy).not.toHaveBeenCalled();
     expect(toastText(useUiStore.getState().errors.at(-1)!)).toContain('recording kept');
     vi.mocked(api.voiceTranscribe).mockResolvedValueOnce({ ok: true, transcript: 'my question' });
-    await actAsync(() => {
-      findHost(r.root, byLabel('Retry transcription')).props['onPress']();
+    await actAsync(async () => {
+      dictationSession.retry();
     });
     await flush();
-    expect(api.voiceTranscribe).toHaveBeenCalledWith({
-      name: 'dictation.wav',
-      source: { uri: 'file:///c/dictation-1.wav', mimeType: 'audio/wav' },
-    });
-    expect(findHost(r.root, byType('TextInput')).props['value']).toContain('my question');
+    expect(api.voiceTranscribe).toHaveBeenCalledTimes(1);
+    expect(submitSpy).toHaveBeenCalledTimes(1);
+    expect(submitSpy.mock.calls[0]).toEqual(
+      expect.arrayContaining([expect.stringContaining('my question')]),
+    );
   });
 
   it('a failed transcription sends nothing and keeps the typed text', async () => {
@@ -944,7 +946,7 @@ describe('Composer — dictation uses the default lib/dictation.startDictation w
       expect.any(Function),
       expect.any(Function),
       expect.any(Function),
-      { engine: 'whisper', tidy: false },
+      { engine: 'whisper', tidy: false, onLiveLost: expect.any(Function) },
     );
     await actAsync(() => {
       findHost(r.root, byLabel('Dictate into message')).props['onPress']();

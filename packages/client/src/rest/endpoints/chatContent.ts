@@ -1,4 +1,4 @@
-import type { BackgroundTaskStat, ContextManifest } from '@patch/wire';
+import type { BackgroundTaskStat, ContextManifest, ServerArtifact } from '@patch/wire';
 import { request, requestResponse } from '../request.js';
 
 /** What a chat's agent was handed: the capture in force, and every capture. */
@@ -18,16 +18,9 @@ export const chatContentApi = {
       body: { artifactIds, archived },
     }),
   getChatArtifacts: (chatId: string, archived = false) =>
-    request<{
-      artifacts: {
-        artifactId: string;
-        title: string;
-        path: string;
-        url: string;
-        seq: number;
-        updatedAt: number;
-      }[];
-    }>(`/api/chats/${encodeURIComponent(chatId)}/artifacts${archived ? '?archived=true' : ''}`),
+    request<{ artifacts: ServerArtifact[] }>(
+      `/api/chats/${encodeURIComponent(chatId)}/artifacts${archived ? '?archived=true' : ''}`,
+    ),
   getChatArtifact: (chatId: string, artifactId: string) =>
     request<{ artifactId: string; title: string; path: string; url: string }>(
       `/api/chats/${encodeURIComponent(chatId)}/artifacts/${encodeURIComponent(artifactId)}`,

@@ -70,6 +70,7 @@ export function useSendPipeline({
   onSent,
   link,
   micState,
+  wordsHeld,
   requestDictationSend,
   chooseModel,
 }: {
@@ -85,6 +86,8 @@ export function useSendPipeline({
   onSent: ((chatId: string) => void) | undefined;
   link: HostLink;
   micState: MicState;
+  /** A recording waits to be read again: Send waits for its words rather than send without them. */
+  wordsHeld: boolean;
   requestDictationSend(): void;
   chooseModel(modelId: string): void;
 }) {
@@ -245,7 +248,7 @@ export function useSendPipeline({
 
   // Send while dictating ends the dictation and sends it with anything typed.
   const submit = (): void => {
-    if (micState !== 'idle') requestDictationSend();
+    if (micState !== 'idle' || wordsHeld) requestDictationSend();
     else sendDraft();
   };
 
@@ -271,7 +274,7 @@ export function useSendPipeline({
   useNow(outage !== null);
 
   const nothingToSend = d.draft.trim().length === 0 && att.all.length === 0;
-  const sendDisabled = !edit && (resolving || (nothingToSend && micState === 'idle'));
+  const sendDisabled = !edit && (resolving || (nothingToSend && micState === 'idle' && !wordsHeld));
   const busy = resolving || pendingSend.pending;
 
   return {

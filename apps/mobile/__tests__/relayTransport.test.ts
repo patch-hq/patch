@@ -100,6 +100,23 @@ async function install(): Promise<typeof import('../src/lib/relayTransport')> {
 }
 
 describe('fetch', () => {
+  it('carries an upload that asks for its progress: XMLHttpRequest does not go through the tunnel', async () => {
+    await install();
+    const xhr = vi.fn();
+    vi.stubGlobal('XMLHttpRequest', xhr);
+    await import('../src/clientPlatform');
+    const { requestUnrenewed, usePresenceStore } = await import('@patch/client');
+    usePresenceStore.setState({ connection: 'connected' });
+    const answer = await requestUnrenewed<{ url: string; body: string }>('/api/up', {
+      method: 'POST',
+      body: { a: 1 },
+      onProgress: () => {},
+    });
+    vi.unstubAllGlobals();
+    expect(answer).toMatchObject({ url: '/api/up', body: '{"a":1}' });
+    expect(xhr).not.toHaveBeenCalled();
+  });
+
   it('carries a request addressed to the relay placeholder through the tunnel', async () => {
     await install();
     const { apiUrl } = await import('../src/config');

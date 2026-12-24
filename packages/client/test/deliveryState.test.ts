@@ -5,6 +5,7 @@ import { HOLD_MS, type QueueEntry } from '@patch/outbox';
 import {
   deliveryIdOf,
   deliveryStateOf,
+  uploadingWords,
   newRow,
   outbox,
   statusLine,
@@ -34,6 +35,11 @@ const link = (kind: StatusLine['kind']): StatusLine =>
 const now = Date.now();
 
 describe('deliveryStateOf', () => {
+  it('says how much of an upload has gone only once some is known to have', () => {
+    expect(uploadingWords(0)).toBe('Uploading…');
+    expect(uploadingWords(40)).toBe('Uploading 40%');
+  });
+
   it('says Sending… only once a handed-over turn has gone a second without an answer', () => {
     const handed = turn({ handedAt: now });
     expect(deliveryStateOf(handed, false, null, null, now + 999)).toMatchObject({

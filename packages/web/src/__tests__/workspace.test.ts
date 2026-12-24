@@ -25,7 +25,7 @@ describe('homeOf', () => {
   it.each(Object.keys(KINDS) as Kind[])('%s has a home that is its own home', (kind) => {
     const home = homeOf(sample(kind));
     expect(refKey(homeOf(home))).toBe(refKey(home));
-    expect(['self', 'chat', 'jobs', 'pads']).toContain(KINDS[kind].home);
+    expect(['self', 'chat', 'jobs', 'pads', 'artifacts']).toContain(KINDS[kind].home);
   });
 
   it('tools and files belong to their chat, job pages to Jobs, pad pages to Pads', () => {

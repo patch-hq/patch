@@ -2,7 +2,7 @@
 // The host's list seeds it and the host's activity events keep it current.
 
 import type { HostFileChange } from '@patch/wire';
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 import { api } from '../rest/endpoints/index.js';
 
 /** The longest list the host keeps; the surface keeps no more. */
@@ -17,7 +17,7 @@ interface ChangesState {
   _reset(): void;
 }
 
-export const useChangesStore = create<ChangesState>((set) => ({
+export const useChangesStore = createAccountStore<ChangesState>((set) => ({
   byHost: {},
   async load(hostId) {
     const { changes } = await api.hostFileRecent(hostId);

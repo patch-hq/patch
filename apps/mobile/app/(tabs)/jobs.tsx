@@ -53,6 +53,7 @@ import {
 } from '../../src/lib/jobDescribe';
 import { filterJobs } from '../../src/lib/jobsFilter';
 import {
+  errorCopy,
   groupJobs,
   isArchivedJob,
   isExpiredJob,
@@ -354,6 +355,24 @@ export default function Jobs(): React.ReactElement {
               </Text>
             </Pressable>
             <Pressable
+              onPress={() => router.push('/artifacts' as Href)}
+              testID="artifacts-open"
+              accessibilityRole="button"
+              accessibilityLabel="Artifacts"
+              style={{
+                paddingVertical: space.xs,
+                paddingHorizontal: space.sm,
+                marginRight: space.sm,
+                borderRadius: radii.radius,
+                borderWidth: 1,
+                borderColor: colors.divider,
+              }}
+            >
+              <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
+                Artifacts
+              </Text>
+            </Pressable>
+            <Pressable
               onPress={() => openEditor()}
               testID="job-new"
               accessibilityLabel="New job"
@@ -461,7 +480,11 @@ export default function Jobs(): React.ReactElement {
           ) : null}
           <ScrollView contentContainerStyle={{ padding: space.lg }}>
             {loading ? (
-              <NotLoaded error={held.error} />
+              <NotLoaded
+                error={held.view === 'failed' ? errorCopy.title('loadListFailed').text : null}
+                view={held.view}
+                onRetry={() => void held.retry()}
+              />
             ) : jobs.length === 0 ? (
               <EmptyState
                 icon={Clock}

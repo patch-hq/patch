@@ -24,3 +24,8 @@ export function pcm16ToWavBlob(pcm: Int16Array, sampleRate = MIC_SAMPLE_RATE): B
   new Int16Array(buffer, 44).set(pcm);
   return new Blob([buffer], { type: 'audio/wav' });
 }
+
+/** The samples of a WAV blob made by `pcm16ToWavBlob`. */
+export async function wavBlobToPcm16(wav: Blob): Promise<Int16Array> {
+  return new Int16Array((await wav.arrayBuffer()).slice(44));
+}

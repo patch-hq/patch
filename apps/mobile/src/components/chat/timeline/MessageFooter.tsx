@@ -2,13 +2,17 @@ import React from 'react';
 import { isLogged } from '@patch/wire/rows';
 import { Clock, X } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
+import { DELIVERY_WORDS } from '@patch/wire';
 import {
   type ChatEventEntry,
   type DeliveryState,
   discardChange,
   outbox,
   sendAgain,
+  uploadingWords,
+  useLinkDown,
 } from '@patch/client';
+import { dictationSession, useDictationSessionStore } from '../../../lib/dictationSession';
 import { space, textMin, useTheme } from '../../../lib/theme';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { SideThreadMarkers } from './SideThreadMarkers';
@@ -41,7 +45,7 @@ function DeliveryLine({
           testID="upload-status"
           style={{ alignSelf: 'flex-end', marginTop: 2, color: colors.ink3, fontSize: textMin }}
         >
-          {`Uploading ${percent}%`}
+          {uploadingWords(percent)}
         </Text>
       );
     }
@@ -138,16 +142,49 @@ function DeliveryLine({
   );
 }
 
-/** A voice note awaiting its words. */
-function Transcribing(): React.ReactElement {
+/** A message awaiting its dictated words: reading them, waiting for the link to read them, or kept unread. */
+function Transcribing({ localId }: { localId: string | undefined }): React.ReactElement {
   const colors = useTheme();
+  const waiting = useLinkDown();
+  const kept = useDictationSessionStore((s) =>
+    s.session !== null && s.session.row === localId && s.session.phase === 'error'
+      ? s.session
+      : null,
+  );
+  if (kept) {
+    return (
+      <View style={row}>
+        <Text testID="transcribing-not-sent" style={{ color: colors.red, fontSize: textMin }}>
+          {`Not sent: ${kept.error ?? 'the words could not be read'}`}
+        </Text>
+        <Pressable
+          testID="transcribing-retry"
+          accessibilityRole="button"
+          onPress={() => void dictationSession.retry()}
+          hitSlop={8}
+        >
+          <Text style={{ color: colors.red, fontSize: textMin, fontWeight: '600' }}>
+            Send again
+          </Text>
+        </Pressable>
+        <Pressable
+          testID="transcribing-discard"
+          accessibilityRole="button"
+          onPress={dictationSession.cancel}
+          hitSlop={8}
+        >
+          <Text style={{ color: colors.red, fontSize: textMin }}>Discard</Text>
+        </Pressable>
+      </View>
+    );
+  }
   return (
     <View style={{ ...row, gap: 4 }}>
       <View testID="delivery-pending-icon">
         <Clock size={textMin} color={colors.ink3} />
       </View>
       <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
-        Transcribing…
+        {waiting ? DELIVERY_WORDS.link : 'Transcribing…'}
       </Text>
     </View>
   );
@@ -168,7 +205,7 @@ export function MessageFooter({
   return (
     <>
       {isLogged(entry) ? <SideThreadMarkers chatId={chatId} seq={entry.seq} /> : null}
-      {entry.transcribing ? <Transcribing /> : null}
+      {entry.transcribing ? <Transcribing localId={entry.localId} /> : null}
       {delivery && deliveryId ? (
         <DeliveryLine chatId={chatId} localId={deliveryId} state={delivery} />
       ) : null}

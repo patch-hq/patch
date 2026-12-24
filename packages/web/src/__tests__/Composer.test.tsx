@@ -33,6 +33,7 @@ import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js
 import * as imageResizeModule from '../lib/imageResize.js';
 import * as voiceRecorderModule from '../lib/voiceRecorder.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
+import { pcm16ToWavBlob } from '../lib/pcmWav.js';
 import type { startDictationPreview, DictationPreviewCallbacks } from '../lib/dictationPreview.js';
 import { toastText } from './helpers/errorTitle.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
@@ -1837,7 +1838,7 @@ describe('Composer', () => {
         expect(transcribeClip).not.toHaveBeenCalled();
       });
 
-      it('a stream that fails while finishing fails the dictation; the clip is not re-read', async () => {
+      it('a stream that fails while finishing is not trusted: the recording is read instead, once', async () => {
         setEngine('deepgram');
         const rec = makeRec();
         const factory: typeof startDictationPreview = () => ({
@@ -1847,7 +1848,10 @@ describe('Composer', () => {
           },
           stop: () => {},
         });
-        const transcribeClip = vi.fn(async () => ({ transcript: 'by oat milk' }));
+        rec.stop.mockResolvedValue(pcm16ToWavBlob(new Int16Array(8000)));
+        const read = vi
+          .spyOn(api, 'voiceTranscribe')
+          .mockResolvedValue({ ok: true, transcript: 'by oat milk' });
         render(
           <Composer
             chatId="c1"
@@ -1855,7 +1859,6 @@ describe('Composer', () => {
             onSend={() => {}}
             previewFactory={factory}
             recorderFactory={async () => rec as unknown as VoiceRecording}
-            transcribeClip={transcribeClip}
           />,
         );
         const mic = screen.getByTestId('voice-note-btn');
@@ -1863,44 +1866,8 @@ describe('Composer', () => {
         fireEvent.mouseUp(mic);
         await waitFor(() => expect(rec.stop).not.toHaveBeenCalled());
         fireEvent.mouseDown(mic);
-        await waitFor(() => expect(rec.stop).toHaveBeenCalled());
-        await waitFor(() => expect(mic.getAttribute('aria-pressed')).toBe('false'));
-        expect(input().value).toBe('');
-        expect(transcribeClip).not.toHaveBeenCalled();
-      });
-
-      it('a finish that times out keeps the words heard live in the box, and still reports the error', async () => {
-        setEngine('deepgram');
-        const rec = makeRec();
-        let cbs: DictationPreviewCallbacks | null = null;
-        const factory: typeof startDictationPreview = (_id, callbacks) => {
-          cbs = callbacks;
-          return {
-            push: () => {},
-            finish: async () => {
-              throw new Error('the live dictation did not finish in time');
-            },
-            stop: () => {},
-          };
-        };
-        const onSend = vi.fn();
-        render(
-          <Composer
-            chatId="c1"
-            hostId="d1"
-            onSend={onSend}
-            previewFactory={factory}
-            recorderFactory={async () => rec as unknown as VoiceRecording}
-          />,
-        );
-        const mic = screen.getByTestId('voice-note-btn');
-        fireEvent.mouseDown(mic);
-        fireEvent.mouseUp(mic);
-        await waitFor(() => expect(cbs).not.toBeNull());
-        act(() => cbs?.onPartial('buy oat milk'));
-        fireEvent.mouseDown(mic);
-        await waitFor(() => expect(input().value).toBe('buy oat milk'));
-        expect(onSend).not.toHaveBeenCalled();
+        await waitFor(() => expect(input().value).toBe('by oat milk'));
+        expect(read).toHaveBeenCalledOnce();
       });
     });
 

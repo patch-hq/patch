@@ -152,7 +152,13 @@ describe('a refused request', () => {
     expect((await failure(json({ error: 'internal', message: 'disk full' }, 500))).message).toBe(
       'internal: disk full',
     );
-    for (const error of ['voice_key_missing', 'manager_home', 'manager_folder']) {
+    for (const error of [
+      'voice_key_missing',
+      'transcription_failed',
+      'unsupported_format',
+      'manager_home',
+      'manager_folder',
+    ]) {
       expect((await failure(json({ error, message: 'Add a key in Settings' }, 400))).message).toBe(
         'Add a key in Settings',
       );
@@ -361,6 +367,21 @@ describe('uploadAttachmentTo', () => {
     await vi.waitFor(() => expect(xhrs).toHaveLength(4));
     xhrs[3]!.abort();
     expect(await unsignalled).toBeInstanceOf(Error);
+  });
+
+  it('goes by fetch, saying nothing of its progress, where XMLHttpRequest does not reach the server', async () => {
+    const xhr = vi.fn();
+    vi.stubGlobal('XMLHttpRequest', xhr);
+    configureClient({
+      ...platformBase,
+      rest: { ...platformBase.rest, reportsUploads: () => false },
+    });
+    fetchMock.mockResolvedValueOnce(json({ ok: true }));
+    const progress = vi.fn();
+    await uploadAttachmentTo('/api/up', file, undefined, progress);
+    expect(xhr).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(progress).not.toHaveBeenCalled();
   });
 
   it('reports a failed transfer as no answer, and a refusal as itself', async () => {

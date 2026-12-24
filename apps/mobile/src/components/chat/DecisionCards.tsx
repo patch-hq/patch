@@ -12,7 +12,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import { useRouter, type Href } from 'expo-router';
 import { padRoute } from '../../lib/pads';
 import { Check, ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react-native';
@@ -50,7 +50,7 @@ interface PendingStore {
   patch(key: string, p: Partial<Pending>): void;
   clear(key: string): void;
 }
-export const useDecisionPending = create<PendingStore>((set) => ({
+export const useDecisionPending = createAccountStore<PendingStore>((set) => ({
   byKey: {},
   patch: (key, p) =>
     set((s) => ({ byKey: { ...s.byKey, [key]: { ...(s.byKey[key] ?? EMPTY), ...p } } })),

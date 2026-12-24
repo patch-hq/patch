@@ -3,7 +3,7 @@
 // drops it.
 
 import React from 'react';
-import { JobWithCounts } from '@patch/wire/jobs';
+import { JobListEntry } from '@patch/wire/jobs';
 import {
   blankDraft,
   defaultHostId,
@@ -69,8 +69,7 @@ export function useJobEditor(id: string | undefined): JobEditor {
   const copied = jobs?.find((j) => j['id'] === id);
   React.useEffect(() => {
     if (isNew || copied === undefined || !loading) return;
-    const { latestRun: _run, ...stored } = copied;
-    const loaded = draftFromJob(JobWithCounts.parse(stored));
+    const loaded = draftFromJob(JobListEntry.parse(copied));
     setDraft(loaded);
     setFresh(loaded);
     setLoading(false);

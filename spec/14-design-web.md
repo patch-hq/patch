@@ -98,11 +98,11 @@ The whole tree — groups, sizes, workspaces with their tabs, the focused group,
 
 ## Panes and tabs
 
-Every group shows one workspace: a subject and its tabs. The subject is a chat, a new-chat draft, a page (Jobs, Pads, Settings, the Inbox, a lifecycle list), or any ref a tab was split out as. Its own tab is the first one and is permanent. Everything else is a tab of that workspace: a file (§ Files), a chat's terminal or browser (§ Terminal), an artifact (§ Artifacts), a Pad, a job's editor. A subject has at most one workspace app-wide and at most one group shows it; a workspace no group shows is parked, with its tabs, and returns as it was left. File tabs are the exception: they belong to the group, not to the subject. When a group swaps to another subject its file tabs stay in the row, after the new subject's own tabs, while the old subject's terminal, browser and other tabs are parked with it. A file that was a group's subject stays as an ordinary tab. A parked workspace is kept only while the user built it up (more than its own tab) or Back can return to it; otherwise it is dropped and reopens with just its own tab.
+Every group shows one workspace: a subject and its tabs. The subject is a chat, a new-chat draft, a page (Jobs, Pads, Artifacts, Settings, the Inbox, a lifecycle list), or any ref a tab was split out as. Its own tab is the first one and is permanent. Everything else is a tab of that workspace: a file (§ Files), a chat's terminal or browser (§ Terminal), an artifact (§ Artifacts), a Pad, a job's editor. A subject has at most one workspace app-wide and at most one group shows it; a workspace no group shows is parked, with its tabs, and returns as it was left. File tabs are the exception: they belong to the group, not to the subject. When a group swaps to another subject its file tabs stay in the row, after the new subject's own tabs, while the old subject's terminal, browser and other tabs are parked with it. A file that was a group's subject stays as an ordinary tab. A parked workspace is kept only while the user built it up (more than its own tab) or Back can return to it; otherwise it is dropped and reopens with just its own tab.
 
 Each group draws its tab row directly above its content, always. The row is drawn like Chrome's on a recessed strip: each tab a rounded shape with its kind's icon (a chat's status badge), a 14px title and a close control, faint separators between inactive neighbours, and a small + tab at the end. The active tab joins the content below it and carries a top edge in the accent in the focused group. Titles and badges are live: renaming a chat or job renames its tab. The close control shows on the active tab and on hover and middle-click closes any tab. A tab with unsaved edits carries a dot after its title. With many tabs they shrink to icon width and the row scrolls sideways, keeping the active tab in view. Closing the active tab activates the neighbour that slides into its place (the one before it when it was last). Closing the first tab reads "Close group": it closes the group and discards the workspace. Closing anything with unsaved edits asks first (Discard or Cancel); the edits are not kept. Switching tabs or swapping the group unmounts an editor and drops unsaved edits, so only the shown workspace's active tab can be dirty.
 
-The + opens a searchable menu with its search box focused (⏎ opens the first match, ↑/↓ walk the rows, Esc closes), in two sections: the active tab's chat's things (its Chat, Terminal, Browser, the artifacts it has published, the Pads made in it) and the pages (Pads, Jobs, Settings, and Inbox where enabled). Everything in it is added as a tab after the active one, as Open in new tab does. Chats are picked from the sidebar or search. A tab's right-click menu offers Rename (a chat), Open in new window, Close tab (Close group on the first tab) and Close other tabs.
+The + opens a searchable menu with its search box focused (⏎ opens the first match, ↑/↓ walk the rows, Esc closes), in two sections: the active tab's chat's things (its Chat, Terminal, Browser, the artifacts it has published, the Pads made in it) and the pages (Pads, Artifacts, Jobs, Settings, and Inbox where enabled). Everything in it is added as a tab after the active one, as Open in new tab does. Chats are picked from the sidebar or search. A tab's right-click menu offers Rename (a chat), Open in new window, Close tab (Close group on the first tab) and Close other tabs.
 
 Dragging a tab shows an insertion marker between tabs of any row; dropped there it joins that group's workspace at that position, leaving the one it came from. The first tab does not move. Dragging a tab, or a row from the sidebar, to a group's outer quarter shows four edge targets, labelled "Split left / right / top / bottom"; dropped on one it becomes a new group on that side whose subject is that ref. There is no middle target. Released past the edge of the window, a tab detaches into a window of its own (§ New windows). A drag released anywhere else changes nothing.
 
@@ -188,7 +188,7 @@ A band that is scrolling says so. The sidebar's bands are short enough that even
 
 One column. Every row and toggle in the sidebar — chat rows, Manager, Channels and its channel rows, the recent-project rows, the chat search results, the batch rows, the bottom nav, `+ New chat` and the chat search field, and the empty-state lines that stand in for rows — starts and ends on the same two vertical lines, so their hover and selected highlights read as one column instead of ragging down the right side. That inset is defined once and shared; a row does not get to pick its own. Two consequences follow. A row nested inside a box that already carries the inset (a channel row inside the Channels box) does not indent its box any further — it shows its place in the hierarchy by starting its LABEL further in, which moves the text without moving the highlight. The view dropdown (§1b) and the cold-storage icon row (§ Sidebar item 6) are the controls that are not on this column: the dropdown is sized by its own label rather than by the sidebar, so it shares the column's left edge and has no right edge to share — stretching it to the full width would give one short label the footprint of the row below it; the icon row is five square, self-contained buttons in the same class as the brand row's own icons and the sidebar collapse chevron (§ Sidebar item 1) — a toolbar, not a text row, so its individual buttons don't carry the column's edges even though the row's own container does. The chat search field, now the fixed top band's only other control besides the dropdown, fills its own row and ends on the column's right edge, so search costs the chat list no height. And the scrolling bands reserve the width their scrollbar takes whether or not it is showing: otherwise every row in them sits a scrollbar's width left of the fixed bands' rows the moment the list is long enough to scroll, and shifts sideways as the list crosses that threshold.
 
-The chat search field and the view/sort controls form one fixed header: opaque, with a hard bottom edge, drawn above the chat list so rows scroll beneath it and never show through. The bottom nav is a single row of compact tabs — Files, Pads, Jobs, Settings — with no icons. The sidebar's divider carries a visible grab handle; dragging it widens the sidebar up to 600px, and a double-click puts it back at the default 280px.
+The chat search field and the view/sort controls form one fixed header: opaque, with a hard bottom edge, drawn above the chat list so rows scroll beneath it and never show through. The bottom nav is compact tabs — Pads, Artifacts, Jobs, Settings, two by two — with no icons. The sidebar's divider carries a visible grab handle; dragging it widens the sidebar up to 600px, and a double-click puts it back at the default 280px.
 
 Model selector. A new chat carries a model picker beside the folder pill, in the chat body under the New chat empty state (see § New-chat setup row below) — not in the header. The list of selectable models is live: the surface loads it from `GET /api/models` for the chat's chosen host, which the server round-trips to that host; the host reads each provisioned backend's models endpoint with the credential it already holds and re-reads it on a TTL, so a newly released model appears without a redeploy and a retired one disappears (`02-host.md` § Model catalogue). It offers all of those models across every backend the host has (ChatGPT's included), newest-first, never a truncated list (there is no synthetic Default model row; the picker preselects the draft's model, else the account's default model — Settings → Agent → Model for new chats — which is exactly what a spawn naming no model resolves to). The list is always live: until the catalogue loads the pop-up reads `Loading models…`, and a failed load reads one plain sentence saying what to do about it, with the host's own code kept in a collapsed Details disclosure beneath it (`12-error-and-offline.md` § Principles), so the picker always reflects the real set. The pill itself always shows the chosen model id, so a chat can still be spawned while the catalogue is unavailable. The choice is per-chat and applied at spawn (forwarded as the SDK `--model` override on `POST /api/chats`), and it persists on the draft. A live chat's model is changeable too, and by the same control: the model crumb in the chat bar is that pill, opening that pop-up over that catalogue, so the app has one model control rather than two. Choosing there applies from the chat's next turn (`04-chats-and-folders.md` § Model), and while a turn is running the pop-up says which turn it will affect — a switch presented as instant would misdescribe the reply streaming underneath it. The pill shows the new model as pending until the host confirms it in the chat's state, then settles on it; a host that never confirms has not switched, and that is said out loud as an error naming the host, rather than leaving the pill reading a model the chat is not running. The model picker is the same custom pill + pop-up control as the folder picker. The two sit side by side in one row, so a native dropdown next to a custom pill reads as two different apps: the model control is a pill button (label + `▾` caret) that opens a list of options with a `✓` on the current one, matching the folder pill's shape, radius, type scale and hover/selected treatment. Only one of the two pop-ups is open at a time — opening the model list closes the folder picker, and vice versa. Choosing an option sets the model and closes the list; clicking the pill again while its list is open closes it.
 
@@ -775,8 +775,8 @@ a link is a 403 `link_read_only`. State is per artifact (shared by every link
 to it), a JSON object of strings capped at 512 KB; a failed save is logged to
 the console and fires a `storage-error` event on `window`, never swallowed.
 `GET` on the same path returns the state.
-An open, visible page that may save asks for the state every five seconds and reloads when
-another device has changed it, unless the user is typing in it; a value the page
+An open, visible page that may save is told over its event stream (Live data) when
+another device has changed the state, and reloads, unless the user is typing in it; a value the page
 changes by itself before it is touched does not count, or two open copies would
 reload each other for ever. `patch_artifact_list` gives the agent each page's
 state as `saved` (16,000 characters at most), which is how it reads what the
@@ -791,7 +791,8 @@ the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
 `POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
 returns: a `?link=` (`01-server.md` § Links) with write scope that lasts seven
-days. To give anyone else access, the tab's address row has a Share control: one
+days. Without a credential, its Open Patch link goes to the artifact's tab in the
+app, which is what shows once the person has signed in. To give anyone else access, the tab's address row has a Share control: one
 switch, Anyone with the link. On, it shows a `?link=` with read scope that lasts
 thirty days, with Copy, and the control is drawn in the accent. On again keeps
 the link already handed out for as long as it has left; once it has expired, on
@@ -816,6 +817,43 @@ when they are showing that very artifact. The page is served `no-store` so the
 reload is never answered from cache. A failed republish is logged, not hidden.
 Tracking is held in memory, so after a host restart a page is tracked again from
 its next `patch_artifact` call.
+
+Live data. A page can draw a data file the agent edits, kept apart from the page:
+`patch_artifact({ path, data })` names a `.json` file (an object or an array, 1 MB
+at most). The host follows the file, across restarts, and sends each change to the
+server (`PUT /api/chats/:id/artifacts/:artifactId/data`). A file that stays unreadable
+for five seconds is told to the chat once, and the page keeps what it had. Every page
+the server serves has a `patch` object: `patch.data`; `patch.on('data' | 'saved' |
+'sent', f)`; `patch.acts`, whether this link may act; `patch.waiting`, how many actions
+have yet to reach the server. A page that does not listen for `data` reloads
+when it changes. While it is in view a page holds one event stream (`GET
+…/artifact/:artifactId/live`), and on coming back is given what it missed.
+
+Page actions. What the user does in a page reaches its chat in the messages of the MCP
+Apps standard, posted to `…/artifact/:artifactId/ui`. `patch.state(value)`
+(`ui/update-model-context`) replaces what the agent will next be told of the page and
+wakes nobody. `patch.act(name, detail)` (`ui/message`) wakes the agent when the page
+declares that name with `wake: true`, in a JSON script with the id `patch-actions`; one
+declared without it sends nothing, and an undeclared one throws. The page decides what
+wakes its agent, so ticking ten ingredients can wake nobody. Actions are gathered until
+three seconds pass without another (fifteen at most) and arrive as one message with the
+latest state, marked as coming from the page. An action is held in the page until the
+server has it, and only something the user did can wake the agent.
+
+The library. The Artifacts page (`/artifacts`, beside Pads in the sidebar) has two tabs
+and a search. Artifacts lists every chat's, newest first, without archived ones and
+those of deleted chats: a picture of the page, its title, its chat and when it last
+changed. A click opens it; its ⋯ menu has Open chat, Save as template and Archive.
+Templates (`/artifacts/templates`) are pages kept with example data for any chat to
+make artifacts from. A template's own page shows its picture, what was made from it, a
+bin and one button, Open in chat, which starts a chat in the folder the template came
+from with the template passed in, whose agent asks what to do with it. Nothing about a
+template is edited by hand. Deleting one asks first and leaves the artifacts made from
+it. The agent has `patch_template_list`, `patch_template_use` (copies the page and data
+into the chat's folder, refusing to overwrite) and `patch_template_save`. The server
+keeps a template as an artifact of no chat, under `_templates` in the artifacts folder,
+and draws each picture the first time it is asked for, again after a change, and at
+most every five minutes.
 
 Archiving. A long chat accumulates artifacts, and the transcript is append-only,
 so stale ones are cleared by archiving, not deleting: the server keeps a per-chat
