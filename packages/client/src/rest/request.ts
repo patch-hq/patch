@@ -178,7 +178,7 @@ function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<
     });
   return attemptOnce(path, { ...init, signal: abort.signal, ...(onProgress ? { onProgress } : {}) })
     .catch((e: unknown) => {
-      throw abort.signal.aborted ? new Error(`no answer within ${ms / 1000}s`) : e;
+      throw abort.signal.aborted ? noAnswer(new Error(`no answer within ${ms / 1000}s`)) : e;
     })
     .finally(() => clearTimeout(timer));
 }
