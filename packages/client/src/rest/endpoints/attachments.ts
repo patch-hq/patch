@@ -57,7 +57,13 @@ export const attachmentsApi = {
       () =>
         request<{ ok: true; refs: AttachmentRef[] }>(
           `/api/new-chat-drafts/${encodeURIComponent(draftId)}/promote`,
-          { method: 'POST', body: { chatId }, timeoutMs: HAND_OVER_TIMEOUT_MS, signal },
+          {
+            method: 'POST',
+            body: { chatId },
+            timeoutMs: HAND_OVER_TIMEOUT_MS,
+            repeatable: true,
+            signal,
+          },
         ),
       signal,
     ),

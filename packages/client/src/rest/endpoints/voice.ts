@@ -9,6 +9,7 @@ export const voiceApi = {
   voiceprint: (pcm: string) =>
     request<{ voiceprint: number[]; seconds: number }>('/api/voice/voiceprint', {
       method: 'POST',
+      repeatable: true,
       body: { pcm },
     }),
   /** The voices the voice devices heard lately, for enrolment. */
@@ -53,6 +54,7 @@ export const voiceApi = {
   ): Promise<{ ok: true; transcript: string }> =>
     request('/api/voice/transcribe', {
       method: 'POST',
+      repeatable: true,
       form: {
         fields: { surfaceKind: restPlatform().surfaceKind, ...opts },
         parts: [{ field: 'audio', ...audio }],
@@ -62,6 +64,7 @@ export const voiceApi = {
   voiceTurnCheck: (audio: UploadFile): Promise<{ ok: true; probability: number }> =>
     request('/api/voice/turn-check', {
       method: 'POST',
+      repeatable: true,
       form: { parts: [{ field: 'audio', ...audio }] },
     }),
   /** A direct call's cloud speech and turns (spec/07 § Direct calls); a refusal rejects as the engine's own error. */

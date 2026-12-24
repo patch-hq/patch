@@ -31,6 +31,7 @@ const args: Record<string, unknown[]> = {
   uploadAttachment: ['c', FILE],
   uploadNewChatDraftAttachment: ['d', FILE],
   voiceNote: ['c', AUDIO],
+  createPad: [{ name: 'x', device: 'desktop', chatId: 'c' }, 'x-1'],
   voiceTranscribe: [AUDIO],
   voiceTurnCheck: [AUDIO],
   voiceDirect: ['/api/voice/direct/x', {}],

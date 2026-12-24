@@ -51,6 +51,16 @@ export interface ViewMark {
   at: number;
 }
 
+/** A pad id: the name's words, then characters of its own so two pads of one name do not meet. */
+function newPadId(name: string): string {
+  const words = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return `${words || 'pad'}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export const padsApi = {
   /** File the screen on show for agents to read: a screenshot (`png`, base64) or the page as one HTML file. */
   captureScreen: (body: {
@@ -73,18 +83,26 @@ export const padsApi = {
   ) =>
     request<ViewJson>(`/api/views/${encodeURIComponent(id)}/marks`, {
       method: 'POST',
+      repeatable: true,
       body,
       signal,
     }),
   sendView: (id: string, signal?: AbortSignal) =>
     request<{ sent: number; view: ViewJson }>(`/api/views/${encodeURIComponent(id)}/send`, {
       method: 'POST',
+      repeatable: true,
       signal,
     }),
   deleteView: (id: string) =>
     request<{ ok: true }>(`/api/views/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getPad: (id: string) => request<PadView>(`/api/pads/${encodeURIComponent(id)}`),
-  createPad: (body: PadCreateBody) => request<PadView>('/api/pads', { method: 'POST', body }),
+  /** The pad is made under an id chosen here, so the request sent again after a drop is the one pad. */
+  createPad: (body: PadCreateBody, id = newPadId(body.name)) =>
+    request<PadView>('/api/pads', {
+      method: 'POST',
+      body: { id, ...body },
+      repeatable: true,
+    }),
   addPadScreens: (id: string, screens: { name: string; html: string; width?: number }[]) =>
     request<PadView>(`/api/pads/${encodeURIComponent(id)}/screens`, {
       method: 'POST',

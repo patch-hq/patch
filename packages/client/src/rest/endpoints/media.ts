@@ -5,6 +5,7 @@ export const mediaApi = {
   mediaLinks: (paths: string[]) =>
     request<{ links: Record<string, string>; expiresAt: number }>('/api/media/links', {
       method: 'POST',
+      repeatable: true,
       body: { paths },
     }),
   /** A link to an artifact's page that may also save its state (spec/14 § Artifacts). */

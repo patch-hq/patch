@@ -46,6 +46,7 @@ export const chatsApi = {
   ) =>
     request<{ chatId: string; folder: string; status: 'pending' }>('/api/chats', {
       method: 'POST',
+      repeatable: true,
       body,
       signal,
     }),
@@ -56,6 +57,7 @@ export const chatsApi = {
   restoreChat: (chatId: string, signal?: AbortSignal) =>
     request<{ ok: true }>(`/api/chats/${encodeURIComponent(chatId)}/restore`, {
       method: 'POST',
+      repeatable: true,
       signal,
     }),
   /** The active roster; `snoozed: 'include'` also carries snoozed chats, for a surface that draws them in their own section. */
@@ -120,6 +122,7 @@ export const chatsApi = {
   queryChats: (req: ChatQueryRequest, signal?: AbortSignal) =>
     request<ChatQueryResponse<ChatSummaryRow>>('/api/chats/query', {
       method: 'POST',
+      repeatable: true,
       body: req,
       ...(signal !== undefined ? { signal } : {}),
     }),
@@ -130,6 +133,7 @@ export const chatsApi = {
   readChats: (ids: string[], signal?: AbortSignal) =>
     request<BulkResponse>('/api/chats/read', {
       method: 'POST',
+      repeatable: true,
       body: { target: { ids } },
       signal,
     }),
@@ -140,6 +144,7 @@ export const chatsApi = {
       `/api/chats/${encodeURIComponent(chatId)}/archive`,
       {
         method: 'POST',
+        repeatable: true,
         body: { archived },
         signal,
       },
@@ -162,6 +167,7 @@ export const chatsApi = {
   snoozeChat: (chatId: string, snoozedUntil: number | null, setId?: string, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/snooze`, {
       method: 'POST',
+      repeatable: true,
       signal,
       body: setId === undefined ? { snoozedUntil } : { snoozedUntil, setId },
     }),
@@ -175,6 +181,7 @@ export const chatsApi = {
   hideChat: (chatId: string, hidden: boolean, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/hide`, {
       method: 'POST',
+      repeatable: true,
       signal,
       body: { hidden },
     }),
@@ -192,6 +199,7 @@ export const chatsApi = {
   pinChat: (chatId: string, pinned: boolean, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/pin`, {
       method: 'POST',
+      repeatable: true,
       signal,
       body: { pinned },
     }),
@@ -199,6 +207,7 @@ export const chatsApi = {
   renameChat: (chatId: string, name: string | null, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/rename`, {
       method: 'POST',
+      repeatable: true,
       signal,
       body: { name },
     }),

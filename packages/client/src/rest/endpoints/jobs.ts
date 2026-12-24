@@ -11,7 +11,7 @@ export const jobsApi = {
       `/api/chats/${encodeURIComponent(chatId)}/jobs`,
     ),
   createJob: (body: unknown, signal?: AbortSignal) =>
-    request<unknown>('/api/jobs', { method: 'POST', body, signal }),
+    request<unknown>('/api/jobs', { method: 'POST', repeatable: true, body, signal }),
   patchJob: (id: string, body: unknown, signal?: AbortSignal) =>
     request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body, signal }),
   /** The addresses webhook jobs listen on, each with how many jobs use it. */
@@ -208,6 +208,7 @@ export const jobsApi = {
   translateRecurrenceRule: (hostId: string, phrase: string) =>
     request<{ rrule: string; description: string }>('/api/jobs/recurrence/translate', {
       method: 'POST',
+      repeatable: true,
       body: { hostId, phrase },
     }),
 };

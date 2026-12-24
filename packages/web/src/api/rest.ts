@@ -77,6 +77,8 @@ const own = {
     try {
       const res = await request<HookCheckResponse>('/api/hooks/check', {
         method: 'POST',
+        // A check changes nothing, so asking again is safe.
+        repeatable: true,
         body: { chatId, message, ...(images.length > 0 ? { images } : {}) },
         signal: ctrl.signal,
       });

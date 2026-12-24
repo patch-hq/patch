@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  api,
   ApiError,
   configureClient,
   request,
@@ -159,6 +160,57 @@ describe('a request with no answer', () => {
     link('connected');
     await expect(done).resolves.toEqual({ ok: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not sent again for a POST that may have gone through, and says it got no answer', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+    link('reconnecting');
+    const done = request('/api/x', { method: 'POST', body: {} });
+    await expect(done).rejects.toSatisfy(isNotReached);
+    link('connected');
+    await new Promise((r) => setTimeout(r, 5));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is sent again for a POST that says repeating it is safe, and for a PUT, PATCH or DELETE', async () => {
+    for (const init of [
+      { method: 'POST', repeatable: true },
+      { method: 'PUT' },
+      { method: 'PATCH' },
+      { method: 'DELETE' },
+    ]) {
+      fetchMock.mockReset();
+      fetchMock
+        .mockRejectedValueOnce(new TypeError('Network request failed'))
+        .mockResolvedValueOnce(answer({ ok: true }));
+      link('reconnecting');
+      const done = request('/api/x', init);
+      await new Promise((r) => setTimeout(r, 5));
+      link('connected');
+      await expect(done).resolves.toEqual({ ok: true });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it('sends a pad create again under the id it chose, so a pad that was made is not made twice', async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValueOnce(answer({ id: 'p' }));
+    link('reconnecting');
+    const done = api.createPad({ name: 'My Pad!', device: 'desktop', chatId: 'c1' });
+    await new Promise((r) => setTimeout(r, 5));
+    link('connected');
+    await done;
+    const ids = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body as string).id as string);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toMatch(/^my-pad-[a-z0-9]+$/);
+    expect(ids[1]).toBe(ids[0]);
+  });
+
+  it('names a pad with no words in its name just by its own characters', async () => {
+    fetchMock.mockResolvedValueOnce(answer({ id: 'p' }));
+    await api.createPad({ name: '!!!', device: 'phone', chatId: 'c1' });
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body as string).id).toMatch(/^pad-[a-z0-9]+$/);
   });
 
   it('is released by its own signal, not by the clock', async () => {
