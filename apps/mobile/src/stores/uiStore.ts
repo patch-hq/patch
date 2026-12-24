@@ -9,6 +9,7 @@ import {
   type ErrorTitle,
   type ToastCondition,
 } from '@patch/wire';
+import { isHostOffline } from '@patch/client';
 
 /** What can ride with an error title: the raw message, or a named next step. */
 export interface PushErrorOptions {
@@ -92,6 +93,8 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ taskAddChatId: chatId });
   },
   pushError(errorTitle, opts) {
+    // A host that is away is a state the status line and the surface that asked already show, never a toast.
+    if (isHostOffline(opts?.detail)) return;
     const msg = errorTitle.text;
     const detail = errorDetailLine(
       opts?.detail instanceof Error ? opts.detail.message : opts?.detail,

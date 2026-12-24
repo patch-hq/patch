@@ -5,7 +5,6 @@ import { type LocalAttachment } from '@patch/client';
 import { Pressable, Text, View } from 'react-native';
 import { ServedImage } from './FileCards';
 import { ZoomableImageViewer } from './ZoomableImageViewer';
-import { apiUrl } from '../../../config';
 import { openServed } from '../../ArtifactViewer';
 import { radii, space, textMin, useTheme } from '../../../lib/theme';
 
@@ -27,7 +26,7 @@ export function MessageAttachments({
   const chipFg = onGreen ? colors.onAccent : colors.ink2;
   const [viewer, setViewer] = React.useState<{ url: string; name: string } | null>(null);
   const served = (ref: AttachmentRef): string =>
-    apiUrl(`/api/chats/${encodeURIComponent(chatId)}/attachment/${encodeURIComponent(ref.id)}`);
+    `/api/chats/${encodeURIComponent(chatId)}/attachment/${encodeURIComponent(ref.id)}`;
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs }}>
       {attachments.map((att: AttachmentRef | LocalAttachment, i) => {

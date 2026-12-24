@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { STORE_BATCH_MS, usePresenceStore } from '@patch/client';
 import { MEMORIES_CHANGED_EVENT } from '../connection/accountEvents.js';
 import { setActiveWs } from '../api/ws.js';
-import { type Connection, useChatStore } from '@patch/client';
+import { type Connection, newRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { reportHost } from './presenceHelpers.js';
 
@@ -29,6 +29,7 @@ beforeEach(() => {
   installSocket();
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
+  useChatStore.getState().adoptRow(newRow('c1', 'h1', '/x'));
   usePresenceStore.setState({
     connection: 'offline',
     hostOnline: false,

@@ -14,13 +14,17 @@ import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { mockClientApi } from './testUtils/mockClientApi';
 
-import '../src/stores/composerAttachmentStore';
+import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
 }));
-mockClientApi({ listChatFolders: vi.fn().mockResolvedValue({ folders: [] }) });
+const deleteNewChatDraftAttachment = vi.fn().mockResolvedValue({ ok: true });
+mockClientApi({
+  listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
+  deleteNewChatDraftAttachment,
+});
 
 beforeEach(() => {
   __clearAllMmkv();
@@ -77,6 +81,19 @@ describe('Drafts section', () => {
     expect(useNewChatDraftStore.getState().drafts[b]).toBeUndefined();
     expect(findAllHost(r.root, byTestId(`draft-row-${b}`))).toHaveLength(0);
     expect(findAllHost(r.root, byTestId(`draft-row-${a}`))).toHaveLength(1);
+  });
+
+  it('the × frees the files attached to the draft it discards', () => {
+    const a = draft('/f', 'drop me');
+    useComposerAttachmentStore
+      .getState()
+      .applyAttachmentsChanged(a, [
+        { id: 'att-1', name: 'f.txt', mimeType: 'text/plain', kind: 'file', url: '/x' },
+      ]);
+    const r = renderRN(<ChatsScreen />);
+    actSync(() => findHost(r.root, byTestId(`draft-discard-${a}`)).props.onPress());
+    expect(useComposerAttachmentStore.getState().byKey[a] ?? []).toEqual([]);
+    expect(deleteNewChatDraftAttachment).toHaveBeenCalledWith(a, 'att-1');
   });
 
   it('a draft that failed to start says why instead of its folder', () => {

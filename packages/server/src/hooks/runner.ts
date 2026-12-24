@@ -10,6 +10,7 @@
 // — this is a synchronous per-check dispatch, not a persistent fire, so there
 // is nothing to buffer for later (unlike a job's action; `../jobs/dispatcher.ts`).
 
+import type { RefuseAway } from '../host-away-refusal.js';
 import type { Logger } from 'pino';
 import type {
   HookAgentResponseCheckRequestEvent,
@@ -33,6 +34,7 @@ const HOOK_CHECK_SURFACE_ID = 'hooks-check';
 export interface HookRunnerOptions {
   hooks: HooksInterface;
   hostLink: HostLink;
+  refuseAway: RefuseAway;
   logger: Logger;
   idGenerator?: () => string;
   nowMs?: () => number;
@@ -46,6 +48,7 @@ export interface HookCheckResult {
 export class HookRunner {
   private readonly hooks: HooksInterface;
   private readonly hostLink: HostLink;
+  private readonly refuseAway: RefuseAway;
   private readonly logger: Logger;
   private readonly idGenerator: () => string;
   private readonly nowMs: () => number;
@@ -62,6 +65,7 @@ export class HookRunner {
   constructor(opts: HookRunnerOptions) {
     this.hooks = opts.hooks;
     this.hostLink = opts.hostLink;
+    this.refuseAway = opts.refuseAway;
     this.logger = opts.logger;
     this.idGenerator = opts.idGenerator ?? ((): string => Math.random().toString(36).slice(2));
     this.nowMs = opts.nowMs ?? ((): number => Date.now());
@@ -85,14 +89,7 @@ export class HookRunner {
         waiter.resolve(event);
         return;
       }
-      if (event.type === 'hook.agent_response_check_request') {
-        if (event.hostId !== fromHostId) {
-          this.logger.error(
-            { chatId: event.chatId, checkId: event.checkId, fromHostId, named: event.hostId },
-            'hook: agent_response check request names a host other than its sender; dropped',
-          );
-          return;
-        }
+      if (event.type === 'hook.agent_response_check_request' && fromHostId !== null) {
         void this.handleAgentResponseCheckRequest(event, fromHostId);
       }
     });
@@ -180,7 +177,7 @@ export class HookRunner {
       return Promise.resolve({
         ...base,
         status: 'failed' as const,
-        error: `${ctx.hostId} is offline`,
+        error: this.refuseAway(ctx.hostId).message,
         durationMs: 0,
       });
     }

@@ -73,8 +73,7 @@ stop() {
   # PIDs leaves the `tsx watch` grandchildren running — reparented to init, they
   # keep ticking cron against the same data dir, which DOUBLE-FIRES every job.
   # Reclaim every dev port so no server/daemon/web process can survive --stop.
-  for port in "${PATCH_SERVER_PORT:-3000}" 5173 "${PATCH_DAEMON_HEALTHZ_PORT:-3011}" \
-    "${PATCH_DAEMON_AUDIO_PORT:-3013}"; do
+  for port in "${PATCH_SERVER_PORT:-3000}" 5173 "${PATCH_DAEMON_HEALTHZ_PORT:-3011}"; do
     free_port "$port"
   done
   echo "stopped dev servers (recorded PIDs + reclaimed ports)"
@@ -85,7 +84,8 @@ mint() {
   local out="$DATA_DIR/.web-credential.json"
   pnpm --filter @patch/server fixtures:mint-surface-jwt \
     --account dev --surface web-dev-1 --kind web \
-    --data-dir "$DATA_DIR" --ttl 86400 --output "$out" >/dev/null
+    --data-dir "$DATA_DIR" --keypair "$DATA_DIR/.user-keypair.json" \
+    --ttl 86400 --output "$out" >/dev/null
   node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('$out','utf8')).credential)"
 }
 
@@ -104,15 +104,14 @@ wait_for() { # url, name
 # --- host dev-registration (no QR) ---
 DAEMON_HOME="$DATA_DIR/home"
 DAEMON_HEALTHZ_PORT="${PATCH_DAEMON_HEALTHZ_PORT:-3011}"
-DAEMON_AUDIO_PORT="${PATCH_DAEMON_AUDIO_PORT:-3013}"
 HOST_ID="dev-daemon-1"
 
-# Registers the host key in registry.json AND writes <home>/daemon.key.
+# Registers the host key in registry.json AND writes <home>/host.key.
 # MUST run before the server boots (server loads registry.json once at startup).
 mint_daemon() {
   mkdir -p "$DAEMON_HOME"
   pnpm --filter @patch/server fixtures:mint-daemon-key \
-    --data-dir "$DATA_DIR" --patch-home "$DAEMON_HOME" \
+    --data-dir "$DATA_DIR" --keypair "$DATA_DIR/.user-keypair.json" --patch-home "$DAEMON_HOME" \
     --daemon-id "$HOST_ID" --label local-dev >/dev/null
 }
 
@@ -202,7 +201,7 @@ if [[ "$WITH_DAEMON" == 1 ]]; then
     fi
     echo "real mode: Claude OAuth preflight OK — daemon will use SDK_BACKEND=real"
   fi
-  # The host reads <home>/daemon.key (written by mint_daemon) and dials the
+  # The host reads <home>/host.key (written by mint_daemon) and dials the
   # dev server's /ws; on connect it bootstraps + replays the special threads.
   # Voice backends stay mock (no audio models needed for chat e2e). The SDK
   # backend is mock by default and real under --real.
@@ -226,7 +225,6 @@ if [[ "$WITH_DAEMON" == 1 ]]; then
     PATCH_SERVER_URL="http://127.0.0.1:$SERVER_PORT" \
     PATCH_HOST_LOCAL_KEY=dev-local-key \
     PATCH_DAEMON_HEALTHZ_PORT="$DAEMON_HEALTHZ_PORT" \
-    PATCH_DAEMON_AUDIO_PORT="$DAEMON_AUDIO_PORT" \
     PATCH_MOCK_TURN_DELAY_MS="${PATCH_MOCK_TURN_DELAY_MS:-2500}" \
     SDK_BACKEND="$SDK_MODE" KOKORO_BACKEND=mock VAD_BACKEND=mock \
     nohup pnpm --filter @patch/host dev > "$HOST_LOG" 2>&1 &

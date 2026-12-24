@@ -1,18 +1,15 @@
 // Which project a Claude project folder's memories belong to (spec/02 § Memories):
 // the git origin of the folder it stands for, else that folder's own name.
 
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { memoryProjectKey } from '@patch/wire';
 import { resolveProjectDir } from './claudeSettings.js';
-
-const run = promisify(execFile);
+import { gitOutput } from './safeGit.js';
 
 /** The `origin` remote of a folder, or null when it is not a repository or has none. */
 export async function gitOrigin(folder: string): Promise<string | null> {
   try {
-    const { stdout } = await run('git', ['-C', folder, 'config', '--get', 'remote.origin.url']);
-    return stdout.trim() || null;
+    const url = await gitOutput(folder, ['config', '--get', 'remote.origin.url']);
+    return url.trim() || null;
   } catch {
     return null;
   }

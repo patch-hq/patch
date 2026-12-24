@@ -2,7 +2,8 @@
 //
 // Auto-detects environment per spec/17-cli.md "Auth":
 //   - if PATCH_HOST_SOCKET (or default ~/.patch/host.sock) is reachable
-//     AND PATCH_HOST_LOCAL_KEY is set, prefer UDS for daemon-local ops.
+//     AND there is a bearer for it (a chat's PATCH_CHAT_BEARER, or the host's
+//     local.key file), prefer UDS for daemon-local ops.
 //   - otherwise speak REST against the configured server URL with a JWT
 //     bearer.
 //
@@ -32,7 +33,7 @@ export interface Transport {
 /** The server's API is not the host's control API: a control route over REST is a caller error, not a path to guess at. */
 function notOnHostSocket(): never {
   throw new Error(
-    'this needs the host socket (PATCH_HOST_SOCKET + PATCH_HOST_LOCAL_KEY); not available in remote/REST mode',
+    'this needs the host socket and its local.key, on the computer the host runs on; not available in remote/REST mode',
   );
 }
 
@@ -51,18 +52,18 @@ export function buildTransport(
   config: ResolvedConfig,
   opts: BuildTransportOptions = {},
 ): Transport {
-  const useUds = !opts.forceRest && config.hostSocket !== null && config.daemonLocalKey !== null;
+  const useUds = !opts.forceRest && config.hostSocket !== null && config.hostBearer !== null;
 
-  if (opts.forceUds && (config.hostSocket === null || config.daemonLocalKey === null)) {
+  if (opts.forceUds && (config.hostSocket === null || config.hostBearer === null)) {
     throw new Error(
-      'forceUds: requires PATCH_HOST_SOCKET (or ~/.patch/host.sock) and PATCH_HOST_LOCAL_KEY',
+      "forceUds: requires PATCH_HOST_SOCKET (or ~/.patch/host.sock) and the host's local.key beside it",
     );
   }
 
   if (useUds) {
     const uds = new UdsClient({
       socketPath: config.hostSocket!,
-      localKey: config.daemonLocalKey,
+      bearer: config.hostBearer,
     });
     return {
       kind: 'uds',
@@ -85,9 +86,9 @@ export function buildTransport(
     opts.bearer === undefined &&
     opts.fetchFn === undefined &&
     config.hostSocket !== null &&
-    config.daemonLocalKey !== null
+    config.hostBearer !== null
   ) {
-    const uds = new UdsClient({ socketPath: config.hostSocket, localKey: config.daemonLocalKey });
+    const uds = new UdsClient({ socketPath: config.hostSocket, bearer: config.hostBearer });
     const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
       try {
         return await uds.post<T>('/server-api', {

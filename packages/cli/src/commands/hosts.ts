@@ -317,7 +317,7 @@ export function registerHostsCommands(program: Command): void {
         // aimed at a host by default (spec/17 § Hosts and the CLI).
         const hostId = await resolveHost(opts);
         const t = getTransport({ ...opts, remote: true });
-        emitJson(await t.post<unknown>('/api/auth/revoke', { id: hostId }));
+        emitJson(await t.post<unknown>('/api/auth/revoke', { id: hostId, kind: 'host' }));
       });
     });
 }

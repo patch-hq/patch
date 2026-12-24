@@ -38,7 +38,6 @@ const args: Record<string, unknown[]> = {
   callCommand: [{ requestId: 'r', op: 'end', callId: 'k' }],
   backgroundTaskStats: ['c', ['t1', 't2']],
   searchChats: ['q', { exclude: [], signal: new AbortController().signal }],
-  listDoneReports: [1700000000000, 20],
 };
 
 describe('every endpoint', () => {
@@ -78,7 +77,6 @@ describe('the options an endpoint takes', () => {
     await api.setArtifactShare('c', 'a', false);
     await api.chatContext('c', 7);
     await api.chatContext('c');
-    await api.listDoneReports();
     await api.rotateChat('c', { carry: false });
     await api.rotateChat('c');
     await api.snoozeChat('c', 5);

@@ -39,7 +39,8 @@ export interface SocketEngine {
   /** Whose credits a refusal can say are spent. */
   provider: LimitedProvider;
   url: string;
-  headers: Record<string, string>;
+  /** Asked for as the reply opens: they carry the engine's key, which may have to be fetched. */
+  headers: () => Promise<Record<string, string>>;
   /** Sent first, before any text (an engine's settings for the reply). */
   start?: object;
   /** The message that speaks one sentence. */
@@ -78,7 +79,7 @@ function samplesOf(bytes: Buffer, carry: { byte?: number }): Int16Array | null {
 
 export function socketReply(engine: SocketEngine): TtsReply {
   const openedAt = engine.now();
-  const ws = new WebSocket(engine.url, { headers: engine.headers });
+  let ws: WebSocket | null = null;
   const limitOr = (status: number | undefined, text: string, err: Error): Error => {
     const limit = providerLimitFrom(engine.provider, {
       ...(status !== undefined ? { status } : {}),
@@ -110,82 +111,94 @@ export function socketReply(engine: SocketEngine): TtsReply {
   };
   const send = (msg: object): void => {
     const line = JSON.stringify(msg);
-    if (ws.readyState === WebSocket.OPEN) ws.send(line);
+    if (ws?.readyState === WebSocket.OPEN) ws.send(line);
     else outbox.push(line);
   };
   const fail = (err: Error): void => {
     if (finished || cancelled || failure !== undefined) return;
     failure = err;
     bill();
-    ws.terminate();
+    ws?.terminate();
     poke();
   };
   const finish = (): void => {
     if (finished) return;
     finished = true;
     bill();
-    if (engine.close && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(engine.close));
+    if (engine.close && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(engine.close));
     poke();
   };
 
-  ws.on('open', () => {
-    engine.logger.info(
-      { ...engine.logContext, ms: engine.now() - openedAt },
-      `${engine.label}: reply socket open`,
-    );
-    for (const line of outbox.splice(0)) ws.send(line);
-  });
-  ws.on('unexpected-response', (_req, res) => {
-    let body = '';
-    res.on('data', (d: Buffer) => (body += d.toString()));
-    res.on('end', () => {
-      const after = res.headers['retry-after'];
+  const listen = (socket: WebSocket): void => {
+    socket.on('open', () => {
+      engine.logger.info(
+        { ...engine.logContext, ms: engine.now() - openedAt },
+        `${engine.label}: reply socket open`,
+      );
+      for (const line of outbox.splice(0)) socket.send(line);
+    });
+    socket.on('unexpected-response', (_req, res) => {
+      let body = '';
+      res.on('data', (d: Buffer) => (body += d.toString()));
+      res.on('end', () => {
+        const after = res.headers['retry-after'];
+        fail(
+          refusalFrom(
+            engine.label,
+            res.statusCode ?? 0,
+            body,
+            Array.isArray(after) ? after[0] : after,
+          ),
+        );
+      });
+    });
+    socket.on('message', (data: Buffer, isBinary: boolean) => {
+      const ev = engine.read(data, isBinary);
+      if (ev.kind === 'audio') {
+        const pcm = samplesOf(ev.bytes, carry);
+        if (pcm === null) return;
+        chunks.push({ pcm, first });
+        first = false;
+        poke();
+      } else if (ev.kind === 'done') {
+        finish();
+      } else if (ev.kind === 'error') {
+        fail(limitOr(undefined, ev.message, engine.makeError(`${engine.label}: ${ev.message}`)));
+      }
+    });
+    socket.on('error', (err: Error) => {
+      fail(engine.makeError(`${engine.label} stream failed: ${err.message}`));
+    });
+    socket.on('close', (code: number, reason: Buffer) => {
+      if (finished || cancelled) return;
+      // A socket that closes with nothing to say was asked for nothing.
+      if (ended && characters === 0) {
+        finished = true;
+        poke();
+        return;
+      }
+      const said = reason.toString();
       fail(
-        refusalFrom(
-          engine.label,
-          res.statusCode ?? 0,
-          body,
-          Array.isArray(after) ? after[0] : after,
+        limitOr(
+          undefined,
+          said,
+          engine.makeError(
+            `${engine.label} closed the stream before the reply was spoken (${code}${said ? ` ${said}` : ''})`,
+          ),
         ),
       );
     });
-  });
-  ws.on('message', (data: Buffer, isBinary: boolean) => {
-    const ev = engine.read(data, isBinary);
-    if (ev.kind === 'audio') {
-      const pcm = samplesOf(ev.bytes, carry);
-      if (pcm === null) return;
-      chunks.push({ pcm, first });
-      first = false;
-      poke();
-    } else if (ev.kind === 'done') {
-      finish();
-    } else if (ev.kind === 'error') {
-      fail(limitOr(undefined, ev.message, engine.makeError(`${engine.label}: ${ev.message}`)));
-    }
-  });
-  ws.on('error', (err: Error) => {
-    fail(engine.makeError(`${engine.label} stream failed: ${err.message}`));
-  });
-  ws.on('close', (code: number, reason: Buffer) => {
-    if (finished || cancelled) return;
-    // A socket that closes with nothing to say was asked for nothing.
-    if (ended && characters === 0) {
-      finished = true;
-      poke();
-      return;
-    }
-    const said = reason.toString();
-    fail(
-      limitOr(
-        undefined,
-        said,
-        engine.makeError(
-          `${engine.label} closed the stream before the reply was spoken (${code}${said ? ` ${said}` : ''})`,
-        ),
-      ),
-    );
-  });
+  };
+
+  engine.headers().then(
+    (headers) => {
+      // Cancelled, or ended with nothing to say, while the key was on its way.
+      if (cancelled || finished) return;
+      ws = new WebSocket(engine.url, { headers });
+      listen(ws);
+    },
+    (err: Error) => fail(engine.makeError(`${engine.label}: ${err.message}`)),
+  );
 
   async function* audio(): AsyncIterableIterator<TtsChunk> {
     for (;;) {
@@ -213,7 +226,7 @@ export function socketReply(engine: SocketEngine): TtsReply {
       if (characters === 0) {
         // Nothing was said: there is nothing to finish.
         finished = true;
-        ws.terminate();
+        ws?.terminate();
         poke();
         return;
       }
@@ -224,7 +237,7 @@ export function socketReply(engine: SocketEngine): TtsReply {
       cancelled = true;
       chunks.length = 0;
       bill();
-      ws.terminate();
+      ws?.terminate();
       poke();
     },
     audio: audio(),

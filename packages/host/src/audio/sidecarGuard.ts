@@ -1,50 +1,11 @@
 // Lifetime helpers for the Python sidecars (whisper, kokoro) the host spawns.
 //
-// A sidecar from an earlier host process (parent died, reparented to init)
-// keeps its loopback port. The next host's sidecar then exits on a bind error
-// while requests go to the stale one. The host owns its sidecars: it reclaims
-// the port before spawning and kills its children when it exits.
+// A sidecar listens on a Unix socket in the host's private run folder. It is spawned with a pipe
+// on its stdin and exits when that pipe closes, so one never outlives its host, however the host
+// went; the host also kills its children when it exits.
 
-import { execFile, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { connect } from 'node:net';
-import type { Logger } from 'pino';
-
-function listenerPids(port: number): Promise<number[]> {
-  return new Promise((resolve, reject) => {
-    execFile('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], (err, stdout) => {
-      // lsof exits 1 with no output when nothing listens.
-      if (err && (err as { code?: number }).code !== 1) {
-        reject(new Error(`lsof failed checking port ${port}: ${err.message}`));
-        return;
-      }
-      resolve(
-        stdout
-          .split('\n')
-          .map((s) => Number(s.trim()))
-          .filter((n) => Number.isInteger(n) && n > 0 && n !== process.pid),
-      );
-    });
-  });
-}
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
-/** Kill whatever listens on `port` (a stale sidecar) so a fresh spawn can bind it. */
-export async function reclaimPort(port: number, name: string, logger: Logger): Promise<void> {
-  const pids = await listenerPids(port);
-  if (pids.length === 0) return;
-  logger.warn({ port, pids }, `${name}: killing stale listener on sidecar port`);
-  for (const pid of pids) process.kill(pid, 'SIGTERM');
-  for (let i = 0; i < 20; i++) {
-    await sleep(100);
-    if ((await listenerPids(port)).length === 0) return;
-  }
-  for (const pid of await listenerPids(port)) process.kill(pid, 'SIGKILL');
-  await sleep(200);
-  const left = await listenerPids(port);
-  if (left.length > 0)
-    throw new Error(`${name}: port ${port} still held by pid ${left.join(',')} after SIGKILL`);
-}
 
 const tracked = new Set<ChildProcess>();
 let hooked = false;
@@ -75,7 +36,7 @@ export function tailOutput(proc: ChildProcess): () => string {
 export const SIDECAR_START_MS = 60_000;
 
 /**
- * Resolve once the sidecar `proc` is listening on loopback `port`; reject, naming
+ * Resolve once the sidecar `proc` is listening on the socket at `socketPath`; reject, naming
  * why, the moment it fails to spawn or exits first, or when it has not listened
  * within `deadlineMs` (it is killed then). A request made before the sidecar is
  * up would otherwise wait on a reconnect loop for ever, with the reason only in
@@ -83,12 +44,12 @@ export const SIDECAR_START_MS = 60_000;
  */
 export function waitForSidecar(args: {
   proc: ChildProcess;
-  port: number;
+  socketPath: string;
   name: string;
   lastOutput: () => string;
   deadlineMs?: number;
 }): Promise<void> {
-  const { proc, port, name, lastOutput } = args;
+  const { proc, socketPath, name, lastOutput } = args;
   const deadlineMs = args.deadlineMs ?? SIDECAR_START_MS;
   return new Promise<void>((resolve, reject) => {
     let settled = false;
@@ -119,7 +80,7 @@ export function waitForSidecar(args: {
     proc.once('exit', onExit);
     const probe = (): void => {
       if (settled) return;
-      const sock = connect({ host: '127.0.0.1', port });
+      const sock = connect(socketPath);
       sock.once('connect', () => {
         sock.destroy();
         finish();

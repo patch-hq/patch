@@ -4,12 +4,8 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HttpMcpServerConfig } from '@patch/wire';
-import {
-  mcpConnectionKey,
-  mcpHttpHeaders,
-  setMcpOAuthCredentials,
-  setMcpTokens,
-} from '../src/mcpClient.js';
+import { mcpConnectionKey, mcpHttpHeaders } from '../src/mcpClient.js';
+import { setMcpOAuthCredentials, setMcpTokens } from './helpers/mcpCredentials.js';
 
 const spec: HttpMcpServerConfig = {
   name: 'granola',
@@ -30,24 +26,24 @@ describe('mcpHttpHeaders with a shared OAuth sign-in', () => {
     setMcpTokens({});
   });
 
-  it('sends no credentials for a server nobody signed in to', () => {
-    expect(mcpHttpHeaders(spec)).toEqual({});
+  it('sends no credentials for a server nobody signed in to', async () => {
+    expect(await mcpHttpHeaders(spec)).toEqual({});
   });
 
-  it('sends the shared access token as a bearer token', () => {
+  it('sends the shared access token as a bearer token', async () => {
     setMcpOAuthCredentials({ [spec.url]: cred });
-    expect(mcpHttpHeaders(spec)).toEqual({ Authorization: 'Bearer at-1' });
+    expect(await mcpHttpHeaders(spec)).toEqual({ Authorization: 'Bearer at-1' });
   });
 
-  it('fails loudly when the sign-in has expired', () => {
+  it('fails loudly when the sign-in has expired', async () => {
     setMcpOAuthCredentials({ [spec.url]: { ...cred, expiresAt: Date.now() - 1000 } });
-    expect(() => mcpHttpHeaders(spec)).toThrow(/sign-in has expired/);
+    await expect(mcpHttpHeaders(spec)).rejects.toThrow(/sign-in has expired/);
   });
 
-  it("prefers the account's token for the address", () => {
+  it("prefers the account's token for the address", async () => {
     setMcpOAuthCredentials({ [spec.url]: cred });
     setMcpTokens({ [spec.url]: 'pasted' });
-    expect(mcpHttpHeaders(spec)).toEqual({ Authorization: 'Bearer pasted' });
+    expect(await mcpHttpHeaders(spec)).toEqual({ Authorization: 'Bearer pasted' });
   });
 
   it('treats a changed token as a new connection', () => {

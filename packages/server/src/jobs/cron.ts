@@ -221,7 +221,7 @@ export class CronScheduler {
       // implementation — kept as a guard against that contract changing.
       /* v8 ignore next */
       const message = err instanceof FilterError ? err.message : String(err);
-      this.logger.error(
+      this.logger.warn(
         { jobId: live.id, err: message },
         'jobs/cron: filter error, fail-closed (skipping run)',
       );

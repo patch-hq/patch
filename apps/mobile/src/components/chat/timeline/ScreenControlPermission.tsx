@@ -1,18 +1,12 @@
 import React from 'react';
-import { loggedOf } from '@patch/wire/rows';
-import {
-  errorCopy,
-  runningScreenCall,
-  screenPermissionSteps,
-  type ScreenUseStatus,
-} from '@patch/wire';
+import { errorCopy, screenPermissionSteps, type ScreenBlocked } from '@patch/wire';
 import { api } from '../../../api/rest';
+import { driveScreen } from '../../../lib/screenDrive';
 import {
   type ChatEventEntry,
-  hostNameOf,
-  isRunning,
+  useHostName,
   useChatStore,
-  usePresenceStore,
+  useScreenSession,
   usePreferencesStore,
   requirePreferences,
 } from '@patch/client';
@@ -21,34 +15,27 @@ import { space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
 import { StateChip } from '../../ui/StateChip';
-import { NO_TIMELINE } from '../shared';
 import { PermissionOptions } from './PermissionOptions';
 
 // Screen control's card (design/screen-first-use), as the web draws it: the computer and what it
 // still needs; once approved, the wait for someone at the computer (Open again, Cancel), then
 // Ready. Approving also turns Computer use on for the account.
 
-const POLL_MS = 2_000;
-
-/** One host's Screen control status, fetched once and then every 2s while `poll` holds. */
-function useHostScreen(hostId: string, poll: boolean): ScreenUseStatus | undefined {
-  const [screen, setScreen] = React.useState<ScreenUseStatus | undefined>();
+/** What this host still needs from its person, fetched once when the card appears. */
+function useHostBlocked(hostId: string): ScreenBlocked | undefined {
+  const [blocked, setBlocked] = React.useState<ScreenBlocked | undefined>();
   React.useEffect(() => {
     if (!hostId) return;
     let alive = true;
-    const load = (): void =>
-      void api.computerUse().then(
-        (r) => alive && setScreen(r.hosts.find((h) => h.hostId === hostId)?.screen),
-        (e: Error) => console.warn('[screen-control] status failed', e.message),
-      );
-    load();
-    const timer = poll ? setInterval(load, POLL_MS) : undefined;
+    void api.computerUse().then(
+      (r) => alive && setBlocked(r.hosts.find((h) => h.hostId === hostId)?.screen?.blocked),
+      (e: Error) => console.warn('[screen-control] status failed', e.message),
+    );
     return () => {
       alive = false;
-      if (timer) clearInterval(timer);
     };
-  }, [hostId, poll]);
-  return screen;
+  }, [hostId]);
+  return blocked;
 }
 
 function turnOnComputerUse(): void {
@@ -69,28 +56,25 @@ export function ScreenControlPermission({
   entry: ChatEventEntry;
 }): React.ReactElement {
   const resolved = entry.permissionResolved;
-  const { seq } = entry;
   const approved = resolved === 'approve' && !entry.permissionCancelled;
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
-  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId).trim());
-  const callRunning = useChatStore(
+  const hostName = useHostName(hostId);
+  const session = useScreenSession(chatId);
+  const hostBlocked = useHostBlocked(hostId);
+  // Only the chat's newest card follows the session; older ones are history.
+  const latest = useChatStore(
     (s) =>
-      approved &&
-      seq !== undefined &&
-      isRunning(s.chats[chatId]) &&
-      runningScreenCall(loggedOf(s.timelines[chatId] ?? NO_TIMELINE).filter((e) => e.seq > seq)) !==
-        undefined,
+      (s.timelines[chatId] ?? []).findLast(
+        (e) => e.kind === 'permission' && e.tool === entry.tool && e.seq !== undefined,
+      )?.seq === entry.seq,
   );
-  const screen = useHostScreen(hostId, callRunning);
-  const blocked = screen?.blocked;
-  const waiting =
-    callRunning &&
-    blocked !== undefined &&
-    screen?.active === true &&
-    screen.chatId === chatId &&
-    screen.actionLabel?.startsWith('Waiting for') === true;
-  const where = hostName || 'this computer';
-  const run = (verb: 'permission' | 'stop', call: () => Promise<{ error?: string }>): void =>
+  const live = approved && latest ? session : undefined;
+  const callRunning = live?.driver === 'agent';
+  const waitingFor = live?.waitingFor;
+  const blocked = waitingFor ?? (resolved ? undefined : hostBlocked);
+  const waiting = waitingFor !== undefined;
+  const on = hostName === null ? '' : ` on ${hostName}`;
+  const run = (verb: 'permission', call: () => Promise<{ error?: string }>): void =>
     void call().then(
       (r) => {
         if (r.error) {
@@ -104,12 +88,12 @@ export function ScreenControlPermission({
   let note: string | undefined;
   if (!resolved) {
     chip = blocked ? <StateChip tone="warn">Needs {blocked.label}</StateChip> : undefined;
-    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` You allow it once on ${where}.` : ''}`;
+    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` You allow it once${on}.` : ''}`;
   } else if (waiting && blocked) {
-    chip = <StateChip tone="warn">Waiting for {where}</StateChip>;
+    chip = <StateChip tone="warn">Waiting{hostName === null ? '' : ` for ${hostName}`}</StateChip>;
     note = blocked.canOpenSettings
-      ? `On ${where}: ${screenPermissionSteps(blocked.label)}`
-      : `Someone at ${where} has to allow ${blocked.label}.`;
+      ? `${hostName === null ? '' : `On ${hostName}: `}${screenPermissionSteps(blocked.label)}`
+      : `${hostName === null ? 'Someone' : `Someone at ${hostName}`} has to allow ${blocked.label}.`;
   } else if (approved) {
     chip = <StateChip tone="ok">{callRunning ? 'Ready' : 'Approved'}</StateChip>;
     note = callRunning ? 'The agent is carrying on.' : undefined;
@@ -123,7 +107,7 @@ export function ScreenControlPermission({
       style={{ marginBottom: space.sm }}
     >
       <Row
-        title={`Screen control on ${where}`}
+        title={`Screen control${on}`}
         subtitle={note}
         subtitleTestID="screen-control-note"
         right={chip}
@@ -141,7 +125,7 @@ export function ScreenControlPermission({
           <Row
             testID="screen-control-cancel"
             title="Cancel"
-            onPress={() => run('stop', () => api.stopComputerUse(hostId))}
+            onPress={() => driveScreen(chatId, 'stop')}
           />
         </>
       ) : null}

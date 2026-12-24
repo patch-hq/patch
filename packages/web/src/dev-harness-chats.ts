@@ -159,7 +159,7 @@ export function installChatQueryStub(count: number): void {
     if (path === '/api/chats/counts') {
       const hidden = rows.filter((r) => r.hidden).length;
       const archived = rows.filter((r) => !r.hidden && r.status === 'archived').length;
-      return Promise.resolve(json({ archived, hidden, snoozed: 0, deleted: 0, automations: 0 }));
+      return Promise.resolve(json({ archived, hidden, snoozed: 0, deleted: 0 }));
     }
     if (path === '/api/chats/query' && init?.method === 'POST') {
       const { query, limit, cursor } = body() as {

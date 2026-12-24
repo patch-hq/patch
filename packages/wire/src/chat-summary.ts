@@ -10,6 +10,7 @@ import type {
   GoalSetView,
   PendingWake,
   PermissionMode,
+  ScreenSessionView,
   SnoozeRecord,
   StatusKind,
   TodoItem,
@@ -72,6 +73,10 @@ export interface ChatSummary {
   todos: TodoItem[];
   /** The chat's open decision cards (spec/09 § `patch_decide`), mirrored from the host's `chat.state`. */
   decisions: DecisionView[];
+  /** The folder is not trusted (spec/04 § Folder trust). Absent from a row no host has said it of. */
+  folderUntrusted?: boolean;
+  /** Untrusting the folder would take effect. */
+  folderCanUntrust?: boolean;
   /**
    * The host this chat is pinned to, from `chat.spawned`, and changed only by
    * moving the chat (`rehome`). The mirror records it because routing a surface event to a chat's
@@ -130,8 +135,8 @@ export interface ChatSummary {
    * The job whose `spawn` action created this chat (spec/08 § Action), or
    * `null` for a chat a user/surface spawned. Told to the server's chat state
    * when the spawn was sent, never read from the wire event itself,
-   * since an old host has no notion of jobs and never sends one. Drives the
-   * sidebar's Automations group (spec/14 § Sidebar).
+   * since an old host has no notion of jobs and never sends one. What the
+   * automation filter matches (spec/04 § Chat query).
    */
   jobId: string | null;
   /**
@@ -142,6 +147,8 @@ export interface ChatSummary {
    */
   continuedFrom?: string;
   continuedIn?: string;
+  /** The chat that started this one, as its host's `chat.spawned` named it; absent where no chat did or none was recorded. */
+  parentChatId?: string;
   /** The chat this is a `patch_agent` subagent of; absent for an ordinary chat and once spun off. Rows with it are in no list. */
   subagentOf?: string;
   /** The `localId` the spawning surface named; a repeat spawn naming it is answered with this chat. Server-owned. */
@@ -194,6 +201,11 @@ export interface ChatSummary {
    * cold-start reason as `backgroundTasks`. `null` means nothing measured.
    */
   context: ChatContextUsage | null;
+  /**
+   * The screen session this chat has on its host's computer, as the host last reported it; `null` when
+   * it has none. Absent until the host reports. A surface hides it while the host is offline.
+   */
+  screen?: ScreenSessionView | null;
   /** A special thread's current provider session, as its host last reported (spec/06 § Bounded context). */
   session?: ChatStateEvent['session'];
   /** Latest host-reported branch graph, retained for server-copy takeover. */

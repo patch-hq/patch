@@ -1,0 +1,62 @@
+<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The app</title><link rel="stylesheet" href="real.css"></head><body class="barred">
+    
+  
+
+<div><div class="fill "><div class="tabs"><div class="tab on">Dinner plan<button class="x io" type="button" aria-label="Close Dinner plan"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div><div class="bar-slot"><div class="bar-host"><div class="bar-t"><button class="tchip" type="button"><span class="n">Potatoes</span><span class="tm num">7:32</span></button><button class="tchip" type="button"><span class="n">Baste turkey</span><span class="tm num">24:14</span></button></div></div></div><button class="back io" type="button" aria-label="Chats"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"></path></svg><span class="bd">2</span></button></div></div></div><div class="pg"><iframe sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" title="Dinner plan" srcdoc="&lt;!doctype html&gt;&lt;script&gt;(function keepAnswers(answers, post) {
+  const skip = [&quot;button&quot;, &quot;submit&quot;, &quot;reset&quot;, &quot;image&quot;, &quot;file&quot;, &quot;hidden&quot;, &quot;password&quot;];
+  const ticks = (c) =&gt; c.type === &quot;checkbox&quot; || c.type === &quot;radio&quot;;
+  const controls = () =&gt; {
+    const named = /* @__PURE__ */ new Map();
+    document.querySelectorAll(&quot;input, select, textarea&quot;).forEach((c) =&gt; {
+      if (skip.includes(c.type)) return;
+      const label = c.labels?.[0]?.textContent || c.getAttribute(&quot;aria-label&quot;) || c.closest(&quot;li, tr&quot;)?.textContent || c.name || c.id;
+      const base = label.replace(/\s+/g, &quot; &quot;).trim().slice(0, 80) || &quot;Unnamed&quot;;
+      let name = base;
+      for (let n = 2; named.has(name); n++) name = `${base} (${n})`;
+      named.set(name, c);
+    });
+    return named;
+  };
+  const drawn = /* @__PURE__ */ new WeakSet();
+  const told = /* @__PURE__ */ new Set();
+  let restoring = false;
+  const restore = () =&gt; {
+    restoring = true;
+    controls().forEach((c, name) =&gt; {
+      if (drawn.has(c)) return;
+      drawn.add(c);
+      const kept = answers[name];
+      if (kept === void 0 || kept === (ticks(c) ? c.checked : c.value)) return;
+      if (ticks(c)) c.checked = kept === true;
+      else c.value = String(kept);
+      if (told.has(name)) return;
+      told.add(name);
+      c.dispatchEvent(new Event(&quot;change&quot;, { bubbles: true }));
+    });
+    restoring = false;
+  };
+  const changed = (e) =&gt; {
+    if (restoring) return;
+    controls().forEach((c, name) =&gt; {
+      const at = e.target;
+      if (c === at) answers[name] = ticks(c) ? c.checked : c.value;
+      else if (at.type === &quot;radio&quot; &amp;&amp; c.type === &quot;radio&quot; &amp;&amp; c.name === at.name)
+        delete answers[name];
+      else return;
+      drawn.add(c);
+      told.add(name);
+    });
+    post(answers);
+  };
+  window.addEventListener(&quot;change&quot;, changed, true);
+  window.addEventListener(&quot;input&quot;, changed, true);
+  const start = () =&gt; {
+    restore();
+    new MutationObserver(restore).observe(document.documentElement, {
+      childList: true,
+      subtree: true
+    });
+  };
+  if (document.readyState === &quot;loading&quot;) document.addEventListener(&quot;DOMContentLoaded&quot;, start);
+  else start();
+})({&quot;9:10Oven on, 190°C&quot;:true,&quot;9:40Turkey in&quot;:true},(s)=&gt;parent.postMessage({type:'patch.screen.save',state:JSON.stringify(s)},'*'))&lt;/script&gt;&lt;style&gt;body{font:28px system-ui;margin:0;padding:24px 32px;color:#1b1813;background:#fff}label{display:flex;gap:20px;padding:13px 0;border-top:1px solid #ddd}input{width:34px;height:34px}b{width:90px}&lt;/style&gt;&lt;h1&gt;Christmas dinner&lt;/h1&gt;&lt;div id=l&gt;&lt;/div&gt;&lt;script&gt;const S=[['9:10','Oven on, 190°C'],['9:40','Turkey in'],['10:40','Baste'],['11:45','Parboil potatoes'],['12:50','Turkey out, potatoes in'],['13:35','Sprouts on']];l.innerHTML=S.map((s,i)=&gt;'&lt;label&gt;&lt;input type=checkbox&gt;&lt;b&gt;'+s[0]+'&lt;/b&gt;'+s[1]+'&lt;/label&gt;').join('')&lt;/script&gt;"></iframe></div><div></div><button class="dismiss-full io" type="button" aria-label="Close" hidden=""><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button><div class="status"></div></body><script>document.querySelectorAll('.msgs').forEach(e=>e.scrollTop=e.scrollHeight)</script></html>

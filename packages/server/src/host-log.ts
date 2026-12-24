@@ -1,6 +1,7 @@
 // A host's daemon log, read through the server (spec/03 § Host files): the one
 // reader behind `patch logs --host` and the `patch_host_log` agent tool.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { Logger } from 'pino';
 import { needsPerson, pickHost, type ChatErrorCode, type WireEvent } from '@patch/wire';
 import type { Roster } from './roster.js';
@@ -18,6 +19,7 @@ export interface HostLogDeps {
   registry: Registry;
   hostLink: Pick<HostLink, 'isOnline'>;
   hostFiles: HostFilesClient;
+  refuseAway: RefuseAway;
 }
 
 export type HostLogOutcome =
@@ -52,7 +54,7 @@ export async function readHostLogTail(
     return fail('host_not_registered', `no host registered with hostId: ${hostId}`);
   }
   if (!deps.hostLink.isOnline(hostId)) {
-    return fail('daemon_unavailable', `${deps.registry.hostLabel(hostId)} is offline`);
+    return fail('daemon_unavailable', deps.refuseAway(hostId).message);
   }
   const label = deps.registry.hostLabel(hostId);
   const home = await deps.hostFiles.request(hostId, surfaceId, { op: 'list' });

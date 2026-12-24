@@ -9,6 +9,7 @@
 
 import { parseAcpModel, type AcpAgentConfig } from '@patch/wire';
 import { AcpClosedError } from './acpConnection.js';
+import { loadsProject } from './folderTrust.js';
 import { isAuthError, type AcpRegistry } from './acpRegistry.js';
 import { AcpSession } from './providers/acp/AcpSession.js';
 import { TurnFailedError } from './providers/claude/limits.js';
@@ -103,6 +104,13 @@ export class AcpBackend implements Pick<SdkBackend, 'openChatSession'> {
         false,
         true,
       );
+    if (!loadsProject(opts.settingSources))
+      throw new TurnFailedError(
+        `${agent.label} loads a folder's own files and settings itself, so it does not start in ${opts.cwd}, which is not a trusted folder.`,
+        undefined,
+        false,
+        true,
+      );
     if (opts.fork) throw new Error(`${agent.label} cannot branch a chat`);
     const prior = decodeAcpSessionId(opts.resumeSessionId);
     if (opts.resumeSessionId && !prior)
@@ -114,7 +122,10 @@ export class AcpBackend implements Pick<SdkBackend, 'openChatSession'> {
     return AcpSession.start(opts, {
       agent,
       command,
-      env: this.registry.env(agent, opts.accountId),
+      env: {
+        ...(await this.registry.env(agent, opts.accountId)),
+        ...(opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {}),
+      },
       clientVersion: this.clientVersion,
       mcpServers: acpMcpServers(opts, agent.label),
       priorSessionId: prior?.nativeId,
@@ -158,7 +169,10 @@ export class AcpBackend implements Pick<SdkBackend, 'openChatSession'> {
  * of any other server is refused loudly rather than left on.
  */
 export function acpMcpServers(
-  opts: Pick<SdkRunOptions, 'mcpServer' | 'extraMcpServers' | 'patchMcpOff' | 'disabledTools'>,
+  opts: Pick<
+    SdkRunOptions,
+    'mcpServer' | 'chatToken' | 'extraMcpServers' | 'patchMcpOff' | 'disabledTools'
+  >,
   label: string,
 ): Array<Record<string, unknown>> {
   if (!opts.mcpServer) return [];
@@ -190,7 +204,13 @@ export function acpMcpServers(
       name: 'patch',
       command: opts.mcpServer.command,
       args,
-      env: env(opts.mcpServer.env),
+      // ACP does not say whether an agent passes its own environment to the servers it starts,
+      // so the token goes in the one place the protocol does define. It is sent on the agent's
+      // stdin, not in an argument list.
+      env: env({
+        ...opts.mcpServer.env,
+        ...(opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {}),
+      }),
     });
   }
   for (const s of opts.extraMcpServers ?? []) {

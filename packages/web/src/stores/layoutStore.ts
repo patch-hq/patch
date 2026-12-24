@@ -1,6 +1,7 @@
 // The layout store: the only mutable state for what is open, where, and what is
 // focused. Every action builds the next layout with the pure model, then `commit`s it.
 import { create } from 'zustand';
+import { isUnder, useFilesStore } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
 import {
@@ -21,10 +22,18 @@ import {
   tabsOf,
   workspaceOfTab,
 } from '../model/select.js';
-import { sameRef, setDirty, setPage } from '../model/tab.js';
+import { refKey, sameRef, setDirty, setPage } from '../model/tab.js';
 import { resize } from '../model/tree.js';
 import type { Layout, Ref, Tab } from '../model/types.js';
-import { activate, aim, emptyLayout, navigateTab, newDraft, put } from '../model/workspace.js';
+import {
+  activate,
+  aim,
+  emptyLayout,
+  navigateTab,
+  newDraft,
+  put,
+  remap,
+} from '../model/workspace.js';
 import { useUiStore } from './uiStore.js';
 
 export type { MoveTarget };
@@ -56,6 +65,8 @@ export interface LayoutState extends Layout {
   closeOthers(tabId: string): Promise<void>;
   /** Close tabs and workspaces whose ref matches and forget matching history. */
   closeWhere(gone: (ref: Ref) => boolean): Promise<void>;
+  /** A file or folder was renamed: the tabs on it, or on files inside it, show the new path. A tab left on something that used to have that path closes. */
+  moveFiles(hostId: string, from: string, to: string): Promise<void>;
   /** Reorder, move to another group's workspace, or split into a group of its own. */
   moveTab(tabId: string, target: MoveTarget): void;
   /** Split the active tab into a group of its own (⌘\\); on the subject tab, a new group. */
@@ -106,6 +117,12 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
         danger: true,
       });
       if (!discard) return;
+      const kept = new Set(tabsOf(build(snapshot())).map((t) => refKey(t.ref)));
+      for (const { ref } of lost) {
+        // Before the editor goes: closing one saves the text it holds.
+        if (ref.kind === 'file' && !kept.has(refKey(ref)))
+          useFilesStore.getState().forget(ref.hostId, ref.path);
+      }
     }
     write(build(snapshot()));
   };
@@ -152,6 +169,19 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
     closeGroup: (groupId) => unlessDirty((l) => closeGroup(l, groupId)),
     closeOthers: (tabId) => unlessDirty((l) => closeOthers(l, tabId)),
     closeWhere: (gone) => unlessDirty((l) => closeWhere(l, gone)),
+    moveFiles: (hostId, from, to) => {
+      const at = (ref: Ref, path: string): boolean =>
+        ref.kind === 'file' && ref.hostId === hostId && isUnder(ref.path, path);
+      return unlessDirty((l) =>
+        remap(
+          closeWhere(l, (ref) => at(ref, to)),
+          (ref) =>
+            ref.kind === 'file' && at(ref, from)
+              ? { ...ref, path: to + ref.path.slice(from.length) }
+              : ref,
+        ),
+      );
+    },
     moveTab: (tabId, to) => write(moveTab(snapshot(), tabId, to)),
     split: () => {
       const { activeId, tabs } = focusedWorkspace(get());

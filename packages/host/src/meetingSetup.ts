@@ -43,7 +43,7 @@ export interface MeetingSetupDeps {
   hostCwd: string;
   settings: Pick<HostSettings, 'voiceConfig' | 'meetingModels' | 'meetingResearchSeconds'>;
   components: Pick<ComponentManager, 'describe' | 'install'>;
-  providerKeys: Pick<ProviderKeyStore, 'get' | 'has'>;
+  providerKeys: Pick<ProviderKeyStore, 'source' | 'has'>;
   voiceLedger: ReturnType<typeof createVoiceLedger>;
   sdkBackend: SdkBackend;
   runOnAccountWithCredit: RunOnAccountWithCredit;
@@ -85,11 +85,11 @@ export function createMeetings(deps: MeetingSetupDeps): MeetingManager {
   const meetingVad = (): Vad => (gateVad ??= deps.makeVad());
   const deepgramMeeting = new DeepgramMeetingBackend({
     logger: logger.child({ component: 'meeting-stt' }),
-    apiKey: () => providerKeys.get('deepgram'),
+    apiKey: providerKeys.source('deepgram'),
   });
   const assemblyaiMeeting = new AssemblyAiMeetingBackend({
     logger: logger.child({ component: 'meeting-stt' }),
-    apiKey: () => providerKeys.get('assemblyai'),
+    apiKey: providerKeys.source('assemblyai'),
   });
   const meetings = new MeetingManager({
     dir: join(patchHome, 'meetings'),

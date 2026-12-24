@@ -12,7 +12,7 @@ import { whenConfigured } from '../platform.js';
 import { chatPlatform, savedList } from './persistence.js';
 import { createDraft, emptyLedger, ledgerAdd, type Ledger, type QueueRefusal } from './draft.js';
 import { reduceEvents } from './reduce.js';
-import { emptyRow, mergeSnapshotRow, sameRow, type RowInput } from './rows.js';
+import { newRow, mergeSnapshotRow, sameRow, type RowInput } from './rows.js';
 import { resetChatWindows } from './window.js';
 import type { ChatRow, PendingPermission, ProviderContextEntry } from './row.js';
 import type { ChatEventEntry, RunningChat, ToolRunSummary } from './types.js';
@@ -70,8 +70,8 @@ export interface ChatState extends OptimisticActions, PermissionActions, History
   applyEvents(events: readonly WireEvent[]): ReadonlyMap<string, number>;
   /** The chat is on screen: keep its transcript in memory. */
   show(chatId: string): void;
-  /** The surface is about to show a chat that may have no row yet: hold its transcript, and seed the row if there is none. */
-  ensureChat(chatId: string, folder: string): void;
+  /** Hold a row the server has not listed yet (a new chat's spawn); a row already held is not replaced. */
+  adoptRow(row: ChatRow): void;
   /** Optimistic local update of a row; the caller sends and reverts on failure. */
   patchRow(chatId: string, patch: Partial<ChatRow>): void;
   /** Clearing the reminder clears its cadence too. */
@@ -90,8 +90,24 @@ const NO_ROWS: Record<string, ChatRow | null> = {};
 /** The chats last shown, newest first. */
 let recent: string[] = [];
 
+/** Chats something on screen is drawing from (an Inbox card), by how many hold each. */
+const holds = new Map<string, number>();
+
+/** Keep a chat's transcript in memory, however many others are, until the returned release is called. */
+export function holdChat(chatId: string): () => void {
+  holds.set(chatId, (holds.get(chatId) ?? 0) + 1);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    const left = holds.get(chatId)! - 1;
+    if (left === 0) holds.delete(chatId);
+    else holds.set(chatId, left);
+  };
+}
+
 export function isResident(chatId: string): boolean {
-  return chatPlatform().isShown(chatId) || recent.includes(chatId);
+  return chatPlatform().isShown(chatId) || recent.includes(chatId) || holds.has(chatId);
 }
 
 /** True once a turn's persisted echo has landed (the optimistic entry then loses its `localId`). */
@@ -155,7 +171,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       chatPlatform().persistence.saveList(() => Object.values(get().chats).map(forDevice));
   }
 
-  /** Keep memory to the chats on screen and the most recently shown: the rest live on the device copy. */
+  /** Keep memory to the chats on screen, those held and the most recently shown: the rest live on the device copy. */
   function settle(timelines: Record<string, ChatEventEntry[]>): Record<string, ChatEventEntry[]> {
     const { isShown } = chatPlatform();
     for (const id of Object.keys(timelines)) {
@@ -194,8 +210,9 @@ export const useChatStore = create<ChatState>((set, get) => {
       commitRows(
         Object.fromEntries(
           saved
-            .filter((r) => held[r.chatId] === undefined)
-            .map((r) => [r.chatId, { ...emptyRow(r.chatId, r.folder), ...r }]),
+            // A copy saved before rows always named their host has none to show.
+            .filter((r) => held[r.chatId] === undefined && r.hostId)
+            .map((r) => [r.chatId, { ...newRow(r.chatId, r.hostId, r.folder), ...r }]),
         ),
       );
     },
@@ -274,10 +291,8 @@ export const useChatStore = create<ChatState>((set, get) => {
       set({ timelines: settle(get().timelines) });
     },
 
-    ensureChat(chatId, folder) {
-      get().show(chatId);
-      if (get().chats[chatId]) return;
-      commitRows({ [chatId]: emptyRow(chatId, folder) });
+    adoptRow(row) {
+      if (!get().chats[row.chatId]) commitRows({ [row.chatId]: row });
     },
 
     patchRow(chatId, patch) {

@@ -9,6 +9,7 @@
 // itself is written by Settings through the shared settings like any other.
 // NO FALLBACK: no home host, or an offline one, is a 503 saying so.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
@@ -18,6 +19,7 @@ import { senderOf } from './caller/caller.js';
 import { authed, called } from './http/authed.js';
 
 export interface VoiceprintRoutesDeps {
+  refuseAway: RefuseAway;
   logger: Logger;
   registry: Registry;
   hostLink: HostLink;
@@ -78,7 +80,7 @@ export function registerVoiceprintRoutes(app: FastifyInstance, deps: VoiceprintR
     if (!deps.hostLink.isOnline(hostId)) {
       return {
         status: 503,
-        payload: { error: 'host_offline', message: `${hostId} is offline`, hostId },
+        payload: deps.refuseAway(hostId),
       };
     }
     const requestId = deps.idGenerator();

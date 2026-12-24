@@ -4,7 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -25,6 +25,7 @@ import { RelayService } from '../src/relay-service.js';
 import { RELAY_KEY, openServerSecrets } from '../src/server-secrets.js';
 
 let dir: string;
+let downloads: string;
 let relay: RelayServerHandle;
 let service: RelayService;
 let close: () => Promise<void>;
@@ -45,6 +46,18 @@ beforeEach(async () => {
   delete process.env['PATCH_PUBLIC_URL'];
   delete process.env['PATCH_SERVER_URL'];
   dir = mkdtempSync(join(tmpdir(), 'patch-relay-svc-'));
+  // A published host build, which a join command is only given for. Outside the
+  // data folder, which holds nothing but the account layout.
+  downloads = mkdtempSync(join(tmpdir(), 'patch-relay-downloads-'));
+  writeFileSync(
+    join(downloads, 'host-latest.json'),
+    JSON.stringify({ version: '1.2.3', artifacts: [] }),
+  );
+  writeFileSync(
+    join(downloads, 'release-mirror.json'),
+    JSON.stringify({ tag: 'dev-1.2.3', version: '1.2.3', mirroredAt: '2026-12-01T00:00:00Z' }),
+  );
+  process.env['PATCH_DOWNLOADS_DIR'] = downloads;
   relay = await createRelay({ port: 0, host: '127.0.0.1' });
   service = new RelayService({
     secrets: openServerSecrets(dir),
@@ -70,6 +83,7 @@ afterEach(async () => {
   await close();
   await relay.close();
   rmSync(dir, { recursive: true, force: true });
+  rmSync(downloads, { recursive: true, force: true });
 });
 
 const device = () => {
@@ -83,7 +97,8 @@ const json = (b: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(b))
 
 describe('RelayService', () => {
   it('makes its identity once, sealed, and uses it again', () => {
-    expect(existsSync(join(dir, 'relay.key'))).toBe(false);
+    // The plain copy an earlier release reads.
+    expect(existsSync(join(dir, 'relay.key'))).toBe(true);
     const again = new RelayService({ secrets: openServerSecrets(dir), url: 'ws://x' });
     expect(again.info().serverKey).toBe(service.info().serverKey);
   });
@@ -179,7 +194,50 @@ describe('a device with only a pairing code', () => {
       }),
     );
     await until(() => seen.some((f) => f.type === 'auth.ok'), 5000);
+
+    // Signed in, so strangers filling the channel take each other's places and not this one.
+    const strangers: RelayClient[] = [];
+    for (let i = 0; i < 20; i++) strangers.push(await device());
+    expect(phone.closed).toBe(false);
+    for (const s of strangers) s.close();
     phone.close();
+  });
+
+  it('keeps the place of a machine installing with a join code it was issued', async () => {
+    const owner = generateUserKeypair();
+    const made = await fetch(`${base}/api/auth/account`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [LOCAL_ADMIN_HEADER]: readLocalAdminToken(dir),
+      },
+      body: JSON.stringify({
+        clientType: 'surface-cli',
+        deviceId: 'device-25',
+        devicePublicKey: owner.publicKey,
+      }),
+    });
+    const { credential } = (await made.json()) as { credential: string };
+    const { code } = (await (
+      await fetch(`${base}/api/auth/daemon/join/start`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
+        body: '{}',
+      })
+    ).json()) as { code: string };
+
+    const machine = await device();
+    const reported = await machine.fetch('/api/auth/daemon/join/progress', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, stage: 'connected' }),
+    });
+    expect(reported.status).toBe(200);
+    const strangers: RelayClient[] = [];
+    for (let i = 0; i < 20; i++) strangers.push(await device());
+    expect(machine.closed).toBe(false);
+    for (const s of strangers) s.close();
+    machine.close();
   });
 
   it('is turned away from the API when it holds no credential — the tunnel adds no access', async () => {

@@ -38,7 +38,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest, RouteGenericInterface } from 'fastify';
 import type { Logger } from 'pino';
 import { CaptureError, type CaptureStore } from '../captures.js';
 import { PatchPadRequestEvent, type PadView, type WireEvent } from '@patch/wire';
@@ -60,7 +60,7 @@ import {
   type Device,
   type PadRecord,
 } from './store.js';
-import { authed } from '../http/authed.js';
+import { authed, refuseUnsigned } from '../http/authed.js';
 import { serveContent } from '../http/content.js';
 import { injectIntoHead, storageShim } from '../http/content-shim.js';
 import { count } from '@patch/wire';
@@ -69,6 +69,8 @@ const BRIDGE_SURFACE_ID = 'pads-bridge';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = join(HERE, 'public');
 const MAX_THUMBS = 40;
+/** The most one request may carry of a Pad. More screens than fit go in a further request. */
+export const PAD_BODY_LIMIT = 64 * 1024 * 1024;
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -320,6 +322,13 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     };
   }
 
+  /** A Pad as its agent is told of it. The editor address only reads: what is posted through
+   * the other one reaches the chat as the user's turn, so only a signed-in surface has it. */
+  const agentView = (pad: PadRecord): PadView => ({
+    ...view(pad),
+    frameUrl: `${linkBase(pad, 'read', windowEnd(EDITOR_TTL_MS))}/`,
+  });
+
   /** Replace (or add to) a Pad's files. `replace` removes what is not in `files`. */
   function writeFiles(id: string, files: FileInput[], replace: boolean): void {
     const root = store.filesDir(id);
@@ -564,8 +573,11 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
 
   // ------------------------------------------------- 1. Patch UI (bearer) --
 
-  // A Pad has no size cap: a plan review can hold dozens of screens.
-  const BIG = { bodyLimit: Number.MAX_SAFE_INTEGER };
+  // Screens arrive as whole pages with their images inline, dozens in one request.
+  const big = <R extends RouteGenericInterface>() => ({
+    bodyLimit: PAD_BODY_LIMIT,
+    onRequest: refuseUnsigned<R>(deps.registry),
+  });
 
   app.get(
     '/api/pads',
@@ -604,7 +616,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
 
   app.post(
     '/api/pads',
-    BIG,
+    big<{ Body: Record<string, any> }>(),
     authed<{ Body: Record<string, any> }>(deps.registry, async (req, reply) => {
       try {
         const b = req.body ?? {};
@@ -643,7 +655,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   // Screens captured from the live app, added to a Pad that exists.
   app.post(
     '/api/pads/:id/screens',
-    BIG,
+    big<{ Params: { id: string }; Body: { screens?: { name: string; html: string }[] } }>(),
     authed<{ Params: { id: string }; Body: { screens?: { name: string; html: string }[] } }>(
       deps.registry,
       async (req, reply) => {
@@ -881,6 +893,13 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       };
     }),
   );
+  // An editor page loaded before Send took the surface's credential still posts
+  // by its link; it shows this as why nothing was sent.
+  app.post(
+    `${PFX}/api/send`,
+    withPad(WRITE, (_req, reply) => reply.code(409).send({ error: 'Update Patch to send' })),
+  );
+
   app.post(
     `${PFX}/api/changes`,
     withPad(WRITE, (req, _reply, pad) => {
@@ -1010,8 +1029,8 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         refreshThumbs(pad.id);
         const warnings = referenceWarnings(pad.app, input);
         return warnings.length
-          ? { ...view(store.mustGet(pad.id)), warnings }
-          : view(store.mustGet(pad.id));
+          ? { ...agentView(store.mustGet(pad.id)), warnings }
+          : agentView(store.mustGet(pad.id));
       }
       case 'update': {
         const pad = owned(req.padId, req.chatId);
@@ -1046,7 +1065,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         store.touchFiles(pad.id);
         refreshThumbs(pad.id);
         return {
-          ...view(store.mustGet(pad.id)),
+          ...agentView(store.mustGet(pad.id)),
           addedScreens: after.filter((s) => !before.has(s.id)).map((s) => s.name),
         };
       }
@@ -1054,14 +1073,14 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         const pad = owned(req.padId, req.chatId);
         if (!req.text) throw new PadError(400, 'text is required');
         store.reply(pad.id, req.text);
-        return view(store.mustGet(pad.id));
+        return agentView(store.mustGet(pad.id));
       }
       case 'list':
         return {
           pads: store
             .list()
             .filter((p) => p.chatId === req.chatId)
-            .map(view),
+            .map(agentView),
         };
       case 'collect':
         return collect(owned(req.padId, req.chatId));
@@ -1085,7 +1104,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     const pending = pad.changes.filter((c) => c.status === 'pending').length;
     if (pending === 0) {
       return {
-        ...view(pad),
+        ...agentView(pad),
         collected: 0,
         message: `no pending changes on "${pad.name}" — nothing was sent`,
       };
@@ -1109,7 +1128,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       );
     }
     return {
-      ...view(store.mustGet(pad.id)),
+      ...agentView(store.mustGet(pad.id)),
       collected: n,
       batchId: batch.id,
       message: lines.join(' '),

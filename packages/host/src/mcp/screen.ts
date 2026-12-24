@@ -7,13 +7,12 @@ import { definedOnly, screenshotResult, type ToolCtx } from './ctx.js';
 const ORDER =
   'Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show.';
 const GATE =
-  "Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.";
+  "Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.";
 const IRREVERSIBLE =
   'Ask the user first before anything irreversible: a payment, a sent message, a deletion.';
 
 export function registerScreen(ctx: ToolCtx): void {
-  const { server, run, call, caller, enableScreenTools } = ctx;
-  const chatId = caller.chatId;
+  const { server, run, call, enableScreenTools } = ctx;
 
   server.registerTool(
     'patch_screen_status',
@@ -26,7 +25,7 @@ export function registerScreen(ctx: ToolCtx): void {
       inputSchema: {},
     },
     async () => {
-      const result = await run(contract.screenStatus, { body: { chatId } });
+      const result = await run(contract.screenStatus, { body: {} });
       enableScreenTools();
       return result;
     },
@@ -43,7 +42,7 @@ export function registerScreen(ctx: ToolCtx): void {
         url: z.string().min(1).optional(),
       },
     },
-    async (args) => run(contract.screenOpen, { body: definedOnly({ chatId, ...args }) }),
+    async (args) => run(contract.screenOpen, { body: definedOnly(args) }),
   );
 
   server.registerTool(
@@ -58,7 +57,7 @@ export function registerScreen(ctx: ToolCtx): void {
         maxChars: z.number().int().min(500).max(500000).optional(),
       },
     },
-    async (args) => run(contract.screenLook, { body: definedOnly({ chatId, ...args }) }),
+    async (args) => run(contract.screenLook, { body: definedOnly(args) }),
   );
 
   server.registerTool(
@@ -74,7 +73,7 @@ export function registerScreen(ctx: ToolCtx): void {
         value: z.string().optional(),
       },
     },
-    async (args) => run(contract.screenAct, { body: definedOnly({ chatId, ...args }) }),
+    async (args) => run(contract.screenAct, { body: definedOnly(args) }),
   );
 
   server.registerTool(
@@ -84,7 +83,7 @@ export function registerScreen(ctx: ToolCtx): void {
       description: `A picture of the main display, scaled so its longer side is at most 1600 px. Coordinates for patch_screen_mouse are in this picture. Needs a display; use patch_screen_look where you can. ${GATE}`,
       inputSchema: {},
     },
-    async () => screenshotResult(await call(contract.screenScreenshot, { body: { chatId } })),
+    async () => screenshotResult(await call(contract.screenScreenshot, { body: {} })),
   );
 
   server.registerTool(
@@ -106,10 +105,7 @@ export function registerScreen(ctx: ToolCtx): void {
         scrollY: z.number().min(-10_000).max(10_000).optional(),
       },
     },
-    async (args) =>
-      screenshotResult(
-        await call(contract.screenMouse, { body: definedOnly({ chatId, ...args }) }),
-      ),
+    async (args) => screenshotResult(await call(contract.screenMouse, { body: definedOnly(args) })),
   );
 
   server.registerTool(
@@ -119,7 +115,7 @@ export function registerScreen(ctx: ToolCtx): void {
       description: `Press keys into whatever has focus, in order: names ("Enter", "Tab", "Escape", "ArrowDown", "a") or chords ("Meta+c", "Shift+Tab", "Control+l"). Meta is Command on macOS and Super on Linux. ${IRREVERSIBLE} ${GATE}`,
       inputSchema: { keys: z.array(z.string().min(1)).min(1) },
     },
-    async ({ keys }) => run(contract.screenKeys, { body: { chatId, keys } }),
+    async ({ keys }) => run(contract.screenKeys, { body: { keys } }),
   );
 
   server.registerTool(
@@ -129,6 +125,6 @@ export function registerScreen(ctx: ToolCtx): void {
       description: `Type \`text\` into whatever has focus as real keystrokes. Focus the field first (patch_screen_act "focus", or a click). ${GATE}`,
       inputSchema: { text: z.string().min(1) },
     },
-    async ({ text }) => run(contract.screenType, { body: { chatId, text } }),
+    async ({ text }) => run(contract.screenType, { body: { text } }),
   );
 }

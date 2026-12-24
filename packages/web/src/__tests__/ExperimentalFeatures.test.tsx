@@ -34,6 +34,7 @@ describe('Experimental features — settings', () => {
       ['hooks', 'experimentalHooks'],
       ['meetings', 'experimentalMeetings'],
       ['computer', 'experimentalComputerUse'],
+      ['read-aloud', 'experimentalReadAloud'],
     ] as const) {
       expect(ids(none)).not.toContain(page);
       expect(ids({ ...none, [key]: true })).toContain(page);
@@ -99,25 +100,6 @@ describe('Experimental features — settings', () => {
     renderSettings('/settings/experimental');
     fireEvent.click(await screen.findByTestId('experimental-inbox'));
     await waitFor(() => expect(patches).toEqual([{ experimentalInbox: true }]));
-    expect(requirePreferences().experimentalTerminal).toBe(false);
-  });
-  it('Triage is off by default and has its own toggle that writes experimentalTriage', async () => {
-    expect(DEFAULT_SHARED_SETTINGS.experimentalTriage).toBe(false);
-    const patches: unknown[] = [];
-    vi.stubGlobal(
-      'fetch',
-      makeFetch({}, (u, init) => {
-        if (u.includes('/api/settings') && init?.method === 'PATCH') {
-          const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-          patches.push(body);
-          return json({ preferences: { ...DEFAULT_SHARED_SETTINGS, ...body } });
-        }
-        return null;
-      }),
-    );
-    renderSettings('/settings/experimental');
-    fireEvent.click(await screen.findByTestId('experimental-triage'));
-    await waitFor(() => expect(patches).toEqual([{ experimentalTriage: true }]));
     expect(requirePreferences().experimentalTerminal).toBe(false);
   });
 });

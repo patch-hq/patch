@@ -16,6 +16,7 @@ import type { Logger } from 'pino';
 import { loadOrCreateHostIdentity } from './identity.js';
 import { accountOrderMismatch } from './accounts/accountOrder.js';
 import {
+  HOST_KEY_FILE,
   loadClaudeOAuth,
   loadLegacyClaudeOAuth,
   connectPatchStore,
@@ -35,6 +36,8 @@ import {
   type LoadClaudeOAuthOptions,
   ClaudeOAuthMissingError,
   ClaudeOAuthMalformedError,
+  signHostRegistration,
+  type HostRegistration,
 } from '@patch/auth';
 
 export interface RegistrationPaths {
@@ -43,7 +46,7 @@ export interface RegistrationPaths {
 }
 
 export function hostKeyPath(patchHome: string): string {
-  return join(patchHome, 'host.key');
+  return join(patchHome, HOST_KEY_FILE);
 }
 
 export function readDaemonKey(patchHome: string): string | undefined {
@@ -662,17 +665,15 @@ export function reorderClaudeAccounts(opts: {
 //
 // When ~/.patch/daemon.key is absent and a pairing code is supplied the daemon:
 //   1. POST {serverUrl}/api/auth/daemon/register/complete {nonce,hostId,label}
-//        against the surface-issued nonce; the SERVER mints the daemonKey.
-//   2. Long-poll GET {serverUrl}/api/auth/daemon/register/await?nonce=<nonce>
-//        -> 200 {daemonKey}; 408 on timeout (window expired) -> abort, the user
-//           re-opens the add-daemon QR on a surface and restarts with the new code.
-//   3. writeDaemonKey(patchHome, daemonKey).
+//        against the surface-issued nonce, signed with this host's key; the
+//        SERVER mints the daemonKey and returns it in the answer.
+//   2. writeDaemonKey(patchHome, daemonKey).
 //
 // NO FALLBACK: we never proceed without a real, surface-signed daemonKey, and
 // every failure is logged. But in the production/Docker topology the host can
 // boot BEFORE the server is reachable or BEFORE an account is bootstrapped on
 // the server. That's a TRANSIENT precondition, not a fallback: a connection
-// error, a 5xx from register/complete or register/await, or a malformed
+// error, a 5xx from register/complete, or a malformed
 // response is caught, LOGGED (warn, with the error), and retried after a
 // backoff delay (1s -> 2s -> 5s -> 10s, capped 30s; reset once a round-trip
 // reaches the server). An aborted signal still breaks the loop.
@@ -755,60 +756,40 @@ async function registerStart(
 }
 
 /**
- * Submit register/complete with this host's chosen id + label. The SERVER is
- * the credential authority and MINTS the daemonKey (spec/10 § Host
- * registration). The minted key is relayed to the long-poll `await`. A 4xx
- * (e.g. unknown/expired nonce) throws so the caller can re-issue the QR.
+ * Submit register/complete with this host's chosen id + label, signed with its
+ * own key. The SERVER is the credential authority: the answer is the daemonKey
+ * it mints (spec/10 § Host registration). A refusal (e.g. unknown/expired
+ * nonce) throws so the caller can report it.
  */
 async function registerComplete(
   fetchImpl: typeof fetch,
   serverUrl: string,
-  nonce: string,
-  hostId: string,
-  label: string,
-  publicKey: string,
-): Promise<void> {
+  registration: HostRegistration,
+  privateKey: string,
+  signal: AbortSignal | undefined,
+): Promise<string> {
   const res = await fetchImpl(`${serverUrl}/api/auth/daemon/register/complete`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ nonce, hostId, label, publicKey }),
+    body: JSON.stringify({
+      ...registration,
+      signature: signHostRegistration(registration, privateKey),
+    }),
+    ...(signal ? { signal } : {}),
   });
   if (!res.ok) {
     throw new Error(`host register/complete failed: HTTP ${res.status}`);
   }
+  const body = (await res.json()) as { daemonKey?: unknown } | null;
+  if (typeof body?.daemonKey !== 'string' || body.daemonKey.length === 0) {
+    throw new Error('host register/complete: malformed response (expected {daemonKey})');
+  }
+  return body.daemonKey;
 }
 
 /**
- * Long-poll await. Resolves with the daemonKey on 200, returns undefined on
- * 408 (the caller re-issues start). Any other status throws (NO FALLBACK).
- */
-async function registerAwait(
-  fetchImpl: typeof fetch,
-  serverUrl: string,
-  nonce: string,
-  signal: AbortSignal | undefined,
-): Promise<string | undefined> {
-  const url = `${serverUrl}/api/auth/daemon/register/await?nonce=${encodeURIComponent(nonce)}`;
-  const res = await fetchImpl(url, signal ? { signal } : {});
-  if (res.status === 408) return undefined;
-  if (!res.ok) {
-    throw new Error(`host register/await failed: HTTP ${res.status}`);
-  }
-  const body = (await res.json()) as unknown;
-  if (
-    typeof body !== 'object' ||
-    body === null ||
-    typeof (body as Record<string, unknown>)['daemonKey'] !== 'string' ||
-    ((body as Record<string, unknown>)['daemonKey'] as string).length === 0
-  ) {
-    throw new Error('host register/await: malformed response (expected {daemonKey})');
-  }
-  return (body as { daemonKey: string }).daemonKey;
-}
-
-/**
- * Run the full QR registration flow. Loops start -> show QR -> await until a
- * daemonKey comes back, re-issuing on 408 timeout. Does NOT write the key to
+ * Run the full QR registration flow. Loops start -> show QR -> complete until a
+ * daemonKey comes back. Does NOT write the key to
  * disk — the caller does that via writeDaemonKey so the I/O stays in one place.
  */
 export async function registerHost(opts: RegisterHostOptions): Promise<RegistrationResult> {
@@ -824,8 +805,7 @@ export async function registerHost(opts: RegisterHostOptions): Promise<Registrat
   const schedule = opts.backoffSchedule ?? REGISTER_BACKOFF_SCHEDULE_MS;
   const delay = opts.delay ?? defaultDelay;
 
-  // Index into `schedule`; reset to 0 every time a round-trip reaches the
-  // server (success or a clean 408). Only transient failures advance it.
+  // Index into `schedule`; each transient failure advances it.
   let attempt = 0;
 
   for (;;) {
@@ -846,17 +826,15 @@ export async function registerHost(opts: RegisterHostOptions): Promise<Registrat
         opts.logger.info({ hostId, label }, 'host registration: awaiting surface approval');
         renderQr(nonce);
       }
-      // The SERVER mints the daemonKey: submit our id + label against the nonce,
-      // then pick up the minted key via the long-poll await.
-      await registerComplete(fetchImpl, serverUrl, nonce, hostId, label, identity.publicKey);
-      const daemonKey = await registerAwait(fetchImpl, serverUrl, nonce, opts.signal);
-      // The round-trip reached the server — reset the transient backoff.
-      attempt = 0;
-      if (daemonKey !== undefined) {
-        opts.logger.info({ hostId, label }, 'host registration: daemonKey received');
-        return { daemonKey, hostId, label };
-      }
-      opts.logger.warn('host registration: pairing window expired, re-issuing QR');
+      const daemonKey = await registerComplete(
+        fetchImpl,
+        serverUrl,
+        { nonce, hostId, label, publicKey: identity.publicKey },
+        identity.privateKey,
+        opts.signal,
+      );
+      opts.logger.info({ hostId, label }, 'host registration: daemonKey received');
+      return { daemonKey, hostId, label };
     } catch (err) {
       // An aborted signal is terminal — break the loop, never retry.
       if (opts.signal?.aborted) throw new Error('host registration aborted');

@@ -80,6 +80,12 @@ describe('updateFlags', () => {
   it('a failure is a refusal with words', () => {
     expect(updateFlags(failed()).updateRefused).toBe('Update failed: boom');
   });
+  it('a build that was put back is a refusal with words, until a newer one is wanted', () => {
+    const rec = failed();
+    const back = { ...rec, outcome: { ...rec.outcome!, result: 'rolled-back' as const } };
+    expect(updateFlags(back).updateRefused).toBe('Update failed: boom');
+    expect(updateFlags({ ...back, wanted: '3.0.0' }).updateRefused).toBeUndefined();
+  });
   it('an outcome for an older wish is ignored', () => {
     expect(updateFlags(failed({ wanted: '3.0.0' })).updateRefused).toBeUndefined();
   });

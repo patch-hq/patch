@@ -35,12 +35,22 @@ export type PlanDeps = Pick<
 /** What a session is to be, read from the account's settings when it starts. */
 export interface VoicePlan {
   surface: VoiceSurface;
+  /** Anyone near can speak into it: a voice device, or a screen (the token says which). */
+  shared: boolean;
   voiceConfig: VoiceConfig;
   agent: VoiceAgentSetting;
   tone: string | undefined;
   /** Dictation has no conversation cell: it runs on the engine chosen for the kind of surface. */
   dictationEngine: DictationEngine | null;
   backend: VoiceBackend;
+}
+
+/**
+ * Whether anyone nearby can speak into the session: a voice device, or a screen (its token says
+ * so). A screen's dictation is not judged: it is started, read back and sent by whoever touches it.
+ */
+export function isShared(surface: VoiceSurface, claims: Pick<VoiceTokenClaims, 'shared'>): boolean {
+  return surface === 'device' || (claims.shared === true && surface !== 'dictation');
 }
 
 /**
@@ -82,10 +92,8 @@ export function planVoice(
   }
   const backend: VoiceBackend =
     feature.feature === 'call' ? voiceBackendFor(setup.callMode, agent, feature.surface) : 'local';
-  const gap = gapsFor(feature, setup, deps.voiceFacts()).find(
-    (g): g is typeof g & { code: Refusal['code'] } => g.code !== 'device_not_ready',
-  );
-  if (gap !== undefined) return { code: gap.code, message: refusalMessage(gap) };
+  const gap = hostGap(feature, setup, deps);
+  if (gap !== undefined) return gap;
   const limited = needsFor(feature, setup)
     .flatMap((need) =>
       need.kind === 'key' &&
@@ -99,5 +107,39 @@ export function planVoice(
     deps.onCallRefused?.({ chatId: start.chatId, message });
     return { code: 'voice_provider_limit', message };
   }
-  return { surface, voiceConfig, agent, tone, dictationEngine, backend };
+  const shared = isShared(surface, claims);
+  return { surface, shared, voiceConfig, agent, tone, dictationEngine, backend };
+}
+
+type Setup = Parameters<typeof gapsFor>[1];
+
+/** The first thing this host lacks for the feature; what only the device lacks is the device's to say. */
+function hostGap(
+  feature: VoiceFeature,
+  setup: Setup,
+  deps: Pick<PlanDeps, 'voiceFacts'>,
+): Refusal | undefined {
+  const gap = gapsFor(feature, setup, deps.voiceFacts()).find(
+    (g): g is typeof g & { code: Refusal['code'] } => g.code !== 'device_not_ready',
+  );
+  return gap === undefined ? undefined : { code: gap.code, message: refusalMessage(gap) };
+}
+
+/** Why a voice agent call could not open on this host, or undefined: asked before a call moves here. */
+export function callGap(
+  deps: Pick<
+    PlanDeps,
+    'getVoiceConfig' | 'getVoiceAgent' | 'getCallMode' | 'getTtsBackend' | 'voiceFacts'
+  >,
+): Refusal | undefined {
+  return hostGap(
+    { feature: 'call', surface: 'call' },
+    {
+      config: deps.getVoiceConfig(),
+      agent: deps.getVoiceAgent(),
+      callMode: deps.getCallMode(),
+      ttsBackend: deps.getTtsBackend(),
+    },
+    deps,
+  );
 }

@@ -1,6 +1,7 @@
 // What a voice agent engine is given, and what it does for its call
 // (voiceCall.ts owns everything else).
 
+import type { SpeakerGate } from './deviceVoice.js';
 import type { Logger } from 'pino';
 import type {
   AudioErrorEvent,
@@ -19,6 +20,8 @@ import type { VoiceTimeline } from './voice-session-like.js';
 
 /** What every engine is given, whatever its provider. */
 export interface CallDeps {
+  /** Who is speaking on this session (deviceVoice.ts). */
+  gate?: SpeakerGate;
   logger: Logger;
   sendAudio: (ev: AudioEvent) => void;
   /** Reply audio to the surface as 24 kHz PCM. Absent when the surface runs the provider session itself. */
@@ -85,8 +88,6 @@ export interface EngineAdapter {
   isIdle(): boolean;
   /** Change the open session's tools; null when taken, or why it cannot be. */
   reloadTools(): string | null;
-  /** Whether a pushed message may be spoken to whoever is on the call. */
-  acceptsPush?(opts: { handoffSettled?: boolean }): boolean;
   /** The shared gate heard the user speak over the reply (hands-free). */
   interruptReply(): void;
   speak(text: string): Promise<void>;

@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { isPlainVersion } from '../update/current.js';
 import { EXIT, InstallerError } from './exitCodes.js';
 import { SERVICE_LABEL, type ServiceManager } from './service/index.js';
 
@@ -96,6 +97,9 @@ export function readBuildInfo(artifactDir: string): BuildInfo {
     if (typeof raw[key] !== 'string' || raw[key]?.length === 0) {
       throw new Error(`${path}: missing "${key}" — the artifact is not stamped`);
     }
+  }
+  if (!isPlainVersion(raw.version)) {
+    throw new Error(`${path}: "${raw.version}" is not a plain version, so it cannot name a folder`);
   }
   return raw as BuildInfo;
 }

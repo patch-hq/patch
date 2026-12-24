@@ -1,4 +1,4 @@
-import type { WireEvent } from '@patch/wire';
+import { relayedToSurfaces, type WireEvent } from '@patch/wire';
 import type { ChatState } from '../../chat-state.js';
 import { forSurfaces, onSurfaceTrack } from '../../surface-entry.js';
 import type { HostFrameVerdict } from '../../host-link.js';
@@ -7,9 +7,9 @@ import type { ChatHistory } from '../history.js';
 import type { HostPresence } from '../host-presence.js';
 import type { HostReports } from '../host-reports.js';
 import type { CallRelay } from '../call-relay.js';
+import type { CallSwitcher } from '../call-switch.js';
 import type { TerminalRoutes } from '../terminal-routes.js';
 import { fanOut, type FanOutDeps } from './fan-out.js';
-import { NEVER_RELAYED } from './never-relayed.js';
 import { aboutSubagent } from '../../subagent-frames.js';
 
 type FrameType = WireEvent['type'];
@@ -30,6 +30,7 @@ export interface HostFramesDeps extends FanOutDeps {
   ingest?: Pick<HostIngest, 'record'>;
   presence: Pick<HostPresence, 'heardFrom' | 'recordReturn' | 'restarting'>;
   calls: Pick<CallRelay, 'fromHost'>;
+  callSwitcher: Pick<CallSwitcher, 'fromHost'>;
   reports: Pick<HostReports, 'noteHost' | 'noteFolders' | 'noteAccount'>;
   terminals: Pick<TerminalRoutes, 'closeSession' | 'takeSearch'>;
   history: Pick<ChatHistory, 'noteRunning' | 'noteDelta' | 'noteRecorded' | 'divert'>;
@@ -51,22 +52,30 @@ export class HostFrames {
       else calls.fromHost(from, event);
       return 'consumed';
     };
+    const callMoves = (event: WireEvent, from: string | null): 'consumed' => {
+      if (from === null) {
+        logger.error({ type: event.type }, 'a call event arrived without a sending host; dropped');
+      } else {
+        deps.callSwitcher
+          .fromHost(event, from)
+          .catch((err: Error) =>
+            logger.error({ err: err.message, type: event.type, from }, 'calls: a move failed'),
+          );
+      }
+      return 'consumed';
+    };
     this.intake = {
+      'patch.call_switch': callMoves,
+      'call.take.response': callMoves,
+      'patch.call_action': callMoves,
+      'patch.call_action.response': callMoves,
       'call.record': (event, from) => relayCalls(event, from),
       'call.set': (event, from) => relayCalls(event, from),
       'host.chat_facts': (event) => {
         if (event.complete === true) presence.recordReturn(event.hostId);
       },
-      'host.restarting': (event, from) => {
-        // Only a host can say it is going, and only for itself.
-        if (from !== event.hostId) {
-          logger.error(
-            { hostId: event.hostId, from, reason: event.reason },
-            'a restart was announced for a host other than the sender; dropped',
-          );
-          return 'consumed';
-        }
-        logger.info({ hostId: from, reason: event.reason }, 'host announced a restart');
+      'host.restarting': (event) => {
+        logger.info({ hostId: event.hostId, reason: event.reason }, 'host announced a restart');
         presence.restarting(event.hostId, event.reason);
         return 'consumed';
       },
@@ -190,7 +199,7 @@ export class HostFrames {
       (event as { chatId?: string }).chatId ?? '',
     )?.activeBranchId;
     const surfaceEvent = forSurfaces(active === undefined ? event : onSurfaceTrack(event, active));
-    if (NEVER_RELAYED.has(surfaceEvent.type)) return;
+    if (!relayedToSurfaces(surfaceEvent.type)) return;
     const shape = this.shape[surfaceEvent.type] as ((e: WireEvent) => WireEvent) | undefined;
     fanOut(
       this.deps,

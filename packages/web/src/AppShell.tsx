@@ -52,6 +52,7 @@ import { ConfirmModal } from './components/ConfirmModal.js';
 import { installSecureInputGuard } from './lib/secureInputGuard.js';
 import { SpeechSetupModal } from './components/SpeechSetupModal.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
+import { VoicePickerModal } from './components/VoicePickerModal.js';
 import { PromptModal } from './components/PromptModal.js';
 import { TooltipHost } from './components/TooltipHost.js';
 import { useLeaveWhenArchivedElsewhere } from './lib/leaveChats.js';
@@ -570,7 +571,7 @@ export function AppShell(): JSX.Element {
 
   return (
     <div className={`app-shell${zen ? ' zen' : ''}`} data-testid="app-shell">
-      <OfflineLine />
+      <OfflineLine chatId={focusedChat} />
       <UpdateNeededBanner />
       <TimersBar />
       <CardsBar />
@@ -662,6 +663,7 @@ export function AppShell(): JSX.Element {
       <ConfirmModal />
       <SpeechSetupModal />
       <FeatureSetupModal />
+      <VoicePickerModal />
       <PromptModal />
       <QuickOpen />
       <ChoiceModal />

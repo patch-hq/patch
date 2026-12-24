@@ -27,6 +27,11 @@ export interface CallRelayDeps {
   sendToHost(hostId: string, surfaceId: string, event: WireEvent): boolean;
   /** The host a chat lives on. */
   hostOfChat(chatId: string): Promise<string | undefined>;
+  /** A surface asked for a call to go to a chat (`CallSwitcher`). */
+  switchTo?(
+    surface: { surfaceId: string; surfaceKind: string },
+    to: { callId: string; chatId: string },
+  ): void;
   /** The set of call records changed. */
   onRecordsChanged?(): void;
   /** Where the hosts' last records are kept across this server's restart; none in tests. */
@@ -46,6 +51,9 @@ function linesLost(known: CallSet): CallSet {
     );
 }
 
+/** How many calls' hosts are remembered, so a host that lost a call long ago still cannot bring it back. */
+const OWNERS_KEPT = 500;
+
 /**
  * Each host owns its calls' records (spec/07 § A call is a record). The server
  * remembers each host's last records so a surface that connects is told every
@@ -56,11 +64,91 @@ function linesLost(known: CallSet): CallSet {
  */
 export class CallRelay {
   private readonly sets = new Map<string, CallSet>();
+  /** The one host each call is run by: the first to state it, until `moved` hands it to another. */
+  private readonly owners = new Map<string, string>();
+  /** The name of the chat each moved call went to, for telling a host that missed its release again. */
+  private readonly movedTo = new Map<string, string>();
+  /** The host a call is being taken by, whose word on it waits for its answer. */
+  private readonly taking = new Map<string, string>();
 
   constructor(private readonly d: CallRelayDeps) {
     for (const [hostId, records] of Object.entries(this.load())) {
       this.sets.set(hostId, linesLost(replaceCallSet(EMPTY_CALL_SET, records)));
+      for (const r of records) this.own(r.callId, hostId);
     }
+  }
+
+  private own(callId: string, hostId: string): void {
+    this.owners.delete(callId);
+    this.owners.set(callId, hostId);
+    for (const [oldest] of this.owners) {
+      if (this.owners.size <= OWNERS_KEPT) break;
+      this.owners.delete(oldest);
+      this.movedTo.delete(oldest);
+    }
+  }
+
+  /**
+   * Whether `hostId` runs the call, so its word on it counts. A host still stating a call that has
+   * moved to another host missed its release (its link was down), and is told again.
+   */
+  private runs(hostId: string, record: CallRecord): boolean {
+    const owner = this.owners.get(record.callId);
+    if (owner === undefined) this.own(record.callId, hostId);
+    if (owner === undefined || owner === hostId) return true;
+    if (this.taking.get(record.callId) !== hostId && record.state !== 'ended') {
+      this.d.logger.warn(
+        { callId: record.callId, hostId, owner },
+        'calls: a host stated a call another host runs; told to let it go',
+      );
+      this.release(hostId, record.callId);
+    }
+    return false;
+  }
+
+  /** Tell a host the call is no longer its own. */
+  release(hostId: string, callId: string): void {
+    this.d.sendToHost(hostId, 'server', {
+      type: 'call.release',
+      callId,
+      toName: this.movedTo.get(callId) ?? 'another chat',
+    });
+  }
+
+  /** The call and the host running it, by call id or by the chat it is on. */
+  find(by: { callId: string } | { chatId: string }): { hostId: string; record: CallRecord } | null {
+    for (const [hostId, set] of this.sets) {
+      const record = Object.values(set.calls).find((r) =>
+        'callId' in by ? r.callId === by.callId : r.chatId === by.chatId,
+      );
+      if (record !== undefined) return { hostId, record };
+    }
+    return null;
+  }
+
+  /** While `hostId` is being asked to take the call, what it says of it waits for its answer. */
+  takeBegins(callId: string, hostId: string): void {
+    this.taking.set(callId, hostId);
+  }
+
+  takeEnds(callId: string): void {
+    this.taking.delete(callId);
+  }
+
+  /** `toHostId` has taken the call, as `record`: it runs it from now on, and every surface is told. */
+  moved(record: CallRecord, toHostId: string, toName: string): void {
+    const from = this.find({ callId: record.callId });
+    if (from !== null && from.hostId !== toHostId) {
+      const { [record.callId]: _gone, ...calls } = this.sets.get(from.hostId)!.calls;
+      this.sets.set(from.hostId, { ...this.sets.get(from.hostId)!, calls });
+    }
+    this.own(record.callId, toHostId);
+    this.movedTo.set(record.callId, toName);
+    // A call that has been on this host before is remembered there at an older rev, and still applies.
+    this.sets.set(toHostId, applyCallRecord(this.sets.get(toHostId) ?? EMPTY_CALL_SET, record));
+    this.changed();
+    this.d.sendToAll({ type: 'call.record', record });
+    if (from !== null && from.hostId !== toHostId) this.release(from.hostId, record.callId);
   }
 
   /** A file that cannot be read loses only what a host states again when it connects. */
@@ -114,11 +202,18 @@ export class CallRelay {
   fromHost(hostId: string, event: CallRecordEvent | CallSetEvent): void {
     const known = this.sets.get(hostId) ?? EMPTY_CALL_SET;
     if (event.type === 'call.set') {
-      this.sets.set(hostId, replaceCallSet(known, event.records));
+      this.sets.set(
+        hostId,
+        replaceCallSet(
+          known,
+          event.records.filter((r) => this.runs(hostId, r)),
+        ),
+      );
       this.d.sendToAll(this.snapshot());
       this.changed();
       return;
     }
+    if (!this.runs(hostId, event.record)) return;
     const before = known.calls[event.record.callId];
     this.sets.set(hostId, applyCallRecord(known, event.record));
     this.changed();
@@ -168,6 +263,12 @@ export class CallRelay {
     surface: { surfaceId: string; surfaceKind: string },
     event: CallCommandEvent,
   ): Promise<CallAckEvent> {
+    if (event.op === 'move' && event.chatId !== undefined && event.callId !== undefined) {
+      // To another chat: the server finds both hosts. The surface hears how it went from the call's
+      // record, or from `call.refused`; the ack says only that the command arrived.
+      this.d.switchTo?.(surface, { callId: event.callId, chatId: event.chatId });
+      return { type: 'call.ack', requestId: event.requestId };
+    }
     const hostId = await this.hostOf(event.callId, event.chatId);
     const stamped = { ...event, surfaceId: surface.surfaceId, surfaceKind: surface.surfaceKind };
     if (hostId === undefined) {

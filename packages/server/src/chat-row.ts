@@ -13,7 +13,9 @@ type Spawned = Extract<WireEvent, { type: 'chat.spawned' }>;
 
 /** The row of a chat only `chat.spawned` has reported: nothing but where it lives. */
 export function spawnedRow(
-  event: Pick<Spawned, 'chatId' | 'hostId' | 'folder' | 'subagentOf'> & { model?: string },
+  event: Pick<Spawned, 'chatId' | 'hostId' | 'folder' | 'parentChatId' | 'subagentOf'> & {
+    model?: string;
+  },
   jobId: string | null,
   now: number,
 ): ChatSummary {
@@ -54,6 +56,7 @@ export function spawnedRow(
     branches: [rootBranch(event.chatId, now)],
     activeBranchId: rootBranchId(event.chatId),
     chatStatus: { state: 'idle', since: now },
+    ...(event.parentChatId !== undefined ? { parentChatId: event.parentChatId } : {}),
     ...(event.subagentOf !== undefined ? { subagentOf: event.subagentOf } : {}),
   };
 }
@@ -130,6 +133,8 @@ export function rowOnState(
   const lastMessageSeq = Math.max(was.lastMessageSeq ?? -1, e.lastMessageSeq ?? -1);
   const lastActivityAt = e.lastActivityAt ?? was.lastActivityAt;
   const createdAt = e.createdAt ?? was.createdAt;
+  const folderUntrusted = e.folderUntrusted ?? was.folderUntrusted;
+  const folderCanUntrust = e.folderCanUntrust ?? was.folderCanUntrust;
   // A subagent that was spun off stops saying so: the frame names its parent while it still is one.
   const { archivedAt: _archived, deletedAt: _deleted, subagentOf: _agent, ...kept } = was;
   void [_archived, _deleted, _agent];
@@ -154,6 +159,8 @@ export function rowOnState(
     hostId: was.hostId || (e.hostId ?? ''),
     permissionMode: e.permissionMode,
     folder: e.folder ?? was.folder,
+    ...(folderUntrusted !== undefined ? { folderUntrusted } : {}),
+    ...(folderCanUntrust !== undefined ? { folderCanUntrust } : {}),
     status,
     ...lifecycleStamps(was, status, now),
     pinned: fromHost('pinned', e.pinned ?? was.pinned, was.pinned),
@@ -182,6 +189,11 @@ export function rowOnState(
     backgroundTasks: e.backgroundTasks !== undefined ? e.backgroundTasks : was.backgroundTasks,
     runningAgents: e.runningAgents !== undefined ? e.runningAgents : was.runningAgents,
     context: e.context !== undefined ? e.context : was.context,
+    ...(e.screen !== undefined
+      ? { screen: e.screen }
+      : was.screen !== undefined
+        ? { screen: was.screen }
+        : {}),
     ...(e.session !== undefined ? { session: e.session } : {}),
     ...(e.subagentOf !== undefined ? { subagentOf: e.subagentOf } : {}),
   };
@@ -210,6 +222,8 @@ export function stateEventOf(
     ...(readSeq !== undefined ? { readSeq } : {}),
     // `folder` on the wire is min(1), so an empty one is left out rather than rejected by decode.
     ...(row.folder ? { folder: row.folder } : {}),
+    ...(row.folderUntrusted !== undefined ? { folderUntrusted: row.folderUntrusted } : {}),
+    ...(row.folderCanUntrust !== undefined ? { folderCanUntrust: row.folderCanUntrust } : {}),
     pinned: row.pinned,
     pinnedAt: row.pinnedAt,
     snoozedUntil: row.snoozedUntil,
@@ -233,6 +247,7 @@ export function stateEventOf(
     ...(typeof row.backgroundTasks === 'number' ? { backgroundTasks: row.backgroundTasks } : {}),
     ...(typeof row.runningAgents === 'number' ? { runningAgents: row.runningAgents } : {}),
     context: row.context,
+    ...(row.screen !== undefined ? { screen: row.screen } : {}),
     ...(row.session !== undefined ? { session: row.session } : {}),
     disabled: row.disabled,
     lastUserActivity: row.lastUserActivity,

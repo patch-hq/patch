@@ -18,7 +18,6 @@ import {
   openServerSecrets,
   removePlainServerSecrets,
 } from '../src/server-secrets.js';
-import { openSecretsAtStart } from '../src/start.js';
 import { forgetKey, memoryKeyStore } from './helpers/key-store.js';
 
 let dir: string;
@@ -202,44 +201,32 @@ describe('a release that seals, from install to kept', () => {
     })
     .passthrough();
   const registryJson = (): unknown => JSON.parse(readFileSync(join(dir, 'registry.json'), 'utf8'));
-  let home: string;
-  beforeEach(() => void (home = mkdtempSync(join(tmpdir(), 'patch-server-home-'))));
-  afterEach(() => rmSync(home, { recursive: true, force: true }));
-
-  it('keeps the plain copies until the installer keeps the release, then drops them at the next start', () => {
+  it('keeps the plain copies across restarts, so an earlier release can be put back', () => {
     oldFolder();
-    Registry.load(dir, openSecretsAtStart(dir, home)).setProjectFolders(user.publicKey, ['/a'], 1);
+    Registry.load(dir, openServerSecrets(dir)).setProjectFolders(user.publicKey, ['/a'], 1);
+    openServerSecrets(dir);
+    Registry.load(dir, openServerSecrets(dir));
+    expect(existsSync(join(dir, 'relay.key'))).toBe(true);
+    expect(existsSync(join(dir, 'local-admin.token'))).toBe(true);
     oldBuildStarts();
     expect(OldRegistry.safeParse(registryJson()).success).toBe(true);
-
-    openSecretsAtStart(dir, home);
-    oldBuildStarts();
-
-    writeFileSync(join(home, 'kept-release.json'), '{"release":"1.0.0"}\n');
-    const registry = Registry.load(dir, openSecretsAtStart(dir, home));
-    expect(existsSync(join(dir, 'relay.key'))).toBe(false);
-    expect(existsSync(join(dir, 'local-admin.token'))).toBe(false);
-    expect(JSON.stringify(registryJson())).not.toContain(user.privateKey);
-    expect(OldRegistry.safeParse(registryJson()).success).toBe(false);
-    expect(registry.getAccountPrivateKey()).toBe(user.privateKey);
-    expect(openSecretsAtStart(dir, home).get(RELAY_KEY)).toBe(RELAY);
   });
 
-  it('refuses, naming the secret, when a plain copy changed before the release was kept', () => {
+  it('gives a secret it makes itself a plain copy, so an earlier release does not make another', () => {
     oldFolder();
-    openSecretsAtStart(dir, home);
+    rmSync(join(dir, 'local-admin.token'));
+    const made = openServerSecrets(dir).getOrCreate(LOCAL_ADMIN_TOKEN, () => 'c'.repeat(64));
+    expect(readFileSync(join(dir, 'local-admin.token'), 'utf8')).toBe(made);
+    expect(openServerSecrets(dir).get(LOCAL_ADMIN_TOKEN)).toBe(made);
+  });
+
+  it('refuses, naming the secret, when a plain copy changed since it was sealed', () => {
+    oldFolder();
+    openServerSecrets(dir);
     writeFileSync(join(dir, 'local-admin.token'), 'b'.repeat(64));
-    writeFileSync(join(home, 'kept-release.json'), '{}');
-    expect(() => openSecretsAtStart(dir, home)).toThrow(/"local-admin-token" in .* is not the one/);
+    expect(() => openServerSecrets(dir)).toThrow(/"local-admin-token" in .* is not the one/);
     expect(existsSync(join(dir, 'relay.key'))).toBe(true);
     expect(OldRegistry.safeParse(registryJson()).success).toBe(true);
-  });
-
-  it('removes nothing where no installer keeps releases', () => {
-    oldFolder();
-    openSecretsAtStart(dir, undefined);
-    openSecretsAtStart(dir, undefined);
-    oldBuildStarts();
   });
 });
 

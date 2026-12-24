@@ -486,7 +486,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_decide",
-      "description": "Put decisions, approvals and findings to the user as cards they settle when they get to them. Use it for ANYTHING you need from the user that they will not answer within the minute — never ask in prose, and use AskUserQuestion only for a quick question while they are plainly in the chat (it blocks and expires). Posting does not block: carry on with whatever does not depend on the answer. Each card is pinned on the chat until the user acts, so it must stand on its own an hour later with nothing else on screen. One decision per card (post several at once, up to 10). kind: 'yesno' (two buttons, one tap; set labels, e.g. ['Approve','Reject'] or ['Send',\"Don't send\"]), 'choice' (options, one tap; multi:true lets them pick several), 'text' (they type the answer), 'answer' (a finding or result to acknowledge, not a question), 'todo' (a list the user ticks off item by item: pass items, one line each; each tick reaches you as it happens as a '[Ticked]' turn). title is the question itself ('Send this to Mum?'), never 'What do you think?'. context is only what they need to decide — short, no history of how you got here. To approve something you wrote (a message, an email, a reply), put the actual text in draft with a label naming where it goes ('WhatsApp to Mum'); they can edit it before approving, and you must use their edited text. images are files in the chat folder, shown large on the card. refs are links (url, a path in the chat folder, or a Pad id) so PR numbers and file names stay out of the context. To ask for a review of a Pad, post a 'text' card with the Pad in refs. The user can change the Pad and press Send, or answer with a note; either settles the card. The answer arrives as a user turn starting '[Decision] <title>' or '[Answer] <title>' that restates the card, with any edited draft and note. A dismissed card, or an answer card acknowledged without a reply, sends you NOTHING — check patch_decisions if it matters. It pushes to the user and keeps the chat out of Hidden/Archived while cards are open.",
+      "description": "Put decisions, approvals and findings to the user as cards they settle when they get to them. Use it for ANYTHING you need from the user that they will not answer within the minute — never ask in prose, and use AskUserQuestion only for a quick question while they are plainly in the chat (it blocks and expires). Posting does not block: carry on with whatever does not depend on the answer. Each card is pinned on the chat until the user acts, so it must stand on its own an hour later with nothing else on screen. One decision per card (post several at once, up to 10). kind: 'yesno' (two buttons, one tap; set labels, e.g. ['Approve','Reject'] or ['Send',\"Don't send\"]), 'choice' (options, one tap; multi:true lets them pick several), 'text' (they type the answer), 'answer' (a finding or result to acknowledge, not a question), 'todo' (a list the user ticks off item by item: pass items, one line each; each tick reaches you as it happens as a '[Ticked]' turn). Only for something the user does away from this chat that you cannot detect. A question is never a todo. If you can detect it, set a watch as well and withdraw the card when you see it done. title is the question itself ('Send this to Mum?'), never 'What do you think?'. context is only what they need to decide — short, no history of how you got here. To approve something you wrote (a message, an email, a reply), put the actual text in draft with a label naming where it goes ('WhatsApp to Mum'); they can edit it before approving, and you must use their edited text. images are files in the chat folder, shown large on the card. refs are links (url, a path in the chat folder, or a Pad id) so PR numbers and file names stay out of the context. To ask for a review of a Pad, post a 'text' card with the Pad in refs. The user can change the Pad and press Send, or answer with a note; either settles the card. The answer arrives as a user turn starting '[Decision] <title>' or '[Answer] <title>' that restates the card, with any edited draft and note. A dismissed card, or an answer card acknowledged without a reply, sends you NOTHING — check patch_decisions if it matters. It pushes to the user and keeps the chat out of Hidden/Archived while cards are open.",
       "blurb": "Posts up to ten decision or answer cards the user can settle later without blocking the turn.",
       "signature": "cards: object[]",
       "params": []
@@ -530,24 +530,8 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "params": []
     },
     {
-      "name": "patch_experimental_set",
-      "description": "Turn one experimental feature on or off for the user, account-wide, the same as its switch in Settings → Experimental features. Only change a switch the task needs, and tell the user you did. Returns the full list as patch_experimental_list does.",
-      "blurb": "Turns one experimental feature on or off for you, account-wide.",
-      "signature": "feature: string, enabled: boolean",
-      "params": [
-        {
-          "path": "feature",
-          "description": "The feature key from patch_experimental_list, e.g. experimentalViews."
-        },
-        {
-          "path": "enabled",
-          "description": "true to turn it on, false to turn it off."
-        }
-      ]
-    },
-    {
       "name": "patch_goal_get",
-      "description": "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, needs_you), which goal is current, and the phase (working, waiting, check_failed, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).",
+      "description": "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done), which goal is current, and the phase (working, waiting, check_failed, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).",
       "blurb": "Reads this chat's active goal + live progress, or its most recently finished one.",
       "signature": "(no params)",
       "params": []
@@ -757,9 +741,9 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_phone",
-      "description": "EXPERIMENTAL. Control the user's linked Android phone from this chat. command.kind 'media' with action play|pause|toggle|next|previous|stop drives whatever music or podcast app is playing; 'podcast' with a url opens that podcast or episode link in the app on the phone that handles it; 'install' with apkUrl and label downloads an APK and opens Android's installer (the user still taps Install). Needs Settings → Experimental features on and the Patch app connected on the phone. Delivery is not confirmed: if the phone is not connected the user is told in their notifications, not you.",
-      "blurb": "Controls the linked phone (experimental): media keys, podcast links, APK installs.",
-      "signature": "command: discriminatedunion",
+      "description": "EXPERIMENTAL. Control the user's linked Android phone from this chat. command.kind 'media' with action play|pause|toggle|next|previous|stop drives whatever music or podcast app is playing. Needs Settings → Experimental features on and the Patch app connected on the phone. Delivery is not confirmed: if the phone is not connected the user is told in their notifications, not you.",
+      "blurb": "Controls the linked phone’s media keys (experimental).",
+      "signature": "command: object",
       "params": []
     },
     {
@@ -796,14 +780,14 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_report",
-      "description": "Hand the user a finished piece of work to read on its own: the morning email digest, what the overnight bug hunt found, the week's listings. The report is kept apart from this chat's working: it shows in the user's Inbox and as this chat's Triage card until they are done with it, and is drawn as one block at this point in the transcript. The same call brings this chat back into view (out of Hidden/Archived) and sends a notification that opens the report — you do NOT need patch_notify as well. Hold a high bar: the user may have twenty jobs finish overnight and wants the one or two that actually matter; a job that did what it always does and found nothing unusual should report NOTHING and stay hidden. title is the finding itself, one line ('3 emails need a reply today', 'the backup has been failing since Tuesday'), never a description of the run ('email check complete'). body is markdown written to be read with nothing else on screen: what the user needs to know or do, short lists, no account of how you got there, no tool output, no questions (ask with patch_decide). Returns { id }.",
+      "description": "Hand the user a finished piece of work to read on its own: the morning email digest, what the overnight bug hunt found, the week's listings. The report is kept apart from this chat's working: it shows in the user's Inbox until they are done with it, and is drawn as one block at this point in the transcript. The same call brings this chat back into view (out of Hidden/Archived) and sends a notification that opens the report — you do NOT need patch_notify as well. Hold a high bar: the user may have twenty jobs finish overnight and wants the one or two that actually matter; a job that did what it always does and found nothing unusual should report NOTHING and stay hidden. title is the finding itself, one line ('3 emails need a reply today', 'the backup has been failing since Tuesday'), never a description of the run ('email check complete'). body is markdown written to be read with nothing else on screen: what the user needs to know or do, short lists, no account of how you got there, no tool output, no questions (ask with patch_decide). Returns { id }.",
       "blurb": "Hands the user a report to read on its own, brings this chat back into view and notifies them.",
       "signature": "title: string, body: string",
       "params": []
     },
     {
       "name": "patch_screen_act",
-      "description": "Act on a control by its `ref` from patch_screen_look: \"press\" (a button, checkbox, menu item), \"focus\", \"set_value\" (`value` into a field), \"show_menu\", or \"raise\" (bring its window to the front). Returns the control afterwards. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "description": "Act on a control by its `ref` from patch_screen_look: \"press\" (a button, checkbox, menu item), \"focus\", \"set_value\" (`value` into a field), \"show_menu\", or \"raise\" (bring its window to the front). Returns the control afterwards. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
       "blurb": "Presses, focuses, fills or raises a control by its ref.",
       "signature": "ref: string, action: string, value?: string",
       "params": [
@@ -815,21 +799,21 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_screen_keys",
-      "description": "Press keys into whatever has focus, in order: names (\"Enter\", \"Tab\", \"Escape\", \"ArrowDown\", \"a\") or chords (\"Meta+c\", \"Shift+Tab\", \"Control+l\"). Meta is Command on macOS and Super on Linux. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "description": "Press keys into whatever has focus, in order: names (\"Enter\", \"Tab\", \"Escape\", \"ArrowDown\", \"a\") or chords (\"Meta+c\", \"Shift+Tab\", \"Control+l\"). Meta is Command on macOS and Super on Linux. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
       "blurb": "Presses keys or chords into whatever has focus on this computer.",
       "signature": "keys: string[]",
       "params": []
     },
     {
       "name": "patch_screen_look",
-      "description": "Read an app's accessibility tree: every window and control with a `ref`, role, name, value, and whether it is enabled or focused; `depth` shows nesting. `app` defaults to the app in front. Refs stay stable while the control exists. Works without a display. Password fields read [redacted]. Output past `maxChars` (default 50000) is cut and flagged `truncated`. Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "description": "Read an app's accessibility tree: every window and control with a `ref`, role, name, value, and whether it is enabled or focused; `depth` shows nesting. `app` defaults to the app in front. Refs stay stable while the control exists. Works without a display. Password fields read [redacted]. Output past `maxChars` (default 50000) is cut and flagged `truncated`. Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
       "blurb": "Reads an app's accessibility tree: its windows and controls, each with a ref.",
       "signature": "app?: string, maxChars?: number",
       "params": []
     },
     {
       "name": "patch_screen_mouse",
-      "description": "Act at coordinates in the last patch_screen_screenshot (x right, y down from its top-left): click, double_click, right_click, move, drag (to toX,toY), scroll (by scrollX/scrollY pixels, positive = down/right). Outside the picture fails. Returns a fresh screenshot. Prefer patch_screen_act when the control has a ref. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "description": "Act at coordinates in the last patch_screen_screenshot (x right, y down from its top-left): click, double_click, right_click, move, drag (to toX,toY), scroll (by scrollX/scrollY pixels, positive = down/right). Outside the picture fails. Returns a fresh screenshot. Prefer patch_screen_act when the control has a ref. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
       "blurb": "Clicks, drags or scrolls at a point on the screen and returns a screenshot.",
       "signature": "action: string, x: number, y: number, toX?: number, toY?: number, scrollX?: number, scrollY?: number",
       "params": [
@@ -841,14 +825,14 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_screen_open",
-      "description": "Open an app by name (\"Google Chrome\", \"Calculator\"), a file or folder by absolute `path`, or a `url`, through the system's own opener — exactly one of the three. Returns the app in front afterwards. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "description": "Open an app by name (\"Google Chrome\", \"Calculator\"), a file or folder by absolute `path`, or a `url`, through the system's own opener — exactly one of the three. Returns the app in front afterwards. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
       "blurb": "Opens an app, file or address on this computer.",
       "signature": "app?: string, path?: string, url?: string",
       "params": []
     },
     {
       "name": "patch_screen_screenshot",
-      "description": "A picture of the main display, scaled so its longer side is at most 1600 px. Coordinates for patch_screen_mouse are in this picture. Needs a display; use patch_screen_look where you can. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "description": "A picture of the main display, scaled so its longer side is at most 1600 px. Coordinates for patch_screen_mouse are in this picture. Needs a display; use patch_screen_look where you can. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
       "blurb": "Takes a picture of this computer's screen.",
       "signature": "(no params)",
       "params": []
@@ -862,7 +846,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_screen_type",
-      "description": "Type `text` into whatever has focus as real keystrokes. Focus the field first (patch_screen_act \"focus\", or a click). Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "description": "Type `text` into whatever has focus as real keystrokes. Focus the field first (patch_screen_act \"focus\", or a click). Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.",
       "blurb": "Types text into whatever has focus on this computer.",
       "signature": "text: string",
       "params": []
@@ -984,7 +968,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_snooze",
-      "description": "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on the 'Let agents control chats' setting; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
+      "description": "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on the 'Let agents reach other chats, folders and computers' setting; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
       "blurb": "Snoozes or unsnoozes another chat, when you have allowed agents to control chats.",
       "signature": "chatId: string, until: string",
       "params": [
@@ -1082,7 +1066,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_switch_call",
-      "description": "Move the user's open voice call to another chat, as the voice agent's own switch chat does, when the user asks for it (e.g. 'open the mockups chat and switch the call there'). The call carries on in that chat exactly as if the user had opened it. Returns moved:false only when no call is open on this chat. Fails with the reason when the name fits no chat or several, or the chat is on another computer: ask the user which. Both chats get a line saying the call moved. To tell the new chat something as the call arrives (e.g. the user finished a task and wants the manager told), put it in message: it is delivered there as the user's own note and that chat's agent acts on it. With no message that chat's agent is not woken: it only sees a line that the call arrived, with its next turn.",
+      "description": "Move the user's open voice call to another chat, as the voice agent's own switch chat does, when the user asks for it (e.g. 'open the mockups chat and switch the call there'). The call carries on in that chat exactly as if the user had opened it. Returns moved:false only when no call is open on this chat. Fails with the reason, leaving the call where it is, when the name fits no chat or several (ask the user which) or the chat's computer is offline (tell the user). Both chats get a line saying the call moved. To tell the new chat something as the call arrives (e.g. the user finished a task and wants the manager told), put it in message: it is delivered there as the user's own note and that chat's agent acts on it. With no message that chat's agent is not woken: it only sees a line that the call arrived, with its next turn.",
       "blurb": "Moves the user's open voice call to another chat, by name or id, with an optional note for that chat.",
       "signature": "chat: string, message?: string, chatId?: string",
       "params": [
@@ -1460,7 +1444,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         },
         {
           "path": "show_secret",
-          "description": "Include the secret, and the previous one while it is still accepted. Needs chat access."
+          "description": "Always refused: an existing secret is shown only to the person, in the app. To get a new one, use patch_webhook_rotate_secret."
         }
       ]
     },

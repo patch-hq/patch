@@ -1,4 +1,4 @@
-// /lifecycle/:kind — Hidden, Archived, Snoozed, Deleted or Automations as a
+// /lifecycle/:kind — Hidden, Archived, Snoozed or Deleted as a
 // view of the chat query (spec/14 § Lifecycle views): search, filters and sort
 // in the toolbar, the server's pages under group headings, bulk actions where
 // the section has them. What each view offers is the table in `@patch/wire`.

@@ -119,10 +119,10 @@ describe('voice-app credential', () => {
     it('signs itself out and nobody else', async () => {
       const other = await call(voice, 'POST', '/api/auth/revoke', { id: 'phone-1' });
       expect(other.statusCode).toBe(403);
-      expect(registry.isRevoked('phone-1')).toBe(false);
+      expect(registry.isSurfaceRevoked('phone-1')).toBe(false);
       const own = await call(voice, 'POST', '/api/auth/revoke', { id: 'voice-1' });
       expect(own.statusCode).toBe(200);
-      expect(registry.isRevoked('voice-1')).toBe(true);
+      expect(registry.isSurfaceRevoked('voice-1')).toBe(true);
     });
 
     it('is refused everything it is not given, in the same words', async () => {

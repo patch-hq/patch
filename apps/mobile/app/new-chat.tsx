@@ -47,6 +47,7 @@ import {
   defaultHostId,
   hostDefaultModel,
   hostNameOf,
+  useHostName,
   loadLastNewChat,
   saveLastNewChat,
   submitChange,
@@ -344,10 +345,13 @@ export default function NewChat(): React.ReactElement {
     router.replace(newChatRoute(chatId) as `/chats/${string}`);
   };
 
-  const hostLabel = (id: string): string => hostNameOf(hosts[id], id);
   const pickerHosts = Object.values(hosts)
-    .map((h) => ({ hostId: h.hostId, name: hostLabel(h.hostId), online: h.online }))
+    .flatMap((h) => {
+      const name = hostNameOf(h);
+      return name === null ? [] : [{ hostId: h.hostId, name, online: h.online }];
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
+  const chosenHost = useHostName(hostId ?? '');
 
   const setup: NewChatSetup = {
     hostId,
@@ -408,7 +412,7 @@ export default function NewChat(): React.ReactElement {
             >
               {folder === null
                 ? 'Choose a folder…'
-                : `${folderName(folder)}${hostId ? ` · ${hostLabel(hostId)}` : ''}`}
+                : `${folderName(folder)}${chosenHost === null ? '' : ` · ${chosenHost}`}`}
             </Text>
             <ChevronDown size={14} color={colors.ink3} />
           </Pressable>

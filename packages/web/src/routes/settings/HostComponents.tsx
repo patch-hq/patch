@@ -10,7 +10,7 @@ import { Group, Row } from './ui.js';
 import { sizeLabel } from '../../lib/featureSetup.js';
 
 const COMPONENT_NAME: Record<string, string> = {
-  kokoro: 'Read aloud',
+  kokoro: 'Speech voice (Kokoro)',
   whisper: 'Voice typing',
 };
 

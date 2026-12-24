@@ -251,6 +251,17 @@ describe('what the server tells us', () => {
 });
 
 describe('which drafts are kept', () => {
+  it('discarding a draft frees the files attached to it', () => {
+    const id = start();
+    const target = { kind: 'new-chat-draft' as const, draftId: id };
+    attachments.useComposerAttachmentStore
+      .getState()
+      .attach(id, target, [{ name: 'f.txt', mimeType: 'text/plain' }]);
+    store().discard(id);
+    expect(store().get(id)).toBeUndefined();
+    expect(attachments.useComposerAttachmentStore.getState().byKey[id] ?? []).toEqual([]);
+  });
+
   it('drops blank drafts but spares the one being sat on, one with a file, and one being dictated into', () => {
     const blank = store().create();
     const whitespace = store().create();

@@ -22,7 +22,7 @@ import {
   type CloseReason,
   type SessionObserver,
 } from '../session/ChatSession.js';
-import { Ledger, ledgerPath, type LedgerEntry } from '../session/ledger.js';
+import { isRestrictedEntry, Ledger, ledgerPath, type LedgerEntry } from '../session/ledger.js';
 import { SessionRegistry } from '../session/registry.js';
 import { recordedUserContent } from '../history.js';
 import { inspectTurn, retireTurn, turnDirFor } from '../durableTurn.js';
@@ -41,6 +41,7 @@ import {
   type ProcessBranch,
   type ProcessHost,
 } from './sessionProcess.js';
+import { releaseComputer } from './computer.js';
 import { chatAtRest, settleChat, TurnLoop, type SettleHost } from '../session/settle.js';
 import type { TurnCapture } from '../context/capture.js';
 import { SESSION_TURN_POLICY, SIDE_TRACK_POLICY, TurnRun } from './turnRun.js';
@@ -475,7 +476,13 @@ export class SessionTurns {
     if (onDisk !== undefined && onDisk.protocol < RUNNER_PROTOCOL) {
       retireTurn(onDisk.dir);
     } else if (onDisk !== undefined && onDisk.state !== 'lost' && onDisk.localId !== undefined) {
-      return this.takeOver(chatId, branchId, session, onDisk.localId, carried);
+      return this.takeOver(
+        chatId,
+        branchId,
+        session,
+        { localId: onDisk.localId, controlContract: onDisk.controlContract },
+        carried,
+      );
     }
     if (!turns.side)
       abandonPendingDecisions(chatDirOf(host.metaStore, chatId), chatId, (e) => host.opts.emit(e));
@@ -490,7 +497,7 @@ export class SessionTurns {
     chatId: string,
     branchId: string,
     session: ChatSession,
-    survivorId: string,
+    left: { localId: string; controlContract: number },
     carried: LedgerEntry | undefined,
   ): Promise<boolean> {
     const turns = this.turnsOf(chatId, branchId);
@@ -499,10 +506,10 @@ export class SessionTurns {
         this.host,
         turns.runner!.request(),
         this.processBranch(chatId, branchId, turns.side),
-        { uuid: '', fork: undefined },
+        { uuid: '', fork: undefined, restricted: session.startedEntries().some(isRestrictedEntry) },
         new AbortController(),
         undefined,
-        survivorId,
+        left,
       );
       turns.newSessionId = survivor.newSessionId;
       turns.capture = survivor.capture;
@@ -621,7 +628,7 @@ export class SessionTurns {
           host,
           turns.runner!.request(),
           this.processBranch(chatId, branchId, turns.side),
-          { uuid: first!.uuid, fork: first!.turn.fork },
+          { uuid: first!.uuid, fork: first!.turn.fork, restricted: isRestrictedEntry(first!) },
           abort,
           go.accountId,
         );
@@ -630,11 +637,16 @@ export class SessionTurns {
         turns.accessToken = started.accessToken;
         return started;
       },
-      wantedLive: () => {
+      wantedLive: (entry) => {
         const state = host.chatState.require(chatId);
         return {
           ...(state.model !== undefined ? { model: state.model } : {}),
-          permissionMode: host.permissionMode.forTurn(chatId, state.model, turns.accessToken),
+          permissionMode: host.permissionMode.forTurn(
+            chatId,
+            state.model,
+            turns.accessToken,
+            isRestrictedEntry(entry),
+          ),
         };
       },
       wantedSpec: (entry) =>
@@ -939,7 +951,7 @@ export class SessionTurns {
     if (turns.holds === 'line' || (turns.holds === undefined && turns.side)) {
       host.turnControl.closeLane(chatId, turns.branchId);
       if (!host.turnControl.isRunning(chatId) && !host.turnControl.sideTurnRunning(chatId))
-        host.browser.closeForChat(chatId);
+        releaseComputer(host, chatId);
     } else {
       chatAtRest(host, chatId);
       host.intake.endDrain(chatId);

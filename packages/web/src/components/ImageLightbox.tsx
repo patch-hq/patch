@@ -11,7 +11,7 @@ import { copyImageToClipboard } from '../lib/copyImage.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
-import { serverUrl } from '../lib/serverOrigin.js';
+import { FileError, useFileUrl } from './ServerFile.js';
 
 // Full-screen, zoomable image viewer rendered INSIDE the app (spec/14 §
 // Composer — "in-app zoomable viewer, never navigate away"). Click/scroll to
@@ -83,6 +83,7 @@ export function ImageLightbox({
   }, []);
 
   const menu = useContextMenu();
+  const { url: src, error: linkError } = useFileUrl(url);
   // Esc and a backdrop click close the menu first, the viewer only when no menu is up.
   const menuOpen = useRef(false);
   menuOpen.current = menu.anchor !== null;
@@ -125,18 +126,20 @@ export function ImageLightbox({
   };
   const menuItems: ContextMenuItem[] = [
     { id: 'copy', label: 'Copy image', icon: <CopyGlyph size={14} aria-hidden />, run: copy },
-    {
+  ];
+  if (src !== undefined) {
+    menuItems.push({
       id: 'download',
       label: 'Download image',
       icon: <DownloadGlyph size={14} aria-hidden />,
       run: () => {
         const a = document.createElement('a');
-        a.href = serverUrl(url);
+        a.href = src;
         a.download = downloadName ?? imageDownloadName(url);
         a.click();
       },
-    },
-  ];
+    });
+  }
 
   function clampScale(s: number): number {
     return Math.min(8, Math.max(1, s));
@@ -187,7 +190,7 @@ export function ImageLightbox({
         className="lightbox-close lightbox-download"
         data-testid="lightbox-download"
         aria-label="Download original image"
-        href={serverUrl(url)}
+        href={src}
         download={downloadName ?? imageDownloadName(url)}
         onClick={(e) => e.stopPropagation()}
       >
@@ -226,9 +229,10 @@ export function ImageLightbox({
           </span>
         </>
       ) : null}
+      <FileError error={linkError} />
       <img
         className="lightbox-img"
-        src={serverUrl(url)}
+        src={src}
         alt={alt}
         draggable={false}
         style={{

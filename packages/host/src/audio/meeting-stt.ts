@@ -57,7 +57,7 @@ export class DeepgramMeetingBackend implements DiarisedClipEngine {
   constructor(private readonly opts: MeetingSttOptions) {}
 
   async transcribeDiarised(wav: Buffer): Promise<ScribeSpeakerRun[]> {
-    const apiKey = readKey(this.opts.apiKey);
+    const apiKey = await readKey(this.opts.apiKey);
     if (apiKey === undefined) {
       throw new MeetingSttError(
         'The account has no Deepgram key. Add it in Settings → Connected services.',
@@ -109,7 +109,7 @@ export class AssemblyAiMeetingBackend implements DiarisedClipEngine {
   constructor(private readonly opts: AssemblyAiOptions) {}
 
   private async call(path: string, init: RequestInit): Promise<unknown> {
-    const apiKey = readKey(this.opts.apiKey);
+    const apiKey = await readKey(this.opts.apiKey);
     if (apiKey === undefined) {
       throw new MeetingSttError(
         'The account has no AssemblyAI key. Add it in Settings → Connected services.',

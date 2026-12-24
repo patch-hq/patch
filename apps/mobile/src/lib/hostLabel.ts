@@ -2,13 +2,13 @@
 // (spec/04 § Name). Everywhere else the row carries no host.
 
 import { roster, useRoster } from '../stores/rosterIndex';
-import { type ChatRow, hostNameOf, usePresenceStore } from '@patch/client';
+import { type ChatRow, useHostName } from '@patch/client';
 import { deriveChatTitle } from './labels';
 
 /** The row's host name when its title also names a chat on another host, else null. */
 export function useAmbiguousHostLabel(row: ChatRow): string | null {
   const title = deriveChatTitle(row);
   const ambiguous = useRoster(() => roster.isAmbiguous(title), 'titles');
-  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId));
-  return ambiguous ? hostName.trim() : null;
+  const hostName = useHostName(row.hostId);
+  return ambiguous ? (hostName?.trim() ?? null) : null;
 }

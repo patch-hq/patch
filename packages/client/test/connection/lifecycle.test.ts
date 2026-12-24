@@ -25,13 +25,15 @@ afterEach(() => {
 });
 
 describe('dialling', () => {
-  it('says connecting, sends the hello with the credential on open, then says connected', () => {
+  it('sends the hello with the credential on open and says connected only once the server greets', () => {
     const h = harness();
     h.conn.connect();
     expect(h.states).toEqual(['connecting']);
     const socket = h.socket();
     expect(socket.url).toBe('ws://test/ws');
     socket.open();
+    expect(h.states).toEqual(['connecting']);
+    socket.receive(authOk());
     expect(h.states).toEqual(['connecting', 'connected']);
     expect(socket.frames[0]).toMatchObject({ type: 'hello', auth: 'jwt' });
     expect(h.hooks.opened).toHaveBeenCalledWith('ws://test/ws');
@@ -74,7 +76,7 @@ describe('dialling', () => {
   it('ignores errors; the close that follows carries the news', () => {
     const h = harness();
     h.opened().onerror?.({});
-    expect(h.states).toEqual(['connecting', 'connected']);
+    expect(h.states).toEqual(['connecting']);
   });
 });
 
@@ -183,7 +185,7 @@ describe('reconnecting', () => {
 
   it('stays reconnecting through the redials instead of flipping back to connecting', () => {
     const h = harness();
-    h.opened().drop();
+    h.greeted().drop();
     vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
     expect(h.states).toEqual(['connecting', 'connected', 'reconnecting']);
   });
@@ -235,22 +237,65 @@ describe('reconnecting', () => {
   it('an announced restart is redialled every 250 ms for the window, then backs off as an outage', () => {
     const h = harness();
     h.greeted().drop(CLOSE_SERVER_RESTARTING, restartingReason('1.2.4'));
-    expect(h.hooks.restarting).toHaveBeenCalledWith({ version: '1.2.4', at: Date.now() });
+    expect(h.links.at(-1)).toEqual({ state: 'reconnecting', updating: true, dialFailed: false });
     expect(FakeSocket.instances).toHaveLength(2);
     FakeSocket.last.drop();
     vi.advanceTimersByTime(RESTART_RETRY_MS);
     expect(FakeSocket.instances).toHaveLength(3);
     vi.advanceTimersByTime(RESTART_WINDOW_MS);
     FakeSocket.last.drop();
-    expect(h.hooks.restarting).toHaveBeenLastCalledWith(null);
+    expect(h.links.at(-1)).toMatchObject({ updating: false, dialFailed: true });
   });
 
-  it('an unplanned drop is not a restart', () => {
+  it('an unplanned drop is not a restart, and a greeted socket that drops is not a failed dial', () => {
     const h = harness();
     h.greeted().drop(1006);
-    expect(h.hooks.restarting).not.toHaveBeenCalledWith(
-      expect.objectContaining({ at: expect.any(Number) }),
-    );
+    expect(h.links.at(-1)).toEqual({ state: 'reconnecting', updating: false, dialFailed: false });
+  });
+
+  it('a server that accepts and drops sockets while restarting never reads connected or ends the notice', () => {
+    const h = harness();
+    h.greeted().drop(CLOSE_SERVER_RESTARTING, restartingReason('1.2.4'));
+    for (let i = 0; i < 5; i++) {
+      FakeSocket.last.open();
+      FakeSocket.last.drop(1006);
+      vi.advanceTimersByTime(RESTART_RETRY_MS);
+    }
+    expect(h.states).toEqual(['connecting', 'connected', 'reconnecting']);
+    expect(h.links.slice(2).every((l) => l.updating)).toBe(true);
+    FakeSocket.last.open();
+    FakeSocket.last.receive(authOk());
+    expect(h.links.at(-1)).toEqual({ state: 'connected', updating: false, dialFailed: false });
+  });
+
+  it('a dial lost before any greeting says the server did not answer, until it greets', () => {
+    const h = harness();
+    h.opened().drop(1006);
+    expect(h.links.at(-1)).toMatchObject({ state: 'reconnecting', dialFailed: true });
+    vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
+    FakeSocket.last.open();
+    expect(h.links.at(-1)).toMatchObject({ dialFailed: true });
+    FakeSocket.last.receive(authOk());
+    expect(h.links.at(-1)).toMatchObject({ state: 'connected', dialFailed: false });
+  });
+
+  it('a dial that failed with no network is forgotten when the network returns, and it dials at once', () => {
+    const h = harness();
+    h.opened().drop(1006);
+    expect(h.links.at(-1)).toMatchObject({ dialFailed: true });
+    const dials = FakeSocket.instances.length;
+    h.conn.networkReturned();
+    expect(h.links.at(-1)).toEqual({ state: 'reconnecting', updating: false, dialFailed: false });
+    expect(FakeSocket.instances).toHaveLength(dials + 1);
+  });
+
+  it('the network returning leaves a live link and a closed connection alone', () => {
+    const h = harness();
+    h.greeted();
+    h.conn.networkReturned();
+    h.conn.close();
+    h.conn.networkReturned();
+    expect(FakeSocket.instances).toHaveLength(1);
   });
 
   it('a link found dead says reconnecting at once and is redialled after the backoff', () => {

@@ -7,27 +7,30 @@
 // collapsed. This is where a body comes from once someone actually opens a
 // row, and where an `<img>` goes for a picture.
 //
-// Unauthenticated, exactly like the attachment and artifact serve-backs and
-// the APK download: an `<img src>` cannot attach a bearer header, and the id
-// is a 64-hex content hash — unguessable, and already equal to the content
-// anyone quoting it would have to know. The chatId still has to name a chat
-// this account has, and only the host that owns that chat is asked.
+// Read with a surface credential, or with a `?link=` made for this path, since
+// an `<img src>` cannot attach a header (media-links.ts, which also says when a
+// bare address still opens). The chatId has to name a chat this account has, and
+// only the host that owns that chat is asked.
 //
 // NO FALLBACK (mirrors host-files-routes.ts): an offline host is refused up
 // front with a 503 rather than left to time out, a timeout is a 504, and
 // every host refusal keeps its own status. A missing blob is a 404 and can
 // never read as an empty tool result.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import type { HostLink } from './host-link.js';
 import { serveContent } from './http/content.js';
+import { AUTH_CLOSE_REASONS } from '@patch/wire';
+import type { MediaLinks } from './media-links.js';
 import type { RecordStore } from './record-store.js';
 import type { Roster } from './roster.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 
 export interface BlobRoutesDeps {
+  refuseAway: RefuseAway;
   logger: Logger;
   roster: Pick<Roster, 'get'>;
   hostLink: HostLink;
@@ -35,6 +38,8 @@ export interface BlobRoutesDeps {
   records: Pick<RecordStore, 'readBlob'>;
   idGenerator: () => string;
 }
+
+export type BlobServeDeps = BlobRoutesDeps & { media: Pick<MediaLinks, 'mayRead'> };
 
 /** The surface id the bridge speaks as — mirrors the artifact bridge. */
 const BRIDGE_SURFACE_ID = 'blob-bridge';
@@ -45,7 +50,7 @@ const SHA_RE = /^[0-9a-f]{64}$/;
 
 /** The sha IS the content: a blob can never change under a reader, so a
  * surface that has fetched one never asks again, across reopens and restarts. */
-const IMMUTABLE = 'public, max-age=31536000, immutable';
+const IMMUTABLE = 'private, max-age=31536000, immutable';
 
 type Response = Extract<WireEvent, { type: 'patch.blob.response' }>;
 type ErrorCode = NonNullable<Response['error']>['code'];
@@ -120,12 +125,17 @@ export function createHostBlobRelay(
 
 export function registerBlobRoutes(
   app: FastifyInstance,
-  deps: BlobRoutesDeps,
+  deps: BlobServeDeps,
   relay: HostBlobRelay = createHostBlobRelay(deps),
 ): void {
   app.get<{ Params: { chatId: string; sha: string }; Querystring: { w?: string } }>(
     '/api/chats/:chatId/blob/:sha',
     async (req, reply) => {
+      const may = deps.media.mayRead(req);
+      if (may !== 'ok') {
+        const error = may === 'expired' ? AUTH_CLOSE_REASONS.expired : 'unauthenticated';
+        return reply.code(401).send({ error });
+      }
       const { chatId, sha } = req.params;
       if (!SHA_RE.test(sha)) {
         return reply.code(400).send({ error: 'bad_sha', message: 'sha must be 64 hex characters' });
@@ -141,7 +151,7 @@ export function registerBlobRoutes(
           .send({ error: 'chat_not_found', message: `chat not found: ${chatId}` });
       }
       // A result the server kept itself needs no host at all, online or not.
-      const held = await deps.records.readBlob(sha);
+      const held = await deps.records.readBlob(chatId, sha);
       if (held) {
         return serveContent(reply, {
           body: held,
@@ -151,9 +161,7 @@ export function registerBlobRoutes(
       }
       const hostId = chat.hostId;
       if (!deps.hostLink.isOnline(hostId)) {
-        return reply
-          .code(503)
-          .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+        return reply.code(503).send(deps.refuseAway(hostId));
       }
 
       const result = await relay.request({ hostId, chatId, sha });

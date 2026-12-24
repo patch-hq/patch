@@ -13,6 +13,7 @@ import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { padWriteUrl } from './helpers/pad-write-url.js';
 
 const PAGE = `<!doctype html><html><head><title>Home</title></head><body style="margin:0">
 <h1 id="t" style="margin:40px">Credit</h1><button id="b" style="margin:40px">Go</button></body></html>`;
@@ -42,6 +43,12 @@ describe('pads', () => {
     await built.app.listen({ port: 0, host: '127.0.0.1' });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/tmp/chat2' });
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     const bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-test',
@@ -78,13 +85,10 @@ describe('pads', () => {
         ],
       });
       expect(res.ok, JSON.stringify(res.error)).toBe(true);
-      return res.result as {
-        id: string;
-        frameUrl: string;
-        screens: { id: string; name: string }[];
-      };
+      const pad = res.result as { id: string; screens: { id: string; name: string }[] };
+      return { ...pad, frameUrl: await padWriteUrl(built.app, bearer, pad.id) };
     };
-    return { built, hostLink, auth, ask, create };
+    return { built, hostLink, bearer, auth, ask, create };
   }
 
   it('an agent creates a Pad; the editor, files and API are served from its signed URL', async () => {
@@ -121,6 +125,46 @@ describe('pads', () => {
       await built.app.close();
     }
   });
+
+  it('every Pad an agent is told of can be read but not written; a surface is given the editor', async () => {
+    const { built, bearer, ask } = await makeApp();
+    try {
+      vi.stubEnv('PATCH_PUBLIC_URL', 'https://patch.test/');
+      const files = [{ path: 'index.html', base64: b64(PAGE) }];
+      const change = { screen: 'index', kind: 'delete', target: SEL };
+      const post = (frameUrl: string) =>
+        built.app.inject({ method: 'POST', url: `${frameUrl}api/changes`, payload: change });
+      const told = async (req: Record<string, unknown>) => {
+        const res = await ask('c1', req);
+        expect(res.ok, JSON.stringify(res.error)).toBe(true);
+        return res.result as { id: string; frameUrl: string; pads: { frameUrl: string }[] };
+      };
+      const readsOnly = async (op: string, frameUrl: string) => {
+        const read = await built.app.inject({ method: 'GET', url: `${frameUrl}api` });
+        expect(read.statusCode, op).toBe(200);
+        expect(read.json(), op).not.toHaveProperty('changes');
+        const written = await post(frameUrl);
+        expect(written.statusCode, op).toBe(403);
+        expect(written.json(), op).toEqual({ error: 'link_read_only' });
+      };
+
+      const created = await told({ op: 'create', name: 'Links', files });
+      const padId = created.id;
+      await readsOnly('create', created.frameUrl);
+      await readsOnly('update', (await told({ op: 'update', padId, files })).frameUrl);
+      await readsOnly('list', (await told({ op: 'list' })).pads[0]!.frameUrl);
+      await readsOnly('collect, nothing pending', (await told({ op: 'collect', padId })).frameUrl);
+
+      // The surface's address writes, which also gives collect and reply a batch.
+      const surface = await padWriteUrl(built.app, bearer, padId);
+      expect((await post(surface)).statusCode).toBe(200);
+      await readsOnly('collect', (await told({ op: 'collect', padId })).frameUrl);
+      await readsOnly('reply', (await told({ op: 'reply', padId, text: 'Done' })).frameUrl);
+    } finally {
+      vi.unstubAllEnvs();
+      await built.app.close();
+    }
+  }, 60_000);
 
   it('has no size cap: a Pad over the old 40 MB limit is created', async () => {
     const { built, ask } = await makeApp();
@@ -364,6 +408,18 @@ describe('pads', () => {
       await built.app.close();
     }
   }, 60_000);
+
+  it('an editor still sending by its link is told to update Patch', async () => {
+    const { built, create } = await makeApp();
+    const pad = await create();
+    try {
+      const res = await built.app.inject({ method: 'POST', url: `${pad.frameUrl}api/send` });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual({ error: 'Update Patch to send' });
+    } finally {
+      await built.app.close();
+    }
+  });
 
   it('Send with nothing pending is refused, and a second Send while one is running is refused', async () => {
     const { built, auth, create } = await makeApp();

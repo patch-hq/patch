@@ -16,24 +16,32 @@ export function hostAwayPhrase(hostName: string, away: 'restarting' | 'offline')
   return `${hostName} is ${away}`;
 }
 
-/** The label for a status that needs one, or null for a status that reads as itself (idle, running). */
+/** The words of the one status line (spec/12 § Offline), shared by web and phone. */
+export const STATUS_LINE_WORDS = {
+  offline: 'Offline',
+  updating: 'Updating',
+  cantReach: 'Can’t reach Patch',
+} as const;
+
+/** The one line under an unsent message (spec/12 § Host-offline UX): what it waits for. */
+export const DELIVERY_WORDS = {
+  link: 'Sends when you’re back online',
+  updating: 'Sends after the update',
+} as const;
+
+export const deliveryHostWords = (hostName: string): string => `Sends when ${hostName} is back`;
+
+/** The second half of the host-offline line, `formattedClock` being the host's last-seen time as the surface writes a clock. */
+export const lastSeenPhrase = (formattedClock: string): string => `Last seen ${formattedClock}`;
+
+/** The label for a status that needs one (an `updating` one is drawn as its icon alone), or null for a status that reads as itself (idle, running). */
 export function chatStatusLabel(status: ChatStatusInfo | null | undefined): ChatStatusLabel | null {
-  if (status?.state === 'queued_offline' && status.away !== 'restarting') {
-    return { kind: 'waiting', text: 'Waiting' };
-  }
   if (status?.away === 'offline') {
     return { kind: 'offline', text: hostAwayPhrase(status.hostName, 'offline') };
   }
-  if (status?.away === 'restarting') {
-    const text = hostAwayPhrase(status.hostName, 'restarting');
-    return {
-      kind: 'updating',
-      text:
-        status.state === 'queued_offline'
-          ? `${text}, your message will be delivered when it's back`
-          : text,
-    };
-  }
+  // A row draws an updating chat as its spinning icon alone: the word is for a line that has no icon.
+  if (status?.away === 'restarting') return { kind: 'updating', text: STATUS_LINE_WORDS.updating };
+  if (status?.state === 'queued_offline') return { kind: 'waiting', text: 'Waiting' };
   switch (status?.state) {
     case 'failed':
       return status.reason === 'held_message_expired'
@@ -48,41 +56,6 @@ export function chatStatusLabel(status: ChatStatusInfo | null | undefined): Chat
 export function isHostAway(status: ChatStatusInfo | null | undefined): boolean {
   return status?.away !== undefined;
 }
-
-export interface HostBanner {
-  kind: 'offline' | 'updating';
-  title: string;
-  detail: string;
-}
-
-/** The chat banner for an away host, or null when the chat's host is not away. */
-export function hostBanner(
-  status: ChatStatusInfo | null | undefined,
-  formatClock: (ms: number) => string,
-): HostBanner | null {
-  // A message held for the away host says so on the row; the banner stays while the host is gone.
-  if (!status) return null;
-  if (status.away === 'offline') {
-    return {
-      kind: 'offline',
-      title: hostAwayPhrase(status.hostName, 'offline'),
-      detail: `Last seen ${formatClock(status.awaySince)}`,
-    };
-  }
-  if (status.away === 'restarting') {
-    return {
-      kind: 'updating',
-      title: hostAwayPhrase(status.hostName, 'restarting'),
-      detail: 'Back in about a minute',
-    };
-  }
-  return null;
-}
-
-/** What the waiting bubble says: only that it is waiting. */
-export const WAITING_BUBBLE_TEXT = 'Waiting';
-/** What a queued message's chip says while its host is away. */
-export const WAITING_FOR_HOST_TEXT = 'Waiting for the host to come back online';
 
 /** What a turn held for its host to wake says, naming the host. */
 export const wakeHoldText = (hostName: string): string =>

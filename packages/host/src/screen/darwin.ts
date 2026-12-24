@@ -13,6 +13,8 @@ import {
   ScreenRefNotFoundError,
   ScreenUnavailableError,
   type InputGuard,
+  type PersonAction,
+  type ScreenBanner,
   type PointerRequest,
   type ScreenAction,
   type ScreenBlocked,
@@ -89,31 +91,100 @@ const human = () => pause(15 + Math.random() * 25);
 
 export interface Helper {
   call(cmd: string, args?: Record<string, unknown>): Promise<unknown>;
+  /**
+   * Set what the computer shows (null clears it). The helper owns the picture and this owns
+   * what it should be: after any restart the last banner is put back before any other request
+   * is sent, and a call fails if that cannot be done.
+   */
+  show(banner: ScreenBanner | null): Promise<void>;
+  /** The one listener for what a person does at the computer. */
+  onEvent(listener: (action: PersonAction) => void): void;
+  /** Stop the process; it starts again at once if a banner is shown. */
+  restart(): void;
   close(): void;
+}
+
+const PERSON_ACTIONS: readonly string[] = ['input', 'hand-back', 'stop'];
+
+interface Waiting {
+  resolve: (v: unknown) => void;
+  reject: (e: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+/** One helper process and the requests it has yet to answer. */
+interface Child {
+  proc: ChildProcessWithoutNullStreams;
+  waiting: Map<number, Waiting>;
+  /** Settles once the shown banner is back on the computer; rejects if it could not be. */
+  restored: Promise<void>;
 }
 
 /** One long-lived helper process, answering one request at a time in order. */
 export function startHelper(path: string, logger: Logger): Helper {
-  let child: ChildProcessWithoutNullStreams | undefined;
+  let child: Child | undefined;
+  let shown: ScreenBanner | null = null;
+  let listener: ((action: PersonAction) => void) | undefined;
   let nextId = 1;
-  const waiting = new Map<
-    number,
-    { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
-  >();
-  const ensure = (): ChildProcessWithoutNullStreams => {
-    if (child && child.exitCode === null) return child;
-    const c = spawn(path, [], { stdio: ['pipe', 'pipe', 'pipe'] });
-    createInterface({ input: c.stdout }).on('line', (line) => {
-      let msg: { id?: number; ok?: boolean; result?: unknown; code?: string; message?: string };
+  const alive = (): boolean => child !== undefined && child.proc.exitCode === null;
+
+  const failAll = (c: Child, why: string): void => {
+    for (const [id, w] of c.waiting) {
+      clearTimeout(w.timer);
+      w.reject(new ScreenDriverError(why));
+      c.waiting.delete(id);
+    }
+  };
+  const drop = (c: Child): void => {
+    if (child === c) child = undefined;
+    c.proc.kill('SIGKILL');
+  };
+  const send = (c: Child, cmd: string, args: Record<string, unknown> = {}): Promise<unknown> => {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        c.waiting.delete(id);
+        reject(
+          new ScreenDriverError(
+            `patch-screen did not answer "${cmd}" within ${REQUEST_TIMEOUT_MS / 1000}s; restarting it`,
+          ),
+        );
+        // It answers in order, so one stuck request holds up every later one: start afresh.
+        logger.error({ cmd }, 'patch-screen stuck; restarting it');
+        drop(c);
+      }, REQUEST_TIMEOUT_MS);
+      c.waiting.set(id, { resolve, reject, timer });
+      c.proc.stdin.write(`${JSON.stringify({ id, cmd, ...args })}\n`);
+    });
+  };
+
+  const spawnChild = (): Child => {
+    const proc = spawn(path, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const c: Child = { proc, waiting: new Map(), restored: Promise.resolve() };
+    createInterface({ input: proc.stdout }).on('line', (line) => {
+      let msg: {
+        id?: number;
+        ok?: boolean;
+        result?: unknown;
+        code?: string;
+        message?: string;
+        event?: string;
+      };
       try {
         msg = JSON.parse(line) as typeof msg;
       } catch {
         logger.error({ line }, 'patch-screen wrote something that is not JSON');
         return;
       }
-      const w = msg.id !== undefined ? waiting.get(msg.id) : undefined;
+      if (msg.event !== undefined) {
+        if (PERSON_ACTIONS.includes(msg.event)) listener?.(msg.event as PersonAction);
+        else
+          logger.error({ event: msg.event }, 'patch-screen sent an event this host does not know');
+        return;
+      }
+      const w = msg.id !== undefined ? c.waiting.get(msg.id) : undefined;
       if (!w) return;
-      waiting.delete(msg.id as number);
+      c.waiting.delete(msg.id as number);
       clearTimeout(w.timer);
       if (msg.ok) w.resolve(msg.result);
       else if (msg.code === 'ref_not_found')
@@ -122,58 +193,73 @@ export function startHelper(path: string, logger: Logger): Helper {
         w.reject(new ScreenUnavailableError(String(msg.message)));
       else w.reject(new ScreenDriverError(msg.message ?? 'patch-screen failed'));
     });
-    c.stderr.on('data', (d: Buffer) =>
+    proc.stderr.on('data', (d: Buffer) =>
       logger.warn({ stderr: d.toString().trim() }, 'patch-screen'),
     );
-    const failAll = (why: string): void => {
-      for (const [id, w] of waiting) {
-        clearTimeout(w.timer);
-        w.reject(new ScreenDriverError(why));
-        waiting.delete(id);
-      }
-    };
-    c.on('exit', (code, signal) => {
+    proc.on('exit', (code, signal) => {
       if (child === c) child = undefined;
-      failAll(`patch-screen exited (${signal ?? code}) before answering`);
+      failAll(c, `patch-screen exited (${signal ?? code}) before answering`);
     });
     // A helper that cannot start, or a write to one that just died, fails the calls; it never
     // takes the host down.
-    c.on('error', (err) => {
+    proc.on('error', (err) => {
       logger.error({ err: err.message }, 'patch-screen failed');
       if (child === c) child = undefined;
-      failAll(`patch-screen failed: ${err.message}`);
+      failAll(c, `patch-screen failed: ${err.message}`);
     });
-    c.stdin.on('error', (err) => {
+    proc.stdin.on('error', (err) => {
       logger.error({ err: err.message }, 'patch-screen stopped reading');
-      c.kill();
+      proc.kill();
     });
     child = c;
+    if (shown) {
+      c.restored = send(c, 'show', { banner: shown }).then(
+        () => undefined,
+        (err: unknown) => {
+          drop(c);
+          throw err;
+        },
+      );
+    }
     return c;
   };
+  const ensure = (): Child => (alive() ? child! : spawnChild());
+
   return {
-    call(cmd, args = {}) {
+    async call(cmd, args = {}) {
       const c = ensure();
-      const id = nextId++;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          waiting.delete(id);
-          reject(
-            new ScreenDriverError(
-              `patch-screen did not answer "${cmd}" within ${REQUEST_TIMEOUT_MS / 1000}s; restarting it`,
-            ),
-          );
-          // It answers in order, so one stuck request holds up every later one: start afresh.
-          logger.error({ cmd }, 'patch-screen stuck; restarting it');
-          if (child === c) child = undefined;
-          c.kill('SIGKILL');
-        }, REQUEST_TIMEOUT_MS);
-        waiting.set(id, { resolve, reject, timer });
-        c.stdin.write(`${JSON.stringify({ id, cmd, ...args })}\n`);
-      });
+      await c.restored;
+      return send(c, cmd, args);
+    },
+    async show(banner) {
+      const before = shown;
+      shown = banner;
+      try {
+        if (banner === null && !alive()) return;
+        const fresh = !alive();
+        const c = ensure();
+        await c.restored;
+        if (!fresh) await send(c, 'show', { banner });
+      } catch (err) {
+        // A clear that failed stays cleared, and so does one that came after this banner: the next
+        // helper must not draw a session that has ended.
+        if (banner !== null && shown === banner) shown = before;
+        throw err;
+      }
+    },
+    onEvent(l) {
+      listener = l;
+    },
+    restart() {
+      if (child) drop(child);
+      if (shown)
+        ensure().restored.catch((err: Error) =>
+          logger.error({ err: err.message }, 'patch-screen could not show the session again'),
+        );
     },
     close() {
-      child?.kill();
-      child = undefined;
+      shown = null;
+      if (child) drop(child);
     },
   };
 }
@@ -188,7 +274,15 @@ export function createDarwinScreenDriver(opts: {
   appBundle?: () => string | undefined;
 }): ScreenDriver {
   let helper = opts.helper;
-  const h = (): Helper => (helper ??= startHelper(screenHelperPath(), opts.logger));
+  let listener: ((action: PersonAction) => void) | undefined;
+  const h = (): Helper => {
+    if (!helper) {
+      helper = startHelper(screenHelperPath(), opts.logger);
+      helper.onEvent((action) => listener?.(action));
+    }
+    return helper;
+  };
+  helper?.onEvent((action) => listener?.(action));
   const openCmd = opts.open ?? (async (args: string[]) => void (await run('/usr/bin/open', args)));
   let version: Promise<string> | undefined;
   const productVersion = () =>
@@ -316,9 +410,16 @@ export function createDarwinScreenDriver(opts: {
         await human();
       }
     },
-    async lastInputAt() {
-      const r = (await h().call('last-input')) as { at: number };
-      return Math.floor(r.at);
+    async personLastSeenAt() {
+      const r = (await h().call('person-seen')) as { at: number | null };
+      return r.at === null ? undefined : Math.floor(r.at);
+    },
+    async showSession(banner) {
+      if (banner === null && !helper) return;
+      await h().show(banner);
+    },
+    onPerson(l) {
+      listener = l;
     },
     async openPermissionSettings(permission) {
       await openSettings(permission);
@@ -334,7 +435,7 @@ export function createDarwinScreenDriver(opts: {
     },
     forget() {
       // macOS tells a process about a Screen Recording grant only when it next starts.
-      helper?.close();
+      helper?.restart();
     },
     close() {
       helper?.close();

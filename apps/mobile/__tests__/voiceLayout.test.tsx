@@ -23,7 +23,7 @@ import {
 } from './stubs/expo-router';
 import { __setLastNotificationResponse } from './stubs/expo-notifications';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { saveCredential, clearCredential } from '../src/lib/credential';
 import { setRoute } from '../src/config';
@@ -33,7 +33,6 @@ const spies = vi.hoisted(() => ({
   checkOta: vi.fn(async () => undefined),
   stopOta: vi.fn(),
   stopApk: vi.fn(),
-  installApk: vi.fn(async () => undefined),
   pairWithCode: vi.fn(),
   deactivate: vi.fn(),
 }));
@@ -44,10 +43,7 @@ vi.mock('../src/lib/otaUpdates', () => ({
   startOtaUpdatePolling: () => spies.stopOta,
 }));
 vi.mock('../src/lib/publishedApk', () => ({ startPublishedApkPolling: () => spies.stopApk }));
-vi.mock('../src/lib/apkInstall', () => ({
-  installApk: spies.installApk,
-  appName: () => 'Patch Voice',
-}));
+vi.mock('../src/lib/apkInstall', () => ({ appName: () => 'Patch Voice' }));
 vi.mock('../src/lib/pairing', () => ({ pairWithCode: spies.pairWithCode }));
 vi.mock('../src/lib/signOut', () => ({ deactivateThisDevice: spies.deactivate }));
 vi.mock('../src/lib/updateSource', () => ({ pointUpdatesAtServer: vi.fn() }));
@@ -68,6 +64,19 @@ import VoiceFirstRunRoute from '../app/voice/first-run';
 import { callWords } from '../src/voice/callWords';
 import { voiceChatList } from '../src/voice/chatList';
 import { callChatHref } from '../src/lib/appVariant';
+
+const voiceLink = (code: string): string => 'patch-voice://pair?code=' + encodeURIComponent(code);
+const directLink = voiceLink(encodePairingUri({ nonce: 'n', server: 'https://s.example' }));
+
+/** The buttons and message of the question a pairing link raised. */
+function asked(alert: { mock: { calls: unknown[][] } }) {
+  const [title, message, buttons] = alert.mock.calls.at(-1) as [
+    string,
+    string,
+    { text: string; onPress?: () => void }[],
+  ];
+  return { title, message, buttons };
+}
 
 const setId = (id: string): void =>
   (Application as unknown as { __setApplicationId(id: string): void }).__setApplicationId(id);
@@ -125,8 +134,11 @@ describe('VoiceRootLayout', () => {
   it('lands on Chats once a pairing link has paired it', async () => {
     renderRN(<VoiceRootLayout />);
     spies.pairWithCode.mockResolvedValue(undefined);
-    expect(takeVoicePairLink('patch-voice://pair?code=' + encodeURIComponent('x'))).toBe(true);
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    expect(takeVoicePairLink(directLink)).toBe(true);
+    await actAsync(async () => asked(alert).buttons[1]!.onPress!());
     await actAsync(flush);
+    alert.mockRestore();
     expect(routerMock.replace).toHaveBeenCalledWith('/voice');
   });
 
@@ -159,39 +171,30 @@ describe('VoiceRootLayout', () => {
     expect(queryHost(call.root, byTestId('call-strip'))).toBeNull();
   });
 
-  it('installs the update a tapped “ready to install” notification names, once', async () => {
-    const tap = (id: string, data: Record<string, unknown>) =>
+  it('starts on a fresh install, before it has ever had the account’s settings', async () => {
+    const { preferences } = usePreferencesStore.getState();
+    usePreferencesStore.getState().forget();
+    __setCurrentRoute('voice/first-run');
+    const r = renderRN(<VoiceRootLayout />);
+    await actAsync(flush);
+    expect(queryHost(r.root, byTestId('call-strip'))).toBeNull();
+    usePreferencesStore.setState({ preferences });
+  });
+
+  it('opens Settings for a tapped “ready to install” notification, once', async () => {
+    const tap = (id: string, data: unknown) =>
       __setLastNotificationResponse({
         notification: { request: { identifier: id, content: { data } } },
       });
-    tap('n1', { kind: 'app-update', deepLink: 'https://s/api/download/patch-voice-1.2.3.apk' });
+    tap('n1', { kind: 'app-update' });
     const r = renderRN(<VoiceRootLayout />);
     await actAsync(flush);
-    expect(spies.installApk).toHaveBeenCalledWith(
-      'https://s/api/download/patch-voice-1.2.3.apk',
-      '1.2.3',
-    );
-    r.update(<VoiceRootLayout />);
-    expect(spies.installApk).toHaveBeenCalledTimes(1);
-    tap('n2', { kind: 'other' });
-    renderRN(<VoiceRootLayout />);
-    await actAsync(flush);
-    expect(spies.installApk).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('a notification tap seen twice', () => {
-  it('is acted on once, and one with no data is not an update', async () => {
-    const tap = (data: unknown) =>
-      __setLastNotificationResponse({
-        notification: { request: { identifier: 'same', content: { data } } },
-      });
-    tap(undefined);
-    const r = renderRN(<VoiceRootLayout />);
-    await actAsync(flush);
-    tap({ kind: 'app-update', deepLink: 'https://s/api/download/patch-voice-2.0.0.apk' });
+    expect(routerMock.navigate).toHaveBeenCalledWith('/voice/settings');
+    tap('n1', { kind: 'app-update' });
     await actAsync(async () => r.update(<VoiceRootLayout />));
-    expect(spies.installApk).not.toHaveBeenCalled();
+    tap('n2', undefined);
+    await actAsync(async () => r.update(<VoiceRootLayout />));
+    expect(routerMock.navigate).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -199,20 +202,54 @@ describe('pairing links', () => {
   it('ignores a url that is not a Patch Voice link', () => {
     expect(takeVoicePairLink('patch://pair?code=x')).toBe(false);
   });
+  it('asks first, naming the server, and Cancel pairs nothing', () => {
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    takeVoicePairLink(directLink);
+    const { title, message, buttons } = asked(alert);
+    expect(title).toBe('Use this pairing link?');
+    expect(message).toBe('A link wants to pair this phone with https://s.example.');
+    expect(buttons.map((b) => b.text)).toEqual(['Cancel', 'Pair']);
+    buttons[0]!.onPress?.();
+    expect(spies.pairWithCode).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+  it('names a relay and its key fingerprint', () => {
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    takeVoicePairLink(
+      voiceLink(
+        encodePairingUri({
+          nonce: 'n',
+          relay: { url: 'wss://relay.example', channel: 'c', serverKey: 'k' },
+        }),
+      ),
+    );
+    expect(asked(alert).message).toMatch(
+      /through wss:\/\/relay\.example \(key fingerprint [0-9a-f]{4}( [0-9a-f]{4}){3}\)\.$/,
+    );
+    alert.mockRestore();
+  });
+  it('refuses a bad code without asking', () => {
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    useUiStore.setState({ errors: [] });
+    expect(takeVoicePairLink(voiceLink('x'))).toBe(true);
+    expect(alert).not.toHaveBeenCalled();
+    expect(useUiStore.getState().errors).toHaveLength(1);
+    alert.mockRestore();
+  });
   it('says why a link did not pair, and stops telling a listener that left', async () => {
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     const seen = vi.fn();
     const off = onVoicePaired(seen);
     off();
     spies.pairWithCode.mockRejectedValue(new Error('expired'));
-    takeVoicePairLink(
-      'patch-voice://pair?code=' +
-        encodeURIComponent(encodePairingUri({ nonce: 'n', server: 'https://s.example' })),
-    );
+    takeVoicePairLink(directLink);
+    asked(alert).buttons[1]!.onPress!();
     await actAsync(flush);
     expect(seen).not.toHaveBeenCalled();
     expect(useUiStore.getState().errors.some((t) => JSON.stringify(t).includes('expired'))).toBe(
       true,
     );
+    alert.mockRestore();
   });
 });
 

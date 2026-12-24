@@ -32,10 +32,10 @@ import {
   textOf,
 } from './testUtils/render';
 import {
-  outbox,
   getHostModels,
   loadLastNewChat,
   saveLastNewChat,
+  outbox,
   useChatStore,
   usePresenceStore,
   useTasksStore,
@@ -423,12 +423,12 @@ describe('NewChat — setup quick picks', () => {
   // thing". The list dropped from under the header, where the chat kebab menu
   // opens, rather than over the composer the way the Permissions list right
   // below it does.
-  it('the model list rises over the composer, not from under the header', async () => {
+  it('the model list opens at its pill, not from under the header', async () => {
     const r = await renderReady();
     await press(r, 'composer-model-pill');
     const list = findHost(r.root, byTestId('model-picker-list'));
-    expect(list.props.style.bottom).toBeGreaterThan(0);
-    expect(list.props.style.top).toBeUndefined();
+    // The stub pill sits at y 300, 40 high: the list hangs from the pill itself.
+    expect(list.parent!.parent!.props['style'].top).toBe(348);
   });
 
   it('Recent leads with the last model the USER chose, not a newer job chat or thread', async () => {
@@ -754,7 +754,9 @@ describe('NewChat — folder picker sheet, several hosts', () => {
     expect(sheetRows(r)).toEqual(['/p/one']);
     expect(hasText(findHost(r.root, byTestId('folder-sheet-host')), 'd1-box')).toBe(true);
     await press(r, 'folder-sheet-host');
+    expect(sheetRows(r)).toEqual(['/p/one']);
     await press(r, `folder-sheet-host-${OTHER}`);
+    expect(findAllHost(r.root, byTestId('anchored-menu-card'))).toHaveLength(0);
     expect(sheetRows(r)).toEqual(['/p/other']);
     expect(hasText(findHost(r.root, byTestId('folder-sheet-host')), 'd2-box')).toBe(true);
     await press(r, 'folder-sheet-host');
@@ -786,6 +788,7 @@ describe('NewChat — folder picker sheet, several hosts', () => {
     const r = await renderReady();
     await openSheet(r);
     await press(r, 'folder-sheet-host');
+    expect(hasText(findHost(r.root, byTestId(`folder-sheet-host-${OTHER}`)), 'Offline')).toBe(true);
     await press(r, `folder-sheet-host-${OTHER}`);
     await press(r, 'folder-sheet-row-/p/other');
     expect(pillText(r)).toBe('other · d2-box');
@@ -906,10 +909,14 @@ describe('NewChat — the first send creates the chat', () => {
         { uri: 'file:///c/doc.pdf', name: 'doc.pdf', mimeType: 'application/pdf' },
       ]);
     await flush();
-    expect(api.uploadNewChatDraftAttachment).toHaveBeenCalledWith(draftId, {
-      name: 'doc.pdf',
-      source: { uri: 'file:///c/doc.pdf', mimeType: 'application/pdf' },
-    });
+    expect(api.uploadNewChatDraftAttachment).toHaveBeenCalledWith(
+      draftId,
+      {
+        name: 'doc.pdf',
+        source: { uri: 'file:///c/doc.pdf', mimeType: 'application/pdf' },
+      },
+      expect.any(AbortSignal),
+    );
     expect(useComposerAttachmentStore.getState().byKey[draftId]?.[0]?.status).toBe('uploaded');
     api.promoteNewChatDraftAttachments.mockResolvedValue({
       ok: true,
@@ -917,7 +924,11 @@ describe('NewChat — the first send creates the chat', () => {
     });
     const r = await renderReady();
     await send(r);
-    expect(api.promoteNewChatDraftAttachments).toHaveBeenCalledWith(draftId, 'chat_new');
+    expect(api.promoteNewChatDraftAttachments).toHaveBeenCalledWith(
+      draftId,
+      'chat_new',
+      expect.any(AbortSignal),
+    );
     // Never re-uploaded through the ordinary per-chat route.
     expect(api.uploadAttachment).not.toHaveBeenCalled();
     expect(routerMock.replace).toHaveBeenCalledWith('/chats/chat_new?justCreated=1');
@@ -948,7 +959,10 @@ describe('NewChat — the first send creates the chat', () => {
     expect(useNewChatDraftStore.getState().drafts[draftId]).toBeUndefined();
     const entry = useChatStore.getState().timelines['chat_new']?.[0];
     expect(entry?.content).toBe('with a file');
-    expect(entry?.upload).toEqual({ done: 0, total: 1, failed: false });
+    // Where the upload stands is the outbox's: one file, none on the server yet, none failed.
+    const held = outbox.turn('chat_new', entry!.localId!);
+    expect(held?.files.map((f) => !!f.ref)).toEqual([false]);
+    expect(held?.failure).toBeUndefined();
     expect(submitSpy).not.toHaveBeenCalled();
 
     api.promoteNewChatDraftAttachments.mockResolvedValue({
@@ -982,7 +996,8 @@ describe('NewChat — the first send creates the chat', () => {
     const r = await renderReady();
     await send(r);
     expect(routerMock.replace).toHaveBeenCalledWith('/chats/chat_new?justCreated=1');
-    expect(useChatStore.getState().timelines['chat_new']?.[0]?.upload?.failed).toBe(true);
+    const failed = useChatStore.getState().timelines['chat_new']?.[0];
+    expect(outbox.turn('chat_new', failed!.localId!)?.failure?.stage).toBe('upload');
     expect(useUiStore.getState().errors.some((e) => toastText(e) === 'Upload failed: 413')).toBe(
       true,
     );

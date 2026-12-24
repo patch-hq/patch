@@ -18,6 +18,7 @@ import {
 import { AtspiClient } from './atspi.js';
 import { createBusFactory } from './dbus.js';
 import { openTarget } from './desktop-apps.js';
+import { PersonWatch } from './person.js';
 import { PortalBackend } from './portal.js';
 import { createRun } from './run.js';
 import type { LinuxDeps } from './types.js';
@@ -94,6 +95,12 @@ export function createLinuxScreenDriver(opts: LinuxScreenDriverOptions): ScreenD
     return kind === 'x11' ? x11 : (portal as PortalBackend);
   };
 
+  const watch = new PersonWatch({
+    now: deps.now,
+    sleep: deps.sleep,
+    lastInputAt: async () => (session.kind === 'none' ? undefined : input().lastInputAt()),
+  });
+
   const driver: ScreenDriver = {
     async probe(): Promise<ScreenProbe> {
       if (session.kind === 'none') return none(session.reason);
@@ -153,39 +160,43 @@ export function createLinuxScreenDriver(opts: LinuxScreenDriverOptions): ScreenD
 
     async open(target): Promise<void> {
       requireSession();
+      await watch.check();
       await openTarget(deps.run, env, target);
     },
 
     async look(o: { app?: string; maxChars: number }): Promise<ScreenLook> {
       requireSession();
+      await watch.check();
       return atspi.look(o);
     },
 
     async act(ref: string, action: ScreenAction, value?: string): Promise<ScreenElement> {
       requireSession();
+      await watch.check();
       return atspi.act(ref, action, value);
     },
 
     async screenshot(maxSide: number): Promise<ScreenShot> {
-      return input().screenshot(maxSide);
+      const backend = input();
+      await watch.check();
+      return backend.screenshot(maxSide);
     },
 
     async pointer(req: PointerRequest, guard: InputGuard): Promise<void> {
-      return input().pointer(req, guard);
+      return input().pointer(req, watch.guard(guard));
     },
 
     async keys(keys: string[], guard: InputGuard): Promise<void> {
-      return input().keys(keys, guard);
+      return input().keys(keys, watch.guard(guard));
     },
 
     async type(text: string, guard: InputGuard): Promise<void> {
-      return input().type(text, guard);
+      return input().type(text, watch.guard(guard));
     },
 
-    async lastInputAt(): Promise<number | undefined> {
-      if (session.kind === 'none') return undefined;
-      return input().lastInputAt();
-    },
+    personLastSeenAt: () => watch.personLastSeenAt(),
+    showSession: (banner) => watch.show(banner),
+    onPerson: (listener) => watch.onPerson(listener),
 
     async openPermissionSettings(): Promise<void> {
       throw new Error(

@@ -12,7 +12,7 @@ import { type ChatRow, useBatchView, useExperimental, useListViewStore } from '@
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { groupChats } from '../lib/chatGroups.js';
+import { groupChats, liftNeedsYou } from '../lib/chatGroups.js';
 import { useOpenable } from '../lib/useOpenable.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
 
@@ -27,15 +27,16 @@ export function MiniSidebar(): JSX.Element {
   const manualOrder = useUiStore((s) => s.manualOrder);
   const groupSort = useListViewStore((s) => s.groupSort);
   const grouped = useMemo(
-    () => groupChats(chats, { chatSort, groupSort, manualOrder }),
+    () => liftNeedsYou(groupChats(chats, { chatSort, groupSort, manualOrder })),
     [chats, chatSort, groupSort, manualOrder],
   );
-  // Same order as the full sidebar: Manager, pinned, then each project's rows,
+  // Same order as the full sidebar: Manager, Needs you, pinned, then each project's rows,
   // with a hairline between projects.
   const groups: ChatRow[][] = batchRunning
     ? []
     : [
         ...(experimental && grouped.manager ? [[grouped.manager]] : []),
+        ...(grouped.needsYou.length > 0 ? [grouped.needsYou] : []),
         ...(grouped.pinned.length > 0 ? [grouped.pinned] : []),
         ...grouped.folders.map((f) => f.rows),
       ];

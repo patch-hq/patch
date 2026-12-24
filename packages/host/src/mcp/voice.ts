@@ -3,7 +3,7 @@ import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerVoice(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
   server.registerTool(
     'patch_call',
@@ -19,8 +19,7 @@ export function registerVoice(ctx: ToolCtx): void {
         message: z.string().min(1).optional(),
       },
     },
-    async (args) =>
-      run(contract.placeCall, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.placeCall, { body: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -40,8 +39,7 @@ export function registerVoice(ctx: ToolCtx): void {
         message: z.string().min(1).optional(),
       },
     },
-    async (args) =>
-      run(contract.endCall, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.endCall, { body: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -52,7 +50,7 @@ export function registerVoice(ctx: ToolCtx): void {
           "Moves the user's open voice call to another chat, by name or id, with an optional note for that chat.",
       },
       description:
-        "Move the user's open voice call to another chat, as the voice agent's own switch chat does, when the user asks for it (e.g. 'open the mockups chat and switch the call there'). The call carries on in that chat exactly as if the user had opened it. Returns moved:false only when no call is open on this chat. Fails with the reason when the name fits no chat or several, or the chat is on another computer: ask the user which. Both chats get a line saying the call moved. To tell the new chat something as the call arrives (e.g. the user finished a task and wants the manager told), put it in message: it is delivered there as the user's own note and that chat's agent acts on it. With no message that chat's agent is not woken: it only sees a line that the call arrived, with its next turn.",
+        "Move the user's open voice call to another chat, as the voice agent's own switch chat does, when the user asks for it (e.g. 'open the mockups chat and switch the call there'). The call carries on in that chat exactly as if the user had opened it. Returns moved:false only when no call is open on this chat. Fails with the reason, leaving the call where it is, when the name fits no chat or several (ask the user which) or the chat's computer is offline (tell the user). Both chats get a line saying the call moved. To tell the new chat something as the call arrives (e.g. the user finished a task and wants the manager told), put it in message: it is delivered there as the user's own note and that chat's agent acts on it. With no message that chat's agent is not woken: it only sees a line that the call arrived, with its next turn.",
       inputSchema: {
         chat: z.string().min(1).describe('The chat to move the call to: its name or id.'),
         message: z
@@ -67,8 +65,7 @@ export function registerVoice(ctx: ToolCtx): void {
           .describe('Chat whose call to move; defaults to this chat.'),
       },
     },
-    async (args) =>
-      run(contract.switchCall, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.switchCall, { body: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -92,7 +89,6 @@ export function registerVoice(ctx: ToolCtx): void {
           .describe('Chat whose call to play into; defaults to this chat.'),
       },
     },
-    async (args) =>
-      run(contract.playCallAudio, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.playCallAudio, { body: definedOnly({ ...args }) }),
   );
 }

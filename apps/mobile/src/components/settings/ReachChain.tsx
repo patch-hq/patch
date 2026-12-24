@@ -27,9 +27,10 @@ function stateText(state: NodeState): string {
 function reportOf(chain: Chain): string {
   const nodes = [chain.phone, chain.server, ...chain.hosts];
   const build = mobileBuildInfo();
-  return [`Patch ${build.version}`, ...nodes.map((n) => `${n.label}: ${stateText(n.state)}`)].join(
-    '\n',
-  );
+  return [
+    `Patch ${build.version}`,
+    ...nodes.flatMap((n) => (n.label === null ? [] : [`${n.label}: ${stateText(n.state)}`])),
+  ].join('\n');
 }
 
 function Node({ label, state }: { label: string; state: NodeState }): React.ReactElement {
@@ -84,9 +85,9 @@ export function ReachChain(): React.ReactElement {
     <View style={{ gap: space.sm }}>
       {result === null ? <Spinner color={colors.ink3} /> : null}
       {result?.kind === 'chain'
-        ? [result.phone, result.server, ...result.hosts].map((n) => (
-            <Node key={n.id} label={n.label} state={n.state} />
-          ))
+        ? [result.phone, result.server, ...result.hosts].map((n) =>
+            n.label === null ? null : <Node key={n.id} label={n.label} state={n.state} />,
+          )
         : null}
       <ButtonRow>
         <SettingsButton

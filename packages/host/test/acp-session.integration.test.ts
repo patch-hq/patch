@@ -49,7 +49,7 @@ beforeEach(() => {
     },
   };
   const registry = new AcpRegistry({
-    providerKey: () => undefined,
+    providerKey: async () => undefined,
     baseEnv: () => ({ ...process.env, FAKE_ACP_STATE: state, FAKE_ACP_LOG: agentLog }),
     scratchDir: join(root, 'scratch'),
     clientVersion: '1.0.0',
@@ -120,6 +120,7 @@ const spec: SessionSpec = {
   settingSources: undefined,
   effort: undefined,
   agent: 'fake',
+  controlContract: 2,
 };
 
 function newSeen() {
@@ -182,6 +183,12 @@ function chat(ledger: Ledger, seen: ReturnType<typeof newSeen>, attach?: { consu
 const ledgerAt = (): Ledger => new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
 
 describe('a chat session over a real runner and an ACP agent', () => {
+  it('does not start in an untrusted folder, and says why', async () => {
+    await expect(
+      backend.openChatSession({ ...runOptions(), settingSources: ['user'] }),
+    ).rejects.toThrow('not a trusted folder');
+  });
+
   it('holds a burst of three and sends them one prompt after another, in one process, settling once', async () => {
     const ledger = ledgerAt();
     const seen = newSeen();

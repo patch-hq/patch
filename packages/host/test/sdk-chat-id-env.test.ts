@@ -15,7 +15,10 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   },
 }));
 
-async function envFor(chatId: string | undefined): Promise<Record<string, string | undefined>> {
+async function optionsFor(
+  chatId: string | undefined,
+  chatToken?: string,
+): Promise<Record<string, unknown>> {
   queryCalls.length = 0;
   const { createRealSdkBackend } = await import('../src/sdkBackend.js');
   const backend = createRealSdkBackend();
@@ -25,11 +28,17 @@ async function envFor(chatId: string | undefined): Promise<Record<string, string
     abortController: new AbortController(),
     oauthAccessToken: 'tok',
     ...(chatId !== undefined ? { chatId } : {}),
+    ...(chatToken !== undefined
+      ? { chatToken, mcpServer: { command: 'node', args: ['mcp.js'], env: {} } }
+      : {}),
   })) {
     void _;
   }
-  return queryCalls[0]!.options.env as Record<string, string | undefined>;
+  return queryCalls[0]!.options;
 }
+
+const envFor = async (chatId: string | undefined): Promise<Record<string, string | undefined>> =>
+  (await optionsFor(chatId)).env as Record<string, string | undefined>;
 
 describe('the chat id reaches the chat’s own tools', () => {
   it('sets PATCH_CHAT_ID in the SDK env when the run belongs to a chat', async () => {
@@ -44,6 +53,23 @@ describe('the chat id reaches the chat’s own tools', () => {
     } finally {
       if (prev === undefined) delete process.env.PATCH_CHAT_ID;
       else process.env.PATCH_CHAT_ID = prev;
+    }
+  });
+
+  it('puts the chat token in the agent’s environment and nowhere in its MCP config', async () => {
+    const options = await optionsFor('01CHAT', 'chat.01CHAT.mac');
+    expect((options.env as Record<string, string>).PATCH_CHAT_BEARER).toBe('chat.01CHAT.mac');
+    expect(JSON.stringify(options.mcpServers)).not.toContain('chat.01CHAT.mac');
+  });
+
+  it('does not leak a stale PATCH_CHAT_BEARER into a run with no chat', async () => {
+    const prev = process.env.PATCH_CHAT_BEARER;
+    process.env.PATCH_CHAT_BEARER = 'from-elsewhere';
+    try {
+      expect((await envFor(undefined)).PATCH_CHAT_BEARER).toBeUndefined();
+    } finally {
+      if (prev === undefined) delete process.env.PATCH_CHAT_BEARER;
+      else process.env.PATCH_CHAT_BEARER = prev;
     }
   });
 });

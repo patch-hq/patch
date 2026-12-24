@@ -182,10 +182,10 @@ function HookEditor({
     [projects],
   );
 
-  const hostOptions = Object.values(hosts).map((h) => ({
-    value: h.hostId,
-    label: hostNameOf(h, h.hostId),
-  }));
+  const hostOptions = Object.values(hosts).flatMap((h) => {
+    const label = hostNameOf(h);
+    return label === null ? [] : [{ value: h.hostId, label }];
+  });
   const chatList = Object.values(chats).filter((c) => !isReservedSpecialThread(c.chatId));
   const folderOptions = [
     ...new Set([...folders, ...chatList.map((c) => c.folder).filter((f) => !isJunkFolder(f))]),

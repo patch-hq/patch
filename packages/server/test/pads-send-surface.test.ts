@@ -14,6 +14,7 @@ import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { padWriteUrl } from './helpers/pad-write-url.js';
 import { actAsPadSurface } from './helpers/pad-surface.js';
 
 const FORGED_BATCH = 'abcdef012345';
@@ -39,6 +40,12 @@ describe('a pad is sent by the surface framing its editor', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-test',
@@ -79,7 +86,8 @@ describe('a pad is sent by the surface framing its editor', () => {
             e.type === 'patch.pad.response' && e.requestId === requestId,
         );
     await expect.poll(response).toBeDefined();
-    const frameUrl = `${base}${(response()!.result as { frameUrl: string }).frameUrl}`;
+    const { id } = response()!.result as { id: string };
+    const frameUrl = `${base}${await padWriteUrl(built.app, bearer, id)}`;
     const change = await fetch(`${frameUrl}api/changes`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -139,10 +147,8 @@ describe('a pad is sent by the surface framing its editor', () => {
     const page = await (await browser.newContext()).newPage();
     await page.goto(frameUrl);
     await expect.poll(() => page.locator('#count').textContent()).toBe('1');
-    expect(await page.locator('#send').isDisabled()).toBe(true);
-    expect(await page.locator('#send').getAttribute('title')).toBe(
-      'Sending needs the Patch app, up to date',
-    );
+    await page.locator('#send').click();
+    await expect.poll(() => page.locator('#toast').textContent()).toBe('Update Patch to send');
     await page.context().close();
   }, 60_000);
 });

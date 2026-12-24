@@ -35,7 +35,11 @@ export function lastRequest(
     headers: Object.fromEntries(
       Object.entries(req.headers).map(([k, v]) => [k, hidden.has(k) ? MASK : v]),
     ),
-    body: text.slice(0, BODY_KEEP),
+    // A refused handshake carries the secret its sender offered: kept for nobody.
+    body:
+      verdict && !verdict.ok && verdict.rejection.code === 'handshake-closed'
+        ? MASK
+        : text.slice(0, BODY_KEEP),
     ...(text.length > BODY_KEEP ? { bodyTruncated: true } : {}),
     ...(verdict && !verdict.ok && verdict.signature ? { signature: verdict.signature } : {}),
   };

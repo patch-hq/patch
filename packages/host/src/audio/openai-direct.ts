@@ -11,6 +11,7 @@
 // cost. Interruption, truncation and echo cancellation are the provider's and
 // the browser's own.
 
+import { requireKey, type KeySource } from './keySource.js';
 import type {
   AudioDirectErrorEvent,
   AudioDirectToolCallEvent,
@@ -39,7 +40,7 @@ export interface OpenAIDirectDeps extends CallDeps {
   /** How it sounds, as `session` fields (`soundConfig` of the OpenAI engine description). */
   soundConfig?: Record<string, unknown>;
   /** The account's OpenAI Realtime key. It never leaves the host. */
-  apiKey: string;
+  apiKey: KeySource;
   model: string;
   voice?: string;
   transcribeModel?: string;
@@ -126,7 +127,7 @@ class OpenAIDirectAdapter implements EngineAdapter {
     const res = await (this.deps.fetchImpl ?? fetch)(this.deps.secretsUrl ?? CLIENT_SECRETS_URL, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${this.deps.apiKey}`,
+        authorization: `Bearer ${await requireKey(this.deps.apiKey, 'OpenAI')}`,
         'content-type': 'application/json',
       },
       body: JSON.stringify({
@@ -242,7 +243,7 @@ class OpenAIDirectAdapter implements EngineAdapter {
     if (frame.text !== '') {
       this.host.countTurn();
       // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-      this.deps.link.answerPermission(this.host.call.chatId, frame.text);
+      this.host.answerPermission(frame.text);
     }
     this.releaseHeldReplies();
   }

@@ -105,7 +105,7 @@ const received = (): Array<{ method: string; params: Record<string, any> }> =>
 const methods = (): string[] => received().map((r) => r.method);
 
 const accounts: any = {
-  clientFor: async (id: string) => ({ accountId: id }),
+  chosen: (id: string) => id,
   processClient: async (_id: string, runner?: CodexRunner) => {
     const client = new CodexClient({
       home,
@@ -162,6 +162,7 @@ const spec: SessionSpec = {
   fork: undefined,
   settingSources: undefined,
   effort: undefined,
+  controlContract: 2,
 };
 
 const newSeen = () => ({

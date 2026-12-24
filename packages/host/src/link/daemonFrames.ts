@@ -102,6 +102,23 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
       Object.entries(chatFrames).map(([type, row]) => [type, (e: never) => row(chats, e)]),
     ),
     ...meetingFrames(services),
+    // Not a chat command: the control socket and agents' tools reach those, and only a person may trust.
+    'chat.trust_folder_request': (e, send) => {
+      try {
+        daemon.trustChatFolder(e.chatId);
+      } catch (err) {
+        logger.warn({ chatId: e.chatId, err: String(err) }, 'folder not trusted');
+        send(chatErrorFrame(e.chatId, 'folder_trust_failed', (err as Error).message));
+      }
+    },
+    'chat.untrust_folder_request': (e, send) => {
+      try {
+        daemon.untrustChatFolder(e.chatId);
+      } catch (err) {
+        logger.warn({ chatId: e.chatId, err: String(err) }, 'folder not untrusted');
+        send(chatErrorFrame(e.chatId, 'folder_untrust_failed', (err as Error).message));
+      }
+    },
     'chat.spawn_request': (e, send) => handleSpawnRequest(e, services, send),
     // Taken, not finished: the server's inbox position is acknowledged once the message is accepted.
     'chat.input': (e) => submitWithGoal(daemon, e.goal, chatInputToSendOptions(e)),
@@ -164,6 +181,7 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
     'patch.browser_view.drive': (e) => void browser.viewDrive(e.chatId, e.tabId, e.driver),
     'patch.browser_view.open': (e) => void browser.viewOpen(e.chatId, e.url),
     'patch.browser_view.stop': (e) => void browser.viewStop(e.chatId),
+    'patch.screen_control.drive': (e) => daemon.screen.session.drive(e.chatId, e.action),
     'patch.browser_handoff.input': (e) =>
       void browser.handoff.input(e.chatId, e.handoffId, e.input),
     'patch.browser_handoff.control': (e) =>

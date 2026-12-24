@@ -35,8 +35,8 @@ export function badgeDetail(badge: DisplayBadge, row: ChatRow): string | null {
       : 'Waiting for credit';
   }
   if (badge === 'away') {
-    if (status?.state === 'queued_offline') return 'Message waiting for the host';
-    return status?.away === 'restarting' ? 'Host restarting' : 'Host offline';
+    const away = chatStatusLabel(status);
+    return away?.kind === 'updating' || away?.kind === 'offline' ? away.text : null;
   }
   return null;
 }

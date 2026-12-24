@@ -10,21 +10,12 @@ export const SendToBody = z
     voicePrefix: z.string().optional(),
     goal: z.string().min(1).optional(),
     confirmArchived: z.boolean().optional(),
-    // Always baked in by the MCP child from its own PATCH_CHAT_ID, never an agent-supplied
-    // argument: a request without one bypassed the wrapper, and is refused rather than
-    // defaulted to an untraceable reveal.
-    callerChatId: z.string().min(1),
     localId: z.string().min(1).max(128).optional(),
   })
   .strict();
 
-// The MCP child bakes both ids: `patch_send_back` always self-targets the calling branch.
-const SendBackBody = z
-  .object({
-    chatId: z.string().min(1),
-    branchId: z.string().min(1),
-  })
-  .strict();
+// `patch_send_back` acts on the calling chat's own branch, which its tools server knows from PATCH_BRANCH_ID.
+const SendBackBody = z.object({ branchId: z.string().min(1) }).strict();
 
 const ListChatsQuery = z
   .object({
@@ -34,8 +25,6 @@ const ListChatsQuery = z
     limit: z.coerce.number().int().positive().optional(),
     hidden: z.enum(['true', 'false']).optional(),
     jobs: z.enum(['true', 'false']).optional(),
-    /** The calling chat, when there is one (the CLI in a terminal has none). */
-    callerChatId: z.string().min(1).optional(),
   })
   .strict();
 
@@ -44,7 +33,6 @@ const HostLogQuery = z
     host: z.string().min(1).optional(),
     chatId: z.string().min(1).optional(),
     lines: z.coerce.number().int().positive().max(2000).optional(),
-    callerChatId: z.string().min(1),
   })
   .strict();
 
@@ -52,7 +40,6 @@ const SearchChatsQuery = z
   .object({
     query: z.string().min(1),
     limit: z.coerce.number().int().positive().max(100).optional(),
-    callerChatId: z.string().min(1),
   })
   .strict();
 
@@ -70,7 +57,6 @@ const ActivityQuery = z
       .optional(),
     sessionsCursor: z.coerce.number().int().nonnegative().optional(),
     limit: z.coerce.number().int().positive().optional(),
-    callerChatId: z.string().min(1),
   })
   .strict();
 
@@ -79,7 +65,6 @@ const HistoryQuery = z
   .object({
     fromSeq: z.coerce.number().int().nonnegative().optional(),
     limit: z.coerce.number().int().positive().optional(),
-    callerChatId: z.string().min(1).optional(),
   })
   .strict();
 
@@ -117,7 +102,6 @@ export const SnoozeBody = z
   .object({
     /** An ISO 8601 date-time with its offset, or null to unsnooze. */
     until: z.string().datetime({ offset: true }).nullable(),
-    callerChatId: z.string().min(1),
   })
   .strict();
 
@@ -133,7 +117,7 @@ export const peek = route({
   method: 'GET',
   path: '/internal/peek/:id',
   params: z.object({ id: z.string() }),
-  query: z.object({ limit: z.string().optional(), callerChatId: z.string().optional() }),
+  query: z.object({ limit: z.string().optional() }),
   result: z.object({
     chat_state: z.unknown(),
     events: z.array(z.unknown()),

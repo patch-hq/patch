@@ -8,6 +8,7 @@ import { filesApi } from './files.js';
 import { glanceApi } from './glance.js';
 import { hostsApi } from './hosts.js';
 import { jobsApi } from './jobs.js';
+import { mediaApi } from './media.js';
 import { padsApi } from './pads.js';
 import { reportsApi } from './reports.js';
 import { settingsApi } from './settings.js';
@@ -23,6 +24,7 @@ export const api = {
   ...glanceApi,
   ...hostsApi,
   ...jobsApi,
+  ...mediaApi,
   ...padsApi,
   ...reportsApi,
   ...settingsApi,

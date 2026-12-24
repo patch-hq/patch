@@ -70,6 +70,56 @@ describe('Settings → Computer use (phone)', () => {
     expect(queryHost(r.root, byTestId('computer-use-active'))).toBeNull();
   });
 
+  it('says You have control of the computer after a take over', async () => {
+    vi.mocked(api.computerUse)
+      .mockReset()
+      .mockResolvedValue({
+        hosts: [
+          {
+            hostId: 'd1',
+            name: 'Mac',
+            tabs: 0,
+            screen: {
+              platform: 'darwin',
+              mode: 'enabled',
+              reach: 'full',
+              active: true,
+              driver: 'user',
+            },
+          },
+        ],
+      } as never);
+    const r = await mount();
+    expect(textOf(findHost(r.root, byTestId('computer-use-active')))).toContain(
+      'You have control of Mac',
+    );
+  });
+
+  it('shows the active banner with no driver line from a host that does not report one', async () => {
+    vi.mocked(api.computerUse)
+      .mockReset()
+      .mockResolvedValue({
+        hosts: [
+          {
+            hostId: 'd1',
+            name: 'Mac',
+            tabs: 0,
+            screen: {
+              platform: 'darwin',
+              mode: 'enabled',
+              reach: 'full',
+              active: true,
+              actionLabel: 'Clicking',
+            },
+          },
+        ],
+      } as never);
+    const r = await mount();
+    const banner = textOf(findHost(r.root, byTestId('computer-use-active')));
+    expect(banner).toContain('Patch is using Mac right now');
+    expect(banner).not.toContain('You have control');
+  });
+
   it('shows a host that did not answer as unchecked, not idle', async () => {
     vi.mocked(api.computerUse)
       .mockReset()

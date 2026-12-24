@@ -5,7 +5,11 @@ import { normalizeTypedPath, pathErrorText } from '../files/typedPath.js';
 import { flushFilesOnLeave } from '../files/flushOnLeave.js';
 import { FileStatus } from '../files/FileStatus.js';
 import { remove, rename } from '../files/explorer/rowActions.js';
+import { markUnsavedFiles } from '../files/unsavedMarks.js';
+import { tabsOf } from '../model/select.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { single } from './layoutFixtures.js';
 
 const created: { doc: string; destroy: ReturnType<typeof vi.fn> }[] = [];
 vi.mock('@patch/editor', () => ({
@@ -98,11 +102,15 @@ describe('FileStatus', () => {
     expect(screen.queryByTestId('file-keep-mine')).toBeNull();
     rerender(
       <FileStatus
-        file={held({ conflict: { content: 'theirs', version: 'v2' } })}
+        file={held({
+          saveError: 'Changed on disk',
+          conflict: { content: 'theirs', version: 'v2' },
+        })}
         cursor={{ line: 1, col: 1 }}
         language="Text"
       />,
     );
+    expect(screen.getByTestId('file-save-state').textContent).toMatch(/^Changed on disk/);
     act(() => screen.getByTestId('file-keep-mine').click());
     expect(keep).toHaveBeenCalledWith(H, P);
     keep.mockRestore();
@@ -131,32 +139,13 @@ describe('FileEditor', () => {
         [fileKey(H, P)]: { ...s.files[fileKey(H, P)]!, dirty: true, draft: 'mine' },
       },
     }));
-    render(<FileEditor hostId={H} path={P} line={undefined} tabId="t1" focused={false} />);
+    render(<FileEditor hostId={H} path={P} line={undefined} focused={false} />);
     await act(async () => {});
     expect(created[0]?.doc).toBe('mine');
   });
 
-  it('counts a conflict as unsaved on the tab', async () => {
-    await store().open(H, P);
-    useFilesStore.setState((s) => ({
-      files: {
-        ...s.files,
-        [fileKey(H, P)]: {
-          ...s.files[fileKey(H, P)]!,
-          dirty: true,
-          conflict: { content: 'theirs', version: 'v2' },
-        },
-      },
-    }));
-    const { useLayoutStore } = await import('../stores/layoutStore.js');
-    const setDirty = vi.spyOn(useLayoutStore.getState(), 'setDirty');
-    render(<FileEditor hostId={H} path={P} line={undefined} tabId="t1" focused={false} />);
-    await act(async () => {});
-    expect(setDirty).toHaveBeenCalledWith('t1', true);
-  });
-
   it('reads the file again if its entry goes while the editor is mounted', async () => {
-    render(<FileEditor hostId={H} path={P} line={undefined} tabId="t1" focused={false} />);
+    render(<FileEditor hostId={H} path={P} line={undefined} focused={false} />);
     await act(async () => {});
     expect(store().files[fileKey(H, P)]).toBeDefined();
     const reads = vi.mocked(api.hostFileRead).mock.calls.length;
@@ -164,6 +153,65 @@ describe('FileEditor', () => {
     await act(async () => {});
     expect(vi.mocked(api.hostFileRead).mock.calls.length).toBe(reads + 1);
     expect(store().files[fileKey(H, P)]).toBeDefined();
+  });
+});
+
+describe('the unsaved mark', () => {
+  const layout = () => useLayoutStore.getState();
+  let stop: () => void;
+  beforeEach(async () => {
+    store()._reset();
+    layout().load(
+      single([
+        { kind: 'chat', chatId: 'c1' },
+        { kind: 'file', hostId: H, path: P },
+      ]),
+    );
+    vi.spyOn(api, 'hostFileRead').mockResolvedValue({
+      path: P,
+      content: 'disk',
+      size: 4,
+      version: 'v1',
+    });
+    await store().open(H, P);
+    stop = markUnsavedFiles();
+  });
+  afterEach(() => {
+    stop();
+    vi.restoreAllMocks();
+  });
+  const set = (over: Partial<FileState>): void =>
+    useFilesStore.setState({ files: { [fileKey(H, P)]: held(over) } });
+  const marked = () => tabsOf(layout()).find((t) => t.ref.kind === 'file')?.dirty ?? false;
+
+  it('is on the tab while a save has failed or the disk differs, with no editor mounted', () => {
+    expect(marked()).toBe(false);
+    set({ saveError: 'disk full' });
+    expect(marked()).toBe(true);
+    set({ conflict: { content: 'theirs', version: 'v2' } });
+    expect(marked()).toBe(true);
+    set({ dirty: false });
+    expect(marked()).toBe(false);
+  });
+
+  it('Discard drops the text; declining keeps the tab and the text', async () => {
+    set({ saveError: 'disk full', draft: 'mine' });
+    const confirm = vi.spyOn(useUiStore.getState(), 'confirm').mockResolvedValue(false);
+    await layout().closeTab('w1-t1');
+    expect(marked()).toBe(true);
+    expect(store().files[fileKey(H, P)]?.draft).toBe('mine');
+    confirm.mockResolvedValue(true);
+    await layout().closeTab('w1-t1');
+    expect(tabsOf(layout())).toHaveLength(1);
+    expect(store().files[fileKey(H, P)]).toBeUndefined();
+  });
+
+  it('Discard keeps the text while another tab still shows the file', async () => {
+    layout().place({ kind: 'file', hostId: H, path: P }, 'group');
+    set({ saveError: 'disk full', draft: 'mine' });
+    vi.spyOn(useUiStore.getState(), 'confirm').mockResolvedValue(true);
+    await layout().closeTab('w1-t1');
+    expect(store().files[fileKey(H, P)]?.draft).toBe('mine');
   });
 });
 
@@ -187,8 +235,11 @@ describe('rename and delete from the tree', () => {
       .mockResolvedValue({ path: '/p/b.md', size: 6, version: 'v2' });
     await store().open(H, P);
     store().edit(H, P, () => 'edited');
+    write.mockRejectedValueOnce(new Error('disk full'));
     await rename(H, P);
-    expect(write).toHaveBeenCalledWith(H, {
+    // Saved where it is before the rename; what that could not save goes along and is tried again there.
+    expect(write.mock.calls.map(([, body]) => body.path)).toEqual([P, '/p/b.md']);
+    expect(write).toHaveBeenLastCalledWith(H, {
       path: '/p/b.md',
       content: 'edited',
       baseVersion: 'v1',

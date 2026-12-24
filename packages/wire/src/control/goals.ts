@@ -1,10 +1,9 @@
 import { z } from 'zod';
 import { route } from './route.js';
 
-/** The MCP child bakes `chatId` from PATCH_CHAT_ID, so a tool call only ever acts on its OWN chat. A goal with `items` is a checklist; the host gives every goal and item its id. */
+/** A goal is set on, and read from, the calling chat. A goal with `items` is a checklist; the host gives every goal and item its id. */
 const GoalSetBody = z
   .object({
-    chatId: z.string().min(1),
     goals: z
       .array(
         z
@@ -31,6 +30,5 @@ export const goalSet = route({
 export const goalGet = route({
   method: 'GET',
   path: '/internal/goal',
-  query: z.object({ chatId: z.string() }),
   result: answer,
 });

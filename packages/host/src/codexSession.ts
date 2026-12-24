@@ -55,6 +55,8 @@ export interface CodexSessionDeps {
   threadId: string;
   chatId: string | undefined;
   cwd: string;
+  /** Where the skill catalogue is read from; undefined: the user's own skills only. */
+  skillFolder: string | undefined;
   /** What Codex is called for the model the chat runs; absent for the account's default. */
   model: string | undefined;
   permissionMode: SdkRunOptions['permissionMode'];
@@ -198,7 +200,7 @@ export class CodexSession implements ProviderSession {
   private async startTurn(message: SessionMessage): Promise<void> {
     const turn = newTurn();
     this.turn = turn;
-    const catalogue = skillCatalogueText(discoverSkills(this.deps.cwd));
+    const catalogue = skillCatalogueText(discoverSkills(this.deps.skillFolder));
     const started = await this.deps.client.request('turn/start', {
       threadId: this.deps.threadId,
       clientUserMessageId: message.uuid,

@@ -97,7 +97,7 @@ const WHY: Record<(typeof UPDATE_CODES)[number], string> = {
   service: 'the service manager refused the restart',
   installer: 'the installer failed',
   interrupted: 'the update was interrupted',
-  probation: 'the new build did not stay up and was rolled back',
+  probation: 'the new build did not start, so the old one was put back',
   call: 'held by a call that has not ended',
 };
 

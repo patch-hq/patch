@@ -8,12 +8,10 @@ import {
 } from '../decisions.js';
 import { route } from './route.js';
 
-const caller = { callerChatId: z.string().min(1) };
-
 export const decide = route({
   method: 'POST',
   path: '/internal/decide',
-  body: z.object({ cards: DecisionCardsInput, ...caller }).strict(),
+  body: z.object({ cards: DecisionCardsInput }).strict(),
   result: z.object({
     ok: z.boolean(),
     ids: z.array(z.string()),
@@ -23,7 +21,7 @@ export const decide = route({
 export const decisions = route({
   method: 'POST',
   path: '/internal/decisions',
-  body: z.object({ withdraw: z.array(z.string().min(1)).max(50).optional(), ...caller }).strict(),
+  body: z.object({ withdraw: z.array(z.string().min(1)).max(50).optional() }).strict(),
   result: z.object({
     decisions: z.array(
       z.object({
@@ -57,7 +55,6 @@ export const offerFeature = route({
     .object({
       feature: z.enum(FEATURE_OFFER_KEYS),
       reason: z.string().min(1).max(DECISION_LIMITS.context),
-      ...caller,
     })
     .strict(),
   result: z.object({

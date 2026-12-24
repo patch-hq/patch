@@ -112,6 +112,12 @@ describe('WS hub auth gate', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
 
+    registry.upsertSurface({
+      surfaceId: 'srf-expired',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-expired',
@@ -173,6 +179,12 @@ describe('WS hub auth gate', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
     const foreign = generateUserKeypair(() => new Uint8Array(32).fill(11));
+    registry.upsertSurface({
+      surfaceId: 'srf-who',
+      surfaceKind: 'mobile',
+      label: 'phone',
+      issuedAt: 1,
+    });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: foreign.privateKey,
       surfaceId: 'srf-who',
@@ -217,7 +229,7 @@ describe('WS hub auth gate', () => {
       label: 'browser',
       issuedAt: 1,
     });
-    registry.revoke('srf-revoked-control');
+    registry.revokeSurface('srf-revoked-control');
 
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
@@ -248,7 +260,7 @@ describe('WS hub auth gate', () => {
       label: 'browser',
       issuedAt: 1,
     });
-    registry.revoke('srf-revoked');
+    registry.revokeSurface('srf-revoked');
 
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
@@ -446,6 +458,7 @@ describe('WS hub relay', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(34));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.setDaemonKey({ hostId: 'd1', publicKey: 'pk-d1', issuedAt: 1 });
     const h = await startServer({ registry });
     try {
       const client = await makeAuthedClient(h, user, 'srf-attacker');
@@ -467,12 +480,25 @@ describe('WS hub relay', () => {
         revealTarget: true,
         source,
       });
+      client.send({
+        type: 'patch.spawn',
+        sourceChatId: 'chat_payments',
+        hostId: 'd1',
+        folder: '/w',
+        prompt: 'spoof',
+        requestId: 'r-2',
+        source,
+      });
       await new Promise((r) => setTimeout(r, 100));
       const sent = h.hostLink.sent
         .map((s) => s.event as { type: string; source?: unknown })
-        .filter((e) => e.type === 'chat.input' || e.type === 'patch.send_to');
-      expect(sent.map((e) => e.type).sort()).toEqual(['chat.input', 'patch.send_to']);
-      expect(sent.map((e) => e.source)).toEqual([undefined, undefined]);
+        .filter((e) => ['chat.input', 'patch.send_to', 'patch.spawn'].includes(e.type));
+      expect(sent.map((e) => e.type).sort()).toEqual([
+        'chat.input',
+        'patch.send_to',
+        'patch.spawn',
+      ]);
+      expect(sent.map((e) => e.source)).toEqual([undefined, undefined, undefined]);
       await client.close();
     } finally {
       await h.close();
@@ -709,7 +735,7 @@ describe('WS hub relay', () => {
         permissionMode: 'auto',
         lastUpdated: 2,
       });
-      await h.hostLink.emit(turnStarted('chat-1'));
+      await h.hostLink.emit(turnStarted('chat-1', undefined, 'd1'));
       await new Promise((r) => setTimeout(r, 50));
       expect(seen).toEqual(['idle', 'running']);
       await c.close();
@@ -1187,10 +1213,10 @@ describe('WS hub relay', () => {
     }
   });
 
-  it('relays chat.spawned enriched with jobId for a job-spawned chat (spec/14 § Sidebar — Automations)', async () => {
-    // The Automations sidebar group must go `working` the instant a job's
-    // spawn round-trips — that means the LIVE `chat.spawned` frame, not just
-    // a later REST refetch, needs to carry the jobId.
+  it('relays chat.spawned enriched with jobId for a job-spawned chat (spec/08 § Action)', async () => {
+    // A surface filtering by job must see a run the instant its spawn
+    // round-trips — that means the LIVE `chat.spawned` frame, not just a
+    // later REST refetch, needs to carry the jobId.
     const user = generateUserKeypair(() => new Uint8Array(32).fill(77));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
@@ -1470,7 +1496,7 @@ describe('WS hub relay', () => {
       // Victim must receive auth.revoked and the registry must mark it revoked.
       const ev = await revokedEvent;
       expect(ev.type).toBe('auth.revoked');
-      expect(h.registry.isRevoked('srf-victim')).toBe(true);
+      expect(h.registry.isSurfaceRevoked('srf-victim')).toBe(true);
 
       // And the live socket must be torn down — no longer in the hub.
       await new Promise((r) => setTimeout(r, 50));
@@ -1796,7 +1822,7 @@ describe('WS hub host gate', () => {
   it('rejects a revoked host and emits auth.revoked', async () => {
     const { registry, user } = bootstrappedRegistry(65);
     registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
-    registry.revoke('daemon-1');
+    registry.revokeHost('daemon-1');
 
     const h = await startRealServer(registry);
     try {
@@ -2101,7 +2127,7 @@ describe('WS hub host gate', () => {
         payload: { id: 'daemon-1' },
       });
       expect(res.statusCode).toBe(200);
-      expect(h.registry.isRevoked('daemon-1')).toBe(true);
+      expect(h.registry.isHostRevoked('daemon-1')).toBe(true);
       await closed; // live socket severed
 
       // A subsequent host hello is rejected.

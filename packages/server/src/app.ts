@@ -23,7 +23,6 @@ import { buildRehome } from './areas/rehome.js';
 import { buildNotificationsArea } from './areas/notifications.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
-import { buildBackupArea } from './areas/backup.js';
 import { buildServerInfoArea } from './areas/server-info.js';
 import { buildUpdatesArea } from './areas/updates.js';
 import { buildVoiceArea } from './areas/voice.js';
@@ -245,8 +244,8 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   });
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
-  buildServerInfoArea(app, core, buildBackupArea(app, core, settings, notifications.notify));
-  const voice = buildVoiceArea(app, opts, core, { devices });
+  buildServerInfoArea(app, core);
+  const voice = buildVoiceArea(app, opts, core, { devices, hub });
   buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts, rehome });
   buildAccountsArea(app, opts, core, { settings });
   const issueFiler = buildSupportArea(app, core, logging, {
@@ -258,6 +257,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
     settings,
     devices,
+    voice,
     notifications,
     downloadsDir: downloads.dir,
     rehome,

@@ -22,6 +22,8 @@ function asJob(s: Subscription): Job {
     ownerChatId: s.chatId,
     subscription: true,
     ...(s.expiresAt !== undefined ? { expiresAt: s.expiresAt } : {}),
+    ...(s.outsideAccess !== undefined ? { outsideAccess: s.outsideAccess } : {}),
+    ...(s.restricted ? { restricted: s.restricted } : {}),
     createdAt: s.createdAt,
     updatedAt: s.createdAt,
   } as Job;
@@ -43,16 +45,22 @@ export function withSubscriptionJobs<T extends JobsInterface & AddressBook>(stor
               filter: body.filter ?? null,
               line: body.name,
               expiresAt: body.expiresAt,
+              restricted: body.restricted,
             }),
           ),
-    patch: (id, body: JobPatchBody) => {
+    patch: (id, body: JobPatchBody, by) => {
       const s = sub(id);
-      if (!s) return store.patch(id, body);
+      if (!s) return store.patch(id, body, by);
       return asJob(
-        store.resubscribe(s, {
-          ...(typeof body.filter === 'string' ? { filter: body.filter } : {}),
-          ...(body.name !== undefined ? { line: body.name } : {}),
-        }),
+        store.resubscribe(
+          s,
+          {
+            ...(typeof body.filter === 'string' ? { filter: body.filter } : {}),
+            ...(body.name !== undefined ? { line: body.name } : {}),
+            restricted: body.restricted,
+          },
+          by,
+        ),
       );
     },
     delete: (id) => (sub(id) ? store.unsubscribe(id) : store.delete(id)),

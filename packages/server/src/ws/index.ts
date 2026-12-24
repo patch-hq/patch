@@ -1,3 +1,6 @@
+import { makeRefuseAway } from '../host-away-refusal.js';
+import { RESTRICTING_PROTOCOL } from '../jobs/outside-access.js';
+import { reachGate } from '../reach-gate.js';
 import type { Peer } from '../edge/index.js';
 import type WebSocket from 'ws';
 import type { SurfaceConnections } from '../areas/connections.js';
@@ -12,6 +15,7 @@ import { HostReports } from './host-reports.js';
 import { authenticate } from './hello.js';
 import { ChatHistory } from './history.js';
 import { CallRelay } from './call-relay.js';
+import { CallSwitcher } from './call-switch.js';
 import { fanOutStoreChanges } from './store-fanout.js';
 import { SurfaceFrames } from './surface-frames/index.js';
 import { TerminalRoutes } from './terminal-routes.js';
@@ -44,8 +48,19 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     connections,
     ...(deps.serverVersion ? { serverVersion: deps.serverVersion } : {}),
   });
-  const calls = new CallRelay({
+  const refuseAway = makeRefuseAway(registry, chatState);
+  const calls: CallRelay = new CallRelay({
     logger,
+    switchTo: (surface, to) => {
+      callSwitcher.fromSurface(surface, to).catch((err: Error) => {
+        logger.error({ err: err.message, ...to }, 'calls: a move failed');
+        connections.sendToSurface(surface.surfaceId, {
+          type: 'call.refused',
+          ...to,
+          message: 'Something went wrong on the Patch server, so the call stays where it is.',
+        });
+      });
+    },
     sendToAll: (event) => connections.sendToAll(event),
     onMissed: (record) => deps.onCallMissed?.(record),
     onRingEnded: (record) => deps.onCallRingEnded?.(record),
@@ -53,6 +68,19 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     hostOfChat: async (chatId) => (await chatState.open(chatId))?.hostId,
     onRecordsChanged: () => connections.surfaceCalls.recordsChanged(),
     ...(deps.callsPath !== undefined ? { path: deps.callsPath } : {}),
+  });
+  const callSwitcher = new CallSwitcher({
+    logger,
+    calls,
+    chat: async (chatId) => await chatState.open(chatId),
+    isOnline: (hostId) => hostLink.isOnline(hostId),
+    callMoves: (hostId) => reports.callMoves(hostId),
+    restricts: (hostId) => (hostLink.protocolOf(hostId) ?? 0) >= RESTRICTING_PROTOCOL,
+    gate: reachGate(chatState, deps.agentsControlChats),
+    hostLabel: (hostId) => registry.hostLabel(hostId),
+    refuseAway,
+    sendToHost: (hostId, event) => hostLink.sendTo(hostId, 'server', event),
+    sendToSurface: (surfaceId, event) => connections.sendToSurface(surfaceId, event),
   });
   connections.surfaceCalls.readRecordsFrom(() => calls.records());
   const terminals = new TerminalRoutes({ connections, lossWindowMs: deps.terminalLossWindowMs });
@@ -90,6 +118,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     ingest: deps.ingest,
     presence: hostPresence,
     calls,
+    callSwitcher,
     reports,
     terminals,
     history,
@@ -98,6 +127,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   const surfaceFrames = new SurfaceFrames({
     logger,
     registry,
+    refuseAway,
     presence,
     activity: deps.activity,
     speechEngines: deps.speechEngines,
@@ -109,6 +139,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     composerDrafts: deps.composerDrafts,
     onUserInput: deps.onUserInput,
     onChatOpened: deps.onChatOpened,
+    voiceTrustedDevices: deps.voiceTrustedDevices ?? (() => []),
     serverQueue: deps.serverQueue,
     connections,
     hostPresence,

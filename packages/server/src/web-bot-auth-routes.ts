@@ -113,7 +113,7 @@ export function registerWebBotAuthRoutes(
     settings: () => SharedSettings;
   },
 ): void {
-  const unsubscribe = opts.hostLink.onEvent((event, fromHostId) => {
+  const unsubscribe = opts.hostLink.onEvent((event) => {
     if (event.type !== 'web_bot_auth.sign_request') return;
     const reply = (
       outcome:
@@ -126,13 +126,6 @@ export function registerWebBotAuthRoutes(
         requestId: event.requestId,
         ...outcome,
       });
-    if (fromHostId !== event.hostId) {
-      reply({
-        ok: false,
-        error: { code: 'wrong_host', message: 'signing request names a different host' },
-      });
-      return;
-    }
     try {
       const target = new URL(`https://${event.authority}`);
       if (target.host !== event.authority || target.pathname !== '/') {

@@ -9,6 +9,7 @@ import type { JSX } from 'react';
 import { useRef, useState } from 'react';
 import { screenAddress } from '@patch/wire/device-control';
 import { api } from '../api/rest.js';
+import { VoiceTrustRow } from '../routes/settings/VoiceTrust.js';
 import { COPY_FAILED, useCopy } from '../lib/useCopy.js';
 import { serverOrigin } from '../lib/serverOrigin.js';
 
@@ -17,6 +18,7 @@ export function AddDevice({ onClose }: { onClose: () => void }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [surfaceId, setSurfaceId] = useState<string | null>(null);
   const server = serverOrigin();
   const id = 'screen';
 
@@ -26,6 +28,7 @@ export function AddDevice({ onClose }: { onClose: () => void }): JSX.Element {
     try {
       const res = await api.addDevice('screen', label.trim());
       setToken(res.token);
+      setSurfaceId(res.surfaceId);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -78,6 +81,7 @@ export function AddDevice({ onClose }: { onClose: () => void }): JSX.Element {
           <p className="set-sub">
             Open this address on the screen. It is shown only now, and it is the screen&apos;s key.
           </p>
+          {surfaceId === null ? null : <VoiceTrustRow surfaceId={surfaceId} />}
           <code className="set-code" data-testid="screen-address" ref={copyRef}>
             {secret}
           </code>

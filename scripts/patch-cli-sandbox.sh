@@ -24,7 +24,6 @@ HOME_DIR="$DATA_DIR/home"
 CLI_HOME="$DATA_DIR/cli-home"
 SERVER_PORT=3100
 DAEMON_HEALTHZ_PORT=3111
-DAEMON_AUDIO_PORT=3113
 PID_FILE="$DATA_DIR/.pids"
 SERVER_LOG="/tmp/patch-cli-sandbox-server.log"
 HOST_LOG="/tmp/patch-cli-sandbox-daemon.log"
@@ -62,12 +61,13 @@ up() {
   # mint a surface credential (bootstraps the singleton account on first run)
   pnpm --filter @patch/server fixtures:mint-surface-jwt \
     --account dev --surface cli-sandbox-1 --kind web \
-    --data-dir "$DATA_DIR" --ttl 86400 --output "$DATA_DIR/.web-credential.json" >/dev/null
+    --data-dir "$DATA_DIR" --keypair "$DATA_DIR/.user-keypair.json" \
+    --ttl 86400 --output "$DATA_DIR/.web-credential.json" >/dev/null
   JWT="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('$DATA_DIR/.web-credential.json','utf8')).credential)")"
 
   # register the host key (must exist before the server boots)
   pnpm --filter @patch/server fixtures:mint-daemon-key \
-    --data-dir "$DATA_DIR" --patch-home "$HOME_DIR" \
+    --data-dir "$DATA_DIR" --keypair "$DATA_DIR/.user-keypair.json" --patch-home "$HOME_DIR" \
     --daemon-id cli-sandbox-daemon --label cli-sandbox >/dev/null
 
   # CLI config home for REST mode (UDS mode is the default below)
@@ -91,7 +91,6 @@ up() {
     PATCH_SERVER_URL="http://127.0.0.1:$SERVER_PORT" \
     PATCH_HOST_LOCAL_KEY=dev-local-key \
     PATCH_DAEMON_HEALTHZ_PORT="$DAEMON_HEALTHZ_PORT" \
-    PATCH_DAEMON_AUDIO_PORT="$DAEMON_AUDIO_PORT" \
     PATCH_MOCK_TURN_DELAY_MS=1500 \
     SDK_BACKEND=mock KOKORO_BACKEND=mock \
     nohup pnpm --filter @patch/host dev > "$HOST_LOG" 2>&1 &

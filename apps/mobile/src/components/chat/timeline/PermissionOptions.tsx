@@ -1,12 +1,6 @@
 import React from 'react';
 import { TextInput, View } from 'react-native';
-import {
-  type ChatEventEntry,
-  hostNameOf,
-  permissionResponses,
-  useChatStore,
-  usePresenceStore,
-} from '@patch/client';
+import { type ChatEventEntry, useHostName, permissionResponses, useChatStore } from '@patch/client';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
@@ -49,7 +43,7 @@ export function PermissionOptions({
   const bypass = useChatStore((s) => s.chats[chatId]?.permissionMode === 'bypassPermissions');
   // The host's computer-use gates store their third answer for the whole host, not the session.
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
-  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId).trim());
+  const hostName = useHostName(hostId);
   const storedForHost = entry.tool !== undefined && HOST_STORED_TOOLS.has(entry.tool);
   if (denying) {
     return (

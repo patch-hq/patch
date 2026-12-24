@@ -112,7 +112,7 @@ export function buildMemoriesArea(app: FastifyInstance, core: CoreArea): MemoryS
   );
   app.delete<ById>(
     '/api/memories/:id',
-    called<ById>(async (req, reply) => {
+    authed<ById>(registry, async (req, reply) => {
       const change = store.delete(req.params.id);
       if (!change) return reply.code(404).send({ error: 'not_found', message: 'no such memory' });
       changed([change]);

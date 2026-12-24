@@ -97,7 +97,7 @@ test('a newcomer’s app: Manager says what it is, and nothing empty or unexplai
   // A fresh install: every cold-storage section empty, and no chats yet but
   // the Manager.
   await page.route('**/api/chats/counts', (r) =>
-    r.fulfill({ json: { hidden: 0, archived: 0, snoozed: 0, deleted: 0, automations: 0 } }),
+    r.fulfill({ json: { hidden: 0, archived: 0, snoozed: 0, deleted: 0 } }),
   );
   await page.goto('/app/dev-harness.html?chat=thread_manager');
   await expect(page.getByTestId('sidebar')).toBeVisible();
@@ -119,7 +119,7 @@ test('a newcomer’s app: Manager says what it is, and nothing empty or unexplai
   );
   // Snoozed is the one icon always drawn, even at 0; every other empty section is not.
   await expect(page.getByTestId('snoozed-toggle')).toBeVisible();
-  for (const kind of ['hidden', 'archived', 'deleted', 'automations']) {
+  for (const kind of ['hidden', 'archived', 'deleted']) {
     await expect(page.getByTestId(`${kind}-toggle`)).toHaveCount(0);
   }
   // The pill names the model the Manager starts on, never "Choose a model…".

@@ -12,6 +12,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { DISALLOWED_NATIVE_TOOLS } from '../src/providers/claude/permissions.js';
 import { getPatchToolsPrompt } from '../src/toolsPrompt.js';
+import { testChatToken } from './helpers/controlDeps.js';
 
 // A disallowed tool's exact, case-sensitive name standing alone as a word is
 // always wrong here, full stop — there's no phrasing where naming it helps,
@@ -37,8 +38,7 @@ describe('no patch tool or guidance names a disallowed native tool as something 
   it('holds for every patch_* tool description', async () => {
     const server = buildPatchToolsServer({
       hostSocketPath: '/dev/null',
-      chatId: 'test-chat',
-      localKey: 'test-key',
+      chatToken: testChatToken('test-chat'),
     });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 'test', version: '0.0.0' });

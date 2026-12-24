@@ -10,8 +10,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { ScreenMode, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
+import { chatAtRest } from '../src/session/settle.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testChatToken, testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
@@ -24,10 +25,14 @@ const LOCAL_KEY = 'test-local-key';
 const silent = pino({ level: 'silent' });
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
-function driver(reach: 'full' | 'controls' = 'full'): ScreenDriver & { pressed: string[] } {
+function driver(
+  reach: 'full' | 'controls' = 'full',
+): ScreenDriver & { pressed: string[]; shown: Array<{ title: string } | null> } {
   const pressed: string[] = [];
+  const shown: Array<{ title: string } | null> = [];
   return {
     pressed,
+    shown,
     probe: async () => ({
       reach,
       ...(reach === 'controls' ? { reason: 'No display attached' } : {}),
@@ -53,7 +58,9 @@ function driver(reach: 'full' | 'controls' = 'full'): ScreenDriver & { pressed: 
     pointer: async () => undefined,
     keys: async () => undefined,
     type: async () => undefined,
-    lastInputAt: async () => 0,
+    personLastSeenAt: async () => 0,
+    showSession: async (b) => void shown.push(b),
+    onPerson: () => undefined,
     openPermissionSettings: async () => undefined,
     requestPermission: async () => undefined,
     forget: () => undefined,
@@ -93,7 +100,10 @@ async function setup(opts: { mode: ScreenMode; reach?: 'full' | 'controls' }) {
     testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: new MemoryJobsStore() }),
   );
   await app.listen({ path: socketPath });
-  const server = buildPatchToolsServer({ hostSocketPath: socketPath, chatId, localKey: LOCAL_KEY });
+  const server = buildPatchToolsServer({
+    hostSocketPath: socketPath,
+    chatToken: testChatToken(chatId),
+  });
   const [clientT, serverT] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0.0.0' });
   await Promise.all([server.connect(serverT), client.connect(clientT)]);
@@ -118,7 +128,7 @@ async function setup(opts: { mode: ScreenMode; reach?: 'full' | 'controls' }) {
   // The other screen tools are listed once the entry tool has answered, as for an agent.
   await call('patch_screen_status');
   events.length = 0;
-  return { daemon, events, d, call, mode: () => mode };
+  return { daemon, events, d, call, chatId, home, mode: () => mode };
 }
 
 describe('screen control tools', () => {
@@ -188,5 +198,104 @@ describe('screen control tools', () => {
       platform: process.platform,
     });
     expect(daemon.screen.stop()).toBe(false);
+  });
+
+  it('chat.state carries the session while the chat has it, and null once it ends', async () => {
+    const { call, daemon, events, chatId } = await setup({ mode: 'enabled' });
+    await call('patch_screen_look');
+    const states = () =>
+      events.filter(
+        (e) => e.type === 'chat.state' && (e as unknown as { chatId: string }).chatId === chatId,
+      ) as unknown as Array<{ screen?: { driver: string; action?: string } | null }>;
+    expect(states().at(-1)?.screen).toMatchObject({
+      driver: 'agent',
+      action: 'Reading the front app',
+    });
+    daemon.screen.session.drive(chatId, 'stop');
+    expect(states().at(-1)?.screen).toBeNull();
+    // A state built afresh, as on a host reconnect, says the same.
+    expect(daemon.stateEvent.build(chatId)).toMatchObject({ screen: null });
+  });
+
+  it('a Stop holds against an agent’s or a wake’s message and is lifted by a person’s', async () => {
+    const { call, daemon, chatId, home } = await setup({ mode: 'enabled' });
+    await call('patch_screen_look');
+    daemon.screen.session.drive(chatId, 'stop');
+    const stopped = await call('patch_screen_look');
+    expect(stopped.isError).toBe(true);
+    expect(stopped.text).toMatch(/screen_stopped|pressed Stop/);
+
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'wake up',
+      localId: 'L-wake',
+      origin: 'machine',
+    });
+    await tick();
+    expect((await call('patch_screen_look')).isError).toBe(true);
+
+    // The Stop is on the chat's own record, so a host that restarts still holds it.
+    expect(createMetaStore(home).read(chatId)?.screenStopped).toBe(true);
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'carry on',
+      localId: 'L-carry',
+      fromUser: true,
+    });
+    await tick();
+    expect((await call('patch_screen_look')).isError).toBe(false);
+    expect(createMetaStore(home).read(chatId)?.screenStopped).toBe(false);
+  });
+
+  it('a subagent’s chat holds the session like any chat: shown, stoppable, ended at rest', async () => {
+    const { daemon, events, chatId } = await setup({ mode: 'enabled' });
+    const folder = daemon.chatState.require(chatId).folder;
+    const sub = await daemon.spawner.spawn({
+      folder,
+      prompt: 'hi',
+      subagent: { parentChatId: chatId, label: 'worker' },
+    });
+    await tick();
+    await daemon.screen.look(sub, {});
+    const last = () =>
+      (
+        events.filter(
+          (e) => e.type === 'chat.state' && (e as unknown as { chatId: string }).chatId === sub,
+        ) as unknown as Array<{ screen?: unknown }>
+      ).at(-1)?.screen;
+    expect(last()).toMatchObject({ driver: 'agent' });
+    // Its parent does not have it.
+    expect(daemon.screen.session.viewOf(chatId)).toBeUndefined();
+    daemon.screen.session.drive(sub, 'stop');
+    expect(last()).toBeNull();
+    await expect(daemon.screen.look(sub, {})).rejects.toThrow(/Stop/);
+    await daemon.intake.sendInput({
+      chatId: sub,
+      message: 'go on',
+      localId: 'L-go',
+      fromUser: true,
+    });
+    await tick();
+    await daemon.screen.look(sub, {});
+    // The turn above came to rest before this call began its session; it ends when the chat next rests.
+    chatAtRest(daemon, sub);
+    expect(daemon.screen.session.viewOf(sub)).toBeUndefined();
+  });
+
+  it('an unnamed chat’s banner reads "New chat"', async () => {
+    const { daemon, d, chatId } = await setup({ mode: 'enabled' });
+    const folder = daemon.chatState.require(chatId).folder;
+    const fresh = await daemon.spawner.spawn({ folder });
+    expect(daemon.chatState.get(fresh)?.name).toBeNull();
+    await daemon.screen.look(fresh, {});
+    expect(d.shown).toEqual([{ driver: 'agent', title: 'New chat' }]);
+  });
+
+  it('archiving a chat ends its screen session', async () => {
+    const { call, daemon, chatId } = await setup({ mode: 'enabled' });
+    await call('patch_screen_look');
+    expect(daemon.screen.session.viewOf(chatId)).toBeDefined();
+    await daemon.lifecycle.setArchived(chatId, true);
+    expect(daemon.screen.session.viewOf(chatId)).toBeUndefined();
   });
 });

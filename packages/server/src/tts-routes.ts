@@ -1,17 +1,18 @@
-// Read aloud with an AI voice (spec/07):
+// Read aloud (spec/07 § Read aloud):
 //
 //   POST /api/chats/:chatId/tts   { text }   ->   audio/wav
 //
-// The host that owns the chat speaks the text with its own voice engine
-// (Kokoro or ElevenLabs, as Settings chose) and the clip comes back here to be
-// played by the phone, so reading aloud never uses the phone's basic voice.
+// One host speaks the text in the account's voice: the chat's own when it can,
+// else any online one that can, so one download of Kokoro reads for every chat.
 //
-// NO FALLBACK: an offline host is a 503, a timeout a 504, an engine that is not
-// ready a 503, any other failure a 502. Never an empty clip.
+// NO FALLBACK: no host that can speak is a 503, a timeout a 504, an engine that
+// is not ready a 503, any other failure a 502. Never an empty clip, and never
+// another voice.
 
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import { TTS_CLIP_MAX_CHARS, type WireEvent } from '@patch/wire';
+import { TTS_CLIP_MAX_CHARS, type AuthOkHost, type WireEvent } from '@patch/wire';
+import { hostCanSpeak } from '@patch/wire/audio';
 import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
@@ -22,6 +23,8 @@ export interface TtsRoutesDeps {
   logger: Logger;
   roster: Roster;
   hostLink: HostLink;
+  /** Every registered host and what it last reported. */
+  hosts: () => AuthOkHost[];
   registry: Registry;
   idGenerator: () => string;
 }
@@ -31,6 +34,12 @@ const BRIDGE_SURFACE_ID = 'tts-bridge';
 export const TTS_TIMEOUT_MS = 90_000;
 
 type Response = Extract<WireEvent, { type: 'patch.tts.response' }>;
+
+/** The host that speaks for a chat, or undefined when none online can. A host that has not reported is asked: it knows. */
+function speakerFor(chatHostId: string, hosts: AuthOkHost[]): string | undefined {
+  const able = hosts.filter((h) => h.online && (h.host === null || hostCanSpeak(h.host)));
+  return (able.find((h) => h.hostId === chatHostId) ?? able.find((h) => h.host !== null))?.hostId;
+}
 
 export function registerTtsRoutes(app: FastifyInstance, deps: TtsRoutesDeps): void {
   const pending = new Map<
@@ -73,11 +82,20 @@ export function registerTtsRoutes(app: FastifyInstance, deps: TtsRoutesDeps): vo
             .code(404)
             .send({ error: 'chat_not_found', message: `chat not found: ${chatId}` });
         }
-        const hostId = chat.hostId;
-        if (!deps.hostLink.isOnline(hostId)) {
-          return reply
-            .code(503)
-            .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
+        const hosts = deps.hosts();
+        const hostId = speakerFor(chat.hostId, hosts);
+        if (hostId === undefined) {
+          const downloading = hosts.find(
+            (h) =>
+              h.online &&
+              h.host?.components.some((c) => c.id === 'kokoro' && c.state === 'downloading'),
+          )?.host;
+          return reply.code(503).send({
+            error: 'voice_unavailable',
+            message: downloading
+              ? `Your voice is still downloading to ${downloading.hostName}.`
+              : 'No computer that is online has your voice. Choose another in Settings → Read aloud, or bring one that has it online.',
+          });
         }
         const requestId = deps.idGenerator();
         const result = await new Promise<Response | 'timeout'>((resolve) => {
@@ -95,14 +113,22 @@ export function registerTtsRoutes(app: FastifyInstance, deps: TtsRoutesDeps): vo
         });
         if (result === 'timeout') {
           deps.logger.warn({ chatId, hostId }, 'tts: host did not answer in time');
-          return reply
-            .code(504)
-            .send({ error: 'host_timeout', message: `${hostId} did not answer in time` });
+          return reply.code(504).send({
+            error: 'host_timeout',
+            message: 'The computer reading aloud did not answer in time',
+          });
         }
         if (!result.ok || result.data === undefined) {
           const code = result.error?.code ?? 'internal';
+          if (code === 'unavailable') {
+            const at = hosts.find((h) => h.hostId === hostId)?.host?.hostName ?? 'that computer';
+            return reply.code(503).send({
+              error: code,
+              message: `Your voice is not ready on ${at}. Settings → Read aloud shows what it needs.`,
+            });
+          }
           return reply
-            .code(code === 'unavailable' ? 503 : 502)
+            .code(502)
             .send({ error: code, message: result.error?.message ?? 'read aloud failed' });
         }
         return serveContent(reply, {

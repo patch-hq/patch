@@ -17,7 +17,12 @@ import {
 } from '@patch/relay';
 import { RelayHost, type RelayHostLogger, type RelayHostStatus } from '@patch/relay/host';
 import type { PairingRelay } from '@patch/wire';
-import { RELAY_MARKER } from './edge/index.js';
+import {
+  onSignIn,
+  RELAY_DEVICE_HEADER,
+  RELAY_MARKER,
+  RELAY_SIGN_IN_DEADLINE_MS,
+} from './edge/index.js';
 import type { SealedStore } from './sealed-store.js';
 import { RELAY_KEY } from './server-secrets.js';
 
@@ -44,6 +49,7 @@ export function loadIdentity(secrets: SealedStore): ServerIdentity {
 export class RelayService {
   private readonly identity: ServerIdentity;
   private host: RelayHost | null = null;
+  private unlisten: (() => void) | null = null;
 
   constructor(private readonly opts: RelayServiceOptions) {
     if (!/^wss?:\/\//.test(opts.url)) {
@@ -73,17 +79,23 @@ export class RelayService {
   /** Begin holding the channel. `target` is where this server listens, as this host reaches it. */
   start(target: string): void {
     if (this.host) return;
-    this.host = new RelayHost({
+    const host = new RelayHost({
       relayUrl: this.opts.url,
       identity: this.identity,
       target,
       relayedHeader: RELAY_MARKER,
+      deviceHeader: RELAY_DEVICE_HEADER,
+      limits: { signInMs: RELAY_SIGN_IN_DEADLINE_MS },
       ...(this.opts.logger ? { logger: this.opts.logger } : {}),
     });
-    this.host.start();
+    this.unlisten = onSignIn((device) => host.signedIn(device));
+    this.host = host;
+    host.start();
   }
 
   stop(): void {
+    this.unlisten?.();
+    this.unlisten = null;
     this.host?.stop();
     this.host = null;
   }

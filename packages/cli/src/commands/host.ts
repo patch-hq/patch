@@ -94,7 +94,7 @@ export function registerHostCommands(program: Command): void {
         if (t.kind !== 'uds') {
           throw new Error(
             'host clean operates on the host box and requires the local host socket ' +
-              '(PATCH_HOST_SOCKET + PATCH_HOST_LOCAL_KEY); not available in remote/REST mode',
+              'and its local.key, on the computer the host runs on; not available in remote/REST mode',
           );
         }
         const res = await t.call(hostClean, {});

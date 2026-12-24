@@ -2,18 +2,19 @@
 // (src/host-lockstep.ts): staging, and the live hello path sending
 // `host.update` to a host that is too old.
 
-import { MIN_SUPPORTED_HOST_VERSION } from '@patch/wire';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { MIN_SUPPORTED_HOST_VERSION, type WireEvent } from '@patch/wire';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { Writable } from 'node:stream';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { generateUserKeypair, mintDaemonKey } from '@patch/auth';
+import { generateUserKeypair, mintDaemonKey, mintSurfaceCredential } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { hostStageTarget } from '../src/host-lockstep.js';
+import { UpdateControl } from '../src/update-control.js';
 import { VERSION } from '../src/version.js';
 
 describe('hostStageTarget', () => {
@@ -94,6 +95,9 @@ describe('host hello brings a stale host in step', () => {
   ): Promise<{
     frames: string[];
     recheck: () => void;
+    /** The host's own report, as it sends after connecting. */
+    report: (over?: Record<string, unknown>) => Promise<void>;
+    updateEverything: () => Promise<number>;
     close: () => Promise<void>;
   }> {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(90));
@@ -101,6 +105,7 @@ describe('host hello brings a stale host in step', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
     registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
+    registry.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'web', issuedAt: 1 });
     const logger = logLines
       ? {
           level: 'info',
@@ -112,7 +117,11 @@ describe('host hello brings a stale host in step', () => {
           }),
         }
       : false;
-    const built = await buildAll({ logger, registry });
+    const built = await buildAll({
+      logger,
+      registry,
+      updateControl: new UpdateControl({ dataDir: dir }),
+    });
     await built.app.listen({ port: 0, host: '127.0.0.1' });
     const addr = built.app.server.address() as AddressInfo;
     const daemonKey = await mintDaemonKey({
@@ -136,6 +145,58 @@ describe('host hello brings a stale host in step', () => {
     return {
       frames,
       recheck: () => built.wsHub.recheckHostVersions(),
+      report: async (over = {}) => {
+        daemon.send({
+          type: 'host.host',
+          hostId: 'daemon-1',
+          hostName: 'mac',
+          platform: 'darwin',
+          arch: 'arm64',
+          hostVersion: clientVersion,
+          updateAvailable: true,
+          voiceLocal: { whisper: false, parakeet: false, kokoro: false },
+          voiceCatalog: {},
+          autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+          permissionModeDefault: 'auto',
+          backends: [],
+          components: [],
+          harnessMemoryEnabled: true,
+          claudeMcp: [],
+          keepAwakeOnAc: false,
+          voiceUsage: {
+            monthUsd: 0,
+            monthCalls: 0,
+            allUsd: 0,
+            allCalls: 0,
+            monthTokens: 0,
+            allTokens: 0,
+            monthSubscriptionTokens: 0,
+            allSubscriptionTokens: 0,
+            monthCredits: 0,
+            allCredits: 0,
+          },
+          questionExpiry: false,
+          questionExpirySeconds: 60,
+          mcpTools: {},
+          ...over,
+        } as WireEvent);
+        await new Promise((r) => setTimeout(r, 100));
+      },
+      updateEverything: async () => {
+        const jwt = await mintSurfaceCredential({
+          userPrivateKey: user.privateKey,
+          surfaceId: 'srf-1',
+          surfaceKind: 'web',
+          label: 'web',
+        });
+        const res = await built.app.inject({
+          method: 'POST',
+          url: '/api/update-all',
+          headers: { authorization: `Bearer ${jwt}` },
+        });
+        await new Promise((r) => setTimeout(r, 100));
+        return res.statusCode;
+      },
       close: async () => {
         await daemon.close();
         await built.app.close();
@@ -195,6 +256,55 @@ describe('host hello brings a stale host in step', () => {
       await new Promise((r) => setTimeout(r, 100));
       expect(c.frames).toEqual([]);
     } finally {
+      await c.close();
+    }
+  });
+
+  it('Update everything tells a host that is behind, whatever the switch says, until it fails or is asked again', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    publish(VERSION);
+    const c = await connectHost(MIN_SUPPORTED_HOST_VERSION, { autoUpdateHosts: false });
+    const nextCheck = async (): Promise<void> => {
+      vi.advanceTimersByTime(30_000);
+      await new Promise((r) => setTimeout(r, 100));
+    };
+    try {
+      await c.report();
+      await nextCheck();
+      expect(c.frames).toEqual([]);
+      expect(await c.updateEverything()).toBe(202);
+      expect(c.frames).toHaveLength(1);
+      await nextCheck();
+      expect(c.frames).toHaveLength(2);
+      await c.report({ updateRefused: 'Update failed: it never became ready' });
+      await nextCheck();
+      await nextCheck();
+      expect(c.frames).toHaveLength(2);
+      await c.updateEverything();
+      expect(c.frames).toHaveLength(3);
+      expect(new Set(c.frames)).toEqual(new Set(['host.update:daemon-1']));
+    } finally {
+      vi.useRealTimers();
+      await c.close();
+    }
+  });
+
+  it('Update everything leaves the hosts until the server has the newest release', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    publish(VERSION);
+    writeFileSync(
+      join(downloads, 'release-available.json'),
+      JSON.stringify({ tag: 'dev-999.0.0', version: '999.0.0', seenAt: '2026-12-24T00:00:00Z' }),
+    );
+    const c = await connectHost(MIN_SUPPORTED_HOST_VERSION, { autoUpdateHosts: false });
+    try {
+      await c.report();
+      expect(await c.updateEverything()).toBe(202);
+      vi.advanceTimersByTime(30_000);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(c.frames.filter((f) => f.startsWith('host.update'))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
       await c.close();
     }
   });

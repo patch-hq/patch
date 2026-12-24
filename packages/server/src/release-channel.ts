@@ -14,9 +14,9 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { RELEASE_REPO } from '@patch/wire';
 
-/** The project's public home on GitHub. */
-export const RELEASE_REPO = 'patch-hq/patch';
+export { RELEASE_REPO };
 
 export const CHANNELS = ['stable', 'dev', 'off'] as const;
 export type FollowedChannel = (typeof CHANNELS)[number];

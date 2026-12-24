@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { socketWsUrl } from './localSocket.js';
 import { ServerApiClient } from './accountsClient.js';
 import { createDarkWake } from './darkWake.js';
+import { FolderTrust } from './folderTrust.js';
 import { relayBridgeEnv, startRelayBridgeFromEnv } from './relayBridge.js';
+import { addBridgeKeyToFetch, bridgeHeaders } from '@patch/wire/bridge-key';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
@@ -22,14 +25,9 @@ import { createMeetings } from './meetingSetup.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 import { HostEnv } from './hostEnv.js';
 import { checkSandbox } from './sandboxState.js';
-import { flipCurrent } from './update/current.js';
 import { UpdateService } from './update/service.js';
 import { SELF_CHECK_FLAG } from './processFlags.js';
-import { recordReady } from './update/probation.js';
-import { WATCHDOG_FLAG, runWatchdog } from './update/watchdog.js';
 
-import { serviceManagerFor } from './installer/artifact.js';
-import { opsFor } from './installer/service/index.js';
 import { ClaudeProvision } from './claudeProvision.js';
 import { createServerLink } from './serverLink.js';
 import { createRecordImports } from './recordImport.js';
@@ -60,12 +58,14 @@ import { installShutdown } from './hostShutdown.js';
 import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createMemorySync, withMemorySync } from './memorySync.js';
+import { ClaudeAccountEnv, withAccountEnv } from './claudeAccountEnv.js';
 import { createHostSettings } from './hostSettings.js';
 import { hostPromptSource, prompts } from './promptStore.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { mcpAppServers } from './mcpServers.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
 import { ProviderKeyStore } from './providerKeys.js';
+import { CredentialBroker } from './credentialBroker.js';
 import { claudeHomeFromProjectsRoot } from './claudeSettings.js';
 import { fileURLToPath } from 'node:url';
 import type { AudioServerHandle } from './audio/server.js';
@@ -78,9 +78,14 @@ import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError } from './audio/chatLookup.js';
 
 export async function main(testHooks?: MainTestHooks): Promise<void> {
+  // A host started from inside a chat must not pass that chat's identity to what it starts for others.
+  delete process.env['PATCH_CHAT_BEARER'];
+  delete process.env['PATCH_CHAT_ID'];
   // A host whose server is reachable only through a relay dials a loopback
   // listener that carries it there; it has to be up before anything dials.
   await startRelayBridgeFromEnv(process.env);
+  // The server address may also be another process's bridge (a host the desktop app installed).
+  addBridgeKeyToFetch(patchHomeFrom(process.env));
   const config = loadConfig({
     speechBackend: new HostStateStore(patchHomeFrom(process.env)).get().speechBackend,
   });
@@ -130,8 +135,10 @@ async function startHost(
     env: process.env,
     relay: relayBridgeEnv(process.env),
   });
-  const { selfHostId, accountPublicKey, daemonKey, localKey } = await pairHost(config, logger, () =>
-    endpoint.http(),
+  const { selfHostId, accountPublicKey, daemonKey, localKey, chatTokenSecret } = await pairHost(
+    config,
+    logger,
+    () => endpoint.http(),
   );
   const serverMove = createServerMove({
     hostId: selfHostId,
@@ -147,6 +154,15 @@ async function startHost(
     send: (event) => link.send(event),
     isLinkOnline: () => greeting.online,
   };
+  // Every credential this host uses is asked for over the link (spec/10 § Credentials on a host).
+  const broker = new CredentialBroker({
+    hostId: selfHostId,
+    send: port.send,
+    isOnline: port.isLinkOnline,
+    logger,
+  });
+  providerKeys.attach((id, use) => broker.get('providerKey', id, use));
+  lifecycle.own('credential asks', 'work', () => broker.close());
   const memories = createMemorySync({
     hostId: selfHostId,
     logger,
@@ -162,10 +178,20 @@ async function startHost(
     emit,
   });
   const { oauth, rawSdkBackend, claudeAccounts, accountState } = booted;
-  const sdkBackend = withMemorySync(booted.sdkBackend, memories, logger);
+  const claudeAccountEnv = new ClaudeAccountEnv();
+  const sdkBackend = withAccountEnv(
+    withMemorySync(booted.sdkBackend, memories, logger),
+    claudeAccountEnv,
+  );
   /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
   const persistedHostState = hostStateStore.get();
+  const metaStore = createMetaStore(config.patchHome);
+  const folderTrust = new FolderTrust(config.patchHome, logger, () => [
+    ...metaStore.list().map((meta) => meta.folder),
+    ...(persistedHostState.folderRoots ?? []),
+    ...(persistedHostState.recentFolders ?? []),
+  ]);
   /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
   const settings = createHostSettings(hostStateStore, config.hostName);
   // Every prompt Patch sends reads the user's edits from these settings, at send time.
@@ -177,9 +203,11 @@ async function startHost(
     lifecycle,
     settings,
     providerKeys,
+    broker,
     claudeAccounts,
     state: accountState,
     sdkBackend,
+    folderTrust,
     claudeHome,
     send: port.send,
     publishHost: () => publishHost(),
@@ -232,6 +260,7 @@ async function startHost(
     logger,
     settings,
     hostState: hostStateStore,
+    folderTrust,
     daemon: () => daemon,
     announce: () => emit(describeHost()),
     rejectionsPath: join(config.patchHome, 'mcp-rejections.json'),
@@ -328,6 +357,7 @@ async function startHost(
     hostId: selfHostId,
     configuredServerUrl: config.configuredServer.http,
     logger,
+    isRestricted: (chatId) => daemon.permissionMode.restrictedNow(chatId),
     ...port,
   });
   const { webBotAuth, peekFromServer, replyFromServer, sendToViaServer } = remote;
@@ -335,7 +365,7 @@ async function startHost(
   // This host's half of the cross-host audio relay: a session tunnelled over the link to the local audio WSS.
   const audioRelayBridge = new AudioRelayBridge({
     logger: logger.child({ component: 'audio-relay-bridge' }),
-    localAudioUrl: `ws://127.0.0.1:${config.audio.port}`,
+    localAudioUrl: socketWsUrl(config.audio.socketPath),
     sender: emit,
   });
   lifecycle.own('audio relay bridge', 'work', () => audioRelayBridge.dispose());
@@ -359,8 +389,6 @@ async function startHost(
     logger,
     lifecycle,
     settings,
-    claudeAccounts,
-    codexAccounts,
     releaseMemory: () => daemon.sessionTurns.releaseMemory(),
     ...port,
   });
@@ -388,6 +416,7 @@ async function startHost(
   });
   const link = createServerLink({
     url: () => endpoint.ws(),
+    dialHeaders: (url) => bridgeHeaders(url, config.patchHome),
     daemonKey,
     outbox: hostOutbox,
     inbox: new InboxCursor(join(config.patchHome, 'inbox.json')),
@@ -397,7 +426,7 @@ async function startHost(
     logger,
     // The server speaks a protocol this build cannot read: fetch the matching build.
     onGreetingUnreadable: () => {
-      void selfUpdate.update().then(
+      void selfUpdate.serverAhead().then(
         (result) =>
           logger.warn(
             { applied: result.applied, deferred: result.deferred, result: result.message },
@@ -410,7 +439,7 @@ async function startHost(
     onServerRestarting: (version) => selfUpdate.swapToStaged(version),
     // The server is ahead of this host: fetch the matching build now, not at the next scheduled check.
     onClientTooOld: (reason) => {
-      void selfUpdate.update().then(
+      void selfUpdate.serverAhead().then(
         (result) =>
           logger.warn(
             { applied: result.applied, deferred: result.deferred, result: result.message, reason },
@@ -421,6 +450,8 @@ async function startHost(
     },
     onAuthed: (send, greeting_) => {
       greeting.onAuthed(send, greeting_);
+      broker.connected();
+      remote.serverMovesCalls(greeting_.callMoves === true);
       selfUpdate.serverRunning(greeting_.serverVersion);
       selfUpdate.checkNow();
       // The network is back for the server, so likely for the providers too.
@@ -455,7 +486,16 @@ async function startHost(
     callFromPreviousRun: (callId) => calls.fromPreviousRun(callId),
     directCallOn: (chatId) => calls.directCallOn(chatId),
     endDirectCall: (callId) => calls.end(callId, 'ended_by_agent'),
-    switchDirectCall: (callId, chatId) => calls.chatSwitched(callId, chatId),
+    switchCall: (req) => remote.switchCallViaServer(req),
+    callRecords: {
+      get: (callId) => calls.get(callId),
+      take: (record, chatId, holder) => calls.take(record, chatId, holder),
+      release: (callId) => {
+        const released = calls.release(callId);
+        if (released !== undefined && lineUp(released)) selfUpdate.callsEnded();
+        return released;
+      },
+    },
     voiceLedger,
     providerKeys,
     notePlanCredits,
@@ -480,7 +520,6 @@ async function startHost(
   }
 
   // 4. Host (chat_state owner).
-  const metaStore = createMetaStore(config.patchHome);
   // The special threads' folders live under the host user's own ~/.patch, never the working directory.
   const hostCwd = config.patchHome;
 
@@ -510,10 +549,12 @@ async function startHost(
     hostId: selfHostId,
     config,
     logger,
+    chatTokenSecret,
     settings,
     harness,
     hostState: hostStateStore,
     metaStore,
+    folderTrust,
     accountService,
     sleepGuard,
     darkWake,
@@ -626,6 +667,7 @@ async function startHost(
   });
 
   const snapshot = createSnapshotHost({
+    claudeAccountEnv,
     hostId: selfHostId,
     logger,
     patchHome: config.patchHome,
@@ -633,6 +675,7 @@ async function startHost(
     settings,
     hostStateStore,
     providerKeys,
+    broker,
     acpAccounts,
     acpRegistry,
     claudeAccounts,
@@ -722,6 +765,8 @@ async function startHost(
     serverAsk,
     sessions,
     snapshot,
+    broker,
+    adoptUsage: (accountId, reading) => claudeAccounts.usage.adopt(accountId, reading),
     audioRelayBridge,
     serverApiClient,
     meetings,
@@ -751,6 +796,7 @@ async function startHost(
     lifecycle,
     settings,
     localKey,
+    chatTokenSecret,
     serverRefusal: () => endpoint.refusal(),
     daemon,
     emit,
@@ -816,7 +862,9 @@ async function startHost(
     dispose: () => boot.dispose(),
   });
   shutdownHook = requestStop;
-  recordReady(config.patchHome, VERSION, (m) => logger.error(m));
+  void selfUpdate
+    .ready()
+    .catch((err: unknown) => logger.error({ err }, 'self-update: ready failed'));
   testHooks?.onReady?.({
     shutdown,
     daemon,
@@ -844,28 +892,7 @@ function isProcessEntrypoint(moduleUrl: string): boolean {
   }
 }
 
-if (isProcessEntrypoint(import.meta.url) && process.argv.includes(WATCHDOG_FLAG)) {
-  // The update watchdog: this same build, run as the judge of the update it just started.
-  const user = homedir();
-  const home = join(process.env['HOME'] ?? user, '.patch');
-  runWatchdog({
-    home,
-    rollBack: async (from) => {
-      flipCurrent(home, from);
-      await opsFor(serviceManagerFor(process.platform)).start({
-        home: user,
-        uid: process.getuid?.() ?? 0,
-      });
-    },
-    log: (line) => console.log(`[update-watchdog] ${new Date().toISOString()} ${line}`),
-  }).then(
-    () => process.exit(0),
-    (err: unknown) => {
-      console.error('[update-watchdog] fatal:', err);
-      process.exit(1);
-    },
-  );
-} else if (isProcessEntrypoint(import.meta.url) && process.argv.includes(SELF_CHECK_FLAG)) {
+if (isProcessEntrypoint(import.meta.url) && process.argv.includes(SELF_CHECK_FLAG)) {
   // Reaching here means every import above loaded: the bundle and the native pieces it needs.
   console.log(`patch host ${VERSION}: self-check ok`);
   process.exit(0);

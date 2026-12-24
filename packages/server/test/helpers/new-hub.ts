@@ -4,7 +4,7 @@ import { DeviceNetworks } from '../../src/device-networks.js';
 import { assembleWsHub, type WsPieces } from '../../src/ws/index.js';
 import type { WsHub, WsHubDeps } from '../../src/ws-hub.js';
 
-type Stored = 'chatState' | 'records' | 'roster';
+type Stored = 'chatState' | 'records' | 'roster' | 'agentsControlChats';
 
 /** What a hub under test is given in place of the stores it never reads: using one fails the test, loudly. */
 const unused = (name: string) =>
@@ -25,6 +25,7 @@ export function newPieces(
     chatState: new LiveChatState({ roster: unused('roster'), logger: given.logger }),
     records: unused('records'),
     roster: unused('roster'),
+    agentsControlChats: () => false,
     ...given,
   };
   const connections = new SurfaceConnections({ logger: deps.logger, presence: deps.presence });

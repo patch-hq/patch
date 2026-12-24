@@ -4,37 +4,27 @@
 import React from 'react';
 import type { AccountChoice } from '@patch/wire';
 import { AnchoredMenu } from './AnchoredMenu';
+import type { PopoverControl } from './ui/Popover';
 import { useUsageRefresh } from '../lib/useAccountChoice';
 import type { AccountUsageRow } from '@patch/wire';
 
-export function AccountMenu({
-  visible,
-  choice,
-  rows,
-  onSelect,
-  onDismiss,
-}: {
-  visible: boolean;
+interface Props {
+  of: PopoverControl;
   choice: AccountChoice;
   rows: readonly AccountUsageRow[];
   /** `null` is Automatic. */
   onSelect: (accountId: string | null) => void;
-  onDismiss: () => void;
-}): React.ReactElement | null {
-  if (!visible) return null;
-  return <AccountMenuItems choice={choice} rows={rows} onSelect={onSelect} onDismiss={onDismiss} />;
 }
 
-function AccountMenuItems({
-  choice,
-  rows,
-  onSelect,
-  onDismiss,
-}: Omit<Parameters<typeof AccountMenu>[0], 'visible'>): React.ReactElement {
+export function AccountMenu(props: Props): React.ReactElement | null {
+  return props.of.isOpen ? <AccountMenuItems {...props} /> : null;
+}
+
+function AccountMenuItems({ of, choice, rows, onSelect }: Props): React.ReactElement {
   useUsageRefresh(rows);
   return (
     <AnchoredMenu
-      visible
+      of={of}
       items={choice.options.map((o) => {
         const detail =
           o.id === null && choice.automaticOn !== undefined && choice.pinned === null
@@ -49,8 +39,6 @@ function AccountMenuItems({
         };
       })}
       onSelect={(id) => onSelect(id === '' ? null : id)}
-      onDismiss={onDismiss}
-      placement="bottom"
     />
   );
 }

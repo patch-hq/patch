@@ -2,10 +2,11 @@
 // needs, Approve also turning Computer use on, the wait on the computer with Open again and
 // Cancel, then Ready.
 
+import { reportHost } from './testUtils/settingsFixtures';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { type ChatEventEntry, useChatStore } from '@patch/client';
+import { type ChatEventEntry, useChatStore, usePresenceStore } from '@patch/client';
 import { ScreenControlPermission } from '../src/components/chat/timeline/ScreenControlPermission';
 import {
   renderRN,
@@ -20,7 +21,8 @@ import '../src/lib/outbox';
 import { api } from '../src/api/rest';
 import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
+const ws = vi.hoisted(() => ({ safeSend: vi.fn(), send: vi.fn() }));
+vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
 vi.mock('../src/lib/permissionDeliveryTracker', () => ({
   permissionResponses: { send: vi.fn() },
 }));
@@ -53,6 +55,7 @@ afterEach(() => {
 });
 
 function seed(entries: ChatEventEntry[], running: boolean): void {
+  reportHost('d1', { hostName: 'Mac' });
   useChatStore.setState((s) => ({
     chats: {
       ...s.chats,
@@ -65,6 +68,15 @@ function seed(entries: ChatEventEntry[], running: boolean): void {
     },
     timelines: { ...s.timelines, [CHAT]: entries },
   }));
+}
+
+function setSession(screen: Record<string, unknown>): void {
+  act(() => {
+    usePresenceStore.setState({ hosts: { d1: { online: true } } } as never);
+    useChatStore.setState((s) => ({
+      chats: { ...s.chats, [CHAT]: { ...s.chats[CHAT]!, screen } as never },
+    }));
+  });
 }
 
 function host(screen: Record<string, unknown>) {
@@ -100,35 +112,18 @@ describe('Screen control card (phone)', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ experimentalComputerUse: true });
   });
 
-  it('waits on the computer with Open again and Cancel, then says Ready', async () => {
+  it('waits on the computer while the session says so, then says Ready', async () => {
     const approved = { ...card, permissionResolved: 'approve' } as ChatEventEntry;
-    const call = {
-      seq: 3,
-      kind: 'tool_call',
-      tool: 'mcp__patch__patch_screen_open',
-      toolArgs: { app: 'Google Chrome' },
-      callId: 'call-open',
-    } as ChatEventEntry;
     vi.mocked(api.computerUse)
       .mockReset()
-      .mockResolvedValue(
-        host({
-          reach: 'none',
-          active: true,
-          chatId: CHAT,
-          actionLabel: 'Waiting for Accessibility',
-          blocked: BLOCKED,
-        }) as never,
-      );
+      .mockResolvedValue(host({ reach: 'none' }) as never);
     vi.mocked(api.openScreenPermission)
       .mockReset()
       .mockResolvedValue({} as never);
-    vi.mocked(api.stopComputerUse)
-      .mockReset()
-      .mockResolvedValue({} as never);
-    seed([approved, call], true);
+    seed([approved], true);
+    setSession({ driver: 'agent', since: 1, waitingFor: BLOCKED });
     const r = await mount(approved);
-    expect(textOf(r.root)).toContain('Waiting for');
+    expect(textOf(r.root)).toContain('Waiting');
     await actAsync(() => {
       findHost(r.root, byTestId('screen-control-open-again')).props['onPress']();
     });
@@ -136,18 +131,32 @@ describe('Screen control card (phone)', () => {
     await actAsync(() => {
       findHost(r.root, byTestId('screen-control-cancel')).props['onPress']();
     });
-    expect(api.stopComputerUse).toHaveBeenCalledWith('d1');
+    expect(ws.send).toHaveBeenCalledWith({
+      type: 'patch.screen_control.drive',
+      chatId: CHAT,
+      action: 'stop',
+    });
+    expect(api.stopComputerUse).not.toHaveBeenCalled();
 
-    vi.mocked(api.computerUse).mockResolvedValue(
-      host({
-        reach: 'full',
-        active: true,
-        chatId: CHAT,
-        actionLabel: 'Opening Google Chrome',
-      }) as never,
-    );
-    await actAsync(() => new Promise((res) => setTimeout(res, 2_200)));
+    setSession({ driver: 'agent', since: 1, action: 'Opening Google Chrome' });
+    await flush();
     expect(textOf(r.root)).toContain('Ready');
     expect(queryHost(r.root, byTestId('screen-control-open-again'))).toBeNull();
+
+    // A person has control: the agent is not carrying on.
+    setSession({ driver: 'user', since: 1 });
+    await flush();
+    expect(textOf(r.root)).toContain('Approved');
+    expect(textOf(r.root)).not.toContain('carrying on');
+  });
+
+  it('asks the host for its status once, not on a poll', async () => {
+    vi.mocked(api.computerUse)
+      .mockReset()
+      .mockResolvedValue(host({ reach: 'none' }) as never);
+    seed([card], false);
+    await mount(card);
+    await actAsync(() => new Promise((res) => setTimeout(res, 2_200)));
+    expect(api.computerUse).toHaveBeenCalledTimes(1);
   });
 });

@@ -21,6 +21,9 @@ import { GateFields } from '../../src/components/jobEditor/GateFields';
 import { IdentityFields } from '../../src/components/jobEditor/IdentityFields';
 import { SectionTitle } from '../../src/components/jobEditor/fields';
 import { TriggerFields } from '../../src/components/jobEditor/TriggerFields';
+import { OutsideAccessRow } from '../../src/components/webhooks/OutsideAccessRow';
+import { refreshJobs, useJobs } from '../../src/lib/useJobs';
+import type { Job } from '@patch/wire/jobs';
 import { confirmDestructive, inform, reportFailure } from '../../src/lib/dialogs';
 
 function Button({
@@ -190,6 +193,7 @@ export default function JobEditor(): React.ReactElement {
         <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxxl }}>
           <IdentityFields draft={draft} update={update} groups={buildGroupOptions(lookups.jobs)} />
           <TriggerFields draft={draft} update={update} choices={{ addresses: lookups.addresses }} />
+          {draft.base ? <JobOutsideAccess jobId={draft.base.id} /> : null}
           <GateFields draft={draft} update={update} />
           <SectionTitle spaced>Action</SectionTitle>
           <ActionTarget draft={draft} update={update} place={where} models={lookups.models} />
@@ -222,4 +226,12 @@ export default function JobEditor(): React.ReactElement {
       )}
     </View>
   );
+}
+
+/** Shown from the saved job: it is changed at once, apart from the draft. */
+function JobOutsideAccess({ jobId }: { jobId: string }): React.ReactElement | null {
+  const { jobs } = useJobs();
+  const job = (jobs as Job[] | undefined)?.find((j) => j.id === jobId);
+  if (!job || job.trigger.type !== 'webhook' || job.action.type === 'script') return null;
+  return <OutsideAccessRow id={job.id} access={job.outsideAccess} changed={refreshJobs} />;
 }

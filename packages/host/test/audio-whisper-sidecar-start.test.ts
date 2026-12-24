@@ -1,16 +1,11 @@
 // A Local call whose speech-to-text sidecar cannot start must fail with the reason
 // within seconds, not wait on a reconnect loop for ever (the host log was the only
-// place the spawn error went). Real child processes; only the port reclaim is
-// stubbed, as it would kill whatever listens on the real sidecar port.
+// place the spawn error went). Real child processes.
 
-import { describe, test, expect, vi } from 'vitest';
+import { describe, test, expect } from 'vitest';
 import pino from 'pino';
 import { createWhisper } from '../src/audio/whisper.js';
-
-vi.mock('../src/audio/sidecarGuard.js', async (orig) => ({
-  ...(await orig<typeof import('../src/audio/sidecarGuard.js')>()),
-  reclaimPort: vi.fn(async () => undefined),
-}));
+import { testSocketPath } from './helpers/audioSocket.js';
 
 const logger = pino({ level: 'silent' });
 const make = (uvPath: string) =>
@@ -20,7 +15,7 @@ const make = (uvPath: string) =>
     localModelPath: '/tmp',
     localSidecarCwd: '/tmp',
     uvPath,
-    localSidecarPort: 59018, // nothing listens here, whatever else runs on this machine
+    localSidecarSocket: testSocketPath('whisper'),
   });
 
 describe('LocalWhisperBackend — the sidecar cannot start', () => {

@@ -11,7 +11,7 @@ import {
   AccountHandover,
 } from './AccountSections';
 import { AcpAccounts, ProviderAccounts } from './ProviderAccounts';
-import { BackgroundAccount, ReadAloudSpeed, SmallJobModels } from './ChatsSection';
+import { BackgroundAccount, SmallJobModels } from './ChatsSection';
 import { ClaudeSettingsJson } from './ClaudeSettingsSection';
 import { ComputerUseList } from './ComputerUseSection';
 import { DeviceLink, DevicesList } from './devices/DevicesList';
@@ -35,11 +35,12 @@ import {
   NotificationsMaster,
 } from './NotificationsSection';
 import { PromptsEditor } from './PromptsPage';
+import { ReadAloudSpeed, ReadAloudVoice } from './ReadAloudRows';
 import { ProviderKeys } from './ProviderKeys';
 import { ProviderOwnSettings } from './ProviderOwnSettings';
 import { ReportProblem } from './ReportProblemSection';
 import { ScreensSection } from './devices/Screens';
-import { ServerBackups, ServerInfoRows } from './ServerSection';
+import { ServerInfoRows } from './ServerSection';
 import { TvSection } from './devices/Tv';
 import { TtsElevenLabsModel, TtsVoice } from './SpokenSpeech';
 import {
@@ -67,7 +68,6 @@ export const CUSTOM_ROWS: { [K in PhoneCustomId]: React.ComponentType } = {
   'model-endpoints': ModelEndpoints,
   'acp-agents': AcpAccounts,
   'server-info': ServerInfoRows,
-  'server-backups': ServerBackups,
   'hosts-list': HostsList,
   'host-add': HostAdd,
   'devices-list': DevicesList,
@@ -83,6 +83,7 @@ export const CUSTOM_ROWS: { [K in PhoneCustomId]: React.ComponentType } = {
   'notifications-os-blocked': NotificationsBlocked,
   'background-account-select': BackgroundAccount,
   'small-job-models-input': SmallJobModels,
+  'read-aloud-voice': ReadAloudVoice,
   'read-aloud-rate': ReadAloudSpeed,
   'memories-browser': MemoriesBrowser,
   'prompts-editor': PromptsEditor,

@@ -4,6 +4,7 @@
 // may act on. A link can open a screen but never act: the screens below are the
 // only ones a link reaches, and none of them does anything until it is touched.
 //
+//   patch:///                      → the app's start (what a launcher open hands over)
 //   patch://home                   → the Chats tab
 //   patch://chats?view=unread      → the Chats tab on its Unread view
 //   patch://chats/<id>             → that chat
@@ -46,6 +47,8 @@ function screenOf(url: string): string | null {
   const [head, arg] = [parsed.hostname ?? '', ...(parsed.path ?? '').split('/')].filter(Boolean);
   const query = parsed.queryParams ?? {};
   switch (head) {
+    case undefined:
+      return '/';
     case 'home':
       return '/(tabs)/chats';
     case 'new-chat':
@@ -76,15 +79,6 @@ export function routeLink(url: string): LinkDecision {
   return route === null
     ? { kind: 'refused', reason: `There is no screen at ${url}` }
     : { kind: 'screen', route };
-}
-
-/** The http(s) page `url` names. Throws the refusal for any other link. */
-export function browserPage(url: string): string {
-  const decision = routeLink(url);
-  if (decision.kind === 'browser') return decision.url;
-  throw new Error(
-    decision.kind === 'refused' ? decision.reason : `Expected a web page, not ${url}`,
-  );
 }
 
 const CHAT_LINK = /^(?:patch:\/\/|\/)chats\/(.+)$/;

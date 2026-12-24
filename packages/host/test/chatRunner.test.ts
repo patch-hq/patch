@@ -3536,8 +3536,9 @@ describe('Host ChatRunner', () => {
     });
 
     it('resumeChat throws ChatNotFoundError when the persisted meta hydrates under a different chatId (data-integrity guard)', async () => {
+      const home = mkdtempSync(join(tmpdir(), 'patch-fake-store-'));
       const fakeMetaStore: MetaStore = {
-        pathFor: () => '/dev/null/unused',
+        pathFor: (id) => join(home, 'chats', id, 'meta.json'),
         list: () => [],
         read: (id) =>
           id === 'requested-id'

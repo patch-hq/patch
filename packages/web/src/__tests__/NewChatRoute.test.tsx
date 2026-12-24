@@ -1416,6 +1416,7 @@ describe('/chats/new', () => {
 
   it("offers a host's own registered roots once it is chosen", async () => {
     usePresenceStore.getState().setHostOnline('d2', true);
+    reportHost('d2', { hostName: 'mac' });
     usePresenceStore.getState().setHostFolders('d2', ['/Users/tom/code'], []);
     useChatStore.setState({ chats: { c1: makeRow('c1', '/home/tom/projects/alpha', 300, 'd1') } });
     stubPickerFetch({ folders: [] });
@@ -1492,6 +1493,7 @@ describe('/chats/new', () => {
 
   it("browses the chosen host's disk, not the one browsed before", async () => {
     usePresenceStore.getState().setHostOnline('d2', true);
+    reportHost('d2', { hostName: 'mac' });
     useChatStore.setState({ chats: { c1: makeRow('c1', '/home/tom/projects/alpha', 300, 'd1') } });
     stubPickerFetch({ folders: [] });
     renderPicker();
@@ -2543,11 +2545,10 @@ describe('/chats/new', () => {
       useChatStore
         .getState()
         .timelines[spawnedId]?.find((e) => e.role === 'user' && e.content === 'with a file');
-    expect(entry()?.upload).toEqual({ done: 0, total: 1, failed: false });
     expect(entry()?.localAttachments).toEqual([{ name: 'a.txt', kind: 'file' }]);
 
     releaseUpload();
-    await waitFor(() => expect(entry()?.upload).toBeUndefined());
+    await waitFor(() => expect(entry()?.localAttachments).toBeUndefined());
     expect(entry()?.attachments).toEqual([
       { id: 'att-x', name: 'a.txt', mimeType: 'text/plain', kind: 'file' },
     ]);

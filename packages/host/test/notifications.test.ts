@@ -9,7 +9,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -20,7 +20,6 @@ import { withSessions } from './support/sessions.js';
 // The control socket is gated as a whole (spec/02 § Control IPC): every
 // route but /healthz needs the host's local key.
 const LOCAL_KEY = 'local-secret';
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 
 const silent = pino({ level: 'silent' });
 
@@ -118,8 +117,8 @@ describe('UDS /internal/notify', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'speakers', message: 'bus delayed', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'speakers', message: 'bus delayed' },
       });
       expect(res.statusCode).toBe(200);
       const notify = upstream.find((e) => e.type === 'notify');
@@ -142,8 +141,8 @@ describe('UDS /internal/notify', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'push', message: 'x', callerChatId: 'nope' },
+        headers: chatAuth('nope'),
+        payload: { channel: 'push', message: 'x' },
       });
       expect(res.statusCode).toBe(404);
     } finally {
@@ -169,12 +168,11 @@ describe('UDS /internal/notify', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
+        headers: chatAuth(chatId),
         payload: {
           channel: 'push',
           message: 'Route ready',
           deepLink: 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
-          callerChatId: chatId,
         },
       });
       expect(res.statusCode).toBe(200);
@@ -206,8 +204,8 @@ describe('UDS /internal/notify', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'push', message: 'x', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'push', message: 'x' },
       });
       expect(res.statusCode).toBe(200);
       const notify = upstream.find((e) => e.type === 'notify') as Record<string, unknown>;
@@ -234,8 +232,8 @@ describe('UDS /internal/call', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: { callerChatId: chatId, message: 'urgent' },
+        headers: chatAuth(chatId),
+        payload: { message: 'urgent' },
       });
       expect(res.statusCode).toBe(200);
       const call = upstream.find((e) => e.type === 'patch.call');
@@ -248,7 +246,7 @@ describe('UDS /internal/call', () => {
   it('uses the explicit chatId when provided', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const callerId = await daemon.spawner.spawn({ folder });
-    const targetId = await daemon.spawner.spawn({ folder });
+    const targetId = await daemon.spawner.spawn({ folder, spawnedByChatId: callerId });
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
@@ -261,8 +259,8 @@ describe('UDS /internal/call', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: { callerChatId: callerId, chatId: targetId },
+        headers: chatAuth(callerId),
+        payload: { chatId: targetId },
       });
       expect(res.statusCode).toBe(200);
       const call = upstream.find((e) => e.type === 'patch.call');
@@ -281,7 +279,7 @@ describe('UDS /internal/call', () => {
         daemon,
         jobs,
         emitWire: (e) => upstream.push(e),
-        interruptOpenCall: (text) => {
+        interruptOpenCall: async (_chatId, text) => {
           spoken.push(text);
           return true;
         },
@@ -292,8 +290,8 @@ describe('UDS /internal/call', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: { callerChatId: chatId, message: 'need a decision' },
+        headers: chatAuth(chatId),
+        payload: { message: 'need a decision' },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { ok: boolean; rang: boolean; message: string };
@@ -322,8 +320,8 @@ describe('UDS /internal/call', () => {
       await app.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: { callerChatId: chatId, message: 'need a decision' },
+        headers: chatAuth(chatId),
+        payload: { message: 'need a decision' },
       });
       expect(upstream.some((e) => e.type === 'patch.call')).toBe(true);
     } finally {

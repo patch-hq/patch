@@ -30,11 +30,12 @@ export type RowInput = Omit<ChatRow, Omittable | 'pendingPermissions' | 'lastSeq
     lastSeq?: number;
   };
 
-export function emptyRow(chatId: string, folder: string): ChatRow {
+/** A row for a chat whose host is known: nothing creates a row without one. */
+export function newRow(chatId: string, hostId: string, folder: string): ChatRow {
   return {
     chatId,
     name: null,
-    hostId: '',
+    hostId,
     folder,
     permissionMode: 'auto',
     status: 'active',
@@ -107,7 +108,7 @@ export function mergeRow(existing: ChatRow, incoming: Partial<ChatRow>): ChatRow
  * older than the row holds does not roll live status back.
  */
 export function mergeSnapshotRow(existing: ChatRow | undefined, r: RowInput): ChatRow {
-  const base = existing ?? emptyRow(r.chatId, r.folder);
+  const base = existing ?? newRow(r.chatId, r.hostId, r.folder);
   const { lastMessagePreview, lastSeq: rosterSeq, ...fields } = r;
   const live = existing !== undefined && existing.lastUpdated > r.lastUpdated;
   // A newer snapshot that no longer says the chat waits on the user means its
@@ -121,9 +122,13 @@ export function mergeSnapshotRow(existing: ChatRow | undefined, r: RowInput): Ch
     ...(live
       ? {
           chatStatus: existing.chatStatus,
+          screen: existing.screen,
+          decisions: existing.decisions,
           permissionMode: existing.permissionMode,
           lastUpdated: existing.lastUpdated,
           hidden: existing.hidden,
+          folderUntrusted: existing.folderUntrusted,
+          folderCanUntrust: existing.folderCanUntrust,
           snoozedUntil: existing.snoozedUntil,
           snoozeRecords: existing.snoozeRecords,
         }
@@ -144,6 +149,7 @@ export function mergeSnapshotRow(existing: ChatRow | undefined, r: RowInput): Ch
 
 /** Row fields `chat.state` carries as-is: omitted keeps the known value, `null` is meaningful. */
 const STATE_PASSTHROUGH = [
+  'hostId',
   'permissionMode',
   'lastUpdated',
   'goalSet',
@@ -156,6 +162,8 @@ const STATE_PASSTHROUGH = [
   'snoozeRecords',
   'runningSince',
   'hidden',
+  'folderUntrusted',
+  'folderCanUntrust',
   'statusSummary',
   'statusItems',
   'statusKind',
@@ -167,6 +175,7 @@ const STATE_PASSTHROUGH = [
   'effort',
   'backgroundTasks',
   'runningAgents',
+  'screen',
   'context',
   'chatStatus',
   'readSeq',

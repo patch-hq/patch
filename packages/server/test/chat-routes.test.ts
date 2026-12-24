@@ -585,11 +585,10 @@ describe('chat REST routes', () => {
       expect(counts.snoozed).toBe(await lengthOf('snoozed=only'));
       expect(counts.hidden).toBe(await lengthOf('hidden=only'));
       expect(counts.deleted).toBe(await lengthOf('deleted=only'));
-      expect(counts.automations).toBe(await lengthOf('automations=only'));
 
       // Pin the absolute values too, so a bug that made BOTH sides equally
       // wrong (e.g. every filter collapsing to the same list) still fails.
-      expect(counts).toEqual({ archived: 2, snoozed: 3, hidden: 0, deleted: 1, automations: 0 });
+      expect(counts).toEqual({ archived: 2, snoozed: 3, hidden: 0, deleted: 1 });
     } finally {
       await built.app.close();
     }
@@ -810,7 +809,7 @@ describe('chat REST routes', () => {
         chatId: 'c-one',
         artifactId: 'a-1',
         title: 'Page',
-        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+        url: '/api/chats/c-one/artifact/a-1',
         path: 'a.html',
         ref: { kind: 'artifact', chatId: 'c-one', artifactId: 'a-1' },
         updatedAt: 10,
@@ -826,7 +825,7 @@ describe('chat REST routes', () => {
       expect(found.statusCode).toBe(200);
       expect(found.json()).toMatchObject({
         artifactId: 'a-1',
-        url: '/api/chats/c-one/artifact/a-1?sig=abc',
+        url: '/api/chats/c-one/artifact/a-1',
       });
       expect((await get('nope')).statusCode).toBe(404);
     } finally {
@@ -1428,7 +1427,7 @@ describe('chat REST routes', () => {
         chatId: 'thread_manager',
         folder: '/m',
       });
-      await hostLink.emit(turnStarted('thread_manager'));
+      await hostLink.emit(turnStarted('thread_manager', undefined, 'd1'));
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/thread_manager/rotate',
@@ -1602,6 +1601,46 @@ describe('chat REST routes', () => {
         });
       expect((await post({ hidden: true, untilComplete: true })).statusCode).toBe(400);
       expect((await post({ hidden: true })).statusCode).toBe(200);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('POST /api/chats/:id/trust-folder forwards the request, and the row mirrors the host', async () => {
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    const headers = { authorization: `Bearer ${jwt}` };
+    const untrusted = async (): Promise<unknown> =>
+      (await built.app.inject({ method: 'GET', url: '/api/chats/c1', headers })).json()
+        .folderUntrusted;
+    try {
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      const state = { type: 'chat.state', chatId: 'c1', permissionMode: 'auto' } as const;
+      await hostLink.emit({ ...state, lastUpdated: 1, folderUntrusted: true });
+      expect(await untrusted()).toBe(true);
+      // A frame that says nothing of it keeps what was known.
+      await hostLink.emit({ ...state, lastUpdated: 2 });
+      expect(await untrusted()).toBe(true);
+
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/trust-folder',
+        headers,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.sent.map((s) => s.event)).toContainEqual({
+        type: 'chat.trust_folder_request',
+        chatId: 'c1',
+      });
+
+      hostLink.send = () => false;
+      const offline = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/trust-folder',
+        headers,
+      });
+      expect(offline.statusCode).toBe(503);
     } finally {
       await built.app.close();
     }
@@ -2487,29 +2526,19 @@ describe('chat REST routes', () => {
       );
       expect(hostLink.sent.find((s) => s.event.type === 'chat.archive_request')).toBeUndefined();
 
-      // Gone from the active list...
-      const activeIds = (
-        (
-          await built.app.inject({
-            method: 'GET',
-            url: '/api/chats',
-            headers: { authorization: `Bearer ${jwt}` },
-          })
-        ).json() as { chats: Array<{ chatId: string }> }
-      ).chats.map((c) => c.chatId);
-      expect(activeIds).not.toContain('c-ordinary');
+      const listed = async (query: string): Promise<string[]> => {
+        const list = await built.app.inject({
+          method: 'GET',
+          url: `/api/chats${query}`,
+          headers: { authorization: `Bearer ${jwt}` },
+        });
+        return (list.json() as { chats: Array<{ chatId: string }> }).chats.map((c) => c.chatId);
+      };
 
-      // ...but present under the Deleted view (recoverable, not hard-removed).
-      const deletedIds = (
-        (
-          await built.app.inject({
-            method: 'GET',
-            url: '/api/chats?deleted=only',
-            headers: { authorization: `Bearer ${jwt}` },
-          })
-        ).json() as { chats: Array<{ chatId: string }> }
-      ).chats.map((c) => c.chatId);
-      expect(deletedIds).toContain('c-ordinary');
+      // Under the Deleted view (recoverable, not hard-removed), and gone from the active list. The row moves
+      // just after the answer.
+      await vi.waitFor(async () => expect(await listed('?deleted=only')).toContain('c-ordinary'));
+      expect(await listed('')).not.toContain('c-ordinary');
 
       // Restore returns it to the active list.
       const restoreRes = await built.app.inject({
@@ -2522,16 +2551,7 @@ describe('chat REST routes', () => {
       expect(
         restoreReq.some((s) => s.event.type === 'chat.delete_request' && s.event.deleted === false),
       ).toBe(true);
-      const activeAfter = (
-        (
-          await built.app.inject({
-            method: 'GET',
-            url: '/api/chats',
-            headers: { authorization: `Bearer ${jwt}` },
-          })
-        ).json() as { chats: Array<{ chatId: string }> }
-      ).chats.map((c) => c.chatId);
-      expect(activeAfter).toContain('c-ordinary');
+      await vi.waitFor(async () => expect(await listed('')).toContain('c-ordinary'));
     } finally {
       await built.app.close();
     }
@@ -2681,7 +2701,7 @@ describe('chat REST routes', () => {
         });
       }
     };
-    const built = await makeApp({ registry, hostLink });
+    const built = await makeApp({ registry, hostLink, spawnErrorWaitMs: 5_000 });
     try {
       const res = await built.app.inject({
         method: 'POST',
@@ -2716,7 +2736,7 @@ describe('chat REST routes', () => {
   it('POST /api/chats with a repeated localId returns the first chat and spawns once', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
+    const built = await makeApp({ registry, hostLink, spawnErrorWaitMs: 5_000 });
     try {
       const post = (localId: string) =>
         built.app.inject({
@@ -3597,7 +3617,7 @@ describe('chat REST routes', () => {
 
   it('requireAuth rejects a revoked surface', async () => {
     const { registry, jwt } = await bootstrap();
-    registry.revoke('srf-rest');
+    registry.revokeSurface('srf-rest');
     const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
     try {
       const res = await built.app.inject({
@@ -3679,24 +3699,18 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('ignores patch.chat_history.response / files.response / skills.response frames with an unmatched requestId', async () => {
+  it('ignores a patch.skills.response with an unmatched requestId', async () => {
     const { registry } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      await hostLink.emit({
-        type: 'patch.chat_history.response',
-        requestId: 'no-such-request-id',
-        ok: true,
-        events: [],
-      });
       await hostLink.emit({
         type: 'patch.skills.response',
         requestId: 'no-such-request-id',
         ok: true,
         skills: [],
       });
-      // Still alive and healthy after three unmatched frames.
+      // Still alive and healthy after the unmatched frame.
       const res = await built.app.inject({ method: 'GET', url: '/api/healthz' });
       expect(res.statusCode).toBe(200);
     } finally {

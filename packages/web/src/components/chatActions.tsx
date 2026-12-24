@@ -14,6 +14,7 @@ import {
   Pin,
   Power,
   ScrollText,
+  ShieldOff,
   Target,
   Volume2,
   Wrench,
@@ -28,9 +29,11 @@ import {
   isHidden,
   isSnoozed,
   useChatStore,
+  useExperimental,
   archiveLosesGoal,
   clearComposerDraft,
   type ChatRow,
+  untrustChatFolder,
 } from '@patch/client';
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -105,6 +108,7 @@ export function useChatMenu(row: ChatRow): {
   const snoozed = isSnoozed(row);
   const ui = useUiStore.getState();
   const editGoal = (): void => ui.openGoalEditor({ chatId });
+  const readAloudOn = useExperimental('experimentalReadAloud');
   const readAll = useReadAloud((s) => s.readAll);
 
   const openThread = (): void => {
@@ -167,6 +171,10 @@ export function useChatMenu(row: ChatRow): {
         void ask('hide', () => api.hideChat(chatId, true));
       },
     },
+    'untrust-folder': {
+      icon: <ShieldOff size={ICON} aria-hidden />,
+      run: () => void untrustChatFolder(chatId),
+    },
     move: { icon: <ArrowRightLeft size={ICON} aria-hidden />, run: () => setDialog('move') },
     delete: { icon: <DeleteIcon size={ICON} />, run: () => void deleteChat(row), danger: true },
   };
@@ -179,7 +187,8 @@ export function useChatMenu(row: ChatRow): {
     disabled: row.disabled ?? false,
     noTasks: row.todos.length === 0,
     hasThreads: branches.length > 0,
-    readAll,
+    ...(readAloudOn ? { readAll } : {}),
+    canUntrustFolder: row.folderCanUntrust === true,
   }).flatMap(({ id, label }) => {
     const action = doing[id];
     return action ? [{ id, label, ...action }] : [];

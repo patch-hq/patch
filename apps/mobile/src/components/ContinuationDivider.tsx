@@ -8,7 +8,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { continuationChange, hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
+import { continuationChange, useChatStore, useHostNames } from '@patch/client';
 import { space, textMin, useTheme } from '../lib/theme';
 
 export function ContinuationDivider({
@@ -24,9 +24,9 @@ export function ContinuationDivider({
   const row = useChatStore((s) => s.chats[chatId]);
   const otherId = edge === 'start' ? row?.continuedFrom : row?.continuedIn;
   const other = useChatStore((s) => (otherId !== undefined ? s.chats[otherId] : undefined));
-  const hosts = usePresenceStore((s) => s.hosts);
+  const hostNames = useHostNames();
   if (!row || otherId === undefined) return null;
-  const hostName = (hostId: string): string => hostNameOf(hosts[hostId], hostId);
+  const hostName = (hostId: string): string | null => hostNames[hostId] ?? null;
   const change =
     edge === 'start'
       ? continuationChange(other, row, hostName)

@@ -1,11 +1,11 @@
 // The sidebar's bottom row of cold-storage icons (spec/14 § Sidebar §6): Hidden,
-// Archived, Snoozed, Deleted and Automations, each opening its view in the main
+// Archived, Snoozed and Deleted, each opening its view in the main
 // panel (spec/14 § Lifecycle views). An icon-only button carries its label and
 // count as its tooltip (spec/14 § Copy). A count not known yet draws no number,
 // never a 0, which would read as an empty section.
 import type { JSX } from 'react';
 import { useSidebarStore } from '../stores/sidebarStore.js';
-import { Archive, Clock, EyeOff, Zap } from 'lucide-react';
+import { Archive, Clock, EyeOff } from 'lucide-react';
 import { SECTION_VIEWS, VIEW_KINDS, type ViewKind } from '@patch/wire';
 import { hrefOf } from '../layout/url.js';
 import { toggleRef } from '../lib/open.js';
@@ -20,7 +20,6 @@ const ICONS: Record<ViewKind, JSX.Element> = {
   archived: <Archive size={18} aria-hidden className="arch-icon" />,
   snoozed: <Clock size={18} aria-hidden className="arch-icon" />,
   deleted: <DeleteIcon size={18} className="arch-icon" />,
-  automations: <Zap size={18} aria-hidden className="arch-icon" />,
 };
 
 function LifecycleIcon({ kind, count }: { kind: ViewKind; count: number | null }): JSX.Element {

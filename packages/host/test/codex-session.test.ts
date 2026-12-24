@@ -36,6 +36,7 @@ function open(over: Partial<CodexSessionDeps> = {}) {
     client: server as never,
     durable: undefined,
     recovered: undefined,
+    skillFolder: cwd,
     threadId: 'th',
     chatId: undefined,
     cwd,

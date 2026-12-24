@@ -341,6 +341,10 @@ export const ChatMeta = z
      * as a "started by" banner.
      */
     spawnedByChatId: z.string().min(1).optional(),
+    /** Outside content created it: its folder's settings are never loaded (spec/08 § Outside content). */
+    restricted: z.literal(true).optional(),
+    /** A restricted turn wrote the todo list: the turns it starts are restricted until it is done. */
+    todosRestricted: z.literal(true).optional(),
     /**
      * ms epoch the chat is snoozed until (spec/04 § Snooze), or `null`/absent
      * when it is not snoozed. Persisted so a snooze survives a host restart —
@@ -349,6 +353,8 @@ export const ChatMeta = z
     snoozedUntil: z.number().int().nullable().optional(),
     /** What each snooze was and what happened in it (spec/04 § Snooze), oldest first. */
     snoozeRecords: z.array(SnoozeRecord).optional(),
+    /** A person pressed Stop on the chat's screen use and has not written to it since (spec/02 § Screen control). */
+    screenStopped: z.boolean().optional(),
     /** What the chat was doing at the last look while snoozed, so a turn finishing is still seen as one after a restart. */
     snoozeActivity: ChatActivity.optional(),
     /**

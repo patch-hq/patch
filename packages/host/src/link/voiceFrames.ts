@@ -13,6 +13,8 @@ import type { HostTtsEngine } from '@patch/wire/direct-call';
 import { costDirectCall } from '../audio/voiceCost.js';
 import type { CallRegistry } from '../calls/callRegistry.js';
 import { CatalogProvider, dictationEngineFor, type DictationEngine } from '@patch/wire/audio';
+import type { CallTakeResponseEvent, PatchCallActionResponseEvent } from '@patch/wire';
+import { runCallAction } from '../calls/callAction.js';
 import { handleVoiceNoteTranscribe, handleTurnCheck } from './voiceRequests.js';
 
 import type { Logger } from 'pino';
@@ -32,7 +34,10 @@ export interface VoiceFramesDeps {
     VoiceHost,
     'speech' | 'ready' | 'catalog' | 'speakerId' | 'recentVoices' | 'loadTurnDetector'
   >;
-  chatVoice: Pick<ChatVoice, 'directCallStarted' | 'directCallEnded' | 'moveCall'>;
+  chatVoice: Pick<
+    ChatVoice,
+    'directCallStarted' | 'directCallEnded' | 'endCall' | 'takeCall' | 'releaseCall'
+  >;
   audioServer: () => AudioServerHandle | undefined;
   calls: Pick<
     CallRegistry,
@@ -66,7 +71,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
         (event, sender) => {
           // A device's cloud speech, on the account's key.
           const deps = {
-            key: (p: 'groq' | 'elevenlabs' | 'openai' | 'deepgram') => providerKeys.get(p),
+            key: (p: 'groq' | 'elevenlabs' | 'openai' | 'deepgram') => providerKeys.source(p),
             ttsBackend: (engine: HostTtsEngine) => voice.ready().tts.backends[engine],
             noSpeechThreshold: () => settings.sttNoSpeechThreshold,
             logprobThreshold: () => settings.sttLogprobThreshold,
@@ -82,10 +87,10 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
       ),
       'patch.voice.direct_speak_cancel': (event) => cancelDirectSpeak(event.requestId),
       'patch.voice.direct_flux_open': (event, sender) =>
-        handleFluxOpen(
+        void handleFluxOpen(
           event,
           {
-            key: () => providerKeys.get('deepgram'),
+            key: () => providerKeys.source('deepgram'),
             callOn: (chatId: string) => d.calls.directCallOn(chatId),
             logger,
           },
@@ -97,7 +102,10 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
       'patch.voice.direct_call_start': (event) => {
         // A direct call opened on its device; a device telling again of a line the host marked lost is no new call.
         if (event.callId !== undefined && !d.calls.directLive(event.callId)) return;
-        directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
+        // A call with a record is found by it, which follows the call to another chat.
+        if (event.callId === undefined) {
+          directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
+        }
         logger.info({ callId: event.callId, chatId: event.chatId }, 'direct call: started');
         chatVoice.directCallStarted({
           chatId: event.chatId,
@@ -170,33 +178,31 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
           logger,
         );
       },
-      'call.command': (event) => {
-        const held = d.calls.snapshot().find((r) => r.callId === event.callId);
-        // The sender's own call moves chats where it is: the live session is the host's to retarget.
-        if (
-          event.op === 'move' &&
-          event.chatId !== undefined &&
-          held !== undefined &&
-          held.surfaceId === event.surfaceId
-        ) {
-          chatVoice.moveCall(held.chatId, event.chatId).then(
-            (moved) => {
-              if (!moved.open || !moved.outcome.ok) {
-                logger.error(
-                  { callId: event.callId, to: event.chatId, moved },
-                  'calls: the call did not move chat',
-                );
-              }
-            },
-            (err: unknown) =>
-              logger.error(
-                { err: (err as Error).message, callId: event.callId },
-                'calls: the call did not move chat',
-              ),
-          );
-          return;
-        }
-        d.calls.command(event);
+      'call.command': (event) => d.calls.command(event),
+      'call.take': (event, sender) => {
+        const answer = (outcome: Pick<CallTakeResponseEvent, 'ok' | 'record' | 'error'>): void =>
+          sender({ type: 'call.take.response', requestId: event.requestId, ...outcome });
+        chatVoice.takeCall(event).then(
+          (record) => answer({ ok: true, record }),
+          (err: Error) => {
+            logger.error(
+              { err: err.message, callId: event.record.callId, chatId: event.chatId },
+              'calls: could not take the call',
+            );
+            answer({ ok: false, error: { code: 'refused', message: err.message } });
+          },
+        );
+      },
+      'call.release': (event) => chatVoice.releaseCall(event.callId, event.toName),
+      'patch.call_action': (event, sender) => {
+        const answer = (
+          outcome: Pick<PatchCallActionResponseEvent, 'ok' | 'outcome' | 'error'>,
+        ): void =>
+          sender({ type: 'patch.call_action.response', requestId: event.requestId, ...outcome });
+        runCallAction(event, { chatVoice, audioServer: d.audioServer }).then(
+          (outcome) => answer({ ok: true, outcome }),
+          (err: Error) => answer({ ok: false, error: { code: 'refused', message: err.message } }),
+        );
       },
       'chat.call_request': (event) => d.calls.ring(event),
       'call.surface_gone': (event) => d.calls.surfaceGone(event.surfaceId),

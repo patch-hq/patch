@@ -31,11 +31,11 @@ const files: AttachmentFiles<PhoneFile> = {
     ...(file.mimeType.startsWith('image/') ? { preview: file.uri } : {}),
   }),
   releasePreview: () => undefined,
-  upload: async (target, file) => {
+  upload: async (target, file, signal) => {
     const up = file.mimeType.startsWith('image/') ? await downscaleImage(file) : file;
     return target.kind === 'chat'
-      ? api.uploadAttachment(target.chatId, attachmentFile(up))
-      : api.uploadNewChatDraftAttachment(target.draftId, attachmentFile(up));
+      ? api.uploadAttachment(target.chatId, attachmentFile(up), signal)
+      : api.uploadNewChatDraftAttachment(target.draftId, attachmentFile(up), signal);
   },
   remove: (target, id) =>
     target.kind === 'chat'
@@ -44,8 +44,12 @@ const files: AttachmentFiles<PhoneFile> = {
   detach: (chatId, ids) => api.detachAttachments(chatId, ids),
 };
 
-export const { useComposerAttachmentStore, waitForAttachmentUpload, takeAttachmentUpload } =
-  createAttachmentStore(files);
+export const {
+  useComposerAttachmentStore,
+  waitForAttachmentUpload,
+  takeAttachmentUpload,
+  endAttachmentUpload,
+} = createAttachmentStore(files);
 
 const phoneDraftsPlatform: DraftsPlatform = {
   attachments: useComposerAttachmentStore,

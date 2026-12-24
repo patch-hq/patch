@@ -52,7 +52,7 @@ function mount(ui: JSX.Element = <Sidebar />): void {
 describe('Sidebar selection tracks the page you are actually on', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON, experimentalTriage: true },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON, experimentalInbox: true },
     });
     window.localStorage.clear();
     useChatStore.getState()._reset();
@@ -120,7 +120,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     [{ kind: 'jobs' }, 'nav-jobs', 'nav-settings'],
     [{ kind: 'job', jobId: 'j1' }, 'nav-jobs', 'nav-settings'],
     [{ kind: 'pad', padId: 'p1' }, 'nav-pads', 'nav-jobs'],
-    [{ kind: 'triage' }, 'nav-triage', 'nav-jobs'],
+    [{ kind: 'inbox' }, 'nav-inbox', 'nav-jobs'],
   ] as const)('lights the nav row for the %j tab, and only that one', (ref, lit, unlit) => {
     openRef(ref);
     mount();
@@ -165,16 +165,16 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     ).toEqual(['Open', 'Open in new tab', 'Open in new group', 'Open in new window']);
   });
 
-  it('leaves Triage out of the nav while its own switch is off', () => {
+  it('leaves the Inbox out of the nav while its own switch is off', () => {
     usePreferencesStore.setState({
       preferences: {
         ...DEFAULT_SHARED_SETTINGS,
         ...EXPERIMENTAL_ON,
-        experimentalTriage: false,
+        experimentalInbox: false,
       },
     });
     mount();
-    expect(screen.queryByTestId('nav-triage')).toBeNull();
+    expect(screen.queryByTestId('nav-inbox')).toBeNull();
   });
 
   describe('drawer dismissal after picking a page from the footer', () => {
@@ -184,7 +184,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     const original = window.innerWidth;
     afterEach(() => setWidth(original));
 
-    it.each(['nav-triage', 'nav-pads', 'nav-jobs', 'nav-settings'])(
+    it.each(['nav-inbox', 'nav-pads', 'nav-jobs', 'nav-settings'])(
       'collapses the narrow drawer when %s is clicked',
       (id) => {
         setWidth(500);

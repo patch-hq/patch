@@ -348,6 +348,10 @@ export function startAgentLine(
           o.sound('failed');
         }
       },
+      moving: () => {
+        o.lineDown();
+        o.store().setCallPhase('connecting');
+      },
       contact: (heard) => {
         o.store().setCallReconnecting(!heard);
         if (heard) o.sound('reconnected');

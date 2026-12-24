@@ -208,7 +208,7 @@ test.describe('folder archive buttons — keyboard', () => {
     // Regression guard: the focus rule is per-button, so the section-hover rule
     // that shows BOTH must survive alongside it.
     await page.goto(HARNESS);
-    const folder = page.locator('.sb-folder', { hasText: 'bus' }).first();
+    const folder = page.locator('.sb-folder', { has: page.getByTestId(ARCHIVE) });
     await folder.locator('.folder-head').hover();
     await expectOpacity(page, ARCHIVE, 1);
     await expectOpacity(page, ARCHIVE_ALL, 1);

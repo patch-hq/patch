@@ -2,6 +2,8 @@
 // table, each kind of caller is admitted and refused by it, and a host's
 // requests through its link run as that host.
 
+import { buildControl } from '../../host/src/control/app.js';
+import { testControlDeps } from '../../host/test/helpers/controlDeps.js';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -94,6 +96,12 @@ describe('each kind of caller', () => {
   });
 
   it('an expired credential is told it expired, and still reaches a public route', async () => {
+    rig.registry.upsertSurface({
+      surfaceId: 'srf-old',
+      surfaceKind: 'web',
+      label: 'old',
+      issuedAt: 1,
+    });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: rig.user.privateKey,
       surfaceId: 'srf-old',
@@ -111,7 +119,7 @@ describe('each kind of caller', () => {
 
   it('a revoked surface is nobody', async () => {
     const web = await rig.surface('web', 'srf-gone');
-    rig.registry.revoke('srf-gone');
+    rig.registry.revokeSurface('srf-gone');
     expect((await call(web, 'GET', '/api/chats')).statusCode).toBe(401);
   });
 
@@ -139,7 +147,7 @@ describe('each kind of caller', () => {
       expect(refused.statusCode, `${method} ${url}`).toBe(403);
       expect(refused.json()).toEqual({ error: 'forbidden' });
     }
-    expect(rig.registry.isRevoked('srf-other')).toBe(false);
+    expect(rig.registry.isSurfaceRevoked('srf-other')).toBe(false);
   });
 
   it('a voice device or a TV: its own endpoints only', async () => {
@@ -197,7 +205,7 @@ describe('each kind of caller', () => {
 
   it('a host that was removed is nobody', async () => {
     const host = await rig.host('host-gone');
-    rig.registry.revoke('host-gone');
+    rig.registry.revokeHost('host-gone');
     expect((await call(host, 'GET', '/api/hosts')).statusCode).toBe(401);
   });
 
@@ -244,8 +252,16 @@ describe('a host through its link', () => {
       ['PUT', '/api/hosts/host-a/files/content', 'PUT /api/hosts/:hostId/files/content', {}],
       ['POST', '/api/jobs', 'POST /api/jobs', {}],
       ['POST', '/api/hosts/rename', 'POST /api/hosts/rename', {}],
+      ['DELETE', '/api/memories/m1', 'DELETE /api/memories/:id', undefined],
       ['GET', '/api/chats/some-chat', 'GET /api/chats/:id', undefined],
       ['POST', '/api/chats/some-chat/disable', 'POST /api/chats/:id/disable', { disabled: true }],
+      ['POST', '/api/chats/some-chat/trust-folder', 'POST /api/chats/:id/trust-folder', undefined],
+      [
+        'POST',
+        '/api/chats/some-chat/untrust-folder',
+        'POST /api/chats/:id/untrust-folder',
+        undefined,
+      ],
     ] as const) {
       const res = await rig.bridge('host-a', method, path, body);
       expect(res.status, `${method} ${path}`).toBe(403);
@@ -255,6 +271,51 @@ describe('a host through its link', () => {
       });
     }
     expect(rig.registry.isRegisteredHost('host-b')).toBe(true);
+  });
+
+  it('opens to a host every path its chat commands ask for, and not snooze', async () => {
+    const asked: string[] = [];
+    const control = await buildControl(
+      testControlDeps({
+        localKey: 'k',
+        daemon: { chatState: { resolve: () => undefined, get: () => undefined } } as never,
+        serverApi: async ({ method, path, body }) => {
+          asked.push(path);
+          const res = await rig.bridge('host-a', method, path, body);
+          expect(res.status, path).not.toBe(403);
+          return { status: res.status, body: res.body };
+        },
+      }),
+    );
+    try {
+      for (const [action, payload] of [
+        ['resume-now', {}],
+        ['continue-turn', {}],
+        ['model', { model: 'm' }],
+        ['archive', { archived: true }],
+        ['disable', { disabled: true }],
+        ['snooze', { snoozedUntil: null }],
+      ] as const) {
+        await control.inject({
+          method: 'POST',
+          url: `/chats/no-such-chat/${action}`,
+          headers: { authorization: 'Bearer k' },
+          payload,
+        });
+      }
+    } finally {
+      await control.close();
+    }
+    // Snooze asked the server nothing, and the server would refuse a host that did.
+    expect(asked.map((p) => p.split('/').at(-1))).toEqual([
+      'resume-now',
+      'continue-turn',
+      'model',
+      'archive',
+      'disable',
+    ]);
+    const snooze = await rig.bridge('host-a', 'POST', '/api/chats/no-such-chat/snooze', {});
+    expect(snooze.status).toBe(403);
   });
 
   it('still does what a host may do', async () => {
@@ -275,6 +336,53 @@ describe('a host through its link', () => {
     expect(report.status).toBe(404);
     const manager = await rig.bridge('host-a', 'GET', '/api/chats/thread_manager');
     expect(manager.status).toBe(404);
+  });
+
+  it('shows a host and its agent the shared settings without what they can hold', async () => {
+    const account = await rig.surface('web');
+    const url = 'https://ha.example.com/mcp/secret-in-url';
+    const changed = await rig.app.inject({
+      method: 'PATCH',
+      url: '/api/settings/shared',
+      headers: account,
+      payload: {
+        claudeSettingsJson: JSON.stringify({ env: { TOKEN: 'secret-in-env' } }),
+        harnessMcpServers: [
+          {
+            name: 'files',
+            enabled: true,
+            voice: false,
+            voiceOff: [],
+            command: 'run-files',
+            args: ['--key', 'secret-in-args'],
+            env: { TOKEN: 'secret-in-server-env' },
+          },
+          { name: 'home', enabled: true, voice: false, voiceOff: [], url },
+        ],
+      },
+    });
+    expect(changed.statusCode).toBe(200);
+    const signIn = await rig.app.inject({
+      method: 'PUT',
+      url: '/api/mcp-token',
+      headers: account,
+      payload: { url, value: 'secret-token' },
+    });
+    expect(signIn.statusCode).toBe(200);
+
+    const bridged = await rig.bridge('host-a', 'GET', '/api/settings/shared');
+    const direct = await rig.app.inject({
+      url: '/api/settings/shared',
+      headers: await rig.host('host-a'),
+    });
+    for (const seen of [JSON.stringify(bridged.body), direct.body]) {
+      expect(seen).not.toMatch(/secret-|run-files|ha\.example\.com/);
+      expect(seen).toContain('files');
+    }
+    // The person still reads what they wrote.
+    const own = await rig.app.inject({ url: '/api/settings/shared', headers: account });
+    expect(own.body).toContain('secret-in-env');
+    expect(own.body).toContain(url);
   });
 
   it("serves a host its own log and refuses another host's", async () => {

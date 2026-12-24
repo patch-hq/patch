@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Daemon } from '../chatRunner.js';
+import { hostOnly, reaching } from './caller.js';
 import { parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -26,21 +27,27 @@ const FloodBufferBody = z
 export function registerDiag(app: FastifyInstance, _kit: RouteKit, deps: DiagDeps): void {
   const { daemon, serverLink } = deps;
 
-  app.get('/internal/diag/link', async () => serverLink.diagnostics());
+  app.get('/internal/diag/link', async (req) => {
+    hostOnly(req);
+    return serverLink.diagnostics();
+  });
 
   // Severs the upstream socket while the host stays alive; outbound events buffer and backoff reconnect fires.
-  app.post('/internal/diag/drop-link', async () => ({ dropped: serverLink.dropLink() }));
+  app.post('/internal/diag/drop-link', async (req) => {
+    hostOnly(req);
+    return { dropped: serverLink.dropLink() };
+  });
 
   // Drives the bounded-buffer cap on the running host, where an organic flood is infeasible (cross-chat
   // send-to is rate-limited). Drop the link first so events buffer, then read /link to see the cap.
   app.post('/internal/diag/flood-buffer', async (req) => {
     const { chatId, count } = parse(FloodBufferBody, req.body);
-    return { bufferSize: serverLink.floodBuffer(chatId, count) };
+    return { bufferSize: serverLink.floodBuffer(reaching(req, chatId, daemon), count) };
   });
 
   // The resume argument handed to the SDK on the chat's latest query, so restart-resume can be observed.
   app.get<{ Params: { id: string } }>('/internal/diag/resume/:id', async (req) => {
-    const diag = daemon.lastQuery.get(req.params.id);
+    const diag = daemon.lastQuery.get(reaching(req, req.params.id, daemon));
     if (!diag) throw refuse(404, 'no_query_run', 'no query has run for this chat');
     return { resumeSessionId: diag.resumeSessionId ?? null, at: diag.at };
   });

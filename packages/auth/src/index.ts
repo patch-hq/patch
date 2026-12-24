@@ -25,11 +25,18 @@ export {
 } from './jwt.js';
 
 export {
+  HOST_KEY_FILE,
   mintDaemonKey,
   verifyDaemonKey,
   type DaemonKeyClaims,
   type MintDaemonKeyOptions,
 } from './daemon-key.js';
+
+export {
+  signHostRegistration,
+  verifyHostRegistration,
+  type HostRegistration,
+} from './host-registration.js';
 
 export {
   mintVoiceToken,
@@ -179,9 +186,12 @@ export {
   ReleaseRefused,
   verifyRelease,
   checkReleaseFile,
+  checkPinned,
   checkReleaseIsNewer,
   compareVersions,
   type ReleaseManifest,
   type ReleaseFile,
   type ReleaseHost,
 } from './release.js';
+
+export { PINS, downloadPinned, type PinnedDownload } from './pins.js';

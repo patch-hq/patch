@@ -1,17 +1,14 @@
-// The phone's model control (spec/15 § New chat flow → Model picker): a pill
-// naming the model a chat starts on; one tap opens a searchable list of the
-// host's live catalogue over the composer, where the permission-mode list opens
-// too — never under the header, where a screen's own ⋯ menu drops.
+// The phone's model control (spec/15 § New chat flow → Model picker): a pill naming the model a chat
+// starts on, opening a searchable list of the host's live catalogue.
 //
 // The composer's `compact` pill only reads the catalogue once it is first
 // opened, so opening a chat is not a round trip for a list nobody asked to see.
 import React from 'react';
 import { compactModelLabel } from '@patch/wire';
 import { useHostModels } from '@patch/client';
-import { usePopoverPlace } from '../lib/popoverPlace';
 import { ModelList } from './ModelList';
 import { ModelPill } from './ModelPill';
-import { Popover } from './ui/Popover';
+import { Popover, SEARCH_LIST_WIDTH, usePopover } from './ui/Popover';
 
 export function ModelPicker({
   hostId,
@@ -39,8 +36,7 @@ export function ModelPicker({
   /** Fill the pill solid: a model has been chosen and it should read at a glance. */
   highlighted?: boolean;
 }): React.ReactElement {
-  const { atEdge } = usePopoverPlace();
-  const [open, setOpen] = React.useState(false);
+  const pill = usePopover();
   const compact = variant === 'compact';
   const [wanted, setWanted] = React.useState(!compact);
   const catalog = useHostModels(wanted ? hostId : null);
@@ -59,6 +55,7 @@ export function ModelPicker({
   return (
     <>
       <ModelPill
+        ref={pill.ref}
         testID={testID}
         label={label}
         compact={compact}
@@ -67,30 +64,28 @@ export function ModelPicker({
         highlighted={highlighted}
         onPress={() => {
           setWanted(true);
-          setOpen(true);
+          pill.open();
         }}
       />
-      {!open ? null : (
-        <Popover
-          testID="model-picker-list"
-          name="ModelPicker"
-          onClose={() => setOpen(false)}
-          place={atEdge('bottom', 'full')}
-          dismissLabel="Dismiss model list"
-        >
-          <ModelList
-            hostId={hostId}
-            catalog={catalog}
-            reload={catalog.reload}
-            selected={selected}
-            {...(note === undefined ? {} : { note })}
-            onPick={(id) => {
-              setOpen(false);
-              onSelect(id);
-            }}
-          />
-        </Popover>
-      )}
+      <Popover
+        of={pill}
+        testID="model-picker-list"
+        name="ModelPicker"
+        minWidth={SEARCH_LIST_WIDTH}
+        dismissLabel="Dismiss model list"
+      >
+        <ModelList
+          hostId={hostId}
+          catalog={catalog}
+          reload={catalog.reload}
+          selected={selected}
+          {...(note === undefined ? {} : { note })}
+          onPick={(id) => {
+            pill.close();
+            onSelect(id);
+          }}
+        />
+      </Popover>
     </>
   );
 }

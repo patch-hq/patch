@@ -3,7 +3,7 @@
 // (spec/05 § Loading, Device copy). Awaited by every sign-out path, so the
 // deletes finish before the page reloads.
 
-import { clearDeviceCopies, usePreferencesStore } from '@patch/client';
+import { clearDeviceCopies, clearMediaLinks, usePreferencesStore } from '@patch/client';
 import { forgetOpenedPads } from './openedPads.js';
 import { clearCredential } from './credential.js';
 import { clearChatList } from './chatListCache.js';
@@ -15,6 +15,7 @@ export async function forgetAccountOnDevice(): Promise<void> {
   clearCredential();
   usePreferencesStore.getState().forget();
   clearDeviceCopies();
+  clearMediaLinks();
   forgetOpenedPads();
   try {
     window.localStorage.removeItem(FEED_POS_KEY);

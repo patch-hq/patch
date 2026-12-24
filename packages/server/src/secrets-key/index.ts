@@ -88,19 +88,38 @@ export function usableKeyStore(spot: Omit<KeyStoreSpot, 'accountDir'>): string {
   return store.kind;
 }
 
-/** Throws unless `secrets.json` (when there is one) decrypts with `key`. */
-function checkSecrets(key: Buffer, secretsPath: string): void {
-  if (existsSync(secretsPath)) decrypt(key, readFileSync(secretsPath, 'utf8'), secretsPath);
+/** The files in an account folder that its key locks. */
+const LOCKED_FILES = ['secrets.json', 'webhook-secrets.json'];
+
+/** Throws unless each locked file in the account folder decrypts with `key`. */
+function checkSecrets(key: Buffer, accountDir: string): void {
+  for (const name of LOCKED_FILES) {
+    const path = join(accountDir, name);
+    if (existsSync(path)) decrypt(key, readFileSync(path, 'utf8'), path);
+  }
 }
 
 /** The key is not stored anywhere, but the secrets it locked are. */
 export class KeyMissing extends Error {}
 
+/** Throws unless what the account folder has locked can be read now. Writes nothing and makes no key. */
+export function checkLockedFiles(store: AccountKeyStore, accountDir: string): void {
+  const locked = LOCKED_FILES.filter((name) => existsSync(join(accountDir, name)));
+  if (locked.length === 0) return;
+  const key = store.get();
+  if (!key) {
+    throw new KeyMissing(
+      `${join(accountDir, locked[0]!)} is locked, and this computer's key store does not hold its key`,
+    );
+  }
+  checkSecrets(key, accountDir);
+}
+
 /** The account's key, from its store. A fresh account gets a key made straight into the store. */
 export function obtainKey(store: AccountKeyStore, accountDir: string): Buffer {
   const stored = store.get();
   if (stored) return stored;
-  if (existsSync(join(accountDir, 'secrets.json'))) throw new KeyMissing();
+  if (LOCKED_FILES.some((name) => existsSync(join(accountDir, name)))) throw new KeyMissing();
   const made = randomBytes(32);
   store.set(made);
   return made;
@@ -150,7 +169,7 @@ export function importKeys(
       return { key, accountDir: join(dataDir, name) };
     }
     const accountDir = join(dataDir, 'accounts', name);
-    checkSecrets(key, join(accountDir, 'secrets.json'));
+    checkSecrets(key, accountDir);
     return { key, accountDir };
   });
   for (const { key, accountDir } of parsed) {

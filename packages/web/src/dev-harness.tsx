@@ -13,6 +13,7 @@ import { StrictMode, useEffect } from 'react';
 import { isLogged } from '@patch/wire/rows';
 import type { JSX } from 'react';
 import { createRoot } from 'react-dom/client';
+import { markUnsavedFiles } from './files/unsavedMarks.js';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Sidebar } from './components/Sidebar.js';
@@ -39,6 +40,7 @@ import { GoalEditorHost } from './components/goal/GoalEditorHost.js';
 import { GOAL_ROWS, seedGoalChats, workingGoal } from './dev-harness-goals.js';
 import { ErrorToasts } from './components/ErrorToasts.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
+import { VoicePickerModal } from './components/VoicePickerModal.js';
 import { useAppTasksStore } from './stores/appTasksStore.js';
 import { useFeatureSetupStore } from './stores/featureSetupStore.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
@@ -149,13 +151,8 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
 
-// `chat_job_trigger` only carries `jobId` when IT is the chat being opened —
-// every dev-harness page load hydrates this fixture, and any `jobId` here
-// makes the store's Automations grouping (`Sidebar.tsx`) include it
-// regardless of the chat actually on screen, which broke
-// `automations-sidebar.spec.ts`'s "empty when no job has spawned a chat"
-// case. Scoping it to `?chat=chat_job_trigger` keeps that spec's harness
-// load (no `?chat=`) automations-free.
+// `chat_job_trigger` only carries `jobId` when IT is the chat being opened, so
+// every other dev-harness page load has no job-spawned chat in it.
 const openingJobTriggerFixture =
   new URLSearchParams(window.location.search).get('chat') === 'chat_job_trigger';
 
@@ -166,7 +163,7 @@ const openingUnloadedFixture =
 // something to ignore: a job-spawned chat and the Manager thread, both NEWER
 // than the one chat a person started (`chat_bus`), each on a model of its own
 // (spec/14 § Sidebar §8). Scoped to the param for the same reason as
-// `openingJobTriggerFixture` — a `jobId` fills the Automations group.
+// `openingJobTriggerFixture`.
 const hostRecencyFixture = new URLSearchParams(window.location.search).get('recency') === 'host';
 
 /** The agents chat_status runs: id, label, and what the host says about each. */
@@ -1628,24 +1625,6 @@ useChatStore.getState().hydrate([
         next: 'ask' as const,
       },
     },
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    disabled: false,
-    lastUpdated: 0,
-    lastActivityAt: 0,
-  },
-  // A row naming neither a host nor a folder — the shape chatStore's `emptyRow`
-  // seeds optimistically before `chat.spawned` lands. Drives the header-crumb
-  // e2e: with nothing known the crumb must draw nothing at all, rather than its
-  // separators and a placeholder (spec/14 § Chat panel header).
-  {
-    chatId: 'chat_no_folder',
-    hostId: '',
-    permissionMode: 'auto' as const,
-    name: 'no-folder-fixture',
-    folder: '',
-    chatStatus: { state: 'idle', since: 0 },
     status: 'active',
     pinned: false,
     pinnedAt: null,
@@ -4049,20 +4028,15 @@ if (verbosityParam === 'off' || verbosityParam === 'summary' || verbosityParam =
 }
 // The experimental features are off by default in the product, but the specs
 // here are about them, so the harness turns them all on.
-// `?experimentalFeatures=off` shows the product default; `?triage=off` turns
-// Triage alone off. Inbox stays off, as in the product, unless `?inbox=demo`.
+// `?experimentalFeatures=off` shows the product default; `?inbox=off` turns the
+// Inbox alone off, and `?inbox=demo` seeds open reports for it.
 const harnessParams = new URLSearchParams(window.location.search);
 const harnessExperimental = harnessParams.get('experimentalFeatures') !== 'off';
 usePreferencesStore.setState({
   preferences: {
     ...requirePreferences(),
-    ...Object.fromEntries(
-      EXPERIMENTAL_FEATURES.filter(
-        (f) => f.key !== 'experimentalTriage' && f.key !== 'experimentalInbox',
-      ).map((f) => [f.key, harnessExperimental]),
-    ),
-    experimentalTriage: harnessParams.get('triage') !== 'off',
-    experimentalInbox: harnessParams.get('inbox') === 'demo',
+    ...Object.fromEntries(EXPERIMENTAL_FEATURES.map((f) => [f.key, harnessExperimental])),
+    experimentalInbox: harnessExperimental && harnessParams.get('inbox') !== 'off',
   },
 });
 usePresenceStore.getState().setConnection('connected');
@@ -4188,10 +4162,9 @@ else if (params.get('counts') !== 'route') {
       return prevFetch(input, init);
     }
     return Promise.resolve(
-      new Response(
-        JSON.stringify({ hidden: 0, archived: 0, snoozed: 0, deleted: 0, automations: 0 }),
-        { headers: { 'content-type': 'application/json' } },
-      ),
+      new Response(JSON.stringify({ hidden: 0, archived: 0, snoozed: 0, deleted: 0 }), {
+        headers: { 'content-type': 'application/json' },
+      }),
     );
   }) as typeof window.fetch;
 }
@@ -4219,6 +4192,31 @@ else if (params.get('counts') !== 'route') {
         headers: { 'content-type': 'application/json' },
       }),
     );
+  }) as typeof window.fetch;
+}
+
+// The harness is its own server for links to files (spec/01 § Links): the path
+// marked `?link=`, which a spec's `page.route` still answers.
+{
+  const prevFetch = window.fetch.bind(window);
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const path = new URL(url, window.location.origin).pathname;
+    const json = (body: unknown): Promise<Response> =>
+      Promise.resolve(
+        new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }),
+      );
+    if (init?.method === 'POST' && path === '/api/media/links') {
+      const { paths } = JSON.parse(String(init.body)) as { paths: string[] };
+      return json({
+        links: Object.fromEntries(paths.map((p) => [p, `${p}?link=harness`])),
+        expiresAt: Date.now() + 24 * 3_600_000,
+      });
+    }
+    if (init?.method === 'POST' && /^\/api\/chats\/[^/]+\/artifact\/[^/]+\/view$/.test(path)) {
+      return json({ url: `${path.slice(0, -'/view'.length)}?link=harness-write` });
+    }
+    return prevFetch(input, init);
   }) as typeof window.fetch;
 }
 
@@ -4289,34 +4287,6 @@ else if (params.get('counts') !== 'route') {
     if (!/\/api\/chats\/[^/?]+\/artifacts(?:\?|$)/.test(url)) return prevFetch(input, init);
     return Promise.resolve(
       new Response(JSON.stringify({ artifacts: [] }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-  }) as typeof window.fetch;
-}
-
-// `/waiting` reads the jobs list: serve one one-off job that messages a seeded
-// chat, so the page shows an event wait beside the seeded timers. Only on that
-// route: every other page that reads the jobs list (Jobs, the job tick bar, the
-// specs that stub /api/jobs) must get its own answer, not this job.
-if (new URLSearchParams(window.location.search).get('route') === '/waiting') {
-  const prevFetch = window.fetch.bind(window);
-  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (new URL(url, window.location.origin).pathname !== '/api/jobs')
-      return prevFetch(input, init);
-    const job = {
-      id: 'j_wait1',
-      name: 'PR 412 merged',
-      enabled: true,
-      oneOff: true,
-      createdAt: Date.now() - 25 * 60_000,
-      trigger: { type: 'webhook', path: 'github', check: { type: 'none' }, preset: 'github' },
-      action: { type: 'message', chatId: 'chat_bus', prompt: 'the PR merged, carry on' },
-    };
-    return Promise.resolve(
-      new Response(JSON.stringify({ jobs: [job] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),
@@ -4634,8 +4604,8 @@ if (meetingParam === 'live' || meetingParam === 'paused' || meetingParam === 'en
 }
 
 // `?route=/settings` drives an arbitrary initial route (else a chat).
-// `?inbox=demo` turns the Inbox on and seeds open reports (spec/01 § Reports), as
-// `reports.state` would: one on `chat_artifact` (so its Triage card shows the
+// `?inbox=demo` seeds open reports (spec/01 § Reports), as
+// `reports.state` would: one on `chat_artifact` (so its Inbox card shows the
 // report) and one on `chat_md`. Without it no report is open.
 if (params.get('inbox') === 'demo') {
   (window as unknown as { __reports?: typeof useReportsStore }).__reports = useReportsStore;
@@ -4667,6 +4637,7 @@ const initialRoute = params.get('route') ?? `/chats/${chatId}`;
 // address bar: the harness's own URL carries its fixtures.
 if (!isBarePath(new URL(initialRoute, 'http://patch.local').pathname)) {
   useLayoutStore.getState().load(loadLayout(localStorage));
+  markUnsavedFiles();
   openPath(initialRoute);
   saveLayout(localStorage, useLayoutStore.getState());
   persistOnChange();
@@ -4954,6 +4925,7 @@ function Harness(): JSX.Element {
         {/* Mirrors AppShell: inside the router, so a click can go back to the input. */}
         <DictationPopup />
         <FeatureSetupModal />
+        <VoicePickerModal />
         <SnoozeSheet />
         <GoalEditorHost />
         <TooltipHost />
@@ -4968,7 +4940,7 @@ function Harness(): JSX.Element {
   // the DOM is byte-for-byte what it was, and no column measurement moves.
   const withChrome = (
     <>
-      <OfflineLine />
+      <OfflineLine chatId={chatId} />
       <UpdateBanner />
       {columns}
       <VoiceNoteOverlay />

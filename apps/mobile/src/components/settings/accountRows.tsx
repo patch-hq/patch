@@ -7,6 +7,7 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { fonts, radii, space, textMin, useTheme } from '../../lib/theme';
 import { AnchoredMenu, type AnchoredMenuItem } from '../AnchoredMenu';
+import { usePopover } from '../ui/Popover';
 import { ButtonRow, Field, SettingsButton } from './ui';
 
 /** `ids` with the one at `index` moved one place up (-1) or down (+1). */
@@ -115,22 +116,18 @@ export function ActionMenu({
   items: AnchoredMenuItem[];
   onSelect: (id: string) => void;
 }): React.ReactElement {
-  const [open, setOpen] = React.useState(false);
+  const menu = usePopover();
   return (
     <>
       <SettingsButton
+        ref={menu.ref}
         testID={testID}
         label={text}
         variant={variant}
         accessibilityLabel={label}
-        onPress={() => setOpen(true)}
+        onPress={menu.open}
       />
-      <AnchoredMenu
-        visible={open}
-        items={items}
-        onDismiss={() => setOpen(false)}
-        onSelect={onSelect}
-      />
+      <AnchoredMenu of={menu} items={items} onSelect={onSelect} />
     </>
   );
 }

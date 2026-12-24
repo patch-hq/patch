@@ -82,6 +82,9 @@ exports[`dispatcher characterisation > append and shared chats > an append job m
   "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012-g1","message":"update 3","localId":"job-j_00000000000000000000000012-id3","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
   "result {"status":"sent","id":"id3"}",
   "-- restart",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"6d484fdabae3600e","error":"unconfirmed across a restart: the fire was sent to host d1 but the server restarted before it answered","action":{"type":"continue","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"unconfirmed across a restart: the fire was sent to host d1 but the server restarted before it answered","action":{"type":"continue","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"fdde7aaf6d3d2adc","error":"unconfirmed across a restart: the fire was sent to host d1 but the server restarted before it answered","action":{"type":"continue","hostId":"d1","folder":"/work"}}",
   "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012-g1","message":"update 4","localId":"job-j_00000000000000000000000012-id4","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
   "result {"status":"sent","id":"id4"}",
 ]
@@ -122,7 +125,7 @@ exports[`dispatcher characterisation > chat failures after the fact > with no sl
 [
   "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id2","prompt":"go 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
   "result {"status":"sent","id":"id1"}",
-  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"webhook","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"spawn","chatId":"id2","hostId":"d1","folder":"/work"}}",
   "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"chat-error","error":"chat id2 failed: provider_down: provider_down","action":{"type":"spawn","chatId":"id2","hostId":"d1"}}",
 ]
 `;
@@ -223,9 +226,10 @@ exports[`dispatcher characterisation > delivery and outcomes > a continue spawns
 [
   "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"jobchat-j_00000000000000000000000012","prompt":"update 1","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id1","hidden":false,"permissionMode":"auto"}",
   "result {"status":"sent","id":"id1"}",
-  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 2","localId":"job-j_00000000000000000000000012-id2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
-  "result {"status":"sent","id":"id2"}",
+  "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"queued","trigger":"cron","payloadDigest":"04c57bf832af4f48","action":{"type":"continue","hostId":"d1","folder":"/work"}}",
+  "result {"status":"queued","id":"id2"}",
   "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"6d484fdabae3600e","action":{"type":"continue","chatId":"jobchat-j_00000000000000000000000012","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 2","localId":"job-j_00000000000000000000000012-id2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
   "frame {"type":"chat.input","chatId":"jobchat-j_00000000000000000000000012","message":"update 3","localId":"job-j_00000000000000000000000012-id3","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"}}",
   "result {"status":"sent","id":"id3"}",
 ]

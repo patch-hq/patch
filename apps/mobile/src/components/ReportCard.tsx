@@ -1,4 +1,4 @@
-// A report (spec/15 § Inbox, Reports and Triage): what an agent handed the user
+// A report (spec/15 § Inbox and reports): what an agent handed the user
 // with `patch_report`. The chat it came from and when, the title, the body as
 // markdown, then Done and Open chat →. A done report has no Done.
 

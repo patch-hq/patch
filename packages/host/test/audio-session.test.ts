@@ -3,6 +3,7 @@
 //   - Happy path: silence → speech → silence → STT → SDK → TTS
 //   - Barge-in : during 'speaking', a fresh utterance_start cancels TTS
 
+import { sharedGate } from './helpers/sharedDevice.js';
 import { describe, test, expect, vi } from 'vitest';
 
 /** A mic frame of steady loud audio (what Silero VAD is told is speech by the scripted VAD). */
@@ -149,6 +150,12 @@ function depsForTest(args: {
   };
 }
 
+/** A voice device whose owner trusts everyone at it. */
+const trusting = (args: Parameters<typeof depsForTest>[0]): SessionDeps => ({
+  ...depsForTest(args),
+  gate: sharedGate(),
+});
+
 const initBase = {
   sessionId: 'sess1',
   accountId: 'acct1',
@@ -285,7 +292,7 @@ describe('VoiceSession', () => {
         chatId: 'thread_speakers',
         deviceId: 'kitchen',
       },
-      depsForTest({
+      trusting({
         whisper: mockWhisper('lights off'),
         tts: mockKokoro({ chunks: 1 }),
         vad,
@@ -301,7 +308,11 @@ describe('VoiceSession', () => {
     await session.onMicFrame(speechFrame(3840));
     await session.onMicFrame(speechFrame(3840));
     await session.waitForSpeakDone();
-    expect(captured).toEqual({ kind: 'voice-device', deviceId: 'kitchen' });
+    expect(captured).toEqual({
+      kind: 'voice-device',
+      deviceId: 'kitchen',
+      speaker: { role: 'owner', by: 'trusted-device' },
+    });
   });
 
   test('focus follow re-targets the next utterance', async () => {
@@ -381,7 +392,7 @@ describe('VoiceSession', () => {
     const vad = new ScriptedVad(['utterance_start', 'utterance_end', 'utterance_start']);
     const session = new VoiceSession(
       { ...initBase, surfaceKind: 'device' as const, deviceId: 'kitchen' },
-      depsForTest({
+      trusting({
         whisper: mockWhisper('hello'),
         tts: mockKokoro({
           chunks: 20,

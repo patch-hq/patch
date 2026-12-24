@@ -9,6 +9,7 @@
 // in-flight Kokoro stream, drop buffered TTS PCM, transition straight to
 // 'listening' (or 'transcribing' if VAD-end then arrives quickly).
 
+import { SpeakerGate, SPEAKER_SETUP_HINT } from './deviceVoice.js';
 import { audioErrorFor } from './providerLimits.js';
 import type { Logger } from 'pino';
 import type { ChatInputSource, WireEvent } from '@patch/wire';
@@ -84,6 +85,8 @@ export interface SessionDeps {
    * provided here. Returns the assistant's full reply text once the SDK
    * turn finishes — the orchestrator then feeds it into Kokoro.
    */
+  /** Who is speaking, on a shared device (deviceVoice.ts). Absent: judged from the surface kind. */
+  gate?: SpeakerGate;
   submitUserTurn: (args: {
     chatId: string;
     message: string;
@@ -254,8 +257,11 @@ export class VoiceSession implements VoiceSessionLike {
     return this.init.role === 'voice-note';
   }
 
+  private readonly gate: SpeakerGate;
+
   constructor(init: SessionInit, deps: SessionDeps) {
     this.init = init;
+    this.gate = deps.gate ?? SpeakerGate.unwired(init.surfaceKind, init.surfaceId);
     this.followUp = new FollowUpWindow({
       ms: (init.followUpSeconds ?? 0) * 1000,
       send: (seconds) =>
@@ -732,6 +738,8 @@ export class VoiceSession implements VoiceSessionLike {
       await this.processTranscript('', undefined);
       return;
     }
+    // Who said it, settled from the same audio before the words are acted on.
+    if (this.gate.recognising) await this.gate.identify(merged.slice());
     let transcript: string;
     const sttStarted = Date.now();
     this.deps.logger.info(
@@ -878,11 +886,27 @@ export class VoiceSession implements VoiceSessionLike {
       this.setState('listening');
       return;
     }
+    // On a shared device only the owner and the household reach the agent; a guest is told so.
+    if (this.gate.acting === 'guest') {
+      this.deps.logger.warn(
+        { sessionId: this.init.sessionId },
+        'voice-session: not passed on, the speaker is a guest',
+      );
+      await this.speak(
+        this.gate.role === 'guest'
+          ? `I don't know who is speaking, so I can't do that. ${SPEAKER_SETUP_HINT}`
+          : "That was too short to tell who's speaking. Say it again as a full sentence.",
+      );
+      return;
+    }
     // Spec/07 ## Permission prompts during voice: when the focused chat is
     // awaiting a permission, a spoken "yes"/"no" resolves it via the STT path
     // — it is NOT forwarded as a new user-turn. An ambiguous utterance falls
     // through to a normal turn (the banner stays up; the user can retry / tap).
-    const pendingRequestId = this.deps.getPendingPermission?.(this.currentChatId);
+    const pendingRequestId =
+      this.gate.acting === 'owner'
+        ? this.deps.getPendingPermission?.(this.currentChatId)
+        : undefined;
     if (pendingRequestId !== undefined && this.deps.resolvePermission) {
       const answer = parseYesNo(transcript);
       if (answer !== null) {
@@ -902,7 +926,8 @@ export class VoiceSession implements VoiceSessionLike {
     // and drives the daemon-enforced TTS auto-route back to that device
     // (spec/06 ## Reply routing). App surfaces (web/desktop/mobile) produce a
     // `voice-app` source tagged with their surfaceKind instead.
-    const source: VoiceTurnSource =
+    const speaker = this.gate.stamp();
+    const from: VoiceTurnSource =
       this.init.surfaceKind === 'device' && this.init.deviceId !== undefined
         ? { kind: 'voice-device', deviceId: this.init.deviceId }
         : {
@@ -910,6 +935,7 @@ export class VoiceSession implements VoiceSessionLike {
             surfaceKind: this.init.surfaceKind as 'web' | 'desktop' | 'mobile',
             sessionId: this.init.sessionId,
           };
+    const source: VoiceTurnSource = speaker === undefined ? from : { ...from, speaker };
     // Stream the reply: sentences are synthesised + spoken AS the model
     // generates (spec/07 — first sentence speaks while later tokens arrive),
     // instead of waiting for the whole turn to finish. `onReplyText` feeds

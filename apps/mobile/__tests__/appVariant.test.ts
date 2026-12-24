@@ -12,7 +12,6 @@ import {
   unpairedRoute,
 } from '../src/lib/appVariant';
 import { isVoiceRoute, voiceRouteRedirect } from '../src/voice/routes';
-import { updateTapOf } from '../src/voice/updateTap';
 import { voiceFollowIds } from '../src/voice/follow';
 
 const setId = (id: string | null): void =>
@@ -71,14 +70,5 @@ describe('voice routing', () => {
   it('follows only the chat being called', () => {
     expect([...voiceFollowIds('c1')]).toEqual(['c1']);
     expect(voiceFollowIds(null).size).toBe(0);
-  });
-
-  it('reads an update tap by its Patch Voice file name', () => {
-    expect(
-      updateTapOf({ kind: 'app-update', deepLink: 'https://x/api/download/patch-voice-1.2.3.apk' }),
-    ).toEqual({ url: 'https://x/api/download/patch-voice-1.2.3.apk', version: '1.2.3' });
-    expect(updateTapOf({ kind: 'message' })).toBeNull();
-    expect(updateTapOf({ kind: 'app-update' })).toBeNull();
-    expect(updateTapOf({ kind: 'app-update', deepLink: 'https://x/patch-1.apk' })).toBeNull();
   });
 });

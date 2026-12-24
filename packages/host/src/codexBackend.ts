@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { isEndpointModel } from '@patch/wire';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from './sdkBackend.js';
 import { CodexAccounts } from './codexAccounts.js';
@@ -10,6 +11,7 @@ import {
   type RpcObject,
 } from './codexClient.js';
 import { CodexSession } from './codexSession.js';
+import { loadsProject, projectFolder, upward } from './folderTrust.js';
 import { CodexTurnError, codexModelName, codexPermission } from './codexTranslate.js';
 import {
   keepRunnerLog,
@@ -55,7 +57,14 @@ export function codexMcpServers(
   if (!opts.mcpServer) return undefined;
   const servers: Record<string, RpcObject> = opts.patchMcpOff
     ? {}
-    : { patch: { ...opts.mcpServer, enabled: true } };
+    : {
+        patch: {
+          ...opts.mcpServer,
+          // Codex starts an MCP server with a short list of its own variables; this names one more to pass on.
+          env_vars: ['PATCH_CHAT_BEARER'],
+          enabled: true,
+        },
+      };
   for (const s of opts.extraMcpServers ?? []) {
     servers[s.name] =
       'url' in s
@@ -95,6 +104,22 @@ export function codexDisabledMcpTools(disabledTools: readonly string[] | undefin
   return { byServer, unsupported };
 }
 
+/**
+ * Codex's settings for a folder that is not trusted: no `.codex/` config, hooks or rules, no
+ * `AGENTS.md`, and no skill list of its own, which would name the folder's whatever its trust. Given
+ * on the command line: a thread's own config cannot mark a project, and the user's file may say trusted.
+ */
+export function codexUntrustedConfig(folder: string): string[] {
+  const projects = upward(realpathSync.native(folder)).map(
+    (dir) => `${JSON.stringify(dir)}={trust_level="untrusted"}`,
+  );
+  return [
+    'project_doc_max_bytes=0',
+    'skills.include_instructions=false',
+    `projects={${projects.join(',')}}`,
+  ];
+}
+
 export class CodexBackend implements SdkBackend {
   constructor(
     private accounts: CodexAccounts,
@@ -129,7 +154,7 @@ export class CodexBackend implements SdkBackend {
     let endpoint: CodexEndpointLaunch | undefined;
     if (isEndpointModel(opts.model)) {
       if (!this.endpoints) throw new Error('This host has no model endpoints to run this chat on');
-      endpoint = this.endpoints.codexLaunch(opts.model);
+      endpoint = await this.endpoints.codexLaunch(opts.model);
     }
     const prior = opts.resumeSessionId;
     // Patch never carries another provider's session into Codex (spec/04 §
@@ -145,10 +170,17 @@ export class CodexBackend implements SdkBackend {
       : runner?.durable.attaching
         ? opts.durableTurn?.accountId
         : await this.chosenAccount(opts);
+    const chatEnv: Record<string, string> =
+      opts.chatToken !== undefined ? { PATCH_CHAT_BEARER: opts.chatToken } : {};
+    const config = loadsProject(opts.settingSources) ? [] : codexUntrustedConfig(opts.cwd);
     const client =
       accountId === undefined
-        ? await this.accounts.endpointProcessClient(endpoint!.env, runner)
-        : await this.accounts.processClient(accountId, runner);
+        ? await this.accounts.endpointProcessClient(
+            { ...endpoint!.env, ...chatEnv },
+            runner,
+            config,
+          )
+        : await this.accounts.processClient(accountId, runner, chatEnv, config);
     try {
       const thread = runner?.durable.attaching
         ? { id: runner.recovered!.threadId!, path: runner.recovered!.threadPath }
@@ -161,6 +193,7 @@ export class CodexBackend implements SdkBackend {
         threadId: thread.id,
         chatId: opts.chatId,
         cwd: opts.cwd,
+        skillFolder: projectFolder(opts),
         model: endpoint ? endpoint.model : opts.model && codexModelName(opts.model),
         permissionMode: opts.permissionMode,
         onPermissionRequest: opts.onPermissionRequest,
@@ -181,11 +214,11 @@ export class CodexBackend implements SdkBackend {
     const refused = (reason: string) => new CodexTurnError(reason, true);
     if (opts.accountId === undefined) throw refused('No OpenAI account was chosen for this turn');
     const kind = opts.model?.startsWith('openai/api/') ? 'apiKey' : 'chatgpt';
-    return (
-      await this.accounts.clientFor(opts.accountId, kind).catch((e: Error) => {
-        throw refused(e.message);
-      })
-    ).accountId;
+    try {
+      return this.accounts.chosen(opts.accountId, kind);
+    } catch (e) {
+      throw refused((e as Error).message);
+    }
   }
 
   /**

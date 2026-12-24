@@ -5,6 +5,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
 import { renderRN, byTestId, findHost, queryHost, textOf } from './testUtils/render';
+import { openedPopover } from './testUtils/popover';
 import { AccountMenu } from '../src/components/AccountMenu';
 import { useAccountChoice } from '../src/lib/useAccountChoice';
 import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
@@ -50,15 +51,7 @@ function Menu({ onSelect }: { onSelect: (id: string | null) => void }): React.Re
     model: 'acp/gemini/auto',
     hostId: null,
   });
-  return (
-    <AccountMenu
-      visible
-      choice={choice}
-      rows={rows}
-      onSelect={onSelect}
-      onDismiss={() => undefined}
-    />
-  );
+  return <AccountMenu of={openedPopover()} choice={choice} rows={rows} onSelect={onSelect} />;
 }
 
 describe('the account menu on an ACP chat', () => {

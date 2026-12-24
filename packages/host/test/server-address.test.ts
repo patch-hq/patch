@@ -224,7 +224,7 @@ describe('the installer', () => {
   };
 
   it('refuses a plain address on another machine, exits non-zero, and contacts nobody', async () => {
-    const res = await run(['--join', 'nonce', '--server', 'http://192.168.1.5:3000']);
+    const res = await run(['--server', 'http://192.168.1.5:3000'], { PATCH_JOIN_CODE: 'nonce' });
     expect(res.code).toBe(78);
     expect(res.err).toContain('http://192.168.1.5:3000');
     expect(res.err).toContain(`${PLAIN_HTTP_OPT_IN}=1`);
@@ -233,9 +233,14 @@ describe('the installer', () => {
   });
 
   it('goes on to the server when the address is TLS, or the environment allows it', async () => {
-    const tls = await run(['--join', 'nonce', '--server', 'https://patch.example.com']);
+    const tls = await run(['--server', 'https://patch.example.com'], {
+      PATCH_JOIN_CODE: 'nonce',
+    });
     expect(tls.fetched).toEqual(['https://patch.example.com/api/auth/daemon/join/progress']);
-    const lan = await run(['--join', 'nonce', '--server', 'http://192.168.1.5:3000'], allowed);
+    const lan = await run(['--server', 'http://192.168.1.5:3000'], {
+      ...allowed,
+      PATCH_JOIN_CODE: 'nonce',
+    });
     expect(lan.fetched).toEqual(['http://192.168.1.5:3000/api/auth/daemon/join/progress']);
   });
 });

@@ -91,13 +91,13 @@ describe('a job slot across a server restart', () => {
   let dbPath: string;
   const open: Database[] = [];
   /** The host reports facts (a turn started, a turn ended); the server decides. */
-  let hostFacts = createHostFacts();
+  let hostFacts = createHostFacts('d1');
   const emitHost = async (link: InProcessHostLink, e: WireEvent): Promise<void> => {
     for (const f of hostFacts(e)) await link.emit(f);
   };
 
   beforeEach(() => {
-    hostFacts = createHostFacts();
+    hostFacts = createHostFacts('d1');
     dir = mkdtempSync(join(tmpdir(), 'patch-slotrestart-'));
     dbPath = join(dir, 'patch.db');
   });

@@ -3,6 +3,7 @@
 // the bundle's sources use ES-module packages this CommonJS project's compiler
 // cannot resolve; `src/first-run/tsconfig.json` type-checks the other side.
 
+import type { Session } from 'electron';
 export type SetupChoice =
   | { kind: 'local'; name: string }
   | { kind: 'code'; code: string; host: { name: string } }
@@ -22,12 +23,23 @@ export interface ReleaseVerifier {
   compareVersions(a: string, b: string): number | null;
 }
 
-export interface FirstRunApi extends ReleaseVerifier {
+/** @patch/auth's third-party pins and the download that checks them (pins.json). */
+export interface PinnedDownloads {
+  PINS: { sherpa: Record<SherpaPin, { url: string; bytes: number; sha256: string }> };
+  downloadPinned(
+    pin: { url: string; bytes: number; sha256: string },
+    dest: string,
+    opts?: { fetchImpl?: typeof fetch; onBytes?: (received: number) => void },
+  ): Promise<void>;
+}
+
+export type SherpaPin = 'parakeetLive' | 'parakeetAccurate' | 'kokoro';
+
+export interface FirstRunApi extends ReleaseVerifier, PinnedDownloads {
   launch(env: {
     userData: string;
     home: string;
     resources: string;
-    execPath: string;
     relayUrl: string;
     label: string;
     deviceId: string;
@@ -53,6 +65,8 @@ export interface FirstRunApi extends ReleaseVerifier {
   appPolicy(server: string): string;
   /** The name the person gave this computer. */
   machineName(): string;
+  /** Adds those headers to every request the session makes. */
+  keyBridgeRequests(session: Session, patchHome: string): void;
   welcomeUrl(url: string, mode: 'local' | 'remote' | 'relay'): string;
   forgetConnection(userData: string): void;
   /** Remember the credential the page now holds, so a relaunch hands over that one. */

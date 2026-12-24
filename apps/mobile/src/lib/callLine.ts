@@ -221,6 +221,11 @@ export async function openAttempt(
             reason === 'paused'
           )
             return;
+          // Another host runs the call now: its line opens there at once.
+          if (reason === 'moved') {
+            line.moved(attempt);
+            return;
+          }
           line.lost(
             attempt,
             'connection_closed',

@@ -535,6 +535,7 @@ function padFrame(MARKS_CSS) {
       if (doubleTap(g.el)) return openAt(g.el, m);
       sel = g.el || null;
       selGroup = false;
+      if (m.pointerType === 'touch') passSecondTap(g.el, m);
     }
     draw();
   }
@@ -553,6 +554,60 @@ function padFrame(MARKS_CSS) {
     lastTap = { el: node, t: now };
     return false;
   }
+  // A phone raises its keyboard only for a focus made while this window is handling a tap of
+  // its own, and taps normally land on the page's layer, outside this origin. So after a tap on
+  // text the page is asked to stand aside for as long as a double-tap lasts: the second tap
+  // lands here and edits.
+  var passing = null;
+  function passSecondTap(node, pt) {
+    var text = node && (ownsText(node) ? node : hit(pt));
+    if (!text || !ownsText(text)) return;
+    passing = { el: node, timer: setTimeout(stopPassing, 380) };
+    say('pass', { on: true });
+  }
+  function stopPassing() {
+    if (!passing) return;
+    clearTimeout(passing.timer);
+    passing = null;
+    say('pass', { on: false });
+  }
+  function secondTap(pt) {
+    var first = passing.el;
+    var mark = markAt(pt);
+    stopPassing();
+    lastTap = null;
+    if (mark && mark.closest('.del')) return deleteSelected();
+    // A handle of the selection belongs to the marks, which answer as their host.
+    var target = hit(pt);
+    if ((mark && mark.closest('.handle')) || (target && first.contains(target)))
+      return openAt(first, pt);
+    sel = pick(pt);
+    selGroup = false;
+    draw();
+  }
+  // The design's own scripts hear nothing of a tap that was meant for the editor.
+  [
+    'pointerdown',
+    'pointerup',
+    'mousedown',
+    'mouseup',
+    'touchstart',
+    'touchend',
+    'click',
+    'dblclick',
+  ].forEach(function (type) {
+    addEventListener(
+      type,
+      function (e) {
+        if (!passing || !e.isTrusted) return;
+        e.stopImmediatePropagation();
+        if (type !== 'click') return;
+        e.preventDefault();
+        secondTap({ x: e.clientX, y: e.clientY });
+      },
+      true,
+    );
+  });
   // The smallest element containing everything that sits whole inside the box;
   // never the page itself.
   function enclosed(box) {

@@ -2,10 +2,12 @@
 
 import { callCommands } from '@patch/client';
 import type { Connection } from '@patch/client';
+import { errorCopy } from '@patch/wire';
 import { answerDeviceLogRequest } from '../lib/deviceLog.js';
 import { playCallSound } from '../lib/callSound.js';
 import { callSurface } from '../lib/callSurface.js';
 import { speakInterrupt } from '../lib/speakInterrupt.js';
+import { useUiStore } from '../stores/uiStore.js';
 import { ringIncoming } from './ring.js';
 
 export function registerCallEvents(conn: Connection): void {
@@ -18,6 +20,10 @@ export function registerCallEvents(conn: Connection): void {
   conn.own('call.set', onCall);
   conn.own('call.record', onCall);
   conn.own('call.ack', (event) => callCommands.acked(event.requestId));
+  // The call stays on the chat it was on; the switch this surface asked for could not be made.
+  conn.own('call.refused', (event) =>
+    useUiStore.getState().pushError(errorCopy.title('callNotSwitched'), { detail: event.message }),
+  );
   // Under `auto-notify` a call is spoken aloud rather than ringing.
   conn.own('chat.speak', (event) => void speakInterrupt(event.callId, event.chatId, event.message));
   conn.own(

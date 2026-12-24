@@ -1,5 +1,4 @@
-// The Server rows: which machine holds the chats and how big the records are,
-// the backup it keeps, and moving it.
+// The Server rows: which machine holds the chats, how big the records are, and moving it.
 
 import { useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -41,37 +40,6 @@ export function ServerInfoRows(): JSX.Element {
           {data?.dataBytes === undefined ? '—' : formatBytes(data.dataBytes)}
         </span>
       </Row>
-    </>
-  );
-}
-
-export function ServerBackupsRows(): JSX.Element | null {
-  const { data } = useServerInfo();
-  const backup = data?.backup;
-  if (!backup) return null;
-  return (
-    <>
-      <Row
-        title="Backups"
-        sub={
-          backup.onDataDisk ? 'Same disk: protects against corruption, not disk loss' : undefined
-        }
-        testid="server-backup"
-      >
-        <span className="set-val" data-testid="server-backup-location">
-          {backup.directory}
-        </span>
-      </Row>
-      <Row title="Last backup" testid="server-backup-last">
-        <span className="set-val">
-          {backup.lastSuccessAt ? new Date(backup.lastSuccessAt).toLocaleString() : 'Never'}
-        </span>
-      </Row>
-      {backup.lastFailure ? (
-        <Row title="Last failure" sub={backup.lastFailure.message} testid="server-backup-failure">
-          <span className="set-val">{new Date(backup.lastFailure.at).toLocaleString()}</span>
-        </Row>
-      ) : null}
     </>
   );
 }

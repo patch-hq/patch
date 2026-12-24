@@ -25,7 +25,9 @@ export type StateEventHost = ChatPart<
   | 'specialThread'
   | 'pending'
   | 'permissions'
-  | 'intake',
+  | 'intake'
+  | 'folderTrust'
+  | 'screen',
   'hostId' | 'accountService' | 'turnSpokenInCall'
 >;
 
@@ -126,6 +128,8 @@ export class StateEventBuilder {
       ...this.goals(s),
       ...this.activityFields(s),
       ...this.background(s),
+      // The session this chat has on the host's computer; `null` clears one a surface still holds.
+      screen: this.host.screen.session.viewOf(chatId) ?? null,
     };
   }
 
@@ -163,6 +167,9 @@ export class StateEventBuilder {
       name: s.name,
       preview: s.preview,
       folder: s.folder,
+      // Always said, so a surface drops its chip the moment the folder is trusted.
+      folderUntrusted: h.folderTrust.isUntrusted(s.folder),
+      folderCanUntrust: h.folderTrust.canUntrust(s.folder),
       // The model the NEXT turn runs on; also the acknowledgement of a `chat.model_request`.
       ...(s.model !== undefined ? { model: s.model } : {}),
       // Omitted off the Claude backend, where "overridable but unset" would be a false reading.

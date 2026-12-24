@@ -11,11 +11,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { Browser } from 'playwright';
-import { generateUserKeypair } from '@patch/auth';
+import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { padWriteUrl } from './helpers/pad-write-url.js';
 
 const tall = (extra = '') =>
   `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title></head><body style="margin:0;font:16px system-ui;overflow:hidden"><h1>Top</h1><a id="lnk" href="https://example.com/ref">Reference</a> <a id="blank" target="_self" href="https://example.org/two">Two</a><form id="f" action="https://example.net/search" method="get"><button id="go">Go</button></form><button id="jsnav" onclick="location.href='https://example.com/js'">js</button><button id="jsopen" onclick="window.open('https://example.com/open')">open</button><div style="height:3000px">tall</div><a id="hash" href="#end">end</a><div id="end">end</div>${extra}</body></html>`;
@@ -26,6 +27,7 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
   let built: Awaited<ReturnType<typeof buildAll>>;
   let link: InProcessHostLink;
   let base: string;
+  let bearer: string;
   let pw: typeof import('playwright');
 
   beforeAll(async () => {
@@ -33,6 +35,18 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
+    bearer = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+    });
     link = new InProcessHostLink();
     built = await buildAll({ logger: false, registry, hostLink: link });
     await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
@@ -72,7 +86,10 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
         (x) => x.event.type === 'patch.pad.response' && x.event.requestId === requestId,
       );
       const res = hit?.event as Extract<WireEvent, { type: 'patch.pad.response' }> | undefined;
-      if (res) return `${base}${(res.result as { frameUrl: string }).frameUrl}`;
+      if (res) {
+        const { id } = res.result as { id: string };
+        return `${base}${await padWriteUrl(built.app, bearer, id)}`;
+      }
       await new Promise((r) => setTimeout(r, 25));
     }
     throw new Error('no pad created');

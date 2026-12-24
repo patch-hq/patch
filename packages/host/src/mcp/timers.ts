@@ -4,7 +4,7 @@ import type { RouteInput } from '@patch/wire/control';
 import { definedOnly, isoToMs, type ToolCtx } from './ctx.js';
 
 export function registerTimers(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
   server.registerTool(
     'patch_wake_me',
@@ -24,7 +24,6 @@ export function registerTimers(ctx: ToolCtx): void {
     },
     async ({ message, in: inDelay, at, notAfter }) => {
       const body = definedOnly({
-        chatId: caller.chatId,
         message,
         in: inDelay,
         at,
@@ -52,7 +51,6 @@ export function registerTimers(ctx: ToolCtx): void {
     },
     async ({ message, every, startIn, startAt, notAfter }) => {
       const body = definedOnly({
-        chatId: caller.chatId,
         message,
         every,
         in: startIn,

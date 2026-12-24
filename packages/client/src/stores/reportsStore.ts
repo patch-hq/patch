@@ -17,12 +17,14 @@ interface ReportsState {
   apply(event: ReportsStateEvent): void;
   /** Done on one report: off screen at once, back with the error if the server refuses. */
   markDone(id: string): Promise<void>;
+  /** Done on every open report of a chat: its Inbox card was handled. Same rules as `markDone`. */
+  markChatDone(chatId: string): Promise<void>;
   _reset(): void;
 }
 
 const initial = { open: [], loadError: null, loaded: false, leaving: {} };
 
-export const useReportsStore = create<ReportsState>((set) => ({
+export const useReportsStore = create<ReportsState>((set, get) => ({
   ...initial,
   // A report the server no longer lists as open has left for good: stop holding it back.
   apply: (event) =>
@@ -37,30 +39,32 @@ export const useReportsStore = create<ReportsState>((set) => ({
       ),
     })),
   // Held back until `reports.state` drops it, so an answer that beats the broadcast cannot flash it back.
-  markDone: async (id) => {
-    set((s) => ({ leaving: { ...s.leaving, [id]: true } }));
-    try {
-      await api.markReportDone(id);
-    } catch (err) {
-      set((s) => {
-        const { [id]: _back, ...leaving } = s.leaving;
-        return { leaving };
-      });
-      throw err;
-    }
+  markDone: (id) => leave([id], () => api.markReportDone(id)),
+  markChatDone: async (chatId) => {
+    const ids = get()
+      .open.filter((r) => r.chatId === chatId)
+      .map((r) => r.id);
+    if (ids.length > 0) await leave(ids, () => api.markChatReportsDone(chatId));
   },
   _reset: () => set(initial),
 }));
 
+/** Take reports off screen while `ask` tells the server; a refusal puts them back and rethrows. */
+async function leave(ids: string[], ask: () => Promise<unknown>): Promise<void> {
+  useReportsStore.setState((s) => ({
+    leaving: { ...s.leaving, ...Object.fromEntries(ids.map((id) => [id, true as const])) },
+  }));
+  try {
+    await ask();
+  } catch (err) {
+    useReportsStore.setState((s) => ({
+      leaving: Object.fromEntries(Object.entries(s.leaving).filter(([id]) => !ids.includes(id))),
+    }));
+    throw err;
+  }
+}
+
 /** The open reports still on screen, newest first. */
 export function visibleReports(s: Pick<ReportsState, 'open' | 'leaving'>): ReportView[] {
   return s.open.filter((r) => !s.leaving[r.id]);
-}
-
-/** A chat's newest open report, or null: what its Triage card shows. */
-export function openReportFor(
-  s: Pick<ReportsState, 'open' | 'leaving'>,
-  chatId: string,
-): ReportView | null {
-  return visibleReports(s).find((r) => r.chatId === chatId) ?? null;
 }

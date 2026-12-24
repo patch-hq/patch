@@ -20,11 +20,11 @@ import { JudgeReads } from './judgeReads.js';
 
 export type GoalRunnerHost = ChatPart<
   | 'chatLog'
-  | 'decisions'
   | 'delegates'
   | 'lifecycle'
   | 'pending'
   | 'intake'
+  | 'permissionMode'
   | 'turnControl'
   | 'events'
   | 'running'
@@ -63,12 +63,24 @@ export class GoalRunner {
   }
 
   /** One goal: what `/goal <text>` and a job's or agent's plain goal text set. `null` clears. */
-  setProse(chatId: string, text: string | null): Promise<void> {
-    return this.set(chatId, text === null ? null : goalSetOf([{ text }]));
+  setProse(
+    chatId: string,
+    text: string | null,
+    restricted?: boolean,
+    byPerson?: boolean,
+  ): Promise<void> {
+    return this.set(chatId, text === null ? null : goalSetOf([{ text }]), restricted, byPerson);
   }
 
   /** Replace the chat's goals with `input`, or clear them with `null`. */
-  async set(chatId: string, input: Parameters<typeof applyGoalInput>[1] | null): Promise<void> {
+  async set(
+    chatId: string,
+    input: Parameters<typeof applyGoalInput>[1] | null,
+    /** A restricted sender armed it from outside this chat. */
+    sentRestricted?: boolean,
+    /** A person armed it: the turn before theirs does not restrict it. */
+    byPerson?: boolean,
+  ): Promise<void> {
     const { host } = this;
     const prev = host.chatState.require(chatId).goalSet;
     if (input === null) {
@@ -81,7 +93,17 @@ export class GoalRunner {
       });
       return;
     }
-    const next = applyGoalInput(prev, input, host.now());
+    // Rewriting an open goal keeps its restriction: only clearing the goal ends it.
+    const restricted =
+      sentRestricted === true ||
+      (byPerson
+        ? host.chatState.require(chatId).restricted === true
+        : host.permissionMode.restrictedNow(chatId)) ||
+      (goalOpen(prev) && prev?.restricted === true);
+    const next: StoredGoalSet = {
+      ...applyGoalInput(prev, input, host.now()),
+      ...(restricted ? { restricted: true as const } : {}),
+    };
     const goal = currentGoal(next);
     const begins = goal !== undefined && beginsGoal(prev, next);
     if (begins) {
@@ -124,8 +146,7 @@ export class GoalRunner {
 
   /**
    * The turn a check is due for, or null. A check is due once the goal's chat has stopped after a
-   * turn that completed (not a failure or a stop by the user), is at rest, has no needs-you card
-   * open, and that turn has not been checked.
+   * turn that completed (not a failure or a stop by the user), is at rest, and has not been checked for that turn.
    */
   private dueTurn(chatId: string): string | null {
     const { host } = this;
@@ -136,7 +157,7 @@ export class GoalRunner {
     const end = host.turnControl.lastEnd(chatId);
     if (end?.cause !== 'completed' || end.turnId === undefined) return null;
     if (end.turnId === set.checkedTurnId) return null;
-    if (!host.pending.atRest(chatId) || host.decisions.hasOpenCard(chatId)) return null;
+    if (!host.pending.atRest(chatId)) return null;
     return end.turnId;
   }
 
@@ -156,7 +177,7 @@ export class GoalRunner {
       this.reads.begin(judgeChatId);
       // The send settles with the judge's whole turn; a failure of it is the check's.
       void this.judges
-        .send(judgeChatId, renderAgentStatement(state.lastMessages))
+        .send(judgeChatId, renderAgentStatement(state.lastMessages), state.goalSet!.restricted)
         .catch((err: unknown) => this.fail(chatId, turnId, messageOf(err)));
     } catch (err) {
       this.fail(chatId, turnId, messageOf(err));
@@ -180,13 +201,16 @@ export class GoalRunner {
     const applied = applyVerdict(set, goal.id, verdict, host.now());
     if ('error' in applied) return refused(applied.error);
     const { turnId } = set.check;
-    const result = verdict.outcome;
     const message = verdict.message?.trim() || undefined;
     const ended: StoredGoalSet = {
       ...applied.set,
       check: null,
       checkedTurnId: turnId,
-      lastCheck: { at: host.now(), result, ...(message !== undefined ? { message } : {}) },
+      lastCheck: {
+        at: host.now(),
+        result: verdict.outcome,
+        ...(message !== undefined ? { message } : {}),
+      },
     };
     this.saveAs(chatId, ended);
     this.reads.end(judgeChatId);
@@ -330,6 +354,9 @@ export class GoalRunner {
         localId: randomUUID(),
         origin: 'machine',
         goalTrigger: { kind, reason },
+        ...(this.host.chatState.get(chatId)?.goalSet?.restricted
+          ? { restricted: true as const }
+          : {}),
       })
       .catch((err: unknown) =>
         this.host.events.backgroundFailure(

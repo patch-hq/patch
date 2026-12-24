@@ -5,6 +5,7 @@ exports[`control route table > a wired host answers every route the same way 1`]
   "DELETE /internal/jobs/j1": {
     "body": {
       "error": "job_not_found",
+      "message": "job not found: j1",
     },
     "status": 404,
   },
@@ -78,15 +79,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "until"
     ],
     "message": "Expected number, received nan"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -107,33 +99,23 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/delegate": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "GET /internal/diag/link": {
-    "body": {
-      "connected": true,
+      "delegates": [],
     },
     "status": 200,
   },
+  "GET /internal/diag/link": {
+    "body": {
+      "error": "host_only",
+      "message": "GET /internal/diag/link is done by a person, at the host's own terminal or on a Patch surface. An agent cannot do it.",
+    },
+    "status": 403,
+  },
   "GET /internal/diag/resume/x": {
     "body": {
-      "error": "no_query_run",
-      "message": "no query has run for this chat",
+      "error": "agents_control_chats_off",
+      "message": "GET /internal/diag/resume/:id on chat x, which this chat did not start and which did not start it, needs a person to turn on Settings → Agent → Let agents reach other chats, folders and computers on a Patch surface. An agent cannot turn it on.",
     },
-    "status": 404,
+    "status": 403,
   },
   "GET /internal/files/c1": {
     "body": {
@@ -151,10 +133,10 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/goal": {
     "body": {
-      "error": "invalid_input",
-      "message": "chatId is required",
+      "error": "chat_not_found",
+      "message": "no chat c1",
     },
-    "status": 400,
+    "status": 404,
   },
   "GET /internal/history/x": {
     "body": {
@@ -170,9 +152,10 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/jobs/j1/runs": {
     "body": {
-      "runs": [],
+      "error": "job_not_found",
+      "message": "job not found: j1",
     },
-    "status": 200,
+    "status": 404,
   },
   "GET /internal/jobs/j1/runs?limit=abc": {
     "body": {
@@ -183,9 +166,10 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/jobs/j1/webhooks": {
     "body": {
-      "webhooks": [],
+      "error": "job_not_found",
+      "message": "job not found: j1",
     },
-    "status": 200,
+    "status": 404,
   },
   "GET /internal/peek/x": {
     "body": {
@@ -209,15 +193,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "query"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -229,2717 +204,9 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/watch": {
     "body": {
-      "error": "invalid_input",
-      "message": "chatId is required",
-    },
-    "status": 400,
-  },
-  "GET /internal/watch/t1": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: GET /internal/watch/t1",
-    },
-    "status": 404,
-  },
-  "GET /list": {
-    "body": {
-      "chats": [],
+      "tasks": [],
     },
     "status": 200,
-  },
-  "GET /models": {
-    "body": {
-      "models": [],
-    },
-    "status": 200,
-  },
-  "GET /server-events": {
-    "body": {
-      "message": "closed",
-      "type": "stream.error",
-    },
-    "status": 200,
-  },
-  "PATCH /internal/jobs/j1 empty": {
-    "body": {
-      "error": "job_not_found",
-      "message": "job not found: j1",
-    },
-    "status": 404,
-  },
-  "PATCH /internal/jobs/j1 junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /clean empty": {
-    "body": {
-      "removed": [],
-    },
-    "status": 200,
-  },
-  "POST /clean junk": {
-    "body": {
-      "removed": [],
-    },
-    "status": 200,
-  },
-  "POST /components/install empty": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "componentId": [
-            "Required",
-          ],
-        },
-        "formErrors": [],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /components/install junk": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "componentId": [
-            "Required",
-          ],
-        },
-        "formErrors": [
-          "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'",
-        ],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /components/remove empty": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "componentId": [
-            "Required",
-          ],
-        },
-        "formErrors": [],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /components/remove junk": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "componentId": [
-            "Required",
-          ],
-        },
-        "formErrors": [
-          "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'",
-        ],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /folders/add empty": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "path": [
-            "Required",
-          ],
-        },
-        "formErrors": [],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /folders/add junk": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "path": [
-            "Expected string, received number",
-          ],
-        },
-        "formErrors": [
-          "Unrecognized key(s) in object: 'chatId', 'unknownField'",
-        ],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /folders/remove empty": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "path": [
-            "Required",
-          ],
-        },
-        "formErrors": [],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /folders/remove junk": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "path": [
-            "Expected string, received number",
-          ],
-        },
-        "formErrors": [
-          "Unrecognized key(s) in object: 'chatId', 'unknownField'",
-        ],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /internal/artifact empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "path"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/artifact junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "path"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/ask_human empty": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/ask_human",
-    },
-    "status": 404,
-  },
-  "POST /internal/ask_human junk": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/ask_human",
-    },
-    "status": 404,
-  },
-  "POST /internal/browser/handoff empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "tabId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "reason"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/browser/handoff junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "tabId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "reason"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/call empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/call junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/decide empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "array",
-    "received": "undefined",
-    "path": [
-      "cards"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/decide junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "array",
-    "received": "undefined",
-    "path": [
-      "cards"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/decisions empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/decisions junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/delegate empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "prompt"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/delegate junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "prompt"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/delegate/send empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "id"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "message"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/delegate/send junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "id"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "message"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/delegate/stop empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "id"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/delegate/stop junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "id"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/diag/drop-link empty": {
-    "body": {
-      "dropped": true,
-    },
-    "status": 200,
-  },
-  "POST /internal/diag/drop-link junk": {
-    "body": {
-      "dropped": true,
-    },
-    "status": 200,
-  },
-  "POST /internal/diag/flood-buffer empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "number",
-    "received": "undefined",
-    "path": [
-      "count"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/diag/flood-buffer junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "number",
-    "received": "undefined",
-    "path": [
-      "count"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/doc/comment empty": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/doc/comment",
-    },
-    "status": 404,
-  },
-  "POST /internal/doc/comment junk": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/doc/comment",
-    },
-    "status": 404,
-  },
-  "POST /internal/doc/convert empty": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/doc/convert",
-    },
-    "status": 404,
-  },
-  "POST /internal/doc/convert junk": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/doc/convert",
-    },
-    "status": 404,
-  },
-  "POST /internal/doc/export empty": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/doc/export",
-    },
-    "status": 404,
-  },
-  "POST /internal/doc/export junk": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/doc/export",
-    },
-    "status": 404,
-  },
-  "POST /internal/doc/reply empty": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/doc/reply",
-    },
-    "status": 404,
-  },
-  "POST /internal/doc/reply junk": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/doc/reply",
-    },
-    "status": 404,
-  },
-  "POST /internal/doc/suggest empty": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/doc/suggest",
-    },
-    "status": 404,
-  },
-  "POST /internal/doc/suggest junk": {
-    "body": {
-      "error": "not_found",
-      "message": "route not found: POST /internal/doc/suggest",
-    },
-    "status": 404,
-  },
-  "POST /internal/end_call empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/end_call junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/goal empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "array",
-    "received": "undefined",
-    "path": [
-      "goals"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/goal junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "array",
-    "received": "undefined",
-    "path": [
-      "goals"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/jobs empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "name"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_union",
-    "unionErrors": [
-      {
-        "issues": [
-          {
-            "code": "invalid_type",
-            "expected": "object",
-            "received": "undefined",
-            "path": [
-              "trigger"
-            ],
-            "message": "Required"
-          }
-        ],
-        "name": "ZodError"
-      },
-      {
-        "issues": [
-          {
-            "code": "invalid_union",
-            "unionErrors": [
-              {
-                "issues": [
-                  {
-                    "code": "invalid_type",
-                    "expected": "object",
-                    "received": "undefined",
-                    "path": [
-                      "trigger"
-                    ],
-                    "message": "Required"
-                  }
-                ],
-                "name": "ZodError"
-              },
-              {
-                "issues": [
-                  {
-                    "code": "invalid_type",
-                    "expected": "object",
-                    "received": "undefined",
-                    "path": [
-                      "trigger"
-                    ],
-                    "message": "Required"
-                  }
-                ],
-                "name": "ZodError"
-              }
-            ],
-            "path": [
-              "trigger"
-            ],
-            "message": "Invalid input"
-          }
-        ],
-        "name": "ZodError"
-      },
-      {
-        "issues": [
-          {
-            "code": "invalid_type",
-            "expected": "object",
-            "received": "undefined",
-            "path": [
-              "trigger"
-            ],
-            "message": "Required"
-          }
-        ],
-        "name": "ZodError"
-      },
-      {
-        "issues": [
-          {
-            "code": "invalid_type",
-            "expected": "object",
-            "received": "undefined",
-            "path": [
-              "trigger"
-            ],
-            "message": "Required"
-          }
-        ],
-        "name": "ZodError"
-      }
-    ],
-    "path": [
-      "trigger"
-    ],
-    "message": "Invalid input"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "object",
-    "received": "undefined",
-    "path": [
-      "action"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/jobs junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "name"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_union",
-    "unionErrors": [
-      {
-        "issues": [
-          {
-            "code": "invalid_type",
-            "expected": "object",
-            "received": "undefined",
-            "path": [
-              "trigger"
-            ],
-            "message": "Required"
-          }
-        ],
-        "name": "ZodError"
-      },
-      {
-        "issues": [
-          {
-            "code": "invalid_union",
-            "unionErrors": [
-              {
-                "issues": [
-                  {
-                    "code": "invalid_type",
-                    "expected": "object",
-                    "received": "undefined",
-                    "path": [
-                      "trigger"
-                    ],
-                    "message": "Required"
-                  }
-                ],
-                "name": "ZodError"
-              },
-              {
-                "issues": [
-                  {
-                    "code": "invalid_type",
-                    "expected": "object",
-                    "received": "undefined",
-                    "path": [
-                      "trigger"
-                    ],
-                    "message": "Required"
-                  }
-                ],
-                "name": "ZodError"
-              }
-            ],
-            "path": [
-              "trigger"
-            ],
-            "message": "Invalid input"
-          }
-        ],
-        "name": "ZodError"
-      },
-      {
-        "issues": [
-          {
-            "code": "invalid_type",
-            "expected": "object",
-            "received": "undefined",
-            "path": [
-              "trigger"
-            ],
-            "message": "Required"
-          }
-        ],
-        "name": "ZodError"
-      },
-      {
-        "issues": [
-          {
-            "code": "invalid_type",
-            "expected": "object",
-            "received": "undefined",
-            "path": [
-              "trigger"
-            ],
-            "message": "Required"
-          }
-        ],
-        "name": "ZodError"
-      }
-    ],
-    "path": [
-      "trigger"
-    ],
-    "message": "Invalid input"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "object",
-    "received": "undefined",
-    "path": [
-      "action"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/jobs/j1/disable empty": {
-    "body": {
-      "error": "job_not_found",
-      "message": "job not found: j1",
-    },
-    "status": 404,
-  },
-  "POST /internal/jobs/j1/disable junk": {
-    "body": {
-      "error": "job_not_found",
-      "message": "job not found: j1",
-    },
-    "status": 404,
-  },
-  "POST /internal/jobs/j1/enable empty": {
-    "body": {
-      "error": "job_not_found",
-      "message": "job not found: j1",
-    },
-    "status": 404,
-  },
-  "POST /internal/jobs/j1/enable junk": {
-    "body": {
-      "error": "job_not_found",
-      "message": "job not found: j1",
-    },
-    "status": 404,
-  },
-  "POST /internal/link_file empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "file_path"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/link_file junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "file_path"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/meeting-notes empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "object",
-    "received": "undefined",
-    "path": [],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/meeting-notes junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "object",
-    "received": "undefined",
-    "path": [],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/notify empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "message"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/notify junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "message"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/pad empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "expected": "'create' | 'update' | 'reply' | 'list' | 'collect' | 'capture'",
-    "received": "undefined",
-    "code": "invalid_type",
-    "path": [
-      "op"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/pad junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "expected": "'create' | 'update' | 'reply' | 'list' | 'collect' | 'capture'",
-    "received": "undefined",
-    "code": "invalid_type",
-    "path": [
-      "op"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/phone empty": {
-    "body": {
-      "error": "experimental_off",
-      "message": "patch_phone is experimental: turn on Settings → Experimental features → Phone control first",
-    },
-    "status": 403,
-  },
-  "POST /internal/phone junk": {
-    "body": {
-      "error": "experimental_off",
-      "message": "patch_phone is experimental: turn on Settings → Experimental features → Phone control first",
-    },
-    "status": 403,
-  },
-  "POST /internal/report empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "title"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "body"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/report junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "title"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "body"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/screens empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "expected": "'list' | 'show' | 'update' | 'remove' | 'show_card' | 'list_cards' | 'dismiss_card' | 'tv_status' | 'tv_open' | 'tv_control' | 'tv_show' | 'tv_limits'",
-    "received": "undefined",
-    "code": "invalid_type",
-    "path": [
-      "action"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/screens junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "expected": "'list' | 'show' | 'update' | 'remove' | 'show_card' | 'list_cards' | 'dismiss_card' | 'tv_status' | 'tv_open' | 'tv_control' | 'tv_show' | 'tv_limits'",
-    "received": "undefined",
-    "code": "invalid_type",
-    "path": [
-      "action"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/send-back empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "branchId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/send-back junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "branchId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/send-to empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "message"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/send-to junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "message"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/spawn empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "folder"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/spawn junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "folder"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/stop/x empty": {
-    "body": {
-      "error": "chat_not_found",
-      "message": "chat not found: x",
-    },
-    "status": 404,
-  },
-  "POST /internal/stop/x junk": {
-    "body": {
-      "error": "chat_not_found",
-      "message": "chat not found: x",
-    },
-    "status": 404,
-  },
-  "POST /internal/switch_call empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chat"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/switch_call junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chat"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/timers empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "expected": "'set' | 'update' | 'cancel' | 'list'",
-    "received": "undefined",
-    "code": "invalid_type",
-    "path": [
-      "action"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/timers junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "expected": "'set' | 'update' | 'cancel' | 'list'",
-    "received": "undefined",
-    "code": "invalid_type",
-    "path": [
-      "action"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/view_file empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "file_path"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/view_file junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "file_path"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/wake empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "message"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/wake junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "message"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/wake/cancel empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/wake/cancel junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/wake/status empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/wake/status junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/watch empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "command"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "description"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "number",
-    "received": "undefined",
-    "path": [
-      "timeoutSec"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/watch junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "command"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "description"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "number",
-    "received": "undefined",
-    "path": [
-      "timeoutSec"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/watch/t1/stop empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /internal/watch/t1/stop junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /server-api empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "expected": "'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'",
-    "received": "undefined",
-    "code": "invalid_type",
-    "path": [
-      "method"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "path"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /server-api junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "expected": "'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'",
-    "received": "undefined",
-    "code": "invalid_type",
-    "path": [
-      "method"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "path"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "chatId",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'chatId', 'unknownField'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "POST /spawn-chat empty": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "folder": [
-            "Required",
-          ],
-        },
-        "formErrors": [],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /spawn-chat junk": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "folder": [
-            "Required",
-          ],
-        },
-        "formErrors": [
-          "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'",
-        ],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /stop empty": {
-    "body": {
-      "ok": true,
-    },
-    "status": 200,
-  },
-  "POST /stop junk": {
-    "body": {
-      "ok": true,
-    },
-    "status": 200,
-  },
-  "POST /stop-chat empty": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "chatId": [
-            "Required",
-          ],
-        },
-        "formErrors": [],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /stop-chat junk": {
-    "body": {
-      "detail": {
-        "fieldErrors": {
-          "chatId": [
-            "Expected string, received number",
-          ],
-        },
-        "formErrors": [
-          "Unrecognized key(s) in object: 'path', 'unknownField'",
-        ],
-      },
-      "error": "bad_request",
-    },
-    "status": 400,
-  },
-  "POST /update empty": {
-    "body": {
-      "error": "no_update_available",
-      "message": "none",
-    },
-    "status": 409,
-  },
-  "POST /update junk": {
-    "body": {
-      "error": "no_update_available",
-      "message": "none",
-    },
-    "status": 409,
-  },
-  "PUT /accounts/claude/order empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "received": "claude",
-    "code": "invalid_enum_value",
-    "options": [
-      "claude-code",
-      "codex"
-    ],
-    "path": [
-      "backendId"
-    ],
-    "message": "Invalid enum value. Expected 'claude-code' | 'codex', received 'claude'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "PUT /accounts/claude/order junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "received": "claude",
-    "code": "invalid_enum_value",
-    "options": [
-      "claude-code",
-      "codex"
-    ],
-    "path": [
-      "backendId"
-    ],
-    "message": "Invalid enum value. Expected 'claude-code' | 'codex', received 'claude'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "PUT /accounts/claude/strategy empty": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "received": "claude",
-    "code": "invalid_enum_value",
-    "options": [
-      "claude-code",
-      "codex"
-    ],
-    "path": [
-      "backendId"
-    ],
-    "message": "Invalid enum value. Expected 'claude-code' | 'codex', received 'claude'"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "PUT /accounts/claude/strategy junk": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "received": "claude",
-    "code": "invalid_enum_value",
-    "options": [
-      "claude-code",
-      "codex"
-    ],
-    "path": [
-      "backendId"
-    ],
-    "message": "Invalid enum value. Expected 'claude-code' | 'codex', received 'claude'"
-  }
-]",
-    },
-    "status": 400,
-  },
-}
-`;
-
-exports[`control route table > a wired host answers every route the same way 2`] = `
-{
-  "DELETE /internal/jobs/j1": {
-    "body": {
-      "error": "job_not_found",
-    },
-    "status": 404,
-  },
-  "GET /accounts": {
-    "body": {
-      "accounts": [],
-    },
-    "status": 200,
-  },
-  "GET /backends": {
-    "body": {
-      "accounts": [],
-      "backends": [],
-    },
-    "status": 200,
-  },
-  "GET /chats/folders": {
-    "body": {
-      "completions": [],
-      "recents": [],
-    },
-    "status": 200,
-  },
-  "GET /chats/nope": {
-    "body": {
-      "id": "x",
-    },
-    "status": 200,
-  },
-  "GET /chats/unreadable": {
-    "body": {
-      "unreadable": [],
-    },
-    "status": 200,
-  },
-  "GET /folders": {
-    "body": {
-      "recent": [],
-      "roots": [],
-    },
-    "status": 200,
-  },
-  "GET /host": {
-    "body": {},
-    "status": 200,
-  },
-  "GET /internal/accounts": {
-    "body": {
-      "accounts": [],
-    },
-    "status": 200,
-  },
-  "GET /internal/activity": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "number",
-    "received": "nan",
-    "path": [
-      "since"
-    ],
-    "message": "Expected number, received nan"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "number",
-    "received": "nan",
-    "path": [
-      "until"
-    ],
-    "message": "Expected number, received nan"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "GET /internal/browser/tabs": {
-    "body": {
-      "ok": true,
-      "tabs": [],
-    },
-    "status": 200,
-  },
-  "GET /internal/chats": {
-    "body": {
-      "chats": [],
-    },
-    "status": 200,
-  },
-  "GET /internal/delegate": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "GET /internal/diag/link": {
-    "body": {
-      "connected": true,
-    },
-    "status": 200,
-  },
-  "GET /internal/diag/resume/x": {
-    "body": {
-      "error": "no_query_run",
-      "message": "no query has run for this chat",
-    },
-    "status": 404,
-  },
-  "GET /internal/files/c1": {
-    "body": {
-      "error": "chat_not_found",
-      "message": "chat not found: c1",
-    },
-    "status": 404,
-  },
-  "GET /internal/files/c1?path=..%2F..": {
-    "body": {
-      "error": "chat_not_found",
-      "message": "chat not found: c1",
-    },
-    "status": 404,
-  },
-  "GET /internal/goal": {
-    "body": {
-      "error": "invalid_input",
-      "message": "chatId is required",
-    },
-    "status": 400,
-  },
-  "GET /internal/history/x": {
-    "body": {
-      "events": [],
-    },
-    "status": 200,
-  },
-  "GET /internal/jobs": {
-    "body": {
-      "jobs": [],
-    },
-    "status": 200,
-  },
-  "GET /internal/jobs/j1/runs": {
-    "body": {
-      "runs": [],
-    },
-    "status": 200,
-  },
-  "GET /internal/jobs/j1/runs?limit=abc": {
-    "body": {
-      "error": "invalid_input",
-      "message": "--limit must be a positive integer (got abc)",
-    },
-    "status": 400,
-  },
-  "GET /internal/jobs/j1/webhooks": {
-    "body": {
-      "webhooks": [],
-    },
-    "status": 200,
-  },
-  "GET /internal/peek/x": {
-    "body": {
-      "chat_state": {
-        "id": "x",
-      },
-      "events": [],
-      "truncated": false,
-    },
-    "status": 200,
-  },
-  "GET /internal/search-chats": {
-    "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "query"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
-    },
-    "status": 400,
-  },
-  "GET /internal/tool-prompts": {
-    "body": {},
-    "status": 200,
-  },
-  "GET /internal/watch": {
-    "body": {
-      "error": "invalid_input",
-      "message": "chatId is required",
-    },
-    "status": 400,
   },
   "GET /internal/watch/t1": {
     "body": {
@@ -3214,15 +481,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "path"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -3240,15 +498,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "path"
     ],
     "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   },
   {
     "code": "unrecognized_keys",
@@ -3286,15 +535,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "expected": "string",
     "received": "undefined",
     "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
       "tabId"
     ],
     "message": "Required"
@@ -3319,15 +559,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "tabId"
@@ -3346,11 +577,12 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -3358,20 +590,10 @@ exports[`control route table > a wired host answers every route the same way 2`]
   },
   "POST /internal/call empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "error": "chat_not_found",
+      "message": "chat not found: c1",
     },
-    "status": 400,
+    "status": 404,
   },
   "POST /internal/call junk": {
     "body": {
@@ -3385,15 +607,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "chatId"
     ],
     "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   },
   {
     "code": "unrecognized_keys",
@@ -3420,15 +633,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "cards"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -3448,15 +652,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "message": "Required"
   },
   {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
     "code": "unrecognized_keys",
     "keys": [
       "chatId",
@@ -3472,34 +667,15 @@ exports[`control route table > a wired host answers every route the same way 2`]
   },
   "POST /internal/decisions empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "error": "chat_not_found",
+      "message": "chat not found: c1",
     },
-    "status": 400,
+    "status": 404,
   },
   "POST /internal/decisions junk": {
     "body": {
       "error": "invalid_input",
       "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
   {
     "code": "unrecognized_keys",
     "keys": [
@@ -3523,15 +699,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "expected": "string",
     "received": "undefined",
     "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
       "prompt"
     ],
     "message": "Required"
@@ -3547,15 +714,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "prompt"
@@ -3565,11 +723,12 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -3579,15 +738,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "body": {
       "error": "invalid_input",
       "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
   {
     "code": "invalid_type",
     "expected": "string",
@@ -3617,15 +767,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "id"
@@ -3644,11 +785,12 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -3658,15 +800,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "body": {
       "error": "invalid_input",
       "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
   {
     "code": "invalid_type",
     "expected": "string",
@@ -3687,15 +820,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "id"
@@ -3705,11 +829,12 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -3717,15 +842,17 @@ exports[`control route table > a wired host answers every route the same way 2`]
   },
   "POST /internal/diag/drop-link empty": {
     "body": {
-      "dropped": true,
+      "error": "host_only",
+      "message": "POST /internal/diag/drop-link is done by a person, at the host's own terminal or on a Patch surface. An agent cannot do it.",
     },
-    "status": 200,
+    "status": 403,
   },
   "POST /internal/diag/drop-link junk": {
     "body": {
-      "dropped": true,
+      "error": "host_only",
+      "message": "POST /internal/diag/drop-link is done by a person, at the host's own terminal or on a Patch surface. An agent cannot do it.",
     },
-    "status": 200,
+    "status": 403,
   },
   "POST /internal/diag/flood-buffer empty": {
     "body": {
@@ -3860,20 +987,10 @@ exports[`control route table > a wired host answers every route the same way 2`]
   },
   "POST /internal/end_call empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "ended": false,
+      "ok": true,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/end_call junk": {
     "body": {
@@ -3887,15 +1004,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "chatId"
     ],
     "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   },
   {
     "code": "unrecognized_keys",
@@ -3916,15 +1024,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "message": "[
   {
     "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
     "expected": "array",
     "received": "undefined",
     "path": [
@@ -3942,15 +1041,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "message": "[
   {
     "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
     "expected": "array",
     "received": "undefined",
     "path": [
@@ -3961,11 +1051,12 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -4259,15 +1350,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "file_path"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -4283,15 +1365,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "received": "undefined",
     "path": [
       "file_path"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -4351,15 +1424,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "message"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -4375,15 +1439,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "received": "undefined",
     "path": [
       "message"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -4413,15 +1468,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "op"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -4437,15 +1483,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "code": "invalid_type",
     "path": [
       "op"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -4498,15 +1535,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "body"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -4531,15 +1559,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "received": "undefined",
     "path": [
       "body"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -4610,15 +1629,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "expected": "string",
     "received": "undefined",
     "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
       "branchId"
     ],
     "message": "Required"
@@ -4634,15 +1644,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "branchId"
@@ -4652,11 +1653,12 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -4683,15 +1685,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "message"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -4716,15 +1709,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "received": "undefined",
     "path": [
       "message"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -4811,15 +1795,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "chat"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -4846,15 +1821,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "chatId"
     ],
     "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   },
   {
     "code": "unrecognized_keys",
@@ -4925,15 +1891,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
       "file_path"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -4949,15 +1906,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "received": "undefined",
     "path": [
       "file_path"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -4984,15 +1932,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
     "expected": "string",
     "received": "undefined",
     "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
       "message"
     ],
     "message": "Required"
@@ -5008,15 +1947,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "message"
@@ -5026,11 +1956,12 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -5038,103 +1969,36 @@ exports[`control route table > a wired host answers every route the same way 2`]
   },
   "POST /internal/wake/cancel empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "cancelled": false,
+      "ok": true,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/wake/cancel junk": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
+      "cancelled": false,
+      "ok": true,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/wake/status empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "ok": true,
+      "pending": null,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/wake/status junk": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
+      "ok": true,
+      "pending": null,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/watch empty": {
     "body": {
       "error": "invalid_input",
       "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
   {
     "code": "invalid_type",
     "expected": "string",
@@ -5173,15 +2037,6 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "command"
@@ -5209,11 +2064,12 @@ exports[`control route table > a wired host answers every route the same way 2`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -5221,46 +2077,17 @@ exports[`control route table > a wired host answers every route the same way 2`]
   },
   "POST /internal/watch/t1/stop empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "ok": true,
+      "stopped": false,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/watch/t1/stop junk": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
+      "ok": true,
+      "stopped": false,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /server-api empty": {
     "body": {
@@ -5514,11 +2341,11 @@ exports[`control route table > a wired host answers the routes with real handler
     "body": "{"error":"chat_not_found","message":"chat not found: nope"}",
     "status": 404,
   },
-  "13 GET /internal/goal?chatId=<chat>": {
+  "13 GET /internal/goal": {
     "body": "{"ok":true,"goalSet":{"goals":[{"id":"<uuid>","title":"g","instructions":"","items":[],"judgeChatId":null,"complete":false}],"current":0,"startedAt":N,"lastCheck":null,"phase":"working"}}",
     "status": 200,
   },
-  "14 GET /internal/goal?chatId=nope": {
+  "14 GET /internal/goal": {
     "body": "{"error":"chat_not_found","message":"no chat nope"}",
     "status": 404,
   },
@@ -5530,15 +2357,15 @@ exports[`control route table > a wired host answers the routes with real handler
     "body": "{"error":"chat_not_found","message":"chat not found: nope"}",
     "status": 404,
   },
-  "17 GET /internal/watch/t1/output?chatId=<chat>&tail=-1": {
+  "17 GET /internal/watch/t1/output?tail=-1": {
     "body": "{"error":"invalid_input","message":"tail must be a non-negative integer"}",
     "status": 400,
   },
-  "18 GET /internal/watch/t1/output?chatId=<chat>": {
+  "18 GET /internal/watch/t1/output": {
     "body": "{"error":"task_not_found","message":"patch_watch_output: no such task t1"}",
     "status": 404,
   },
-  "19 GET /internal/delegate?chatId=<chat>": {
+  "19 GET /internal/delegate": {
     "body": "{"delegates":[]}",
     "status": 200,
   },
@@ -5555,8 +2382,8 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 404,
   },
   "22 POST /internal/spawn": {
-    "body": "{"chatId":"<id>","host":"d1"}",
-    "status": 200,
+    "body": "{"error":"start_exceeds_parent","message":"patch_spawn: a chat cannot start a hidden chat; what it starts is shown to the person."}",
+    "status": 403,
   },
   "23 POST /internal/spawn": {
     "body": "{"chatId":"<id>","host":"d1"}",
@@ -5582,7 +2409,7 @@ exports[`control route table > a wired host answers the routes with real handler
     "body": "{"error":"invalid_input","message":"[\\n  {\\n    \\"code\\": \\"invalid_type\\",\\n    \\"expected\\": \\"number\\",\\n    \\"received\\": \\"nan\\",\\n    \\"path\\": [\\n      \\"limit\\"\\n    ],\\n    \\"message\\": \\"Expected number, received nan\\"\\n  }\\n]"}",
     "status": 400,
   },
-  "29 GET /internal/search-chats?callerChatId=<chat>&query=q": {
+  "29 GET /internal/search-chats?query=q": {
     "body": "{"results":[{"chatId":"c"}]}",
     "status": 200,
   },
@@ -5590,7 +2417,7 @@ exports[`control route table > a wired host answers the routes with real handler
     "body": "{"error":"refused","message":"chat <chat> has no branch b"}",
     "status": 409,
   },
-  "30 GET /internal/activity?callerChatId=<chat>": {
+  "30 GET /internal/activity": {
     "body": "{"error":"invalid_input","message":"[\\n  {\\n    \\"code\\": \\"invalid_type\\",\\n    \\"expected\\": \\"number\\",\\n    \\"received\\": \\"nan\\",\\n    \\"path\\": [\\n      \\"since\\"\\n    ],\\n    \\"message\\": \\"Expected number, received nan\\"\\n  },\\n  {\\n    \\"code\\": \\"invalid_type\\",\\n    \\"expected\\": \\"number\\",\\n    \\"received\\": \\"nan\\",\\n    \\"path\\": [\\n      \\"until\\"\\n    ],\\n    \\"message\\": \\"Expected number, received nan\\"\\n  }\\n]"}",
     "status": 400,
   },
@@ -5735,8 +2562,8 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 400,
   },
   "63 POST /chats/nope/resume-now": {
-    "body": "{"error":"not found"}",
-    "status": 404,
+    "body": "{"ok":true}",
+    "status": 200,
   },
   "64 POST /stop-chat": {
     "body": "{"ok":true}",

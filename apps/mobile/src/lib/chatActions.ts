@@ -34,10 +34,14 @@ interface ChatMenuState {
   noTasks?: boolean;
   /** The chat has side threads to open. */
   hasThreads?: boolean;
+  /** The Read aloud feature is switched on: its item is offered. */
+  readAloud?: boolean;
   /** Read-everything mode is on for this device: Read aloud is ticked. */
   readAll?: boolean;
   /** The Manager's account-wide Auto-notify is on: ticked. */
   autoNotify?: boolean;
+  /** Untrusting the chat's folder would take effect. */
+  canUntrustFolder?: boolean;
 }
 
 /** The shared menu items the phone carries. */
@@ -51,6 +55,7 @@ const ON_PHONE: ReadonlySet<ChatMenuItemId> = new Set([
   'disable',
   'clear-context',
   'snooze',
+  'untrust-folder',
   'archive',
   'move',
   'delete',
@@ -84,10 +89,20 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[
     disabled: state.disabled,
     noTasks: state.noTasks ?? false,
     hasThreads: state.hasThreads ?? false,
+    canUntrustFolder: state.canUntrustFolder ?? false,
   }).filter((i) => ON_PHONE.has(i.id));
   const opens = new Set<ChatMenuItemId>(['tools', 'threads']);
   const items: KebabItem[] = [
-    { id: 'read-all', label: 'Read aloud', section: 'talk', selected: state.readAll ?? false },
+    ...(state.readAloud
+      ? [
+          {
+            id: 'read-all',
+            label: 'Read aloud',
+            section: 'talk' as const,
+            selected: state.readAll ?? false,
+          },
+        ]
+      : []),
     { id: 'new-chat', label: 'New chat', section: 'open' },
   ];
   for (const item of shared.filter((i) => opens.has(i.id))) {
@@ -123,7 +138,7 @@ export function openNewChatHere(
     router.push('/new-chat');
     return;
   }
-  if (!row || row.hostId === '' || row.folder === '') {
+  if (!row || row.folder === '') {
     useUiStore.getState().pushError(errorCopy.title('hostNotFound'));
     return;
   }

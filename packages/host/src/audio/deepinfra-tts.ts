@@ -17,7 +17,7 @@ import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import type { TtsBackendId, TtsVoice } from '@patch/wire';
 import { rawPcmOnly, wavFramesToPcm } from './http-tts.js';
-import { readKey, type KeySource } from './keySource.js';
+import { hasKey, readKey, type KeySource } from './keySource.js';
 import {
   bodyBytes,
   sentenceReply,
@@ -147,8 +147,8 @@ export class DeepInfraTtsBackend implements TtsBackend {
     this.now = opts.now ?? Date.now;
   }
 
-  private key(): string {
-    const key = readKey(this.opts.apiKey);
+  private async key(): Promise<string> {
+    const key = await readKey(this.opts.apiKey);
     if (key === undefined) {
       throw new DeepInfraTtsError(
         'DeepInfra is selected for speech but the account has no DeepInfra key. Set it in Settings → Connected services.',
@@ -163,7 +163,7 @@ export class DeepInfraTtsBackend implements TtsBackend {
   }
 
   isReady(): boolean {
-    return readKey(this.opts.apiKey) !== undefined;
+    return hasKey(this.opts.apiKey);
   }
 
   async close(): Promise<void> {}
@@ -172,7 +172,7 @@ export class DeepInfraTtsBackend implements TtsBackend {
   async listVoices(): Promise<TtsVoice[]> {
     const named = this.opts.model.voices;
     if (named !== undefined) return named.map((id) => ({ id, name: id }));
-    const key = this.key();
+    const key = await this.key();
     const res = await providerFetch('DeepInfra', this.fetchImpl, `${this.apiUrl}/v1/voices`, {
       headers: { authorization: `Bearer ${key}` },
     });
@@ -187,7 +187,7 @@ export class DeepInfraTtsBackend implements TtsBackend {
   }
 
   async synthesize(text: string, voice?: string, _opts?: SynthOptions): Promise<TtsSynthesis> {
-    const key = this.key();
+    const key = await this.key();
     if (voice === undefined || voice === '') {
       throw new DeepInfraTtsError(
         `DeepInfra ${this.opts.model.model} is selected for speech but no voice is chosen. Pick one in Settings → Voice.`,

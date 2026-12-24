@@ -20,6 +20,8 @@ export const StoredGoalSet = GoalSetView.omit({ phase: true })
       .nullable(),
     /** The last turn a check covered, or that was over before the current goal began: it is never checked again. */
     checkedTurnId: z.string().min(1).nullable(),
+    /** A restricted chat or turn armed it: every turn it starts is restricted. */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type StoredGoalSet = z.infer<typeof StoredGoalSet>;
@@ -123,7 +125,12 @@ export function applyGoalInput(
     now,
   );
   return prev && !beginsGoal(prev, next)
-    ? { ...next, lastCheck: prev.lastCheck, check: prev.check, checkedTurnId: prev.checkedTurnId }
+    ? {
+        ...next,
+        lastCheck: prev.lastCheck,
+        check: prev.check,
+        checkedTurnId: prev.checkedTurnId,
+      }
     : next;
 }
 
@@ -142,8 +149,8 @@ export function goalPhase(set: StoredGoalSet, atRest: boolean): GoalPhase {
 }
 
 export function goalSetView(set: StoredGoalSet, phase: GoalPhase): GoalSetView {
-  const { check: _check, checkedTurnId: _turn, ...view } = set;
-  void [_check, _turn];
+  const { check: _check, checkedTurnId: _turn, restricted: _restricted, ...view } = set;
+  void [_check, _turn, _restricted];
   return { ...view, phase };
 }
 
@@ -169,7 +176,11 @@ export function migrateGoalSet(raw: Record<string, unknown>): Record<string, unk
   for (const key of PRE_SET_KEYS) delete rest[key];
   if (typeof goalSet !== 'object' || goalSet === null) return rest;
   const old = goalSet as Record<string, unknown>;
-  if (!('strictness' in old)) return { ...rest, goalSet };
+  if (!('strictness' in old)) {
+    const { askId: _ask, ...current } = old;
+    void _ask;
+    return { ...rest, goalSet: current };
+  }
   const goals = (old['goals'] as Array<Record<string, unknown>>) ?? [];
   if (goals.some((g) => g['outcome'] === 'impossible')) return rest;
   const migrated = {

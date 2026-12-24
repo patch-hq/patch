@@ -3,7 +3,12 @@
 // session open), which is also what a voice device answers with when calls are
 // with the chat's agent.
 
-import { usePresenceStore, type AccountPreferences, useTtsVoices } from '@patch/client';
+import {
+  useSilentAlertsLine,
+  usePresenceStore,
+  type AccountPreferences,
+  useTtsVoices,
+} from '@patch/client';
 import React from 'react';
 import { TTS_BACKEND_LABEL, TTS_VOICE_SETTING, TtsBackendId } from '@patch/wire';
 import { ttsVoiceChoices } from '@patch/wire/audio';
@@ -22,6 +27,7 @@ function TtsVoiceRow({
   preferences: AccountPreferences;
 }): React.ReactElement {
   const list = useTtsVoices(engine);
+  const silent = useSilentAlertsLine();
   const current = preferences[TTS_VOICE_SETTING[engine]];
   const voices = list !== undefined && 'voices' in list ? list.voices : undefined;
   // Until one is chosen the engine speaks in its default: the first voice its provider lists.
@@ -43,13 +49,15 @@ function TtsVoiceRow({
       title="Voice"
       testID="tts-voice-row"
       subtitle={
-        list === undefined
-          ? engine === 'kokoro'
-            ? 'No host is online to list voices'
-            : `Add ${label} key in Settings → Connected services to list voices`
-          : 'error' in list
-            ? `Could not list ${label} voices: ${list.error}`
-            : undefined
+        list !== undefined && 'error' in list
+          ? `Could not list ${label} voices: ${list.error}`
+          : silent !== null
+            ? silent
+            : list === undefined
+              ? engine === 'kokoro'
+                ? 'No host is online to list voices'
+                : `Add ${label} key in Settings → Connected services to list voices`
+              : undefined
       }
       right={
         <OptionPicker

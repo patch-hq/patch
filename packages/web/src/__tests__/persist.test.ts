@@ -9,7 +9,7 @@ import {
 import { LayoutCorruptError } from '../layout/read.js';
 import { focusedSubject, tabsOf } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
-import type { Layout } from '../model/types.js';
+import type { Layout, Ref } from '../model/types.js';
 import { chat, view, group, layout, split, ws } from './layoutFixtures.js';
 
 beforeEach(() => localStorage.clear());
@@ -120,5 +120,31 @@ describe('corruption is loud', () => {
   ])('rejects %s', (_, edit, why) => {
     expect(() => decodeLayout(mutated(edit))).toThrow(LayoutCorruptError);
     expect(() => decodeLayout(mutated(edit))).toThrow(why);
+  });
+});
+
+describe('pages the Inbox replaced', () => {
+  // Saved by a release that still had Triage and Waiting, so not a Layout this one can type.
+  const saved = (...kinds: string[]): unknown => {
+    const pages = kinds.map((kind, i) => ws(`w${i}`, [{ kind } as unknown as Ref]));
+    const root =
+      pages.length === 1
+        ? group('g0', 'w0')
+        : split('s', 'row', group('g0', 'w0'), group('g1', 'w1'));
+    return JSON.parse(encodeLayout(layout(root, 'g0', ...pages)));
+  };
+
+  it('opens a saved Triage or Waiting tab, and its Back entry, as the Inbox', () => {
+    for (const kind of ['triage', 'waiting']) {
+      const out = decodeLayout(saved(kind));
+      expect(focusedSubject(out)).toEqual({ kind: 'inbox' });
+      expect(out.history.entries.map((e) => e.ref)).toEqual([{ kind: 'inbox' }]);
+    }
+  });
+
+  it('keeps one Inbox when several were open: the others become new chats', () => {
+    const out = decodeLayout(saved('triage', 'waiting'));
+    expect(tabsOf(out).map((t) => t.ref.kind)).toEqual(['inbox', 'newChat']);
+    expect(groupsOf(out.root)).toHaveLength(2);
   });
 });

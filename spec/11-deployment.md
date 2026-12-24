@@ -96,13 +96,14 @@ It is pure JavaScript and runs on any OS/arch with Node 22.13 or newer.
 
 ```
 ~/.patch-server/
-  versions/<release>/   the current release and the two before it (rollback)
+  versions/<release>/   this release and the one it replaced (the old server runs from it until the restart)
   current               -> versions/<release>, swapped atomically
   data/                 the server's state (registry, jobs, attachments, …)
   keys/                 Linux only: the secrets keys, one systemd credential per account
   downloads/            the update channel: host artifacts, APK, desktop feed
   server.env            config + secrets, mode 600 — the unit's EnvironmentFile
   logs/server.log
+  logs/update.log       what an install the server started for itself said
 ```
 
 The server needs a place to keep its secrets key outside `data/`: on Linux that is `systemd-creds --user`, which needs **systemd 256 or newer**; on a Mac it is the login Keychain. On an older Linux the server starts but states that it cannot keep Patch's keys safe, and no account or key can be saved.
@@ -112,8 +113,23 @@ nothing in it is required (`01-server.md` § Starting with no settings).
 `--public-url` records where devices reach the server, which the pairing code
 and the host-install command carry. An install copies the release into
 `versions/`, swaps `current`, writes and restarts the `patch-server` systemd
-unit (a launchd agent on macOS, § Server on a Mac), and waits until `/api/healthz` reports the release's commit — failing
-loudly, with the log tail, if it does not. `--system` writes a system unit
+unit (a launchd agent on macOS, § Server on a Mac), and reports whether
+`/api/healthz` answers with the release's commit. Every doubt about a release is
+settled before the swap: the installer runs the copy's `patch-server check`
+first, as the user the server runs as, and a release that cannot run here
+(code or native modules that do not load, a config the server would refuse, a
+database whose schema this build can neither open nor upgrade, locked secrets
+whose key the key store cannot give) stops the install
+with one reason and nothing changed — `current`, the running server and the
+hosts stay as they were. The check only reads: it opens each database without
+touching its `-wal` or `-shm`, reads a version from the header whatever the
+database's size, and asks nothing of a move in progress (a server prepared as a
+move's target, or one that handed over, still installs). It cannot prove a
+migration succeeds on real data or that the app renders; CI proves both on a
+server updated from the previous release: the migrations on data that release
+wrote, and that the signed-in app opens (`scripts/open-check.mjs`). After the swap the install only
+goes forward: a server that takes long to answer (a migration of a large
+database) is reported, and `current` stays on the new release, and a server that dies at start cannot fetch its own fix: the recovery is by hand (`deploy.md` § A server that dies at start). `--system` writes a system unit
 running as `--user` instead of a user unit; `--no-service` stops after the
 layout, for machines without a service manager. The launcher points the server at `data/`,
 `downloads/` and the release's own `web/` itself; `server.env` cannot move them.
@@ -141,7 +157,7 @@ Caddy the box already has) as the TLS front: a Let's Encrypt certificate for
 own address so there is nothing to register. Ports 80 and 443 must be free and
 reachable. It then waits for the certificate, makes the account and prints the
 first pairing code, and leaves `patch-server` on the path for the next
-(`patch-server pair`). Running it again upgrades.
+(`patch-server pair`). Running it again upgrades. On such a system install root owns the home, `versions/`, `current`, `node/` and `server.env` (readable by the `patch` group), and the `patch` user owns only `data/`, `downloads/`, `logs/`, `keys/` and its cache and configuration folders, so nothing root runs on an upgrade is a file the service could have written. Root takes the home before it looks at anything in it, takes the older releases too, replaces `server.env` with its own copy, and stops unless its `PORT`, `HOST` and `PATCH_SOCKET` are exactly a port, an address and a socket in a `/run/patch…` folder. The unit opens `logs/server.log` after it has become the `patch` user. A Node the service user could have written is replaced without being run. An existing install is converted by its next upgrade as root, and a server already running carries on if that upgrade fails.
 
 Known limit: the desktop app's Another device (`05-surfaces.md` § Desktop first run) asks for the code `install.sh` prints, which it can only produce for a server with a public address or a relay.
 
@@ -158,13 +174,13 @@ Instead of a port, the server can listen on a Unix socket (`PATCH_SOCKET`, an
 absolute path; the port stays the default). Nothing that clears ports can find
 or kill a socket. It cannot be combined with a relay, which tunnels to a TCP
 port. The installer offers it with `--socket [PATH]` (default
-`/run/patch/server.sock`, HTTPS installs only): systemd creates the directory,
+`/run/patch/server.sock`, HTTPS installs only; on such an install the folder is `/run/patch` or `/run/patch-<something>`): systemd creates the directory,
 Caddy joins the server's group and proxies with `reverse_proxy unix//run/...`,
 and `patch-server pair` follows `PATCH_SOCKET`.
 
 ## Server on a Mac
 
-On a Mac the server is its own launchd service, like the host (`02-host.md`
+On a Mac the server is its own launchd service, run by the Node the app carries (§ Desktop app hardening), like the host (`02-host.md`
 § Desktop app and the local host). Choosing "This computer" in the desktop
 app's first run (`05-surfaces.md` § Desktop first run) installs the server
 release the app carries into an install home laid out as in § Server
@@ -255,7 +271,7 @@ the host's own environment by running the installer with it set
 (`PATCH_ALLOW_PLAIN_HTTP_SERVER=1 ./install`), which writes it into the service
 unit. Nothing the server sends can set it.
 
-The command that adds a machine is `curl -fsSL <install.sh> | sh -s -- --join <code>`
+The command that adds a machine is `curl -fsSL <install.sh> | PATCH_JOIN_CODE='<code>' sh`
 (`10-auth.md` § Host registration). The server is its only source. With a
 public address, `<install.sh>` is the server's own `/api/daemon/install.sh` and
 the build comes from the server. Without one (a server run by the desktop app is
@@ -291,9 +307,9 @@ overrunning is recorded as a failed check, never as up to date. An attempt that
 could stall forever blocks every later request, because requests join the
 attempt in flight.
 
-A host keeps the version it runs and, while an update is on probation, the version
-it would roll back to (`02-host.md` § Update probation); older version folders are
-removed once the update is committed.
+A host keeps the version it runs and, until the new host is ready, the version it
+would put back (`02-host.md` § Judging a new host); older version folders are
+removed once the new host has said it is ready.
 
 ## Env
 
@@ -450,9 +466,16 @@ Updating one part on its own while the switch is off is a bug.
   itself. Settings → Updates shows the version, the one available, and one
   button, Update everything (`POST /api/update-all`). That lifts the hold for
   one release: the server mirrors and installs it, then tells every host to
-  update. The hold returns once the server and every online host are on it, or
-  after two hours if that never happens.
-- `GET /api/version` reports `release: { available, autoUpdate, updating }`.
+  update. The hold returns once the server is on it and every online host is on it
+  or has reported why it could not be, or after two hours if that never happens.
+- `GET /api/version` reports `release: { available, autoUpdate, updating, failed? }`.
+  `failed: { version, reason, at }` is a release the server tried to install and
+  refused before switching to it. The server does not try it
+  again on its own: the failure is held in memory until a newer release is
+  mirrored, the server restarts, or Update everything is pressed. Updates shows
+  Update failed with the reason in the Status row and offers Update everything
+  whatever the switch says. It shows the same for a host whose update failed or
+  was put back, with the reason in that host's row.
 - The window has one prompt, never two: "A new version of Patch is ready." with
   one Restart button. In the desktop app the shell owns the question: it folds
   its build staged by Squirrel and a newer web bundle that has fully arrived
@@ -494,6 +517,22 @@ The desktop app's This computer does not download a host: it runs the installer
 in the host build the app carries, which the app's own code signature covers.
 No script from the server is run.
 
+Downloads of other people's software that happen after installing are fixed the
+same way, in `packages/auth/src/pins.json`: one versioned URL, size and sha256
+each, shipped inside the signed build that downloads them and checked by the
+same verify step. That covers uv, the speech models on a host and in the desktop
+app, spaCy's English model and Codex. The list is never read from the place a
+download comes from, and a new version of any of them is a change to the list.
+Python packages come from each sidecar's `uv.lock`, with the tools that compile
+a source-only one from its `build-requirements.txt`, both by hash. The vendored
+Node, Silero and Smart Turn files are pinned in `scripts/fetch-vendor.mjs`.
+
+Claude Code is the exception. Where a computer has none, the host runs
+Anthropic's installer (`https://claude.ai/install.sh`), and Claude Code then
+updates itself. The script is unversioned and changes whenever Anthropic changes
+it, and the binary it fetches is checked against a manifest from the same
+origin, so neither is pinned by this project.
+
 The signature is made in one place, the `sign` job of `release.yml`. It is the
 only job that can write to the repository and the only one given the keys. It
 installs no dependencies and runs one script, `scripts/sign-release.mjs`,
@@ -513,6 +552,11 @@ A stable release is the dev release's files published again
 (`scripts/promote.mjs`), so its `release.json` and signature are the same
 bytes and still verify. The fixed-name copies it adds for the website are not
 in the manifest, and servers do not mirror them.
+
+The APKs are built under a key made for the run and thrown away; the sign job
+puts the Android release key's signature on them and refuses to publish one whose
+certificate is not `release/android-certificate.sha256`, the certificate installed
+apps have.
 
 ## Desktop web bundle
 
@@ -605,8 +649,8 @@ stable code.
 - Built and signed in CI. The release workflow runs
   `expo export` for android (with this
   commit's version stamps, checked present in the bundle), then an Expo Updates
-  manifest naming every file by its URL on the GitHub release, signed with
-  `PATCH_UPDATE_SIGNING_KEY`. The bundle and its assets become release files
+  manifest naming every file by its URL on the GitHub release. The release's
+  sign job signs it with `PATCH_UPDATE_SIGNING_KEY`. The bundle and its assets become release files
   (`mobile-update-<md5>.<ext>`) beside `mobile-update.json`, the signed manifest.
   Promoting a release re-publishes the same files, so the signature still holds.
 - Never backwards. A signed manifest stays signed, so a server, or anyone who
@@ -641,7 +685,11 @@ stable code.
   (`checkAutomatically: 'NEVER'`), and the app checks only once the override
   was in place when the launch began. A phone
   reached through the relay cannot use it — native code has no relay
-  connection — and moves on by installing APKs; Settings → Updates says so.
+  connection — and moves on by installing APKs; Settings → Updates says so. The
+  server cannot hand such a phone the file either, so `android-latest.json` also
+  names the release tag, and the phone downloads from that release over https:
+  in the repository its own build names, and only the file named as its own APK
+  (`patch-<version>.apk`, `patch-voice-<version>.apk`).
 - Checking. The app checks at launch, every 30 minutes and on every return to
   the foreground, and only downloads. NO automatic reload: expo-updates
   launches a downloaded bundle at the next cold start. The one reload is the user's: Settings →
@@ -771,19 +819,24 @@ than the one the server runs. A publisher that omits `release` asserts nothing.
 
 ## Desktop code signing
 
-The shell is signed with the project's signing identity rather than an Apple
-Developer ID. Signing is what makes the update path work: the updater refuses to
-apply an update to an adhoc-signed app, and it requires only that an update carry
-the same certificate. Notarisation stays off, and builds are installed by direct
-copy so nothing is quarantined. A publish refuses to proceed when the identity is
-missing or the built bundle is adhoc.
+The Mac app is signed with the project's Apple Developer ID and notarised. Signing is what makes the update path work: the updater refuses to apply an update to an adhoc-signed app, and it requires that an update carry the same signer. The app is signed without `disable-library-validation`, so everything it loads must carry the same Team ID, and a signature without one (a self-signed certificate) is refused by the build. A publish refuses to proceed when the identity is missing or the built bundle is adhoc.
 
 Certificate setup and the failure modes around it are in `docs/desktop-packaging.md`.
+
+## Desktop app hardening
+
+A person gives the app their microphone, camera and Accessibility permissions, so no other program may run its own code as the app.
+
+- The app is built on a supported Electron major (one of the latest three stable ones). The build asks the registry which those are and fails on an older one, or if it cannot ask.
+- Electron fuses: `RunAsNode`, `NODE_OPTIONS` and the Node inspect arguments are off; embedded asar integrity validation and only-load-from-asar are on. The build reads the fuses back from the packaged app and fails on any that differs.
+- Because the app cannot be run as Node, it carries its own Node (a pinned nodejs.org build, checked against its published checksum) in its resources. That Node runs this computer's server, and on a Mac is signed with its own entitlements, without the microphone or camera.
+- The Mac app needs macOS 13 or later. The update feed says so, so an older Mac is not offered an app it cannot start.
 
 ## Backup
 
 - The key to `secrets.json` is not in the data directory (Keychain on a Mac, a systemd credential in `<home>/keys/` on Linux; 01-server.md § Settings), so a backup of `data/` alone holds the secrets only in locked form. Restoring it on a machine without the key is not an error: the server states that the secrets cannot be read and the person signs in to their accounts again. There is no command to export the key. Back up `data/` as before; `keys/` is useless on another machine, because a credential only decrypts on the machine and user that made it.
 - `~/.patch-server/data` is the server's only stateful directory (`01-server.md` § Data folder), Patch's record of every chat included. Snapshot it off-host nightly (the reference deployment uses restic).
+- The server takes no backups of its own. Snapshots that an earlier release's built-in backups made stay where they are, in `backups/` under each account folder (or the folder set for them), until someone removes them; they hold readable chats.
 - Provider session files and project folders live on each host. Each host is backed up on its own; a server snapshot does not carry them, and a chat whose provider session is lost stays readable from the server's record.
 
 ## Website

@@ -10,6 +10,7 @@ import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js
 import { VoiceComponentMissingError } from '../src/voiceComponent.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -40,8 +41,8 @@ async function recvOne(ws: WebSocket): Promise<AudioEvent> {
   });
 }
 
-async function openSocket(port: number, sessionId: string): Promise<WebSocket> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+async function openSocket(port: string, sessionId: string): Promise<WebSocket> {
+  const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
   await new Promise<void>((resolve, reject) => {
     ws.once('open', () => resolve());
     ws.once('error', reject);
@@ -50,7 +51,7 @@ async function openSocket(port: number, sessionId: string): Promise<WebSocket> {
 }
 
 describe('audio server — voice component missing', () => {
-  let server: (AudioServerHandle & { port: number }) | undefined;
+  let server: (AudioServerHandle & { port: string }) | undefined;
   afterEach(async () => {
     await server?.close();
     server = undefined;
@@ -67,7 +68,7 @@ describe('audio server — voice component missing', () => {
         },
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     const sessionId = 's-no-voice';
     const ws = await openSocket(server.port, sessionId);
     ws.send(

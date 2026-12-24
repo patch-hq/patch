@@ -10,7 +10,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '@patch/client';
+import { newRow, useChatStore } from '@patch/client';
 import type { AttachmentRef } from '@patch/wire';
 
 function renderChat(chatId: string) {
@@ -40,7 +40,8 @@ describe('ChatRoute — image-only message', () => {
       kind: 'image',
     };
     // Empty content + one image attachment (a pasted image, no typed text).
-    useChatStore.getState().addLocalMessage(chatId, '', 'L1', '/x/folder', [img]);
+    useChatStore.getState().adoptRow(newRow(chatId, 'd1', '/x/folder'));
+    useChatStore.getState().addLocalMessage(chatId, '', 'L1', [img]);
     focusChat(chatId);
 
     renderChat(chatId);
@@ -59,7 +60,8 @@ describe('ChatRoute — image-only message', () => {
       mimeType: 'image/png',
       kind: 'image',
     };
-    useChatStore.getState().addLocalMessage(chatId, '', 'L2', '/x/folder', [img]);
+    useChatStore.getState().adoptRow(newRow(chatId, 'd1', '/x/folder'));
+    useChatStore.getState().addLocalMessage(chatId, '', 'L2', [img]);
     focusChat(chatId);
 
     renderChat(chatId);

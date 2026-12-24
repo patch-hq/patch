@@ -31,7 +31,7 @@
 import React from 'react';
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { standardBase64 } from '../lib/servedFile';
+import { servedUrl, standardBase64 } from '../lib/servedFile';
 import { useRouter } from 'expo-router';
 import {
   ArrowUp,
@@ -48,7 +48,8 @@ import {
 import { create } from 'zustand';
 import { useUiStore } from '../stores/uiStore';
 import { openSideThreadDraft } from '../lib/sideThreadActions';
-import { speakOrToast, useReadAloud } from '../lib/readAloud';
+import { useExperimental } from '@patch/client';
+import { useReadAloud } from '../lib/readAloud';
 import { PressableRow } from './ui/PressableRow';
 import { MessageEditView, MessageSelectView, Toast } from './MessageTextViews';
 import { Sheet } from './ui/Sheet';
@@ -210,13 +211,13 @@ export async function copyMessageText(text: string): Promise<void> {
 }
 
 /**
- * Copy the image served at `url` to the clipboard as an image and say so. The
+ * Copy the image at `url` (a server path or a local file) to the clipboard as an image and say so. The
  * bytes are fetched (the relay-aware `fetch`, so a relayed route works) rather
  * than read from disk, so it is the same path whichever route the device is on.
  */
 export async function copyImageToClipboard(url: string): Promise<void> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(await servedUrl(url));
     if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
     await Clipboard.setImageAsync(standardBase64(new Uint8Array(await res.arrayBuffer())));
     useMessageActionStore.getState().setToast('Image copied');
@@ -322,6 +323,7 @@ export function MessageActionsHost(): React.ReactElement {
   const close = useMessageActionStore((s) => s.close);
   const readKey = useMessageActionStore((s) => s.readKey);
   const queued = useMessageActionStore((s) => s.queued);
+  const readAloudOn = useExperimental('experimentalReadAloud');
   const reading = useReadAloud((s) => readKey !== undefined && s.speaking === readKey);
 
   React.useEffect(() => {
@@ -367,7 +369,7 @@ export function MessageActionsHost(): React.ReactElement {
       stay: true,
       run: () => useMessageActionStore.getState().select(),
     },
-    ...(readKey === undefined
+    ...(readKey === undefined || !readAloudOn
       ? []
       : [
           {
@@ -375,7 +377,9 @@ export function MessageActionsHost(): React.ReactElement {
             icon: reading ? Square : Volume2,
             label: reading ? 'Stop reading' : 'Read aloud',
             run: () =>
-              reading ? useReadAloud.getState().stop() : t !== null && speakOrToast(readKey, t),
+              reading
+                ? useReadAloud.getState().stop()
+                : t !== null && useReadAloud.getState().speak(readKey, t),
           },
         ]),
     ...(edit === undefined

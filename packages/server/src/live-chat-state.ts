@@ -2,7 +2,7 @@
 // status, and writes the row through `Roster`, which holds every row at rest. A row is held here only while it
 // is recent, so memory follows the chats in use and not the chats there are.
 
-import { hostAwayPhrase, type ChatStateEvent, type WireEvent } from '@patch/wire';
+import { type ChatStateEvent, type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { ChatState, ReadMarkLookup } from './chat-state.js';
 import { stateEventOf } from './chat-row.js';
@@ -177,6 +177,12 @@ export class LiveChatState implements ChatState {
   observe(event: WireEvent): Promise<void> {
     if (event.type === 'chat.state' || event.type === 'chat.spawned')
       this.lost.delete(event.chatId);
+    // A turn's end is stamped on its frame: a first turn that ended is not owed, whether or not a busy fact was ever seen.
+    if (
+      event.type === 'chat.state' &&
+      (event.turnSummary !== undefined || event.stoppedBy !== undefined)
+    )
+      this.starting.delete(event.chatId);
     if (event.type === 'chat.error') {
       this.starting.delete(event.chatId);
       this.spawning.delete(event.chatId);
@@ -194,6 +200,9 @@ export class LiveChatState implements ChatState {
 
   private async remove(chatId: string): Promise<void> {
     this.readMarks?.forget(chatId);
+    this.starting.delete(chatId);
+    this.spawning.delete(chatId);
+    this.lost.delete(chatId);
     this.facts.delete(chatId);
     this.rows.release(chatId);
     await this.rows.enqueue(chatId, () => this.o.roster.remove(chatId));
@@ -282,8 +291,8 @@ export class LiveChatState implements ChatState {
     return this.look.awayOf(hostId) !== null;
   }
 
-  hostGonePhrase(hostId: string, hostName: string): string {
-    return hostAwayPhrase(hostName, this.look.awayOf(hostId)?.kind ?? 'offline');
+  hostAwayKind(hostId: string): 'restarting' | 'offline' {
+    return this.look.awayOf(hostId)?.kind ?? 'offline';
   }
 
   private readonly hostFactsListeners = new Set<(chatId: string, hostId: string) => void>();

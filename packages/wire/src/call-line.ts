@@ -81,6 +81,11 @@ export interface CallLineSurface {
   /** The line moved to `next`; `reason` says why when it failed. */
   phase(next: CallLinePhase, prev: CallLinePhase, reason?: SurfaceFailure): void;
   /**
+   * Another host runs the call now (spec/07 § Switching a call's chat): the live session is over
+   * and the next is being opened there. Not a drop, so nothing is shown as lost.
+   */
+  moving(): void;
+  /**
    * Whether the host is being heard on the live line. Silence is only shown
    * and sounded (spec/07 § A dropped call comes back); it never ends the line.
    */
@@ -128,6 +133,8 @@ export class CallLine {
   private state: CallLinePhase = 'connecting';
   private cur: Attempt = CallLine.attempt(0, 0);
   private ended = false;
+  /** The call moved to another host and its session there is not up yet. */
+  private movingHost = false;
   private redials = 0;
   private startRetried = false;
   private downSince = 0;
@@ -228,7 +235,9 @@ export class CallLine {
     this.cur.sessionId = sessionId;
     this.lastLiveSessionId = sessionId;
     const prev = this.state;
-    if (prev === 'reconnecting') {
+    const moved = this.movingHost;
+    this.movingHost = false;
+    if (prev === 'reconnecting' && !moved) {
       this.record({
         kind: 'reconnected',
         at: this.clock.now(),
@@ -240,7 +249,8 @@ export class CallLine {
     this.redials = 0;
     this.cur.lastHeardAt = this.clock.now();
     if (this.cur.quality.heartbeats === 0) this.cur.quality.lastHeardAt = this.clock.now();
-    this.move('live');
+    this.state = 'live';
+    this.surface.phase('live', moved ? 'connecting' : prev);
     this.hear();
     this.flushLog();
   }
@@ -331,15 +341,49 @@ export class CallLine {
       this.closeTurn();
       this.record({ kind: 'audio_stopped', at: this.clock.now(), sessionId, reason, detail });
       this.recordQuality();
-      this.downSince = this.clock.now();
-      // The host holds the session this long; after it there is nothing to resume.
-      this.windowTimer = this.clock.setTimeout(() => {
-        this.windowTimer = null;
-        this.giveUp();
-      }, CALL_RESUME_WINDOW_MS);
+      this.startWindow();
       this.move('reconnecting');
+    } else if (this.movingHost) {
+      // The first try on the new host failed: from here it is a dropped line like any other.
+      this.movingHost = false;
+      this.surface.phase('reconnecting', 'live');
     }
     this.scheduleRedial();
+  }
+
+  /**
+   * The host closed `attempt` because another host runs the call now: open a session there at once.
+   * A line that is not live yet is simply lost, and tries again.
+   */
+  moved(attempt: number): void {
+    if (!this.isCurrent(attempt)) return;
+    if (this.state !== 'live') {
+      this.lost(attempt, 'connection_closed', 'the call moved to another host');
+      return;
+    }
+    this.cur.over = true;
+    this.clear('silenceTimer');
+    this.silent = false;
+    this.playingUntil = 0;
+    this.closeTurn();
+    this.recordQuality();
+    this.startWindow();
+    this.movingHost = true;
+    this.state = 'reconnecting';
+    // The old session is the old host's, and over: only the new one is this call's to end or resume.
+    this.lastLiveSessionId = null;
+    this.dialledSessionId = null;
+    this.surface.moving();
+    this.dial(null);
+  }
+
+  /** The host holds a call without a line this long; after it there is nothing to resume. */
+  private startWindow(): void {
+    this.downSince = this.clock.now();
+    this.windowTimer = this.clock.setTimeout(() => {
+      this.windowTimer = null;
+      this.giveUp();
+    }, CALL_RESUME_WINDOW_MS);
   }
 
   /**

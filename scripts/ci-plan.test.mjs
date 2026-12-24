@@ -28,30 +28,31 @@ test('a lockfile, root config, script or workflow change runs every package', ()
   }
 });
 
-test('host, server and web get a runner each, the rest share one', () => {
+test('a big suite gets runners of its own, the rest share one', () => {
   assert.deepEqual(
-    buckets(['@patch/wire', '@patch/web', '@patch/server', '@patch/host', '@patch/auth']),
+    buckets(['@patch/wire', '@patch/web', '@patch/server', '@patch/auth']).map((b) => [
+      b.name,
+      b.packages,
+    ]),
     [
-      { name: 'host', packages: '@patch/host' },
-      { name: 'server', packages: '@patch/server' },
-      { name: 'web', packages: '@patch/web' },
-      { name: 'rest', packages: '@patch/auth,@patch/wire' },
+      ['server', '@patch/server'],
+      ['web', '@patch/web'],
+      ['rest', '@patch/auth,@patch/wire'],
     ],
   );
 });
 
 test('nothing affected is no buckets', () => {
   assert.deepEqual(buckets([]), []);
-  assert.deepEqual(buckets(['@patch/wire']), [{ name: 'rest', packages: '@patch/wire' }]);
 });
 
 test('a PR runs the cheap layers and its unit buckets, no browser layer', () => {
-  const s = slices(['@patch/web'], { browser: false });
+  const s = slices(['@patch/auth'], { browser: false });
   assert.deepEqual(
     s.map((x) => [x.name, x.layers, x.packages]),
     [
       ['checks', 'lint,types,mock,personal,scripts', ''],
-      ['unit web', 'unit', '@patch/web'],
+      ['unit rest', 'unit', '@patch/auth'],
     ],
   );
 });
@@ -63,22 +64,8 @@ test('a docs-only PR still runs the cheap layers', () => {
   );
 });
 
-test('main covers every verify layer exactly once per slice kind, browser in four shards', () => {
+test('main covers every verify layer, the browser layer in shards', () => {
   const s = slices(['@patch/host', '@patch/web', '@patch/wire'], { browser: true });
-  assert.deepEqual(
-    s.map((x) => x.name),
-    [
-      'checks',
-      'unit host 1/2',
-      'unit host 2/2',
-      'unit web',
-      'unit rest',
-      'browser 1/4',
-      'browser 2/4',
-      'browser 3/4',
-      'browser 4/4',
-    ],
-  );
   const layers = new Set(s.flatMap((x) => x.layers.split(',')));
   assert.deepEqual([...layers].sort(), [
     'browser',
@@ -91,26 +78,14 @@ test('main covers every verify layer exactly once per slice kind, browser in fou
   ]);
 });
 
-test('the host suite is split over two runners, by vitest shard', () => {
-  const host = slices(['@patch/host'], { browser: false }).filter((x) => x.layers === 'unit');
-  assert.deepEqual(
-    host.map((x) => [x.name, x.packages, x.unitShard]),
-    [
-      ['unit host 1/2', '@patch/host', '1/2'],
-      ['unit host 2/2', '@patch/host', '2/2'],
-    ],
+test('a split suite covers every shard once, and nothing else in the slice', () => {
+  const server = slices(['@patch/server', '@patch/auth'], { browser: false }).filter(
+    (x) => x.packages === '@patch/server',
   );
-});
-
-test('the server suite is split over four runners, by vitest shard', () => {
-  const server = slices(['@patch/server'], { browser: false }).filter((x) => x.layers === 'unit');
+  const n = server.length;
+  assert.ok(n > 1);
   assert.deepEqual(
-    server.map((x) => [x.name, x.unitShard]),
-    [
-      ['unit server 1/4', '1/4'],
-      ['unit server 2/4', '2/4'],
-      ['unit server 3/4', '3/4'],
-      ['unit server 4/4', '4/4'],
-    ],
+    server.map((x) => x.unitShard),
+    Array.from({ length: n }, (_, i) => `${i + 1}/${n}`),
   );
 });

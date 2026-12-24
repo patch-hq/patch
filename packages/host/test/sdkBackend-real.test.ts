@@ -602,7 +602,14 @@ describe('createRealSdkBackend — one-shot option wiring', () => {
     // `patch` (this host's own tools) FIRST, then the host's enabled MCP
     // servers in list order (Settings → MCP), each as a stdio server.
     const servers = calls[1]!.options['mcpServers'] as Record<string, unknown>;
-    expect(Object.keys(servers)).toEqual(['patch', 'playwright', 'my-tools']);
+    // One carrying environment values goes by private file, off the command line.
+    expect(Object.keys(servers)).toEqual(['patch', 'playwright']);
+    const file = (calls[1]!.options['extraArgs'] as Record<string, string>)['mcp-config']!;
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      mcpServers: {
+        'my-tools': { type: 'stdio', command: '/opt/tools', args: [], env: { TOKEN: 't' } },
+      },
+    });
     expect(servers).toEqual({
       patch: { type: 'stdio', command: 'node', args: ['server.js'], env: { FOO: 'bar' } },
       playwright: {
@@ -611,7 +618,6 @@ describe('createRealSdkBackend — one-shot option wiring', () => {
         args: ['@playwright/mcp@latest', '--headless'],
         env: {},
       },
-      'my-tools': { type: 'stdio', command: '/opt/tools', args: [], env: { TOKEN: 't' } },
     });
   });
 

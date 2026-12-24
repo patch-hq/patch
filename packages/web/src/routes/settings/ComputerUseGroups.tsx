@@ -53,17 +53,25 @@ function HostCard({
   }
   const screenActive = screen?.active === true;
   const active = host.active === true || screenActive;
-  const action = (screenActive ? screen?.actionLabel : host.actionLabel) ?? 'Working';
+  const youHaveIt = screenActive && screen?.driver === 'user';
+  // A session waiting on a permission has no action yet; the blocked row below says what is missing.
+  const action = screenActive ? screen?.actionLabel : (host.actionLabel ?? 'Working');
   const reach = screen ? reachLine(screen) : undefined;
   const blocked = screen?.blocked;
   return (
     <Group label={label} testid={`computer-use-${host.hostId}`}>
       {active ? (
         <div className="set-computer-live" role="status" data-testid="computer-use-active">
-          <div className="set-computer-live-title">Patch is using {name} right now</div>
-          <p className="set-computer-live-copy">
-            {action}. Touching the mouse or keyboard pauses it.
-          </p>
+          <div className="set-computer-live-title">
+            {youHaveIt ? `You have control of ${name}` : `Patch is using ${name} right now`}
+          </div>
+          {youHaveIt ? (
+            <p className="set-computer-live-copy">The agent is paused.</p>
+          ) : action ? (
+            <p className="set-computer-live-copy">
+              {action}. Touching the mouse or keyboard takes over.
+            </p>
+          ) : null}
           <button
             type="button"
             className="btn btn-primary"

@@ -17,6 +17,7 @@ const RETIRED = new Set<string>([
   'sweepSpeak',
   'chatNameInterval',
   'linkSummaryPrompt',
+  'backup',
 ]);
 
 /** Settings with their own commands or editors, not a single value to set. */
@@ -25,6 +26,7 @@ const STRUCTURED = new Set<string>([
   'backgroundAccount',
   'folderAccounts',
   'filePins',
+  'favouriteFiles',
   'acpAgents',
   'modelEndpoints',
   'providerSettings',
@@ -34,8 +36,8 @@ const STRUCTURED = new Set<string>([
   'voiceAgent',
   'voiceTones',
   'voiceProfiles',
+  'voiceTrustedDevices',
   'deviceDictation',
-  'backup',
   'harnessSkills',
   'voiceToolGroupsOff',
   'agentToolGroupsOff',

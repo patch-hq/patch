@@ -2,13 +2,13 @@
 //
 // Exercises the real round-trip: the (mock) host sends a
 // `patch.artifact.publish_request` over the host link → the server stores the
-// page and replies `patch.artifact.publish_response` with the URL → a plain
-// unauthenticated GET on that URL returns the HTML with the sandbox CSP that
+// page and replies `patch.artifact.publish_response` with the URL → a
+// GET on the link a signed-in browser is given for that URL returns the HTML with the sandbox CSP that
 // keeps agent-authored script out of the SPA's origin. Plus the real-WS check
 // that the page body never reaches a surface: only the slim `chat.artifact`
 // does.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +19,9 @@ import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+
+// As once no surface below protocol 21 may connect: the bare and `?sig=` forms are shut.
+vi.mock('@patch/wire', async (load) => ({ ...(await load<object>()), MIN_SURFACE_PROTOCOL: 21 }));
 
 const PAGE = '<!doctype html><html><body><h1>hello artifact</h1></body></html>';
 
@@ -67,6 +70,18 @@ async function bearerFor(user: ReturnType<typeof generateUserKeypair>): Promise<
   });
 }
 
+/** The address a signed-in browser is given for a page: a link that may also save its state. */
+async function viewUrl(built: Awaited<ReturnType<typeof buildAll>>, path: string): Promise<string> {
+  const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
+  const res = await built.app.inject({
+    method: 'POST',
+    url: `${path}/view`,
+    headers: { authorization: `Bearer ${await bearerFor(user)}` },
+  });
+  expect(res.statusCode).toBe(200);
+  return (res.json() as { url: string }).url;
+}
+
 describe('artifacts', () => {
   let dir: string;
   beforeEach(() => {
@@ -79,6 +94,12 @@ describe('artifacts', () => {
   async function makeApp() {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     registry.bootstrapAccount({ keypair: user });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink });
@@ -91,9 +112,9 @@ describe('artifacts', () => {
     try {
       const res = await publish(hostLink, publishRequest());
       expect(res.ok).toBe(true);
-      expect(res.url).toMatch(/^\/api\/chats\/c1\/artifact\/a1\?sig=[0-9a-f]{64}$/);
+      expect(res.url).toBe('/api/chats/c1/artifact/a1');
 
-      const get = await built.app.inject({ method: 'GET', url: res.url! });
+      const get = await built.app.inject({ method: 'GET', url: await viewUrl(built, res.url!) });
       expect(get.statusCode).toBe(200);
       expect(get.headers['content-type']).toContain('text/html');
       expect(get.headers['cache-control']).toBe('no-store');
@@ -126,7 +147,7 @@ describe('artifacts', () => {
         publishRequest({ requestId: 'r2', title: 'Hello v2', html: '<p>v2</p>' }),
       );
       expect(second.url).toBe(first.url);
-      const get = await built.app.inject({ method: 'GET', url: second.url! });
+      const get = await built.app.inject({ method: 'GET', url: await viewUrl(built, second.url!) });
       expect(unshimmed(get.body)).toBe('<p>v2</p>');
     } finally {
       await built.app.close();
@@ -183,9 +204,9 @@ describe('artifacts', () => {
         }),
       );
       expect(res.ok).toBe(true);
-      expect(res.url).toMatch(/^\/api\/chats\/c1\/artifact\/a1ab01\?sig=[0-9a-f]{64}$/);
+      expect(res.url).toBe('/api/chats/c1/artifact/a1ab01');
 
-      const get = await built.app.inject({ method: 'GET', url: res.url! });
+      const get = await built.app.inject({ method: 'GET', url: await viewUrl(built, res.url!) });
       expect(get.statusCode).toBe(200);
       expect(get.headers['content-type']).toBe('image/png');
       expect(get.headers['content-security-policy']).toBe(
@@ -210,14 +231,14 @@ describe('artifacts', () => {
           raw: { contentType: 'video/mp4', base64: video.toString('base64') },
         }),
       );
-      const full = await built.app.inject({ method: 'GET', url: res.url! });
+      const full = await built.app.inject({ method: 'GET', url: await viewUrl(built, res.url!) });
       expect(full.statusCode).toBe(200);
       expect(full.headers['accept-ranges']).toBe('bytes');
       expect(full.rawPayload.equals(video)).toBe(true);
 
       const part = await built.app.inject({
         method: 'GET',
-        url: res.url!,
+        url: await viewUrl(built, res.url!),
         headers: { range: 'bytes=4-7' },
       });
       expect(part.statusCode).toBe(206);
@@ -226,7 +247,7 @@ describe('artifacts', () => {
 
       const tail = await built.app.inject({
         method: 'GET',
-        url: res.url!,
+        url: await viewUrl(built, res.url!),
         headers: { range: 'bytes=12-' },
       });
       expect(tail.statusCode).toBe(206);
@@ -234,7 +255,7 @@ describe('artifacts', () => {
 
       const bad = await built.app.inject({
         method: 'GET',
-        url: res.url!,
+        url: await viewUrl(built, res.url!),
         headers: { range: 'bytes=99-120' },
       });
       expect(bad.statusCode).toBe(416);
@@ -257,10 +278,11 @@ describe('artifacts', () => {
           raw: { contentType: 'video/mp4', base64: video.toString('base64') },
         }),
       );
+      const url = await viewUrl(built, res.url!);
       const get = (range?: string) =>
         built.app.inject({
           method: 'GET',
-          url: res.url!,
+          url,
           headers: range === undefined ? {} : { range },
         });
 
@@ -315,7 +337,11 @@ describe('artifacts', () => {
           }),
         );
         for (const headers of [{}, { range: 'bytes=4-7' }]) {
-          const get = await built.app.inject({ method: 'GET', url: res.url!, headers });
+          const get = await built.app.inject({
+            method: 'GET',
+            url: await viewUrl(built, res.url!),
+            headers,
+          });
           expect(get.headers['content-security-policy']).toBeUndefined();
           expect(get.headers['x-content-type-options']).toBe('nosniff');
         }
@@ -342,7 +368,7 @@ describe('artifacts', () => {
           },
         }),
       );
-      const get = await built.app.inject({ method: 'GET', url: res.url! });
+      const get = await built.app.inject({ method: 'GET', url: await viewUrl(built, res.url!) });
       expect(get.statusCode).toBe(200);
       expect(get.headers['content-security-policy']).toContain('sandbox');
       expect(get.headers['x-content-type-options']).toBe('nosniff');
@@ -352,11 +378,11 @@ describe('artifacts', () => {
     }
   });
 
-  it('serves a html page with nosniff and no-referrer so the signed URL is not leaked', async () => {
+  it('serves a html page with nosniff and no-referrer so the linked URL is not leaked', async () => {
     const { built, hostLink } = await makeApp();
     try {
       const res = await publish(hostLink, publishRequest());
-      const get = await built.app.inject({ method: 'GET', url: res.url! });
+      const get = await built.app.inject({ method: 'GET', url: await viewUrl(built, res.url!) });
       expect(get.headers['x-content-type-options']).toBe('nosniff');
       expect(get.headers['referrer-policy']).toBe('no-referrer');
     } finally {
@@ -381,7 +407,7 @@ describe('artifacts', () => {
         }),
       );
       expect(res.ok).toBe(true);
-      const get = await built.app.inject({ method: 'GET', url: res.url! });
+      const get = await built.app.inject({ method: 'GET', url: await viewUrl(built, res.url!) });
       expect(get.statusCode).toBe(200);
       expect(get.headers['content-type']).toBe('application/msword');
       const disposition = String(get.headers['content-disposition']);
@@ -410,7 +436,7 @@ describe('artifacts', () => {
             raw: { contentType, base64: Buffer.from('x').toString('base64'), filename },
           }),
         );
-        const get = await built.app.inject({ method: 'GET', url: res.url! });
+        const get = await built.app.inject({ method: 'GET', url: await viewUrl(built, res.url!) });
         const disposition = String(get.headers['content-disposition']);
         expect(disposition).toMatch(/^inline;/);
         expect(disposition).toContain(`filename="${filename}"`);
@@ -431,7 +457,7 @@ describe('artifacts', () => {
           raw: { contentType: 'image/png', base64: Buffer.from('x').toString('base64') },
         }),
       );
-      const get = await built.app.inject({ method: 'GET', url: res.url! });
+      const get = await built.app.inject({ method: 'GET', url: await viewUrl(built, res.url!) });
       expect(get.headers['content-disposition']).toBeUndefined();
     } finally {
       await built.app.close();
@@ -469,7 +495,7 @@ describe('artifacts', () => {
       // The agent removes what it just showed.
       rmSync(sourceDir, { recursive: true, force: true });
 
-      const get = await built.app.inject({ method: 'GET', url: res.url! });
+      const get = await built.app.inject({ method: 'GET', url: await viewUrl(built, res.url!) });
       expect(get.statusCode).toBe(200);
       expect(get.headers['content-type']).toBe('image/png');
       expect(get.rawPayload.equals(png)).toBe(true);
@@ -553,6 +579,12 @@ describe('artifacts', () => {
   it('sends the slim chat.artifact to a watching surface and never the publish_request', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(9));
     const registry = Registry.load(dir);
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     registry.bootstrapAccount({ keypair: user });
     registry.upsertSurface({
       surfaceId: 'srf-art',
@@ -625,26 +657,26 @@ describe('artifacts', () => {
         await built.app.close();
       }
     });
-    it('refuses an unsigned, mis-signed or tampered request', async () => {
+    it('refuses a bare, tampered or borrowed link', async () => {
       const { built, hostLink } = await makeApp();
       try {
         const res = await publish(hostLink, publishRequest());
         const base = '/api/chats/c1/artifact/a1';
         expect((await built.app.inject({ method: 'GET', url: base })).statusCode).toBe(401);
-        const bad = `${base}?sig=${'0'.repeat(64)}`;
-        expect((await built.app.inject({ method: 'GET', url: bad })).statusCode).toBe(401);
-        // A signature for one artifact does not open another.
-        const sig = new URL(res.url!, 'http://x').searchParams.get('sig');
+        const url = await viewUrl(built, res.url!);
+        const tampered = url.replace(/.$/, (c) => (c === '0' ? '1' : '0'));
+        expect((await built.app.inject({ method: 'GET', url: tampered })).statusCode).toBe(401);
+        // A link for one artifact does not open another.
         await publish(hostLink, publishRequest({ requestId: 'r9', artifactId: 'b2' }));
         const other = await built.app.inject({
           method: 'GET',
-          url: `/api/chats/c1/artifact/b2?sig=${sig}`,
+          url: `/api/chats/c1/artifact/b2${new URL(url, 'http://x').search}`,
         });
         expect(other.statusCode).toBe(401);
-        // A garbage bearer is refused even with a good sig.
+        // A garbage bearer is refused even with a good link.
         const garbage = await built.app.inject({
           method: 'GET',
-          url: res.url!,
+          url,
           headers: { authorization: 'Bearer nonsense' },
         });
         expect(garbage.statusCode).toBe(401);
@@ -653,19 +685,49 @@ describe('artifacts', () => {
       }
     });
 
-    it('answers a signature of multi-byte characters with 401, not a 500', async () => {
+    it('does not open a `?sig=` address, to read or to write', async () => {
       const { built, hostLink } = await makeApp();
       try {
         await publish(hostLink, publishRequest());
-        // 64 characters, 128 bytes: the length of a signature only by counting characters.
-        const forged = `/api/chats/c1/artifact/a1?sig=${encodeURIComponent('é'.repeat(64))}`;
+        const base = '/api/chats/c1/artifact/a1';
+        for (const query of [
+          `sig=${'0'.repeat(64)}`,
+          `exp=${Date.now() + 60_000}&sig=${'0'.repeat(64)}`,
+        ]) {
+          const page = await built.app.inject({
+            method: 'GET',
+            url: `${base}?${query}`,
+            headers: { accept: 'text/html' },
+          });
+          expect(page.statusCode).toBe(401);
+          expect(page.body).toContain(`${base}/view`);
+          const write = await built.app.inject({
+            method: 'PUT',
+            url: `${base}/storage?${query}`,
+            headers: { 'content-type': 'text/plain' },
+            payload: '{}',
+          });
+          expect(write.statusCode).toBe(401);
+        }
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('answers a `?share=` of multi-byte characters with 401, not a 500', async () => {
+      const { built, hostLink } = await makeApp();
+      try {
+        await publish(hostLink, publishRequest());
+        writeFileSync(join(dir, 'artifacts', 'c1', 'a1.share'), 'ab'.repeat(32));
+        // 64 characters, 128 bytes: the length of a token only by counting characters.
+        const forged = `/api/chats/c1/artifact/a1?share=${encodeURIComponent('é'.repeat(64))}`;
         expect((await built.app.inject({ method: 'GET', url: forged })).statusCode).toBe(401);
       } finally {
         await built.app.close();
       }
     });
 
-    it('serves a valid bearer without a signature', async () => {
+    it('serves a valid bearer without a link', async () => {
       const { built, hostLink, user } = await makeApp();
       try {
         await publish(hostLink, publishRequest());
@@ -681,18 +743,25 @@ describe('artifacts', () => {
       }
     });
 
-    it('keeps signed links valid across a server restart', async () => {
+    it('keeps links valid across a server restart', async () => {
       const { built, hostLink } = await makeApp();
       const res = await publish(hostLink, publishRequest());
+      const url = await viewUrl(built, res.url!);
       await built.app.close();
       const registry = Registry.load(dir);
+      registry.upsertSurface({
+        surfaceId: 'srf-test',
+        surfaceKind: 'web',
+        label: 'test',
+        issuedAt: 1,
+      });
       const again = await buildAll({
         logger: false,
         registry,
         hostLink: new InProcessHostLink(),
       });
       try {
-        const get = await again.app.inject({ method: 'GET', url: res.url! });
+        const get = await again.app.inject({ method: 'GET', url });
         expect(get.statusCode).toBe(200);
       } finally {
         await again.app.close();
@@ -728,23 +797,6 @@ describe('artifacts', () => {
         } finally {
           Date.now = realNow;
         }
-      } finally {
-        await built.app.close();
-      }
-    });
-
-    it('does not open an `?exp=&sig=` address', async () => {
-      const { built, hostLink } = await makeApp();
-      try {
-        await publish(hostLink, publishRequest());
-        const old = `/api/chats/c1/artifact/a1?exp=${Date.now() + 60_000}&sig=${'0'.repeat(64)}`;
-        const res = await built.app.inject({
-          method: 'GET',
-          url: old,
-          headers: { accept: 'text/html' },
-        });
-        expect(res.statusCode).toBe(401);
-        expect(res.body).toContain('/api/chats/c1/artifact/a1/view');
       } finally {
         await built.app.close();
       }
@@ -793,9 +845,9 @@ describe('artifacts', () => {
         expect((await built.app.inject({ method: 'GET', url: view })).json()).toEqual({
           error: 'link_revoked',
         });
-        expect((await built.app.inject({ method: 'GET', url: published.url! })).statusCode).toBe(
-          200,
-        );
+        // A signed-in browser simply asks again.
+        const reopened = await viewUrl(built, published.url!);
+        expect((await built.app.inject({ method: 'GET', url: reopened })).statusCode).toBe(200);
         const fresh = (await built.app.inject({ method: 'PUT', url: share, headers })).json() as {
           url: string;
         };
@@ -860,7 +912,10 @@ describe('artifacts', () => {
         const shared = await built.app.inject({ method: 'GET', url });
         expect(shared.body).toContain('var save=function(){};');
         expect(shared.body).not.toContain('/storage');
-        const own = await built.app.inject({ method: 'GET', url: published.url! });
+        const own = await built.app.inject({
+          method: 'GET',
+          url: await viewUrl(built, published.url!),
+        });
         expect(own.body).toContain('var url="/api/chats/c1/artifact/a1/storage"+location.search;');
       } finally {
         await built.app.close();
@@ -963,14 +1018,14 @@ describe('artifacts', () => {
       const { built, hostLink } = await makeApp();
       try {
         const res = await publish(hostLink, publishRequest());
-        const sig = new URL(res.url!, 'http://x').search;
-        const store = `/api/chats/c1/artifact/a1/storage${sig}`;
+        const url = await viewUrl(built, res.url!);
+        const store = `/api/chats/c1/artifact/a1/storage${new URL(url, 'http://x').search}`;
         const w = await put(built, store, JSON.stringify({ tick: '1', '</script>': 'x' }));
         expect(w.statusCode).toBe(204);
         expect(w.headers['access-control-allow-origin']).toBe('*');
         const r = await built.app.inject({ method: 'GET', url: store });
         expect(JSON.parse(r.body)).toEqual({ tick: '1', '</script>': 'x' });
-        const page = await built.app.inject({ method: 'GET', url: res.url! });
+        const page = await built.app.inject({ method: 'GET', url });
         expect(page.body).toContain("Object.defineProperty(window,'localStorage'");
         expect(page.body).toContain('"tick":"1"');
         expect(page.body).not.toContain('</script>":');
@@ -980,26 +1035,106 @@ describe('artifacts', () => {
       }
     });
 
-    it('refuses unsigned, wrong-artifact, malformed and oversized writes', async () => {
+    it('refuses unlinked, wrong-artifact, malformed and oversized writes', async () => {
       const { built, hostLink } = await makeApp();
       try {
         const res = await publish(hostLink, publishRequest());
-        const sig = new URL(res.url!, 'http://x').search;
+        const query = new URL(await viewUrl(built, res.url!), 'http://x').search;
         const base = '/api/chats/c1/artifact/a1/storage';
         expect((await put(built, base, '{}')).statusCode).toBe(401);
         expect((await built.app.inject({ method: 'GET', url: base })).statusCode).toBe(401);
-        expect((await put(built, `${base}${sig}`, '[1]')).statusCode).toBe(400);
-        expect((await put(built, `${base}${sig}`, '{"a":1}')).statusCode).toBe(400);
-        expect((await put(built, `${base}${sig}`, 'nope')).statusCode).toBe(400);
+        expect((await put(built, `${base}${query}`, '[1]')).statusCode).toBe(400);
+        expect((await put(built, `${base}${query}`, '{"a":1}')).statusCode).toBe(400);
+        expect((await put(built, `${base}${query}`, 'nope')).statusCode).toBe(400);
         const big = JSON.stringify({ k: 'x'.repeat(600 * 1024) });
-        expect((await put(built, `${base}${sig}`, big)).statusCode).toBe(413);
-        expect((await put(built, `/api/chats/c1/artifact/ff/storage${sig}`, '{}')).statusCode).toBe(
-          404,
-        );
+        expect((await put(built, `${base}${query}`, big)).statusCode).toBe(413);
+        // The link is for `a1` alone.
+        expect(
+          (await put(built, `/api/chats/c1/artifact/ff/storage${query}`, '{}')).statusCode,
+        ).toBe(404);
       } finally {
         await built.app.close();
       }
     });
+
+    it('tells an agent what a page holds, only when the list is asked for it', async () => {
+      const { built, hostLink, user } = await makeApp();
+      try {
+        const res = await publish(hostLink, publishRequest());
+        await hostLink.emit({
+          type: 'chat.artifact',
+          chatId: 'c1',
+          artifactId: 'a1',
+          title: 'Plan',
+          url: res.url!,
+          path: 'plan.html',
+          ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+          updatedAt: 1,
+          seq: 1,
+        });
+        const sig = new URL(await viewUrl(built, res.url!), 'http://x').search;
+        const list = async (q: string) => {
+          const r = await built.app.inject({
+            method: 'GET',
+            url: `/api/chats/c1/artifacts${q}`,
+            headers: { authorization: `Bearer ${await bearerFor(user)}` },
+          });
+          return (r.json() as { artifacts: Array<Record<string, unknown>> }).artifacts[0]!;
+        };
+        expect(await list('?saved=true')).not.toHaveProperty('saved');
+        await put(built, `/api/chats/c1/artifact/a1/storage${sig}`, '{"baste":"done"}');
+        expect((await list('?saved=true'))['saved']).toEqual({ baste: 'done' });
+        expect(await list('')).not.toHaveProperty('saved');
+        const big = JSON.stringify({ k: 'x'.repeat(20_000) });
+        await put(built, `/api/chats/c1/artifact/a1/storage${sig}`, big);
+        expect((await list('?saved=true'))['saved']).toMatch(/too many to list/);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('keeps the same page in step on two devices, without either redrawing the other for ever', async () => {
+      const { built, hostLink } = await makeApp();
+      try {
+        // Holds its state in memory, saves it as it opens, and stamps each opening: the worst case.
+        const page =
+          '<!doctype html><html><head></head><body><input id="c" type="checkbox"><script>' +
+          "var t=JSON.parse(localStorage.getItem('ticks')||'{}');c.checked=!!t.c;" +
+          "localStorage.setItem('ticks',JSON.stringify(t));" +
+          "localStorage.setItem('opened',String(Math.random()));" +
+          "c.onchange=function(){t.c=c.checked;localStorage.setItem('ticks',JSON.stringify(t))};" +
+          '</script></body></html>';
+        const res = await publish(hostLink, publishRequest({ html: page }));
+        await built.app.listen({ port: 0, host: '127.0.0.1' });
+        const port = (built.app.server.address() as AddressInfo).port;
+        const pw = await import('playwright');
+        const browser = await pw.chromium.launch();
+        try {
+          const url = `http://127.0.0.1:${port}${await viewUrl(built, res.url!)}`;
+          const [a, b] = [await browser.newPage(), await browser.newPage()];
+          let loads = 0;
+          for (const p of [a, b]) p.on('load', () => loads++);
+          await a.goto(url);
+          await a.waitForResponse((r) => r.request().method() === 'PUT');
+          await b.goto(url);
+          await b.check('#c');
+          await a.waitForFunction('document.querySelector("#c").checked', null, {
+            timeout: 12_000,
+          });
+          const settled = loads;
+          await a.waitForTimeout(11_000);
+          expect(loads - settled).toBeLessThanOrEqual(1);
+          await a.uncheck('#c');
+          await b.waitForFunction('!document.querySelector("#c").checked', null, {
+            timeout: 12_000,
+          });
+        } finally {
+          await browser.close();
+        }
+      } finally {
+        await built.app.close();
+      }
+    }, 60_000);
 
     it('lets a real sandboxed page save in localStorage and read it back after reload', async () => {
       const { built, hostLink } = await makeApp();
@@ -1018,7 +1153,7 @@ describe('artifacts', () => {
           const pg = await browser.newPage();
           const errors: string[] = [];
           pg.on('pageerror', (e) => errors.push(e.message));
-          await pg.goto(`http://127.0.0.1:${port}${res.url}`);
+          await pg.goto(`http://127.0.0.1:${port}${await viewUrl(built, res.url!)}`);
           expect(await pg.textContent('#o')).toBe('n=1 len=1');
           await pg.waitForResponse(
             (r) => r.url().includes('/storage') && r.request().method() === 'PUT',
