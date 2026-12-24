@@ -218,6 +218,26 @@ describe('POST /api/voice/note', () => {
     }
   });
 
+  it('an empty localId is no localId: the server mints one', async () => {
+    const { built, hostLink, jwt } = await makeApp();
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x'), localId: '' });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: { ...authed(jwt), ...body.headers },
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
+      const inputs = hostLink.sent.filter((s) => s.event.type === 'chat.input');
+      const id = (inputs[0]!.event as Extract<WireEvent, { type: 'chat.input' }>).localId;
+      expect(typeof id).toBe('string');
+      expect(id).not.toBe('');
+    } finally {
+      await built.app.close();
+    }
+  });
+
   // --- the typed composer text rides along as `prefix` (spec/07 § 1. Voice note)
   //
   // Todoist 6hW5QcMPmf6gWhwc / 6hVhq54fM2mFf8c6: "patch starting a voice

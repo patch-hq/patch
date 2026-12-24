@@ -13,6 +13,7 @@ import {
 } from '../stores/dictationSessionStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { landWords } from './composerDraftText.js';
+import { sendLandedDraft } from './dictatedSend.js';
 import { holdRecording } from './recordingLock.js';
 import { recordings } from './recordings.js';
 import { transcribeReading } from './transcribeReading.js';
@@ -120,12 +121,21 @@ async function takeUp(meta: RecordingMeta<DictationTarget>, release: () => void)
         const target = sessions().session?.target ?? meta.target;
         // Whatever fails from here, these words are in place (or not) and this page does not land them again.
         given.add(meta.id);
-        if (landWords(target, words).newDraft)
+        const { newDraft } = landWords(target, words);
+        if (newDraft)
           useUiStore.getState().pushError(errorCopy.title('wordsInNewDraft'), {
             detail: 'the input is gone: the words are in a new chat draft',
           });
         await recordings.store.patch(meta.id, { landed: true });
         given.delete(meta.id);
+        // Send was pressed: what landed goes as a held turn, the hooks checking it with no composer up.
+        if (meta.sendAfter && !newDraft) {
+          if (target.draftId !== undefined)
+            useUiStore.getState().pushError(errorCopy.title('notSent'), {
+              detail: 'The words are in the new-chat draft; open it to send',
+            });
+          else void sendLandedDraft(target.id);
+        }
       } else nothingHeard();
     } catch (e) {
       unfollow();

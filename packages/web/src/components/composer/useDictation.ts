@@ -21,6 +21,7 @@ import { openFeatureSetup } from '../../lib/featureSetup.js';
 import { startLocalDictationPreview } from '../../lib/localDictationPreview.js';
 import { ownDictationEngine } from '../../lib/ownDictation.js';
 import { wavBlobToPcm16 } from '../../lib/pcmWav.js';
+import { sendLandedDraft } from '../../lib/dictatedSend.js';
 import { roomToRecord } from '../../lib/recordingRoom.js';
 import { holdRecording } from '../../lib/recordingLock.js';
 import { resumeRecordings } from '../../lib/resumeRecordings.js';
@@ -147,7 +148,7 @@ export function useDictation({
     unfollowRef.current = null;
     if (token !== null) useDictationSessionStore.getState().end(token);
   }
-  function landWithoutComposer(words: string): void {
+  function landWithoutComposer(words: string, send = false): void {
     const sayNewDraft = (why: string): void =>
       pushError(errorCopy.title('wordsInNewDraft'), {
         detail: `${why}: the words are in a new chat draft`,
@@ -162,6 +163,14 @@ export function useDictation({
       draftId: newChatDraftId,
     };
     if (landWords(target, words).newDraft) sayNewDraft('the input is gone');
+    else if (send) {
+      // Send was pressed and the composer has gone: what landed goes as a held turn.
+      if (target.draftId !== undefined)
+        pushError(errorCopy.title('notSent'), {
+          detail: 'The words are in the new-chat draft; open it to send',
+        });
+      else void sendLandedDraft(target.id);
+    }
   }
   const recPrepareRef = useRef<Promise<void> | null>(null);
   const sendAfterDictationRef = useRef(false);
@@ -358,8 +367,9 @@ export function useDictation({
     const t = transcript.trim();
     if (t === '') pushError(errorCopy.title('nothingHeard'));
     if (!mountedRef.current) {
+      const send = sendAfterDictationRef.current;
       sendAfterDictationRef.current = false;
-      if (t) landWithoutComposer(t);
+      if (t) landWithoutComposer(t, send);
       return;
     }
     const saved = (next: string): void => {
@@ -709,6 +719,8 @@ export function useDictation({
 
   function requestSend(): void {
     sendAfterDictationRef.current = true;
+    // Kept with the recording, so a kill or a set-aside still sends it once its words have landed.
+    logRef.current?.log.patch({ sendAfter: true });
     if (keptRef.current && useDictationSessionStore.getState().session?.phase === 'error') {
       void readAndLand(keptRef.current);
       return;

@@ -181,6 +181,12 @@ async function recheck(entry: OutboxEntry, files: OutgoingFile[]): Promise<void>
   outbox.release(chatId, localId);
 }
 
+/** Check a turn stored `held` with the hooks and release it, or hold it blocked, with no composer involved. */
+export function checkHeld(chatId: string, localId: string): Promise<void> {
+  const entry = outbox.turns().find((e) => e.chatId === chatId && e.localId === localId);
+  return entry ? recheck(entry, []) : Promise.resolve();
+}
+
 /** Start the outbox: every stored turn picks up where the last page left it, its files drawn from their stored bytes. */
 export async function resumeOutbox(): Promise<void> {
   await outbox.resume();
