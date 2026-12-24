@@ -196,9 +196,22 @@ describe('an expired credential', () => {
     expect(credential.refused).toHaveBeenCalledWith(SESSION_EXPIRED, { neverLinked: false });
   });
 
-  it('is left to the socket when the renewal only failed', async () => {
+  it('is left to the socket when the renewal only failed: the call waits for the link, then asks again', async () => {
     renewal = { kind: 'failed', reason: 'offline' };
+    usePresenceStore.setState({ connection: 'reconnecting' });
     expiredOnce();
+    const done = request('/api/x');
+    await new Promise((r) => setTimeout(r, 10));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    usePresenceStore.setState({ connection: 'connected' });
+    expect(await done).toEqual({ ok: true });
+    expect(credential.refused).not.toHaveBeenCalled();
+  });
+
+  it('is the call’s own 401 when the link is up and the renewal only failed', async () => {
+    renewal = { kind: 'failed', reason: 'server error' };
+    usePresenceStore.setState({ connection: 'connected' });
+    fetchMock.mockImplementation(async () => json(EXPIRED, 401));
     await expect(request('/api/x')).rejects.toMatchObject({ status: 401 });
     expect(credential.refused).not.toHaveBeenCalled();
   });

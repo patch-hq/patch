@@ -1,6 +1,9 @@
 import { type SignInContext } from '@patch/wire';
 import { ApiError, request, requestUnrenewed } from '../request.js';
 
+/** The ceiling on a renewal: the socket's redial waits on it, so it has to end. */
+const RENEWAL_TIMEOUT_MS = 30_000;
+
 export const authApi = {
   me: () =>
     request<{
@@ -37,7 +40,11 @@ export const authApi = {
   /** A fresh credential for an expired one, proved with the device key it is bound to (spec/10 § Renewal). */
   renewCredential: (body: { credential: string; at: number; signature: string }) =>
     // Not `request`: the renewal is what a 401 there would wait for.
-    requestUnrenewed<{ credential: string }>('/api/auth/renew', { method: 'POST', body }),
+    requestUnrenewed<{ credential: string }>('/api/auth/renew', {
+      method: 'POST',
+      body,
+      timeoutMs: RENEWAL_TIMEOUT_MS,
+    }),
   /** Bind the live credential to this device's key, so it renews when it runs out. */
   registerDeviceKey: (body: { publicKey: string; at: number; signature: string }) =>
     request<{ credential: string }>('/api/auth/device-key', { method: 'POST', body }),
