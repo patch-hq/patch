@@ -9,9 +9,18 @@ import { NOT_CONNECTED_MESSAGE } from '../connection/connection.js';
 import { deliveryPlatform } from '../platform.js';
 import { untilConnected } from '../rest/hold.js';
 
+/** The host an answer is waiting on has come back: it may never have handled the answer, so it is sent again. */
+export class HostBack extends Error {
+  constructor() {
+    super('host back');
+  }
+}
+
 interface Waiter {
   done(): void;
   fail(e: Error): void;
+  /** The chat an echo is for, to tell whose host returning concerns it. */
+  chatId?: string;
   /** A change that is now or never: a host that is not reachable refuses it rather than holding it. */
   live?: true;
 }
@@ -78,9 +87,9 @@ export const changeFrames = {
   },
 
   /** Wait until the host echoes `requestId`: for an answer, that is when it is done. */
-  awaitEcho(requestId: string, signal: AbortSignal): Promise<void> {
+  awaitEcho(requestId: string, chatId: string | undefined, signal: AbortSignal): Promise<void> {
     const echoed = new Promise<void>((done, fail) => {
-      echoing.set(requestId, { done, fail });
+      echoing.set(requestId, { done, fail, ...(chatId !== undefined ? { chatId } : {}) });
       signal.addEventListener(
         'abort',
         () => {
@@ -93,6 +102,15 @@ export const changeFrames = {
     // Whoever waits sees a refusal; one that comes before it is waited on is not an unhandled rejection.
     echoed.catch(() => undefined);
     return echoed;
+  },
+
+  /** A host is back: an answer waiting for its echo may have been lost with the host's restart, so the ones `only` accepts (by chat) go again. */
+  hostBack(only: (chatId: string | undefined) => boolean): void {
+    for (const [requestId, waiter] of [...echoing]) {
+      if (!only(waiter.chatId)) continue;
+      echoing.delete(requestId);
+      waiter.fail(new HostBack());
+    }
   },
 
   /** The host echoed `requestId`. False when nothing here was waiting on it. */

@@ -15,8 +15,7 @@ import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import {
   type ChatEventEntry,
   type Connection,
-  changeNow,
-  forkLocalId,
+  forkEdit,
   retryTurn,
   useChatStore,
 } from '@patch/client';
@@ -87,17 +86,11 @@ export function useTurnActions(
         return false;
       }
       const disabledTools = useToolsStore.getState().disabledFor(chatId);
-      changeNow('chat.fork', {
+      forkEdit({
         type: 'chat.fork_request',
         chatId,
         seq,
         message,
-        localId: forkLocalId(
-          chatId,
-          seq,
-          message,
-          refs.map((r) => r.id),
-        ),
         ...(refs.length > 0 ? { attachments: refs } : {}),
         ...(disabledTools.length > 0 ? { disabledTools } : {}),
       });

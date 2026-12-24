@@ -315,6 +315,36 @@ describe('server-run queue through the hub', () => {
   });
 
   describe('a change sent twice under one id', () => {
+    it('is done once when the copy arrives while the first is still being handled', async () => {
+      const t = await start();
+      try {
+        const results: unknown[] = [];
+        const both = new Promise<void>((done) =>
+          t.client.on('change.result', (e: unknown) => {
+            results.push(e);
+            if (results.length === 2) done();
+          }),
+        );
+        for (let n = 0; n < 2; n += 1)
+          t.client.send({
+            type: 'change',
+            id: 'racing',
+            event: { type: 'chat.model_request', chatId: 'c1', model: 'm' },
+          });
+        await both;
+        expect(results).toEqual([
+          expect.objectContaining({ id: 'racing', outcome: 'done' }),
+          expect.objectContaining({ id: 'racing', outcome: 'done' }),
+        ]);
+        expect(t.hostLink.sent.filter((s) => s.event.type === 'chat.model_request')).toHaveLength(
+          1,
+        );
+      } finally {
+        await t.client.close();
+        await t.built.app.close();
+      }
+    });
+
     it('is done once, and the second is answered done without reaching the host again', async () => {
       const t = await start();
       try {

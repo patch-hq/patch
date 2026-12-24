@@ -18,7 +18,7 @@ import {
 import { TryLater } from '@patch/outbox';
 import { platform } from '../platform.js';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
-import { changeFrames } from './frames.js';
+import { changeFrames, HostBack } from './frames.js';
 
 type Spawn = Parameters<typeof api.createChat>[0] & { chatId: string };
 
@@ -38,18 +38,6 @@ const kind = <B>(k: Kind<B>): Kind<B> => k;
 /** A frame the server takes over the socket, as a change under the change's own id: done when the server says it has it. */
 const frame = changeFrames.send;
 
-/** The id of an edit's fork, made from the chat, the message edited and what it was edited to. */
-export function forkLocalId(
-  chatId: string,
-  seq: number,
-  message: string,
-  files: readonly string[] = [],
-): string {
-  let h = 0;
-  for (const c of JSON.stringify([message, files])) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0;
-  return `fork-${chatId}-${seq}-${h.toString(36)}`;
-}
-
 /** The host's `chat.permission_response` echo is the answer's own done: the server's say-so is only that it holds it. */
 export const answerLane = (chatId: string | undefined, requestId: string): string =>
   `${chatId ?? 'chat'}/answer/${requestId}`;
@@ -67,18 +55,27 @@ export const changeKinds = {
       // Whatever ends this attempt stops waiting for the echo: a change held for the host must not leave one behind.
       const attempt = new AbortController();
       try {
-        const echo = changeFrames.awaitEcho(b.requestId, AbortSignal.any([signal, attempt.signal]));
-        await frame(id, b, signal);
-        await echo;
+        for (;;) {
+          const echo = changeFrames.awaitEcho(
+            b.requestId,
+            b.chatId,
+            AbortSignal.any([signal, attempt.signal]),
+          );
+          try {
+            await frame(id, b, signal);
+            await echo;
+            return;
+          } catch (e) {
+            // The host came back without echoing: it may have lost the answer, and it echoes a repeat.
+            if (!(e instanceof HostBack)) throw e;
+          }
+        }
       } finally {
         attempt.abort();
       }
     },
   }),
-  /**
-   * An edit that forks the chat at a message. Its id is made from what it says, so pressing twice, or sending
-   * again, is the one fork: the same edit of the same message is one edit.
-   */
+  /** An edit that forks the chat at a message, under an id of its own: sending it again is the one fork, a second edit is another (`forkEdit`). */
   'chat.fork': kind<ChatForkRequestEvent>({
     lane: (b) => `${b.chatId}/fork`,
     idOf: (b) => b.localId,

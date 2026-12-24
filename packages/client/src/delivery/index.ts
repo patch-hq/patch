@@ -41,5 +41,7 @@ export function registerDelivery(conn: Connection): void {
   conn.listen(hostReturned, (hostId) => {
     const here = onHost(hostId);
     outbox.hostReturned(here);
+    // An answer the host never echoed may have gone down with it; it is sent again, and the host echoes a repeat.
+    changeFrames.hostBack((chatId) => chatId === undefined || here(chatId));
   });
 }

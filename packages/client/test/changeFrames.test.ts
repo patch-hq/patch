@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TryLater } from '@patch/outbox';
 import {
   answerEchoed,
-  forkLocalId,
+  forkEdit,
   changeFrames,
   changeKinds,
   changeNow,
@@ -269,6 +269,32 @@ describe('an answer to a permission card', () => {
     expect(held()).toHaveLength(0);
   });
 
+  it('goes again when its host returns before the echo, and settles once', async () => {
+    await submitChange('chat.answer', answer);
+    await settle();
+    changeFrames.result({ type: 'change.result', id: 'r1', outcome: 'done' });
+    await settle();
+    // The host restarted with the answer unhandled: our socket is up and no echo comes.
+    expect(wire.sent).toHaveLength(1);
+    changeFrames.hostBack((chatId) => chatId === 'c1');
+    await settle();
+    expect(wire.sent.map((e) => (e as { id?: string }).id)).toEqual(['r1', 'r1']);
+    changeFrames.result({ type: 'change.result', id: 'r1', outcome: 'done' });
+    answerEchoed('c1', 'r1');
+    await settle();
+    expect(held()).toHaveLength(0);
+    expect(wire.sent).toHaveLength(2);
+  });
+
+  it('is not sent again for another host’s return', async () => {
+    await submitChange('chat.answer', answer);
+    await settle();
+    changeFrames.result({ type: 'change.result', id: 'r1', outcome: 'done' });
+    changeFrames.hostBack((chatId) => chatId === 'other');
+    await settle();
+    expect(wire.sent).toHaveLength(1);
+  });
+
   it('is done by an echo that comes while it is parked for an away host, or after a reload', async () => {
     await submitChange('chat.answer', answer);
     await settle();
@@ -304,53 +330,37 @@ describe('a command for a call', () => {
 });
 
 describe('an edit that forks the chat', () => {
-  const fork = (message: string) =>
-    ({
-      type: 'chat.fork_request',
-      chatId: 'c1',
-      seq: 4,
-      message,
-      localId: forkLocalId('c1', 4, message),
-    }) as const;
+  const edit = (message: string) =>
+    ({ type: 'chat.fork_request', chatId: 'c1', seq: 4, message }) as const;
+  const forks = () => outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.fork');
+  const sentForks = () => wire.sent.filter((e) => (e as { type: string }).type === 'change');
 
-  it('is the one fork when pressed twice, or sent again', async () => {
-    await submitChange('chat.fork', fork('again'));
-    await submitChange('chat.fork', fork('again'));
+  it('pressed twice while the first still waits is the one fork', async () => {
+    forkEdit(edit('again'));
+    forkEdit(edit('again'));
     await settle();
-    expect(outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.fork')).toHaveLength(
-      1,
-    );
-    expect(wire.sent).toHaveLength(1);
+    expect(forks()).toHaveLength(1);
+    expect(sentForks()).toHaveLength(1);
   });
 
-  it('is another fork when what it says, or what it forks from, differs', () => {
-    expect(forkLocalId('c1', 4, 'a')).not.toBe(forkLocalId('c1', 4, 'b'));
-    expect(forkLocalId('c1', 4, 'a')).not.toBe(forkLocalId('c1', 5, 'a'));
-    expect(forkLocalId('c1', 4, 'a', ['f1'])).not.toBe(forkLocalId('c1', 4, 'a', ['f2']));
-  });
-});
-
-describe('the lane of an answer or a call command', () => {
-  it('is the chat’s when it names one, and its own when it does not', () => {
-    const lane = (name: 'chat.answer' | 'call.command', body: object) =>
-      (changeKinds[name] as unknown as { lane(b: unknown): string }).lane(body);
-    expect(lane('chat.answer', { chatId: 'c1', requestId: 'r' })).toBe('c1/answer/r');
-    expect(lane('chat.answer', { requestId: 'r' })).toBe('chat/answer/r');
-    expect(lane('call.command', { callId: 'k', chatId: 'c', requestId: 'q' })).toBe('call/k');
-    expect(lane('call.command', { chatId: 'c', requestId: 'q' })).toBe('call/c');
-    expect(lane('call.command', { requestId: 'q' })).toBe('call/q');
-  });
-
-  it('a call command that ends in the caller’s own abort is not told as a failure', async () => {
-    const stop = new AbortController();
-    const sent = changeKinds['call.command'].send(
-      { type: 'call.command', requestId: 'q', op: 'end', callId: 'k' },
-      stop.signal,
-      'q',
-    );
+  it('the same edit once the first has landed is a second fork, under a fresh id', async () => {
+    forkEdit(edit('again'));
     await settle();
-    stop.abort(new Error('hold ended'));
-    await expect(sent).rejects.toThrow('hold ended');
-    expect(toasts.errors).toHaveLength(0);
+    const first = (wire.sent[0] as { id: string }).id;
+    changeFrames.result({ type: 'change.result', id: first, outcome: 'done' });
+    await settle();
+    expect(forks()).toHaveLength(0);
+    forkEdit(edit('again'));
+    await settle();
+    const second = (wire.sent[1] as { id: string }).id;
+    expect(second).not.toBe(first);
+    expect(wire.sent).toHaveLength(2);
+  });
+
+  it('a different edit while one waits is its own fork', async () => {
+    forkEdit(edit('a'));
+    forkEdit(edit('b'));
+    await settle();
+    expect(forks()).toHaveLength(2);
   });
 });

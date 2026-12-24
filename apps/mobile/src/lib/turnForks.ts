@@ -2,13 +2,7 @@
 // conversation (spec/04 § Branching).
 
 import { errorCopy } from '@patch/wire';
-import {
-  changeNow,
-  forkLocalId,
-  retryTurn as rerunTurn,
-  useChatStore,
-  type ChatEventEntry,
-} from '@patch/client';
+import { forkEdit, retryTurn as rerunTurn, useChatStore, type ChatEventEntry } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { loggedOf } from '@patch/wire/rows';
 
@@ -68,12 +62,11 @@ export function editTurn(chatId: string, seq: number, message: string): void {
 }
 
 function forkAt(chatId: string, seq: number, message: string): void {
-  changeNow('chat.fork', {
+  forkEdit({
     type: 'chat.fork_request',
     chatId,
     seq,
     message,
-    localId: forkLocalId(chatId, seq, message),
   });
   useChatStore.setState((s) => ({
     timelines: {

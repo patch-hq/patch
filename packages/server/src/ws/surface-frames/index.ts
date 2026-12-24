@@ -49,6 +49,8 @@ export class SurfaceFrames {
   private readonly handlers: Map<string, Handler>;
   /** Changes answered done, by account and id: a resend of one (its answer lost with a socket) is answered done, not done twice. */
   private readonly done = new Set<string>();
+  /** Changes being handled, by the same key: a copy that arrives meanwhile (a resend over a new socket) waits for this one's answer. */
+  private readonly running = new Map<string, Promise<Answer>>();
 
   constructor(private readonly deps: SurfaceFramesDeps) {
     this.handlers = new Map(Object.entries(surfaceFrameTable(deps)) as [string, Handler][]);
@@ -107,7 +109,12 @@ export class SurfaceFrames {
     }
     const key = `${conn.accountId}\0${event.id}`;
     if (this.done.has(key)) return null;
-    const answer = await this.run(conn, inner.data, log);
+    const first = this.running.get(key);
+    if (first) return first;
+    const handling = this.run(conn, inner.data, log);
+    this.running.set(key, handling);
+    const answer = await handling;
+    this.running.delete(key);
     if (answer === null) {
       this.done.add(key);
       if (this.done.size > DONE_KEPT) this.done.delete(this.done.values().next().value!);
