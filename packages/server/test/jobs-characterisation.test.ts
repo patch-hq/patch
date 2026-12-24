@@ -451,6 +451,8 @@ describe('dispatcher characterisation', () => {
       await rig.fire(limited(), 2);
       await rig.emit(spawned(chatOf(a)));
       await rig.advance(61 * MINUTE);
+      // The second, sent as the first's slot went and never confirmed, holds the slot to its own bound.
+      await rig.advance(61 * MINUTE);
       const c = await rig.fire(limited({ timeoutMinutes: 5 }), 3);
       await rig.emit(spawned(chatOf(c)));
       await rig.advance(6 * MINUTE);

@@ -125,7 +125,6 @@ describe('the control socket', () => {
     ['background', 'POST', '/internal/wake', { chatId: 'B', message: 'm', in: '10m' }],
     ['delegates', 'POST', '/internal/delegate', { chatId: 'B', prompt: 'p' }],
     ['goals', 'POST', '/internal/goal', { chatId: 'B', goals: [{ text: 'g' }] }],
-    ['judge', 'POST', '/internal/judge/search', { chatId: 'B', query: 'q' }],
     ['browser', 'POST', '/internal/browser/open', { chatId: 'B', url: 'https://example.com' }],
     ['screen', 'POST', '/internal/screen/type', { chatId: 'B', text: 't' }],
     ['jobs', 'POST', '/internal/webhook-watch', { chatId: 'B' }],

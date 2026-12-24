@@ -1,4 +1,5 @@
-// The judge's record tools: what they return, and the allowance one check has.
+// What a goal's judge reads: the working chat through the tools every chat has, within one
+// check's allowance, and the host's own facts about it.
 
 import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -10,44 +11,20 @@ import { WebhooksError, type WebhooksClient } from '../src/webhooksRemote.js';
 import { chatAuth, testControlDeps } from './helpers/controlDeps.js';
 import { goalHarness, until, verdict } from './support/goalHarness.js';
 
-async function chatWith(messages: string[]) {
-  const h = goalHarness(() => verdict('complete'));
+async function judged() {
+  const h = goalHarness(() => verdict('waiting', 'On a reply.'));
   const chatId = await h.daemon.spawner.spawn({ folder: h.folder });
-  for (const [n, message] of messages.entries()) {
-    await h.daemon.intake.sendInput({ chatId, message, localId: `L${n}` });
-  }
-  return { ...h, chatId, reads: h.daemon.goals.reads };
+  await h.daemon.goals.setProse(chatId, 'ship it');
+  await h.daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+  const goal = () => h.daemon.chatState.require(chatId).goalSet!;
+  await until(() => goal().lastCheck !== undefined && goal().lastCheck !== null, 'the check');
+  return { ...h, chatId, judgeChatId: goal().goals[0]!.judgeChatId! };
 }
 
-describe('the record tools', () => {
-  it('searches the working chat’s record, newest first, with excerpts', async () => {
-    const { reads, chatId } = await chatWith([
-      'the changelog is done',
-      'unrelated',
-      'changelog again',
-    ]);
-    reads.begin('j');
-    const found = reads.search('j', chatId, 'CHANGELOG') as { matches: Array<{ text: string }> };
-    expect(found.matches.map((m) => m.text)).toEqual([
-      expect.stringContaining('changelog again'),
-      expect.stringContaining('the changelog is done'),
-    ]);
-  });
-
-  it('reads a page from a sequence number and says where the next starts', async () => {
-    const { reads, chatId } = await chatWith(['one', 'two', 'three']);
-    reads.begin('j');
-    const page = reads.read('j', chatId, 0, 2) as {
-      entries: Array<{ seq: number }>;
-      nextFromSeq: number;
-    };
-    expect(page.entries).toHaveLength(2);
-    expect(page.nextFromSeq).toBe(page.entries[1]!.seq + 1);
-  });
-
-  it('reports what is running or waiting from the host’s own facts', async () => {
-    const { reads, chatId } = await chatWith(['go']);
-    expect(reads.status(chatId)).toMatchObject({
+describe('the host’s facts about the working chat', () => {
+  it('say what is running or waiting', async () => {
+    const { daemon, chatId } = await judged();
+    expect(daemon.goals.reads.status(chatId)).toMatchObject({
       agents: [],
       watches: [],
       wake: null,
@@ -57,41 +34,65 @@ describe('the record tools', () => {
 });
 
 describe('a check’s allowance', () => {
-  it('answers normally up to the call limit, then tells the judge to rule on what it has', async () => {
-    const { reads, chatId } = await chatWith(['hello']);
-    reads.begin('j');
-    for (let i = 0; i < JUDGE_LIMITS.readCalls; i++) {
-      expect(reads.search('j', chatId, 'hello')).toHaveProperty('matches');
+  const answer = { events: ['x'] };
+
+  it('counts nothing for a chat that is not a judge', async () => {
+    const { daemon, chatId } = await judged();
+    for (let i = 0; i <= JUDGE_LIMITS.readCalls; i++) {
+      expect(daemon.goals.reads.charge(chatId, answer)).toBeNull();
     }
-    expect(reads.search('j', chatId, 'hello')).toHaveProperty('note');
+  });
+
+  it('answers up to the call limit, then tells the judge to rule on what it has', async () => {
+    const { daemon, judgeChatId } = await judged();
+    daemon.goals.reads.begin(judgeChatId);
+    for (let i = 0; i < JUDGE_LIMITS.readCalls; i++) {
+      expect(daemon.goals.reads.charge(judgeChatId, answer)).toBeNull();
+    }
+    expect(daemon.goals.reads.charge(judgeChatId, answer)).toMatch(/Rule on what you have/);
   });
 
   it('is counted per check: a new check starts fresh', async () => {
-    const { reads, chatId } = await chatWith(['hello']);
-    reads.begin('j');
-    for (let i = 0; i <= JUDGE_LIMITS.readCalls; i++) reads.search('j', chatId, 'hello');
-    reads.begin('j');
-    expect(reads.search('j', chatId, 'hello')).toHaveProperty('matches');
+    const { daemon, judgeChatId } = await judged();
+    daemon.goals.reads.begin(judgeChatId);
+    for (let i = 0; i <= JUDGE_LIMITS.readCalls; i++)
+      daemon.goals.reads.charge(judgeChatId, answer);
+    daemon.goals.reads.begin(judgeChatId);
+    expect(daemon.goals.reads.charge(judgeChatId, answer)).toBeNull();
   });
 
-  it('refuses to read for a judge with no check running', async () => {
-    const { reads, chatId } = await chatWith(['hello']);
-    expect(() => reads.search('nobody', chatId, 'hello')).toThrow();
+  it('refuses a judge’s read with no check running', async () => {
+    const { daemon, judgeChatId } = await judged();
+    expect(() => daemon.goals.reads.charge(judgeChatId, answer)).toThrow('no check is reading');
+  });
+
+  it('is spent by patch_peek, which then refuses with the note', async () => {
+    const { daemon, chatId, judgeChatId } = await judged();
+    const read = {
+      chat_state: {},
+      events: [],
+      truncated: false,
+      pending: [],
+    };
+    const app = await buildControl(
+      testControlDeps({ localKey: 'k', daemon, peekFromServer: async () => read }),
+    );
+    daemon.goals.reads.begin(judgeChatId);
+    const peek = () =>
+      app.inject({ url: `/internal/peek/${chatId}`, headers: chatAuth(judgeChatId) });
+    for (let i = 0; i < JUDGE_LIMITS.readCalls; i++) expect((await peek()).statusCode).toBe(200);
+    const over = await peek();
+    await app.close();
+    expect(over.statusCode).toBe(429);
+    expect(over.json()).toMatchObject({
+      error: 'read_allowance_used',
+      message: expect.stringContaining('Rule on what you have'),
+    });
   });
 });
 
 describe('the tools a judge chat is offered', () => {
-  async function judged() {
-    const h = goalHarness(() => verdict('waiting', 'On a reply.'));
-    const chatId = await h.daemon.spawner.spawn({ folder: h.folder });
-    await h.daemon.goals.setProse(chatId, 'ship it');
-    await h.daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
-    const goal = () => h.daemon.chatState.require(chatId).goalSet!;
-    await until(() => goal().lastCheck !== undefined && goal().lastCheck !== null, 'the check');
-    return { ...h, chatId, judgeChatId: goal().goals[0]!.judgeChatId! };
-  }
-
-  it('are its three record tools and no others, each allowed without asking', async () => {
+  it('are the chat-reading tools every chat has, plus judge_status, each allowed without asking', async () => {
     const h = await judged();
     h.daemon.opts.mcpServer = { command: 'node', args: ['tools.js'], env: {} };
     const server = buildPatchToolsServer({
@@ -133,6 +134,7 @@ describe('the tools a judge chat is offered', () => {
     });
     expect(asked).toEqual([['subscriptions', h.chatId]]);
     expect(res.json()).toMatchObject({
+      chatId: h.chatId,
       waitingOnUser: [],
       subscriptions: [{ description: 'a reply from the supplier' }],
     });

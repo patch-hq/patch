@@ -175,6 +175,10 @@ once it is reattached; it never starts a second process beside it. The agent run
 whether or not a host is attached. The host reads what it said from the runner's
 `out.jsonl` by byte offset, the one record of the process; the runner's socket
 carries only what the host says to it and a nudge that there is more to read. A
+runner the host starts says on its stdout when its socket is up, and the host waits
+for that however long a busy machine takes: one that exits first never started the
+agent, and one stopped before it is reached is ended by its own process, taking
+what it started with it. A
 process is gone when the host has read the file to its end and `exit.json`
 exists. The host reports a process as exited only once its runner has gone too and
 its directory is removed, so a chat's next process never starts over the last

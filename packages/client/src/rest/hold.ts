@@ -9,14 +9,13 @@ export const linkProven = createSignal<void>();
 const unanswered = new WeakSet<object>();
 
 /** Marks `e` as the failure of a request that got no HTTP answer: the fetch itself rejected, or a proxy answered in the server's place. */
-export function noAnswer<E>(e: E): E {
-  if (typeof e === 'object' && e !== null) unanswered.add(e);
+export function noAnswer<E extends object>(e: E): E {
+  unanswered.add(e);
   return e;
 }
 
 /** True for an error `noAnswer` marked. */
-export const isNotReached = (e: unknown): boolean =>
-  typeof e === 'object' && e !== null && unanswered.has(e);
+export const isNotReached = (e: unknown): boolean => unanswered.has(e as object);
 
 /**
  * Resolves 'up' when the socket next becomes connected, or, when `proving`, 'answered' if the open socket answers a
