@@ -42,7 +42,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => stack?.close());
 
-test('the link drops mid-dictation: the live words stop, and every word lands once, in order', async ({
+test('the link drops mid-dictation: it can be stopped offline, and every word lands once, in order', async ({
   page,
 }) => {
   test.setTimeout(120_000);
