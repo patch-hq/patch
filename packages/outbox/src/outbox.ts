@@ -62,6 +62,8 @@ export interface ChangeInput {
   localId?: string;
   /** Replaces the waiting change of this name in the lane: the value is absolute, so only the last matters. */
   replaces?: boolean;
+  /** Not something the person did (a draft kept on the server): it is held and sent like any change, but not counted among what waits or is not sent. */
+  background?: boolean;
 }
 
 const PREFIX = 'outbox/';
@@ -203,6 +205,7 @@ export class Outbox {
       name: input.name,
       lane: input.lane,
       body: input.body,
+      ...(input.background ? { background: true as const } : {}),
       localId: input.localId ?? nextId('c', now),
       at: nextAt(now),
     };

@@ -33,6 +33,8 @@ interface Kind<B> {
   replaces?: true;
   /** The id the change goes by on the server, when the device chose one. */
   idOf?(body: B): string;
+  /** Kept in step for the person, not something they did: not counted among what waits or is not sent. */
+  background?: true;
 }
 
 const kind = <B>(k: Kind<B>): Kind<B> => k;
@@ -49,6 +51,7 @@ export const changeKinds = {
   'draft.sync': kind<{ lane: string; event: WireEvent }>({
     lane: (b) => b.lane,
     replaces: true,
+    background: true,
     send: (b, signal, id) => frame(id, b.event, signal),
   }),
   /**

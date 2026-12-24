@@ -71,6 +71,8 @@ export interface ChangeEntry extends Queued {
   /** What it applies to; changes of one lane are sent in order, lanes in parallel. */
   lane: string;
   body: unknown;
+  /** Kept in step for the person without being something they did: never counted as waiting or not sent. */
+  background?: true;
 }
 
 export type QueueEntry = OutboxEntry | ChangeEntry;
@@ -168,6 +170,7 @@ export function statsOf(
   );
   for (const entry of all) {
     if (entry.kind === 'turn' && spawning.has(entry.chatId)) continue;
+    if (entry.kind === 'change' && entry.background) continue;
     if (phaseOf(entry, now) === 'notSent') {
       stats.notSent += 1;
       continue;

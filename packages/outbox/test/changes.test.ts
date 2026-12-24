@@ -222,6 +222,17 @@ describe('changes', () => {
     expect(w.calls).toHaveLength(1);
   });
 
+  it('does not count a background change among what the person did, held or not sent', async () => {
+    const w = world();
+    const box = w.make();
+    await box.submit({ name: 'draft.sync', lane: 'draft/c1', body: {}, background: true });
+    expect(box.stats(false)).toEqual({ waiting: 0, notSent: 0, nextExpiry: null });
+    w.calls[0]!.reject('no');
+    await settle();
+    expect(box.stats(false)).toEqual({ waiting: 0, notSent: 0, nextExpiry: null });
+    expect(box.list()).toHaveLength(1);
+  });
+
   it('reports what waits, what is not sent and when the next hour ends', async () => {
     const w = world();
     const box = w.make();

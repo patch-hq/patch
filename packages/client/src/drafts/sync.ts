@@ -4,7 +4,7 @@
 // replace what is on screen.
 
 import { errorCopy, type WireEvent } from '@patch/wire';
-import { laneOf, type QueueEntry } from '@patch/outbox';
+import { laneOf, phaseOf, type QueueEntry } from '@patch/outbox';
 import { submitChange } from '../changes/submit.js';
 import { outbox } from '../delivery/outbox.js';
 import { platform } from '../platform.js';
@@ -35,7 +35,7 @@ export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
   const lastEdit = (id: string): number => editedAt.get(id) ?? 0;
 
   const inOutbox = (id: string): QueueEntry[] =>
-    outbox.list().filter((e) => laneOf(e) === lane(id) && !e.failure);
+    outbox.list().filter((e) => laneOf(e) === lane(id) && phaseOf(e) !== 'notSent');
 
   const owes = (id: string): boolean =>
     timers.has(id) || storing.has(id) || inOutbox(id).length > 0;

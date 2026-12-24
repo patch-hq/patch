@@ -306,3 +306,22 @@ describe('a composer being typed in is never overwritten', () => {
     expect(sent().at(-1)).toEqual(set('c', 'next'));
   });
 });
+
+describe('a draft held for the link', () => {
+  it('is not counted among what is waiting to send, which is what the person did', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    setComposerDraft('c', 'typed offline');
+    await wait();
+    expect(outbox.list()).toHaveLength(1);
+    expect(outbox.stats(false).waiting).toBe(0);
+  });
+
+  it('is no longer owed once its hour has passed, so the server’s copy is taken again', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    setComposerDraft('c', 'typed offline');
+    await wait();
+    vi.setSystemTime(Date.now() + 61 * 60_000);
+    store().applyDraftUpdated('c', 'theirs', Date.now());
+    expect(getComposerDraft('c')).toBe('theirs');
+  });
+});
