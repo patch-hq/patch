@@ -14,6 +14,8 @@ import {
  */
 export interface OutgoingFile {
   file?: File;
+  /** The key its attach-time upload went under, so sending it again is not another file. */
+  key?: string;
   name: string;
   kind: 'image' | 'file';
   /** Object URL of the local copy (images) — drawn in the stream while it uploads. */
@@ -40,6 +42,7 @@ function refOf(a: DraftAttachment): AttachmentRef {
 function toOutgoingFile(draftKey: string, a: DraftAttachment): OutgoingFile {
   return {
     ...(a.file ? { file: a.file } : {}),
+    key: a.key,
     name: a.name,
     kind: a.kind,
     ...(a.previewUrl ? { previewUrl: a.previewUrl } : a.url ? { previewUrl: a.url } : {}),

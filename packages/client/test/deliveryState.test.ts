@@ -155,6 +155,16 @@ describe('deliveryStateOf', () => {
     });
   });
 
+  it('an upload with nothing to carry it waits, like any other message', () => {
+    const files = [{ key: 'a', name: 'a', mimeType: 'image/png', kind: 'image' as const }];
+    const uploading = turn({ files });
+    expect(deliveryStateOf(uploading, false, link('offline'), null, now)).toMatchObject({
+      phase: 'waiting',
+      line: deliveryStateOf(turn(), false, link('offline'), null, now).line,
+      retryable: true,
+    });
+  });
+
   it('shows a refused or expired message as not sent, whatever the link says', () => {
     const refused = turn({ failure: { stage: 'send', message: 'refused', detail: 'raw' } });
     expect(deliveryStateOf(refused, false, link('offline'), null, now)).toMatchObject({

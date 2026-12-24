@@ -30,7 +30,14 @@ async function readMeta(id: string): Promise<RecordingMeta<DictationTarget>> {
   ) as RecordingMeta<DictationTarget>;
 }
 
-export const recordingStore: RecordingStore<DictationTarget> = {
+export const recordingStore: RecordingStore<DictationTarget> & {
+  clear(): Promise<void>;
+  all(): Promise<RecordingMeta<DictationTarget>[]>;
+} = {
+  /** Every recording on the phone, whoever's: the account is being left. */
+  async clear() {
+    await FileSystem.deleteAsync(dir(), { idempotent: true });
+  },
   async create(meta) {
     await FileSystem.makeDirectoryAsync(dir(), { intermediates: true });
     await FileSystem.writeAsStringAsync(pcmUri(meta.id), '', base64);
@@ -54,6 +61,10 @@ export const recordingStore: RecordingStore<DictationTarget> = {
     await writeMeta({ ...(await readMeta(id)), ...change });
   },
   async list(accountId) {
+    return (await this.all()).filter((m) => m.accountId === accountId);
+  },
+  /** Every recording on the phone, whoever's. */
+  async all() {
     await FileSystem.makeDirectoryAsync(dir(), { intermediates: true });
     const names = await FileSystem.readDirectoryAsync(dir());
     const metas = await Promise.all(
@@ -74,7 +85,7 @@ export const recordingStore: RecordingStore<DictationTarget> = {
           }
         }),
     );
-    return metas.filter((m): m is RecordingMeta<DictationTarget> => m?.accountId === accountId);
+    return metas.filter((m): m is RecordingMeta<DictationTarget> => m !== null);
   },
   async remove(id) {
     await FileSystem.deleteAsync(pcmUri(id), { idempotent: true });

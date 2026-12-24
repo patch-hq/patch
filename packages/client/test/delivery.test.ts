@@ -16,7 +16,6 @@ import {
 } from '../src/index.js';
 import { seedChats } from '../src/testing/seedChats.js';
 import { harness } from './connection/support.js';
-import { attachmentsApi } from '../src/rest/endpoints/attachments.js';
 import { memory, platformBase, toasts, wire } from './memory.js';
 
 const sentTypes = () => wire.sent.map((e) => e.type);
@@ -103,30 +102,6 @@ describe('the outbox', () => {
     await settle();
     expect(stateOf(bad)).toMatchObject({ phase: 'notSent', upload: { failed: true } });
     up.mockRestore();
-  });
-
-  it('takes a file off the chat’s draft when it lands after its turn was discarded', async () => {
-    const detach = vi
-      .spyOn(attachmentsApi, 'detachAttachments')
-      .mockResolvedValueOnce({ ok: true })
-      .mockRejectedValueOnce(new Error('down'));
-    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    for (const id of ['k1', 'k2']) {
-      let land!: () => void;
-      vi.spyOn(platformBase.delivery!.outbox, 'upload').mockReturnValueOnce(
-        new Promise(
-          (r) => (land = () => r({ id, name: 'a.png', mimeType: 'image/png', kind: 'image' })),
-        ),
-      );
-      const localId = (await sendTurn({ chatId: 'c1', text: 'pic', files: [file()] }))!;
-      outbox.discard('c1', localId);
-      land();
-      await settle();
-      expect(detach).toHaveBeenLastCalledWith('c1', [id]);
-    }
-    expect(said).toHaveBeenCalledWith('draft attachment release:', 'down');
-    detach.mockRestore();
-    said.mockRestore();
   });
 
   it('moves the files a new-chat draft holds onto the chat before it uploads the rest', async () => {

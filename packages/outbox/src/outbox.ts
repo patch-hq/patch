@@ -42,8 +42,6 @@ export interface OutboxPorts {
   promote(entry: OutboxEntry, signal: AbortSignal): Promise<Record<string, AttachmentRef>>;
   /** Holds while the link or the host is away; `signal` ends the hold, for this and `promote`. */
   upload(entry: OutboxEntry, file: OutboxFile, signal: AbortSignal): Promise<AttachmentRef>;
-  /** A file landed on the chat after its turn left the outbox: take it off the chat's draft, where the upload put it. */
-  unwanted(entry: OutboxEntry, ref: AttachmentRef): void;
   /** Throws while there is no link; the entry is sent again by `reconnected`. */
   send(event: ChatInputEvent, entry: OutboxEntry): void;
   /**
@@ -363,8 +361,7 @@ export class Outbox {
           .map(async (f) => {
             f.ref = await this.ports.upload(entry, f, hold.signal);
             await this.persist(entry);
-            if (isGone()) this.ports.unwanted(entry, f.ref);
-            else this.emit({ type: 'upsert', entry });
+            if (!isGone()) this.emit({ type: 'upsert', entry });
           }),
       );
       const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');

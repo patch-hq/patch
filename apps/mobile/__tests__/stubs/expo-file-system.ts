@@ -40,6 +40,17 @@ export async function readAsStringAsync(fileUri: string): Promise<string> {
 
 export async function deleteAsync(fileUri: string, _options?: object): Promise<void> {
   files.delete(fileUri);
+  // A directory goes with what is in it.
+  if (fileUri.endsWith('/'))
+    for (const name of [...files.keys()]) if (name.startsWith(fileUri)) files.delete(name);
+}
+
+let free = 10 * 1024 ** 3;
+export const __setFreeBytes = (n: number): void => {
+  free = n;
+};
+export async function getFreeDiskStorageAsync(): Promise<number> {
+  return free;
 }
 
 export const __fileNames = (): string[] => [...files.keys()];

@@ -202,7 +202,7 @@ describe('web dictation survives a bad connection', () => {
     expect(d.onSend.mock.calls[0]![0]).toBe(words(75));
   });
 
-  it('a read that fails keeps the recording and the pressed Send; Retry sends it once', async () => {
+  it('a read that fails keeps the recording and the pressed Send; a new press sets it aside', async () => {
     const d = await dictate('whole');
     d.speak(30);
     d.drop();
@@ -210,18 +210,14 @@ describe('web dictation survives a bad connection', () => {
     fireEvent.click(screen.getByTestId('send-btn'));
     await waitFor(() => expect(session()?.phase).toBe('error'));
     expect(d.onSend).not.toHaveBeenCalled();
-    // A new press does not replace the kept recording.
+    // A new press sets the kept recording aside: its audio stays on the device and a new dictation starts.
     const kept = session()!.token;
     act(() => composerMicFor('c1')!.down(Date.now()));
-    await act(async () => {});
-    expect(session()).toMatchObject({ token: kept, phase: 'error' });
+    await waitFor(() => expect(session()?.token).not.toBe(kept));
+    expect(session()?.phase).not.toBe('error');
     expect(
       useUiStore.getState().errors.some((e) => /waiting to be read/.test(e.detail ?? '')),
-    ).toBe(true);
-    act(() => session()!.controls.retry!());
-    await waitFor(() => expect(d.onSend).toHaveBeenCalledTimes(1));
-    expect(d.onSend.mock.calls[0]![0]).toBe(words(75));
-    expect(session()).toBeNull();
+    ).toBe(false);
   });
 
   it('a slow provider with no drop: the host says it did not cover everything and the recording is read', async () => {

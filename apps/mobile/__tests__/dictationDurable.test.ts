@@ -168,24 +168,29 @@ describe('a dictation kept on the phone as it is spoken', () => {
     expect(await recordings.store.list('a2')).toHaveLength(1);
   });
 
-  it('a new dictation is not started over a recording waiting to be read', async () => {
+  it('a new dictation sets a waiting recording aside, and the waiting one is taken up, in order, when it ends', async () => {
     dictate(2);
     await flush();
     kill();
+    // The first recording waits on a link that is not there.
     transcribe.mockReturnValue(new Promise(() => undefined));
     await resumeRecordings();
-    const first = session()!.id;
-    const factory = vi.fn();
-    dictationSession.start({
-      target: { key: 'c2', draft: false, label: 'Other' },
-      chatId: 'c2',
-      engine: 'whisper',
-      tidy: false,
-      editor: false,
-      factory: factory as unknown as typeof dictationModule.startDictation,
-    });
-    expect(factory).not.toHaveBeenCalled();
-    expect(session()!.id).toBe(first);
+    const waiting = session()!.id;
+    expect(session()!.phase).toBe('transcribing');
+    const run = dictate(2, { key: 'c2', draft: false, label: 'Other' });
+    expect(session()!.id).not.toBe(waiting);
+    expect(session()!.phase).toBe('listening');
+    await flush();
+    expect(await recordings.store.list('a1')).toHaveLength(2);
+    transcribe.mockReset();
+    transcribe.mockResolvedValue('the waiting words');
+    const stopping = dictationSession.stop();
+    run.settleWith({ kind: 'text', text: 'new words' });
+    await stopping;
+    await flush();
+    expect(getComposerDraft('c2')).toBe('new words');
+    expect(getComposerDraft('c1')).toBe('the waiting words');
+    expect(await recordings.store.list('a1')).toHaveLength(0);
   });
 
   describe('the audio goes only when its words landed, the person discards it, or it held no speech', () => {

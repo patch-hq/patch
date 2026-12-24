@@ -16,7 +16,17 @@
 // cancelled dictation, or a second report from the same one, from landing.
 
 import { randomUUID } from 'expo-crypto';
-import { createDeviceStore, startRecordingLog, type RecordingLog } from '@patch/client';
+import * as FileSystem from 'expo-file-system/legacy';
+import {
+  createDeviceStore,
+  samplesToBytes,
+  startRecordingLog,
+  type NoteFacts,
+  type RecordingLog,
+  type RecordingMeta,
+} from '@patch/client';
+import { api } from '../api/rest';
+import { encodeBase64 } from './pcmWav';
 import { errorCopy, voiceFailureOf, type SurfaceFailure } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore';
 import { pushVoiceError } from './voiceErrors';
@@ -30,7 +40,7 @@ import {
 } from './dictation';
 import { readingOf, type Reading } from '@patch/wire/recording-pieces';
 import { MIN_UTTERANCE_MS, SAMPLE_RATE } from './dictationCapture';
-import { recordings } from './recordings';
+import { recordings, roomToRecord } from './recordings';
 import { landDictatedWords, wordSinkFor, type WordPlace } from './dictationWords';
 
 export interface DictationTarget {
@@ -66,7 +76,12 @@ export interface DictationSession {
   editor: boolean;
   handle: DictationHandle | null;
   /** The copy of the recording kept on the phone; `log` is null once it is only being read again. */
-  recording: { id: string; log: RecordingLog<DictationTarget> | null } | null;
+  recording: {
+    id: string;
+    log: RecordingLog<DictationTarget> | null;
+    /** A voice note's facts: it is uploaded as it is, not read into words. */
+    note?: NoteFacts;
+  } | null;
 }
 
 interface State {
@@ -219,6 +234,7 @@ async function readStored(id: number): Promise<void> {
   const s = current(id);
   const rec = s?.recording;
   if (!s || !rec) return;
+  if (rec.note) return sendNote(id);
   let pcm: Int16Array;
   try {
     await rec.log?.end();
@@ -254,6 +270,93 @@ async function keepFact(
   else await recordings.store.patch(rec.id, change);
 }
 
+/** A kept recording becomes the session, to be read (or, for a voice note, sent) again. */
+function takeUp(meta: RecordingMeta<DictationTarget>): number {
+  const id = nextId++;
+  store.setState({
+    session: {
+      id,
+      target: meta.target,
+      phase: 'transcribing',
+      partial: '',
+      notice: null,
+      error: null,
+      reading: null,
+      startedAt: meta.startedAt,
+      sendAfter: meta.sendAfter,
+      row: meta.sendAfter && !meta.target.draft ? showTranscribing(meta.target.key) : null,
+      editor: false,
+      handle: null,
+      recording: { id: meta.id, log: null, ...(meta.note ? { note: meta.note } : {}) },
+    },
+  });
+  return id;
+}
+
+/** What a voice note's overlay does with the outcome of the note it just recorded; a note taken up later has none. */
+export interface NoteHooks {
+  delivered(transcript: string): void;
+  failed(): void;
+}
+const noteHooks = new Map<string, NoteHooks>();
+
+/**
+ * A voice note kept on the phone is sent as it is, under the localId it was kept with: the server treats a
+ * note sent again as the same turn. Gone only once the server has it.
+ */
+async function sendNote(id: number): Promise<void> {
+  const rec = current(id)?.recording;
+  const note = rec?.note;
+  if (!rec || !note) return;
+  patch(id, { phase: 'transcribing', error: null });
+  let transcript: string | Error;
+  const uri = `${FileSystem.cacheDirectory}note-${note.localId}.${note.format}`;
+  try {
+    const bytes = samplesToBytes(await recordings.store.read(rec.id), note.bytes);
+    await FileSystem.writeAsStringAsync(uri, encodeBase64(bytes), {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    transcript = (
+      await api.voiceNote(
+        note.chatId,
+        { name: `voice-note.${note.format}`, source: { uri, mimeType: 'audio/m4a' } },
+        note.prefix,
+        note.localId,
+      )
+    ).transcript;
+  } catch (e) {
+    transcript = e as Error;
+  } finally {
+    await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+  }
+  const live = current(id);
+  const hooks = noteHooks.get(rec.id);
+  if (!live) return;
+  if (transcript instanceof Error) {
+    toast(errorCopy.failed('voice note'), `${transcript.message} — recording kept`);
+    patch(id, { phase: 'error', error: transcript.message });
+    hooks?.failed();
+    noteHooks.delete(rec.id);
+    return;
+  }
+  noteHooks.delete(rec.id);
+  store.setState({ session: null });
+  hooks?.delivered(transcript);
+  await keepFact(rec, { landed: true });
+  if (await removeAudio(rec.id)) await resumeRecordings();
+}
+
+/** Send a voice note just kept; it waits instead, if another dictation has the phone. */
+export async function sendKeptNote(
+  meta: RecordingMeta<DictationTarget>,
+  hooks: NoteHooks,
+): Promise<boolean> {
+  if (store.getState().session) return false;
+  noteHooks.set(meta.id, hooks);
+  await sendNote(takeUp(meta));
+  return true;
+}
+
 let resuming = false;
 
 /** A launch (or a finished dictation) takes up the oldest recording still waiting on this phone: read it, land its words, send if Send was pressed. */
@@ -271,24 +374,7 @@ export async function resumeRecordings(): Promise<void> {
       await resumeRecordings();
       return;
     }
-    const id = nextId++;
-    store.setState({
-      session: {
-        id,
-        target: meta.target,
-        phase: 'transcribing',
-        partial: '',
-        notice: null,
-        error: null,
-        reading: null,
-        startedAt: meta.startedAt,
-        sendAfter: meta.sendAfter,
-        row: meta.sendAfter && !meta.target.draft ? showTranscribing(meta.target.key) : null,
-        editor: false,
-        handle: null,
-        recording: { id: meta.id, log: null },
-      },
-    });
+    const id = takeUp(meta);
     resuming = false;
     void readStored(id).catch((e: Error) => toast(errorCopy.title('recordingFailed'), e));
   } finally {
@@ -317,12 +403,12 @@ export interface StartOptions {
 
 function start(o: StartOptions): void {
   const waiting = store.getState().session;
-  // A recording being read again (kept, or taken up at launch) has the session until its words land or it is discarded.
   if (waiting && (waiting.reading || waiting.recording?.log === null)) {
-    toast(errorCopy.title('dictationBusy'), 'The last recording is still waiting to be read');
-    return;
-  }
-  cancel();
+    // A recording waiting to be read again (kept, or taken up at launch) is set aside, not thrown away: its audio
+    // and its Send stay on the device, and it is taken up in order when this dictation ends.
+    dropRow(waiting);
+    store.setState({ session: null });
+  } else cancel();
   const id = nextId++;
   const recordingId = randomUUID();
   const log = startRecordingLog(
@@ -369,6 +455,15 @@ function start(o: StartOptions): void {
     },
   );
   patch(id, { handle });
+  // Too little room to keep it: refused, and said, as soon as the phone has answered.
+  void roomToRecord().then(
+    (room) => {
+      if (room || store.getState().session?.id !== id) return;
+      cancel();
+      toast(errorCopy.title('noRoomToRecord'), 'Free some space on the phone and try again');
+    },
+    (e: Error) => toast(errorCopy.title('recordingFailed'), e),
+  );
 }
 
 /** End the recording and keep its words. */
@@ -402,6 +497,7 @@ function cancel(): void {
 /** Read a kept recording again. */
 async function retry(): Promise<void> {
   const s = store.getState().session;
+  if (s?.phase === 'error' && s.recording?.note) return sendNote(s.id);
   if (!s || s.phase !== 'error' || s.reading === null) return;
   const reading = s.reading;
   patch(s.id, { phase: 'transcribing', error: null });

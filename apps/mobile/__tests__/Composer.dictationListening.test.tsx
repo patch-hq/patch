@@ -361,3 +361,16 @@ describe('Composer — the connection goes while dictating', () => {
     expect(findAllHost(level, byTestId('dictation-notice'))).toHaveLength(0);
   });
 });
+
+describe('Composer — a phone with no room', () => {
+  it('refuses a dictation under 50 MB free: it is said, and nothing is kept', async () => {
+    const { roomToRecord } = await import('../src/lib/recordings');
+    vi.mocked(roomToRecord).mockResolvedValueOnce(false);
+    const { factory, finish } = makeFactory();
+    const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
+    await actAsync(() => mic(r)['onPress']!());
+    expect(finish).toHaveBeenCalledWith(false);
+    expect(toastText(useUiStore.getState().errors.at(-1)!)).toContain('No space to record');
+    expect(queryHost(r.root, byTestId('dictation-level'))).toBeNull();
+  });
+});

@@ -46,9 +46,17 @@ export function unsentWork(): number {
   return waiting + notSent;
 }
 
-/** `message` for a sign-out question, with what the sign-out would throw away when there is something. */
-export function signOutWarning(message: string): string {
+/**
+ * `message` for a sign-out question, with what the sign-out would throw away when there is something: unsent
+ * messages and changes, and `recordings` kept on the device that are not yet words (the surface counts those).
+ */
+export function signOutWarning(message: string, recordings = 0): string {
   const n = unsentWork();
-  if (n === 0) return message;
-  return `${message} ${n} unsent ${n === 1 ? 'message or change' : 'messages or changes'} will be lost.`;
+  const lost: string[] = [];
+  if (n > 0) lost.push(`${n} unsent ${n === 1 ? 'message or change' : 'messages or changes'}`);
+  if (recordings > 0)
+    lost.push(
+      `${recordings} ${recordings === 1 ? 'recording' : 'recordings'} not yet turned into words`,
+    );
+  return lost.length === 0 ? message : `${message} ${lost.join(' and ')} will be lost.`;
 }

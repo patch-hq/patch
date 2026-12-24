@@ -97,6 +97,17 @@ describe('the options an endpoint takes', () => {
     expect(calls).toMatchSnapshot();
   });
 
+  it('send a voice note’s own id when it has one, and none when it has not', async () => {
+    await api.voiceNote('c', AUDIO, 'typed', 'note-1');
+    await api.voiceNote('c', AUDIO);
+    const forms = vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => (init as RequestInit).body as FormData);
+    expect(forms[0]!.get('localId')).toBe('note-1');
+    expect(forms[0]!.get('prefix')).toBe('typed');
+    expect(forms[1]!.has('localId')).toBe(false);
+  });
+
   it('turn a host’s refusal of a direct call into its own error', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       new Response('{"message":"quota","retryAfterMs":3}', { status: 429 }),

@@ -58,7 +58,11 @@ export const webOutboxPlatform: OutboxPlatform = {
       const small = file.kind === 'image' ? await downscaleImageFile(bytes) : bytes;
       const { ref } = await api.uploadAttachment(
         entry.chatId,
-        { ...attachmentFile(bytes, small === bytes ? undefined : small), key: file.key },
+        {
+          ...attachmentFile(bytes, small === bytes ? undefined : small),
+          key: file.key,
+          forMessage: true,
+        },
         signal,
         progress,
       );
@@ -124,7 +128,7 @@ async function store(
           await putBlob(source, f.file);
           if (f.previewUrl) previews.set(source, f.previewUrl);
         }
-        const key = f.ref?.id ?? `${source ?? f.name}`;
+        const key = f.ref?.id ?? f.key ?? `${source ?? f.name}`;
         if (f.refPromise) inFlight.set(key, { ref: f.refPromise, endUpload: f.endUpload });
         return {
           key,
@@ -179,6 +183,12 @@ async function recheck(entry: OutboxEntry, files: OutgoingFile[]): Promise<void>
   }
   noteAdvice(chatId, localId, check.results);
   outbox.release(chatId, localId);
+}
+
+/** Check a turn stored `held` with the hooks and release it, or hold it blocked, with no composer involved. */
+export function checkHeld(chatId: string, localId: string): Promise<void> {
+  const entry = outbox.turns().find((e) => e.chatId === chatId && e.localId === localId);
+  return entry ? recheck(entry, []) : Promise.resolve();
 }
 
 /** Start the outbox: every stored turn picks up where the last page left it, its files drawn from their stored bytes. */

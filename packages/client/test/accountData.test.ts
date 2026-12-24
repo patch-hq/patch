@@ -75,4 +75,17 @@ describe('unsent work', () => {
     await outbox.enqueue(turn('second'));
     expect(signOutWarning('It goes.')).toBe('It goes. 2 unsent messages or changes will be lost.');
   });
+
+  it('counts the recordings kept on the device that are not yet words', async () => {
+    expect(signOutWarning('It goes.', 1)).toBe(
+      'It goes. 1 recording not yet turned into words will be lost.',
+    );
+    expect(signOutWarning('It goes.', 3)).toBe(
+      'It goes. 3 recordings not yet turned into words will be lost.',
+    );
+    await outbox.enqueue(turn());
+    expect(signOutWarning('It goes.', 2)).toBe(
+      'It goes. 1 unsent message or change and 2 recordings not yet turned into words will be lost.',
+    );
+  });
 });

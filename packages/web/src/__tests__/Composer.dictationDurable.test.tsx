@@ -318,6 +318,40 @@ describe('web dictation is kept on the device', () => {
     await waitFor(() => expect(input().value).toBe('read at the stop'));
   });
 
+  it('a browser with no room refuses the start and says so, and keeps nothing', async () => {
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: { estimate: async () => ({ quota: 100 * 1024 * 1024, usage: 90 * 1024 * 1024 }) },
+    });
+    try {
+      useUiStore.setState({ errors: [] });
+      const d = dictate(async () => 'unused');
+      fireEvent.mouseDown(d.mic);
+      fireEvent.mouseUp(d.mic);
+      await waitFor(() =>
+        expect(
+          useUiStore
+            .getState()
+            .errors.some((e) => /Not enough space to record/.test(e.detail ?? '')),
+        ).toBe(true),
+      );
+      expect(session()).toBeNull();
+      expect(await kept()).toEqual([]);
+    } finally {
+      Reflect.deleteProperty(navigator, 'storage');
+    }
+  });
+
+  it('a Send pressed is kept with the recording, so a set-aside or a kill still sends it', async () => {
+    vi.spyOn(api, 'voiceTranscribe').mockImplementation((() => new Promise(() => {})) as never);
+    const d = dictate(async () => Promise.reject(new Error('no link')));
+    await listening(d);
+    d.speak(2);
+    await waitFor(async () => expect(await kept()).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('send-btn'));
+    await waitFor(async () => expect((await kept())[0]?.sendAfter).toBe(true));
+  });
+
   describe('with no connection', () => {
     beforeEach(() => {
       usePresenceStore.getState().setConnection('offline');
@@ -394,5 +428,73 @@ describe('web dictation is kept on the device', () => {
     await waitFor(() =>
       expect(useComposerDraftStore.getState().get('c2')).toBe('from the old one'),
     );
+  });
+
+  describe('a recording waiting for the link is set aside by a new dictation', () => {
+    const waitingRecording = async () => {
+      const log = startRecordingLog(
+        recordings.store,
+        {
+          id: 'old',
+          accountId: 'test-account',
+          startedAt: 1,
+          target: { kind: 'composer', id: 'c2', label: 'Other' },
+          sendAfter: false,
+          landed: false,
+        },
+        (e) => {
+          throw e;
+        },
+      );
+      log.write(new Int16Array(16000).fill(9));
+      await log.end();
+    };
+
+    it('one taken up at open: the new dictation starts, and the waiting one is read in order when it ends', async () => {
+      useUiStore.setState({ errors: [] });
+      await waitingRecording();
+      const reads: Array<(r: { ok: true; transcript: string }) => void> = [];
+      const voiceTranscribe = vi
+        .spyOn(api, 'voiceTranscribe')
+        .mockImplementation((() => new Promise((r) => reads.push(r as never))) as never);
+      void resumeRecordings();
+      await waitFor(() => expect(session()?.phase).toBe('transcribing'));
+      const d = dictate(async () => 'new words');
+      fireEvent.mouseDown(d.mic);
+      fireEvent.mouseUp(d.mic);
+      await waitFor(() => expect(session()?.target.id).toBe('c1'));
+      await waitFor(() => expect(session()?.phase).toBe('listening'));
+      expect(useUiStore.getState().errors).toHaveLength(0);
+      // The first read answers after it was set aside: it lands nowhere.
+      await act(async () => reads[0]!({ ok: true, transcript: 'too late' }));
+      expect(useComposerDraftStore.getState().get('c2')).toBe('');
+      expect(await kept()).toHaveLength(2);
+      d.speak(2);
+      fireEvent.mouseDown(d.mic);
+      await waitFor(() => expect(input().value).toBe('new words'));
+      await waitFor(() => expect(voiceTranscribe).toHaveBeenCalledTimes(2));
+      await act(async () => reads[1]!({ ok: true, transcript: 'from the old one' }));
+      await waitFor(() =>
+        expect(useComposerDraftStore.getState().get('c2')).toBe('from the old one'),
+      );
+      await waitFor(async () => expect(await kept()).toEqual([]));
+    });
+
+    it('this composer’s own recording whose read is waiting: a second press starts a new dictation', async () => {
+      useUiStore.setState({ errors: [] });
+      vi.spyOn(api, 'voiceTranscribe').mockImplementation((() => new Promise(() => {})) as never);
+      const d = dictate(async () => Promise.reject(new Error('no link')));
+      await listening(d);
+      d.speak(2);
+      fireEvent.mouseDown(d.mic);
+      await waitFor(() => expect(session()?.phase).toBe('transcribing'));
+      act(() => usePresenceStore.getState().setConnection('offline'));
+      fireEvent.mouseUp(d.mic);
+      fireEvent.mouseDown(d.mic);
+      fireEvent.mouseUp(d.mic);
+      await waitFor(() => expect(session()?.phase).toBe('listening'));
+      expect(useUiStore.getState().errors).toHaveLength(0);
+      expect(await kept()).toHaveLength(2);
+    });
   });
 });
