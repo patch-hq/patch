@@ -7,9 +7,9 @@ import { resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
 import { saveCredential } from '../src/lib/credential';
 import {
-  CONNECT_TIMEOUT_MS,
+  ANSWER_LIMIT_MS,
   HEARTBEAT_INTERVAL_MS,
-  HEARTBEAT_LIVENESS_TIMEOUT_MS,
+  PATIENT_LIMIT_MS,
   useChatStore,
   usePresenceStore,
 } from '@patch/client';
@@ -51,7 +51,7 @@ describe('dead-link watchdog', () => {
     first.emitMessage(ack);
     expect(FakeWebSocket.instances).toHaveLength(1);
 
-    vi.advanceTimersByTime(HEARTBEAT_LIVENESS_TIMEOUT_MS + HEARTBEAT_INTERVAL_MS * 2);
+    vi.advanceTimersByTime(ANSWER_LIMIT_MS + HEARTBEAT_INTERVAL_MS * 2);
 
     expect(first.close).toHaveBeenCalled();
     expect(FakeWebSocket.instances.length).toBeGreaterThanOrEqual(2);
@@ -81,7 +81,7 @@ describe('connect timeout', () => {
     const first = FakeWebSocket.last();
     expect(first.readyState).toBe(0);
 
-    vi.advanceTimersByTime(CONNECT_TIMEOUT_MS + 10);
+    vi.advanceTimersByTime(PATIENT_LIMIT_MS + 2000);
 
     expect(first.close).toHaveBeenCalled();
     expect(FakeWebSocket.instances).toHaveLength(2);
@@ -92,7 +92,7 @@ describe('connect timeout', () => {
     const ws = createMobileConnection();
     ws.connect();
     FakeWebSocket.last().emitOpen();
-    vi.advanceTimersByTime(CONNECT_TIMEOUT_MS * 2);
+    vi.advanceTimersByTime(ANSWER_LIMIT_MS - 1000);
     expect(FakeWebSocket.instances).toHaveLength(1);
     ws.close();
   });

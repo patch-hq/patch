@@ -7,6 +7,7 @@ export class FakeSocket {
   static instances: FakeSocket[] = [];
   static readonly OPEN = 1;
   readyState = 0;
+  bufferedAmount = 0;
   readonly sent: string[] = [];
   onopen: Handler | null = null;
   onmessage: Handler | null = null;

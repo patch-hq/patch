@@ -6,12 +6,8 @@ import {
   restartingReason,
 } from '@patch/wire';
 import { FakeSocket } from '../../src/testing/fakeSocket.js';
-import {
-  HEARTBEAT_INTERVAL_MS,
-  HEARTBEAT_LIVENESS_TIMEOUT_MS,
-  PROBE_TIMEOUT_MS,
-} from '../../src/connection/liveness.js';
-import { CONNECT_TIMEOUT_MS, INITIAL_BACKOFF_MS } from '../../src/connection/reconnect.js';
+import { HEARTBEAT_INTERVAL_MS, PATIENT_LIMIT_MS } from '../../src/connection/liveness.js';
+import { INITIAL_BACKOFF_MS } from '../../src/connection/reconnect.js';
 import { authOk, harness, setActive } from './support.js';
 
 beforeEach(() => {
@@ -58,19 +54,17 @@ describe('dialling', () => {
     expect(h.hooks.stopped).toHaveBeenCalled();
   });
 
-  it('abandons a dial that neither opens nor fails and dials again', () => {
+  it('abandons a dial that neither opens nor fails, says the server did not answer, and dials again after the backoff', () => {
     const h = harness();
     h.conn.connect();
-    vi.advanceTimersByTime(CONNECT_TIMEOUT_MS);
-    expect(FakeSocket.instances).toHaveLength(2);
+    vi.advanceTimersByTime(PATIENT_LIMIT_MS - 1);
+    expect(FakeSocket.instances[0]!.readyState).toBe(0);
+    vi.advanceTimersByTime(1);
     expect(FakeSocket.instances[0]!.readyState).toBe(3);
-  });
-
-  it('does not abandon a dial that opened', () => {
-    const h = harness();
-    h.opened();
-    vi.advanceTimersByTime(CONNECT_TIMEOUT_MS * 2);
+    expect(h.links.at(-1)).toEqual({ state: 'reconnecting', updating: false, dialFailed: true });
     expect(FakeSocket.instances).toHaveLength(1);
+    vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
+    expect(FakeSocket.instances).toHaveLength(2);
   });
 
   it('ignores errors; the close that follows carries the news', () => {
@@ -123,7 +117,7 @@ describe('the greeting', () => {
     );
   });
 
-  it('keeps backing off until the greeting: an accepted upgrade proves nothing', () => {
+  it('keeps backing off through a greeting that drops at once: an accepted upgrade proves nothing', () => {
     const h = harness();
     const delays: number[] = [];
     h.conn.onLink({ retryAt: (at) => at !== null && delays.push(at - Date.now()) });
@@ -135,7 +129,7 @@ describe('the greeting', () => {
     FakeSocket.last.open();
     FakeSocket.last.receive(authOk());
     FakeSocket.last.drop(1011);
-    expect(delays).toEqual([INITIAL_BACKOFF_MS, INITIAL_BACKOFF_MS * 2, INITIAL_BACKOFF_MS]);
+    expect(delays).toEqual([INITIAL_BACKOFF_MS, INITIAL_BACKOFF_MS * 2, INITIAL_BACKOFF_MS * 4]);
   });
 });
 
@@ -284,28 +278,30 @@ describe('reconnecting', () => {
     h.opened().drop(1006);
     expect(h.links.at(-1)).toMatchObject({ dialFailed: true });
     const dials = FakeSocket.instances.length;
-    h.conn.networkReturned();
+    h.conn.suspect();
     expect(h.links.at(-1)).toEqual({ state: 'reconnecting', updating: false, dialFailed: false });
     expect(FakeSocket.instances).toHaveLength(dials + 1);
   });
 
-  it('the network returning leaves a live link and a closed connection alone', () => {
+  it('a doubt leaves a live link in place, asking it for a heartbeat, and a closed connection alone', () => {
     const h = harness();
-    h.greeted();
-    h.conn.networkReturned();
+    const socket = h.greeted();
+    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS / 2);
+    h.conn.suspect();
+    expect(socket.frames.at(-1)).toMatchObject({ type: 'surface.heartbeat' });
     h.conn.close();
-    h.conn.networkReturned();
+    h.conn.suspect();
     expect(FakeSocket.instances).toHaveLength(1);
   });
 
   it('a link found dead says reconnecting at once and is redialled after the backoff', () => {
     const h = harness();
     const socket = h.greeted();
-    expect(h.conn.forceReconnect('looks orphaned')).toBe(true);
+    h.conn.forceReconnect('looks orphaned');
     expect(h.states.at(-1)).toBe('reconnecting');
     expect(socket.readyState).toBe(3);
     expect(FakeSocket.instances).toHaveLength(1);
-    expect(h.conn.forceReconnect('again')).toBe(false);
+    h.conn.forceReconnect('again');
     vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
     expect(FakeSocket.instances).toHaveLength(2);
   });
@@ -324,82 +320,21 @@ describe('reconnecting', () => {
   });
 });
 
-describe('liveness', () => {
-  it('redials after silence', () => {
-    const h = harness();
-    h.greeted();
-    vi.advanceTimersByTime(HEARTBEAT_LIVENESS_TIMEOUT_MS + HEARTBEAT_INTERVAL_MS);
-    expect(h.states.at(-1)).toBe('reconnecting');
-    vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
-    expect(FakeSocket.instances).toHaveLength(2);
-  });
-
-  it('a link asked to prove itself that answers stays up and says it was proven', () => {
-    const h = harness();
-    const socket = h.greeted();
-    h.conn.proveLink();
-    expect(socket.frames.at(-1)).toMatchObject({ type: 'surface.heartbeat' });
-    socket.receive({ type: 'surface.heartbeat_ack' });
-    expect(h.hooks.proven).toHaveBeenCalledOnce();
-    vi.advanceTimersByTime(PROBE_TIMEOUT_MS * 2);
-    expect(FakeSocket.instances).toHaveLength(1);
-    expect(h.states.at(-1)).toBe('connected');
-  });
-
-  it('a link asked to prove itself that stays silent is dropped and redialled after the backoff', () => {
-    const h = harness({ active: false });
-    const socket = h.greeted();
-    h.conn.proveLink();
-    vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
-    expect(socket.readyState).toBe(3);
-    expect(h.states.at(-1)).toBe('reconnecting');
-    expect(h.hooks.proven).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(INITIAL_BACKOFF_MS);
-    expect(FakeSocket.instances).toHaveLength(2);
-  });
-
-  it('doubts arriving while a probe waits share it', () => {
-    const h = harness({ active: false });
-    const socket = h.greeted();
-    const before = socket.sent.length;
-    for (let i = 0; i < 50; i++) h.conn.proveLink();
-    expect(socket.sent.length - before).toBe(1);
-    socket.receive({ type: 'surface.heartbeat_ack' });
-    expect(h.hooks.proven).toHaveBeenCalledOnce();
-  });
-
-  it('traffic of any kind keeps the link alive', () => {
-    const h = harness();
-    const socket = h.greeted();
-    socket.receive({ type: 'surface.heartbeat_ack' });
-    for (let i = 0; i < 6; i++) {
-      vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
-      socket.receive('not even a frame');
-    }
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it('a heartbeat that fires with the socket not open sends nothing and judges nothing', () => {
-    const h = harness();
-    const socket = h.greeted();
-    socket.receive({ type: 'surface.heartbeat_ack' });
-    socket.readyState = 2;
-    vi.advanceTimersByTime(HEARTBEAT_LIVENESS_TIMEOUT_MS * 2);
-    expect(FakeSocket.instances).toHaveLength(1);
-  });
-});
-
 describe('the surface in front of the user', () => {
   it('going away stops the heartbeat and says so; coming back starts it, says so and tells the features', () => {
     const h = harness();
     const socket = h.greeted();
     setActive(h, false);
     expect(socket.frames.at(-1)).toMatchObject({ type: 'surface.backgrounded' });
+    const beats = (): number => socket.frames.filter((f) => f.type === 'surface.heartbeat').length;
+    const before = beats();
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 2);
-    expect(socket.frames.filter((f) => f.type === 'surface.heartbeat')).toHaveLength(0);
+    expect(beats()).toBe(before);
     setActive(h, true);
-    expect(socket.frames.at(-1)).toMatchObject({ type: 'surface.foregrounded' });
+    expect(socket.frames.at(-2)).toMatchObject({ type: 'surface.foregrounded' });
+    expect(socket.frames.at(-1)).toMatchObject({ type: 'surface.heartbeat' });
     expect(h.hooks.foregrounded).toHaveBeenCalledOnce();
+    socket.receive({ type: 'surface.heartbeat_ack' });
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
     expect(socket.frames.at(-1)).toMatchObject({ type: 'surface.heartbeat' });
   });
