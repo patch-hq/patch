@@ -53,7 +53,7 @@ describe('ArtifactAutoRepublisher', () => {
     emitArtifact.mockClear();
     error.mockClear();
     r = new ArtifactAutoRepublisher({
-      folderOf: (id) => (id === 'c1' ? folder : undefined),
+      rootsOf: (id) => (id === 'c1' ? { folder, extraRoots: [] } : undefined),
       publish,
       emitArtifact,
       logger: { error },
@@ -99,6 +99,25 @@ describe('ArtifactAutoRepublisher', () => {
     await vi.advanceTimersByTimeAsync(150);
     expect(error).toHaveBeenCalledTimes(1);
     expect(emitArtifact).not.toHaveBeenCalled();
+  });
+
+  it("republishes a page published from the chat's config dir by its absolute path", async () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'patch-aar-config-'));
+    const page = join(configDir, 'map.html');
+    writeFileSync(page, '<p>v2</p>');
+    const own = new ArtifactAutoRepublisher({
+      rootsOf: () => ({ folder, extraRoots: [configDir] }),
+      publish,
+      emitArtifact,
+      logger: { error },
+      debounceMs: 100,
+    });
+    own.observe(published('c1', 'bb', page));
+    own.observe(changed(page));
+    await vi.advanceTimersByTimeAsync(150);
+    expect(error).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ artifactId: 'bb', path: page }));
+    rmSync(configDir, { recursive: true, force: true });
   });
 
   it('logs loudly when the source is gone', async () => {

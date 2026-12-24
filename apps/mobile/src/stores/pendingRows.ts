@@ -4,8 +4,8 @@
 // delivered, puts the server's rows back by asking for the roster.
 
 import { useSyncExternalStore } from 'react';
-import { foldChats, outbox, rowsMoved, useChatStore } from '@patch/client';
-import { laneOf, notSentDetail, notSentReason, phaseOf, type ChangeEntry } from '@patch/outbox';
+import { foldChats, outbox, rowsMoved, useChatStore, useQueueStats } from '@patch/client';
+import { laneOf, notSentDetail, notSentText, phaseOf, type ChangeEntry } from '@patch/outbox';
 import { refreshRoster } from '../lib/rosterRefresh';
 
 /** What a chat's unsent changes say about it, and the first message that waits with them. */
@@ -13,8 +13,8 @@ export interface ChangeNote {
   kind: 'starts' | 'notSent';
   /** The message the person wrote into a chat that is not on the server yet. */
   text: string | null;
-  /** Why the server did not take it, when it did not. */
-  reason: string | null;
+  /** The whole line saying why the server did not take it, when it did not. */
+  line: string | null;
   /** What the server said, shown only under Details. */
   detail: string | null;
   /** The entry to send again or discard. */
@@ -22,7 +22,8 @@ export interface ChangeNote {
 }
 
 const lanes = new Map<string, ChangeEntry[]>();
-const notes = new Map<string, ChangeNote>();
+const texts = new Map<string, string>();
+let version = 0;
 const listeners = new Set<() => void>();
 
 function noteOf(entries: readonly ChangeEntry[], text: string | null): ChangeNote | null {
@@ -31,20 +32,18 @@ function noteOf(entries: readonly ChangeEntry[], text: string | null): ChangeNot
     return {
       kind: 'notSent',
       text,
-      reason: notSentReason(unsent),
+      line: notSentText(unsent),
       detail: notSentDetail(unsent),
       localId: unsent.localId,
     };
   }
   const spawn = entries.find((e) => e.name === 'chat.spawn');
-  return spawn
-    ? { kind: 'starts', text, reason: null, detail: null, localId: spawn.localId }
-    : null;
+  return spawn ? { kind: 'starts', text, line: null, detail: null, localId: spawn.localId } : null;
 }
 
 function index(): void {
   lanes.clear();
-  const texts = new Map<string, string>();
+  texts.clear();
   for (const e of outbox.list()) {
     if (e.kind === 'turn') {
       if (!texts.has(e.chatId)) texts.set(e.chatId, e.text);
@@ -54,11 +53,7 @@ function index(): void {
     if (held) held.push(e);
     else lanes.set(laneOf(e), [e]);
   }
-  notes.clear();
-  for (const [lane, entries] of lanes) {
-    const note = noteOf(entries, texts.get(lane) ?? null);
-    if (note) notes.set(lane, note);
-  }
+  version++;
 }
 
 /** Lay the held changes of `ids` over their rows in the chat store. */
@@ -93,5 +88,9 @@ const subscribe = (fn: () => void): (() => void) => {
 };
 
 /** The note a chat carries for what is held about it: a new chat not yet started, or a change not sent. */
-export const useChangeNote = (chatId: string): ChangeNote | null =>
-  useSyncExternalStore(subscribe, () => notes.get(chatId) ?? null);
+export function useChangeNote(chatId: string): ChangeNote | null {
+  // An hour running out is no change in the outbox, so the note is read afresh whenever the queue's own expiry timer fires.
+  useQueueStats();
+  useSyncExternalStore(subscribe, () => version);
+  return noteOf(lanes.get(chatId) ?? [], texts.get(chatId) ?? null);
+}

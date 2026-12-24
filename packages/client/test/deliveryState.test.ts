@@ -1,8 +1,9 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { QueueEntry } from '@patch/outbox';
+import { HOLD_MS, type QueueEntry } from '@patch/outbox';
 import {
+  deliveryIdOf,
   deliveryStateOf,
   newRow,
   outbox,
@@ -26,7 +27,6 @@ const turn = (over: Partial<Extract<QueueEntry, { kind: 'turn' }>> = {}): QueueE
   disabledTools: [],
   promoted: true,
   at: Date.now() * 1000,
-  attempts: 0,
   ...over,
 });
 const link = (kind: StatusLine['kind']): StatusLine =>
@@ -34,6 +34,62 @@ const link = (kind: StatusLine['kind']): StatusLine =>
 const now = Date.now();
 
 describe('deliveryStateOf', () => {
+  it('says Sending… only once a handed-over turn has gone a second without an answer', () => {
+    const handed = turn({ handedAt: now });
+    expect(deliveryStateOf(handed, false, null, null, now + 999)).toMatchObject({
+      phase: 'sending',
+      line: null,
+    });
+    expect(deliveryStateOf(handed, false, null, null, now + 1000)).toMatchObject({
+      phase: 'sending',
+      line: 'Sending…',
+    });
+  });
+
+  it('says a message not yet handed over sends after the one above, with nothing to press, unless the link or host explains it', () => {
+    const waiting = turn();
+    expect(deliveryStateOf(waiting, false, null, null, now, true)).toEqual({
+      phase: 'waiting',
+      line: 'Sends after the message above',
+      detail: null,
+      upload: null,
+      retryable: false,
+    });
+    expect(deliveryStateOf(waiting, false, null, null, now, false)).toMatchObject({
+      phase: 'sending',
+      line: null,
+    });
+    expect(deliveryStateOf(waiting, false, link('offline'), null, now, true)).toMatchObject({
+      line: 'Sends when you’re back online',
+      retryable: true,
+    });
+    expect(
+      deliveryStateOf(turn({ handedAt: now }), false, null, null, now + 5000, true),
+    ).toMatchObject({
+      phase: 'sending',
+      line: 'Sending…',
+      retryable: true,
+    });
+  });
+
+  it('says what it waits for rather than Sending… when the link is down', () => {
+    expect(
+      deliveryStateOf(turn({ handedAt: now }), false, link('offline'), null, now + 5000),
+    ).toMatchObject({ phase: 'waiting', line: 'Sends when you’re back online' });
+  });
+
+  it('at its hour says a handed-over turn was not confirmed, and one never handed over not sent', () => {
+    const later = Date.now() + HOLD_MS + 1;
+    expect(deliveryStateOf(turn({ handedAt: now }), false, null, null, later)).toMatchObject({
+      phase: 'notSent',
+      line: 'Not confirmed within an hour',
+    });
+    expect(deliveryStateOf(turn(), false, null, null, later)).toMatchObject({
+      phase: 'notSent',
+      line: 'Not sent within an hour',
+    });
+  });
+
   it('says nothing for a turn on its way with nothing to wait for, and for one that is delivered', () => {
     expect(deliveryStateOf(turn(), false, null, null, now)).toMatchObject({
       phase: 'sending',
@@ -85,7 +141,7 @@ describe('deliveryStateOf', () => {
     } as never;
     expect(deliveryStateOf(failed, false, null, null, now)).toMatchObject({
       phase: 'notSent',
-      line: 'no',
+      line: 'Not sent: no',
       upload: { done: 1, total: 2, failed: true },
     });
   });
@@ -94,13 +150,13 @@ describe('deliveryStateOf', () => {
     const refused = turn({ failure: { stage: 'send', message: 'refused', detail: 'raw' } });
     expect(deliveryStateOf(refused, false, link('offline'), null, now)).toMatchObject({
       phase: 'notSent',
-      line: 'refused',
+      line: 'Not sent: refused',
       detail: 'raw',
     });
     const old = turn({ at: (now - 2 * 60 * 60 * 1000) * 1000 });
     expect(deliveryStateOf(old, false, null, null, now)).toMatchObject({
       phase: 'notSent',
-      line: 'not sent within an hour',
+      line: 'Not sent within an hour',
     });
   });
 
@@ -184,5 +240,73 @@ describe('useDeliveryState', () => {
       'updating',
     );
     act(() => root.unmount());
+  });
+});
+
+describe('a message behind one that shows a line of its own', () => {
+  const facts = { c: 'c1' };
+  const probe = (localId: string) => {
+    const seen = { state: undefined as unknown as ReturnType<typeof useDeliveryState> };
+    const Probe = (): null => {
+      seen.state = useDeliveryState(facts.c, localId);
+      return null;
+    };
+    let root!: ReturnType<typeof create>;
+    act(() => {
+      root = create(createElement(Probe));
+    });
+    return { seen, root };
+  };
+  const turnOf = (text: string) =>
+    outbox.enqueue({ chatId: 'c1', text, files: [], disabledTools: [] });
+
+  beforeEach(() => {
+    memory.clear();
+    usePresenceStore.setState(usePresenceStore.getInitialState(), true);
+    usePresenceStore.setState({ connection: 'connected', hostOnline: true });
+    useChatStore.setState({ timelines: {} });
+    seedChats({ c1: newRow('c1', 'h1', '/f') });
+  });
+  afterEach(() => {
+    for (const e of outbox.turns()) outbox.discard(e.chatId, e.localId);
+  });
+
+  it('says it sends after the message above, and clears when that one is discarded', async () => {
+    const first = await turnOf('one');
+    outbox.refuse('c1', first, 'Folder not found');
+    const second = await turnOf('two');
+    const { seen, root } = probe(second);
+    expect(seen.state).toMatchObject({
+      phase: 'waiting',
+      line: 'Sends after the message above',
+      retryable: false,
+    });
+    act(() => outbox.discard('c1', first));
+    expect(seen.state.line).not.toBe('Sends after the message above');
+    act(() => root.unmount());
+  });
+
+  it('says nothing for a message whose neighbour is merely sent at once, and clears when the one above is confirmed', async () => {
+    const first = await turnOf('one');
+    const second = await turnOf('two');
+    const { seen, root } = probe(second);
+    expect(seen.state.line).toBeNull();
+    outbox.refuse('c1', first, 'no');
+    act(() => outbox.ack('c1', first));
+    expect(seen.state.line).toBeNull();
+    act(() => root.unmount());
+  });
+});
+
+describe('deliveryIdOf', () => {
+  it('is the retry pending on a sent message, else the id of a message still being sent', () => {
+    const pending = { pending: true as const, localId: 'R1' };
+    expect(deliveryIdOf({ role: 'user', localId: 'L1', seq: 4, attempts: [{}, pending] })).toBe(
+      'R1',
+    );
+    expect(deliveryIdOf({ role: 'user', localId: 'L1', seq: 4 })).toBeUndefined();
+    expect(deliveryIdOf({ role: 'user', localId: 'L1' })).toBe('L1');
+    expect(deliveryIdOf({ role: 'user', localId: 'L1', seq: 4, queued: true })).toBe('L1');
+    expect(deliveryIdOf({ role: 'assistant', localId: 'L1' })).toBeUndefined();
   });
 });

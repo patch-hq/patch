@@ -18,11 +18,11 @@ import { useChatList } from '../lib/chatRows.js';
 import type { JSX } from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import { Phone, Mic, Send } from 'lucide-react';
-import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
-import { relativeTime, useChatStore } from '@patch/client';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { relativeTime } from '@patch/client';
+import { sendMessage } from '../lib/outbox.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { startVoiceNote } from '../lib/voiceController.js';
-import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
 import { isPlainEnter } from '../lib/submitChord.js';
 
@@ -85,8 +85,6 @@ function startManagerCall(managerId: string): void {
 
 export function MenubarRoute(): JSX.Element {
   const chats = useChatList();
-  const addLocalMessage = useChatStore((s) => s.addLocalMessage);
-  const pushError = useUiStore((s) => s.pushError);
   const [text, setText] = useState('');
 
   const managerId = SPECIAL_THREAD_IDS.manager;
@@ -121,19 +119,8 @@ export function MenubarRoute(): JSX.Element {
   function sendToManager(): void {
     const message = text.trim();
     if (!message) return;
-    const ws = getActiveWs();
-    if (!ws) {
-      pushError(errorCopy.title('notConnected'));
-      return;
-    }
-    const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    try {
-      ws.send({ type: 'chat.input', chatId: managerId, message, localId });
-      addLocalMessage(managerId, message, localId);
-      setText('');
-    } catch (e) {
-      pushError(errorCopy.failed('send'), { detail: e as Error });
-    }
+    void sendMessage(managerId, message);
+    setText('');
   }
 
   return (

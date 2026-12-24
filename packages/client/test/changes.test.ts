@@ -10,7 +10,6 @@ const change = (name: string, lane: string, body: unknown, at: number): QueueEnt
   body,
   localId: `${name}-${at}`,
   at: at * 1000,
-  attempts: 0,
 });
 
 describe('foldChats', () => {

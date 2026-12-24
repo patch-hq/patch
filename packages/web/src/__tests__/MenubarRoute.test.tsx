@@ -4,11 +4,11 @@
 // voice-note overlay (spec/14 ## Menu bar surface).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { MenubarRoute } from '../routes/MenubarRoute.js';
-import { type Connection, useChatStore } from '@patch/client';
+import { type Connection, outbox, useChatStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
@@ -143,14 +143,14 @@ describe('MenubarRoute', () => {
     expect(row.classList.contains('menubar-recent')).toBe(true);
   });
 
-  it('fires the typed text as a chat.input user turn into Manager on Enter', () => {
+  it('sends the typed text as a chat.input user turn into Manager on Enter, through the outbox', async () => {
     const send = vi.fn();
     setActiveWs({ send } as unknown as Connection);
     renderMenubar();
     const input = screen.getByTestId('menubar-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'remind me about the bins' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(send).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     const sent = send.mock.calls[0]![0] as { type: string; chatId: string; message: string };
     expect(sent.type).toBe('chat.input');
     expect(sent.chatId).toBe(MGR);
@@ -465,35 +465,25 @@ describe('MenubarRoute', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('the send button also fires sendToManager', () => {
+  it('the send button also sends to Manager', async () => {
     const send = vi.fn();
     setActiveWs({ send } as unknown as Connection);
     renderMenubar();
     fireEvent.change(screen.getByTestId('menubar-input'), { target: { value: 'via button' } });
     fireEvent.click(screen.getByTestId('menubar-send'));
-    expect(send).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
   });
 
-  it('pushes an error toast when there is no active WS connection', () => {
+  it('keeps what was typed in the outbox when there is no connection, and says nothing', async () => {
     setActiveWs(null);
     useUiStore.getState().clearToasts();
     renderMenubar();
     fireEvent.change(screen.getByTestId('menubar-input'), { target: { value: 'hello' } });
     fireEvent.click(screen.getByTestId('menubar-send'));
-    expect(useUiStore.getState().errors[0]?.message).toBe('Not connected');
-  });
-
-  it('pushes an error toast when ws.send throws', () => {
-    setActiveWs({
-      send: () => {
-        throw new Error('socket closed');
-      },
-    } as unknown as Connection);
-    useUiStore.getState().clearToasts();
-    renderMenubar();
-    fireEvent.change(screen.getByTestId('menubar-input'), { target: { value: 'hello' } });
-    fireEvent.click(screen.getByTestId('menubar-send'));
-    expect(useUiStore.getState().errors[0]?.message).toContain('Send failed');
+    await waitFor(() =>
+      expect(outbox.turns().map((e) => [e.chatId, e.text])).toContainEqual([MGR, 'hello']),
+    );
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   describe('menubar-visibility bridge', () => {

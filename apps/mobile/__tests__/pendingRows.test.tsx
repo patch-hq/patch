@@ -75,6 +75,18 @@ describe('a new chat held on the device', () => {
     expect(useChatStore.getState().chats['new1']).toBeDefined();
   });
 
+  it('says an hour that ran out in its own words, without a second Not sent', async () => {
+    vi.useFakeTimers();
+    try {
+      await submitChange('chat.spawn', spawn);
+      await vi.advanceTimersByTimeAsync(61 * 60_000);
+      const r = renderRN(<ChatRowItem chatId="new1" />);
+      expect(textOf(findHost(r.root, byTestId('row-note-new1')))).toBe('Not sent within an hour');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('offers Send again, which tries it afresh, and Discard, which drops it', async () => {
     createChat.mockRejectedValue(new Error('folder_not_found'));
     await submitChange('chat.spawn', spawn);

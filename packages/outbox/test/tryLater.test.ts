@@ -83,7 +83,7 @@ describe('a change the server could not take yet', () => {
     expect(phaseOf(entry, w.clock.now)).toBe('notSent');
     w.box.reconnected();
     expect(w.sent).toHaveLength(1);
-    expect(entry.failure?.message).toBe(NOT_SENT_IN_AN_HOUR);
+    expect(notSentReason(entry, w.clock.now)).toBe(NOT_SENT_IN_AN_HOUR);
   });
 
   it('is dropped cleanly when discarded while held', async () => {

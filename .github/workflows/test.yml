@@ -39,7 +39,7 @@ permissions:
 # A newer push to a PR makes the older run pointless, so it is cancelled. Every
 # other run has a group of its own; main's runs are ordered by release.yml.
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

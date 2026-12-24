@@ -52,6 +52,18 @@ test('each push to main is tagged as it lands, by a job that does nothing else w
   ]);
 });
 
+test('the tests job grants every permission a job in the workflows it calls asks for', () => {
+  const read = (name) =>
+    readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
+  const granted = /\n    permissions:\n((?:      .*\n)+)/.exec(jobs.tests)[1];
+  for (const called of ['test.yml', 'desktop-first-run.yml']) {
+    for (const [, block] of read(called).matchAll(/\n    permissions:\n((?:      .*\n)+)/g)) {
+      for (const line of block.split('\n').filter(Boolean))
+        assert.ok(granted.includes(line), `${called}: ${line.trim()}`);
+    }
+  }
+});
+
 test('a release is published onto its own tag, never creating one, and a refusal is not retried', () => {
   const publish = jobs.sign.slice(jobs.sign.indexOf('- name: Publish the release'));
   assert.doesNotMatch(publish, /--target/);

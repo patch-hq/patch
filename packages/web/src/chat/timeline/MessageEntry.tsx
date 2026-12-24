@@ -16,6 +16,7 @@ import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
 import { attemptPager } from '@patch/wire/rows';
 import {
   type ChatEventEntry,
+  deliveryIdOf,
   useDeliveryState,
   useHostName,
   type DeliveryState,
@@ -63,21 +64,30 @@ import { DeliveryLine } from './DeliveryStatus.js';
  * outbox; the others do not subscribe to it.
  */
 export function MessageEntry(
-  props: Omit<ComponentProps<typeof MessageEntryBody>, 'delivery'>,
+  props: Omit<ComponentProps<typeof MessageEntryBody>, 'delivery' | 'deliveryId'>,
 ): JSX.Element {
   const { entry, chatId } = props;
-  return entry.role === 'user' && entry.localId && (entry.seq === undefined || entry.queued) ? (
-    <TrackedMessage {...props} localId={entry.localId} chatId={chatId} />
+  const deliveryId = deliveryIdOf(entry);
+  return deliveryId !== undefined ? (
+    <TrackedMessage {...props} deliveryId={deliveryId} chatId={chatId} />
   ) : (
     <MessageEntryBody {...props} delivery={null} />
   );
 }
 
 function TrackedMessage({
-  localId,
+  deliveryId,
   ...props
-}: Omit<ComponentProps<typeof MessageEntryBody>, 'delivery'> & { localId: string }): JSX.Element {
-  return <MessageEntryBody {...props} delivery={useDeliveryState(props.chatId, localId)} />;
+}: Omit<ComponentProps<typeof MessageEntryBody>, 'delivery' | 'deliveryId'> & {
+  deliveryId: string;
+}): JSX.Element {
+  return (
+    <MessageEntryBody
+      {...props}
+      deliveryId={deliveryId}
+      delivery={useDeliveryState(props.chatId, deliveryId)}
+    />
+  );
 }
 
 function MessageEntryBody({
@@ -87,6 +97,7 @@ function MessageEntryBody({
   queueScope,
   onPromoteHover,
   delivery,
+  deliveryId,
   onUnqueue,
   onPromote,
   queuedDraft,
@@ -109,6 +120,8 @@ function MessageEntryBody({
   onPromoteHover?(localId: string | null): void;
   /** Where this message stands, for one this device sent and the log has not taken (`MessageEntry` supplies it). */
   delivery: DeliveryState | null;
+  /** The id the delivery line belongs to: the message's own, or the retry pending on it. */
+  deliveryId?: string;
   onUnqueue?(localId: string): void;
   onPromote?(localId: string): void;
   /** The text in this queued message's open editor; absent while it is closed. */
@@ -468,8 +481,8 @@ function MessageEntryBody({
           ) : null}
         </div>
       ) : null}
-      {delivery && entry.localId ? (
-        <DeliveryLine chatId={chatId} localId={entry.localId} state={delivery} />
+      {delivery && deliveryId ? (
+        <DeliveryLine chatId={chatId} localId={deliveryId} state={delivery} />
       ) : null}
       {/* The per-message meta strip: facts ABOUT the turn rather than of it. */}
       {canSideThread ||
