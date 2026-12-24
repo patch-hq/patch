@@ -3,6 +3,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 vi.mock('expo-updates', () => ({ updateId: 'u1' }));
+const { devLog } = vi.hoisted(() => ({ devLog: vi.fn() }));
+vi.mock('../src/lib/devLog', () => ({ devLog }));
 
 import * as RN from './stubs/react-native';
 import { store } from '../src/lib/credential';
@@ -14,6 +16,7 @@ const report = vi.fn();
 beforeEach(() => {
   RN.AppState.currentState = 'active';
   report.mockReset();
+  devLog.mockReset();
   vi.useFakeTimers();
   store().remove('patch.exitSession.v1');
   clearExitLog();
@@ -43,6 +46,12 @@ describe('stall watchdog', () => {
     expect(entry?.kind).toBe('stall');
     expect(entry?.detail).toContain('/chats/abc');
     expect(entry?.detail).toContain('AnchoredMenu (non-modal)');
+    expect(devLog).toHaveBeenCalledWith(
+      'stall',
+      'JS thread blocked',
+      { blockedMs: 6_000, detail: entry?.detail },
+      'warn',
+    );
   });
 
   it('saves the context so an unrecovered freeze is named on relaunch', () => {
