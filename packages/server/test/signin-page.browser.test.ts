@@ -40,7 +40,7 @@ describe('artifact sign-in page (browser)', () => {
       const anon = await browser.newPage();
       await anon.goto(url);
       expect(await anon.locator('h1').innerText()).toBe('Sign in to Patch');
-      expect(await anon.locator('#open').getAttribute('href')).toBe('/');
+      expect(await anon.locator('#open').getAttribute('href')).toBe('/app/chats/c1/artifacts/a1');
 
       registry.upsertSurface({
         surfaceId: 'srf-test',
