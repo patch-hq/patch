@@ -2860,6 +2860,7 @@
     "patch.activity.response:sourceChatId": {"kind":"string"},
     "patch.api.request:": {"kind":"event"},
     "patch.api.request:body": {"kind":"unknown","optional":true},
+    "patch.api.request:chatId": {"kind":"string","optional":true},
     "patch.api.request:method": {"kind":"enum","values":["GET","POST","PUT","PATCH","DELETE"]},
     "patch.api.request:path": {"kind":"string"},
     "patch.api.request:requestId": {"kind":"string"},

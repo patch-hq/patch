@@ -23,13 +23,11 @@ export type ReachGate = ReturnType<typeof reachGate>;
 export function reachGate(chatState: Pick<ChatState, 'open'>, switchOn: () => boolean) {
   /**
    * What `fromHostId`, asking as `sourceChatId`, may be shown. With the switch off the id is only
-   * the host's word, so it counts for a chat that host holds. `HOST_CALLER_ID` is a person at
-   * that host's command line, which the server cannot tell from the host itself: it gets that
-   * host's own chats.
+   * the host's word, so it counts for a chat that host holds. `HOST_CALLER_ID` is the host itself,
+   * which the account trusts with every host's chats.
    */
   const sees = async (sourceChatId: string, fromHostId: string): Promise<(row: Row) => boolean> => {
-    if (switchOn()) return () => true;
-    if (sourceChatId === HOST_CALLER_ID) return (row) => row.hostId === fromHostId;
+    if (switchOn() || sourceChatId === HOST_CALLER_ID) return () => true;
     const source = await chatState.open(sourceChatId);
     if (source?.hostId !== fromHostId) return () => false;
     return (row) => inLineage(source, row);

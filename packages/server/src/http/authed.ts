@@ -65,14 +65,14 @@ export function authed<R extends RouteGenericInterface = RouteGenericInterface>(
   });
 }
 
-/** Handler for a route the table opens to hosts only; it is handed the host's id. */
+/** Handler for a route the table opens to hosts only; it is handed the host's id, whether the host or one of its agents asks. */
 export function hostAuthed<R extends RouteGenericInterface = RouteGenericInterface>(
   _registry: Registry,
   handler: Handler<R, string>,
 ): Route<R> {
   return taking(true, async (req, reply) => {
     const { caller } = req;
-    if (caller.kind !== 'host') throw mismatch(req);
+    if (caller.kind !== 'host' && caller.kind !== 'agent') throw mismatch(req);
     return handler(req, reply, caller.hostId);
   });
 }

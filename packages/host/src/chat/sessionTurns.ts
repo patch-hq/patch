@@ -707,7 +707,11 @@ export class SessionTurns {
         ),
       failed: (failure) => this.failed(chatId, turns, failure),
       // What is still owed is a turn that goes round again; its runner decides whether it goes or waits.
-      failureSettled: () => this.release(chatId, turns),
+      failureSettled: () => {
+        this.release(chatId, turns);
+        // What a refused start withdrew is no longer owed: the state said before that was drawn while it still was.
+        this.host.emitState(chatId);
+      },
       requiresAction: () => undefined,
       startFailed: (entries, error) => this.startFailed(chatId, turns, entries, error),
     };
@@ -927,15 +931,15 @@ export class SessionTurns {
     turns: BranchTurns,
     entries: LedgerEntry[],
     error: Error,
-  ): Promise<void> {
-    if (entries[0] !== undefined) {
-      turns.newSessionId ??= randomUUID();
-      this.started(chatId, turns, entries[0]);
-      await this.endOpenTurn(turns, error);
-    } else {
+  ): Promise<boolean> {
+    if (entries[0] === undefined) {
       this.host.opts.logger.error({ chatId, err: error }, 'a start failed with no message to fail');
+      return false;
     }
-    this.release(chatId, turns);
+    turns.newSessionId ??= randomUUID();
+    this.started(chatId, turns, entries[0]);
+    await this.endOpenTurn(turns, error);
+    return this.runnerOf(turns).takeAgain();
   }
 
   private runnerOf(turns: BranchTurns): TrackRunner {

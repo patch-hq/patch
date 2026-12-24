@@ -8,15 +8,14 @@
 //   2. Maps the op onto the server's persistent JobsInterface (JobStore).
 //   3. Emits `patch.jobs.response` back via hostLink.send.
 //
-// Any host lists and reads every job of the account. A host creates and
-// changes only jobs that run on itself (spec/10 § What's trusted vs untrusted).
+// Any host lists, reads, creates and changes every job of the account, on
+// whichever host it runs (spec/10 § Callers).
 //
 // NO FALLBACK: zod-schema rejections produce `invalid_input`; missing jobs
-// produce `not_found`; a job on another host produces `invalid_input` carrying
-// the needs-a-person message; everything else is `internal` (logged with stack).
+// produce `not_found`; everything else is `internal` (logged with stack).
 
 import type { Logger } from 'pino';
-import { needsPerson, type WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { JobCreateBody, JobPatchBody, type Job } from '@patch/wire/jobs';
 import type { HostLink } from '../host-link.js';
 import { JOB_ID_REGEX, type JobLogs } from './logs.js';
@@ -25,15 +24,12 @@ import type { JobsInterface } from './types.js';
 
 const BRIDGE_SURFACE_ID = 'jobs-rpc-bridge';
 
-type ChatHost = (chatId: string) => Promise<string | null>;
 type ReplyError = NonNullable<Extract<WireEvent, { type: 'patch.jobs.response' }>['error']>;
 
 export interface AttachOptions {
   link: HostLink;
   jobs: JobsInterface;
   logs: JobLogs;
-  /** The host a chat lives on: where a `message` action runs. */
-  chatHost: ChatHost;
   logger: Logger;
 }
 
@@ -64,20 +60,9 @@ function runsCommand(...parts: Array<{ action?: Job['action']; gate?: Job['gate'
   return job.action?.type === 'script' || (job.gate !== undefined && job.gate !== null);
 }
 
-/** Every host a job, or a change to one, runs on: its action's and its gate's. */
-function hostsOf(
-  { action, gate }: Partial<Pick<Job, 'action' | 'gate'>>,
-  chatHost: ChatHost,
-): Array<string | null | Promise<string | null>> {
-  return [
-    ...(action ? [action.type === 'message' ? chatHost(action.chatId) : action.hostId] : []),
-    ...(gate ? [gate.hostId] : []),
-  ];
-}
-
 async function handle(
   event: Extract<WireEvent, { type: 'patch.jobs.request' }>,
-  { jobs, logs, link, logger, chatHost }: AttachOptions,
+  { jobs, logs, link, logger }: AttachOptions,
   fromHostId: string,
 ): Promise<void> {
   const send = (response: Omit<Extract<WireEvent, { type: 'patch.jobs.response' }>, 'type'>) =>
@@ -86,23 +71,11 @@ async function handle(
   const refuse = (code: ReplyError['code'], message: string): void =>
     send({ requestId: event.requestId, ok: false, error: { code, message } });
 
-  /** The one way a host writes: everything the write touches runs on the host that sent it. */
-  const change = async (touched: Parameters<typeof hostsOf>[0][], run: () => unknown) => {
-    const hosts = await Promise.all(touched.flatMap((t) => hostsOf(t, chatHost)));
-    if (hosts.some((h) => h !== fromHostId)) {
-      return refuse('invalid_input', needsPerson('change a job on another host').message);
-    }
-    reply(await run());
-  };
-  const changeStored = async (
-    patch: Parameters<typeof hostsOf>[0],
-    run: (jobId: string) => unknown,
-  ) => {
+  const changeStored = async (run: (jobId: string) => unknown) => {
     if (!event.jobId) return refuse('invalid_input', 'missing jobId');
     const jobId = event.jobId;
-    const stored = await jobs.get(jobId);
-    if (!stored) return refuse('not_found', `job not found: ${jobId}`);
-    return change([stored, patch], () => run(jobId));
+    if (!(await jobs.get(jobId))) return refuse('not_found', `job not found: ${jobId}`);
+    reply(await run(jobId));
   };
 
   try {
@@ -118,7 +91,7 @@ async function handle(
         if (parsed.data.restricted && runsCommand(parsed.data)) {
           return refuse('invalid_input', RUNS_A_COMMAND);
         }
-        return await change([parsed.data], () => jobs.create(parsed.data));
+        return reply(await jobs.create(parsed.data));
       }
       case 'patch': {
         if (!event.jobId) return refuse('invalid_input', 'missing jobId');
@@ -128,14 +101,14 @@ async function handle(
         if (stored && runsCommand(stored, parsed.data)) {
           return refuse('invalid_input', RUNS_A_COMMAND);
         }
-        return await changeStored(parsed.data, (id) => jobs.patch(id, parsed.data));
+        return await changeStored((id) => jobs.patch(id, parsed.data));
       }
       case 'delete':
-        return await changeStored({}, (id) => jobs.delete(id));
+        return await changeStored((id) => jobs.delete(id));
       case 'enable':
-        return await changeStored({}, (id) => jobs.enable(id));
+        return await changeStored((id) => jobs.enable(id));
       case 'disable':
-        return await changeStored({}, (id) => jobs.disable(id));
+        return await changeStored((id) => jobs.disable(id));
       case 'runs':
         if (!event.jobId || !JOB_ID_REGEX.test(event.jobId)) {
           return refuse('invalid_input', 'invalid jobId');

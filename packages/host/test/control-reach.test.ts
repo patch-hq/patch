@@ -1,5 +1,6 @@
 // What a chat's token reaches on the control socket's own routes, the ones the server's reach
-// gate never sees (spec/03 § Cross-chat tools), and what a chat starts through them.
+// gate never sees (spec/03 § Cross-chat tools), which of them hand a chat not here to that gate,
+// and what a chat starts through them.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
@@ -54,6 +55,8 @@ async function setup(agentsControlChats = false) {
   const child = await d.spawner.spawn({ folder, permissionMode: 'plan', spawnedByChatId: me });
   const stranger = await d.spawner.spawn({ folder: outside, permissionMode: 'default' });
   const archived: string[] = [];
+  const askedAs: string[] = [];
+  const snoozed: Array<{ sourceChatId: string; targetChatId: string }> = [];
   const flooded: string[] = [];
   const a = await buildControl(
     testControlDeps({
@@ -61,8 +64,10 @@ async function setup(agentsControlChats = false) {
       daemon: d,
       serverApi: async (call) => {
         archived.push(call.path);
+        askedAs.push(call.chatId ?? 'host');
         return { status: 200, body: {} };
       },
+      snoozeViaServer: async (req) => void snoozed.push(req),
       serverLink: {
         diagnostics: () => ({ online: true, bufferSize: 0, bufferMaxPerChat: 0 }),
         dropLink: () => false,
@@ -88,19 +93,24 @@ async function setup(agentsControlChats = false) {
     beneath,
     outside,
     archived,
+    askedAs,
+    snoozed,
     flooded,
     call,
   };
 }
 
-/** Every route this host serves for a named chat without asking the server's gate. */
-const NAMING_A_CHAT: Array<[method: 'GET' | 'POST', url: string, body?: object]> = [
+/** The chat commands this host runs itself for a chat that is here, and sends to the server's gate for one that is not. */
+const HERE_OR_THROUGH_THE_SERVER: Array<[method: 'POST', url: string, body?: object]> = [
   ['POST', '/chats/T/resume-now'],
   ['POST', '/chats/T/continue-turn'],
-  ['POST', '/chats/T/archive', { archived: true }],
   ['POST', '/chats/T/model', { model: 'claude-x' }],
   ['POST', '/chats/T/disable', { disabled: true }],
-  ['POST', '/chats/T/snooze', { snoozedUntil: null }],
+];
+
+/** Every route this host serves for a named chat without asking the server's gate. */
+const NAMING_A_CHAT: Array<[method: 'GET' | 'POST', url: string, body?: object]> = [
+  ...HERE_OR_THROUGH_THE_SERVER,
   ['GET', '/internal/files/T'],
   ['GET', '/internal/diag/resume/T'],
   ['POST', '/internal/diag/flood-buffer', { chatId: 'T', count: 1 }],
@@ -120,7 +130,8 @@ describe('a route that names a chat', () => {
     '%s %s refuses a chat outside the caller’s lineage',
     async (method, url, body) => {
       const t = await setup();
-      for (const target of [t.stranger, 'no-such-chat']) {
+      const elsewhere = HERE_OR_THROUGH_THE_SERVER.some(([, u]) => u === url);
+      for (const target of elsewhere ? [t.stranger] : [t.stranger, 'no-such-chat']) {
         const asked = naming(target, url, body);
         const res = await t.call(chatAuth(t.me), method, asked.url, asked.body);
         expect(res.statusCode).toBe(403);
@@ -158,11 +169,36 @@ describe('a route that names a chat', () => {
     },
   );
 
-  it('acts on a chat the caller started', async () => {
+  it.each(HERE_OR_THROUGH_THE_SERVER)(
+    '%s %s on a chat not here asks the server, naming the chat that asks',
+    async (method, url, body) => {
+      const t = await setup();
+      const asked = naming('elsewhere', url, body);
+      const res = await t.call(chatAuth(t.me), method, asked.url, asked.body);
+      expect(res.statusCode).toBe(200);
+      expect(t.askedAs).toEqual([t.me]);
+    },
+  );
+
+  it('archives and snoozes through the server, which judges the chat that asks', async () => {
     const t = await setup();
-    const res = await t.call(chatAuth(t.me), 'POST', `/chats/${t.child}/archive`);
-    expect(res.statusCode).toBe(200);
-    expect(t.archived).toEqual([`/api/chats/${t.child}/archive`]);
+    for (const target of [t.child, t.stranger]) {
+      const res = await t.call(chatAuth(t.me), 'POST', `/chats/${target}/archive`);
+      expect(res.statusCode).toBe(200);
+      const snoozed = await t.call(chatAuth(t.me), 'POST', `/chats/${target}/snooze`, {
+        snoozedUntil: null,
+      });
+      expect(snoozed.statusCode).toBe(200);
+    }
+    expect(t.archived).toEqual([
+      `/api/chats/${t.child}/archive`,
+      `/api/chats/${t.stranger}/archive`,
+    ]);
+    expect(t.askedAs).toEqual([t.me, t.me]);
+    expect(t.snoozed).toMatchObject([
+      { sourceChatId: t.me, targetChatId: t.child },
+      { sourceChatId: t.me, targetChatId: t.stranger },
+    ]);
   });
 });
 

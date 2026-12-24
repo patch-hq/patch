@@ -69,7 +69,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
     called<{ Params: { id: string }; Querystring: { archived?: string; saved?: string } }>(
       async (req, reply, caller) => {
         const withState = req.query.saved === 'true';
-        // What the user put on a page is for the chat's own host (or the Manager's), like a change to it.
+        // What the user put on a page is for whoever may change the chat.
         const row = withState
           ? await chatToChange(deps, req, reply, caller, req.params.id)
           : await knownChat(deps, reply, req.params.id);

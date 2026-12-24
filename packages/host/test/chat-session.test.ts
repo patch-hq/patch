@@ -160,6 +160,7 @@ function harness(
     requiresAction: () => undefined,
     startFailed: (es, err) => {
       calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message });
+      return false;
     },
   };
   let wanted: SessionSpec = over.spec ?? baseSpec;
@@ -608,8 +609,10 @@ describe('ChatSession', () => {
         failed: () => false,
         failureSettled: () => undefined,
         requiresAction: () => undefined,
-        startFailed: (es, err) =>
-          void h.calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message }),
+        startFailed: (es, err) => {
+          h.calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message });
+          return false;
+        },
       },
       now: () => now,
       keepWarm: () => true,

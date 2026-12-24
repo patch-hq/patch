@@ -63,6 +63,7 @@ const chatOf = (chatId: string, name: string, state: string, over: object = {}):
 /** Play the account the screen's data layer talks to: its socket and the few REST reads it makes. */
 async function playAccount(page: Page, acct: Partial<Account> = {}): Promise<Account> {
   const account: Account = { chats: [], messages: {}, sent: [], push: () => undefined, ...acct };
+  await page.route('**/api/chats/*/artifacts', (r) => r.fulfill({ json: { artifacts: [] } }));
   await page.routeWebSocket(/\/ws$/, (ws) => {
     account.push = (f) => ws.send(JSON.stringify(f));
     ws.onMessage((m) => {
@@ -596,7 +597,6 @@ test('a chat opens as a thread with its state and recent messages, and the big b
   await expect(page.locator('.m.me')).toHaveText('Can you check why the release is stuck?');
   await expect(page.locator('.m.ag')).toHaveText('The build is green. Merge now, or hold?');
   await expect(page.getByRole('button', { name: 'Call', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'One-way call' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Dictate' })).toBeVisible();
   // The chat is the one the screen follows while it is open.
   await expect
@@ -785,6 +785,124 @@ test.describe('dictation', () => {
     await expect(page.locator('.dict')).toHaveCount(0);
     expect(s.account.sent.some((f) => f.type === 'chat.input')).toBe(false);
   });
+
+  for (const [way, size] of [
+    ['landscape', { width: 1333, height: 800 }],
+    ['portrait', { width: 800, height: 1333 }],
+  ] as const) {
+    test(`dictating over an artifact keeps the page on screen (${way})`, async ({ page }, info) => {
+      await page.setViewportSize(size);
+      const url = '/api/chats/c1/artifact/a1';
+      await page.route(`**${url}*`, (r) =>
+        r.fulfill({ contentType: 'text/html', body: '<h1>The plan</h1>' }),
+      );
+      await page.route('**/api/auth/me', (r) =>
+        r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
+      );
+      await page.route('**/api/voice/token', (r) =>
+        r.fulfill({
+          json: {
+            token: 't',
+            sessionId: 'sess3',
+            audioUrl: '/audio/sess3',
+            expiresAt: Date.now() + 60_000,
+          },
+        }),
+      );
+      await page.routeWebSocket(/\/audio\//, (ws) => {
+        ws.onMessage((m) => {
+          if (typeof m !== 'string') return;
+          const f = JSON.parse(m) as { type: string; sessionId: string };
+          if (f.type !== 'audio.session_start') return;
+          const say = (frame: object): void =>
+            ws.send(JSON.stringify({ sessionId: f.sessionId, ...frame }));
+          say({ type: 'audio.state', state: 'listening' });
+          say({ type: 'audio.transcript_partial', text: 'The potatoes are in' });
+        });
+      });
+      const s = await open(page, {
+        chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
+        preferences: { voiceTrustedDevices: ['scr1'] },
+        messages: {
+          c1: [
+            {
+              type: 'chat.artifact',
+              chatId: 'c1',
+              seq: 0,
+              artifactId: 'a1',
+              title: 'Christmas plan',
+              url,
+              path: 'plan.html',
+              ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+              updatedAt: Date.now(),
+            } as { type: 'chat.artifact' },
+          ],
+        },
+      });
+      s.screen([], null);
+      await page.getByRole('button', { name: 'Chats' }).click();
+      await page.getByRole('button', { name: 'Open' }).click();
+      await page.locator('.made', { hasText: 'Christmas plan' }).click();
+      const frame = page.locator('iframe[title="Christmas plan"]');
+      await expect(frame).toBeVisible();
+      await page.getByRole('button', { name: 'Dictate' }).click();
+      await expect(page.locator('.said')).toHaveText('The potatoes are in');
+      await expect(frame).toBeVisible();
+      const page0 = (await frame.boundingBox())!;
+      const send = (await page.getByRole('button', { name: 'Send' }).boundingBox())!;
+      expect(send.y + send.height).toBeLessThanOrEqual(page0.y);
+      expect(page0.y + page0.height).toBe(size.height);
+      await page.screenshot({ path: info.outputPath('talk.png') });
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.locator('.said')).toBeHidden();
+      await expect(frame).toBeVisible();
+
+      // A call with Speak off runs over the page the same way.
+      await page.evaluate(() => localStorage.setItem('patch.screen.speaks', 'no'));
+      await page.getByRole('button', { name: 'Call', exact: true }).click();
+      await expect(page.locator('.said')).toHaveText('The potatoes are in');
+      const speak = page.getByRole('button', { name: 'Speak' });
+      await expect(speak).toHaveAttribute('aria-pressed', 'false');
+      await expect(frame).toBeVisible();
+      const end = (await page.getByRole('button', { name: 'End' }).boundingBox())!;
+      expect(end.x + end.width).toBeGreaterThan(size.width * 0.95);
+      await page.screenshot({ path: info.outputPath('call.png') });
+      await page.getByRole('button', { name: 'End' }).click();
+      await expect(speak).toHaveCount(0);
+    });
+  }
+});
+
+test('an artifact published before the part of the chat that is loaded still has its button', async ({
+  page,
+}) => {
+  const s = await open(page, {
+    chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
+    messages: { c1: [{ role: 'assistant', content: 'Turn the potatoes.' }] },
+  });
+  const url = '/api/chats/c1/artifact/a1';
+  const made = { artifactId: 'a1', title: 'Christmas plan', path: 'plan.html', url, seq: 1 };
+  await page.route('**/api/chats/c1/artifacts', (r) =>
+    r.fulfill({
+      json: {
+        artifacts: [
+          { ...made, updatedAt: 2 },
+          { ...made, artifactId: 'a0', title: 'Old' },
+        ],
+      },
+    }),
+  );
+  await page.route(`**${url}/view`, (r) => r.fulfill({ json: { url: `${url}?link=x` } }));
+  await page.route(`**${url}?**`, (r) =>
+    r.fulfill({ contentType: 'text/html', body: '<h1>The plan</h1>' }),
+  );
+  s.screen([], null);
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Christmas plan' }).click();
+  await expect(
+    page.frameLocator('iframe[title="Christmas plan"]').getByText('The plan'),
+  ).toBeVisible();
 });
 
 test('Call Patch rings the Manager', async ({ page }) => {
@@ -1008,7 +1126,9 @@ test('timers sit at the top of the chat and open from there; the page and the ch
   await expect(page.locator('.tab.on')).toContainText('Gravy');
 });
 
-test('a one-way call sends what is said after a pause and keeps listening', async ({ page }) => {
+test('a call with Speak off sends what is said after a pause and keeps listening', async ({
+  page,
+}) => {
   // Only a screen the account trusts may send a one-way call's words.
   const s = await open(page, {
     chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
@@ -1051,15 +1171,21 @@ test('a one-way call sends what is said after a pause and keeps listening', asyn
   s.screen([], null);
   await page.getByRole('button', { name: 'Chats' }).click();
   await page.getByRole('button', { name: 'Open' }).click();
-  await page.getByRole('button', { name: 'One-way call' }).click();
+  // The switch stays as it was last left.
+  await page.evaluate(() => localStorage.setItem('patch.screen.speaks', 'no'));
+  await page.getByRole('button', { name: 'Call', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Speak' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   await expect(page.locator('.dict .w')).toHaveText('The turkey is in');
   await expect
     .poll(() => s.account.sent.find((f) => f.type === 'chat.input'))
     .toMatchObject({ chatId: 'c1', message: 'The turkey is in.' });
   await expect.poll(() => sessions).toBe(2);
-  await expect(page.locator('.dict .tp')).toContainText('Listening');
+  await expect(page.locator('.dict .tp')).toContainText('On a call');
   await page.getByRole('button', { name: 'End' }).click();
-  await expect(page.getByRole('button', { name: 'One-way call' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Call', exact: true })).toBeVisible();
 });
 
 test('a page that keeps things itself can, and gets them back', async ({ page }) => {
@@ -1134,16 +1260,64 @@ for (const [way, size] of [
     await expect(page.locator('.bar-slot').getByText('Turkey')).toBeVisible();
     await page.screenshot({ path: info.outputPath('artifact.png') });
     const box = (await page.locator('iframe[title="Christmas plan"]').boundingBox())!;
-    expect((box.width * box.height) / (size.width * size.height)).toBeGreaterThan(0.75);
+    expect((box.width * box.height) / (size.width * size.height)).toBeGreaterThan(0.84);
+
+    // The last exchange floats over it from the Chat button, and a tap puts it away.
+    await frame.getByLabel('Baste').check();
+    await expect(page.locator('.av .clock')).toHaveText(/^\d\d:\d\d$/);
+    const chat = page.getByRole('button', { name: 'Chat', exact: true });
+    const said = page.locator('.said');
+    await expect(said).toBeHidden();
+    await chat.click();
+    await expect(said).toBeVisible();
+    await expect(said.locator('.m')).toHaveText(['Make me a plan', 'Done.']);
+    await page.screenshot({ path: info.outputPath('said.png') });
+    await said.getByText('Done.').click();
+    await expect(said).toBeHidden();
+    await expect(frame.getByLabel('Baste')).toBeChecked();
+
+    // A new answer shows by itself, then fades and marks the button for whoever missed it.
+    await expect(chat).not.toHaveClass(/fresh/);
+    s.account.push({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 4,
+      ts: Date.now(),
+      role: 'assistant',
+      content: 'Turn the potatoes.',
+    });
+    await expect(said.getByText('Turn the potatoes.')).toBeVisible();
+    await expect(said).toBeHidden({ timeout: 20_000 });
+    await expect(chat).toHaveClass(/fresh/);
+    await chat.click();
+    await expect(said).toBeVisible();
+    await expect(chat).not.toHaveClass(/fresh/);
+    await chat.click();
+    await expect(said).toBeHidden();
+
+    // With more timers than the row has room for, the rest are behind a count.
+    s.timers(['Turkey', 'Potatoes', 'Sprouts', 'Bread sauce'].map((n, i) => timerOf(`t${i}`, n)));
+    const more = page.getByRole('button', { name: 'More timers' });
+    await expect(more).toHaveText(way === 'portrait' ? '+3' : '+1');
+    const [row, ctl] = await Promise.all([
+      more.boundingBox(),
+      page.locator('.av .ctl').boundingBox(),
+    ]);
+    expect(row!.x + row!.width).toBeLessThanOrEqual(ctl!.x);
+    await page.screenshot({ path: info.outputPath('timers.png') });
+    await more.click();
+    await expect(page.locator('.tchip', { hasText: 'Bread sauce' })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath('all-timers.png') });
+    await page.getByRole('button', { name: 'Fewer timers' }).click();
+    await expect(more).toBeVisible();
 
     // Leaving it and coming back finds it as it was left; publishing it again draws the new one.
-    await frame.getByLabel('Baste').check();
     await page.getByRole('button', { name: 'Back' }).click();
     await expect(page.locator('iframe[title="Christmas plan"]')).toBeHidden();
     await card.click();
     await expect(frame.getByLabel('Baste')).toBeChecked();
     version = 2;
-    s.account.push(published(3, 'Christmas plan'));
+    s.account.push(published(5, 'Christmas plan'));
     await expect(frame.getByText('Version 2')).toBeVisible();
   });
 }

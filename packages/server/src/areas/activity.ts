@@ -3,8 +3,6 @@ import { ActivityLog } from '../activity-log.js';
 import { type ActivityReader, createActivityReader } from '../activity.js';
 import { ScreenMode } from '@patch/wire';
 import { createBrowserUseReader, HostOfflineError, NoScreenControlError } from '../browser-use.js';
-import { replyForbidden } from '../caller/authority.js';
-import { namesAnotherHost } from '../caller/caller.js';
 import { authed, called } from '../http/authed.js';
 import type { CoreArea } from './core.js';
 
@@ -55,9 +53,8 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
   );
   app.post(
     '/api/browser-use/:hostId/stop',
-    called(async (req, reply, caller) => {
+    called(async (req, reply) => {
       const { hostId } = req.params as { hostId: string };
-      if (namesAnotherHost(caller, hostId)) return replyForbidden(req, reply);
       try {
         return await browserUse.stop(hostId);
       } catch (err) {

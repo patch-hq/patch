@@ -2372,3 +2372,179 @@ button:disabled {
 .msgs .made .ic {
   color: var(--accent);
 }
+/* an artifact: one row of Patch's own over it, and the rest of the screen is the page's */
+.av .hd {
+  flex-wrap: nowrap;
+  gap: 1.6vmin;
+  padding: 1.4vmin 2vmin;
+  height: 12vmin;
+}
+.pg.made:not(.full, .carded) {
+  inset: 12vmin 0 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.av .hd .back {
+  flex: none;
+  border-color: transparent;
+  background: transparent;
+}
+.av .clock {
+  flex: none;
+  font-size: 5vmin;
+  font-weight: 600;
+}
+.av .bar-slot {
+  order: 0;
+  position: relative;
+  flex: 1 1 0;
+}
+.av .bar-host .bar-t {
+  height: 7vmin;
+}
+.av .bar-host .tchip {
+  flex: 0 1 auto;
+  padding: 0 2.4vmin;
+}
+.av .bar-host .tchip .n {
+  font-size: 2.9vmin;
+}
+.av .bar-host .tchip .tm {
+  font-size: 3.4vmin;
+}
+.tmore {
+  display: none;
+  flex: none;
+  padding: 0 2.4vmin;
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+  font-size: 3.2vmin;
+  font-weight: 600;
+}
+/* every timer, let down over the page */
+.av .bar-host .bar-t.all {
+  position: absolute;
+  z-index: 6;
+  top: -4.5vmin;
+  left: 0;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: 70vw;
+  height: auto;
+  padding: 1vmin;
+  border-radius: 4.5vmin;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+.av .bar-t.all .tchip,
+.av .bar-t.all .tmore {
+  height: 7vmin;
+}
+.ctl {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 1.6vmin;
+}
+.ctl .btn.io {
+  position: relative;
+  min-width: 9vmin;
+  height: 9vmin;
+  padding: 0;
+  border-width: 0;
+}
+.ctl .btn[aria-expanded='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.ctl .btn.fresh::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 2.4vmin;
+  height: 2.4vmin;
+  border-radius: 50%;
+  background: var(--permission);
+}
+.wave.still i {
+  animation: none;
+}
+.speak span {
+  display: none;
+}
+.speak[aria-pressed='true'] {
+  color: var(--accent-strong);
+}
+.speak[aria-pressed='false'] {
+  color: var(--ink-3);
+}
+/* clear of the foot of the page, where its own buttons usually are */
+.said {
+  position: absolute;
+  z-index: 4;
+  inset: auto 2.4vmin 13vmin;
+  display: flex;
+  flex-direction: column;
+  gap: 1.4vmin;
+  pointer-events: none;
+}
+.said.gone {
+  transition:
+    opacity 0.6s,
+    visibility 0.6s;
+  opacity: 0;
+  visibility: hidden;
+}
+.said .m {
+  align-self: flex-start;
+  max-width: 88%;
+  max-height: 34vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 2vmin 3.2vmin;
+  border-radius: 3.2vmin;
+  background: var(--bg-elevated);
+  box-shadow: 0 1vmin 4vmin rgb(0 0 0 / 0.22);
+  font-size: 4vmin;
+  line-height: 1.35;
+  pointer-events: auto;
+}
+.said.gone .m {
+  pointer-events: none;
+}
+.said .m.me {
+  align-self: flex-end;
+  background: var(--accent-tint);
+}
+@media (orientation: landscape) {
+  .said {
+    left: auto;
+    width: 46%;
+  }
+  .av .speak.btn.io {
+    gap: 1.2vmin;
+    padding: 0 2.6vmin 0 2vmin;
+    font-size: 3.2vmin;
+  }
+  .av .speak span {
+    display: inline;
+  }
+  .av .bar-t:not(.all) .past3 {
+    display: none;
+  }
+  .av .tmore.wide {
+    display: block;
+  }
+}
+@media (orientation: portrait) {
+  .av .bar-t:not(.all) .past1 {
+    display: none;
+  }
+  .av .tmore.upright {
+    display: block;
+  }
+}

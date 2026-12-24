@@ -11,8 +11,8 @@
 //   GET  /api/hosts/:hostId/files/places|recent
 //   GET  /api/hosts/:hostId/log?lines=N               the host's daemon log, last N lines
 //
-// Auth is exactly the folder browser's: a live surface credential, and a
-// hostId that names a host this account registered. Each call round-trips
+// Open to a person and to any host of the account, for any host of the
+// account (spec/10 § Callers); the hostId must name a host this account registered. Each call round-trips
 // one `patch.host_files.request` to that host. NO FALLBACK: an offline host
 // is refused up front (503) rather than left to time out, a timeout is a 504,
 // and every host refusal keeps its own status — a save can never read as
@@ -25,9 +25,8 @@ import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
-import { replyForbidden } from './caller/authority.js';
-import { namesAnotherHost, senderOf } from './caller/caller.js';
-import { authed, called, type AuthedCaller } from './http/authed.js';
+import { senderOf, type Caller, type PublicCaller } from './caller/caller.js';
+import { called } from './http/authed.js';
 import { serveContent } from './http/content.js';
 import { HOST_LOG_DEFAULT_LINES, readHostLog } from './host-log.js';
 
@@ -148,7 +147,7 @@ export function registerHostFilesRoutes(
   async function roundTrip(
     req: FastifyRequest<{ Params: { hostId: string } }>,
     reply: FastifyReply,
-    auth: AuthedCaller,
+    caller: Exclude<Caller, PublicCaller>,
     build: () => RequestBody | string,
     timeoutMs?: number,
   ): Promise<Response | null> {
@@ -168,7 +167,7 @@ export function registerHostFilesRoutes(
       await reply.code(400).send({ error: 'path_invalid', message: body });
       return null;
     }
-    const result = await request(hostId, auth.surfaceId, body, timeoutMs);
+    const result = await request(hostId, senderOf(caller), body, timeoutMs);
     if (result === 'timeout') {
       await reply.code(504).send({ error: 'daemon_timeout' });
       return null;
@@ -192,9 +191,9 @@ export function registerHostFilesRoutes(
   function pathRoute(op: 'list' | 'read' | 'head' | 'status', url: string, optional = false): void {
     app.get(
       url,
-      authed<Query>(deps.registry, async (req, reply, auth) => {
+      called<Query>(async (req, reply, caller) => {
         const path = (req.query?.path ?? '').toString();
-        const res = await roundTrip(req, reply, auth, () =>
+        const res = await roundTrip(req, reply, caller, () =>
           path || optional ? { op, ...(path ? { path } : {}) } : 'path is required',
         );
         return res ? reply.code(200).send(payload(res)) : reply;
@@ -208,13 +207,13 @@ export function registerHostFilesRoutes(
 
   app.get(
     '/api/hosts/:hostId/files/raw',
-    authed<Query>(deps.registry, async (req, reply, auth) => {
+    called<Query>(async (req, reply, caller) => {
       const path = (req.query?.path ?? '').toString();
       const type = RAW_CONTENT_TYPES[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
       const res = await roundTrip(
         req,
         reply,
-        auth,
+        caller,
         () => (path ? { op: 'raw', path } : 'path is required'),
         HOST_FILES_RAW_TIMEOUT_MS,
       );
@@ -233,8 +232,8 @@ export function registerHostFilesRoutes(
   for (const op of ['places', 'recent'] as const) {
     app.get(
       `/api/hosts/:hostId/files/${op}`,
-      authed<{ Params: { hostId: string } }>(deps.registry, async (req, reply, auth) => {
-        const res = await roundTrip(req, reply, auth, () => ({ op }));
+      called<{ Params: { hostId: string } }>(async (req, reply, caller) => {
+        const res = await roundTrip(req, reply, caller, () => ({ op }));
         return res ? reply.code(200).send(payload(res)) : reply;
       }),
     );
@@ -243,9 +242,9 @@ export function registerHostFilesRoutes(
   for (const op of ['create', 'mkdir', 'delete', 'rename'] as const) {
     app.post(
       `/api/hosts/:hostId/files/${op}`,
-      authed<Post>(deps.registry, async (req, reply, auth) => {
+      called<Post>(async (req, reply, caller) => {
         const { path, to } = req.body ?? {};
-        const res = await roundTrip(req, reply, auth, () => {
+        const res = await roundTrip(req, reply, caller, () => {
           if (typeof path !== 'string' || path === '') return 'path is required';
           if (op !== 'rename') return { op, path };
           return typeof to === 'string' && to !== '' ? { op, path, to } : 'to is required';
@@ -258,12 +257,12 @@ export function registerHostFilesRoutes(
   app.put(
     '/api/hosts/:hostId/files/content',
     { bodyLimit: HOST_FILES_BODY_LIMIT },
-    authed<{
+    called<{
       Params: { hostId: string };
       Body: { path?: unknown; content?: unknown; baseVersion?: unknown };
-    }>(deps.registry, async (req, reply, auth) => {
+    }>(async (req, reply, caller) => {
       const body = req.body ?? {};
-      const res = await roundTrip(req, reply, auth, () =>
+      const res = await roundTrip(req, reply, caller, () =>
         typeof body.path === 'string' &&
         body.path !== '' &&
         typeof body.content === 'string' &&
@@ -280,7 +279,6 @@ export function registerHostFilesRoutes(
     '/api/hosts/:hostId/log',
     called<{ Params: { hostId: string }; Querystring: { lines?: string } }>(
       async (req, reply, caller) => {
-        if (namesAnotherHost(caller, req.params.hostId)) return replyForbidden(req, reply);
         const lines =
           req.query?.lines === undefined ? HOST_LOG_DEFAULT_LINES : Number(req.query.lines);
         if (!Number.isInteger(lines) || lines < 1) {

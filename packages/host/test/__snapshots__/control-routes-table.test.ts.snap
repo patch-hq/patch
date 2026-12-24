@@ -106,7 +106,7 @@ exports[`control route table > a wired host answers every route the same way 1`]
   "GET /internal/diag/link": {
     "body": {
       "error": "host_only",
-      "message": "GET /internal/diag/link is done by a person, at the host's own terminal or on a Patch surface. An agent cannot do it.",
+      "message": "GET /internal/diag/link is done by a person, at a host's command line or on a Patch surface. An agent cannot do it.",
     },
     "status": 403,
   },
@@ -843,14 +843,14 @@ exports[`control route table > a wired host answers every route the same way 1`]
   "POST /internal/diag/drop-link empty": {
     "body": {
       "error": "host_only",
-      "message": "POST /internal/diag/drop-link is done by a person, at the host's own terminal or on a Patch surface. An agent cannot do it.",
+      "message": "POST /internal/diag/drop-link is done by a person, at a host's command line or on a Patch surface. An agent cannot do it.",
     },
     "status": 403,
   },
   "POST /internal/diag/drop-link junk": {
     "body": {
       "error": "host_only",
-      "message": "POST /internal/diag/drop-link is done by a person, at the host's own terminal or on a Patch surface. An agent cannot do it.",
+      "message": "POST /internal/diag/drop-link is done by a person, at a host's command line or on a Patch surface. An agent cannot do it.",
     },
     "status": 403,
   },

@@ -48,8 +48,9 @@ export async function handleSpawnRequest(
     refuse(auth.code, auth.reason);
     return;
   }
+  // A server that has not answered says nothing of the credential: the turn waits for it.
   // An account at its cap is not a missing credential.
-  if (!auth.ok && auth.limit === undefined) {
+  if (!auth.ok && auth.limit === undefined && !auth.unanswered) {
     const provider = providerDescriptor(providerForModel(event.model));
     const host = daemon.hostId;
     sender({

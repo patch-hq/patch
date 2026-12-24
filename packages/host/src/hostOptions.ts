@@ -55,6 +55,11 @@ export type OAuthCheckResult =
        */
       code?: ChatErrorCode;
       /**
+       * The server holding the credential did not answer: nothing is known about the account, which is
+       * neither signed out nor refused. The turn waits for the server and nothing is marked.
+       */
+      unanswered?: true;
+      /**
        * Every account the turn may use is already known to have no credit:
        * recorded spent, at a usage reading's limit, or at a limit Patch
        * enforces itself (a Bedrock account's monthly cap, spec/10 § Spending
