@@ -86,6 +86,8 @@ export interface ChatArtifact {
   artifactId: string;
   title: string;
   url: string;
+  /** When it was last published (ms). */
+  updatedAt: number;
 }
 
 /** The chat's artifacts, the one published last at the end. */
@@ -93,7 +95,12 @@ export function chatArtifacts(entries: readonly ChatEventEntry[]): ChatArtifact[
   return entries
     .filter((e) => e.kind === 'artifact' && e.artifactRef?.kind === 'artifact')
     .sort((a, b) => a.seq! - b.seq!)
-    .map((e) => ({ artifactId: e.artifactId!, title: e.artifactTitle!, url: e.artifactUrl! }));
+    .map((e) => ({
+      artifactId: e.artifactId!,
+      title: e.artifactTitle!,
+      url: e.artifactUrl!,
+      updatedAt: e.messageAt!,
+    }));
 }
 
 /** The chat's turns, oldest first, with each run of tool calls folded into one line. */
