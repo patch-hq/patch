@@ -72,7 +72,13 @@ export function wordsOf(audio: Buffer): number[] {
 
 const paired = new WeakSet<BrowserContext>();
 
-export type Host = { heard: () => number; cut: () => void; mode: 'whole' | 'error' };
+export type Host = {
+  heard: () => number;
+  cut: () => void;
+  /** Sessions the page has opened on the stand-in host. */
+  sessions: () => number;
+  mode: 'whole' | 'error' | 'settling';
+};
 
 export async function setUp(stack: RealStack, page: Page, hostMode: Host['mode']): Promise<Host> {
   // One credential per browser context: every tab of it is the same signed-in surface.
@@ -105,19 +111,57 @@ export async function setUp(stack: RealStack, page: Page, hostMode: Host['mode']
   });
   await page.route('**/api/voice/token*', (route) =>
     route.fulfill({
-      json: { token: 't', sessionId: 'sess-1', audioUrl: '/audio/fake-host', expiresAt: 0 },
+      json: {
+        token: 't',
+        sessionId: 'sess-1',
+        audioUrl: '/audio/fake-host',
+        expiresAt: 0,
+        // A host that settles words says so in the token; the others stay silent, as an older one does.
+        ...(hostMode === 'settling' ? { resumable: true } : {}),
+      },
     }),
   );
   let samples = 0;
   let live: import('@playwright/test').WebSocketRoute | null = null;
+  let opened = 0;
   await page.routeWebSocket(/\/audio\/fake-host/, (ws) => {
     live = ws;
+    opened++;
+    // What this session has been given, and the words it has settled (one per whole 0.4 s window).
+    let heardHere = Buffer.alloc(0);
+    let settled: number[] = [];
     ws.onMessage((m) => {
       if (typeof m !== 'string') {
         samples += (m as Buffer).length / 2;
+        if (hostMode === 'settling') {
+          heardHere = Buffer.concat([heardHere, m as Buffer]);
+          const whole = Math.floor(heardHere.length / 2 / WORD_SAMPLES);
+          if (whole > settled.length) {
+            settled = wordsOf(
+              Buffer.concat([Buffer.alloc(44), heardHere.subarray(0, whole * WORD_SAMPLES * 2)]),
+            );
+            ws.send(
+              JSON.stringify({
+                type: 'audio.dictation_confirmed',
+                sessionId: 'sess-1',
+                samples: whole * WORD_SAMPLES,
+                text: settled.map((w) => `w${w}`).join(' '),
+              }),
+            );
+          }
+        }
         return;
       }
-      if (m.includes('audio.dictation_finish')) {
+      if (m.includes('audio.dictation_finish') && hostMode === 'settling') {
+        ws.send(
+          JSON.stringify({
+            type: 'audio.transcript_final',
+            sessionId: 'sess-1',
+            text: settled.map((w) => `w${w}`).join(' '),
+            addressed: true,
+          }),
+        );
+      } else if (m.includes('audio.dictation_finish')) {
         if (hostMode === 'error')
           ws.send(
             JSON.stringify({
@@ -142,6 +186,7 @@ export async function setUp(stack: RealStack, page: Page, hostMode: Host['mode']
   return {
     heard: () => samples / 16000,
     cut: () => void live?.close({ code: 1011, reason: 'bad link' }),
+    sessions: () => opened,
     mode: hostMode,
   };
 }

@@ -13,6 +13,7 @@ import { privateDir } from '@patch/wire/private-dir';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
+import { previousRunStoppedInOrder } from './runDiag.js';
 import type { MainTestHooks } from './testing.js';
 import { loadConfig, patchHomeFrom } from './config.js';
 import { assembleControl } from './assemble/control.js';
@@ -619,7 +620,10 @@ async function startHost(
   });
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
   harness.apply();
-  daemon.startup.hydrate({ deferWorkUntilReconciled: true });
+  daemon.startup.hydrate({
+    deferWorkUntilReconciled: true,
+    previousRunStoppedInOrder: previousRunStoppedInOrder(boot.startReason),
+  });
   // The host owns the folder registry: project roots first, then folders of recent chats.
   folderRegistry = new FolderRegistry({
     // Designated project roots survive a restart (`host.folder_add` is a user
@@ -861,6 +865,7 @@ async function startHost(
     updating: () => selfUpdate.installing(),
     stopHealth: () => health.stop(),
     noteShutdown,
+    noteFinished: () => boot.noteFinished(),
     dispose: () => boot.dispose(),
   });
   shutdownHook = requestStop;

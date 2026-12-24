@@ -36,6 +36,8 @@ export const socketLost = (f: NoteFailure): boolean => f.kind === 'mint' || f.ki
 
 export interface NoteSocket {
   readonly opened: boolean;
+  /** The host said it settles the dictation's words (known once the token is minted); false before that and on an older host. */
+  readonly resumable: boolean;
   /** Queued until the socket opens, then flushed in order. */
   send(pcm: Int16Array): void;
   /** Ask the host for the final transcript; queued behind the audio like `send`. */
@@ -58,6 +60,7 @@ export function openNoteSocket(
   let opened = false;
   let closed = false;
   let reported = false;
+  let resumable = false;
 
   function shutdown(endSession: boolean): void {
     closed = true;
@@ -116,6 +119,7 @@ export function openNoteSocket(
       });
       if (closed) return;
       sessionId = tok.sessionId;
+      resumable = policy === 'authoritative' && tok.resumable === true;
       const socket = new WebSocket(audioWsUrl(tok.audioUrl));
       ws = socket;
       socket.onopen = (): void => {
@@ -131,6 +135,7 @@ export function openNoteSocket(
               chatId,
               role: 'voice-note',
               token: tok.token,
+              ...(resumable ? { resumable: true } : {}),
             }),
           );
           opened = true;
@@ -164,6 +169,9 @@ export function openNoteSocket(
   return {
     get opened() {
       return opened;
+    },
+    get resumable() {
+      return resumable;
     },
     send: enqueue,
     finish: () => enqueue('finish'),

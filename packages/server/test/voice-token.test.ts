@@ -138,6 +138,46 @@ describe('POST /api/voice/token', () => {
     },
   );
 
+  it.each([
+    ['voice-note', 22, true],
+    ['voice-note', 23, true],
+    ['voice-note', 21, undefined],
+    ['voice-call', 22, undefined],
+  ] as const)(
+    'tells a surface a dictation can be resumed only when the host settles words: %s, host protocol %i',
+    async (role, protocol, resumable) => {
+      const { built, hostLink, credential } = await makeApp();
+      hostLink.protocolOf = () => protocol;
+      try {
+        const res = await built.app.inject({
+          method: 'POST',
+          url: '/api/voice/token',
+          headers: { authorization: `Bearer ${credential}` },
+          payload: { chatId: 'c1', role, surfaceKind: 'web' },
+        });
+        expect((res.json() as { resumable?: boolean }).resumable).toBe(resumable);
+      } finally {
+        await built.app.close();
+      }
+    },
+  );
+
+  it('does not promise it for a host that is not linked right now', async () => {
+    const { built, hostLink, credential } = await makeApp();
+    hostLink.protocolOf = () => undefined;
+    try {
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/token',
+        headers: { authorization: `Bearer ${credential}` },
+        payload: { chatId: 'c1', role: 'voice-note', surfaceKind: 'web' },
+      });
+      expect(res.json()).not.toHaveProperty('resumable');
+    } finally {
+      await built.app.close();
+    }
+  });
+
   describe('per-session voice agent override', () => {
     const agent = {
       ...DEFAULT_VOICE_AGENT,

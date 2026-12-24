@@ -857,6 +857,11 @@ export const AudioSessionStartEvent = z
      */
     followUpSeconds: HandsFreeFollowUpSeconds.optional(),
     /**
+     * A dictation (role `voice-note`) only: this surface can carry on from where a dropped session stopped, so the
+     * host reports `audio.dictation_confirmed`. Omitted by a build that cannot, and then nothing new is sent.
+     */
+    resumable: z.boolean().optional(),
+    /**
      * Smart Turn's probability at or above which a `hands-free` utterance is
      * finished (the account's `directCallTurnComplete`, spec/07 § Session modes).
      * Omitted is Smart Turn's own default, 0.5.
@@ -972,6 +977,24 @@ export const AudioDictationFinishEvent = z
   })
   .strict();
 export type AudioDictationFinishEvent = z.infer<typeof AudioDictationFinishEvent>;
+
+/**
+ * Host → surface, a resumable dictation only (`audio.session_start.resumable`): the words up to `samples` of this
+ * session's audio are settled (each phrase closed and tidied, or kept as heard when the tidy-up failed). A surface
+ * whose socket drops opens a new session and sends the audio from `samples` on, and joins this text to the words it
+ * gets back, so nothing before `samples` is heard (or paid for) twice.
+ */
+export const AudioDictationConfirmedEvent = z
+  .object({
+    type: z.literal('audio.dictation_confirmed'),
+    sessionId: z.string().min(1),
+    /** Samples of this session's audio the text covers, from its first. */
+    samples: z.number().int().nonnegative(),
+    /** Every settled word since the session's first sample. */
+    text: z.string(),
+  })
+  .strict();
+export type AudioDictationConfirmedEvent = z.infer<typeof AudioDictationConfirmedEvent>;
 
 // --- streaming frames ------------------------------------------------------
 
@@ -1587,6 +1610,7 @@ export const AudioEvent = z.discriminatedUnion('type', [
   AudioPcm16Event,
   AudioTranscriptPartialEvent,
   AudioTranscriptFinalEvent,
+  AudioDictationConfirmedEvent,
   AudioTtsChunkEvent,
   AudioTtsEndEvent,
   AudioStateEvent,
@@ -1620,6 +1644,7 @@ export const AUDIO_EVENT_SCHEMAS = {
   'audio.pcm16': AudioPcm16Event,
   'audio.transcript_partial': AudioTranscriptPartialEvent,
   'audio.transcript_final': AudioTranscriptFinalEvent,
+  'audio.dictation_confirmed': AudioDictationConfirmedEvent,
   'audio.tts_chunk': AudioTtsChunkEvent,
   'audio.tts_end': AudioTtsEndEvent,
   'audio.state': AudioStateEvent,

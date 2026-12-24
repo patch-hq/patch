@@ -72,7 +72,6 @@ async function confirm(id: string, release: () => void): Promise<void> {
   await resumeRecordings();
 }
 
-/** Take up the oldest recording of this account that no other page is making or reading. */
 /**
  * A voice note has just been kept: send it now by the same road any waiting recording takes. A recording waiting to
  * be read is set aside for it; a dictation still listening has the session, and the note is sent when that ends.
@@ -86,6 +85,7 @@ export async function takeUpNow(id: string): Promise<void> {
   if (release) await takeUp(meta, release);
 }
 
+/** Take up the oldest recording of this account that no other page is making or reading. */
 export async function resumeRecordings(): Promise<void> {
   if (sessions().session) return;
   for (const meta of await recordings.store.list(recordings.accountId())) {
