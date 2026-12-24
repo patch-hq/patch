@@ -243,7 +243,7 @@ describe('teardown()', () => {
   });
 });
 
-describe('teardown() — the next account starts from nothing', () => {
+describe('leaveAccount() — the next account starts from nothing', () => {
   it("forgets the previous account's cached address word and voice config", async () => {
     apiMocks.settings.mockResolvedValue({
       preferences: {
@@ -255,12 +255,12 @@ describe('teardown() — the next account starts from nothing', () => {
     });
     const prefs = await import('../src/lib/preferences');
     const { usePreferencesStore, addressWordOrNull } = await import('@patch/client');
-    const { teardown } = await import('../src/lib/bootstrap');
+    const { leaveAccount } = await import('../src/lib/accountData');
     await prefs.loadPreferences();
     expect(addressWordOrNull()).toBe('jarvis');
     expect(usePreferencesStore.getState().preferences).not.toBeNull();
 
-    teardown();
+    await leaveAccount();
 
     expect(usePreferencesStore.getState().preferences).toBeNull();
     expect(addressWordOrNull()).toBeNull();

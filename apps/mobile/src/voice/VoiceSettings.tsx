@@ -6,6 +6,7 @@ import React from 'react';
 import { useRouter } from 'expo-router';
 import { routeLabel } from '../config';
 import { deactivateThisDevice } from '../lib/signOut';
+import { signOutWarning } from '../lib/accountData';
 import { SettingsSection } from '../components/SettingsSection';
 import { UpdatesStatus } from '../components/settings/VersionSection';
 import { SettingsPage } from '../components/settings/SettingsPage';
@@ -38,7 +39,9 @@ export function VoiceSettings(): React.ReactElement {
               onPress={() =>
                 confirmDestructive({
                   title: 'Sign out of Patch Voice?',
-                  message: 'It is removed from your account and has to be set up again to be used.',
+                  message: signOutWarning(
+                    'It is removed from your account and has to be set up again to be used.',
+                  ),
                   action: 'Sign out',
                   onConfirm: () => void signOut(),
                 })

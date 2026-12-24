@@ -15,7 +15,7 @@ import { api } from '../api/rest';
 import { clearRoute, getRoute, setRoute } from '../config';
 import { clientType } from './appVariant';
 import { bootstrap, teardown } from './bootstrap';
-import { saveCredential } from './credential';
+import { pairCredential } from './accountData';
 import { deviceIdentity } from './deviceIdentity';
 import { getOrCreateDeviceKeypair } from './deviceKey';
 import { pointUpdatesAtServer } from './updateSource';
@@ -51,7 +51,7 @@ export async function pairWithCode(raw: string): Promise<void> {
   );
   try {
     const res = await api.pairComplete({ nonce: code.nonce, devicePublicKey, ...identity });
-    saveCredential(res.credential);
+    await pairCredential(res.credential);
     // Updates come from this server from the next launch (updateSource.ts).
     pointUpdatesAtServer();
   } catch (e) {

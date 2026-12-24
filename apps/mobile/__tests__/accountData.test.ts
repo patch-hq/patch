@@ -1,0 +1,126 @@
+// Whose data is on this phone (spec/12 § Device copies). A refused or expired session loses the
+// credential and nothing else; the account is left only by signing out or by pairing as a different
+// account, and then everything of the first is gone before the second can read or send.
+
+import * as FileSystem from 'expo-file-system/legacy';
+import { outbox, usePresenceStore } from '@patch/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/api/rest', () => ({ api: { revoke: vi.fn().mockResolvedValue(undefined) } }));
+
+import { loadCredential, store } from '../src/lib/credential';
+import { pairCredential, unsentWork, signOutWarning } from '../src/lib/accountData';
+import { deactivateThisDevice } from '../src/lib/signOut';
+import { mobileCredentialPlatform } from '../src/lib/restPlatform';
+import { resumeOutbox } from '../src/lib/hookGate';
+import { useTaskDraftStore } from '../src/stores/taskDraftStore';
+import { useComposerDraftStore } from '@patch/client';
+import { captureSends, resetOutbox } from './testUtils/outbox';
+import { __fileNames } from './stubs/expo-file-system';
+
+const jwt = (sub: string): string =>
+  `h.${btoa(JSON.stringify({ sub, surface_id: `s-${sub}`, surface_kind: 'mobile', label: '' }))}.s`;
+
+const turn = () => ({ chatId: 'c1', text: 'unsent words', files: [], disabledTools: [] });
+
+beforeEach(async () => {
+  usePresenceStore.setState({ connection: 'offline' });
+  await pairCredential(jwt('A'));
+});
+afterEach(() => resetOutbox());
+
+async function leaveSomethingUnsent(): Promise<void> {
+  await outbox.enqueue(turn());
+  useComposerDraftStore.getState().setDraft('c1', 'a draft');
+  useTaskDraftStore.getState().set('c1', { queued: ['a task'], typed: '' });
+}
+
+const outboxKeys = (): string[] =>
+  store()
+    .getAllKeys()
+    .filter((k) => k.startsWith('outbox/'));
+
+describe('a session the server refuses', () => {
+  it('forgets the credential and keeps what the person made', async () => {
+    await leaveSomethingUnsent();
+    mobileCredentialPlatform.refused('expired', { neverLinked: false });
+    expect(loadCredential()).toBeNull();
+    expect(outbox.list()).toHaveLength(1);
+    expect(outboxKeys()).toHaveLength(1);
+    expect(useComposerDraftStore.getState().drafts['c1']).toBe('a draft');
+    expect(useTaskDraftStore.getState().drafts['c1']).toBeDefined();
+    expect(store().getString('patch.task-drafts.v1')).toBeDefined();
+  });
+
+  it('sends the unsent message when the same account signs in again', async () => {
+    await leaveSomethingUnsent();
+    mobileCredentialPlatform.refused('expired', { neverLinked: false });
+    await pairCredential(jwt('A'));
+    const sent = captureSends();
+    usePresenceStore.setState({ connection: 'connected' });
+    await resumeOutbox();
+    outbox.reconnected();
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    expect(sent.mock.calls[0]![1]).toBe('unsent words');
+    sent.mockRestore();
+  });
+
+  it('gives a different account nothing of the first, and sends nothing of it', async () => {
+    await leaveSomethingUnsent();
+    mobileCredentialPlatform.refused('expired', { neverLinked: false });
+    await pairCredential(jwt('B'));
+    expect(outbox.list()).toHaveLength(0);
+    expect(outboxKeys()).toHaveLength(0);
+    expect(useComposerDraftStore.getState().drafts).toEqual({});
+    expect(useTaskDraftStore.getState().drafts).toEqual({});
+    const sent = captureSends();
+    usePresenceStore.setState({ connection: 'connected' });
+    await resumeOutbox();
+    outbox.reconnected();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent).not.toHaveBeenCalled();
+    sent.mockRestore();
+  });
+});
+
+describe('files on the phone', () => {
+  it('go with the account, except the update the phone fetched for itself', async () => {
+    const write = (name: string) =>
+      FileSystem.writeAsStringAsync(`${FileSystem.cacheDirectory}${name}`, 'x');
+    await Promise.all([
+      write('served-1-photo.png'),
+      write('read-aloud-1.wav'),
+      write('patch-1.2.apk'),
+    ]);
+    await pairCredential(jwt('A'));
+    expect(__fileNames()).toHaveLength(3);
+    await pairCredential(jwt('B'));
+    expect(__fileNames()).toEqual([`${FileSystem.cacheDirectory}patch-1.2.apk`]);
+  });
+});
+
+describe('leaving by hand', () => {
+  it('says how much unsent work will be lost, and nothing when there is none', async () => {
+    expect(unsentWork()).toBe(0);
+    expect(signOutWarning('It is removed.')).toBe('It is removed.');
+    await outbox.enqueue(turn());
+    expect(unsentWork()).toBe(1);
+    expect(signOutWarning('It is removed.')).toBe(
+      'It is removed. 1 unsent message or change will be lost.',
+    );
+    await outbox.enqueue({ ...turn(), text: 'second' });
+    expect(signOutWarning('It is removed.')).toBe(
+      'It is removed. 2 unsent messages or changes will be lost.',
+    );
+  });
+
+  it('sweeps the account on sign-out, so the next one finds nothing', async () => {
+    await leaveSomethingUnsent();
+    await deactivateThisDevice();
+    expect(outbox.list()).toHaveLength(0);
+    expect(outboxKeys()).toHaveLength(0);
+    expect(useTaskDraftStore.getState().drafts).toEqual({});
+    await pairCredential(jwt('A'));
+    expect(outbox.list()).toHaveLength(0);
+  });
+});

@@ -3,7 +3,7 @@
 // breaks pairing in non-obvious ways.
 
 import { createMMKV, type MMKV } from 'react-native-mmkv';
-import { clearMediaLinks } from '@patch/client';
+import { JOBS_CACHE_KEY, clearMediaLinks } from '@patch/client';
 
 const STORAGE_KEY = 'patch.credential.v1';
 const ACCOUNT_KEY = 'patch.accountId.v1';
@@ -44,7 +44,11 @@ export function saveCredential(jwt: string): void {
  * its hardware and settings of its speaker. Every other key is the account's and goes at sign-out,
  * so a key added tomorrow is forgotten unless it is named here.
  */
+/** Whose account the data on this phone belongs to (`accountData.ts`). */
+export const OWNER_KEY = 'patch.dataOwner.v1';
+
 const DEVICE_KEYS: readonly string[] = [
+  OWNER_KEY,
   'patch.devicePrivateKey.v1',
   'patch.exitLog.v1',
   'patch.exitSession.v1',
@@ -66,9 +70,20 @@ const DEVICE_KEYS: readonly string[] = [
   'patch.inbox.mode',
 ];
 
+/** The credential is gone, refused or expired: it and the server's copies go, and what the person made stays. */
 export function clearCredential(): void {
-  for (const key of store().getAllKeys()) if (!DEVICE_KEYS.includes(key)) store().remove(key);
+  store().remove(STORAGE_KEY);
+  store().remove(ACCOUNT_KEY);
+  store().remove(SURFACE_KEY);
+  store().remove(CHAT_LIST_KEY);
+  store().remove(JOBS_CACHE_KEY);
+  store().remove(SERVER_INFO_KEY);
   clearMediaLinks();
+}
+
+/** Everything this phone keeps that is not about the phone itself. */
+export function sweepAccountKeys(): void {
+  for (const key of store().getAllKeys()) if (!DEVICE_KEYS.includes(key)) store().remove(key);
 }
 
 export function setIdentity(accountId: string, surfaceId: string): void {
@@ -101,7 +116,10 @@ export interface SurfaceClaims {
  */
 export function decodeSurfaceClaims(): SurfaceClaims | null {
   const jwt = loadCredential();
-  if (!jwt) return null;
+  return jwt ? claimsOf(jwt) : null;
+}
+
+export function claimsOf(jwt: string): SurfaceClaims | null {
   const parts = jwt.split('.');
   const rawPayload = parts[1];
   if (parts.length !== 3 || rawPayload === undefined || rawPayload.length === 0) return null;

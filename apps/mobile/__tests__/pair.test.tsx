@@ -53,6 +53,7 @@ const { bootstrapMock, teardownMock } = vi.hoisted(() => ({
 }));
 vi.mock('../src/lib/bootstrap', () => ({ bootstrap: bootstrapMock, teardown: teardownMock }));
 import Pair from '../app/pair';
+import { loadCredential } from '../src/lib/credential';
 
 // The camera opens only from Scan code on the welcome screen.
 function renderScanner(): ReturnType<typeof renderRN> {
@@ -187,7 +188,7 @@ describe('Pair — scan handling', () => {
         label: 'Fairphone 4',
       }),
     );
-    expect(saveCredentialMock).toHaveBeenCalledWith('jwt.token.here');
+    await vi.waitFor(() => expect(loadCredential()).toBe('jwt.token.here'));
     expect(routerMock.replace).toHaveBeenCalledWith('/(tabs)/chats');
   });
 
@@ -272,7 +273,7 @@ describe('Pair — scan handling', () => {
       expect(pairCompleteMock).not.toHaveBeenCalled();
       vi.advanceTimersByTime(3000);
       await scan(NONCE_URL);
-      expect(saveCredentialMock).toHaveBeenCalledWith('jwt.token.here');
+      await vi.waitFor(() => expect(loadCredential()).toBe('jwt.token.here'));
     } finally {
       vi.useRealTimers();
     }

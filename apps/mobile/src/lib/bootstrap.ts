@@ -11,16 +11,12 @@ import Constants from 'expo-constants';
 import { loadCredential } from './credential';
 import { getRoute } from '../config';
 import { getWs, resetWs } from '../api/ws';
+import { recordOwner } from './accountData';
 import { resumeOutbox } from './hookGate';
 import { initPush, resetPush } from './push';
 import { startNotificationLevelSync } from './notificationLevelSync';
 import { useUiStore } from '../stores/uiStore';
-import {
-  forgetAccount,
-  projectsCopy,
-  restoreHostsFromCopy,
-  useNotificationsStore,
-} from '@patch/client';
+import { projectsCopy, restoreHostsFromCopy, useNotificationsStore } from '@patch/client';
 import { useFolderStore } from '../stores/folderStore';
 import { refreshRoster } from './rosterRefresh';
 import '../stores/pendingRows';
@@ -47,6 +43,7 @@ export async function bootstrap(): Promise<void> {
     // The auth gate in app/index.tsx will redirect to /pair.
     return;
   }
+  recordOwner();
 
   // Open the live WS FIRST. It carries host presence, and the server greets a
   // newly-authed surface with the current daemon.online/offline immediately
@@ -155,6 +152,5 @@ export function teardown(): void {
   stopProjects = null;
   resetPush();
   resetWs();
-  forgetAccount();
   _booted = false;
 }
