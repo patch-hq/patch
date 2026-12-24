@@ -278,7 +278,7 @@ describe('reconnecting', () => {
     h.opened().drop(1006);
     expect(h.links.at(-1)).toMatchObject({ dialFailed: true });
     const dials = FakeSocket.instances.length;
-    h.conn.suspect();
+    h.conn.routeChanged();
     expect(h.links.at(-1)).toEqual({ state: 'reconnecting', updating: false, dialFailed: false });
     expect(FakeSocket.instances).toHaveLength(dials + 1);
   });
@@ -292,6 +292,17 @@ describe('reconnecting', () => {
     h.conn.close();
     h.conn.suspect();
     expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it('a doubt leaves a dial in flight alone, and cuts a backoff wait short', () => {
+    const h = harness();
+    h.opened().drop(1006);
+    const dials = FakeSocket.instances.length;
+    h.conn.suspect();
+    expect(FakeSocket.instances).toHaveLength(dials + 1);
+    h.conn.suspect();
+    h.conn.suspect();
+    expect(FakeSocket.instances).toHaveLength(dials + 1);
   });
 
   it('a link found dead says reconnecting at once and is redialled after the backoff', () => {
