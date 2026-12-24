@@ -22,6 +22,7 @@ import { Redial, TOO_OLD_RETRY_MS } from './reconnect.js';
 import type { Signal } from './signal.js';
 import { EventRegistry, type EventOf } from './registry.js';
 
+const CONNECTING = 0;
 const OPEN = 1;
 const HEARTBEAT: WireEvent = { type: 'surface.heartbeat' };
 
@@ -253,13 +254,21 @@ export class Connection {
   }
 
   /**
-   * Something says the link may be gone: a request got no answer, the network changed, the machine woke. An open
-   * socket must answer a heartbeat or be dropped. With none, the device dials now, afresh: a dial that failed on
-   * the old network says nothing about the server.
+   * Something doubts the link: a request got no answer, the machine woke. An open socket must answer a heartbeat or
+   * be dropped; a dial already in flight is the answer; a connection waiting out its backoff dials now.
    */
   suspect(): void {
     if (this.closed) return;
     if (this.isOpen) return this.safeSend(HEARTBEAT);
+    if (this.ws?.readyState !== CONNECTING) this.reconnectNow();
+  }
+
+  /**
+   * The route to the server changed. A socket, or a dial, on the old route will never be answered, so the device
+   * dials afresh at once: a dial that failed on the old network says nothing about the server.
+   */
+  routeChanged(): void {
+    if (this.closed) return;
     this.publish({ dialFailed: false });
     this.reconnectNow();
   }

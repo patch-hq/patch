@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   APK_OUTPUT,
   apkOutput,
   boxBuildCommand,
   gradleArgs,
+  gradleEnv,
   parseArgs,
   parseFlavor,
 } from './build-apk-local.mjs';
@@ -40,11 +42,14 @@ test('an unknown flavour is refused, not built as something else', () => {
 
 test('the stamps are still required whatever the flavour', () => {
   assert.throws(() => parseArgs(['--flavor', 'voice']), /--version, --sha, --built-at/);
-  assert.deepEqual(parseArgs(['--version', 'v', '--sha', 's', '--built-at', 'b', '--flavor', 'voice']), {
-    version: 'v',
-    gitSha: 's',
-    builtAt: 'b',
-  });
+  assert.deepEqual(
+    parseArgs(['--version', 'v', '--sha', 's', '--built-at', 'b', '--flavor', 'voice']),
+    {
+      version: 'v',
+      gitSha: 's',
+      builtAt: 'b',
+    },
+  );
 });
 
 test('a capped box build carries the flavour to the script it runs', () => {
@@ -57,4 +62,21 @@ test('a capped box build carries the flavour to the script it runs', () => {
     flavor: 'voice',
   });
   assert.deepEqual(args.slice(args.indexOf('--flavor')), ['--flavor', 'voice', '--box']);
+});
+
+test('the phone APK gets a versionCode that rises with the build, so an older one cannot install over it', () => {
+  const codeFor = (version) =>
+    Number(
+      gradleEnv({
+        base: {},
+        info: { version, gitSha: 'abc', builtAt: 't' },
+        signing: {},
+        home: '/h',
+        platform: 'linux',
+      }).ORG_GRADLE_PROJECT_PATCH_VERSION_CODE,
+    );
+  assert.ok(codeFor('0.1.2372') > codeFor('0.1.2371'));
+  assert.ok(codeFor('0.1.2371') > 1, 'above every APK published so far');
+  const gradle = readFileSync('apps/mobile/android/app/build.gradle', 'utf8');
+  assert.match(gradle, /versionCode\(\(findProperty\('PATCH_VERSION_CODE'\)/);
 });

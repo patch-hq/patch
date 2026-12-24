@@ -35,8 +35,7 @@ describe('which failures are no answer', () => {
     link('reconnecting');
     const done = request('/api/x');
     await new Promise((r) => setTimeout(r, 5));
-    const held =
-      fetchMock.mock.calls.length === 1 && usePresenceStore.getState().connection !== 'x';
+    const held = fetchMock.mock.calls.length === 1;
     link('connected');
     await done.catch(() => undefined);
     return held && fetchMock.mock.calls.length === 2;

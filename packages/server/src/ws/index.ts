@@ -77,6 +77,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     callMoves: (hostId) => reports.callMoves(hostId),
     restricts: (hostId) => (hostLink.protocolOf(hostId) ?? 0) >= RESTRICTING_PROTOCOL,
     gate: reachGate(chatState, deps.agentsControlChats),
+    hostDescribed: (hostId) => reports.hostDescribed(hostId),
     hostLabel: (hostId) => registry.hostLabel(hostId),
     refuseAway,
     sendToHost: (hostId, event) => hostLink.sendTo(hostId, 'server', event),

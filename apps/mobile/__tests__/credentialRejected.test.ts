@@ -52,6 +52,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const ws of opened.splice(0)) ws.close();
   resetWs();
   restoreWebSocket();
   FakeWebSocket.reset();
@@ -59,8 +60,11 @@ afterEach(() => {
   clearCredential();
 });
 
+const opened: Connection[] = [];
+
 function connect(): Connection {
   const ws = createMobileConnection();
+  opened.push(ws);
   ws.connect();
   FakeWebSocket.last().emitOpen();
   return ws;

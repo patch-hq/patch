@@ -28,3 +28,16 @@ test('reloading no longer requires a launched update', () => {
   assert.match(patch, /-\s*val canRelaunch = launchedUpdate != null/);
   assert.match(patch, /-\s*continuation\.resumeWithException\(object : CodedException\("ERR_UPDATES_RELOAD", "Cannot relaunch without a launched update\."/);
 });
+
+// A signed update stays signed, so an older one can be served again (spec/11 § Mobile
+// updates). Native, so what CI can check is that the patch still carries each guard; that
+// they work is proved on a phone.
+test('an update older than the phone holds is neither loaded nor launched', () => {
+  const patch = read(PATCH);
+  // The floor: this APK's own bundle, or the newest update it has been given.
+  assert.match(patch, /\+\s*maxOf\(apkBuiltAt, database\.updateDao\(\)\.loadAllUpdates\(\)/);
+  assert.match(patch, /\+\s*if \(oldest != null && newUpdate\.commitTime\.before\(oldest\)\)/);
+  assert.match(patch, /\+\s*\.filter \{ update -> builtAt\(\)\?\.let \{ !update\.commitTime\.before\(it\) \}/);
+  // The check no longer calls an update available without asking, when nothing is launched.
+  assert.match(patch, /-\s*if \(launchedUpdate == null\) \{/);
+});

@@ -124,8 +124,9 @@ async function seed(home, url, hostInstaller, seedFile) {
   });
   execFileSync(
     hostInstaller,
-    ['--server', url, '--code', nonce, '--host-name', 'update-proof', '--non-interactive'],
-    { stdio: 'inherit' },
+    ['--server', url, '--host-name', 'update-proof', '--non-interactive'],
+    // The installer takes the code from the environment only: a command line is readable by others.
+    { stdio: 'inherit', env: { ...process.env, PATCH_PAIRING_CODE: nonce } },
   );
   const host = await until('the host to come online', async () =>
     (await api(url, '/api/hosts', { headers: auth })).hosts.find((h) => h.online),

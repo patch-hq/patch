@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.21',
+  version: '0.3.22',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -261,7 +261,11 @@ const config: ExpoConfig = {
   //
   // 0.3.21: a headset's button pauses a call and its play button resumes it (TelecomCall.kt,
   // CallMediaButton.kt); native only, the JS is unchanged.
-  runtimeVersion: '0.3.21',
+  //
+  // 0.3.22: expo-updates refuses an over-the-air update dated before the APK's own bundle or
+  // before one the phone already has (patches/expo-updates@58.0.23.patch): native, so only an
+  // APK with it is protected.
+  runtimeVersion: '0.3.22',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -388,6 +392,7 @@ const config: ExpoConfig = {
     './plugins/withPhoneControl',
     './plugins/withSchemeChrome',
     './plugins/withReleaseSigning',
+    './plugins/withVersionCode',
     './plugins/withGradleJvmArgs',
     './plugins/withLauncherIcons',
     './plugins/withVoiceFlavor',

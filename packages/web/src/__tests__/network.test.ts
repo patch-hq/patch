@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { networkChanged, usePresenceStore } from '@patch/client';
+import { linkSuspect, networkChanged, usePresenceStore } from '@patch/client';
 import { watchInternet } from '../lib/network.js';
 
 const setOnline = (on: boolean): void => {
@@ -21,28 +21,47 @@ describe('watchInternet', () => {
     expect(usePresenceStore.getState().hasInternet).toBe(true);
   });
 
-  it('says the route may have changed on a network change, and on the desktop waking, not on going offline', () => {
+  it('says the route changed when the kind of network does, not when a report repeats it, nor on going offline', () => {
     const changed = vi.fn();
     const off = networkChanged.subscribe(changed);
-    const connection = new EventTarget();
+    const connection = Object.assign(new EventTarget(), { type: 'wifi' });
     Object.defineProperty(navigator, 'connection', { configurable: true, value: connection });
+    setOnline(true);
+    watchInternet();
+    changed.mockClear();
+    connection.dispatchEvent(new Event('change'));
+    window.dispatchEvent(new Event('online'));
+    expect(changed).not.toHaveBeenCalled();
+    connection.type = 'cellular';
+    connection.dispatchEvent(new Event('change'));
+    expect(changed).toHaveBeenCalledTimes(1);
+    setOnline(false);
+    window.dispatchEvent(new Event('offline'));
+    expect(changed).toHaveBeenCalledTimes(1);
+    setOnline(true);
+    window.dispatchEvent(new Event('online'));
+    expect(changed).toHaveBeenCalledTimes(2);
+    off();
+    Reflect.deleteProperty(navigator, 'connection');
+  });
+
+  it('the desktop waking only doubts the link', () => {
+    const changed = vi.fn();
+    const doubted = vi.fn();
+    const off = networkChanged.subscribe(changed);
+    const offDoubt = linkSuspect.subscribe(doubted);
     let awake: () => void = () => undefined;
     Object.defineProperty(window, 'patch', {
       configurable: true,
       value: { onSystemAwayChange: (cb: () => void) => void (awake = cb) },
     });
-    setOnline(true);
     watchInternet();
     changed.mockClear();
-    connection.dispatchEvent(new Event('change'));
-    expect(changed).toHaveBeenCalledTimes(1);
     awake();
-    expect(changed).toHaveBeenCalledTimes(2);
-    setOnline(false);
-    window.dispatchEvent(new Event('offline'));
-    expect(changed).toHaveBeenCalledTimes(2);
+    expect(doubted).toHaveBeenCalledTimes(1);
+    expect(changed).not.toHaveBeenCalled();
     off();
-    Reflect.deleteProperty(navigator, 'connection');
+    offDoubt();
     Reflect.deleteProperty(window, 'patch');
   });
 });
