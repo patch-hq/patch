@@ -2,10 +2,10 @@
 // The slices of the test gate (scripts/verify.mjs) a run needs, one per runner,
 // printed as JSON for the matrix in .github/workflows/test.yml.
 //
-//   node scripts/ci-plan.mjs --all               main: every layer, every package,
-//                                                the browser layer in four shards
-//   node scripts/ci-plan.mjs --base origin/main  a PR: the cheap layers, and the
-//                                                unit suites this diff reaches
+//   node scripts/ci-plan.mjs --all               main: every layer, every package
+//   node scripts/ci-plan.mjs --base origin/main  a PR: the cheap layers, the unit
+//                                                suites this diff reaches, and the
+//                                                browser layer if it can reach the SPA
 //
 // Each slice is {name, layers, packages, shard, unitShard, system}: the
 // verify.mjs --layers, --packages and --unit-shard it runs, its PATCH_BROWSER_SHARD, and whether the
@@ -17,9 +17,13 @@
 // packages: a lockfile bump, the root tsconfig or a vitest config "affects"
 // nothing by its reckoning. So any change outside packages/ and apps/ that is
 // not plain documentation runs every package. Main always runs everything.
+//
+// The browser slices come first: they are the longest, so they take the first
+// free runners and the short unit slices fill in around them.
 
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { BROWSER_GATE_PATHS } from './deploy-scope.mjs';
 
 // The suites big enough to want runners of their own, and how many each is split over by vitest
 // --shard, so that every slice's tests take about four minutes; the rest share one runner.
@@ -42,6 +46,14 @@ export function forcesAll(changedFiles) {
   );
 }
 
+/** Can this diff change what the browser layer reports? */
+export function reachesBrowser(changedFiles) {
+  return (
+    forcesAll(changedFiles) ||
+    changedFiles.some((f) => BROWSER_GATE_PATHS.some((p) => f.startsWith(p)))
+  );
+}
+
 /** Split the packages to test into runner-sized groups: {name, packages, shards, system}. */
 export function buckets(packages) {
   const own = Object.keys(OWN_RUNNERS).filter((p) => packages.includes(p));
@@ -52,33 +64,14 @@ export function buckets(packages) {
   ];
 }
 
-// The browser layer on one runner took about an hour.
-export const BROWSER_SHARDS = 4;
+// The browser layer is about 28 minutes of tests plus 3 minutes of setup per runner. Eight
+// shards end level with the longest unit slice, and with the eleven other slices and the Mac
+// first run fill the 20 runners GitHub gives a free account.
+export const BROWSER_SHARDS = 8;
 
-/** The matrix: the cheap layers, the unit buckets, and on main the browser shards. */
+/** The matrix: the browser shards if asked for, the cheap layers and the unit buckets. */
 export function slices(packages, { browser }) {
-  const out = [
-    {
-      name: 'checks',
-      layers: 'lint,types,mock,personal,scripts',
-      packages: '',
-      shard: '',
-      unitShard: '',
-      system: false,
-    },
-  ];
-  for (const b of buckets(packages)) {
-    for (let i = 1; i <= b.shards; i++) {
-      out.push({
-        name: b.shards === 1 ? `unit ${b.name}` : `unit ${b.name} ${i}/${b.shards}`,
-        layers: 'unit',
-        packages: b.packages,
-        shard: '',
-        unitShard: b.shards === 1 ? '' : `${i}/${b.shards}`,
-        system: b.system,
-      });
-    }
-  }
+  const out = [];
   if (browser) {
     for (let i = 1; i <= BROWSER_SHARDS; i++) {
       const shard = `${i}/${BROWSER_SHARDS}`;
@@ -89,6 +82,28 @@ export function slices(packages, { browser }) {
         shard,
         unitShard: '',
         system: true,
+      });
+    }
+  }
+  out.push(
+    {
+      name: 'checks',
+      layers: 'lint,types,mock,personal,scripts',
+      packages: '',
+      shard: '',
+      unitShard: '',
+      system: false,
+    },
+  );
+  for (const b of buckets(packages)) {
+    for (let i = 1; i <= b.shards; i++) {
+      out.push({
+        name: b.shards === 1 ? `unit ${b.name}` : `unit ${b.name} ${i}/${b.shards}`,
+        layers: 'unit',
+        packages: b.packages,
+        shard: '',
+        unitShard: b.shards === 1 ? '' : `${i}/${b.shards}`,
+        system: b.system,
       });
     }
   }
@@ -114,6 +129,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
 
   let packages;
   let why;
+  let browser = true;
   if (all) {
     packages = turboLs([]);
     why = 'all packages (--all)';
@@ -133,7 +149,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       packages = turboLs(['--affected'], { TURBO_SCM_BASE: base });
       why = `affected by ${changed.length} changed file(s)`;
     }
+    browser = reachesBrowser(changed);
   }
-  console.error(`ci-plan: ${why}: ${packages.join(', ') || 'none'}`);
-  console.log(JSON.stringify(slices(packages, { browser: all })));
+  console.error(`ci-plan: ${why}: ${packages.join(', ') || 'none'}; browser layer: ${browser}`);
+  console.log(JSON.stringify(slices(packages, { browser })));
 }

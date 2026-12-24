@@ -59,9 +59,9 @@ permissions:
   contents: read
 
 # One release runs at a time and is never cancelled. Of the green test runs
-# that finish meanwhile only the newest waits (GitHub replaces a waiting run
-# with a newer one), so the release that follows is always for the newest
-# tested commit and everything in between is collapsed into it.
+# that finish meanwhile only the last to finish waits (GitHub replaces a waiting
+# run with a newer one), and everything in between is collapsed into it; if
+# that is an older commit than the one just released, `newest` skips it.
 #
 # A test run that was cancelled or failed also starts this workflow (the gate
 # skips it). Those runs take a group of their own, so they cannot replace a
@@ -77,18 +77,17 @@ concurrency:
         && 'release' || format('release-skipped-{0}', github.run_id) }}
   cancel-in-progress: false
 
-# The commit being released: the one whose tests passed (a workflow_run
-# workflow runs from the default branch, so github.sha is not it).
-env:
-  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-
 jobs:
   # The tests are their own workflow (test.yml). This workflow starts when a
   # test run on main finishes green, so it only ever builds a commit whose full
   # gate has passed, and never waits on a test run. A red or cancelled run
   # starts nothing. A manual dispatch builds the branch it is run on.
-  gate:
-    name: tested commit
+  #
+  # Main's test runs overlap and can finish out of order, so a release builds
+  # the newest commit on main whose tests passed, not the commit of the run
+  # that started it. A commit already published, or contained in a newer
+  # release, is not built again.
+  pick:
     if: >-
       github.repository == 'patch-hq/patch' &&
       (github.event_name == 'workflow_dispatch' ||
@@ -96,9 +95,58 @@ jobs:
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+      release: ${{ steps.pick.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            printf 'sha=%s\nrelease=true\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha')
+          release=true
+          tag=$(git tag -l 'dev-*' --sort=-v:refname | head -1)
+          if [ -n "$tag" ]; then
+            tagged=$(git rev-parse "$tag^{commit}")
+            if [ "$sha" = "$tagged" ]; then
+              # Tagged but not published is a release that failed: build it again.
+              if out=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName 2>&1); then
+                release=false
+              elif ! grep -q 'release not found' <<<"$out"; then
+                echo "$out" >&2
+                exit 1
+              fi
+            elif git merge-base --is-ancestor "$sha" "$tagged"; then
+              release=false
+            fi
+          fi
+          echo "newest tested commit $sha; newest tag ${tag:-none}; release: $release"
+          printf 'sha=%s\nrelease=%s\n' "$sha" "$release" >> "$GITHUB_OUTPUT"
+
+  gate:
+    name: tested commit
+    needs: [pick]
+    if: needs.pick.outputs.release == 'true'
+    runs-on: ubuntu-latest
     # For the tag alone: this job checks out, reads the version and pushes it.
     permissions:
       contents: write
+    env:
+      RELEASE_SHA: ${{ needs.pick.outputs.sha }}
+    outputs:
+      sha: ${{ needs.pick.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -114,6 +162,8 @@ jobs:
   server:
     needs: [gate]
     if: github.repository == 'patch-hq/patch'
+    env:
+      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -172,6 +222,8 @@ jobs:
   host:
     needs: [gate]
     if: github.repository == 'patch-hq/patch'
+    env:
+      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -221,6 +273,8 @@ jobs:
   android:
     needs: [gate]
     if: github.repository == 'patch-hq/patch'
+    env:
+      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     outputs:
       apk: ${{ steps.build.outputs.apk }}
@@ -343,6 +397,8 @@ jobs:
   tv:
     needs: [gate]
     if: github.repository == 'patch-hq/patch'
+    env:
+      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -430,6 +486,8 @@ jobs:
   mac:
     needs: [gate]
     if: github.repository == 'patch-hq/patch' && !(inputs.rehearsal && inputs.without_mac)
+    env:
+      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     # Builds the host and the app unsigned: this job runs dependency code, so it
     # holds no certificate. `mac-sign` signs what it uploads.
@@ -562,7 +620,9 @@ jobs:
   # The only job that holds the Developer ID certificate and the Apple key. It
   # installs nothing and runs one script, which uses Node and Apple's tools only.
   mac-sign:
-    needs: [mac]
+    needs: [gate, mac]
+    env:
+      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: macos-15
     permissions:
       contents: read
@@ -635,7 +695,9 @@ jobs:
 
   # Runs what mac-sign made, with no secrets: the release waits for it.
   mac-verify:
-    needs: [mac, mac-sign]
+    needs: [gate, mac, mac-sign]
+    env:
+      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: macos-15
     permissions:
       contents: read
@@ -778,6 +840,8 @@ jobs:
   linux-desktop:
     if: github.repository == 'patch-hq/patch'
     needs: [gate, host]
+    env:
+      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     # Reads the previous release, to carry the last app build forward.
     permissions:
@@ -895,6 +959,8 @@ jobs:
   mobile-update:
     needs: [gate]
     if: github.repository == 'patch-hq/patch'
+    env:
+      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -934,6 +1000,8 @@ jobs:
   relay:
     if: github.repository == 'patch-hq/patch' && !inputs.rehearsal && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
     needs: [gate, proof]
+    env:
+      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     # Reads the releases, to find the commit the relay was last deployed from.
     permissions:
@@ -1038,6 +1106,8 @@ jobs:
         tv,
         mobile-update,
       ]
+    env:
+      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
