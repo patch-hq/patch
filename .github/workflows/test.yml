@@ -10,9 +10,7 @@
 #   push to main  the release gate: everything above for every package, plus
 #                 the desktop app's first run on a Mac (desktop-first-run.yml).
 #                 release.yml publishes a commit only when this run is green,
-#                 so a failure here stops the release, not the merges. A first
-#                 run GitHub never found a Mac for has tested nothing and fails
-#                 nothing: it is reported, not gated.
+#                 so a failure here stops the release, not the merges.
 #
 # PRs merge as soon as their own check is green, with no merge queue: a queue
 # re-ran the full gate once per PR and could build only three at a time, so a
@@ -79,6 +77,9 @@ jobs:
     runs-on: ubuntu-latest
     # No max-parallel: the account's 20 runners are the only limit, and jobs
     # take them in matrix order, browser shards first.
+    permissions:
+      contents: read
+      issues: write
     strategy:
       fail-fast: false
       matrix:
@@ -111,7 +112,12 @@ jobs:
           echo 'sig == 9' | sudo tee "$T/events/signal/signal_generate/filter" >/dev/null
           echo 1 | sudo tee "$T/events/signal/signal_generate/enable" >/dev/null
           nohup sudo sh -c "cat $T/trace_pipe" > /tmp/sigtrace.log 2>&1 &
+      # On main a slice that fails runs again at once, on the same runner. Green
+      # the second time means a test there is unreliable: the slice passes and
+      # an issue records it to be fixed. Red twice is a real failure. A PR's
+      # slice runs once.
       - name: The gate
+        id: gate
         timeout-minutes: 60
         env:
           PATCH_RUN_BROWSER_GATE: ${{ matrix.slice.shard != '' && '1' || '0' }}
@@ -129,14 +135,30 @@ jobs:
           [ -z "$UNIT_SHARD" ] || args+=(--unit-shard="$UNIT_SHARD")
           # The host's browser tests drive a headed Chromium on Xvfb, and its Codex
           # tests keep credentials in the native keyring (Secret Service over D-Bus).
-          if [ "$SYSTEM" = true ]; then
-            dbus-run-session -- bash -euo pipefail -c '
-              printf "ci" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-              node scripts/verify.mjs "$@"
-            ' _ "${args[@]}"
-          else
-            node scripts/verify.mjs "${args[@]}"
-          fi
+          gate() {
+            if [ "$SYSTEM" = true ]; then
+              dbus-run-session -- bash -euo pipefail -c '
+                printf "ci" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+                node scripts/verify.mjs "$@"
+              ' _ "${args[@]}"
+            else
+              node scripts/verify.mjs "${args[@]}"
+            fi
+          }
+          gate && exit 0
+          [ "$GITHUB_EVENT_NAME" = push ] || exit 1
+          echo "::warning::${{ matrix.slice.name }} failed; running it again to tell an unreliable test from a real failure"
+          gate
+          echo unreliable=true >> "$GITHUB_OUTPUT"
+      - name: Record an unreliable test
+        if: steps.gate.outputs.unreliable == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: 'Unreliable test on main: ${{ matrix.slice.name }}'
+        run: |
+          body="${{ matrix.slice.name }} failed and then passed on the same commit (${{ github.sha }}). The first attempt's failures are in this job's log, before the warning: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          open=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title --jq ".[] | select(.title == env.TITLE) | .number" | head -n 1)
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$body"; else gh issue create --title "$TITLE" --body "$body"; fi
       # A test run must not rewrite committed files (a stray expo prebuild once
       # regenerated apps/mobile/android/ mid-run).
       - name: Tree is unchanged by the run
@@ -202,31 +224,18 @@ jobs:
     uses: ./.github/workflows/desktop-first-run.yml
 
   # The one check that branch protection and release.yml look at: green only
-  # when the plan and every slice are, and on main the first run too, unless no
-  # Mac was ever assigned to it (macOS capacity): that job ran nothing, so it
-  # is reported rather than gated. Reports on forks too, where the plan is
-  # skipped, so it is failed rather than absent there.
+  # when every job it needs is, the first run counting on main alone. It agrees
+  # with the run's own conclusion, which is what starts release.yml. Reports on
+  # forks too, where the plan is skipped, so it is failed rather than absent there.
   tests:
     needs: [plan, verify, tv, first-run, root-install]
     if: always()
     runs-on: ubuntu-latest
-    permissions:
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - run: |
           test "${{ needs.plan.result }}" = success || { echo "plan: ${{ needs.plan.result }}" >&2; exit 1; }
           test "${{ needs.verify.result }}" = success || { echo "verify: ${{ needs.verify.result }}" >&2; exit 1; }
           test "${{ needs.tv.result }}" = success || { echo "tv: ${{ needs.tv.result }}" >&2; exit 1; }
+          test "${{ needs.root-install.result }}" = success || { echo "root-install: ${{ needs.root-install.result }}" >&2; exit 1; }
           expected=${{ github.event_name == 'pull_request' && 'skipped' || 'success' }}
-          result=${{ needs.first-run.result }}
-          if [ "$result" = cancelled ] || [ "$result" = abandoned ]; then
-            runner=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
-              --jq '.jobs[] | select(.name == "first-run / first-run") | .runner_id')
-            if [ "$runner" = 0 ]; then
-              echo "::warning::first-run: no macOS runner was assigned, so this commit has no first-run result"
-              result=$expected
-            fi
-          fi
-          test "$result" = "$expected" || { echo "first-run: $result" >&2; exit 1; }
+          test "${{ needs.first-run.result }}" = "$expected" || { echo "first-run: ${{ needs.first-run.result }}" >&2; exit 1; }
