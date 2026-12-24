@@ -32,13 +32,15 @@ import {
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import * as dictationModule from '../src/lib/dictation';
 import {
+  outbox,
   useChatStore,
   useModelSwitchStore,
   usePresenceStore,
   useComposerDraftStore,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { captureSends } from './testUtils/outbox';
+import { captureSends, resetOutbox } from './testUtils/outbox';
+import { laneOf } from '@patch/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { compactModelLabel } from '@patch/wire';
 import { lightColors } from '../src/lib/theme';
@@ -655,12 +657,17 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
     expect(queryHost(r.root, byLabel('Send message'))).not.toBeNull();
   });
 
-  it('with the link down Stop is visibly unavailable rather than a dead tap', () => {
-    seed({ chatStatus: { state: 'running', since: 0 } });
+  it('with the link down Stop is held for the turn on screen', async () => {
+    seed({ chatStatus: { state: 'running', since: 0, turnId: 't1' } });
     usePresenceStore.setState({ connection: 'offline' });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     const stop = findHost(r.root, byTestId('composer-stop'));
-    expect(stop.props['accessibilityLabel']).toBe('Stop needs a connection');
+    actSync(() => stop.props['onPress']());
+    await flushMicrotasks();
+    expect(outbox.list().filter((e) => laneOf(e) === 'c1/stop')).toMatchObject([
+      { name: 'chat.stop', body: { chatId: 'c1', turnId: 't1' } },
+    ]);
+    resetOutbox();
   });
 });
 
