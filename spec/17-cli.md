@@ -77,7 +77,7 @@ patch chats history <id> [--limit N]      # print the chat's transcript, read fr
 patch chats attach <id>                   # reattach to a live chat's TUI
 patch chats resume [<id>]                 # reopen the most recent chat's TUI, or the one named
 patch chats stop <id>                     # stop a chat
-patch chats resume-now <id>              # re-send a paused turn now instead of waiting for the reset, or say nothing was waiting
+patch chats resume-now <id>              # re-send a paused turn now instead of waiting for the reset, or say nothing was waiting on its main branch
 patch chats continue <id>                 # continue a failed turn (12-error-and-offline.md § Continue)
 patch chats account <id> [<accountId>]    # lock the chat to an account; no account returns it to Automatic (10-auth.md § Choosing an account)
 patch chats archive <id>                  # archive a chat (UI hides; its record stays on the server)

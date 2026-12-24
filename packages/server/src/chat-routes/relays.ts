@@ -154,32 +154,32 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
   // read from the chat's status.
   app.post(
     '/api/chats/:id/resume-now',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+    called<{ Params: { id: string } }>(async (req, reply, caller) => {
       const chatId = req.params.id;
-      const row = await knownChat(deps, reply, chatId);
+      const row = await chatToChange(deps, req, reply, caller, chatId);
       if (!row) return reply;
       const status = row.chatStatus;
       const resumed = status?.state === 'paused' || status?.limit !== undefined;
       if (!deps.hostLink.isOnline(row.hostId)) {
         return reply.code(503).send(deps.refuseAway(row.hostId));
       }
-      deps.hostLink.send(auth.surfaceId, { type: 'chat.resume_now_request', chatId });
+      deps.hostLink.send(senderOf(caller), { type: 'chat.resume_now_request', chatId });
       return reply.code(200).send({ ok: true, resumed });
     }),
   );
   app.post(
     '/api/chats/:id/model',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+    called<{ Params: { id: string } }>(async (req, reply, caller) => {
       const body = ModelBody.safeParse(req.body);
       if (!body.success) {
         return reply.code(400).send({ error: 'invalid body', issues: body.error.issues });
       }
       const chatId = req.params.id;
-      const row = await knownChat(deps, reply, chatId);
+      const row = await chatToChange(deps, req, reply, caller, chatId);
       if (!row) return reply;
       const { model } = body.data;
       const change = (): void => {
-        deps.hostLink.send(auth.surfaceId, { type: 'chat.model_request', chatId, model });
+        deps.hostLink.send(senderOf(caller), { type: 'chat.model_request', chatId, model });
       };
       // Kept for a host that is away, which decides when it is back.
       if (!deps.hostLink.isOnline(row.hostId)) {

@@ -416,7 +416,8 @@ describe('a host through its link', () => {
 describe('a host changing chats', () => {
   let rig: Rig;
   beforeAll(async () => {
-    rig = await callerRig();
+    // Nobody plays the host here, so its answer to a model change is not waited for.
+    rig = await callerRig({ hostAnswerWaitMs: 10 });
     await rig.host('host-a');
     await rig.host('host-b');
   });
@@ -441,13 +442,22 @@ describe('a host changing chats', () => {
       ['rename', { name: 'New' }],
       ['move', { hostId: 'host-a', folder: '/tmp/other' }],
       ['artifacts/archive', { artifactIds: ['a1'], archived: true }],
+      ['resume-now', undefined],
+      ['continue-turn', undefined],
+      ['model', { model: 'claude-x' }],
     ] as const;
+    /** What reached a host for the chat, of any kind. */
+    const asked = () =>
+      rig.hostLink.sent.filter((s) => (s.event as { chatId?: string }).chatId === 'on-b').length;
     for (const [action, body] of changes) {
       const path = `/api/chats/on-b/${action}`;
+      const before = asked();
       const refused = await rig.bridge('host-a', 'POST', path, body);
       expect(refused.status, action).toBe(403);
+      expect(asked(), action).toBe(before);
       for (const hostId of ['host-b', 'host-c']) {
         const allowed = await rig.bridge(hostId, 'POST', path, body);
+        expect(allowed.status, `${hostId} ${action}`).not.toBe(500);
         expect(allowed.status, `${hostId} ${action}`).not.toBe(403);
       }
     }

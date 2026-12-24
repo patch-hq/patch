@@ -290,7 +290,7 @@ export function registerChatsCommands(program: Command): void {
             ? await t.call(chatResumeNow, { params: { id } })
             : await t.post<{ ok: true; resumed?: boolean }>(`/api/chats/${id}/resume-now`);
         if (opts.json) emitJson(res);
-        else emitText(res.resumed === false ? 'nothing parked' : 'resumed');
+        else emitText(res.resumed === false ? 'nothing was waiting on the main branch' : 'resumed');
       });
     });
 
