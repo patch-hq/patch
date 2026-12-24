@@ -1,15 +1,17 @@
 import type { JSX } from 'react';
-import { permissionModesFor, type PermissionMode } from '@patch/wire';
+import { errorCopy, permissionModesFor, type PermissionMode } from '@patch/wire';
 import {
   ApprovalIcon,
   PERMISSION_MODES,
   approvalDescription,
   approvalWord,
 } from '../../lib/approvalModes.js';
-import { useChatStore, usePresenceStore, changeNow } from '@patch/client';
+import { useChatStore, usePendingSetting, changeNow } from '@patch/client';
+import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
+import { useUiStore } from '../../stores/uiStore.js';
 import { PopupSelect } from '../PopupSelect.js';
 
-/** The approval mode the chat's next turn will use, as the host resolved it. Disabled offline. */
+/** The approval mode the chat's next turn will use, as the host resolved it; a pick made offline reads as picked until it is sent. */
 export function PermissionControl({
   chatId,
   iconSize,
@@ -17,8 +19,17 @@ export function PermissionControl({
   chatId: string;
   iconSize: number;
 }): JSX.Element {
-  const offline = usePresenceStore((s) => s.connection) !== 'connected';
-  const mode = useChatStore((s) => s.chats[chatId]?.permissionMode);
+  const pushError = useUiStore((s) => s.pushError);
+  const chatMode = useChatStore((s) => s.chats[chatId]?.permissionMode);
+  const pending = usePendingSetting<PermissionMode | undefined>({
+    chatId,
+    name: 'chat.settings',
+    valueOf: (b: { permissionMode?: PermissionMode }) => b.permissionMode,
+    settled: (value) => chatMode === value,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    onFail: () => pushError(errorCopy.title('modeNotSwitched')),
+  });
+  const mode = pending.shown(chatMode);
   const model = useChatStore((s) => s.chats[chatId]?.model);
   // `auto` silently becomes `default` on a model that can't run it, so only offer what the model honours (plus the current mode).
   const offered = model == null ? PERMISSION_MODES : permissionModesFor(model);
@@ -31,7 +42,7 @@ export function PermissionControl({
       triggerLabel={mode === undefined ? 'Approval' : approvalWord(mode)}
       danger={mode === 'bypassPermissions'}
       value={mode ?? ''}
-      disabled={offline}
+      pending={pending.pending}
       onChange={(v) => {
         changeNow('chat.settings', { chatId, permissionMode: v as PermissionMode });
       }}

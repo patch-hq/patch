@@ -14,7 +14,7 @@ import { type JSX } from 'react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { Brain } from 'lucide-react';
 import { type EffortLevel, modelSupportsEffort, errorCopy } from '@patch/wire';
-import { useHostName, isRunning, useChatStore, usePendingConfirm, changeNow } from '@patch/client';
+import { useHostName, isRunning, useChatStore, usePendingSetting, changeNow } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { MenuButton } from './MenuButton.js';
 
@@ -39,7 +39,10 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
   const hostLabel = useHostName(row.hostId);
   // spec/04 § Effort — held as pending until the host confirms it on `chat.state`.
-  const pending = usePendingConfirm<EffortLevel | null>({
+  const pending = usePendingSetting<EffortLevel | null>({
+    chatId,
+    name: 'chat.effort',
+    valueOf: (b: { effort: EffortLevel | null }) => b.effort,
     settled: (value) => row.effort === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
     onFail: () =>
@@ -56,7 +59,6 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
     // host has acknowledged the first must still send, even though the store
     // has not moved off the original value yet.
     if (effort === current) return;
-    pending.request(effort);
     changeNow('chat.effort', { chatId: row.chatId, effort });
   }
 

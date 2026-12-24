@@ -214,7 +214,7 @@ describe('composer model selector', () => {
     expect(screen.getByTestId('chat-model').className).not.toContain('is-pending');
   });
 
-  it('says so out loud when the host never confirms, naming the host', () => {
+  it('says so out loud when the host never confirms, naming the host', async () => {
     // A host too old to know `chat.model_request` rejects the frame outright
     // and answers nothing. NO FALLBACK: the pill must not sit there reading a
     // model the chat is not on.
@@ -235,9 +235,9 @@ describe('composer model selector', () => {
     render(row());
     fireEvent.click(screen.getByTestId('chat-model'));
     fireEvent.click(screen.getByTestId('model-option-claude-opus-4-1'));
-    act(() => {
-      vi.advanceTimersByTime(9000);
-    });
+    // The server takes it first; only the wait for the host's `chat.state` is timed.
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await act(() => vi.advanceTimersByTimeAsync(9000));
     const toasts = useUiStore.getState().errors.map((t) => toastText(t));
     expect(toasts.some((m) => m.includes('Mac') && /not switched/i.test(m))).toBe(true);
     // …and the pill goes back to the model the chat is actually running.
