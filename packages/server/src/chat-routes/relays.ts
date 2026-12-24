@@ -15,7 +15,7 @@ import {
 import type { ChatSummary } from '@patch/wire';
 import { senderOf } from '../caller/caller.js';
 import { called } from '../http/authed.js';
-import { chatToChange } from './shared.js';
+import { chatToChange, knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 /** How long a host is given to say what came of a change. */
@@ -150,13 +150,17 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
     path: '/api/chats/:id/stop',
     frame: (chatId) => ({ type: 'chat.stop_request', chatId }),
   });
+  // resume-now and model take a host asking for another host's chat (`knownChat`, not `chatToChange`): a
+  // person at one computer's terminal reaches a chat on any. The asking host refuses an agent this
+  // (`onOwner` and `/server-api` in its control socket), since the server cannot tell which chat asked.
+  //
   // Runs a usage-limit-parked chat's turn now. The host does not answer, so whether one was waiting is
   // read from the chat's status.
   app.post(
     '/api/chats/:id/resume-now',
     called<{ Params: { id: string } }>(async (req, reply, caller) => {
       const chatId = req.params.id;
-      const row = await chatToChange(deps, req, reply, caller, chatId);
+      const row = await knownChat(deps, reply, chatId);
       if (!row) return reply;
       const status = row.chatStatus;
       const resumed = status?.state === 'paused' || status?.limit !== undefined;
@@ -175,7 +179,7 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
         return reply.code(400).send({ error: 'invalid body', issues: body.error.issues });
       }
       const chatId = req.params.id;
-      const row = await chatToChange(deps, req, reply, caller, chatId);
+      const row = await knownChat(deps, reply, chatId);
       if (!row) return reply;
       const { model } = body.data;
       const change = (): void => {

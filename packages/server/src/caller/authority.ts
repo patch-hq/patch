@@ -5,6 +5,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AUTH_CLOSE_REASONS, VOICE_APP_FORBIDDEN, needsPerson } from '@patch/wire';
 import { signedIn } from '../edge/index.js';
+import { handlerTakesHost } from '../http/authed.js';
 import { routeOf } from '../logging.js';
 import type { Registry } from '../registry.js';
 import { deriveCaller, InternalCallers, isHostSide, isVoiceOnly, type Caller } from './caller.js';
@@ -65,13 +66,29 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
 export function registerCallerAuthority(app: FastifyInstance, registry: Registry): InternalCallers {
   const internal = new InternalCallers();
   const seen = new Set<string>();
+  const takesNoHost = new Set<string>();
   registered.set(app, seen);
 
   app.decorateRequest('caller');
   app.addHook('onRoute', (route) => {
-    for (const method of [route.method].flat()) seen.add(routeKey(method, route.url));
+    for (const method of [route.method].flat()) {
+      const key = routeKey(method, route.url);
+      seen.add(key);
+      if (handlerTakesHost(route.handler) === false) takesNoHost.add(key);
+    }
   });
   app.addHook('onReady', async () => {
+    const refusing = [...takesNoHost].filter((key) => {
+      const [method, route] = key.split(' ') as [string, string];
+      const access = accessOf(method, route);
+      return access !== undefined && access !== 'public' && access.includes('host');
+    });
+    if (refusing.length > 0) {
+      throw new Error(
+        `packages/server/src/caller/routes.ts admits a host to ${refusing.join(', ')}, whose handler takes none: ` +
+          'write it with `called` or `hostAuthed`, or take `host` out of its line.',
+      );
+    }
     const unlisted = [...seen].filter((key) => {
       const [method, route] = key.split(' ') as [string, string];
       return accessOf(method, route) === undefined;

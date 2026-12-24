@@ -17,8 +17,9 @@ import {
   routeKey,
 } from '../src/caller/authority.js';
 import { ROUTES } from '../src/caller/routes.js';
-import { authed } from '../src/http/authed.js';
+import { authed, called, hostAuthed } from '../src/http/authed.js';
 import { callerRig } from './helpers/caller-rig.js';
+import { hostSnapshot } from './support/turn-facts.js';
 
 type Rig = Awaited<ReturnType<typeof callerRig>>;
 type Headers = { authorization: string };
@@ -48,6 +49,19 @@ describe('the route table', () => {
         "Add `'GET /api/another': [...]` to packages/server/src/caller/routes.ts. " +
         "Add `'PUT /api/another': [...]` to packages/server/src/caller/routes.ts.",
     );
+  });
+
+  it('refuses to start a server whose table admits a host its handler does not take', async () => {
+    const start = async (handler: ReturnType<typeof authed>) => {
+      const app = Fastify();
+      registerCallerAuthority(app, rig.registry);
+      app.get('/api/hosts', handler);
+      await app.ready();
+    };
+    await expect(start(authed(rig.registry, () => ({})))).rejects.toThrow(
+      'admits a host to GET /api/hosts, whose handler takes none',
+    );
+    await expect(start(called(() => ({})))).resolves.toBeUndefined();
   });
 
   it('a `/*` entry covers the routes beneath it, and nothing covers the whole server', () => {
@@ -212,18 +226,18 @@ describe('each kind of caller', () => {
   it('a route whose handler does not take the caller the table admits fails loudly', async () => {
     const app = Fastify();
     registerCallerAuthority(app, rig.registry);
-    // The table opens this to hosts; a handler written for surfaces only is a mismatch.
+    // The table opens this to surfaces too; a handler written for hosts only is a mismatch.
     app.get(
       '/api/hosts',
-      authed(rig.registry, async () => ({ ok: true })),
+      hostAuthed(rig.registry, async () => ({ ok: true })),
     );
     const res = await app.inject({
       method: 'GET',
       url: '/api/hosts',
-      headers: await rig.host('host-b'),
+      headers: await rig.surface('web'),
     });
     expect(res.statusCode).toBe(500);
-    expect(res.json().message).toContain('GET /api/hosts was reached by a host caller');
+    expect(res.json().message).toContain('GET /api/hosts was reached by a surface caller');
   });
 });
 
@@ -442,9 +456,6 @@ describe('a host changing chats', () => {
       ['rename', { name: 'New' }],
       ['move', { hostId: 'host-a', folder: '/tmp/other' }],
       ['artifacts/archive', { artifactIds: ['a1'], archived: true }],
-      ['resume-now', undefined],
-      ['continue-turn', undefined],
-      ['model', { model: 'claude-x' }],
     ] as const;
     /** What reached a host for the chat, of any kind. */
     const asked = () =>
@@ -460,6 +471,35 @@ describe('a host changing chats', () => {
         expect(allowed.status, `${hostId} ${action}`).not.toBe(500);
         expect(allowed.status, `${hostId} ${action}`).not.toBe(403);
       }
+    }
+  });
+});
+
+describe('a person at one computer, on a chat on another', () => {
+  it('resumes it, continues it and changes its model, asking its own host and no other', async () => {
+    const rig = await callerRig({ hostAnswerWaitMs: 10 });
+    try {
+      for (const id of ['host-a', 'host-b']) await rig.host(id);
+      rig.hostLink.addOnlineHost('host-b');
+      const from = (event: object) => rig.hostLink.emit(event as WireEvent, 'host-b');
+      await from({ type: 'chat.spawned', hostId: 'host-b', chatId: 'on-b', folder: '/tmp/chat' });
+      const failed = { failed: { code: 'sdk_error', message: 'failed' } };
+      await from(hostSnapshot('on-b', failed, 'host-b'));
+      for (const [action, body, frame, status] of [
+        ['resume-now', undefined, 'chat.resume_now_request', 200],
+        ['continue-turn', undefined, 'chat.continue_request', 200],
+        // Nobody plays host-b, so its answer never comes; what it was asked is what matters here.
+        ['model', { model: 'claude-x' }, 'chat.model_request', 504],
+      ] as const) {
+        const res = await rig.bridge('host-a', 'POST', `/api/chats/on-b/${action}`, body);
+        expect(res.status, action).toBe(status);
+        // `send` routes by the chat, so only its own host is asked.
+        const asked = rig.hostLink.sent.filter((s) => s.event.type === frame);
+        expect(asked, action).toMatchObject([{ event: { chatId: 'on-b' } }]);
+        expect(asked[0]!.hostId, action).toBeUndefined();
+      }
+    } finally {
+      await rig.close();
     }
   });
 });

@@ -239,7 +239,7 @@ export class CallSwitcher {
         { callId, chatId, hostId: target.hostId, answered: answer.record.chatId },
         'calls: the host answered for another call or chat',
       );
-      if (from.hostId !== target.hostId) d.calls.release(target.hostId, callId);
+      if (from.hostId !== target.hostId) d.calls.giveUp(target.hostId, callId);
       return refused(
         'internal',
         'The computer answered for another call, so it stays where it is.',

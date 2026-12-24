@@ -79,6 +79,25 @@ export function hostOnly(req: FastifyRequest): void {
   }
 }
 
+/** What only a person asks of a chat on another host: the server cannot tell which chat is asking. */
+const PERSONS_CHAT_ACTIONS: ReadonlySet<string> = new Set(['resume-now', 'continue-turn', 'model']);
+
+/** Whether a server path is one of those, read as the server will read it: dots resolved, escapes decoded. */
+export function isPersonsChatAction(path: string): boolean {
+  let segments: string[];
+  try {
+    segments = new URL(path, 'http://server').pathname
+      .split(';')[0]!
+      .split('/')
+      .map((s) => decodeURIComponent(s));
+  } catch {
+    // Not a path the server could match either; a person is told so by the server.
+    return true;
+  }
+  const [, api, chats, , action] = segments;
+  return api === 'api' && chats === 'chats' && PERSONS_CHAT_ACTIONS.has(action ?? '');
+}
+
 /**
  * Refuses a chat while `agentsControlChats` is off, on a route that acts with this host's whole
  * authority on the account rather than on one chat.

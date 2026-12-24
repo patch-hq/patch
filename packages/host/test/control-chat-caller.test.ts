@@ -202,6 +202,46 @@ describe('the relay of a REST call to the server', () => {
   });
 });
 
+describe('resuming, continuing or changing the model of a chat on another host', () => {
+  const ACTIONS: Array<[action: string, body: object]> = [
+    ['resume-now', {}],
+    ['continue-turn', {}],
+    ['model', { model: 'm' }],
+  ];
+
+  it.each(ACTIONS)('%s is a person’s to ask, whatever a chat reaches', async (action, body) => {
+    for (const switchOn of [true, false]) {
+      const t = await setup(switchOn);
+      const res = await t.call(chatAuth(t.me), 'POST', `/chats/elsewhere/${action}`, body);
+      expect(res.statusCode).toBe(403);
+      // With the switch off the chat is refused before it is told whether that chat is here.
+      expect(res.json().error).toBe(switchOn ? 'host_only' : SWITCH_OFF);
+      expect(t.done).toEqual([]);
+      await t.call(HOST, 'POST', `/chats/elsewhere/${action}`, body);
+      expect(t.done).toEqual([`/api/chats/elsewhere/${action}`]);
+      await app?.close();
+      t.daemon.shutdown();
+    }
+  });
+
+  it.each([
+    '/api/chats/elsewhere/model',
+    '/api/chats/elsewhere/model?x=1',
+    '/api/chats/elsewhere/model;x',
+    '/api/chats/elsewhere/%6dodel',
+    '/api/%63hats/elsewhere/resume-now',
+    '/api/hosts/../chats/elsewhere/continue-turn',
+    '/api/hosts/%2e%2e/chats/elsewhere/continue-turn',
+    '/api/chats/%zz/model',
+  ])('a chat does not get there through the relay either: %s', async (path) => {
+    const t = await setup(true);
+    const res = await t.call(chatAuth(t.me), 'POST', '/server-api', { method: 'POST', path });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe('host_only');
+    expect(t.done).toEqual([]);
+  });
+});
+
 describe('jobs, called by a chat', () => {
   const ids = async (t: World, headers: Record<string, string>) =>
     ((await t.call(headers, 'GET', '/internal/jobs')).json().jobs as { id: string }[])

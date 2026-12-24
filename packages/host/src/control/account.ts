@@ -12,7 +12,7 @@ import {
   toolPrompts,
 } from '@patch/wire/control';
 import type { Daemon } from '../chatRunner.js';
-import { acrossAccount, hostOnly } from './caller.js';
+import { acrossAccount, hostOnly, isPersonsChatAction } from './caller.js';
 import { linkFailure, parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -54,6 +54,8 @@ export function registerAccount(app: FastifyInstance, kit: RouteKit, deps: Accou
   app.post('/server-api', async (req, reply) => {
     acrossAccount(req, deps.daemon);
     const body = parse(ServerApiBody, req.body);
+    // The same rule as the chat routes' own (`onOwner`), which this would otherwise go around.
+    if (isPersonsChatAction(body.path)) hostOnly(req);
     try {
       const ans = await deps.serverApi(body);
       return reply.code(ans.status).send(ans.body ?? '');
