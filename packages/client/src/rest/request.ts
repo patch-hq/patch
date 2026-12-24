@@ -3,7 +3,7 @@
 // until the link returns and goes again (`holdUntilReached`); the caller sees it fail only when the link proves
 // to be working, so the server is there and not answering.
 
-import { holdUntilReached, noAnswer, untilConnected } from './hold.js';
+import { holdUntilReached, noAnswer, untilConnected, watchConnection } from './hold.js';
 import { SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
 import {
   credentialPlatform,
@@ -115,6 +115,40 @@ function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<
     .finally(() => clearTimeout(timer));
 }
 
+/**
+ * A read is safe to send again, so one whose connection may be dead (`watchConnection`) is cut and sent again,
+ * body included. On a link that has not changed nothing cuts it, however long the server takes.
+ */
+async function attemptWatched<T>(
+  path: string,
+  init: RequestOptions,
+  consume: (res: Response) => Promise<T>,
+): Promise<T> {
+  for (;;) {
+    const abort = new AbortController();
+    const forward = (): void => abort.abort(init.signal!.reason);
+    if (init.signal?.aborted) forward();
+    else init.signal?.addEventListener('abort', forward, { once: true });
+    let cut = false;
+    const stop = watchConnection(() => {
+      cut = true;
+      abort.abort();
+    });
+    try {
+      const res = await attemptOnce(path, { ...init, signal: abort.signal });
+      return await consume(res).catch((e: unknown) => {
+        throw abort.signal.aborted ? e : noAnswer(e);
+      });
+    } catch (e) {
+      if (cut && !init.signal?.aborted) continue;
+      throw e;
+    } finally {
+      stop();
+      init.signal?.removeEventListener('abort', forward);
+    }
+  }
+}
+
 async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {
   const headers = new Headers(init.headers);
   const credential = credentialPlatform().load();
@@ -176,14 +210,29 @@ function renewing<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
+function send<T>(
+  path: string,
+  init: RequestOptions,
+  consume: (res: Response) => Promise<T>,
+): Promise<T> {
+  const read = (init.method ?? 'GET') === 'GET' && init.timeoutMs === undefined;
+  return renewing(
+    async () =>
+      read
+        ? holdUntilReached(() => attemptWatched(path, init, consume), init.signal)
+        : consume(await holdUntilReached(() => attempt(path, init), init.signal)),
+    init.signal,
+  );
+}
+
 /** The answer, its body unread, for a caller that wants bytes or a stream. */
 export function requestResponse(path: string, init: RequestOptions = {}): Promise<Response> {
-  return renewing(() => holdUntilReached(() => attempt(path, init), init.signal), init.signal);
+  return send(path, init, async (res) => res);
 }
 
 /** The answer's body, parsed as JSON (or the text it is). */
-export async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
-  return (await readBody(await requestResponse(path, init))) as T;
+export function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  return send(path, init, readBody) as Promise<T>;
 }
 
 /**

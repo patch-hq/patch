@@ -1,5 +1,5 @@
 import { createSignal } from '../connection/signal.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { networkChanged, usePresenceStore } from '../stores/presenceStore.js';
 
 /** A request got no answer while the socket still reads connected: the link has to prove itself now. */
 export const linkSuspect = createSignal<void>();
@@ -73,4 +73,21 @@ export async function holdUntilReached<T>(
       if ((await verdict) === 'answered') throw e;
     }
   }
+}
+
+/**
+ * Calls `cut` when the connection a read began on may be dead: the route changed, or the socket was replaced
+ * (the link came back after a loss), which leaves pooled connections of the old route dead. A launch's first
+ * greeting replaces nothing. Returns what stops the watch.
+ */
+export function watchConnection(cut: () => void): () => void {
+  const replaceable = usePresenceStore.getState().everConnected;
+  const stops = [
+    networkChanged.subscribe(cut),
+    usePresenceStore.subscribe((state, before) => {
+      if (replaceable && state.connection === 'connected' && before.connection !== 'connected')
+        cut();
+    }),
+  ];
+  return () => stops.forEach((stop) => stop());
 }

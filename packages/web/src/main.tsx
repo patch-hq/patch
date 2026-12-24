@@ -11,7 +11,8 @@ import { StrictMode, useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createQueryClient } from './lib/queryClient.js';
 import { AppShell } from './AppShell.js';
 import { SettingsGate } from './components/SettingsGate.js';
 import { AppErrorBoundary } from './components/AppErrorBoundary.js';
@@ -30,9 +31,7 @@ import { warmCallSounds } from './lib/callSound.js';
 import { warmMicDevices } from './lib/micCapture.js';
 import './index.css';
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
-});
+const queryClient = createQueryClient();
 
 import { clearRejectedReason, endRejectedSession, rejectedReason } from './lib/rejectedSession.js';
 
