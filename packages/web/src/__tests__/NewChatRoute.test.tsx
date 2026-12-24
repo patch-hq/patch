@@ -2202,11 +2202,20 @@ describe('/chats/new', () => {
   });
 
   it('surfaces a plain Error message (not an ApiError) from a failed chat creation', async () => {
-    // A network-level failure (fetch itself rejects) rather than a non-2xx
-    // JSON response — exercises the non-ApiError branch of the catch handler.
-    const fetchMock = vi.fn(async () => {
-      throw new Error('network is down');
-    });
+    // An answer whose body cannot be read rather than a non-2xx JSON response —
+    // exercises the non-ApiError branch of the catch handler. (A rejected
+    // fetch is a request with no answer: it is held, not failed.)
+    const fetchMock = vi.fn(
+      async () =>
+        ({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          text: async () => {
+            throw new Error('body lost');
+          },
+        }) as unknown as Response,
+    );
     vi.stubGlobal('fetch', fetchMock);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -2223,7 +2232,7 @@ describe('/chats/new', () => {
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
 
     await waitFor(() => {
-      expect(screen.getByTestId('error-toasts')).toHaveTextContent('network is down');
+      expect(screen.getByTestId('error-toasts')).toHaveTextContent('body lost');
     });
   });
 

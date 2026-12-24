@@ -583,15 +583,23 @@ describe('Composer', () => {
     it('shows a skills-fetch error in the dropdown instead of a silently empty list', async () => {
       vi.stubGlobal(
         'fetch',
-        vi.fn(async () => {
-          throw new Error('network down');
-        }),
+        vi.fn(
+          async () =>
+            ({
+              ok: true,
+              status: 200,
+              headers: new Headers(),
+              text: async () => {
+                throw new Error('body lost');
+              },
+            }) as unknown as Response,
+        ),
       );
       render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/x' } });
       await waitFor(() => {
-        expect(screen.getByTestId('composer-skill-error')).toHaveTextContent('network down');
+        expect(screen.getByTestId('composer-skill-error')).toHaveTextContent('body lost');
       });
     });
 
