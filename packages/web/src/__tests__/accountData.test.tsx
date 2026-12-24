@@ -191,6 +191,18 @@ describe('recordings kept in this browser', () => {
     );
   });
 
+  it('that cannot be counted are said, and the question is still asked', async () => {
+    const all = vi
+      .spyOn(recordingStore, 'all')
+      .mockRejectedValueOnce(new Error('storage unreadable'));
+    useUiStore.setState({ errors: [] });
+    expect(await signOutQuestion('It is removed.')).toBe(
+      'It is removed. The recordings on this device could not be counted.',
+    );
+    expect(JSON.stringify(useUiStore.getState().errors)).toContain('storage unreadable');
+    all.mockRestore();
+  });
+
   it('go with the account on sign-out', async () => {
     await keepRecording('r1');
     await forgetAccountOnDevice();
