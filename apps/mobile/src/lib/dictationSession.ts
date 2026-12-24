@@ -30,7 +30,7 @@ import {
 } from './dictation';
 import { readingOf, type Reading } from '@patch/wire/recording-pieces';
 import { MIN_UTTERANCE_MS, SAMPLE_RATE } from './dictationCapture';
-import { recordings } from './recordings';
+import { recordings, roomToRecord } from './recordings';
 import { landDictatedWords, wordSinkFor, type WordPlace } from './dictationWords';
 
 export interface DictationTarget {
@@ -369,6 +369,15 @@ function start(o: StartOptions): void {
     },
   );
   patch(id, { handle });
+  // Too little room to keep it: refused, and said, as soon as the phone has answered.
+  void roomToRecord().then(
+    (room) => {
+      if (room || store.getState().session?.id !== id) return;
+      cancel();
+      toast(errorCopy.title('noRoomToRecord'), 'Free some space on the phone and try again');
+    },
+    (e: Error) => toast(errorCopy.title('recordingFailed'), e),
+  );
 }
 
 /** End the recording and keep its words. */

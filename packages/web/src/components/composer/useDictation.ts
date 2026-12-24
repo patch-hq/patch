@@ -21,6 +21,7 @@ import { openFeatureSetup } from '../../lib/featureSetup.js';
 import { startLocalDictationPreview } from '../../lib/localDictationPreview.js';
 import { ownDictationEngine } from '../../lib/ownDictation.js';
 import { wavBlobToPcm16 } from '../../lib/pcmWav.js';
+import { roomToRecord } from '../../lib/recordingRoom.js';
 import { holdRecording } from '../../lib/recordingLock.js';
 import { resumeRecordings } from '../../lib/resumeRecordings.js';
 import { recordings } from '../../lib/recordings.js';
@@ -264,6 +265,10 @@ export function useDictation({
       let gave: (() => void) | undefined;
       try {
         const accountId = recordings.accountId();
+        if (!(await roomToRecord()))
+          throw new Error(
+            'Not enough space to record: free some space on this device and try again',
+          );
         const id = crypto.randomUUID();
         // Other pages of this browser leave a recording alone while this one holds its lock.
         held = holdRecording(id);
