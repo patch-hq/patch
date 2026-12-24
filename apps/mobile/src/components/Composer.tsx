@@ -136,6 +136,7 @@ export function Composer({
     onSent,
     link,
     micState: dictation.micState,
+    wordsHeld: dictation.wordsHeld,
     requestDictationSend: dictation.requestSend,
     chooseModel: settings.chooseModel,
   });
@@ -201,6 +202,7 @@ export function Composer({
           }
           clearLabel={dictModeOn ? 'Stop dictation mode' : 'Clear dictation'}
           since={dictation.since}
+          notice={dictation.notice}
         />
       ) : null}
       <View
