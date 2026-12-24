@@ -9,8 +9,13 @@ export const HAND_OVER_TIMEOUT_MS = 60_000;
 /** An uploaded attachment: the wire ref plus the relative URL to render it inline. */
 export type UploadedAttachment = AttachmentRef & { url: string };
 
+/** How much of one file has gone, 0 to 1. */
+export type UploadProgress = (fraction: number) => void;
+
 /** An attachment file: the original, and the downscaled copy the model reads when a downscale happened. */
 export interface AttachmentFile extends UploadFile {
+  /** The file's own key in its message: sending it again under the same key is the same attachment. */
+  key?: string;
   model?: UploadFile;
 }
 
@@ -50,6 +55,7 @@ export function uploadAttachmentTo(
   path: string,
   file: AttachmentFile,
   signal?: AbortSignal,
+  progress?: UploadProgress,
 ): Promise<{ ok: true; ref: UploadedAttachment }> {
   const parts = [{ field: 'file', name: file.name, source: file.source }];
   if (file.model) parts.push({ field: 'model', name: file.model.name, source: file.model.source });
@@ -57,9 +63,14 @@ export function uploadAttachmentTo(
     () =>
       request(path, {
         method: 'POST',
-        form: { parts },
+        form: { ...(file.key === undefined ? {} : { fields: { key: file.key } }), parts },
         timeoutMs: HAND_OVER_TIMEOUT_MS,
         signal,
+        ...(progress
+          ? {
+              onProgress: (sent: number, total: number) => progress(total === 0 ? 1 : sent / total),
+            }
+          : {}),
       }),
     signal,
   );

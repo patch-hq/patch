@@ -230,6 +230,35 @@ describe('an expired credential', () => {
   });
 });
 
+class FakeXhr {
+  upload: { onprogress?: (e: { loaded: number; total: number }) => void } = {};
+  headers: Record<string, string> = {};
+  aborted = false;
+  status = 0;
+  responseText = '';
+  responseType = '';
+  onload?: () => void;
+  onerror?: () => void;
+  onabort?: () => void;
+  open(): void {}
+  setRequestHeader(name: string, value: string): void {
+    this.headers[name] = value;
+  }
+  getAllResponseHeaders(): string {
+    return 'content-type: application/json\r\n';
+  }
+  send(): void {}
+  abort(): void {
+    this.aborted = true;
+    this.onabort?.();
+  }
+  answer(status: number, text: string): void {
+    this.status = status;
+    this.responseText = text;
+    this.onload?.();
+  }
+}
+
 describe('uploadAttachmentTo', () => {
   const file = { name: 'a.png', source: new Blob(['a']) };
 
@@ -244,6 +273,109 @@ describe('uploadAttachmentTo', () => {
       { field: 'file', ...file },
       { field: 'model', ...model },
     ]);
+  });
+
+  it('sends the file key as a field, and reports how much has gone', async () => {
+    const multipart = vi.fn(async () => ({ body: new FormData(), headers: { 'x-h': '1' } }));
+    configureClient({ ...platformBase, credential, rest: { ...platformBase.rest, multipart } });
+    const xhrs: FakeXhr[] = [];
+    vi.stubGlobal('XMLHttpRequest', function () {
+      const x = new FakeXhr();
+      xhrs.push(x);
+      return x;
+    });
+    const fractions: number[] = [];
+    const done = uploadAttachmentTo('/api/up', { ...file, key: 'k1' }, undefined, (f) =>
+      fractions.push(f),
+    );
+    await vi.waitFor(() => expect(xhrs).toHaveLength(1));
+    expect(multipart).toHaveBeenLastCalledWith({ key: 'k1' }, [{ field: 'file', ...file }]);
+    xhrs[0]!.upload.onprogress!({ loaded: 25, total: 100 });
+    xhrs[0]!.upload.onprogress!({ loaded: 100, total: 100 });
+    xhrs[0]!.upload.onprogress!({ loaded: 0, total: 0 });
+    xhrs[0]!.answer(200, '{"ok":true}');
+    expect(await done).toEqual({ ok: true });
+    expect(fractions).toEqual([0.25, 1, 1]);
+    expect(xhrs[0]!.headers).toMatchObject({ 'x-h': '1' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('counts its minute from the last byte moved, not from the start', async () => {
+    vi.useFakeTimers();
+    const xhrs: FakeXhr[] = [];
+    vi.stubGlobal('XMLHttpRequest', function () {
+      const x = new FakeXhr();
+      xhrs.push(x);
+      return x;
+    });
+    const done = uploadAttachmentTo('/api/up', file, undefined, () => {}).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(50_000);
+      xhrs[0]!.upload.onprogress!({ loaded: i, total: 10 });
+    }
+    xhrs[0]!.answer(200, '{"ok":true}');
+    expect(await done).toEqual({ ok: true });
+    const stalled = uploadAttachmentTo('/api/up', file, undefined, () => {}).catch(
+      (e: unknown) => e,
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await stalled).toEqual(new Error('no answer within 60s'));
+    expect(xhrs[1]!.aborted).toBe(true);
+  });
+
+  it('treats a transfer that errors as no answer, and an empty answer as an empty body', async () => {
+    const xhrs: FakeXhr[] = [];
+    vi.stubGlobal('XMLHttpRequest', function () {
+      const x = new FakeXhr();
+      xhrs.push(x);
+      return x;
+    });
+    const progress = vi.fn();
+    usePresenceStore.setState({ connection: 'connected' });
+    const lost = requestUnrenewed('/api/x', {
+      onProgress: progress,
+      signal: new AbortController().signal,
+    }).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(xhrs).toHaveLength(1));
+    xhrs[0]!.upload.onprogress!({ loaded: 0, total: 0 });
+    xhrs[0]!.onerror!();
+    expect(await lost).toMatchObject({
+      message: expect.stringContaining('Network request failed'),
+    });
+    const empty = requestUnrenewed('/api/x', { onProgress: progress });
+    await vi.waitFor(() => expect(xhrs).toHaveLength(2));
+    xhrs[1]!.answer(204, '');
+    expect(await empty).toBeNull();
+    const stopped = new AbortController();
+    const ended = requestUnrenewed('/api/x', {
+      onProgress: progress,
+      signal: stopped.signal,
+    }).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(xhrs).toHaveLength(3));
+    stopped.abort(new Error('stopped'));
+    expect(await ended).toEqual(new Error('stopped'));
+    const unsignalled = requestUnrenewed('/api/x', { onProgress: progress }).catch(
+      (e: unknown) => e,
+    );
+    await vi.waitFor(() => expect(xhrs).toHaveLength(4));
+    xhrs[3]!.abort();
+    expect(await unsignalled).toBeInstanceOf(Error);
+  });
+
+  it('reports a failed transfer as no answer, and a refusal as itself', async () => {
+    const xhrs: FakeXhr[] = [];
+    vi.stubGlobal('XMLHttpRequest', function () {
+      const x = new FakeXhr();
+      xhrs.push(x);
+      return x;
+    });
+    const refused = uploadAttachmentTo('/api/up', file, undefined, () => {}).catch(
+      (e: unknown) => e,
+    );
+    await vi.waitFor(() => expect(xhrs).toHaveLength(1));
+    xhrs[0]!.answer(413, '{"error":"too_large"}');
+    expect(await refused).toMatchObject({ status: 413, message: 'too_large' });
   });
 
   it('fails visibly when nothing answers in a minute', async () => {

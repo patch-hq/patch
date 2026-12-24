@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OutboxFile } from '@patch/outbox';
 import { errorCopy, type WireEvent } from '@patch/wire';
 import {
+  inFlightOf,
+  useUploadProgress,
   callCommands,
   deliveryStateOf,
   hostReturned,
@@ -276,21 +278,29 @@ describe('the outbox', () => {
 
   it('draws what is still uploading, then the refs once uploaded, and a failed upload as such', async () => {
     let land!: () => void;
-    vi.spyOn(platformBase.delivery!.outbox, 'upload').mockReturnValueOnce(
-      new Promise(
-        (r) => (land = () => r({ id: 'k1', name: 'a.png', mimeType: 'image/png', kind: 'image' })),
-      ),
+    let progress!: (fraction: number) => void;
+    vi.spyOn(platformBase.delivery!.outbox, 'upload').mockImplementationOnce(
+      (_entry, _file, _signal, onProgress) => {
+        progress = onProgress;
+        return new Promise(
+          (r) =>
+            (land = () => r({ id: 'k1', name: 'a.png', mimeType: 'image/png', kind: 'image' })),
+        );
+      },
     );
     const localId = (await sendTurn({ chatId: 'c1', text: 'pic', files: [file()] }))!;
     expect(stateOf(localId)).toMatchObject({
       phase: 'uploading',
-      upload: { done: 0, total: 1, failed: false },
+      upload: { done: 0, total: 1, failed: false, percent: 0 },
     });
+    progress(0.4);
+    expect(inFlightOf(useUploadProgress.getState(), localId, ['k1'])).toBe(0.4);
     expect(timeline()[0]!.localAttachments).toEqual([
       { name: 'a.png', kind: 'image', uri: 'file:///a.png' },
     ]);
     land();
     await settle();
+    expect(inFlightOf(useUploadProgress.getState(), localId, ['k1'])).toBe(0);
     expect(stateOf(localId).phase).toBe('sending');
     expect(timeline()[0]).toMatchObject({ attachments: [{ id: 'k1' }] });
     expect(timeline()[0]!.localAttachments).toBeUndefined();

@@ -34,14 +34,14 @@ function DeliveryLine({
   const colors = useTheme();
   const [showDetails, setShowDetails] = React.useState(false);
   if (state.upload && (state.phase === 'uploading' || state.phase === 'notSent')) {
-    const { done, total, failed } = state.upload;
+    const { percent, failed } = state.upload;
     if (!failed) {
       return (
         <Text
           testID="upload-status"
           style={{ alignSelf: 'flex-end', marginTop: 2, color: colors.ink3, fontSize: textMin }}
         >
-          {`Uploading ${done}/${total}`}
+          {`Uploading ${percent}%`}
         </Text>
       );
     }

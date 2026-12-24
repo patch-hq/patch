@@ -133,7 +133,10 @@ describe('deliveryStateOf', () => {
     const uploading = turn({ files: [file('a', { id: 'a' }), file('b')] }) as never;
     expect(deliveryStateOf(uploading, false, null, null, now)).toMatchObject({
       phase: 'uploading',
-      upload: { done: 1, total: 2, failed: false },
+      upload: { done: 1, total: 2, failed: false, percent: 50 },
+    });
+    expect(deliveryStateOf(uploading, false, null, null, now, false, 0.5)).toMatchObject({
+      upload: { percent: 75 },
     });
     const failed = {
       ...(uploading as object),
@@ -142,7 +145,7 @@ describe('deliveryStateOf', () => {
     expect(deliveryStateOf(failed, false, null, null, now)).toMatchObject({
       phase: 'notSent',
       line: 'Not sent: no',
-      upload: { done: 1, total: 2, failed: true },
+      upload: { done: 1, total: 2, failed: true, percent: 50 },
     });
   });
 

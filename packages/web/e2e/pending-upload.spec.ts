@@ -5,7 +5,7 @@ import type { WireEvent } from '@patch/wire';
 // immediately. should react immediately, show as pending" — spec/15 § Composer
 // → Attachments on web/desktop. In a real browser, against a real (held)
 // upload request: Send clears the composer and the message is in the stream at
-// once, its image drawn from the local copy and marked `Uploading 0/1`; the
+// once, its image drawn from the local copy and marked `Uploading 0%`; the
 // turn goes out only once the upload lands. A failed upload stays as `Not
 // uploaded` with Retry.
 const HARNESS = '/app/dev-harness.html?chat=chat_md&ws=fake';
@@ -72,7 +72,7 @@ test('a message with an image shows at once, pending, and is sent once the uploa
   const msg = page.locator('.msg-user', { hasText: 'what is this?' });
   await expect(msg).toBeVisible();
   await expect(msg).toHaveClass(/sending/);
-  await expect(msg.getByTestId('upload-status')).toHaveText('Uploading 0/1');
+  await expect(msg.getByTestId('upload-status')).toHaveText('Uploading 0%');
   const img = msg.getByRole('img', { name: 'shot.png' });
   await expect(img).toHaveAttribute('src', /^blob:/);
   // The local copy actually decoded and painted.
@@ -115,7 +115,7 @@ test('a failed upload stays as Not uploaded, and Retry sends it', async ({ page 
   await expect(msg.getByTestId('upload-discard')).toBeVisible();
 
   await msg.getByTestId('upload-retry').click();
-  await expect(msg.getByTestId('upload-status')).toHaveText('Uploading 0/1');
+  await expect(msg.getByTestId('upload-status')).toHaveText('Uploading 0%');
   await expect.poll(() => held.length).toBe(2);
   await held[1]!.fulfill({
     status: 200,

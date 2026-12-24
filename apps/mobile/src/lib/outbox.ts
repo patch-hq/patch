@@ -45,7 +45,7 @@ export const phoneOutboxPlatform: OutboxPlatform = {
     return Object.fromEntries(refs.map((r) => [r.id, r]));
   },
   // Take what the attach-time upload made rather than uploading the file twice.
-  upload: async (entry, file, signal) => {
+  upload: async (entry, file, signal, progress) => {
     endUploadsWith(signal, entry, [file]);
     const settled = await takeAttachmentUpload(entry.draftId ?? entry.chatId, file.key);
     if (settled?.status === 'uploaded') return toRef({ ...settled, id: settled.key });
@@ -57,7 +57,8 @@ export const phoneOutboxPlatform: OutboxPlatform = {
         file.kind === 'image'
           ? await downscaleImage({ ...local, width: file.width, height: file.height })
           : local;
-      return toRef((await api.uploadAttachment(entry.chatId, attachmentFile(up), signal)).ref);
+      const sent = { ...attachmentFile(up), key: file.key };
+      return toRef((await api.uploadAttachment(entry.chatId, sent, signal, progress)).ref);
     } catch (err) {
       if (!signal.aborted)
         useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: err as Error });

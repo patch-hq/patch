@@ -107,7 +107,13 @@ export interface DeliveryPlatform {
 
 /** What the outbox needs of a surface: its files and how they are read, uploaded and drawn. */
 export interface OutboxPlatform {
-  upload(entry: OutboxEntry, file: OutboxFile, signal: AbortSignal): Promise<AttachmentRef>;
+  /** `progress` is told how much of this file has gone, 0 to 1, while it goes. */
+  upload(
+    entry: OutboxEntry,
+    file: OutboxFile,
+    signal: AbortSignal,
+    progress: (fraction: number) => void,
+  ): Promise<AttachmentRef>;
   /** Move the files of `entry.draftId` onto the chat; the refs of those already uploaded, by key. */
   promote(entry: OutboxEntry, signal: AbortSignal): Promise<Record<string, AttachmentRef>>;
   /** The entry has left the outbox: drop what the surface kept for it. */
