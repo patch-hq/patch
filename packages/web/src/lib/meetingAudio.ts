@@ -6,7 +6,7 @@
 
 import { create } from 'zustand';
 import { errorCopy, type MeetingState } from '@patch/wire';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { outbox, useChatStore, usePresenceStore } from '@patch/client';
 import { getActiveWs } from '../api/ws.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -141,14 +141,35 @@ export async function discardHeldMeetingAudio(chatId: string): Promise<void> {
  * yet". The audio went with the meeting, and the person is told. A chat this page is capturing for is left alone: its
  * start may not have reached the host yet.
  */
+/** A Start or Resume for the chat is still waiting to be sent: a host with no meeting yet is not a host with none. */
+const startWaiting = (chatId: string): boolean =>
+  outbox.list().some((e) => {
+    if (e.kind !== 'change' || e.name !== 'meeting.control') return false;
+    const b = e.body as { chatId: string; action: string };
+    return b.chatId === chatId && (b.action === 'start' || b.action === 'resume');
+  });
+
 async function dropWhenGone(chatId: string): Promise<void> {
-  if (useMeetingStore.getState().capturingChatId === chatId) return;
+  if (useMeetingStore.getState().capturingChatId === chatId || startWaiting(chatId)) return;
   const gone = await drop(chatId);
   if (gone.length === 0) return;
   const minutes = Math.max(1, Math.round(gone.reduce((n, c) => n + c.seconds, 0) / 60));
   useUiStore.getState().pushError(errorCopy.title('meetingAudioDropped'), {
     detail: `The meeting is gone, so its ${minutes} min of held audio was dropped.`,
   });
+}
+
+/** The clips this device holds of a meeting, as inclusive ranges of numbers per `capture/lane`: what an End tells the host to wait for. */
+export async function heldClipRanges(chatId: string): Promise<Record<string, [number, number][]>> {
+  const out: Record<string, [number, number][]> = {};
+  const mineHere = (await meetingClipStore.facts()).filter((c) => c.chatId === chatId && mine(c));
+  for (const c of mineHere.sort((a, b) => a.seq - b.seq)) {
+    const ranges = (out[`${c.capture}/${c.source}`] ??= []);
+    const last = ranges[ranges.length - 1];
+    if (last && c.seq === last[1] + 1) last[1] = c.seq;
+    else ranges.push([c.seq, c.seq]);
+  }
+  return out;
 }
 
 /** Minutes of meeting audio on this device that the host does not have yet, for the sign-out question. */

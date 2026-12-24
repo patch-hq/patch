@@ -171,6 +171,19 @@ describe('frames the server takes over the socket', () => {
     });
   });
 
+  it('meeting controls keep their order in a lane of the meeting, and Retry has its own', async () => {
+    const lane = (n: string, b: unknown): string =>
+      (changeKinds as unknown as Record<string, { lane(b: unknown): string }>)[n]!.lane(b);
+    expect(lane('meeting.control', { chatId: 'a', action: 'pause' })).toBe('a/meeting');
+    expect(lane('meeting.audioRetry', { chatId: 'a' })).toBe('a/meeting/retry');
+    await kinds['meeting.control']!.send({ chatId: 'a', action: 'end', held: {} }, signal);
+    await kinds['meeting.audioRetry']!.send({ chatId: 'a' }, signal);
+    expect(wire.sent).toEqual([
+      expect.objectContaining({ type: 'meeting.control_request', chatId: 'a', action: 'end' }),
+      expect.objectContaining({ type: 'meeting.audio_retry_request', chatId: 'a' }),
+    ]);
+  });
+
   it('wait for the socket when it is down, then go', async () => {
     usePresenceStore.setState({ connection: 'reconnecting' });
     const sent = kinds['chat.effort']!.send({ chatId: 'a', effort: 'high' }, signal);

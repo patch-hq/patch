@@ -49,7 +49,7 @@ function meetingFrames({ meetings: m, speechSetUp }: DaemonFrameServices): Frame
         case 'delete':
           return m.delete(e.chatId);
         default:
-          return m.end(e.chatId);
+          return m.end(e.chatId, e.held);
       }
     },
     'meeting.audio': (e) => {

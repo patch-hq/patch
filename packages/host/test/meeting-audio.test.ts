@@ -507,4 +507,54 @@ describe('a meeting that holds clips', () => {
       expect(again.get('c2')!.transcript.map((l) => l.text)).toEqual(['two']);
     });
   });
+
+  describe('End while clips are still to come', () => {
+    const wants = { 'cap1/mic': [[0, 1]] as [number, number][] };
+    const written = (m: MeetingManager): boolean => m.get('c1')!.writeup != null;
+
+    it('ends the meeting at once but finishes the notes only when the host holds every clip', async () => {
+      const m = make();
+      m.start('c1');
+      await put(m, 'the first words said', clip(0));
+      await m.end('c1', wants);
+      expect(m.get('c1')!.status).toBe('ended');
+      expect(written(m)).toBe(false);
+      await put(m, 'and the second', clip(1));
+      await vi.waitFor(() => expect(written(m)).toBe(true));
+      expect(m.get('c1')!.transcript).toHaveLength(2);
+    });
+
+    it('keeps waiting across a host restart', async () => {
+      const first = make();
+      first.start('c1');
+      await put(first, 'the first words said', clip(0));
+      await first.end('c1', wants);
+      const again = make();
+      await again.resumeAudio();
+      expect(written(again)).toBe(false);
+      await again.ingestAudio('c1', 'mic', Buffer.from('two'), undefined, undefined, clip(1));
+      await vi.waitFor(() => expect(written(again)).toBe(true));
+    });
+
+    it('an End sent again with fewer clips replaces the list', async () => {
+      const m = make();
+      m.start('c1');
+      await put(m, 'the first words said', clip(0));
+      await m.end('c1', wants);
+      expect(written(m)).toBe(false);
+      await m.end('c1', {});
+      await vi.waitFor(() => expect(written(m)).toBe(true));
+    });
+
+    it('an End with no list finishes at once, and a clip that comes after is put in the notes', async () => {
+      const m = make();
+      m.start('c1');
+      await put(m, 'first', clip(0));
+      await m.end('c1');
+      expect(written(m)).toBe(true);
+      analyse.mockClear();
+      await put(m, 'late', clip(1));
+      await vi.waitFor(() => expect(analyse).toHaveBeenCalledTimes(1));
+    });
+  });
 });
