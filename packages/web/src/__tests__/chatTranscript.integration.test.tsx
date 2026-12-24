@@ -799,7 +799,7 @@ describe('integration: daemon-offline send renders queued then delivers', () => 
     // The status frame is a store event, coalesced by one frame like the reply below.
     await waitFor(() => {
       const line = screen.getByTestId('delivery-pending');
-      expect(line).toHaveTextContent(/^Sends when Mac is back$/);
+      expect(line).toHaveTextContent(/^Sends when Mac is backRetry$/);
     });
     void pending;
     const localId = sentInputs(fake).find((e) => e.message === 'send me later')!.localId;

@@ -25,8 +25,10 @@ export const STATUS_LINE_WORDS = {
 
 /** The one line under an unsent message (spec/12 § Host-offline UX): what it waits for. */
 export const DELIVERY_WORDS = {
+  sending: 'Sending…',
   link: 'Sends when you’re back online',
   updating: 'Sends after the update',
+  behind: 'Sends after the message above',
 } as const;
 
 export const deliveryHostWords = (hostName: string): string => `Sends when ${hostName} is back`;

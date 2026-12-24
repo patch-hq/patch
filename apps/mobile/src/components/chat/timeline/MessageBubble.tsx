@@ -11,6 +11,7 @@ import {
 import {
   type ChatEventEntry,
   type DeliveryState,
+  deliveryIdOf,
   useChatStore,
   useDeliveryState,
 } from '@patch/client';
@@ -26,23 +27,30 @@ import { promoteMessage, unqueueMessage } from '@patch/client';
  * phone sent and the log has not taken (or the server holds) follows the outbox; the others do not subscribe to it.
  */
 export function MessageBubble(
-  props: Omit<React.ComponentProps<typeof MessageBubbleBody>, 'delivery'>,
+  props: Omit<React.ComponentProps<typeof MessageBubbleBody>, 'delivery' | 'deliveryId'>,
 ): React.ReactElement {
   const { entry, chatId } = props;
-  return entry.role === 'user' && entry.localId && (entry.seq === undefined || entry.queued) ? (
-    <TrackedBubble {...props} localId={entry.localId} chatId={chatId} />
+  const deliveryId = deliveryIdOf(entry);
+  return deliveryId !== undefined ? (
+    <TrackedBubble {...props} deliveryId={deliveryId} chatId={chatId} />
   ) : (
     <MessageBubbleBody {...props} delivery={null} />
   );
 }
 
 function TrackedBubble({
-  localId,
+  deliveryId,
   ...props
-}: Omit<React.ComponentProps<typeof MessageBubbleBody>, 'delivery'> & {
-  localId: string;
+}: Omit<React.ComponentProps<typeof MessageBubbleBody>, 'delivery' | 'deliveryId'> & {
+  deliveryId: string;
 }): React.ReactElement {
-  return <MessageBubbleBody {...props} delivery={useDeliveryState(props.chatId, localId)} />;
+  return (
+    <MessageBubbleBody
+      {...props}
+      deliveryId={deliveryId}
+      delivery={useDeliveryState(props.chatId, deliveryId)}
+    />
+  );
 }
 
 function MessageBubbleBody({
@@ -54,6 +62,7 @@ function MessageBubbleBody({
   onQueuedDraft,
   onEditQueued,
   delivery,
+  deliveryId,
 }: {
   chatId: string;
   entry: ChatEventEntry;
@@ -64,6 +73,8 @@ function MessageBubbleBody({
   onQueuedDraft?: ((localId: string, text: string | null) => void) | undefined;
   onEditQueued?: ((entry: ChatEventEntry, text: string) => void) | undefined;
   delivery: DeliveryState | null;
+  /** The id the delivery line belongs to: the message's own, or the retry pending on it. */
+  deliveryId?: string | undefined;
 }): React.ReactElement {
   const model = useChatStore((s) => s.chats[chatId]?.model ?? undefined);
   const folder = useChatStore((s) => s.chats[chatId]?.folder ?? undefined);
@@ -128,7 +139,7 @@ function MessageBubbleBody({
         />
         {entry.voice && isUser ? <CallMark /> : null}
       </View>
-      <MessageFooter chatId={chatId} entry={entry} delivery={delivery} />
+      <MessageFooter chatId={chatId} entry={entry} delivery={delivery} deliveryId={deliveryId} />
     </View>
   );
 }

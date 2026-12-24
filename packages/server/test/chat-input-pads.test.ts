@@ -5,12 +5,12 @@ import { chatFrames, type ChatFrameDeps } from '../src/ws/surface-frames/chat.js
 type Input = Extract<WireEvent, { type: 'chat.input' }>;
 
 function frame(enqueued: boolean, extra: Partial<Input> = {}) {
-  const send = vi.fn();
+  const send = vi.fn<(surfaceId: string, event: WireEvent) => boolean>(() => true);
   const onUserInput = vi.fn(async () => {});
   const deps = {
     hostLink: { send, hostId: () => 'h1' },
     onUserInput,
-    serverQueue: { enqueue: () => enqueued },
+    serverQueue: { enqueue: () => enqueued, ack: () => {} },
   } as unknown as ChatFrameDeps;
   const handler = chatFrames(deps)['chat.input'] as (e: Input, c: unknown, l: unknown) => void;
   const conn = { surfaceId: 's1', watchedChats: new Set<string>() };

@@ -48,7 +48,7 @@ export function RowChangeNote({
         numberOfLines={2}
         style={{ ...typography.meta, color: colors.red }}
       >
-        {note.reason === null ? 'Not sent' : `Not sent: ${note.reason}`}
+        {note.line ?? 'Not sent'}
       </Text>
       {note.detail !== null && showDetails ? (
         <Text testID={`row-details-${chatId}`} style={{ ...typography.meta, color: colors.ink3 }}>

@@ -13,6 +13,8 @@ export interface TurnAttempt {
   seq: number;
   /** A retry asked for but not yet echoed by the host; its seq is past every real one. */
   pending?: true;
+  /** The id the pending retry is sent under, which a second press sends again. */
+  localId?: string;
   /** Set only on an attempt that ended in failure. */
   failure?: TurnFailure;
 }
