@@ -35,6 +35,8 @@ function fakeRelease(root, release, { exit = 0, says = 'patch-server check: ok' 
     cpSync(join(TEMPLATE, f), join(dir, f));
   writeFileSync(join(dir, 'server/dist/index.js'), '\n');
   writeFileSync(join(dir, 'web/index.html'), '<div id="root"></div>');
+  // What the installer asks for the key store before it switches.
+  writeFileSync(join(dir, 'server/dist/scripts/key.js'), "console.log('a test key store');\n");
   writeFileSync(
     join(dir, 'server/dist/scripts/check.js'),
     `const fs = require('fs'), path = require('path');
