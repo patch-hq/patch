@@ -207,7 +207,7 @@ export async function sendTurn(
 
 /**
  * Retry a message that was sent: its turn runs again where it is, folded into its bubble (spec/12 § Retry in place).
- * The retry's id comes from the bubble and how many attempts it already has, so a second press of the same retry
+ * The retry's id comes from the bubble and the attempts its record holds (a pending one is this retry itself), so a second press of the same retry
  * is the same turn, which the host takes once.
  */
 export function retryTurn(
@@ -216,7 +216,7 @@ export function retryTurn(
     seq: number;
     content?: string | undefined;
     attachments?: readonly AttachmentRef[] | undefined;
-    attempts?: readonly unknown[] | undefined;
+    attempts?: readonly { pending?: boolean | undefined }[] | undefined;
   },
 ): Promise<string | null> {
   return sendTurn(
@@ -232,6 +232,6 @@ export function retryTurn(
       })),
       retryOfSeq: entry.seq,
     },
-    `retry-${entry.seq}-${entry.attempts?.length ?? 1}`,
+    `retry-${entry.seq}-${entry.attempts?.filter((a) => !a.pending).length ?? 1}`,
   );
 }
