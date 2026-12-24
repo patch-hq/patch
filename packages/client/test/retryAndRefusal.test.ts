@@ -15,7 +15,9 @@ import { linkSuspect } from '../src/rest/hold.js';
 import { seedChats } from '../src/testing/seedChats.js';
 import { memory, wire } from './memory.js';
 
-const settle = (): Promise<void> => vi.advanceTimersByTimeAsync(0);
+const settle = async (): Promise<void> => {
+  await vi.advanceTimersByTimeAsync(0);
+};
 const ref = { id: 'a1', name: 'a.png', mimeType: 'image/png', kind: 'image' as const };
 
 beforeEach(() => {
@@ -45,8 +47,9 @@ describe('Retry on a message that was sent', () => {
     ]);
   });
 
-  const row = () => useChatStore.getState().timelines['c1']!.find((e) => e.seq === 4)!;
-  const pendingAttempts = () => (row().attempts ?? []).filter((a) => a.pending).length;
+  const live = () => useChatStore.getState().timelines['c1']!.find((e) => e.seq === 4)!;
+  const row = () => ({ ...live(), seq: 4 });
+  const pendingAttempts = () => (live().attempts ?? []).filter((a) => a.pending).length;
   const user = () =>
     useChatStore.getState().applyEvents([
       {
@@ -100,7 +103,7 @@ describe('Retry on a message that was sent', () => {
         createdAt: 2,
       } as never,
     ]);
-    expect(row().attempts?.map((a) => a.pending ?? false)).toEqual([false, false]);
+    expect(live().attempts?.map((a) => a.pending ?? false)).toEqual([false, false]);
     ack(id!);
     await retryTurn('c1', row());
     await settle();

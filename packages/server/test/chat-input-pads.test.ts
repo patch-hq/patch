@@ -5,7 +5,7 @@ import { chatFrames, type ChatFrameDeps } from '../src/ws/surface-frames/chat.js
 type Input = Extract<WireEvent, { type: 'chat.input' }>;
 
 function frame(enqueued: boolean, extra: Partial<Input> = {}) {
-  const send = vi.fn(() => true);
+  const send = vi.fn<(surfaceId: string, event: WireEvent) => boolean>(() => true);
   const onUserInput = vi.fn(async () => {});
   const deps = {
     hostLink: { send, hostId: () => 'h1' },
