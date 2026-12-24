@@ -251,10 +251,13 @@ describe('Composer — approval mode', () => {
     expect(select().dataset.value).toBe('');
   });
 
-  it('is disabled while the link is down, rather than dropping the change silently', () => {
+  it('stays usable while the link is down: the pick is held and read as picked', async () => {
     seedChat('c1', 'auto');
     usePresenceStore.getState().setConnection('connecting');
     renderComposer('c1');
-    expect(select().disabled).toBe(true);
+    expect(select().disabled).toBe(false);
+    pick('plan');
+    await vi.waitFor(() => expect(select().dataset.value).toBe('plan'));
+    expect(select().className).toContain('is-pending');
   });
 });

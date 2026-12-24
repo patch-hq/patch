@@ -213,7 +213,6 @@ const COMMANDS: SlashCommand[] = [
         toast(errorCopy.title('severalMatches'), `${p.query}: ${result.candidates.join(', ')}`);
         return;
       }
-      if (result.modelId === row?.model) return;
       // Another provider's model opens a linked chat, as the picker does (spec/04 § Provider switches).
       if (
         row?.model != null &&
@@ -244,7 +243,6 @@ const COMMANDS: SlashCommand[] = [
         useUiStore.getState().pushError(errorCopy.title('effortUnavailable'));
         return;
       }
-      if (p.effort === row?.effort) return;
       changeNow('chat.effort', { chatId, effort: p.effort });
     },
   ),

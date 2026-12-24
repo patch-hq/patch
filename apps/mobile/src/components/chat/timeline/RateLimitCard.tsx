@@ -16,7 +16,7 @@ import {
   type ChatRow,
   draftLinkedChat,
   linkedChatError,
-  usePendingConfirm,
+  usePendingSetting,
   useNow,
   changeNow,
 } from '@patch/client';
@@ -51,13 +51,15 @@ function Card({ row, limit }: { row: ChatRow; limit: OwedLimit }): React.ReactEl
     rows,
   });
   // The card goes when the host stops owing the turn; until it says so the buttons wait.
-  const choosing = usePendingConfirm<string | null>({
+  const choosing = usePendingSetting<string | null>({
+    chatId: row.chatId,
+    name: 'chat.account',
+    valueOf: (b: { preferredAccountId: string | null }) => b.preferredAccountId,
     settled: (value) => pinned === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
     onFail: () => useUiStore.getState().pushError(errorCopy.title('accountNotSwitched')),
   });
   const choose = (accountId: string | null): void => {
-    choosing.request(accountId);
     changeNow('chat.account', { chatId: row.chatId, preferredAccountId: accountId });
   };
   // spec/04 § Provider switches: another provider is a new chat linked to this one.

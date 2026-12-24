@@ -11,14 +11,13 @@ import {
   type PermissionMode,
 } from '@patch/wire';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
-import { getWs } from '../../api/ws';
 import { useAccountChoice } from '../../lib/useAccountChoice';
 import { offeredPermissionModes, PERMISSION_MODE_ORDER } from '../../lib/permissionModes';
 import {
   type ChatRow,
   useChatStore,
   useModelSwitchStore,
-  usePendingConfirm,
+  usePendingSetting,
   hostAccount,
   usePresenceStore,
   hostDefaultModel,
@@ -80,9 +79,21 @@ export function useChatSettings({
     spawning && row ? hostDefaultModel(s.hosts, row.hostId) : null,
   );
   const chatModel = setup ? setup.model : (row?.model ?? spawnHostModel);
-  const permissionMode = setup ? (setup.mode ?? undefined) : row?.permissionMode;
+  const chatMode = setup ? (setup.mode ?? undefined) : row?.permissionMode;
+  const pendingMode = usePendingSetting<PermissionMode | undefined>({
+    chatId,
+    name: 'chat.settings',
+    valueOf: (b: { permissionMode?: PermissionMode }) => b.permissionMode,
+    settled: (value) => chatMode === value,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    onFail: () => useUiStore.getState().pushError(errorCopy.title('modeNotSwitched')),
+  });
+  const permissionMode = pendingMode.shown(chatMode);
 
-  const pendingModel = usePendingConfirm<string | null>({
+  const pendingModel = usePendingSetting<string | null>({
+    chatId,
+    name: 'chat.model',
+    valueOf: (b: { model: string | null }) => b.model,
     settled: (value) => chatModel === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
     onFail: () => {
@@ -114,7 +125,6 @@ export function useChatSettings({
       startLinkedChat(modelId);
       return;
     }
-    pendingModel.request(modelId);
     const userCount = (useChatStore.getState().timelines[chatId] ?? []).filter(
       (e) => e.kind === 'message' && e.role === 'user',
     ).length;
@@ -123,7 +133,10 @@ export function useChatSettings({
   };
 
   const chatEffort = setup ? setup.effort : (row?.effort ?? null);
-  const pendingEffort = usePendingConfirm<EffortLevel | null>({
+  const pendingEffort = usePendingSetting<EffortLevel | null>({
+    chatId,
+    name: 'chat.effort',
+    valueOf: (b: { effort: EffortLevel | null }) => b.effort,
     settled: (value) => chatEffort === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
     onFail: () => useUiStore.getState().pushError(errorCopy.title('effortNotSwitched')),
@@ -132,7 +145,10 @@ export function useChatSettings({
 
   const offeredModes = offeredPermissionModes(chatModel);
   const settledAccount = setup ? setup.accountId : (row?.preferredAccountId ?? null);
-  const pendingAccount = usePendingConfirm<string | null>({
+  const pendingAccount = usePendingSetting<string | null>({
+    chatId,
+    name: 'chat.account',
+    valueOf: (b: { preferredAccountId: string | null }) => b.preferredAccountId,
     settled: (value) => settledAccount === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
     onFail: () => useUiStore.getState().pushError(errorCopy.title('accountNotSwitched')),
@@ -192,7 +208,6 @@ export function useChatSettings({
         setup.onEffort(effort);
         return;
       }
-      pendingEffort.request(effort);
       changeNow('chat.effort', { chatId, effort });
     },
     accountBackend: providerDescriptor(providerForModel(chatModel)).backendId,
@@ -206,8 +221,7 @@ export function useChatSettings({
         setup.onAccount(accountId);
         return;
       }
-      pendingAccount.request(accountId);
-      getWs().send({ type: 'chat.account_request', chatId, preferredAccountId: accountId });
+      changeNow('chat.account', { chatId, preferredAccountId: accountId });
     },
   };
 }
