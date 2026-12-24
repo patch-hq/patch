@@ -11,6 +11,7 @@ import {
   usePreferencesStore,
   requirePreferences,
 } from '@patch/client';
+import { ContextMenu } from '../components/ContextMenu.js';
 import { Composer } from '../components/Composer.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { shownPath } from './layoutFixtures.js';
@@ -321,12 +322,11 @@ describe('Composer', () => {
     expect(input.placeholder).toBe('Type a message');
   });
 
-  it('swaps the placeholder for connection state while offline', () => {
-    // State, not instruction — the one permitted placeholder change.
+  it('keeps its placeholder while offline: the status line says it once', () => {
     usePresenceStore.setState({ connection: 'reconnecting', dialFailed: true });
     render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).placeholder).toBe(
-      'Can’t reach Patch',
+      'Type a message',
     );
   });
 
@@ -1267,10 +1267,14 @@ describe('Composer', () => {
       const file = new File(['bytes'], 'photo.png', { type: 'image/png' });
       fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } });
       await waitFor(() =>
-        expect(api.uploadAttachment).toHaveBeenCalledWith('c1', {
-          name: 'photo.png',
-          source: file,
-        }),
+        expect(api.uploadAttachment).toHaveBeenCalledWith(
+          'c1',
+          {
+            name: 'photo.png',
+            source: file,
+          },
+          expect.any(AbortSignal),
+        ),
       );
       await waitFor(() =>
         expect(screen.getByTestId('composer-attachment').className).not.toContain('uploading'),
@@ -2698,6 +2702,27 @@ describe('Composer', () => {
       render(<Composer chatId="c1" hostId="d1" onSend={() => {}} autoFocus />);
       expect(document.activeElement).toBe(card);
       card.remove();
+    });
+
+    it('autoFocus leaves the keyboard with an open menu, which hands focus back when it closes', () => {
+      const menu = (open: boolean) => (
+        <ContextMenu
+          anchor={open ? { x: 0, y: 0 } : null}
+          items={[{ id: 'open', label: 'Open', icon: null, run: () => {} }]}
+          onClose={() => {}}
+          label="Chat actions"
+          testId="row-menu"
+        />
+      );
+      const row = document.createElement('button');
+      document.body.appendChild(row);
+      row.focus();
+      const { rerender } = render(menu(true));
+      render(<Composer chatId="c1" hostId="d1" onSend={() => {}} autoFocus />);
+      expect(document.activeElement).toBe(screen.getByTestId('row-menu-open'));
+      rerender(menu(false));
+      expect(document.activeElement).toBe(row);
+      row.remove();
     });
 
     it('autoFocus declines the cursor to a field being typed into', () => {

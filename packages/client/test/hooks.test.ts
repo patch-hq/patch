@@ -3,11 +3,10 @@ import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   usePresenceStore,
-  usePreferencesStore,
   useBrowserWatch,
   useLinkDown,
-  useOfflineLabel,
-  offlineLabel,
+  statusLine,
+  useStatusLine,
   useNow,
   usePendingConfirm,
 } from '../src/index.js';
@@ -43,111 +42,86 @@ describe('useLinkDown', () => {
   });
 });
 
-describe('offlineLabel', () => {
-  it('says nothing while the link is up', () => {
-    expect(offlineLabel(false, true, null, false)).toBeNull();
-    expect(offlineLabel(false, false, null, false)).toBeNull();
+const up = {
+  connection: 'connected',
+  hasInternet: true,
+  updating: false,
+  dialFailed: false,
+} as const;
+const down = { ...up, connection: 'reconnecting' } as const;
+const away = (away: 'restarting' | 'offline') =>
+  ({ state: 'idle', since: 0, away, awaySince: 1000, hostName: 'Studio' }) as never;
+
+describe('statusLine', () => {
+  it('says nothing while the link is up and the chat host is not away', () => {
+    expect(statusLine(up, null)).toBeNull();
+    expect(statusLine({ ...up, hasInternet: false }, null)).toBeNull();
   });
   it('says Offline when the device has no internet, whatever else is known', () => {
-    expect(offlineLabel(true, false, null, false)).toBe('Offline');
-    expect(offlineLabel(true, false, { version: '1.2.3' }, false)).toBe('Offline');
+    expect(
+      statusLine({ ...down, hasInternet: false, updating: true }, away('offline')),
+    ).toMatchObject({
+      kind: 'offline',
+      text: 'Offline',
+    });
   });
-  it('says the restart the server announced, with its version when it gave one', () => {
-    expect(offlineLabel(true, true, { version: null }, false)).toBe('Restarting');
-    expect(offlineLabel(true, true, { version: '1.2.3' }, false)).toBe('Restarting into 1.2.3');
+  it('says Updating for an announced server restart, with no version', () => {
+    expect(statusLine({ ...down, updating: true, dialFailed: true }, null)).toEqual({
+      kind: 'updating',
+      text: 'Updating',
+    });
   });
-  it('says the server cannot be reached when the device is online and nothing was announced', () => {
-    expect(offlineLabel(true, true, null, true)).toBe('Can’t reach Patch');
+  it('says the server cannot be reached only once a dial has failed', () => {
+    expect(statusLine({ ...down, dialFailed: true }, null)).toMatchObject({ kind: 'cant-reach' });
+    expect(statusLine(down, null)).toBeNull();
+    expect(statusLine({ ...up, connection: 'connecting' }, away('offline'))).toBeNull();
   });
-  it('says nothing while a redial is in flight and none has failed', () => {
-    expect(offlineLabel(true, true, null, false)).toBeNull();
+  it('says Updating for a restarting chat host with the link up, in the same words', () => {
+    expect(statusLine(up, away('restarting'))).toEqual({ kind: 'updating', text: 'Updating' });
+  });
+  it('names the host only when the open chat host is offline', () => {
+    expect(statusLine(up, away('offline'))).toEqual({
+      kind: 'host-offline',
+      text: 'Studio is offline',
+      hostName: 'Studio',
+      lastSeenAt: 1000,
+    });
+  });
+  it('lets a link that is not up win over the chat host', () => {
+    expect(statusLine({ ...down, dialFailed: true }, away('offline'))).toMatchObject({
+      kind: 'cant-reach',
+    });
+    expect(statusLine(down, away('offline'))).toBeNull();
   });
 });
 
-describe('a resume from background', () => {
+describe('useStatusLine', () => {
   afterEach(() =>
-    usePresenceStore.setState({ connection: 'connecting', dialFailed: false, socketOpen: false }),
-  );
-
-  it('shows nothing when the dropped socket redials and connects, and a failed dial shows the line', () => {
-    const view = mount(useOfflineLabel);
-    const presence = usePresenceStore.getState();
-    act(() => {
-      presence.noteWsOpen('ws://x');
-      presence.setConnection('connected');
-    });
-    act(() => {
-      presence.noteWsClose({ code: 1006, reason: '', at: 1 });
-      presence.setConnection('reconnecting');
-    });
-    expect(view.current()).toBeNull();
-    act(() => {
-      presence.noteWsOpen('ws://x');
-      presence.setConnection('connected');
-    });
-    expect(view.current()).toBeNull();
-    act(() => {
-      presence.noteWsClose({ code: 1006, reason: '', at: 2 });
-      presence.setConnection('reconnecting');
-      presence.noteWsClose({ code: 1006, reason: '', at: 3 });
-    });
-    expect(view.current()).toBe('Can’t reach Patch');
-    act(() => presence.noteWsOpen('ws://x'));
-    expect(usePresenceStore.getState().dialFailed).toBe(false);
-    view.unmount();
-  });
-
-  it('says Offline at once when the OS has no network', () => {
-    const view = mount(useOfflineLabel);
-    act(() => {
-      usePresenceStore.getState().setConnection('reconnecting');
-      usePresenceStore.getState().setHasInternet(false);
-    });
-    expect(view.current()).toBe('Offline');
-    act(() => usePresenceStore.getState().setHasInternet(true));
-    view.unmount();
-  });
-});
-
-describe('useOfflineLabel', () => {
-  afterEach(() => {
     usePresenceStore.setState({
       connection: 'connecting',
       hasInternet: true,
-      restarting: null,
+      updating: false,
       dialFailed: false,
-      socketOpen: false,
-    });
-    usePreferencesStore.setState({ preferences: null });
-  });
+    }),
+  );
 
-  it('reads the label from the presence store', () => {
-    const view = mount(useOfflineLabel);
+  it('reads the line from the presence store as the link changes', () => {
+    const view = mount(() => useStatusLine(null));
+    const presence = usePresenceStore.getState();
     expect(view.current()).toBeNull();
-    act(() => usePresenceStore.getState().setConnection('reconnecting'));
+    act(() => presence.setConnection('reconnecting'));
     expect(view.current()).toBeNull();
-    act(() => usePresenceStore.getState().noteWsClose({ code: 1006, reason: '', at: 1 }));
-    expect(view.current()).toBe('Can’t reach Patch');
-    act(() => usePresenceStore.getState().setHasInternet(false));
-    expect(view.current()).toBe('Offline');
+    act(() => presence.setConnection('reconnecting', { dialFailed: true }));
+    expect(view.current()?.kind).toBe('cant-reach');
+    act(() => presence.setHasInternet(false));
+    expect(view.current()?.kind).toBe('offline');
     act(() => {
-      usePresenceStore.getState().setHasInternet(true);
-      usePresenceStore.getState().setRestarting({ version: '2.0.0', at: 1 });
+      presence.setHasInternet(true);
+      presence.setConnection('reconnecting', { dialFailed: true, updating: true });
     });
-    expect(view.current()).toBe('Restarting into 2.0.0');
-    view.unmount();
-  });
-
-  it('leaves the version out when hosts do not auto-update', () => {
-    usePreferencesStore.setState({
-      preferences: { autoUpdateHosts: false } as never,
-    });
-    usePresenceStore.setState({
-      connection: 'reconnecting',
-      restarting: { version: '2.0.0', at: 1 },
-    });
-    const view = mount(useOfflineLabel);
-    expect(view.current()).toBe('Restarting');
+    expect(view.current()?.kind).toBe('updating');
+    act(() => presence.setConnection('connected'));
+    expect(view.current()).toBeNull();
     view.unmount();
   });
 });

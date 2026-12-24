@@ -113,7 +113,7 @@ fi
 # --- This box ---------------------------------------------------------------------
 
 if [ -n "${SOCKET}" ]; then
-  case "${SOCKET}" in /run/*/*) ;; *) die "--socket must be /run/<dir>/<name>.sock so systemd can create the directory (got ${SOCKET})" ;; esac
+  case "${SOCKET}" in /run/patch/*|/run/patch-*/*) ;; *) die "--socket must be /run/patch/<name>.sock or /run/patch-<something>/<name>.sock, a folder of Patch's own (got ${SOCKET})" ;; esac
   [ "${HTTPS}" = 1 ] || die "--socket is for a reverse proxy on this box; it needs HTTPS (drop --no-https/--user-mode/--no-service)"
 fi
 
@@ -156,8 +156,19 @@ if [ "${USER_MODE}" = 0 ]; then
   if ! id "${SERVER_USER}" >/dev/null 2>&1; then
     useradd --system --home-dir "${HOME_DIR}" --create-home --shell /usr/sbin/nologin "${SERVER_USER}"
   fi
+  # Root owns the home, so nothing in it that root runs can be swapped by the
+  # server's user, who owns only the folders the server writes (`install`).
+  umask 022
+  SERVER_GROUP=$(id -gn "${SERVER_USER}")
   mkdir -p "${HOME_DIR}"
-  chown "${SERVER_USER}" "${HOME_DIR}"
+  chown "root:${SERVER_GROUP}" "${HOME_DIR}"
+  chmod 750 "${HOME_DIR}"
+  for d in data downloads logs keys .cache .config .local .pki; do
+    if [ ! -e "${HOME_DIR}/$d" ] && [ ! -h "${HOME_DIR}/$d" ]; then
+      mkdir "${HOME_DIR}/$d"
+      chown "${SERVER_USER}" "${HOME_DIR}/$d"
+    fi
+  done
 fi
 
 # --- What the release key signed ------------------------------------------------------
@@ -216,14 +227,25 @@ verified_release "${RELEASE_URL%/*}"
 # node:sqlite, which the search index uses, is unflagged from Node 22.13.
 node_ok() { [ -x "$1" ] && [ "$("$1" -p 'const [a, b] = process.versions.node.split(".").map(Number); a > 22 || (a === 22 && b >= 13)')" = true ]; }
 
-if node_ok "${HOME_DIR}/node/bin/node" || node_ok "$(command -v node || true)"; then
+# As root, a Node in the home is only run when root put it there. One the server's
+# user could have written is replaced, never run.
+home_node_trusted() {
+  [ "${USER_MODE}" = 1 ] || { [ -O "${HOME_DIR}/node" ] && [ -O "${HOME_DIR}/node/bin/node" ]; }
+}
+if home_node_trusted && node_ok "${HOME_DIR}/node/bin/node"; then
+  :
+elif { [ "${USER_MODE}" = 1 ] || [ ! -e "${HOME_DIR}/node" ]; } && node_ok "$(command -v node || true)"; then
   :
 else
   say "Installing Node 22 into ${HOME_DIR}/node"
   fetch_pinned "node-linux-${NODE_ARCH}" "${WORK}/node.tar.gz"
-  rm -rf "${HOME_DIR}/node"
-  mkdir -p "${HOME_DIR}/node"
-  tar -xzf "${WORK}/node.tar.gz" -C "${HOME_DIR}/node" --strip-components=1
+  # Unpacked beside the old one and swapped in, so a failure leaves the old one.
+  rm -rf "${HOME_DIR}/node.new" "${HOME_DIR}/node.old"
+  mkdir -p "${HOME_DIR}/node.new"
+  tar -xzf "${WORK}/node.tar.gz" -C "${HOME_DIR}/node.new" --strip-components=1 --no-same-owner
+  [ ! -e "${HOME_DIR}/node" ] || mv "${HOME_DIR}/node" "${HOME_DIR}/node.old"
+  mv "${HOME_DIR}/node.new" "${HOME_DIR}/node"
+  rm -rf "${HOME_DIR}/node.old"
 fi
 
 # --- The release --------------------------------------------------------------------

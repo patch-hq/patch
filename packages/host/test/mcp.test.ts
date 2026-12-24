@@ -11,7 +11,7 @@ import { udsRequest, runPatchToolsServerStdio } from '../src/mcp.js';
 import { testChatToken } from './helpers/controlDeps.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC): the MCP child
-// presents the host's local key as a Bearer on every call.
+// presents its chat's token as a Bearer on every call.
 
 describe('udsRequest — raw UDS transport edge cases', () => {
   it('resolves undefined for a 200 with an empty body', async () => {
@@ -96,8 +96,10 @@ describe('runPatchToolsServerStdio', () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-mcp-stdio-'));
     const socketPath = join(home, 'host.sock');
     const seen: string[] = [];
+    const bearers: string[] = [];
     const host = createServer((req, res) => {
       seen.push(`${req.method ?? ''} ${req.url ?? ''}`);
+      bearers.push(req.headers.authorization ?? '');
       res.setHeader('content-type', 'application/json');
       res.end(req.url === '/internal/browser/tabs' ? '{"tabs":[]}' : '{}');
     });
@@ -107,6 +109,8 @@ describe('runPatchToolsServerStdio', () => {
       await runPatchToolsServerStdio();
       expect(startSpy).toHaveBeenCalledTimes(1);
       expect(seen).toEqual(['GET /internal/tool-prompts', 'GET /internal/browser/tabs']);
+      const bearer = `Bearer ${testChatToken('some-chat')}`;
+      expect(bearers).toEqual([bearer, bearer]);
     } finally {
       await new Promise<void>((resolve) => host.close(() => resolve()));
       rmSync(home, { recursive: true, force: true });

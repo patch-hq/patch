@@ -95,6 +95,10 @@ function isNewer(candidate: string, running: string): boolean {
   return false;
 }
 
+/** Why a host's last try at the update it is behind on failed, unless it is trying again now. */
+const hostFailure = (h: HostPresence): string | undefined =>
+  h.host?.update?.phase ? undefined : h.host?.updateRefused;
+
 export const UPDATE_ALL_HINT = 'Chats run in their own processes and keep running.';
 
 /** The version, whether an update is running or due, "Update everything" when updates are manual, and Check now. */
@@ -110,7 +114,10 @@ export function UpdatesStatusRows(): JSX.Element {
   const available = report?.release?.available ?? null;
   const newer = running !== null && available !== null && isNewer(available, running);
   const hostsBehind = behind.some((b) => b.kind === 'host');
-  const updating = report?.release?.updating === true || requested;
+  const failed = report?.release?.failed ?? null;
+  const hostFailed = behind.some((b) => b.kind === 'host' && hostFailure(b.host) !== undefined);
+  const anyFailed = failed !== null || hostFailed;
+  const updating = !anyFailed && (report?.release?.updating === true || requested);
 
   // Poll while an update runs, so the page follows it to the end.
   useEffect(() => {
@@ -119,10 +126,10 @@ export function UpdatesStatusRows(): JSX.Element {
     return () => window.clearInterval(id);
   }, [updating, refetch]);
   useEffect(() => {
-    if (requested && report?.release?.updating === false && !newer && !hostsBehind) {
+    if (requested && (failed || (report?.release?.updating === false && !newer && !hostsBehind))) {
       setRequested(false);
     }
-  }, [requested, report, newer, hostsBehind]);
+  }, [requested, report, newer, hostsBehind, failed]);
 
   const updateEverything = (): void => {
     setRequestError(null);
@@ -138,16 +145,20 @@ export function UpdatesStatusRows(): JSX.Element {
 
   // The nav marks Updates for drift too, so the page says what it is.
   const drift = behind.flatMap((b) => (b.kind === 'drift' ? [b] : []));
-  const statusSub =
-    drift.length > 0
+  const statusSub = failed
+    ? failed.reason
+    : drift.length > 0
       ? [
           ...new Set(
             drift.map((d) => DRIFT_WORDS[d.driftKind] ?? 'Parts of Patch are out of step'),
           ),
         ].join('. ')
       : undefined;
+  // A failed update can only be retried by asking again, whatever the switch says.
+  const offerUpdateAll = anyFailed || (!autoUpdate && (newer || hostsBehind || updating));
   let status = 'Up to date';
   if (!report) status = 'Checking…';
+  else if (anyFailed) status = 'Update failed';
   else if (updating || newer || hostsBehind) status = 'Updating…';
   else if (drift.length > 0) status = 'Needs attention';
 
@@ -168,7 +179,14 @@ export function UpdatesStatusRows(): JSX.Element {
           <span className="set-val set-val-available">{available}</span>
         </Row>
       ) : null}
-      {!autoUpdate && (newer || hostsBehind || updating) ? (
+      {anyFailed || !offerUpdateAll ? (
+        <Row title="Status" sub={statusSub} testid="version-status">
+          <span className="set-val" data-testid="update-status">
+            {status}
+          </span>
+        </Row>
+      ) : null}
+      {offerUpdateAll ? (
         <Row
           title={
             <button
@@ -184,13 +202,7 @@ export function UpdatesStatusRows(): JSX.Element {
           sub={requestError ?? UPDATE_ALL_HINT}
           testid="update-all-row"
         />
-      ) : (
-        <Row title="Status" sub={statusSub} testid="version-status">
-          <span className="set-val" data-testid="update-status">
-            {status}
-          </span>
-        </Row>
-      )}
+      ) : null}
       <Row title="Last updated" testid="version-last-updated">
         <span className="set-val">{report ? relativeIso(report.server.startedAt) : '—'}</span>
       </Row>
@@ -239,7 +251,7 @@ export function ReleaseChannelRow(): JSX.Element | null {
   );
 }
 
-/** The hosts that have an update waiting. */
+/** The hosts that have an update waiting, or that could not take it and why. */
 export function UpdatesHostsRows(): JSX.Element | null {
   const hosts = useBehind().flatMap((b) => (b.kind === 'host' ? [b.host] : []));
   return (
@@ -248,9 +260,10 @@ export function UpdatesHostsRows(): JSX.Element | null {
         <Row
           key={h.hostId}
           title={h.host?.hostName ?? h.hostId}
+          sub={hostFailure(h)}
           testid={`updates-host-${h.hostId}`}
         >
-          <span className="set-val">Update available</span>
+          {hostFailure(h) ? null : <span className="set-val">Update available</span>}
         </Row>
       ))}
     </>

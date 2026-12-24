@@ -14,7 +14,7 @@ import {
 import { Cpu, UserRound } from 'lucide-react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import {
-  hostNameOf,
+  useHostName,
   isRunning,
   useChatStore,
   useModelSwitchStore,
@@ -63,14 +63,17 @@ export function AccountControl({
 }): JSX.Element | null {
   const row = useChatStore((s) => s.chats[chatId])!;
   const pushError = useUiStore((s) => s.pushError);
-  const hostLabel = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId).trim());
+  const hostLabel = useHostName(row.hostId);
   const shared = usePreferencesStore((s) => s.shared);
   const hosts = usePresenceStore((s) => s.hosts);
   const settled = row.preferredAccountId ?? null;
   const pending = usePendingConfirm<string | null>({
     settled: (value) => settled === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
-    onFail: () => pushError(errorCopy.title('accountNotSwitched'), { detail: hostLabel }),
+    onFail: () =>
+      pushError(errorCopy.title('accountNotSwitched'), {
+        ...(hostLabel ? { detail: hostLabel } : {}),
+      }),
   });
   const choice = accountChoice({
     pinnedId: pending.shown(settled),
@@ -142,7 +145,7 @@ export function ModelControl({
 }): JSX.Element {
   const row = useChatStore((s) => s.chats[chatId])!;
   const pushError = useUiStore((s) => s.pushError);
-  const hostLabel = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId).trim());
+  const hostLabel = useHostName(row.hostId);
   // spec/04 § Model — the composer's model readout is also the model control. The chosen
   // model is held here as PENDING until the host confirms it on `chat.state`;
   // the pill reads the pending value so the click has an effect, but marked as
@@ -155,7 +158,9 @@ export function ModelControl({
     timeoutMs: CONFIRM_TIMEOUT_MS,
     onFail: () => {
       useModelSwitchStore.getState().clear(row.chatId);
-      pushError(errorCopy.title('modelNotSwitched'), { detail: hostLabel });
+      pushError(errorCopy.title('modelNotSwitched'), {
+        ...(hostLabel ? { detail: hostLabel } : {}),
+      });
     },
   });
   const modelAnchorRef = useRef<HTMLDivElement | null>(null);

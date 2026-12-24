@@ -139,4 +139,22 @@ describe('fire budget', () => {
     expect(await fire(dispatcher(), job.id, 1)).toEqual(['rejected']);
     expect(jobs.get(job.id)?.enabled).toBe(false);
   });
+
+  it('counts a fire once on a restart, as it did when it arrived: a slot timeout or a refusal is not another fire', async () => {
+    const job = create({ fireBudget: 3 });
+    for (let i = 0; i < 2; i++) {
+      now += 1000;
+      logs.appendRun({ ts: now, jobId: job.id, status: 'ok', trigger: 'recurrence' });
+      logs.appendRun({ ts: now, jobId: job.id, status: 'slot-timeout', trigger: 'recurrence' });
+    }
+    logs.appendRun({
+      ts: now,
+      jobId: job.id,
+      status: 'dispatch-error',
+      trigger: 'recurrence',
+      error: 'fire budget reached: earlier',
+    });
+    expect(await fire(dispatcher(), job.id, 1)).toEqual(['sent']);
+    expect(jobs.get(job.id)?.enabled).toBe(true);
+  });
 });

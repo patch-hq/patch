@@ -19,7 +19,7 @@ const SwitchCallBody = z
     chat: z.string().min(1),
     /** The chat the call is on now; defaults to the calling chat. */
     chatId: z.string().min(1).optional(),
-    /** Told to the chat the call arrives in, as the user's own note (spec/07 § Switching a call's chat). */
+    /** Told to the chat the call arrives in, as a note from the chat it left (spec/07 § Switching a call's chat). */
     message: z.string().min(1).optional(),
   })
   .strict();

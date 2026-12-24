@@ -149,7 +149,7 @@ describe('an update', () => {
     expect(existsSync(join(patchHome, 'versions', '2.0.0'))).toBe(false);
   });
 
-  it('a service that starts and will not stay up is rolled back, and the record says so', async () => {
+  it('a service that starts and will not stay up is left for the new build to judge, with its attempt recorded', async () => {
     await updateRecord(
       patchHome,
       () => undefined,
@@ -167,11 +167,11 @@ describe('an update', () => {
         },
       },
     });
-    expect(res.code).toBe(EXIT.notRunning);
-    expect(current()).toBe('1.0.0');
+    expect(res.code).toBe(EXIT.ok);
+    expect(current()).toBe('2.0.0');
     const rec = readRecord(patchHome, () => undefined);
-    expect(rec.attempt).toBeUndefined();
-    expect(rec.outcome).toMatchObject({ result: 'rolled-back', code: 'service' });
+    expect(rec.attempt).toMatchObject({ id: 'a1', from: '1.0.0', to: '2.0.0', starts: 0 });
+    expect(rec.outcome).toBeUndefined();
   });
 
   it('records that it has reached the restart, for a host that is killed there', async () => {

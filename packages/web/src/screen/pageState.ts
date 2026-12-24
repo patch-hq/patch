@@ -39,6 +39,39 @@ export function keepAnswers(answers: Answers, post: (answers: Answers) => void):
     return named;
   };
 
+  // The frame's own `localStorage` throws, so a page that keeps things itself gets one held here,
+  // each value beside the answers under its key.
+  const PREFIX = 'saved: ';
+  const keys = (): string[] =>
+    Object.keys(answers)
+      .filter((k) => k.startsWith(PREFIX))
+      .map((k) => k.slice(PREFIX.length));
+  const put = (key: string, value: string | undefined): void => {
+    if (value === undefined) delete answers[PREFIX + key];
+    else answers[PREFIX + key] = value;
+    post(answers);
+  };
+  const storage = {
+    getItem: (k: string) => (answers[PREFIX + k] as string | undefined) ?? null,
+    setItem: (k: string, v: unknown) => {
+      if (answers[PREFIX + k] !== String(v)) put(k, String(v));
+    },
+    removeItem: (k: string) => put(k, undefined),
+    clear: () => keys().forEach((k) => put(k, undefined)),
+    key: (i: number) => keys()[i] ?? null,
+    get length() {
+      return keys().length;
+    },
+  };
+  Object.defineProperty(window, 'localStorage', {
+    configurable: true,
+    value: new Proxy(storage, {
+      get: (t, k) => (k in t ? Reflect.get(t, k) : answers[PREFIX + String(k)]),
+      set: (_t, k, v) => (put(String(k), String(v)), true),
+      deleteProperty: (_t, k) => (put(String(k), undefined), true),
+    }),
+  });
+
   const drawn = new WeakSet<Control>();
   /** Told to the page's own script once each, so a handler that re-draws the page cannot go round for ever. */
   const told = new Set<string>();

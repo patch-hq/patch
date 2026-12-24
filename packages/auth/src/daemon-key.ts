@@ -1,12 +1,13 @@
 // Host registration credential. Same EdDSA-JWT shape as a surface
 // credential, but with `surface_kind: 'daemon'` (out-of-band of SurfaceKind —
-// hosts are not surfaces). Persisted by the host at ~/.patch/daemon.key
-// (group 5 owns the file write).
+// hosts are not surfaces). Persisted by the host as HOST_KEY_FILE in its home.
 
 import { SignJWT, jwtVerify, importJWK } from 'jose';
 import { loadUserIdentity, privateKeyBytes, publicKeyBytes } from './identity.js';
 import { bytesToBase64Url } from './base64url.js';
 import { CredentialVerificationError } from './errors.js';
+
+export const HOST_KEY_FILE = 'host.key';
 
 export interface DaemonKeyClaims {
   sub: string;

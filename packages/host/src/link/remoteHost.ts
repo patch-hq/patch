@@ -5,6 +5,7 @@ import type { Logger } from 'pino';
 import { createRemoteRelayCoordinator, RemoteRelayError } from '../remote-relay.js';
 import { createRemoteSpawnCoordinator, type RemoteSpawnRequest } from '../remote-spawn.js';
 import { webBotAuthFromServer } from '../webBotAuth.js';
+import type { CallAction } from '../calls/callAction.js';
 import type { LinkPort } from '../linkPort.js';
 import type { FrameTable } from './router.js';
 
@@ -32,7 +33,11 @@ export interface SendToResult {
 export function createRemoteHost(d: RemoteHostDeps) {
   const { hostId, logger } = d;
   /** One coordinator per tool, each minting ids under its own prefix. */
-  const relay = <T>(idPrefix: string, response: string, extra: { timeoutMs?: null } = {}) =>
+  const relay = <T>(
+    idPrefix: string,
+    response: string,
+    extra: { timeoutMs?: number | null } = {},
+  ) =>
     createRemoteRelayCoordinator<T>({
       emit: d.emit,
       idPrefix,
@@ -61,6 +66,9 @@ export function createRemoteHost(d: RemoteHostDeps) {
   const replies = relay<{ text: string }>('rreply', 'patch.reply.response', { timeoutMs: null });
   const stops = relay<undefined>('rstop', 'patch.stop.response');
   const snoozes = relay<undefined>('rsnooze', 'patch.snooze.response');
+  const switches = relay<{ callId?: string }>('rcall', 'patch.call_switch.response');
+  // A clip is answered once it has been heard, up to two minutes on.
+  const callActions = relay<string>('ract', 'patch.call_action.response', { timeoutMs: 150_000 });
   const signatures = relay<{ headers: Record<string, string> }>(
     'wba',
     'web_bot_auth.sign_response',
@@ -74,6 +82,16 @@ export function createRemoteHost(d: RemoteHostDeps) {
         `${tool}: the link to the Patch server is down; chats are reached through the server`,
       );
     }
+  };
+  let movesCalls = false;
+  /** A server that predates moving calls drops the frame unread, so it is said at once. */
+  const assertServerMovesCalls = (tool: string): void => {
+    assertServerReads(tool);
+    if (movesCalls) return;
+    throw new RemoteRelayError(
+      'server_too_old',
+      `${tool}: the Patch server needs updating before it can do this`,
+    );
   };
   const didNotAnswer =
     (tool: string): (() => string) =>
@@ -102,6 +120,13 @@ export function createRemoteHost(d: RemoteHostDeps) {
     'patch.reply.response': (event) => replies.resolve(event),
     'patch.stop.response': (event) => stops.resolve(event),
     'patch.snooze.response': (event) => snoozes.resolve(event),
+    'patch.call_switch.response': (event) =>
+      switches.resolve({
+        ...event,
+        result: event.callId !== undefined ? { callId: event.callId } : {},
+      }),
+    'patch.call_action.response': (event) =>
+      callActions.resolve({ ...event, result: event.outcome ?? 'no_call' }),
     'web_bot_auth.sign_response': (event) => {
       if (event.hostId === hostId) signatures.resolve(event);
     },
@@ -192,6 +217,43 @@ export function createRemoteHost(d: RemoteHostDeps) {
           ...(restricted ? { restricted: true as const } : {}),
         }),
         () => `patch_send_to: chat ${req.targetChatId}'s host did not answer in time`,
+      );
+    },
+    /** What the server said of itself in its greeting. */
+    serverMovesCalls(moves: boolean): void {
+      movesCalls = moves;
+    },
+    async switchCallViaServer(req: {
+      fromChatId: string;
+      targetChatId: string;
+      message?: string;
+      sourceChatId: string;
+      spoken?: true;
+    }): Promise<{ callId?: string }> {
+      assertServerMovesCalls('patch_switch_call');
+      const restricted = d.isRestricted(req.sourceChatId) || d.isRestricted(req.fromChatId);
+      return await switches.call(
+        (requestId) => ({
+          type: 'patch.call_switch',
+          requestId,
+          sourceChatId: req.sourceChatId,
+          fromChatId: req.fromChatId,
+          targetChatId: req.targetChatId,
+          ...(req.message !== undefined ? { message: req.message } : {}),
+          ...(req.spoken ? { spoken: true as const } : {}),
+          ...(restricted ? { restricted: true as const } : {}),
+        }),
+        didNotAnswer('patch_switch_call'),
+      );
+    },
+    /** Act on a call another host runs: what came of it, `no_call` when there is none. */
+    async callActionViaServer(req: Target & { action: CallAction }): Promise<string> {
+      // Nothing is said into a call elsewhere through a server that cannot: the chat rings, as it did.
+      if (req.action.kind === 'say' && !movesCalls) return 'no_call';
+      assertServerMovesCalls('the call');
+      return await callActions.call(
+        (requestId) => ({ type: 'patch.call_action', requestId, ...req }),
+        didNotAnswer('the call'),
       );
     },
     async stopViaServer(req: Target): Promise<void> {

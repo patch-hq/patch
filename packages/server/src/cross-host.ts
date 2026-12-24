@@ -17,6 +17,7 @@
 // an error naming the problem, returned to the CALLING host so the tool call
 // resolves inside the turn rather than hanging.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import type { Logger } from 'pino';
 import type { ChatErrorCode, WireEvent } from '@patch/wire';
 import type { HostLink } from './host-link.js';
@@ -53,6 +54,7 @@ export interface CrossHostBridgeDeps {
   experimentalScreens?: () => boolean;
   /** The account switch `agentsControlChats` (Settings → Agent). */
   agentsControlChats: () => boolean;
+  refuseAway: RefuseAway;
 }
 
 export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
@@ -68,10 +70,18 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     tv,
     experimentalScreens,
     agentsControlChats,
+    refuseAway,
   } = deps;
 
   const gate = reachGate(chatState, agentsControlChats);
-  const unrelay = registerChatActionRelay({ logger, hostLink, chatState, registry, gate });
+  const unrelay = registerChatActionRelay({
+    logger,
+    hostLink,
+    chatState,
+    registry,
+    gate,
+    refuseAway,
+  });
 
   /**
    * requestId → a `patch.reply.request` whose turn has not ended yet. Checked

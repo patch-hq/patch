@@ -51,4 +51,18 @@ describe('ConnectionRows', () => {
     act(() => usePresenceStore.getState().setHasInternet(false));
     await waitFor(() => expect(screen.getByTestId('reach-offline')).toBeTruthy());
   });
+
+  it('a server probe still out when the device goes offline does not overwrite Offline', async () => {
+    usePresenceStore.setState({ connection: 'connected', hasInternet: true });
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))),
+    );
+    render(<ConnectionRows />);
+    act(() => usePresenceStore.getState().setHasInternet(false));
+    await waitFor(() => expect(screen.getByTestId('reach-offline')).toBeTruthy());
+    await act(async () => answer(new Response(null, { status: 200 })));
+    expect(screen.getByTestId('reach-offline')).toBeTruthy();
+  });
 });

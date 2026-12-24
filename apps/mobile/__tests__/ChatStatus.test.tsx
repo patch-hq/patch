@@ -12,7 +12,6 @@ import {
   queryHost,
   byTestId,
   hasText,
-  textOf,
   actSync,
   actAsync,
 } from './testUtils/render';
@@ -440,7 +439,7 @@ describe('Connection', () => {
     expect(queryHost(r.root, byTestId('offline-banner'))).toBeNull();
   });
 
-  it('while the link is down the chat says nothing of its host: the phone cannot know', () => {
+  it('an away host adds no line to the chat: the Offline line says it', () => {
     seed({
       chatStatus: {
         state: 'host_offline',
@@ -450,29 +449,6 @@ describe('Connection', () => {
         since: 1,
       },
     });
-    usePresenceStore.getState().setConnection('offline');
-    const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('host-banner'))).toBeNull();
-  });
-
-  it('a chat the server says is offline is one line naming the host and when it was last seen', () => {
-    seed({
-      chatStatus: {
-        state: 'host_offline',
-        away: 'offline',
-        awaySince: new Date(2026, 10, 30, 16, 41).getTime(),
-        hostName: 'Mac',
-        since: 1,
-      },
-    });
-    const r = renderRN(<Harness />);
-    expect(textOf(findHost(r.root, byTestId('host-banner')))).toContain('is offline');
-    expect(textOf(findHost(r.root, byTestId('host-banner')))).toContain('Last seen 16:41');
-  });
-
-  it('host presence alone says nothing about a chat', () => {
-    seed();
-    usePresenceStore.setState({ hostOnline: false, hostsSeeded: true });
     const r = renderRN(<Harness />);
     expect(queryHost(r.root, byTestId('host-banner'))).toBeNull();
   });

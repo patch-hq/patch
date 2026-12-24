@@ -140,6 +140,7 @@ export class HostHello {
         surfaceId: claims.daemon_id,
         hosts: deps.reports.roster(),
         protocol: WIRE_PROTOCOL_VERSION,
+        callMoves: true,
         ...(deps.serverVersion ? { serverVersion: deps.serverVersion } : {}),
       }),
     );

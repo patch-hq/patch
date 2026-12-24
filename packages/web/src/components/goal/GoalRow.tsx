@@ -18,6 +18,7 @@ export function GoalRow({ row, onEdit }: { row: ChatRow; onEdit: () => void }): 
       <button
         type="button"
         className="goal-row"
+        data-tone={chip?.tone}
         data-testid="goal-chip"
         title={shown.title}
         aria-expanded={anchor !== null}

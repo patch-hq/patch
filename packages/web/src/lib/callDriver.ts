@@ -7,7 +7,7 @@
 import { CallController, startAgentLine, type CallDriver } from '@patch/wire/call-controller';
 import type { CallLine } from '@patch/wire/call-line';
 import type { CallRecord } from '@patch/wire/call-model';
-import { errorCopy, onCallOf, type VoiceFailure } from '@patch/wire';
+import { errorCopy, onCallOf } from '@patch/wire';
 import { pushVoiceError } from './voiceErrors.js';
 import { handsFreeSpeechSettings } from '@patch/wire/smart-turn';
 import { callClock } from './callClock.js';
@@ -22,7 +22,6 @@ import {
   hangUpDirect,
   reannounceDirect,
 } from './direct/directCall.js';
-import { openFeatureSetup } from './featureSetup.js';
 import {
   useChatStore,
   usePresenceStore,
@@ -63,24 +62,6 @@ let sessionAttempt = 0;
 function speakerFor(chatId: string): string {
   const chat = useChatStore.getState().chats[chatId];
   return (chat?.name ?? 'AGENT').toUpperCase();
-}
-
-/**
- * The host could not speak the agent's replies. When the read-aloud voice has
- * simply not been downloaded there, that is first use: the setup window opens
- * (spec/07 § First use). When it is installed and still failed, that is a real
- * failure and is reported as one — nothing substitutes another voice.
- */
-function onTtsUnavailable(failure: VoiceFailure): void {
-  const chatId = useVoiceStore.getState().call?.chatId;
-  const hostId = chatId !== undefined ? useChatStore.getState().chats[chatId]?.hostId : undefined;
-  const host = hostId !== undefined ? usePresenceStore.getState().hosts[hostId] : undefined;
-  const kokoro = host?.host?.components.find((c) => c.id === 'kokoro');
-  if (kokoro?.state === 'installed') {
-    pushVoiceError(failure, { chatId });
-    return;
-  }
-  openFeatureSetup('readAloud', { hostId });
 }
 
 /** What the page can tell the line: the browser's audio devices changing goes into the log. */
@@ -128,7 +109,6 @@ function dialAgent(record: CallRecord): void {
         // The call is over. NO FALLBACK.
         if (typeof reason === 'string')
           useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: reason });
-        else if (reason.code === 'tts_unavailable') onTtsUnavailable(reason);
         else pushVoiceError(reason, { chatId: useVoiceStore.getState().call?.chatId });
         callSurface.endHeld();
       },
@@ -241,6 +221,11 @@ async function openCallSession(
           if (!current()) return;
           if (reason === 'transferred' || reason === 'ended_by_agent' || reason === 'paused')
             return;
+          // Another host runs the call now: its line opens there at once.
+          if (reason === 'moved') {
+            l.moved(attempt);
+            return;
+          }
           l.lost(attempt, 'connection_closed', 'Call dropped — the audio connection closed');
         },
       },

@@ -1,6 +1,7 @@
 import type { AttachmentRef } from '@patch/wire';
 import { api } from '../api/rest.js';
 import {
+  endAttachmentUpload,
   useComposerAttachmentStore,
   waitForAttachmentUpload,
   type DraftAttachment,
@@ -8,7 +9,7 @@ import {
 
 /**
  * A file a turn is sent with. `ref` is set once it is uploaded already; `refPromise`
- * stands for an attach-time upload still running when Send was pressed. `file` is
+ * stands for an attach-time upload still running when Send was pressed, and `endUpload` gives it up. `file` is
  * the local copy — absent when another surface attached it.
  */
 export interface OutgoingFile {
@@ -19,6 +20,7 @@ export interface OutgoingFile {
   previewUrl?: string;
   ref?: AttachmentRef;
   refPromise?: Promise<AttachmentRef>;
+  endUpload?: () => void;
 }
 
 /** A rejection nobody awaits yet must not raise an unhandled-rejection warning; whoever awaits still sees it. */
@@ -35,13 +37,19 @@ function refOf(a: DraftAttachment): AttachmentRef {
   };
 }
 
-function toOutgoingFile(a: DraftAttachment, refPromise?: Promise<AttachmentRef>): OutgoingFile {
+function toOutgoingFile(draftKey: string, a: DraftAttachment): OutgoingFile {
   return {
     ...(a.file ? { file: a.file } : {}),
     name: a.name,
     kind: a.kind,
     ...(a.previewUrl ? { previewUrl: a.previewUrl } : a.url ? { previewUrl: a.url } : {}),
-    ...(a.status === 'uploaded' ? { ref: refOf(a) } : refPromise ? { refPromise } : {}),
+    ...(a.status === 'uploaded' ? { ref: refOf(a) } : {}),
+    ...(a.status === 'uploading'
+      ? {
+          refPromise: waitForOwnUpload(draftKey, a),
+          endUpload: () => endAttachmentUpload(draftKey, a.key),
+        }
+      : {}),
   };
 }
 
@@ -56,9 +64,7 @@ function waitForOwnUpload(draftKey: string, a: DraftAttachment): Promise<Attachm
 
 /** The files of `pending` as a send takes them; one still uploading is waited for, not uploaded twice. */
 export function outgoingFiles(draftKey: string, pending: DraftAttachment[]): OutgoingFile[] {
-  return pending.map((a) =>
-    toOutgoingFile(a, a.status === 'uploading' ? waitForOwnUpload(draftKey, a) : undefined),
-  );
+  return pending.map((a) => toOutgoingFile(draftKey, a));
 }
 
 /** `pending` has been sent: take it off the draft, and off the server's listing for an existing chat. */

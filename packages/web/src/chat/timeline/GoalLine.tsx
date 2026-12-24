@@ -63,11 +63,11 @@ export function GoalLine({ line, format }: GoalLineProps): JSX.Element {
       {line.judgeChatId ? (
         <button
           type="button"
-          className="goal-open status-link"
+          className="goal-open"
           data-testid="goal-judge-open"
           onClick={() => openRef({ kind: 'chat', chatId: line.judgeChatId! })}
         >
-          Open
+          View check
         </button>
       ) : null}
     </div>

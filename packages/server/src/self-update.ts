@@ -14,36 +14,63 @@
 //
 // The installer restarts this process, so it cannot run inside it: systemd
 // would stop it with the rest of the unit halfway through. It runs as a
-// transient unit of its own (`systemd-run --user`), whose output is in
-// `journalctl --user -u <unit>`.
+// transient unit of its own (`systemd-run --user --wait`), its output appended
+// to <home>/logs/update.log. A release that cannot run here is refused before
+// the installer switches anything, so this server is still alive to be told:
+// `--wait` returns the installer's exit status and the log says why. A
+// successful install restarts this process, and the wait ends with it: an error is
+// that restart, not a failure, when `current` already names the new release.
 //
 // Only a server installed as a user unit can do that for itself. Anything else
 // (a system unit, which needs root to install; Docker; no systemd) is told
-// plainly, once per release, what to run instead. NO FALLBACK: a failure is
-// logged loudly with where to look, and the same release is tried again later.
+// plainly, once per release, what to run instead. NO FALLBACK: a release that
+// fails is recorded (UpdateControl.failRelease), said loudly, and not tried
+// again until a newer one arrives, the server restarts, or "Update everything".
 
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readdir, rm } from 'node:fs/promises';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { mkdir, open, readdir, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { checkReleaseFile, compareVersions, RELEASE_PUBLIC_KEY } from '@patch/auth';
+import type { ReleaseManifest } from '@patch/auth';
 import { readServedRelease, sha256File } from './release-mirror.js';
+import type { UpdateControl } from './update-control.js';
+
+/**
+ * The version an installed server is about to restart into: the installer swaps
+ * `<home>/current` before it restarts the unit. Null when that is the release already
+ * running or this is not an installed server. An unreadable build-info.json throws.
+ */
+export function readRestartTarget(
+  home: string | undefined,
+  running: string | undefined,
+): string | null {
+  if (!home) return null;
+  let raw: string;
+  try {
+    raw = readFileSync(join(home, 'current', 'build-info.json'), 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+  const version = (JSON.parse(raw) as { version?: unknown }).version;
+  if (typeof version !== 'string' || version === '') {
+    throw new Error(`${home}/current/build-info.json has no version`);
+  }
+  return version === running ? null : version;
+}
+
+const SERVER_TARBALL = 'patch-server.tar.gz';
 
 /** How often a deferral that is still going is logged as an error, so a stuck update is never quiet. */
 export const DEFER_ALERT_EVERY_MS = 30 * 60 * 1000;
 
-/** Between attempts at the same release, so a failing install is not a loop. */
-export const RETRY_AFTER_MS = 30 * 60 * 1000;
-
-const SERVER_TARBALL = 'patch-server.tar.gz';
-
 export type SelfUpdatePlan =
   | { kind: 'current' }
   | { kind: 'install'; to: string }
-  | { kind: 'manual'; to: string; why: string }
-  | { kind: 'rejected'; to: string };
+  | { kind: 'manual'; to: string; why: string };
 
 /** What to do about a mirrored release. Pure, so the decisions can be tested. */
 export function planSelfUpdate(opts: {
@@ -52,12 +79,9 @@ export function planSelfUpdate(opts: {
   mirrored: string | null;
   tarballPresent: boolean;
   userUnit: boolean;
-  /** A release the installer put back because its app did not open (rejected-release.json). */
-  rejected?: string | null;
 }): SelfUpdatePlan {
   const { running, mirrored } = opts;
   if (!mirrored || (compareVersions(mirrored, running) ?? 0) <= 0) return { kind: 'current' };
-  if (opts.rejected === mirrored) return { kind: 'rejected', to: mirrored };
   if (!opts.tarballPresent) {
     return { kind: 'manual', to: mirrored, why: 'the mirrored release carries no server tarball' };
   }
@@ -81,7 +105,9 @@ export interface SelfUpdaterOptions {
   /** For what needs attention: a deferral that has gone on too long, an install that failed. */
   logError: (msg: string) => void;
   now?: () => number;
-  /** Starts the installer as the transient unit `unit`. Replaced in tests. */
+  /** Where a failed release is held, and what lets it be tried again. */
+  control: Pick<UpdateControl, 'failedRelease' | 'failRelease' | 'updateAllRequestedAt'>;
+  /** Runs the installer as the transient unit `unit`: resolves when it exits 0, rejects with why not. Replaced in tests. */
   launch?: (installer: string, home: string, unit: string) => Promise<void>;
   /** The key releases must be signed with; the project's by default. Replaced in tests. */
   publicKey?: string;
@@ -89,22 +115,94 @@ export interface SelfUpdaterOptions {
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * Verify, then unpack: the one step between the mirrored files and anything that runs. The tarball must
+ * be the file the signed release names, and what it unpacks to must be that release. Returns the
+ * installer's path.
+ */
+async function unpackVerified(
+  tarball: string,
+  into: string,
+  release: ReleaseManifest,
+): Promise<string> {
+  checkReleaseFile(release, SERVER_TARBALL, await sha256File(tarball));
+  await rm(into, { recursive: true, force: true });
+  await mkdir(into, { recursive: true });
+  await execFileAsync('tar', ['-xzf', tarball, '-C', into]);
+  const dirs = await readdir(into);
+  if (dirs.length !== 1)
+    throw new Error(`expected one release in the tarball, found ${dirs.length}`);
+  const unpacked = join(into, dirs[0]!);
+  const built = (
+    JSON.parse(await readFile(join(unpacked, 'build-info.json'), 'utf8')) as { version?: unknown }
+  ).version;
+  if (built !== release.version)
+    throw new Error(`the mirrored release is ${String(built)}, not ${release.version}`);
+  return join(unpacked, 'install');
+}
+
+/** What the installer said last, in one line: only its own `install:` lines pass. */
+function lastComplaint(output: string): string {
+  const said = output
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith('install:'))
+    .at(-1);
+  return said
+    ? said
+        .replace(/^install:\s*/, '')
+        .replace(/\p{Cc}/gu, '')
+        .slice(0, 300)
+    : 'the installer gave no reason; its output is in the update log';
+}
+
+/** What a file gained since it was `from` bytes long; the earlier runs' lines are never read. */
+async function readFrom(path: string, from: number): Promise<string> {
+  if (!existsSync(path)) return '';
+  const file = await open(path, 'r');
+  try {
+    const { size } = await file.stat();
+    const buffer = Buffer.alloc(Math.max(0, size - from));
+    await file.read(buffer, 0, buffer.length, from);
+    return buffer.toString('utf8');
+  } finally {
+    await file.close();
+  }
+}
+
 // Everything here runs while the server is serving: the unpacked release is
 // hundreds of megabytes, so removing, unpacking and launching it never block
 // the event loop.
+/** A hung installer is stopped after this, so the update fails with a reason instead of running for ever. */
+const INSTALL_LIMIT = '20min';
+
 async function launchWithSystemd(installer: string, home: string, unit: string): Promise<void> {
-  // Resolves once the unit has started; the install itself carries on in it.
-  // PATH carried across: the installer writes it into the unit, and finds node on it.
-  await execFileAsync('systemd-run', [
-    '--user',
-    '--collect',
-    '--quiet',
-    `--unit=${unit}`,
-    `--setenv=PATH=${process.env.PATH ?? ''}`,
-    installer,
-    '--home',
-    home,
-  ]);
+  const log = join(home, 'logs', 'update.log');
+  const from = existsSync(log) ? statSync(log).size : 0;
+  try {
+    // PATH carried across: the installer writes it into the unit, and finds node on it.
+    await execFileAsync('systemd-run', [
+      '--user',
+      '--wait',
+      '--collect',
+      '--quiet',
+      `--unit=${unit}`,
+      `--property=RuntimeMaxSec=${INSTALL_LIMIT}`,
+      `--property=StandardOutput=append:${log}`,
+      `--property=StandardError=append:${log}`,
+      `--setenv=PATH=${process.env.PATH ?? ''}`,
+      installer,
+      '--home',
+      home,
+    ]);
+  } catch (err: unknown) {
+    const said = await readFrom(log, from);
+    if (said.trim()) throw new Error(lastComplaint(said));
+    const why = String((err as { stderr?: unknown }).stderr ?? '')
+      .trim()
+      .split('\n')[0];
+    throw new Error(`systemd-run could not run the installer${why ? `: ${why}` : ''}`);
+  }
 }
 
 /** Under systemd, as the user unit the installer writes? */
@@ -117,77 +215,55 @@ function runsAsUserUnit(): boolean {
   return Boolean(process.env.INVOCATION_ID) && existsSync(join(unitDir, 'patch-server.service'));
 }
 
-/**
- * Whether the installer's open check, the only thing that puts an older release
- * back by itself, has yet to pass for the release it installed.
- */
-export function openCheckPending(home: string): boolean {
-  return existsSync(join(home, 'open-check-pending'));
-}
-
-/**
- * The release the installer rolled back because the app did not open on an
- * entrance. A newer release is a different version and is tried as normal.
- */
-function readRejected(
-  home: string,
-  logError: (m: string) => void,
-): { release: string; reason: string; at: string } | null {
-  const file = join(home, 'rejected-release.json');
-  if (!existsSync(file)) return null;
-  try {
-    const j = JSON.parse(readFileSync(file, 'utf8')) as {
-      release?: unknown;
-      reason?: unknown;
-      at?: unknown;
-    };
-    if (typeof j.release !== 'string') throw new Error('no release field');
-    return { release: j.release, reason: String(j.reason ?? ''), at: String(j.at ?? '') };
-  } catch (err: unknown) {
-    logError(
-      `self-update: ${file} is unreadable (${err instanceof Error ? err.message : String(err)}); delete it`,
-    );
-    return null;
-  }
-}
-
 /** One check: called after every mirror tick. A check while an install is starting does nothing. */
 export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void> {
   const now = opts.now ?? Date.now;
   const launch = opts.launch ?? launchWithSystemd;
-  const attempted = new Map<string, number>();
   const told = new Set<string>();
   // Per release waiting on a call: when it first waited, and when it was last said.
   const deferred = new Map<string, { since: number; alertedAt: number }>();
   const publicKey = opts.publicKey ?? RELEASE_PUBLIC_KEY;
   const tarball = join(opts.downloadsDir, 'server-release', SERVER_TARBALL);
 
-  const rejectedAlertedAt = new Map<string, number>();
   let starting = false;
+  // The request a repair of an unrestarted install was last run for.
+  let repairedFor: number | null = null;
+
+  const fail = (version: string, said: string): void => {
+    // Whatever failed, what is shown and logged is one short line.
+    const reason = said.replace(/\p{Cc}/gu, ' ').slice(0, 300);
+    opts.control.failRelease({ version, reason, at: new Date(now()).toISOString() });
+    opts.logError(
+      `self-update FAILED: release ${version} is not running, and this server is still on ${opts.running}: ${reason}. ` +
+        'It is not tried again until a newer release is mirrored, the server restarts, or "Update everything" is pressed.',
+    );
+  };
 
   return async () => {
     if (starting) return;
     const release = await readServedRelease(opts.downloadsDir, publicKey);
     if (!release) return;
-    const rejected = readRejected(opts.home, opts.logError);
+    // A failure is held for the release it happened to: a newer one is a fresh try.
+    const failed = opts.control.failedRelease();
+    if (failed?.version === release.version) return;
+    if (failed) opts.control.failRelease(null);
     const plan = planSelfUpdate({
       running: opts.running,
       mirrored: release.version,
       tarballPresent: existsSync(tarball),
       userUnit: runsAsUserUnit(),
-      rejected: rejected?.release ?? null,
     });
     if (plan.kind === 'current') return;
-    if (plan.kind === 'rejected') {
-      const last = rejectedAlertedAt.get(plan.to);
-      if (last === undefined || now() - last >= DEFER_ALERT_EVERY_MS) {
-        rejectedAlertedAt.set(plan.to, now());
-        opts.logError(
-          `self-update: release ${plan.to} is NOT installed — it was rolled back at ${rejected?.at} because ${rejected?.reason}. ` +
-            `Running ${opts.running}. A newer release is installed as normal; to retry this one, delete ${join(opts.home, 'rejected-release.json')}.`,
-        );
+    let repairing: number | null = null;
+    if (plan.kind === 'install' && readRestartTarget(opts.home, opts.running) === plan.to) {
+      // `current` already names it and this process still runs: the restart never happened. Running the
+      // installer again repairs that, but only a person's request is a new attempt, once per request.
+      const asked = opts.control.updateAllRequestedAt();
+      if (asked === null || asked === repairedFor) {
+        fail(plan.to, 'installed, but the server could not be restarted');
+        return;
       }
-      return;
+      repairing = asked;
     }
     if (plan.kind === 'install' && opts.busy?.()) {
       const wait = deferred.get(plan.to);
@@ -208,37 +284,29 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void>
       told.add(plan.to);
       opts.log(
         `self-update: release ${plan.to} is mirrored but not installed — ${plan.why}. ` +
-          `Install it with: tar -xzf ${tarball} -C /tmp && /tmp/patch-server-${plan.to}/install --home ${opts.home}`,
+          `Install it with: d=$(mktemp -d) && tar -xzf ${tarball} -C "$d" && "$d"/patch-server-${plan.to}/install --home ${opts.home}`,
       );
       return;
     }
-    const last = attempted.get(plan.to);
-    if (last !== undefined && now() - last < RETRY_AFTER_MS) return;
-    attempted.set(plan.to, now());
-
     const updates = join(opts.home, 'updates');
     starting = true;
     try {
-      checkReleaseFile(release, SERVER_TARBALL, await sha256File(tarball));
-      await rm(updates, { recursive: true, force: true });
-      await mkdir(updates, { recursive: true });
-      await execFileAsync('tar', ['-xzf', tarball, '-C', updates]);
-      const dirs = await readdir(updates);
-      if (dirs.length !== 1)
-        throw new Error(`expected one release in the tarball, found ${dirs.length}`);
-      const installer = join(updates, dirs[0]!, 'install');
-      if (!existsSync(installer)) throw new Error(`${installer} is missing`);
+      const installer = await unpackVerified(tarball, updates, release);
       const unit = `patch-server-update-${plan.to.replace(/\./g, '-')}-${now()}`;
-      await launch(installer, opts.home, unit);
       opts.log(
         `self-update: installing release ${plan.to} over ${opts.running}; ` +
-          `progress in: journalctl --user -u ${unit}`,
+          `output in ${join(opts.home, 'logs', 'update.log')}`,
       );
+      // A request is used up by the launch, not by the check that finds it.
+      if (repairing !== null) repairedFor = repairing;
+      await launch(installer, opts.home, unit);
     } catch (err: unknown) {
-      opts.logError(
-        `self-update FAILED to start installing ${plan.to}: ` +
-          `${err instanceof Error ? err.message : String(err)} (tries again in ${RETRY_AFTER_MS / 60_000} min)`,
-      );
+      // The installer refuses before it moves `current` and restarts after, and the restart stops this
+      // process and the installer's client with it. So an error with `current` moved is that restart:
+      // nothing is recorded, and the mirror has stopped, so no check runs before this process does.
+      if (readRestartTarget(opts.home, opts.running) !== plan.to) {
+        fail(plan.to, err instanceof Error ? err.message : String(err));
+      }
     } finally {
       starting = false;
     }

@@ -24,6 +24,7 @@ import type { Job, JobTriggerInput } from '../types.js';
 import type { Subscription, SubscriptionStore } from './subscriptions.js';
 import { heldBy, type AddressSecrets } from './address-secrets.js';
 import { DeliveryMemory, type Delivery } from './deliveries.js';
+import { HandshakeWindows } from './handshake-windows.js';
 import {
   HANDSHAKE_WINDOW_MS,
   WebhookAddress,
@@ -63,6 +64,7 @@ export class AddressStore {
   private readonly dir: string;
   private readonly cache = new Map<string, WebhookAddress>();
   private readonly deliveries: DeliveryMemory;
+  private readonly windows: HandshakeWindows;
 
   constructor(
     dataDir: string,
@@ -72,6 +74,7 @@ export class AddressStore {
   ) {
     this.dir = join(dataDir, 'addresses');
     this.deliveries = new DeliveryMemory(dataDir, logger, nowMs);
+    this.windows = new HandshakeWindows(dataDir, logger);
     if (!existsSync(this.dir)) mkdirSync(this.dir, { recursive: true });
     for (const name of readdirSync(this.dir)) {
       if (!name.endsWith('.json')) continue;
@@ -94,8 +97,11 @@ export class AddressStore {
       }
     }
     for (const file of this.cache.values()) {
-      const { address, rewrite } = secrets.join(file);
-      if (rewrite) this.write(address);
+      const until = this.windows.get(file.id);
+      const address = {
+        ...secrets.join(file),
+        ...(until !== undefined ? { handshakeUntil: until } : {}),
+      };
       this.cache.set(address.id, address);
     }
     if (secrets.problem !== undefined)
@@ -246,6 +252,7 @@ export class AddressStore {
     const path = join(this.dir, `${id}.json`);
     if (existsSync(path)) rmSync(path);
     this.secrets.set(id, undefined);
+    this.windows.set(id, undefined);
     this.deliveries.forget(id);
     return true;
   }
@@ -254,9 +261,10 @@ export class AddressStore {
     assertValidAddressId(address.id);
     const path = join(this.dir, `${address.id}.json`);
     const tmp = `${path}.tmp-${process.pid}-${this.nowMs()}`;
-    // The locked copy first: a file without the secret must never be all there is.
     this.secrets.set(address.id, heldBy(address));
-    const file = JSON.stringify(this.secrets.strip(address), null, 2);
+    const { handshakeUntil, ...held } = address;
+    this.windows.set(address.id, handshakeUntil);
+    const file = JSON.stringify(held, null, 2);
     writeFileSync(tmp, file, { encoding: 'utf8', mode: 0o600 });
     const fd = openSync(tmp, 'r+');
     try {

@@ -3,10 +3,11 @@ import { defineConfig } from '@playwright/test';
 // UI / layout tests in a REAL browser — the things jsdom can't verify (computed
 // styles, element heights). They run against the DEV HARNESS (dev-harness.html),
 // which mounts the real components with the real CSS and needs no backend/auth.
-// The vite dev server serves files fresh from disk, so this reflects the current
-// working tree.
+// The harness is built once when the run starts, from the current working tree
+// (vite.harness.config.ts), so a test loads a few files rather than the hundreds of
+// modules a dev server hands over one by one.
 // The host this runs on is shared — it hosts the agents' own chats, and any
-// of them may have a dev server on the default port. With `reuseExistingServer`
+// of them may have a server on the default port. With `reuseExistingServer`
 // this run would silently ADOPT that server: a different working tree, torn
 // down whenever its owner finishes. That is what it looks like when whole spec
 // files fail at once with ERR_CONNECTION_REFUSED, or popups resolve to "/"
@@ -20,7 +21,6 @@ const OWN_PORT = process.env['PATCH_PW_PORT'] !== undefined;
 
 export default defineConfig({
   testDir: './e2e',
-  globalSetup: './e2e/global-setup.ts',
   // Budgets sized for the host this ACTUALLY runs on, which is never idle.
   //
   // The box hosts every agent's chats, so a deploy's browser suite routinely runs
@@ -46,19 +46,16 @@ export default defineConfig({
     viewport: { width: 1280, height: 800 },
   },
   webServer: {
-    // vite directly, NOT `pnpm run dev`: pnpm forwards a literal `--` through to
+    // vite directly, NOT `pnpm run`: pnpm forwards a literal `--` through to
     // the script, vite then reads the flags after it as positional arguments
     // and silently keeps its default port — so the server comes up somewhere
     // the tests never look and the run dies waiting for it. `--strictPort` so a
     // port that is somehow taken fails loudly rather than letting vite drift to
     // another one, which would be the same silent miss again.
-    command: `npx vite --port ${PORT}${OWN_PORT ? ' --strictPort' : ''}`,
+    command: `npx vite build -c vite.harness.config.ts && npx vite preview -c vite.harness.config.ts --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}/app/dev-harness.html`,
     reuseExistingServer: OWN_PORT ? false : !process.env.CI,
     timeout: 60_000,
-    // Vite says when it re-optimizes dependencies and reloads every open page
-    // ("new dependencies optimized ... reloading"); a test that sees its page
-    // reset after load needs that line in the log.
     stdout: 'pipe',
     stderr: 'pipe',
   },

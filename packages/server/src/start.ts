@@ -3,7 +3,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { hashedMachineId, readMachineId } from '@patch/wire/machine-id';
-import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
 import {
@@ -19,14 +19,13 @@ import { firmwareStateFile, startFirmwareWatch } from './voice-firmware-watch.js
 import { startReleaseMirror } from './release-mirror.js';
 import { githubTokenProblem } from './github-api.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
-import { createSelfUpdater, openCheckPending } from './self-update.js';
+import { createSelfUpdater, readRestartTarget } from './self-update.js';
 import { UpdateControl } from './update-control.js';
 import { startLogRotation } from './log-rotation.js';
 import { portInUseMessage } from './port-holder.js';
 import { activatedFd } from './socket-activation.js';
 import { decideBoot, readEnded } from './server-move/marker.js';
-import { sealedKeyName, type SealedStore } from './sealed-store.js';
-import { INTERNAL_TOKEN, openServerSecrets, removePlainServerSecrets } from './server-secrets.js';
+import { INTERNAL_TOKEN, openServerSecrets } from './server-secrets.js';
 import { defaultKeysDir, exportKeys, platformKeyStore } from './secrets-key/index.js';
 import { buildFrozen } from './server-move/frozen.js';
 import { MoveService } from './server-move/service.js';
@@ -36,32 +35,6 @@ export type ExitProcess = (code: number) => void;
 
 /** The longest a stop may take before the process exits regardless (spec/12 § Server restarts). */
 export const SHUTDOWN_DEADLINE_MS = 15_000;
-
-/**
- * The version an installed server is about to restart into: the installer swaps
- * `<home>/current` before it restarts the unit, so the release `current` points
- * at is the one that will run next. Null when it is the release already running
- * (a plain restart) or this is not an installed server. A present but unreadable
- * build-info.json throws: the going-away notice must not guess.
- */
-export function readRestartTarget(
-  home: string | undefined,
-  running: string | undefined,
-): string | null {
-  if (!home) return null;
-  let raw: string;
-  try {
-    raw = readFileSync(join(home, 'current', 'build-info.json'), 'utf8');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw err;
-  }
-  const version = (JSON.parse(raw) as { version?: unknown }).version;
-  if (typeof version !== 'string' || version === '') {
-    throw new Error(`${home}/current/build-info.json has no version`);
-  }
-  return version === running ? null : version;
-}
 
 interface Listener {
   listen(options: Record<string, unknown>): Promise<unknown>;
@@ -178,18 +151,6 @@ export class ServerNotStarted extends Error {
   }
 }
 
-/**
- * The server's secrets, opened for a start. The plain copies an older release
- * needs are removed only where an earlier process made the sealed file, so this
- * one has proved its key can be had again, and no open check is pending.
- */
-export function openSecretsAtStart(dataDir: string, home: string | undefined): SealedStore {
-  const sealedBefore = sealedKeyName(dataDir) !== null;
-  const secrets = openServerSecrets(dataDir);
-  if (sealedBefore && !(home && openCheckPending(home))) removePlainServerSecrets(dataDir, secrets);
-  return secrets;
-}
-
 export async function startServer(
   config: ServerConfig,
   logger: boolean | object = { level: process.env.LOG_LEVEL ?? 'info' },
@@ -202,7 +163,8 @@ export async function startServer(
     throw new ServerNotStarted(0);
   }
   if (boot.kind === 'refused') throw new MoveRefusal(boot.message);
-  const secrets = openSecretsAtStart(config.dataDir, process.env.PATCH_SERVER_HOME);
+  // The plain copies an earlier release reads stay beside the sealed ones, so it can be put back by hand.
+  const secrets = openServerSecrets(config.dataDir);
   const relay = config.relayUrl ? new RelayService({ secrets, url: config.relayUrl }) : undefined;
   let stopFor: (code: number) => void = () => undefined;
   // A move's route asks for the stop while it is still answering. Closing drops every
@@ -336,6 +298,7 @@ export async function startServer(
             home,
             downloadsDir,
             running,
+            control: updateControl,
             busy: () => calls.active() > 0,
             log: (msg) => app.log.info(msg),
             logError: (msg) => app.log.error(msg),

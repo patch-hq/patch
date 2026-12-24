@@ -13,7 +13,7 @@ import {
   type ClaudeMcpEntry,
 } from '@patch/wire';
 import { SettingsSection } from '../../SettingsSection';
-import { hostName, sortedHosts } from '../hostText';
+import { sortedHosts } from '../hostText';
 import { sendHostSettings } from '../hostSend';
 import { McpServerRow } from './McpServerRow';
 import { offersSignIn, useCredentialOf } from './McpSignIn';
@@ -26,9 +26,8 @@ export function ClaudeMcpGroups(): React.ReactElement {
   return (
     <>
       {sortedHosts(hosts)
-        .filter((h) => (h.host?.claudeMcp.length ?? 0) > 0)
-        .map((h) => {
-          const label = hostName(h);
+        .filter(({ host }) => (host.host?.claudeMcp.length ?? 0) > 0)
+        .map(({ host: h, name: label }) => {
           const readings = mcpToolsAcrossHosts([{ label, mcpTools: h.host?.mcpTools }]);
           return (
             <SettingsSection

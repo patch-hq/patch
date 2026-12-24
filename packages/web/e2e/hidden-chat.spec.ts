@@ -8,7 +8,7 @@ import { serverAppliesPersonChanges } from './support/personChanges.js';
 // Real browser against the dev harness, which seeds `chat_hidden` (active,
 // hidden). The server is stubbed with `page.route`.
 
-const COUNTS = { hidden: 2, archived: 1, snoozed: 0, deleted: 0, automations: 0 };
+const COUNTS = { hidden: 2, archived: 1, snoozed: 0, deleted: 0 };
 
 function hiddenFixture(chatId: string, name: string, extra: Record<string, unknown> = {}) {
   return {

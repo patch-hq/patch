@@ -12,9 +12,9 @@
 // process. NO FALLBACK: a corrupt file is reported and the store starts
 // empty, never a silently-wrong draft.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { Logger } from 'pino';
+import { readDraftFile, writeDraftFile } from './draft-file.js';
 
 /**
  * True when `text` is a real draft — not empty, not whitespace-only. Same
@@ -63,23 +63,8 @@ export class ComposerDraftStore {
   }
 
   private load(): Record<string, StoredDraft> {
-    if (!this.path || !existsSync(this.path)) return {};
-    let raw: unknown;
-    try {
-      raw = JSON.parse(readFileSync(this.path, 'utf8'));
-    } catch (err) {
-      this.logger?.warn(
-        { path: this.path, err: (err as Error).message },
-        'composer-drafts: unreadable file; starting empty',
-      );
-      return {};
-    }
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      this.logger?.warn({ path: this.path }, 'composer-drafts: malformed file; starting empty');
-      return {};
-    }
     const out: Record<string, StoredDraft> = {};
-    for (const [chatId, value] of Object.entries(raw as Record<string, unknown>)) {
+    for (const [chatId, value] of readDraftFile(this.path, 'composer-drafts', this.logger)) {
       const entry = value as Partial<StoredDraft> | null;
       if (
         chatId !== NEW_CHAT_PLACEHOLDER_ID &&
@@ -95,23 +80,8 @@ export class ComposerDraftStore {
     return out;
   }
 
-  /**
-   * A write that fails (full disk, lost permission) is logged and the draft
-   * kept in memory: thrown, it escaped the socket handler and exited the server.
-   */
   private persist(): void {
-    if (!this.path) return;
-    try {
-      mkdirSync(dirname(this.path), { recursive: true });
-      const tmp = `${this.path}.tmp`;
-      writeFileSync(tmp, JSON.stringify(this.drafts, null, 2), 'utf8');
-      renameSync(tmp, this.path);
-    } catch (err) {
-      this.logger?.warn(
-        { err, path: this.path },
-        'composer-drafts: could not write drafts to disk',
-      );
-    }
+    writeDraftFile(this.path, 'composer-drafts', this.drafts, this.logger);
   }
 
   private emit(change: ComposerDraftChange): void {

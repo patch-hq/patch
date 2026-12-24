@@ -9,6 +9,7 @@ import {
   requestResponse,
   requestUnrenewed,
   uploadAttachmentTo,
+  usePresenceStore,
   type CredentialPlatform,
   type RenewOutcome,
 } from '../../src/index.js';
@@ -242,7 +243,60 @@ describe('uploadAttachmentTo', () => {
     );
     const done = uploadAttachmentTo('/api/up', file).catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(await done).toEqual(new Error('attachment upload timed out after 60s (a.png)'));
+    expect(await done).toEqual(new Error('no answer within 60s'));
+  });
+
+  it('waits out a lost link for longer than a minute, then uploads', async () => {
+    vi.useFakeTimers();
+    usePresenceStore.setState({ connection: 'offline' });
+    fetchMock.mockRejectedValueOnce(new TypeError('Network request failed'));
+    const done = uploadAttachmentTo('/api/up', file);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    usePresenceStore.setState({ connection: 'connected' });
+    expect(await done).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for an offline host, and uploads once that host is back', async () => {
+    const host = (online: boolean) =>
+      usePresenceStore.setState({ hosts: { h1: { hostId: 'h1', online } } as never });
+    host(false);
+    fetchMock.mockResolvedValueOnce(json({ error: 'host_offline', hostId: 'h1' }, 503));
+    const done = uploadAttachmentTo('/api/up', file, new AbortController().signal);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    usePresenceStore.setState({ connection: 'connected' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    host(true);
+    expect(await done).toEqual({ ok: true });
+  });
+
+  it('fails when a host it can see online is called offline, rather than asking again and again', async () => {
+    usePresenceStore.setState({ hosts: { h1: { hostId: 'h1', online: true } } as never });
+    fetchMock.mockResolvedValue(json({ error: 'host_offline', hostId: 'h1' }, 503));
+    await expect(
+      uploadAttachmentTo('/api/up', file, new AbortController().signal),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up a wait for an offline host when told to, and does not upload when it returns', async () => {
+    const host = (online: boolean) =>
+      usePresenceStore.setState({ hosts: { h1: { hostId: 'h1', online } } as never });
+    host(false);
+    fetchMock.mockResolvedValue(json({ error: 'host_offline', hostId: 'h1' }, 503));
+    const wait = new AbortController();
+    const done = uploadAttachmentTo('/api/up', file, wait.signal).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    wait.abort();
+    expect(await done).toBe(wait.signal.reason);
+    host(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is told at once that the host is offline when it could not end the wait', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'host_offline', hostId: 'h1' }, 503));
+    await expect(uploadAttachmentTo('/api/up', file)).rejects.toMatchObject({ status: 503 });
   });
 
   it('passes on any other failure as it was', async () => {

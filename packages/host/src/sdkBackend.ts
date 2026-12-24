@@ -292,6 +292,8 @@ export interface SdkRunOptions {
   patchMcpOff?: boolean | undefined;
   /** The built-in tools the run may use; absent means all of them. */
   tools?: string[] | undefined;
+  /** Tools that run without asking, whatever the permission mode. */
+  allowedTools?: string[] | undefined;
   /** The most steps one turn may take; absent means the SDK's own limit. */
   maxTurns?: number | undefined;
   /** Read, Grep and Glob may not leave this folder. */

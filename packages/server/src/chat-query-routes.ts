@@ -33,7 +33,6 @@ const COUNTED_SECTIONS = [
   'snoozed',
   'hidden',
   'deleted',
-  'automations',
 ] as const satisfies readonly ChatSection[];
 
 export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRoutesDeps): void {

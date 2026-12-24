@@ -7,7 +7,7 @@ surfaces:
 
 | Surface             | Bind                                                                                         | Auth                                                                           | Used by                      |
 | ------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------- |
-| Loopback HTTP (UDS) | `~/.patch/host.sock`                                                                         | `Bearer` of `local.key` or a chat's token                                      | `patch list` / `patch stop`  |
+| Loopback HTTP (UDS) | `~/.patch/host.sock`                                                                         | `Bearer` of `~/.patch/local.key` or chat token                                 | `patch list` / `patch stop`  |
 | Healthz (TCP)       | `:3001/healthz`                                                                              | none — public to the local network only                                        | docker compose healthcheck   |
 | Audio WSS (UDS)     | `~/.patch/run/audio.sock`, `/audio/<sessionId>`; the server reaches it through the host link | one-shot voice token (account-key signature, 5-min expiry, JTI replay-guarded) | the host's own tunnel bridge |
 

@@ -860,6 +860,28 @@ describe('ChatCompletionNotifier', () => {
       expect(routed).toEqual([]);
     });
 
+    test('a message sent just after a turn settles does not ring for that turn again', async () => {
+      const text = { turnSummary: 'Dug over the top bed.' };
+      await seedRunning('c1');
+      await feed(state('c1', { activity: 'idle', turnOrigin: 'user', ...text }));
+      expect(routed).toHaveLength(1);
+
+      notifier.userWaiting('c1');
+      // The settled turn's last frame, and then the new turn, which says nothing.
+      await feed(state('c1', { activity: 'idle', turnOrigin: 'user', ...text }));
+      expect(routed).toHaveLength(1);
+      await feed(state('c1', { activity: 'running', turnOrigin: 'user', turnSummary: null }));
+      await feed(state('c1', { activity: 'idle', turnOrigin: 'user', turnSummary: null }));
+      expect(routed.map((r) => r.event.message.endsWith(' finished'))).toEqual([false, true]);
+    });
+
+    test('a person who sent a message is told when it ends, though a machine turn ran last', async () => {
+      await seedRunning('c1');
+      notifier.userWaiting('c1');
+      await feed(state('c1', { activity: 'idle', turnOrigin: 'machine' }));
+      expect(routed).toHaveLength(1);
+    });
+
     test('a host-only chat never starts owing', async () => {
       await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', turnOrigin: 'machine', backgroundTasks: 0 }));

@@ -1,7 +1,7 @@
 // The top bar of the Files screens: back, a title with a quiet line beside it, and the actions (spec/15 § Files).
 
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, type ViewInstance } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { space, typography, useTheme } from '../../lib/theme';
 
@@ -68,11 +68,13 @@ export function FilesHeader({
 }
 
 export function HeaderButton({
+  ref,
   icon,
   label,
   onPress,
   testID,
 }: {
+  ref?: React.Ref<ViewInstance>;
   icon: React.ReactNode;
   label: string;
   onPress(): void;
@@ -80,6 +82,7 @@ export function HeaderButton({
 }): React.ReactElement {
   return (
     <Pressable
+      ref={ref}
       testID={testID}
       onPress={onPress}
       accessibilityRole="button"

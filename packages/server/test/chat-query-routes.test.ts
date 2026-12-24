@@ -167,7 +167,6 @@ describe('GET /api/chats with the params clients built before the query', () => 
       snoozed: 0,
       hidden: 2,
       deleted: 1,
-      automations: 0,
     });
   });
 });

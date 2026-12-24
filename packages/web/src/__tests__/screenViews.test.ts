@@ -70,6 +70,7 @@ describe('chatView', () => {
     foot: idle,
     back: nothing,
     toPage: nothing,
+    openArtifact: nothing,
     earlier: nothing,
   };
   const press = (root: HTMLElement, name: string): void =>

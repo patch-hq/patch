@@ -29,8 +29,7 @@ describe('OptionPicker placement', () => {
     const style = list.props.style;
     // The stub pill sits at x 16, y 300, 200 x 40.
     expect(style.top).toBe(300 + 40 + 8);
-    expect(style.left).toBe(16);
-    expect(style.minWidth).toBeGreaterThanOrEqual(200);
+    expect(style.flexDirection).toBe('row');
   });
 
   it('opens upward, ending just above the pill, when there is no room below', async () => {

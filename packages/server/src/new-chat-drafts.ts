@@ -10,11 +10,11 @@
 // corrupt file is logged loudly and the store starts empty. `dataDir` is
 // optional (a bare-registry test): in memory only then.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { Logger } from 'pino';
 import type { NewChatDraftBody } from '@patch/wire';
 import { hasDraftText } from './composer-drafts.js';
+import { readDraftFile, writeDraftFile } from './draft-file.js';
 
 export type NewChatDraft = NewChatDraftBody & { updatedAt: number };
 
@@ -37,23 +37,8 @@ export class NewChatDraftStore {
   }
 
   private load(): Record<string, NewChatDraft> {
-    if (!this.path || !existsSync(this.path)) return {};
-    let raw: unknown;
-    try {
-      raw = JSON.parse(readFileSync(this.path, 'utf8'));
-    } catch (err) {
-      this.logger?.warn(
-        { path: this.path, err: (err as Error).message },
-        'new-chat-drafts: unreadable file; starting empty',
-      );
-      return {};
-    }
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      this.logger?.warn({ path: this.path }, 'new-chat-drafts: malformed file; starting empty');
-      return {};
-    }
     const out: Record<string, NewChatDraft> = {};
-    for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    for (const [id, value] of readDraftFile(this.path, 'new-chat-drafts', this.logger)) {
       const d = value as Partial<NewChatDraft> | null;
       if (
         typeof d === 'object' &&
@@ -79,23 +64,8 @@ export class NewChatDraftStore {
     return out;
   }
 
-  /**
-   * A write that fails (full disk, lost permission) is logged and the draft
-   * kept in memory: thrown, it escaped the socket handler and exited the server.
-   */
   private persist(): void {
-    if (!this.path) return;
-    try {
-      mkdirSync(dirname(this.path), { recursive: true });
-      const tmp = `${this.path}.tmp`;
-      writeFileSync(tmp, JSON.stringify(this.drafts, null, 2), 'utf8');
-      renameSync(tmp, this.path);
-    } catch (err) {
-      this.logger?.warn(
-        { err, path: this.path },
-        'new-chat-drafts: could not write drafts to disk',
-      );
-    }
+    writeDraftFile(this.path, 'new-chat-drafts', this.drafts, this.logger);
   }
 
   private emit(change: NewChatDraftChange): void {

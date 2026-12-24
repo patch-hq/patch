@@ -7,7 +7,7 @@ import type { Verdict } from './goalVerdict.js';
 import { prompts } from '../promptStore.js';
 import type { ChatPart } from './context.js';
 import { currentGoal } from './goalSet.js';
-import { JUDGE_LIMITS, JUDGE_NATIVE_TOOLS } from './judgeLimits.js';
+import { JUDGE_LIMITS, JUDGE_NATIVE_TOOLS, JUDGE_PATCH_TOOLS } from './judgeLimits.js';
 
 export type JudgeChatsHost = ChatPart<
   'delegates' | 'lifecycle' | 'intake' | 'settings' | 'spawner',
@@ -91,6 +91,7 @@ export class JudgeChats {
   /** What a judge chat's run is limited to, or nothing for any other chat. */
   runOptions(chatId: string): {
     tools?: string[];
+    allowedTools?: string[];
     maxTurns?: number;
     confineReadsTo?: string;
     answerTool?: AnswerTool;
@@ -98,6 +99,7 @@ export class JudgeChats {
     if (this.host.chatState.get(chatId)?.subagent?.judge === undefined) return {};
     return {
       tools: JUDGE_NATIVE_TOOLS,
+      allowedTools: JUDGE_PATCH_TOOLS,
       maxTurns: JUDGE_LIMITS.steps,
       confineReadsTo: this.host.chatState.require(chatId).folder,
       answerTool: verdictTool((v) => this.verdict(chatId, v)),

@@ -103,7 +103,7 @@ A long-running chat often needs something from the user that it should not stop 
 ```typescript
 patch_decide({
   cards: Array<{
-    kind: 'yesno' | 'choice' | 'text' | 'answer',
+    kind: 'yesno' | 'choice' | 'text' | 'answer' | 'todo',
     title: string,             // ≤ 120 chars, one line: the decision itself, readable with nothing else on screen
     context?: string,          // ≤ 2000 chars of markdown: what the user needs to decide, nothing else
     images?: string[],         // ≤ 6 image files inside the chat's folder
@@ -124,19 +124,22 @@ Kinds:
 - `choice`: one row per option; one tap answers. With `multi`, rows toggle and a Send button answers, enabled once one is picked.
 - `text`: a typed answer and Send.
 - `answer`: something the agent found or finished that the user should see, not a question. One button, `Got it`.
+- `todo`: things the user does away from the chat that the agent cannot detect, ticked off one by one. A question is never a `todo`. Where the agent can detect it, it also sets a watch and withdraws the card when it sees it done.
 
 Every card also has a note field, so a note can go with the answer, and a note can always be sent on its own: there is always a way to say that none of the options fit. On `yesno` the note sits above the buttons, so it is typed first and a button sends it; on `choice` it sits under the options. On both, `Send note` sends the note alone, and the turn's answer reads `None of these`. On a `multi` card Send sends the picks with the note, or the note with nothing ticked. On `text` the typed answer is the whole reply, and `Nothing to add` answers with exactly that. A card with a `draft` shows it in full; the user can edit it before answering, and the edited text is part of the answer. The arguments are validated whole; a card that breaks a limit, a `draft`/`options`/`multi`/`labels` on the wrong kind, an image that is not a png, jpeg, webp or gif inside the chat's folder, or a ref path that is not a file or folder inside it refuses the call with the reason, posting nothing. Images are published to the server when the card is posted, as `view_file` does (`14-design-web.md` § view_file), so every surface loads them by URL.
 
 Cards are persisted per chat on the host, so a restart, a deploy or a compaction loses none of them. A card stays open until one of:
 
-- Answered: the host sends the answer to the agent as a user turn in the chat, queued behind a running turn like any message. The turn restates the whole card, so it stands alone after a compaction: `[Decision] <title>`, then the card as posted (`Context:` and its text, `Options: A | B | C`, and the draft as approved, `Draft (as written) - <label>:` or `Draft (edited) - <label>:` with its text), then the user's part: `Answer: <option(s), button label or typed text>` and `Note: <note>` when there is one. An `answer` card with a note sends `[Answer] <title>`, its `Context:`, and `Reply: <note>`. The card is marked answered before the turn is queued, so a second answer is refused; if the turn cannot be queued the card goes back to open.
+- Answered: the host sends the answer to the agent as a user turn in the chat, queued behind a running turn like any message. The turn restates the whole card, so it stands alone after a compaction: `[Decision] <title>`, then the card as posted (`Context:` and its text, `Options: A | B | C`, and the draft as approved, `Draft (as written) - <label>:` or `Draft (edited) - <label>:` with its text), then the user's part: `Answer: <option(s), button label or typed text>` and `Note: <note>` when there is one. An `answer` card with a note sends `[Answer] <title>`, its `Context:`, and `Reply: <note>`. A note on a `todo` card sends the same turn, but the card stays open (only ticks or the agent settle it) and is listed as open (below). The card is marked answered before the turn is queued, so a second answer is refused; if the turn cannot be queued the card goes back to open.
 - Acknowledged: `Got it` on an `answer` card with no note. Nothing is sent to the agent.
 - Dismissed: `Dismiss`, on any card. Nothing is sent to the agent; it is the user declining to engage, not a refusal.
-- Withdrawn: the agent's `patch_decisions({ withdraw })`, when the question no longer applies.
+- Withdrawn: the agent's `patch_decisions({ withdraw })`, when the question no longer applies or the user has answered it another way.
+
+The user may answer by typing in the chat instead of on the card. Every message from the user that reaches the agent while cards are open (not one from another agent, a job or Patch, which cannot answer them) carries a reminder listing them, each with its id, title and any items left, and telling the agent to withdraw first those the message answers. The agent decides: a message about something else, or only a question back, leaves them up.
 
 An answer's turn is drawn as a decision record rather than a chat bubble (`14-design-web.md` § Decision cards); surfaces recognise it by its `[Decision]` or `[Answer]` opening line and its `Answer:` or `Reply:` line, reading the user's part from the last such line. Turns in the older layout, with an edited draft after the answer, are read too. A message the user types in the same shape is drawn the same way; nothing else marks the turn. A card settled without a turn leaves a notice line the agent never sees: `Acknowledged: <title>`, `Dismissed: <title>` or `Withdrawn: <title>`. `patch_decisions` is how the agent learns about cards that sent nothing.
 
-While a chat has open cards it needs the user, exactly as a declared `question` does (`04-chats-and-folders.md` § Chat model): it leaves Archived, shows through Hidden, counts as waiting on you, and its badge is the permission badge. An armed goal goes to needs-you while cards are open, as for `patch_ask_human`. Each call pushes once, at the alert rung: `<chat>: <first title>`, plus `and N more`. Snoozed chats get it as for `patch_ask_human`, with `snoozed: true` in the result.
+While a chat has open cards it needs the user, exactly as a declared `question` does (`04-chats-and-folders.md` § Chat model): it leaves Archived, shows through Hidden, counts as waiting on you, and its badge is the permission badge. Each call pushes once, at the alert rung: `<chat>: <first title>`, plus `and N more`. Snoozed chats get it as for `patch_ask_human`, with `snoozed: true` in the result.
 
 The tool's description steers agents: a decision card for anything the user will not answer within the minute, `AskUserQuestion` only for a quick question while the user is plainly present, and never a decision asked in prose. One decision per card, a title that is the question itself, context only as long as it takes to decide, the draft itself rather than a description of it, and refs for PRs, files and Pads so the context stays readable.
 
@@ -159,13 +162,13 @@ A permission is a request the platform is holding and a question is the chat bei
 - Sends a normal push, `"<chat>: <title>"`, routed like any message and held back while the user is active at a computer. It carries `kind: 'report'` and `reportId`: a tap on a phone opens that report (`15-design-mobile.md` § Reports); a computer opens the chat. The agent never needs a separate `patch_notify`.
 - Shows in the transcript as the report itself (`14-design-web.md` § Reports), so the chat's working stays above it and the report reads apart from it.
 
-The report then stands in the Inbox (`14-design-web.md` § Inbox) and as the chat's Triage card until the user is done with it (§ Done below).
+The report then stands on the chat's card in the Inbox (`14-design-web.md` § Inbox) until the user is done with it (§ Done below).
 
 Because the agent elects it, the bar belongs in each job's own prompt: a run that did what it always does and found nothing unusual says nothing and stays hidden. `title` is the finding itself ("the backup has been failing silently since Tuesday"), not a description of the run ("backup check complete"); `body` is what the user needs and nothing about how the agent got there. Use `patch_notify` instead only to interrupt without a report, or at a higher importance when it is urgent now. A question goes in `patch_decide`, never in a report.
 
 It replaces `patch_surface`, which put one line on the chat's row and pushed it; that tool is gone, and a call to it is an unknown tool.
 
-Done. A report is open until the user is done with it, then done for good; nothing reopens it. Done is one fact on the server, so every surface agrees: Done on its Inbox card, and handling the chat's Triage card (a reply that reached the agent, or Mark read), each mark every open report of that chat done (`POST /api/reports/:id/done`, `POST /api/reports/done {chatId}`). Opening the chat clears the row's `report` status as before but leaves the report open in the Inbox: reading the transcript is not reading the report.
+Done. A report is open until the user is done with it, then done for good; nothing reopens it. Done is one fact on the server, so every surface agrees: handling the chat's Inbox card (a reply that reached the agent, or Mark read) marks every open report of that chat done, and Done on the phone's report screen marks that one (`POST /api/reports/:id/done`, `POST /api/reports/done {chatId}`). Opening the chat clears the row's `report` status as before but leaves the report open in the Inbox: reading the transcript is not reading the report.
 
 ## `patch_call` — the phone-call escalation tool
 
@@ -446,6 +449,8 @@ Only the stopped turn is silenced. A chat that is stopped and then given a fresh
 A turn settling is not always the chat finishing. The chat can settle `idle` while a backgrounded command or sub-agent is still running (`backgroundTasks` on `chat.state`, `02-host.md` § Background task completions), or while its goal is not yet met (`04-chats-and-folders.md` § Goals). Ringing then says "finished" for a chat that is still working.
 
 So when a `user` turn settles and either holds, the notification is owed rather than sent. It goes out on the next idle frame at which neither holds — whether that frame ends a machine turn (the one that reports a background completion, or a goal continuation) or is the goal being met with no turn at all. A machine turn on its own still never starts a debt, a stop clears one, and a failure clears one. Absent `backgroundTasks` counts as none: it is not a measurement, so it holds nothing back.
+
+A message the user has just sent makes the chat owe a notification once its turn is seen running. Until then an idle frame belongs to the turn before it, which has already been announced, and rings nothing.
 
 ## A turn that failed
 

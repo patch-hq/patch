@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # patch-server image — NOT USED IN PRODUCTION.
 #
 # The server now runs as a native systemd user service (patch-server.service)
@@ -6,7 +7,6 @@
 #
 # This Dockerfile is retained for reference and local experimentation only.
 
-# syntax=docker/dockerfile:1.7
 ARG NODE_VERSION=22
 
 # ───────── Stage 1: builder ─────────────────────────────────────────────
@@ -19,24 +19,15 @@ ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable && corepack prepare pnpm@10.29.3 --activate
 
-# Copy lockfile + workspace manifests first for layer caching.
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json tsconfig.base.json tsconfig.json ./
+# Fetch every package in the lockfile before the source arrives, so this layer
+# is cached until the lockfile changes, with no per-package manifest list to drift.
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
-COPY packages/wire/package.json packages/wire/
-COPY packages/auth/package.json packages/auth/
-COPY packages/relay/package.json packages/relay/
-COPY packages/outbox/package.json packages/outbox/
-COPY packages/server/package.json packages/server/
-COPY packages/host/package.json packages/host/
-COPY packages/cli/package.json packages/cli/
-COPY packages/web/package.json packages/web/
-COPY packages/desktop/package.json packages/desktop/
-COPY apps/mobile/package.json apps/mobile/
-
-RUN pnpm install --frozen-lockfile
+RUN pnpm fetch
 
 # Copy the rest of the source.
 COPY . .
+RUN pnpm install --frozen-lockfile --offline
 
 # Build identity. Declared BEFORE the build because the web build stamps these
 # into the SPA bundle + its version.json (spec/11 § Version reporting). Exported
@@ -54,9 +45,8 @@ ENV PATCH_VERSION=${PATCH_VERSION}
 ENV PATCH_BUILT_AT=${PATCH_BUILT_AT}
 ENV PATCH_SERVER_SHA=${PATCH_SERVER_SHA}
 
-# Build wire, server, and the web SPA. Daemon/cli/desktop/mobile aren't
-# needed in this image.
-RUN pnpm --filter @patch/wire --filter @patch/auth --filter @patch/relay --filter @patch/outbox --filter @patch/server --filter @patch/web build
+# Build the server and the web SPA, each with every workspace package it depends on.
+RUN pnpm --filter "@patch/server..." --filter "@patch/web..." build
 
 # Trim node_modules to production-only for the runtime stage.
 RUN pnpm --filter @patch/server deploy --prod --legacy /out/server

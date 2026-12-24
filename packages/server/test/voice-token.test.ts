@@ -17,6 +17,7 @@ import { needsPerson, VOICE_APP_FORBIDDEN } from '@patch/wire';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
+import { makeRefuseAway } from '../src/host-away-refusal.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { registerVoiceTokenRoute, type MintVoice } from '../src/voice/token.js';
 
@@ -403,6 +404,7 @@ describe('POST /api/voice/token', () => {
       registry,
       roster,
       mintVoice: signer(user.privateKey),
+      refuseAway: makeRefuseAway({ hostLabel: (id) => id }, { hostAwayKind: () => 'offline' }),
       isHostOnline: () => true,
       hostProtocol: () => 21,
       recordSessionHost: () => undefined,

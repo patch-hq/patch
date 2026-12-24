@@ -1,6 +1,6 @@
 // Reachability, as a chain: this device → the Patch server → each host.
 
-import { useCallback, useEffect, useState, type JSX } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import {
   diagnoseReachability,
   probeErrorFailure,
@@ -59,8 +59,13 @@ export function ConnectionRows(): JSX.Element {
   const restart = useRestartLocalHost();
 
   const hasInternet = usePresenceStore((s) => s.hasInternet);
+  // Checks overlap (a server probe can outlast a change of connection), so only
+  // the newest one's answer is shown.
+  const latest = useRef(0);
   const check = useCallback(() => {
+    const id = ++latest.current;
     void diagnoseReachability({ hasInternet: () => hasInternet, probeServer }).then((r) => {
+      if (id !== latest.current) return;
       setReach(r);
       setCheckedAt(Date.now());
     });

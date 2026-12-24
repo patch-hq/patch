@@ -17,6 +17,13 @@ const REQUEST_FILE = 'update-all.json';
 /** A request that never completes must not leave updates unheld for good. */
 export const UPDATE_ALL_EXPIRES_MS = 2 * 60 * 60 * 1000;
 
+/** A release the server tried to install and could not. Held in memory: a restart is a fresh try. */
+export interface ReleaseFailure {
+  version: string;
+  reason: string;
+  at: string;
+}
+
 interface UpdateAllRequest {
   requestedAt: number;
 }
@@ -30,6 +37,7 @@ export class UpdateControl {
   private autoUpdate: () => boolean = () => true;
   private readonly listeners = new Set<() => void>();
   private readonly now: () => number;
+  private failure: ReleaseFailure | null = null;
 
   constructor(private readonly opts: UpdateControlOptions) {
     this.now = opts.now ?? Date.now;
@@ -50,17 +58,33 @@ export class UpdateControl {
   }
 
   updateAllPending(): boolean {
-    const req = this.read();
-    if (!req) return false;
-    if (this.now() - req.requestedAt > UPDATE_ALL_EXPIRES_MS) {
-      this.clearUpdateAll();
-      return false;
-    }
-    return true;
+    return this.updateAllRequestedAt() !== null;
   }
 
-  /** "Update everything": lift the hold until everything is on the new release. */
+  /** When a person pressed "Update everything", while that request stands: each press is a new attempt, which an automatic check is not. */
+  updateAllRequestedAt(): number | null {
+    const req = this.read();
+    if (!req) return null;
+    if (this.now() - req.requestedAt > UPDATE_ALL_EXPIRES_MS) {
+      this.clearUpdateAll();
+      return null;
+    }
+    return req.requestedAt;
+  }
+
+  failedRelease(): ReleaseFailure | null {
+    return this.failure;
+  }
+
+  /** The install failed before anything moved: it is not tried again until the failure is cleared, and the request that led to it is over. */
+  failRelease(failure: ReleaseFailure | null): void {
+    this.failure = failure;
+    if (failure) this.clearUpdateAll();
+  }
+
+  /** "Update everything": lift the hold until everything is on the new release. Asking again is what retries a failed release. */
   requestUpdateAll(): void {
+    this.failure = null;
     if (this.opts.dataDir) {
       const body: UpdateAllRequest = { requestedAt: this.now() };
       writeFileSync(join(this.opts.dataDir, REQUEST_FILE), JSON.stringify(body));

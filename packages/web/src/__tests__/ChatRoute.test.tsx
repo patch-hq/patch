@@ -2421,11 +2421,11 @@ describe('ChatRoute regression', () => {
 
   // spec/04 ## Message queueing — waiting on a running turn and waiting on the
   // host to reconnect are different states and must not read alike.
-  it('a message the server holds for an away host reads as waiting for the host', () => {
+  it('a message the server holds for an away host is said once, by its delivery line', () => {
     seedChat(
       'c-queue-vs-offline',
       [
-        { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true },
+        { seq: 1, kind: 'message', role: 'user', content: 'x' },
         {
           seq: 2,
           kind: 'message',
@@ -2446,12 +2446,14 @@ describe('ChatRoute regression', () => {
         },
       },
     );
+    usePresenceStore.getState().setHostOnline('d1', false);
+    usePresenceStore.setState((s) => ({
+      hosts: { ...s.hosts, d1: { ...s.hosts['d1']!, registeredName: 'Mac' } },
+    }));
     renderChat('c-queue-vs-offline');
-    expect(screen.getByTestId('queued-tools')).toHaveAttribute(
-      'aria-label',
-      'Waiting for the host to come back',
-    );
-    expect(screen.getByTestId('delivery-pending')).toHaveTextContent('Waiting');
+    // The delivery line is the one statement; the chip does not repeat it.
+    expect(screen.getByTestId('queued-tools').getAttribute('aria-label')).not.toMatch(/host/i);
+    expect(screen.getByTestId('delivery-pending')).toHaveTextContent('Sends when Mac is back');
   });
 
   // spec/04 ## Message queueing — nothing interrupts on a timer. The 30s
@@ -2512,15 +2514,6 @@ describe('ChatRoute regression', () => {
         }),
       ),
     );
-  });
-
-  it('a delivery-failed message with no localId shows the failed state but no retry control', () => {
-    seedChat('c-failed-nolocal', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryFailed: true },
-    ]);
-    renderChat('c-failed-nolocal');
-    expect(screen.getByTestId('delivery-failed')).toBeInTheDocument();
-    expect(screen.queryByTestId('delivery-retry')).not.toBeInTheDocument();
   });
 
   // A failed turn: the user message that is marked, then the failure as its own row after it.
@@ -2766,51 +2759,7 @@ describe('ChatRoute regression', () => {
     expect(tl.find((e) => e.localId === sentLocalId)?.content).toBe('Continue');
   });
 
-  it('shows "Sending…" for a delivery-pending message while the host is online', () => {
-    usePresenceStore.getState().setHostOnline('d1', true);
-    seedChat('c-pending-online', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true },
-    ]);
-    renderChat('c-pending-online');
-    expect(screen.getByTestId('delivery-pending')).toHaveTextContent('Sending…');
-    expect(screen.getByTestId('delivery-pending-icon')).toHaveAttribute('data-icon', 'clock');
-  });
-
-  it('shows only "Waiting" for a delivery-pending message when the server says the host is away', () => {
-    seedChat(
-      'c-pending-offline',
-      [{ seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true }],
-      {
-        chatStatus: {
-          state: 'queued_offline',
-          away: 'offline',
-          awaySince: 1,
-          hostName: 'Mac',
-          since: 0,
-        },
-      },
-    );
-    renderChat('c-pending-offline');
-    expect(screen.getByTestId('delivery-pending')).toHaveTextContent(/^Waiting$/);
-    expect(screen.getByTestId('delivery-pending-icon')).toHaveAttribute('data-icon', 'clock');
-  });
-
-  it("reads the chat's own status, not presence: another host being up or down changes nothing", () => {
-    usePresenceStore.setState({ connection: 'connected', hostsSeeded: true });
-    usePresenceStore.getState().setHostOnline('d2', true);
-    usePresenceStore.getState().setHostOnline('d1', false);
-    seedChat('c-pending-other-host-up', [
-      { seq: 1, kind: 'message', role: 'user', content: 'x', deliveryPending: true },
-    ]);
-    renderChat('c-pending-other-host-up');
-    // Presence calls d1 offline, but the server's status for this chat says nothing is wrong.
-    expect(screen.getByTestId('delivery-pending')).toHaveTextContent('Sending…');
-    expect(screen.queryByTestId('host-banner')).toBeNull();
-    usePresenceStore.getState().setHostOnline('d2', false);
-    usePresenceStore.setState({ connection: 'offline', hostsSeeded: false });
-  });
-
-  it('a chat the server says is offline shows the one host banner', () => {
+  it('a chat the server says is offline draws no banner: the status line says it once', () => {
     seedChat('c-host-banner', [], {
       chatStatus: {
         state: 'host_offline',
@@ -2821,17 +2770,16 @@ describe('ChatRoute regression', () => {
       },
     });
     renderChat('c-host-banner');
-    expect(screen.getAllByTestId('host-banner')).toHaveLength(1);
+    expect(screen.queryByTestId('host-banner')).toBeNull();
   });
 
-  it('a deliveryPending AND queued message shows only the Queued chip, not the pending line', () => {
+  it('a queued message shows only the Queued chip, not a delivery line', () => {
     seedChat('c-pending-and-queued', [
       {
         seq: 1,
         kind: 'message',
         role: 'user',
         content: 'x',
-        deliveryPending: true,
         queued: true,
       },
     ]);
@@ -4244,7 +4192,7 @@ describe('ChatRoute regression', () => {
 
   // spec/12 — `deliveryPending` is NOT `queued`: a message being sent has left
   // the queue, so it sits in the live transcript ABOVE the indicator.
-  it('keeps a delivery-pending (sending) message above the thinking indicator', () => {
+  it('keeps an unsent message above the thinking indicator', () => {
     usePresenceStore.getState().setHostOnline('d1', true);
     seedChat('c-pending-order', [
       { seq: 1, kind: 'message', role: 'user', content: 'earlier turn' },
@@ -4253,7 +4201,6 @@ describe('ChatRoute regression', () => {
         kind: 'message',
         role: 'user',
         content: 'sending this one',
-        deliveryPending: true,
         localId: 'DP1',
       },
     ]);

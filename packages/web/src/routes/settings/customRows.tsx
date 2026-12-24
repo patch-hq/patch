@@ -48,7 +48,7 @@ import { TvGroup } from './TvGroup.js';
 import { ReleaseChannelRow, UpdatesHostsRows, UpdatesStatusRows } from './UpdatesRows.js';
 import { ElevenLabsModelRow, VoiceAgentRows } from './VoiceAgentGroup.js';
 import { VoiceDevicesRows } from './VoiceDevicesRows.js';
-import { CallSoundVolumeRow, TtsVoiceRow, VoiceUsageRows } from './VoiceRows.js';
+import { CallSoundVolumeRow, ReadAloudVoiceRow, TtsVoiceRow, VoiceUsageRows } from './VoiceRows.js';
 
 type Custom = ComponentType | { group: ComponentType };
 
@@ -103,6 +103,7 @@ export const CUSTOM_ROWS = {
   'voice-usage': VoiceUsageRows,
   'call-sound-volume': CallSoundVolumeRow,
   'tts-voice': TtsVoiceRow,
+  'read-aloud-voice': ReadAloudVoiceRow,
   'tts-elevenlabs-model': speechModel,
 
   'dictation-engines': DictationEnginesRows,

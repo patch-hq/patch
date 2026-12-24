@@ -60,8 +60,6 @@ export interface JobStoreOptions {
   dataDir: string;
   /** Where the key that locks webhook secrets is kept; by default this platform's store for `dataDir`. */
   addressKeyStore?: (() => AccountKeyStore) | undefined;
-  /** Whether address files must still carry their secrets for an older release. */
-  keepPlainSecrets?: boolean | undefined;
   logger: Logger;
   /** Override clock; tests inject deterministic time. */
   nowMs?: () => number;
@@ -130,7 +128,6 @@ export class JobStore implements JobsInterface {
               dataDir: opts.dataDir,
               keysDir: defaultKeysDir(),
             })),
-        opts.keepPlainSecrets === true,
       ),
     );
     this.groups = new GroupStore(opts.dataDir, opts.logger, this.nowMs);

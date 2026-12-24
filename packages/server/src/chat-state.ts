@@ -66,7 +66,8 @@ export interface ChatState {
   /** The chats a host's outage interrupted: a turn in flight or a message held. */
   chatsTouchedByOutage(hostId: string): Promise<string[]>;
   midTurnChatIds(hostId: string): string[];
-  hostGonePhrase(hostId: string, hostName: string): string;
+  /** How a host that is away is away; a host that is not away reads offline, as it is when its link is down. */
+  hostAwayKind(hostId: string): 'restarting' | 'offline';
   isHostAway(hostId: string): boolean;
   /** The host's full chat list has been seen, so an unknown chat is not on it. */
   hasSynced(hostId: string): boolean;

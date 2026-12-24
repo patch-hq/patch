@@ -446,3 +446,10 @@
   white-space: normal;
   overflow: visible;
 }
+
+/* On a narrow window the elapsed time gives way to the state text. */
+@media (max-width: 760px) {
+  .browser-bar-time {
+    display: none;
+  }
+}

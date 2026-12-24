@@ -13,8 +13,9 @@
 // app is the "Restart to update" button in Settings → Version.
 
 import * as Updates from 'expo-updates';
-import { apiUrl } from '../config';
-import { apkSidecar } from './appVariant';
+import { RELEASE_REPO } from '@patch/wire';
+import { apiUrl, getRoute } from '../config';
+import { apkSidecar, apkStem } from './appVariant';
 import { mobileBuildInfo } from './buildInfo';
 import { store } from './credential';
 import { updateSource, updateSourceProblem } from './updateSource';
@@ -54,6 +55,21 @@ export interface PublishedApk {
 }
 
 /**
+ * This app's APK on the project's own release, over https. The server supplies
+ * only the tag and file name, and neither can point anywhere else: the
+ * repository is the one this build names, and the file must be this app's.
+ */
+function releaseApkUrl(tag: string | undefined, file: string): string {
+  if (tag === undefined || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tag)) {
+    throw new Error('This server names no release to download a new build from');
+  }
+  if (!new RegExp(`^${apkStem()}-\\d+(\\.\\d+)*\\.apk$`).test(file)) {
+    throw new Error(`${file} is not this app's APK`);
+  }
+  return `https://github.com/${RELEASE_REPO}/releases/download/${tag}/${file}`;
+}
+
+/**
  * What APK the box publishes, and whether this phone is missing it.
  *
  * This is the question OTA cannot answer BY ITSELF. An OTA only swaps JS under
@@ -89,6 +105,7 @@ export async function fetchPublishedApk(): Promise<PublishedApk | null> {
     builtAt: string;
     file: string;
     runtimeVersion: string;
+    releaseTag?: string;
   };
   const running = mobileBuildInfo();
   const newer = running.builtAt
@@ -99,7 +116,11 @@ export async function fetchPublishedApk(): Promise<PublishedApk | null> {
     version: sidecar.version,
     gitSha: sidecar.gitSha,
     builtAt: sidecar.builtAt,
-    url: apiUrl(`/api/download/${sidecar.file}`),
+    // Native code downloads it and has no relay connection.
+    url:
+      getRoute()?.kind === 'relay'
+        ? releaseApkUrl(sidecar.releaseTag, sidecar.file)
+        : apiUrl(`/api/download/${sidecar.file}`),
     newer,
     runtimeVersion: sidecar.runtimeVersion,
     needsInstall: newer && otherRuntime,

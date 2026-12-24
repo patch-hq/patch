@@ -59,6 +59,30 @@ describe('reading Claude Code config', () => {
     ]);
   });
 
+  it("does not let a second bridge with its own sign-in borrow the first one's account", () => {
+    const url = 'https://example.com/mcp';
+    put(global(), {
+      mcpServers: {
+        one: { command: 'npx', args: ['-y', 'mcp-remote', url] },
+        two: {
+          command: 'npx',
+          args: ['-y', 'mcp-remote', url],
+          env: { MCP_REMOTE_CONFIG_DIR: '/tmp/second' },
+        },
+        three: { command: 'npx', args: ['-y', 'mcp-remote', url] },
+        sse: {
+          command: 'npx',
+          args: ['mcp-remote', 'https://example.com/s', '--transport', 'sse-only'],
+        },
+      },
+    });
+    const [one, two, three, sse] = readClaudeMcp(paths(), () => true);
+    expect(one!.problem).toBeUndefined();
+    expect(two!.problem).toMatch(/one uses it/);
+    expect(three!.problem).toBeUndefined();
+    expect(sse!.problem).toMatch(/SSE/);
+  });
+
   it('reads an mcp-remote bridge as its address, and never as a command to run', () => {
     put(global(), {
       mcpServers: {

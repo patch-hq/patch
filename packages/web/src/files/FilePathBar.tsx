@@ -1,11 +1,11 @@
-import { hostNameOf, usePresenceStore } from '@patch/client';
+import { useHostName } from '@patch/client';
 import { ChevronRight } from 'lucide-react';
 import type { JSX } from 'react';
 import { useFilesUiStore } from './filesUiStore.js';
 
 /** host › folders › file. A folder re-roots the sidebar tree there and switches the sidebar to Files. */
 export function FilePathBar({ hostId, path }: { hostId: string; path: string }): JSX.Element {
-  const host = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
+  const host = useHostName(hostId);
   const parts = path.split('/').filter(Boolean);
   return (
     <div className="fx-crumbs" data-testid="file-path">

@@ -44,7 +44,22 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  usePresenceStore.setState({ hosts: {} });
+  usePresenceStore.setState({
+    hosts: Object.fromEntries(
+      ['d1', 'd2'].map((id) => [
+        id,
+        {
+          hostId: id,
+          online: true,
+          lastSeenAt: null,
+          host: null,
+          registeredName: `host-${id}`,
+          accounts: {},
+          folders: null,
+        },
+      ]),
+    ),
+  });
 });
 
 describe('job editor Folder field', () => {

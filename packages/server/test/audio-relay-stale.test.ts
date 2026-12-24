@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { AudioSessionRouter, registerAudioRelayRoute } from '../src/audio-relay.js';
+import { makeRefuseAway } from '../src/host-away-refusal.js';
 
 class FakeSocket extends EventEmitter {
   readyState: number = WebSocket.OPEN;
@@ -23,7 +24,7 @@ class FakeSocket extends EventEmitter {
   }
 }
 
-function setup() {
+function setup(hostOnline = true) {
   let handler: (s: FakeSocket, req: { params: { sessionId: string } }) => void = () => {};
   const app = {
     addHook: () => {},
@@ -37,11 +38,12 @@ function setup() {
     logger: { warn() {}, info() {}, error() {} } as never,
     router,
     hostLink: {
-      isOnline: () => true,
+      isOnline: () => hostOnline,
       sendTo: () => {},
       onEvent: () => () => {},
       onHostStatus: () => () => {},
     } as never,
+    refuseAway: makeRefuseAway({ hostLabel: (id) => id }, { hostAwayKind: () => 'offline' }),
     heartbeatMs: 1000,
     staleMs: 3000,
   });
@@ -85,5 +87,16 @@ describe('audio relay open-call count', () => {
     const s = connect();
     s.readyState = WebSocket.CLOSING;
     expect(calls.active()).toBe(0);
+  });
+
+  it("tells a surface why when the session's host is away, and counts no call", () => {
+    const { calls, connect } = setup(false);
+    const s = connect();
+    expect(calls.active()).toBe(0);
+    expect(JSON.parse(String(s.sent[0]))).toMatchObject({
+      type: 'audio.error',
+      code: 'host_unreachable',
+      message: 'h1 is offline',
+    });
   });
 });

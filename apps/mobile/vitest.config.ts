@@ -36,6 +36,7 @@ export default defineConfig({
     setupFiles: [
       '__tests__/testUtils/reactActEnvironment.ts',
       '__tests__/testUtils/modelCatalogReset.ts',
+      '__tests__/testUtils/popoverInPlace.ts',
       'src/clientPlatform.ts',
       '__tests__/testUtils/seedPreferences.ts',
     ],

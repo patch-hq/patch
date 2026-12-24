@@ -5,14 +5,20 @@ import React from 'react';
 import { useTheme } from '../../lib/theme';
 import { Row } from '../ui/Row';
 
-/** The name a host goes by: its reported name, else its id. */
-export function hostName(h: HostPresence): string {
-  return hostNameOf(h, h.hostId);
+/** A host with the name the hosts list gave it. */
+export interface NamedHost {
+  host: HostPresence;
+  name: string;
 }
 
-/** Hosts in a stable order: by name. */
-export function sortedHosts(hosts: Record<string, HostPresence>): HostPresence[] {
-  return Object.values(hosts).sort((a, b) => hostName(a).localeCompare(hostName(b)));
+/** The named hosts in a stable order: by name. An unnamed host is left out, never shown as its id. */
+export function sortedHosts(hosts: Record<string, HostPresence>): NamedHost[] {
+  return Object.values(hosts)
+    .flatMap((host) => {
+      const name = hostNameOf(host);
+      return name === null ? [] : [{ host, name }];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** That one line, as the only row of a card. */

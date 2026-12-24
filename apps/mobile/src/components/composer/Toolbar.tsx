@@ -15,6 +15,7 @@ import { radii, useTheme } from '../../lib/theme';
 import { AccountMenu } from '../AccountMenu';
 import { AnchoredMenu } from '../AnchoredMenu';
 import { ModelPicker } from '../ModelPicker';
+import { usePopover } from '../ui/Popover';
 import { ACTION_HEIGHT, ACTION_SIZE, ICON_SIZE, ICON_STROKE } from './metrics';
 import { EFFORT_LABELS, type ChatSettings, type NewChatSetup } from './useChatSettings';
 import { permissionModeLabel } from '@patch/client';
@@ -53,7 +54,9 @@ export function Toolbar({
   linkDown: boolean;
 }): React.ReactElement {
   const colors = useTheme();
-  const [menu, setMenu] = React.useState<'mode' | 'effort' | 'account' | null>(null);
+  const mode = usePopover();
+  const effort = usePopover();
+  const account = usePopover();
   const ModeIcon = permissionModeIcon(settings.permissionMode ?? 'default');
   // A change is a socket frame with nothing to queue it into: disabled, visibly,
   // rather than dropped. Before the chat exists it is only a pick.
@@ -72,8 +75,9 @@ export function Toolbar({
       style={{ flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 }}
     >
       <Pressable
+        ref={mode.ref}
         testID="permission-mode-padlock"
-        onPress={() => setMenu('mode')}
+        onPress={mode.open}
         disabled={frozen}
         style={({ pressed }) => button(pressed)}
         accessibilityRole="button"
@@ -107,8 +111,9 @@ export function Toolbar({
       />
       {settings.showEffort ? (
         <Pressable
+          ref={effort.ref}
           testID="composer-effort"
-          onPress={() => setMenu('effort')}
+          onPress={effort.open}
           disabled={frozen}
           style={({ pressed }) => ({
             ...button(pressed),
@@ -125,40 +130,22 @@ export function Toolbar({
         </Pressable>
       ) : null}
       <Pressable
+        ref={account.ref}
         testID="chat-account"
-        onPress={() => setMenu('account')}
+        onPress={account.open}
         style={({ pressed }) => button(pressed)}
         accessibilityRole="button"
         accessibilityLabel={`Account: ${settings.accounts.label}`}
       >
         <UserRound size={ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink3} />
       </Pressable>
-      <AnchoredMenu
-        visible={menu === 'mode'}
-        items={settings.modeItems}
-        onSelect={settings.onModeSelect}
-        onDismiss={() => setMenu(null)}
-        placement="bottom"
-        // A modal's Android focus-steal would close the keyboard mid-type.
-        nonModal
-      />
-      <AnchoredMenu
-        visible={menu === 'effort'}
-        items={settings.effortItems}
-        onSelect={(id) => {
-          setMenu(null);
-          settings.onEffortSelect(id);
-        }}
-        onDismiss={() => setMenu(null)}
-        placement="bottom"
-        nonModal
-      />
+      <AnchoredMenu of={mode} items={settings.modeItems} onSelect={settings.onModeSelect} />
+      <AnchoredMenu of={effort} items={settings.effortItems} onSelect={settings.onEffortSelect} />
       <AccountMenu
-        visible={menu === 'account'}
+        of={account}
         choice={settings.accounts}
         rows={settings.accountUsage}
         onSelect={settings.onAccountSelect}
-        onDismiss={() => setMenu(null)}
       />
     </View>
   );

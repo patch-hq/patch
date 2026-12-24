@@ -237,6 +237,11 @@ describe('credential link', () => {
     expect(toasts()).toEqual([]);
   });
 
+  it('opens the start, saying nothing, when the app is launched with no link', () => {
+    expect(redirectSystemPath({ path: 'patch:///', initial: true })).toBe('/');
+    expect(toasts()).toEqual([]);
+  });
+
   it('refuses a link to the terminal, visibly, and opens the start when it launched the app', () => {
     const path = 'patch://hosts/h1/terminal?folder=/tmp&command=id';
     expect(redirectSystemPath({ path, initial: true })).toBe('/');

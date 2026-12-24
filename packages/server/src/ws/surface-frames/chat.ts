@@ -1,3 +1,4 @@
+import type { RefuseAway } from '../../host-away-refusal.js';
 import { type WireEvent } from '@patch/wire';
 import { ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
 import type { Logger } from 'pino';
@@ -24,7 +25,8 @@ const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
 
 export interface ChatFrameDeps {
   hostLink: Pick<HostLink, 'send' | 'hostId'>;
-  chatState: Pick<ChatState, 'open' | 'stateEventFor'>;
+  chatState: Pick<ChatState, 'open' | 'held' | 'stateEventFor'>;
+  refuseAway: RefuseAway;
   records: Pick<RecordStore, 'forkPoint'>;
   composerDrafts?: Pick<ComposerDraftStore, 'get' | 'clear'>;
   onUserInput?: (chatId: string) => Promise<void>;
@@ -110,22 +112,29 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     const went = deps.hostLink.send(conn.surfaceId, event);
     if (!('chatId' in event) || typeof event.chatId !== 'string') return;
     if (!LIVE_CHAT_REQUESTS.has(event.type)) return;
+    const host = (await deps.chatState.open(event.chatId))?.hostId ?? deps.hostLink.hostId();
+    if (host === null) {
+      deps.connections.sendToSurface(conn.surfaceId, {
+        type: 'chat.error',
+        chatId: event.chatId,
+        error: { code: 'chat_not_found', message: `no such chat: ${event.chatId}` },
+      });
+      return;
+    }
     if (!went) {
       deps.connections.sendToSurface(conn.surfaceId, {
         type: 'chat.error',
         chatId: event.chatId,
         error: {
           code: 'daemon_unavailable',
-          message:
-            "This chat's host is offline, so that did not reach it. Try again when it is back.",
+          message: `${deps.refuseAway(host).message}, so that did not reach it. Try again when it is back.`,
         },
       });
       return;
     }
     // Handed to a socket that may be dead: nothing answers a stop, so it is
     // remembered until the host speaks again, or is found to be away.
-    const host = (await deps.chatState.open(event.chatId))?.hostId ?? deps.hostLink.hostId();
-    if (host !== null) deps.hostPresence.noteUnanswered(host, conn.surfaceId, event.chatId);
+    deps.hostPresence.noteUnanswered(host, conn.surfaceId, event.chatId);
   };
 
   return {
@@ -285,6 +294,7 @@ const CHAT_REQUEST_TYPES = [
   'patch.browser_view.input',
   'patch.browser_view.drive',
   'patch.browser_view.open',
+  'patch.screen_control.drive',
   'meeting.action_request',
   'meeting.notes_request',
   'meeting.my_notes_request',

@@ -34,6 +34,22 @@ interface PendingSubscribe {
 const isPending = (r: unknown): r is PendingSubscribe =>
   typeof r === 'object' && r !== null && (r as { pending?: unknown }).pending === true;
 
+/** One call to the server's webhooks, its refusal answered as this socket's. */
+export async function callWebhooks(
+  webhooks: WebhooksClient,
+  op: PatchWebhooksOp,
+  chatId: string,
+  args: object,
+  restricted: boolean,
+): Promise<unknown> {
+  try {
+    return await webhooks.call(op, chatId, args, restricted);
+  } catch (err) {
+    if (err instanceof WebhooksError) throw refuse(STATUS[err.code] ?? 502, err.code, err);
+    throw err;
+  }
+}
+
 export function registerWebhooks(app: FastifyInstance, kit: RouteKit, deps: WebhooksDeps): void {
   for (const [op, def] of Object.entries(WEBHOOK_ROUTES) as [
     PatchWebhooksOp,
@@ -41,14 +57,8 @@ export function registerWebhooks(app: FastifyInstance, kit: RouteKit, deps: Webh
   ][]) {
     kit.route(app, def, async ({ body: args, req }) => {
       const chatId = callerChat(req);
-      let result: unknown;
-      try {
-        const restricted = deps.daemon.permissionMode.restrictedNow(chatId);
-        result = await deps.webhooks.call(op, chatId, args, restricted);
-      } catch (err) {
-        if (err instanceof WebhooksError) throw refuse(STATUS[err.code] ?? 502, err.code, err);
-        throw err;
-      }
+      const restricted = deps.daemon.permissionMode.restrictedNow(chatId);
+      const result = await callWebhooks(deps.webhooks, op, chatId, args, restricted);
       // A chat that may not use webhooks yet has asked: the user is shown the question in the chat.
       if (op === 'subscribe' && isPending(result)) {
         const line = {

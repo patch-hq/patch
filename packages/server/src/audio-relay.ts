@@ -15,6 +15,7 @@
 // that fails to connect on the host's own end is refused the same way,
 // carried back as `patch.audio_relay.error`.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import { allowFrames, signedIn } from './edge/index.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
@@ -74,6 +75,7 @@ export interface AudioRelayDeps {
   logger: Logger;
   router: AudioSessionRouter;
   hostLink: Pick<HostLink, 'isOnline' | 'sendTo' | 'onEvent' | 'onHostStatus'>;
+  refuseAway: RefuseAway;
   /**
    * Text the host should speak as soon as this session starts (a device
    * announcement, device-control.ts). Taken once; sent to the host as an
@@ -321,7 +323,7 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
       }
       if (!deps.hostLink.isOnline(hostId)) {
         deps.logger.warn({ sessionId, hostId }, 'audio relay: owning host is offline; refusing');
-        sendAudioError(socket, 'host_unreachable', `${hostId} is offline`);
+        sendAudioError(socket, 'host_unreachable', deps.refuseAway(hostId).message);
         return;
       }
       // One call, one socket: a second one for the same session would take its audio.

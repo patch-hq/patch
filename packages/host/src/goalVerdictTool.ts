@@ -74,7 +74,6 @@ export function verdictTool(
                 enum: [...MARKS],
                 description: store.render('goal.verdict.item-mark', {
                   met: store.text('goal.verdict.met'),
-                  blocked: '',
                 }),
               },
               note: { type: 'string', description: store.text('goal.verdict.item-note') },

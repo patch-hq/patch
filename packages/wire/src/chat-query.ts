@@ -7,9 +7,8 @@ import { z } from 'zod';
 /**
  * The lifecycle sections. A chat sits in exactly one of `active`, `hidden`,
  * `snoozed`, `archived` and `deleted`, tested in that order of precedence by
- * the server; `pinned` is the pinned part of `active`, `automations` is every
- * job-spawned chat whatever else it is, and `all` is every chat that is not
- * deleted. Reserved special threads (the Manager) are in `active` and `all` only.
+ * the server; `pinned` is the pinned part of `active`, and `all` is every chat
+ * that is not deleted. Reserved special threads (the Manager) are in `active` and `all` only.
  */
 export const CHAT_SECTIONS = [
   'active',
@@ -18,7 +17,6 @@ export const CHAT_SECTIONS = [
   'archived',
   'snoozed',
   'deleted',
-  'automations',
   'all',
 ] as const;
 export const ChatSection = z.enum(CHAT_SECTIONS);

@@ -10,6 +10,7 @@ import type {
   GoalSetView,
   PendingWake,
   PermissionMode,
+  ScreenSessionView,
   SnoozeRecord,
   StatusKind,
   TodoItem,
@@ -134,8 +135,8 @@ export interface ChatSummary {
    * The job whose `spawn` action created this chat (spec/08 § Action), or
    * `null` for a chat a user/surface spawned. Told to the server's chat state
    * when the spawn was sent, never read from the wire event itself,
-   * since an old host has no notion of jobs and never sends one. Drives the
-   * sidebar's Automations group (spec/14 § Sidebar).
+   * since an old host has no notion of jobs and never sends one. What the
+   * automation filter matches (spec/04 § Chat query).
    */
   jobId: string | null;
   /**
@@ -200,6 +201,11 @@ export interface ChatSummary {
    * cold-start reason as `backgroundTasks`. `null` means nothing measured.
    */
   context: ChatContextUsage | null;
+  /**
+   * The screen session this chat has on its host's computer, as the host last reported it; `null` when
+   * it has none. Absent until the host reports. A surface hides it while the host is offline.
+   */
+  screen?: ScreenSessionView | null;
   /** A special thread's current provider session, as its host last reported (spec/06 § Bounded context). */
   session?: ChatStateEvent['session'];
   /** Latest host-reported branch graph, retained for server-copy takeover. */

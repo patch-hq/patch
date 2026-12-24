@@ -181,9 +181,9 @@ test.describe('the limit bubble', () => {
         seq: -1,
       });
     });
-    // Before the card is up, both are shown.
+    // Before the card is up, the failure is shown and the lost connection is not a line of its own.
     await expect(page.getByTestId('turn-failure')).toHaveCount(1);
-    await expect(page.getByTestId('host-connection-lost')).toHaveCount(1);
+    await expect(page.getByTestId('host-connection-lost')).toHaveCount(0);
 
     await park(page, { scope: 'session' });
     await expect(page.getByTestId('rate-limit-bar')).toBeVisible();

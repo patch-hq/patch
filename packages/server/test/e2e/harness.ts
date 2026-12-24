@@ -195,6 +195,8 @@ export interface E2EHarness {
    * the server sees it online.
    */
   addHost(hostId: string): Promise<E2EHost>;
+  /** From now on this host swallows every `call.take`, as one that hangs would. */
+  ignoreCallTakes(hostId: string): void;
   /**
    * Restart the main host in place: its link closes and its host shuts down,
    * then a new host boots on the same `~/.patch` and hydrates from it, as after
@@ -402,6 +404,28 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
         if (event.type === 'call.command') return calls.command(event);
         if (event.type === 'call.surface_gone') return calls.surfaceGone(event.surfaceId);
         if (event.type === 'chat.call_request') return calls.ring(event);
+        if (event.type === 'call.release') return void calls.release(event.callId);
+        if (event.type === 'call.take') {
+          if (takesNoCalls.has(id)) return;
+          const answer = { type: 'call.take.response', requestId: event.requestId } as const;
+          try {
+            const record = calls.take(event.record, event.chatId, event.holder);
+            return void send({ ...answer, ok: true, record });
+          } catch (err) {
+            const { message } = err as Error;
+            return void send({ ...answer, ok: false, error: { code: 'refused', message } });
+          }
+        }
+        if (event.type === 'patch.call_action') {
+          const callId = calls.directCallOn(event.targetChatId);
+          if (callId !== undefined) calls.end(callId, 'ended_by_agent');
+          return void send({
+            type: 'patch.call_action.response',
+            requestId: event.requestId,
+            ok: true,
+            outcome: callId === undefined ? 'no_call' : 'ended',
+          });
+        }
         routeInboundFrame(event, hostDaemon, transcribe, send);
       },
       // Mirror index.ts: the state a person's change made, said once the position counts as applied.
@@ -436,6 +460,8 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
   // localIds whose next inbound `chat.input` delivery is swallowed at the
   // host's serverLink (models flap/server-restart loss — see `dropNextInput`).
   const dropNextInputLocalIds = new Set<string>();
+  /** Hosts that never answer a `call.take`. */
+  const takesNoCalls = new Set<string>();
   let primary = await bootHost(hostId);
   const { daemon, link, sdk } = primary;
   const extraHosts: E2EHost[] = [];
@@ -502,6 +528,9 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     },
     dropNextInput(localId: string): void {
       dropNextInputLocalIds.add(localId);
+    },
+    ignoreCallTakes(id: string): void {
+      takesNoCalls.add(id);
     },
     async addHost(id: string): Promise<E2EHost> {
       registry.setDaemonKey({

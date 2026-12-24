@@ -289,9 +289,73 @@ describe('DecisionDeck across chats', () => {
         ]}
       />,
     );
-    expect(screen.getByTestId('decision-chat').textContent).toBe('christmas');
     fireEvent.click(screen.getByTestId('decision-next'));
-    expect(screen.getByTestId('decision-chat').textContent).toBe('garden');
+  });
+});
+
+describe('a card that arrives goes last and leaves the card being read in view', () => {
+  const title = (): string | null => screen.getByTestId('decision-title').textContent;
+  const position = (): string | null => screen.getByTestId('decision-position').textContent;
+
+  it('on the first card', () => {
+    const { rerender } = render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
+    rerender(<ChatDecisionCards chatId="c1" decisions={[choice, text, multi]} />);
+    expect(title()).toBe('Colour?');
+    expect(position()).toBe('1 of 3');
+  });
+
+  it('on a later card, with the new one after it', () => {
+    const { rerender } = render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
+    fireEvent.click(screen.getByTestId('decision-next'));
+    rerender(<ChatDecisionCards chatId="c1" decisions={[choice, text, multi]} />);
+    expect(title()).toBe('Budget?');
+    expect(position()).toBe('2 of 3');
+    fireEvent.click(screen.getByTestId('decision-next'));
+    expect(title()).toBe('Stores?');
+  });
+
+  it('while an earlier card is settled elsewhere', () => {
+    const { rerender } = render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
+    fireEvent.click(screen.getByTestId('decision-next'));
+    rerender(<ChatDecisionCards chatId="c1" decisions={[text, multi]} />);
+    expect(title()).toBe('Budget?');
+    expect(position()).toBe('1 of 2');
+  });
+
+  it.each([
+    ['answering', 'decision-option'],
+    ['dismissing', 'decision-dismiss'],
+  ])('just after %s a card', async (_how, testId) => {
+    const { rerender } = render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
+    fireEvent.click(screen.getAllByTestId(testId)[0]!);
+    await waitFor(() => expect(settleDecision).toHaveBeenCalled());
+    rerender(<ChatDecisionCards chatId="c1" decisions={[choice, text, multi]} />);
+    expect(title()).toBe('Budget?');
+    expect(position()).toBe('1 of 2');
+    rerender(<ChatDecisionCards chatId="c1" decisions={[text, multi]} />);
+    expect(title()).toBe('Budget?');
+    expect(position()).toBe('1 of 2');
+    fireEvent.click(screen.getByTestId('decision-next'));
+    expect(title()).toBe('Stores?');
+  });
+
+  it('when a reconnect resends every card as new objects', () => {
+    const { rerender } = render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
+    fireEvent.click(screen.getByTestId('decision-next'));
+    rerender(
+      <ChatDecisionCards chatId="c1" decisions={[{ ...choice }, { ...text }, { ...multi }]} />,
+    );
+    expect(title()).toBe('Budget?');
+    expect(position()).toBe('2 of 3');
+  });
+
+  it('after a reload, oldest first with the newest last', () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[choice, text, multi]} />);
+    expect(title()).toBe('Colour?');
+    expect(position()).toBe('1 of 3');
+    fireEvent.click(screen.getByTestId('decision-next'));
+    fireEvent.click(screen.getByTestId('decision-next'));
+    expect(title()).toBe('Stores?');
   });
 });
 

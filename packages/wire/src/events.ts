@@ -8,13 +8,21 @@
 // inputs (`chat.input`) carry `localId` for server-side dedup on (chatId, localId).
 
 import { AccountRefusal, AccountState } from './accountState.js';
-import { ScreenMode, ScreenUseStatus } from './screen-control.js';
+import { ScreenMode, ScreenSessionView, ScreenUseStatus } from './screen-control.js';
 import {
   CallAckEvent,
   CallCommandEvent,
   CallRecordEvent,
   CallSetEvent,
   CallSurfaceGoneEvent,
+  CallTakeEvent,
+  CallTakeResponseEvent,
+  CallReleaseEvent,
+  CallRefusedEvent,
+  PatchCallSwitchEvent,
+  PatchCallSwitchResponseEvent,
+  PatchCallActionEvent,
+  PatchCallActionResponseEvent,
 } from './call-model.js';
 import { z } from 'zod';
 import {
@@ -544,11 +552,9 @@ export const ProviderError = z
 export type ProviderError = z.infer<typeof ProviderError>;
 
 /**
- * Chat error codes that are a connection notice rather than the outcome of a
- * turn. `daemon_unavailable` is invented by the server when the host link drops
- * (spec/04 § Activity) and is emitted out-of-band; a surface says "Host
- * connection lost" and drops it when the host is online again. Keep this list
- * to codes that resolve themselves: a real turn failure here would be erased.
+ * Chat error codes that mean "try later" rather than the outcome of a turn: the
+ * request is held and sent again, and the status line says why. A transcript
+ * never draws one. Keep this list to codes that resolve themselves.
  */
 export const TRANSIENT_CHAT_ERROR_CODES: readonly ChatErrorCode[] = ['daemon_unavailable'];
 
@@ -2037,6 +2043,8 @@ export const ChatStateEvent = z
      */
     backgroundTasks: z.number().int().nonnegative().optional(),
     runningAgents: z.number().int().nonnegative().optional(),
+    /** The screen session this chat has on its host's computer; `null` when it has none, absent when the host is too old to say. */
+    screen: ScreenSessionView.nullable().optional(),
     /**
      * How full the chat's context window is (spec/14 § Composer — context
      * ring): the tokens the model read on the chat's latest request, against
@@ -2994,16 +3002,14 @@ export const SharedSettings = z
     experimentalHooks: z.boolean().default(false),
     /** Whether the Inbox page is shown; Settings → Experimental features. */
     experimentalInbox: z.boolean(),
-    /** Whether the Triage page is shown; Settings → Experimental features. */
-    experimentalTriage: z.boolean().default(false),
-    /** Whether the Waiting page is shown; Settings → Experimental features. */
-    experimentalWaiting: z.boolean().default(false),
     /** Whether the Tasks grouping is shown (spec/04 § Tasks); Settings → Experimental features. */
     experimentalTasks: z.boolean().default(false),
     /** Whether Screens and TV are offered; Settings → Experimental features. */
     experimentalScreens: z.boolean().default(false),
     /** Whether Views (lasting screens an agent keeps current and the user marks) are offered; Settings → Experimental features. */
     experimentalViews: z.boolean().default(false),
+    /** Whether messages can be read aloud; Settings → Experimental features. */
+    experimentalReadAloud: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
@@ -3296,10 +3302,12 @@ export const SharedSettings = z
      */
     syncPosition: z.boolean(),
     /**
-     * The folders and files pinned in the Files sidebar, by host id (spec/14 §
-     * Files). Absolute paths on that host, in the order the user keeps them.
+     * The favourite folders in Files, by host id (spec/14 § Files). Absolute
+     * paths on that host, in the order the user keeps them.
      */
     filePins: z.record(z.string().min(1), z.array(z.string().min(1))),
+    /** The favourite files, held as `filePins` holds folders. */
+    favouriteFiles: z.record(z.string().min(1), z.array(z.string().min(1))).optional(),
     questionExpiry: z.boolean(),
     questionExpirySeconds: z
       .number()
@@ -3487,9 +3495,11 @@ export const EXPERIMENTAL_FEATURES = [
     label: 'Hooks',
     description: 'The Hooks settings page: scripts that run when things happen in a chat.',
   },
-  { key: 'experimentalInbox', label: 'Inbox', description: 'The Inbox page.' },
-  { key: 'experimentalTriage', label: 'Triage', description: 'Every waiting chat on one page.' },
-  { key: 'experimentalWaiting', label: 'Waiting', description: 'What agents are waiting on.' },
+  {
+    key: 'experimentalInbox',
+    label: 'Inbox',
+    description: 'Every chat and decision waiting on you, on one page.',
+  },
   {
     key: 'experimentalTasks',
     label: 'Tasks',
@@ -3506,7 +3516,19 @@ export const EXPERIMENTAL_FEATURES = [
     description:
       'Lasting screens an agent keeps current beside a chat, where you mark each item yes, no or with a note.',
   },
-] as const satisfies readonly { key: keyof SharedSettings; label: string; description: string }[];
+  {
+    key: 'experimentalReadAloud',
+    label: 'Read aloud',
+    description: 'Hear a message, or every new reply, in a voice you choose.',
+    setup: 'voice',
+  },
+] as const satisfies readonly {
+  key: keyof SharedSettings;
+  label: string;
+  description: string;
+  /** What has to be chosen to turn it on: the choice opens, and saving it turns the feature on. */
+  setup?: 'voice';
+}[];
 export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
 
 export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
@@ -3521,11 +3543,10 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalDictation: false,
   experimentalHooks: false,
   experimentalInbox: false,
-  experimentalTriage: false,
-  experimentalWaiting: false,
   experimentalTasks: false,
   experimentalScreens: false,
   experimentalViews: false,
+  experimentalReadAloud: false,
   introDismissed: false,
   guideStepsDismissed: [],
   agentIdentity: {
@@ -3595,6 +3616,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   autoUpdateHosts: true,
   syncPosition: true,
   filePins: {},
+  favouriteFiles: {},
   questionExpiry: true,
   questionExpirySeconds: QUESTION_EXPIRY_SECONDS_DEFAULT,
   promptOverrides: {},
@@ -4472,6 +4494,8 @@ export const HostInfoEvent = z
     update: HostUpdateStatus.optional(),
     /** The server's verdict on this host's version, stamped by the server on every relay and replay; a host never sends it. */
     compat: CompatVerdict.optional(),
+    /** This host can take a call from another host and let one go (spec/07 § Switching a call's chat). */
+    callMoves: z.boolean().optional(),
     /** The PATH chats run with: resolving, resolved, or why it could not be read. */
     userEnv: UserEnvState.optional(),
     /** Whether the agent sandbox works on this host. */
@@ -7978,6 +8002,16 @@ export const PatchScreenControlRequestEvent = z
   })
   .strict();
 export type PatchScreenControlRequestEvent = z.infer<typeof PatchScreenControlRequestEvent>;
+
+/** Surface → host: who has the computer this chat is using (spec/02 § Screen control). Ignored when the chat has no screen session. */
+export const PatchScreenControlDriveEvent = z
+  .object({
+    type: z.literal('patch.screen_control.drive'),
+    chatId: z.string().min(1),
+    action: z.enum(['take-over', 'hand-back', 'stop']),
+  })
+  .strict();
+export type PatchScreenControlDriveEvent = z.infer<typeof PatchScreenControlDriveEvent>;
 
 export const PatchBrowserUseResponseEvent = z
   .object({
@@ -11542,6 +11576,8 @@ export const AuthOkEvent = z
     protocol: z.number().int().positive(),
     /** The server's build version (`1.1.2890`), for saying which side is behind. */
     serverVersion: z.string().min(1).optional(),
+    /** Sent to a host by a server that moves and acts on calls (`patch.call_switch`, `patch.call_action`). */
+    callMoves: z.boolean().optional(),
     /**
      * Sent to a surface by a server that answers `chat.history_request` and runs
      * the account feed (`feed.resume`, spec/03 § Account feed). Every current
@@ -11648,6 +11684,14 @@ export const WireEvent = z.discriminatedUnion('type', [
   CallCommandEvent,
   CallAckEvent,
   CallSurfaceGoneEvent,
+  CallTakeEvent,
+  CallTakeResponseEvent,
+  CallReleaseEvent,
+  CallRefusedEvent,
+  PatchCallSwitchEvent,
+  PatchCallSwitchResponseEvent,
+  PatchCallActionEvent,
+  PatchCallActionResponseEvent,
   FoldersListEvent,
   FoldersUpdatedEvent,
   // Composer drafts (spec/14 § Composer — server-owned)
@@ -11808,6 +11852,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchBrowserUseRequestEvent,
   PatchBrowserUseResponseEvent,
   PatchScreenControlRequestEvent,
+  PatchScreenControlDriveEvent,
   PatchStopEvent,
   PatchStopResponseEvent,
   PatchSnoozeEvent,
@@ -12014,6 +12059,14 @@ export const EVENT_SCHEMAS = {
   'call.command': CallCommandEvent,
   'call.ack': CallAckEvent,
   'call.surface_gone': CallSurfaceGoneEvent,
+  'call.take': CallTakeEvent,
+  'call.take.response': CallTakeResponseEvent,
+  'call.release': CallReleaseEvent,
+  'call.refused': CallRefusedEvent,
+  'patch.call_switch': PatchCallSwitchEvent,
+  'patch.call_switch.response': PatchCallSwitchResponseEvent,
+  'patch.call_action': PatchCallActionEvent,
+  'patch.call_action.response': PatchCallActionResponseEvent,
   'folders.list': FoldersListEvent,
   'folders.updated': FoldersUpdatedEvent,
   'composer_draft.set': ComposerDraftSetEvent,
@@ -12170,6 +12223,7 @@ export const EVENT_SCHEMAS = {
   'patch.browser_use.request': PatchBrowserUseRequestEvent,
   'patch.browser_use.response': PatchBrowserUseResponseEvent,
   'patch.screen_control.request': PatchScreenControlRequestEvent,
+  'patch.screen_control.drive': PatchScreenControlDriveEvent,
   'patch.stop': PatchStopEvent,
   'patch.stop.response': PatchStopResponseEvent,
   'patch.snooze': PatchSnoozeEvent,
@@ -12397,6 +12451,15 @@ export const EVENT_DIRECTIONS = {
   'call.command': SURFACE_TO_HOST,
   'call.ack': SERVER_TO_SURFACES,
   'call.surface_gone': SERVER_TO_HOST,
+  'call.take': SERVER_TO_HOST,
+  'call.take.response': HOST_TO_SERVER,
+  'call.release': SERVER_TO_HOST,
+  'call.refused': SERVER_TO_SURFACES,
+  'patch.call_switch': HOST_TO_SERVER,
+  'patch.call_switch.response': SERVER_TO_HOST,
+  'patch.call_action': via('host>server', 'server>host'),
+  'patch.call_action.response': via('host>server', 'server>host'),
+  'patch.screen_control.drive': SURFACE_TO_HOST,
   'folders.list': HOST_OR_SERVER_TO_SURFACES,
   'folders.updated': HOST_TO_SURFACES,
   'composer_draft.set': SURFACE_TO_SERVER,

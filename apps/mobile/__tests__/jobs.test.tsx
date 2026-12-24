@@ -118,21 +118,19 @@ describe('Jobs — header', () => {
     expect(routerMock.push).toHaveBeenCalledWith('/pads');
   });
 
-  // Triage is experimental with its own switch (spec/14 § Triage): the general
-  // experimental switch alone does not show it.
-  it('shows the Triage button only while Show Triage is on', async () => {
+  it('shows the Inbox button only while its switch is on', async () => {
     listJobsSpy.mockResolvedValue({ jobs: [] });
     const seed = (prefs: Partial<typeof DEFAULT_SHARED_SETTINGS>): void =>
       putSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, ...prefs } });
-    seed({ ...EXPERIMENTAL_ON, experimentalTriage: false });
+    seed({ ...EXPERIMENTAL_ON, experimentalInbox: false });
     let r = renderRN(<Jobs />);
     await flush();
-    expect(findAllHost(r.root, byTestId('triage-open'))).toHaveLength(0);
-    seed({ experimentalTriage: true });
+    expect(findAllHost(r.root, byTestId('inbox-open'))).toHaveLength(0);
+    seed({ experimentalInbox: true });
     r = renderRN(<Jobs />);
     await flush();
-    findHost(r.root, byTestId('triage-open')).props.onPress();
-    expect(routerMock.push).toHaveBeenCalledWith('/triage');
+    findHost(r.root, byTestId('inbox-open')).props.onPress();
+    expect(routerMock.push).toHaveBeenCalledWith('/inbox');
     putSettings(null);
   });
 

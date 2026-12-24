@@ -10,6 +10,7 @@ import type { ChatState, ChatStateMap } from '../chatState.js';
 import type { MetaStore } from '../meta.js';
 import type { HostOptions } from '../hostOptions.js';
 import type { BrowserService } from '../browserService.js';
+import type { ScreenService } from '../screen/service.js';
 import type { UserEdits } from '../hostFiles/userEdits.js';
 import type { LiveChats } from '../liveChats.js';
 import type { StopActor, TurnControl, TurnEnd } from '../turnControl.js';
@@ -83,6 +84,7 @@ export interface ChatContext {
   readonly attachments: ChatAttachments;
   readonly branches: BranchGraph;
   readonly browser: BrowserService;
+  readonly screen: ScreenService;
   readonly chatLog: ChatLog;
   readonly delegates: Delegates;
   readonly envelopes: EnvelopeHandler;

@@ -279,7 +279,7 @@ describe('UDS /internal/call', () => {
         daemon,
         jobs,
         emitWire: (e) => upstream.push(e),
-        interruptOpenCall: (text) => {
+        interruptOpenCall: async (_chatId, text) => {
           spoken.push(text);
           return true;
         },

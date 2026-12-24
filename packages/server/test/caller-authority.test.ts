@@ -2,6 +2,8 @@
 // table, each kind of caller is admitted and refused by it, and a host's
 // requests through its link run as that host.
 
+import { buildControl } from '../../host/src/control/app.js';
+import { testControlDeps } from '../../host/test/helpers/controlDeps.js';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -269,6 +271,51 @@ describe('a host through its link', () => {
       });
     }
     expect(rig.registry.isRegisteredHost('host-b')).toBe(true);
+  });
+
+  it('opens to a host every path its chat commands ask for, and not snooze', async () => {
+    const asked: string[] = [];
+    const control = await buildControl(
+      testControlDeps({
+        localKey: 'k',
+        daemon: { chatState: { resolve: () => undefined, get: () => undefined } } as never,
+        serverApi: async ({ method, path, body }) => {
+          asked.push(path);
+          const res = await rig.bridge('host-a', method, path, body);
+          expect(res.status, path).not.toBe(403);
+          return { status: res.status, body: res.body };
+        },
+      }),
+    );
+    try {
+      for (const [action, payload] of [
+        ['resume-now', {}],
+        ['continue-turn', {}],
+        ['model', { model: 'm' }],
+        ['archive', { archived: true }],
+        ['disable', { disabled: true }],
+        ['snooze', { snoozedUntil: null }],
+      ] as const) {
+        await control.inject({
+          method: 'POST',
+          url: `/chats/no-such-chat/${action}`,
+          headers: { authorization: 'Bearer k' },
+          payload,
+        });
+      }
+    } finally {
+      await control.close();
+    }
+    // Snooze asked the server nothing, and the server would refuse a host that did.
+    expect(asked.map((p) => p.split('/').at(-1))).toEqual([
+      'resume-now',
+      'continue-turn',
+      'model',
+      'archive',
+      'disable',
+    ]);
+    const snooze = await rig.bridge('host-a', 'POST', '/api/chats/no-such-chat/snooze', {});
+    expect(snooze.status).toBe(403);
   });
 
   it('still does what a host may do', async () => {

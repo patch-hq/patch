@@ -7,7 +7,7 @@ const handlers: Handlers = {
     ledgerAdd(d, 'rostered', e.chatId);
     // A chat first seen here may be an archived one a reconnecting host re-announces; its status lands with its `chat.state`.
     const unseen = d.chats[e.chatId] === undefined;
-    const row = ensureRow(d, e.chatId, e.folder);
+    const row = ensureRow(d, e.chatId, e)!;
     d.chats[e.chatId] = {
       ...row,
       ...(unseen ? { awaitingState: true } : {}),
@@ -23,7 +23,8 @@ const handlers: Handlers = {
 
   'chat.state'(d, e) {
     const id = e.chatId;
-    const row = ensureRow(d, id, e.folder);
+    const row = ensureRow(d, id, e);
+    if (!row) return;
     // `lastUpdated` is host-owned: an older frame is a replay or a race.
     if (e.lastUpdated < row.lastUpdated) return;
     const state = e.chatStatus?.state ?? row.chatStatus?.state;
@@ -48,10 +49,6 @@ const handlers: Handlers = {
   'chat.stopped'(d, e) {
     const row = d.chats[e.chatId];
     if (row?.openCallIds?.length) d.chats[e.chatId] = { ...row, openCallIds: [] };
-  },
-
-  'chat.queued'(d, e) {
-    ensureRow(d, e.chatId);
   },
 
   'chat.queue_refused'(d, e) {

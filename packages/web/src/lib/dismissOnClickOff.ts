@@ -13,7 +13,7 @@
 // toggle) all behave as before. Dismissal changes nothing else — nothing is
 // selected and no text is cleared, exactly as Esc behaves.
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 /**
  * Call `onDismiss` when a pointer-down lands outside ALL of `regions` while
@@ -23,6 +23,9 @@ import { useEffect, useRef, type RefObject } from 'react';
  * native menu behaves and beating any re-render the click target triggers.
  * Registered in the CAPTURE phase so a region that stops propagation for its
  * own reasons can't silently disable dismissal.
+ *
+ * The listeners attach in a layout effect, before the pop-up is painted: one that
+ * can be seen can be dismissed.
  *
  * A region ref that is currently `null` is skipped — an unmounted region cannot
  * contain the event, so it simply doesn't protect anything.
@@ -38,7 +41,7 @@ export function useDismissOnClickOff(
   latest.current = { regions, onDismiss };
   useCloseOnEscape(open, onDismiss);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     function onPointerDown(e: PointerEvent): void {
       // An event that reaches a listener on `document` was dispatched at a node
@@ -60,7 +63,7 @@ export function useDismissOnClickOff(
 export function useCloseOnEscape(open: boolean, onClose: () => void): void {
   const latest = useRef(onClose);
   latest.current = onClose;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     function onKeyDown(e: KeyboardEvent): void {
       if (e.key === 'Escape') latest.current();

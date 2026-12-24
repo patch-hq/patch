@@ -7,6 +7,10 @@ import {
   saveSettings,
   sliderText,
   useTtsVoices,
+  useSilentAlertsLine,
+  useVoiceChoices,
+  useVoiceEngine,
+  voiceLine,
 } from '@patch/client';
 import { playCallSound } from '../../lib/callSound.js';
 import { SoundSlider } from './VoiceAgentGroup.js';
@@ -19,6 +23,7 @@ import {
   count,
 } from '@patch/wire';
 import { ttsVoiceChoices } from '@patch/wire/audio';
+import { openVoicePicker } from '../../stores/voicePickerStore.js';
 import { Row } from './ui.js';
 
 const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-GB');
@@ -66,6 +71,12 @@ function TtsVoiceRowFor({ engine }: { engine: TtsBackendId }): JSX.Element {
   );
 }
 
+/** Which hosts cannot speak their own chats' alerts, when some cannot. */
+function SilentAlertsRow(): JSX.Element | null {
+  const silent = useSilentAlertsLine();
+  return silent === null ? null : <Row title="Alerts" sub={silent} testid="tts-silent-hosts" />;
+}
+
 /** The voice for the chosen speech engine, with a note when Kokoro is too slow to be usable. */
 export function TtsVoiceRow(): JSX.Element | null {
   const ttsBackend = usePreference((p) => p.ttsBackend) ?? 'kokoro';
@@ -75,6 +86,7 @@ export function TtsVoiceRow(): JSX.Element | null {
   );
   return (
     <>
+      <SilentAlertsRow />
       {ttsBackend === 'kokoro' && slowKokoro.length > 0 ? (
         <Row
           title="Kokoro is slow"
@@ -82,6 +94,27 @@ export function TtsVoiceRow(): JSX.Element | null {
         />
       ) : null}
       {TtsBackendId.isKnown(ttsBackend) ? <TtsVoiceRowFor engine={ttsBackend} /> : null}
+    </>
+  );
+}
+
+/** The account's voice for Read aloud, alerts and calls, with what it still needs and a way to change it. */
+export function ReadAloudVoiceRow(): JSX.Element | null {
+  const engine = useVoiceEngine();
+  const choice = useVoiceChoices().find((c) => c.engine === engine);
+  return (
+    <>
+      <Row title="Voice" sub={choice && voiceLine(choice)} testid="read-aloud-voice-row">
+        <button
+          type="button"
+          className="btn"
+          data-testid="read-aloud-voice-change"
+          onClick={openVoicePicker}
+        >
+          Change
+        </button>
+      </Row>
+      <SilentAlertsRow />
     </>
   );
 }

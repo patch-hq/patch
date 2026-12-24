@@ -1,6 +1,6 @@
 # Test stack — locally bring up server + host + Caddy on plain HTTP. No TLS,
-# no public DNS. The shared /data volume (host /tmp/patch-data) is scratch and
-# wiped per run with `down -v`.
+# no public DNS. The server's /data (host /tmp/patch-data) and the fixtures
+# (host /tmp/patch-data-fixtures) are scratch: delete both for a fresh run.
 #
 # Usage:
 #   docker compose -f docker-compose.test.yml up --build
@@ -16,11 +16,14 @@
 # service below mints that account + daemonKey BEFORE the server boots, using
 # the same fixtures the server image already ships
 # (dist/scripts/mint-surface-jwt.js + mint-daemon-key.js). It writes:
-#   - /data/.user-keypair.json + /data/registry.json  → the server reads these
-#     (PATCH_DATA_DIR=/data) so an account is bootstrapped and the daemonKey is
-#     a recognised DaemonKeyRecord (the WS hello gate rejects unknown hosts).
-#   - /data/daemon-home/daemon.key                     → the host reads this
-#     (PATCH_HOME=/data/daemon-home) instead of falling into the QR flow.
+#   - /data/registry.json → the server reads it (PATCH_DATA_DIR=/data) so an
+#     account is bootstrapped and the daemonKey is a recognised DaemonKeyRecord
+#     (the WS hello gate rejects unknown hosts).
+#   - /fixtures/user-keypair.json → the account key the fixtures sign with. It
+#     stays out of /data: the server refuses a data folder holding files it
+#     does not own.
+#   - /fixtures/daemon-home/host.key → the host reads this
+#     (PATCH_HOME=/daemon-home) instead of falling into the QR flow.
 # server + host both depend_on the seed completing successfully, and the
 # server loads registry.json once at startup, so ordering is load-bearing.
 
@@ -41,6 +44,7 @@ services:
       - /tmp/patch-data:/data
       # The keys that lock /data, apart from it (PATCH_KEY_DIR=/keys in the image).
       - patch-keys:/keys
+      - /tmp/patch-data-fixtures:/fixtures
     entrypoint:
       - /sbin/tini
       - --
@@ -48,18 +52,19 @@ services:
       - -c
       - |
         set -e
-        mkdir -p /data/daemon-home
         # 1) Generate the account user keypair + bootstrap the singleton account
         #    into /data/registry.json (idempotent; mint-surface-jwt reuses an
         #    existing keypair on re-run).
         node dist/scripts/mint-surface-jwt.js \
           --account patch-test --surface seed-web --kind web --data-dir /data \
+          --keypair /fixtures/user-keypair.json \
           >/dev/null
         # 2) Mint a long-lived daemonKey signed by that account key, record it
         #    in the registry (so the server's WS hello accepts it), and write it
-        #    where the host reads it (PATCH_HOME=/data/daemon-home).
+        #    where the host reads it.
         node dist/scripts/mint-daemon-key.js \
-          --data-dir /data --patch-home /data/daemon-home \
+          --data-dir /data --keypair /fixtures/user-keypair.json \
+          --patch-home /fixtures/daemon-home \
           --daemon-id test-daemon-1 --label test-stack
         echo "seed: account + daemonKey written to /data"
 
@@ -129,11 +134,11 @@ services:
       SDK_BACKEND: mock
       PATCH_BUILT_AT: 2026-01-01T00:00:00Z
       PATCH_HOST_LOCAL_KEY: test-local-key-not-for-prod-aaaa
-      # Read the seeded daemon.key from the shared /data volume instead of
+      # Read the seeded host.key instead of
       # falling into the QR flow (no human to scan it in the test stack). The
       # control UDS still lives on tmpfs at /root/.patch/host.sock (set in the
       # host Dockerfile via PATCH_HOST_SOCKET).
-      PATCH_HOME: /data/daemon-home
+      PATCH_HOME: /daemon-home
       # Inverted link (spec/10): the host dials INTO the server's /ws with its
       # EdDSA-JWT daemonKey. It no longer runs an inbound control server on :3002.
       PATCH_SERVER_WS_URL: ws://server:3000/ws
@@ -142,9 +147,7 @@ services:
       # another machine unless its own environment allows it.
       PATCH_ALLOW_PLAIN_HTTP_SERVER: '1'
     volumes:
-      # Shared /data: the host reads the seeded /data/daemon-home/daemon.key
-      # (PATCH_HOME) and the /data/pending + /data/jobs the server writes.
-      - /tmp/patch-data:/data
+      - /tmp/patch-data-fixtures/daemon-home:/daemon-home
     depends_on:
       seed:
         condition: service_completed_successfully

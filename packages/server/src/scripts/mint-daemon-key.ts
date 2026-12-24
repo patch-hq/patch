@@ -4,13 +4,13 @@
 // surface credential; this script does the host half so the special threads
 // (Manager) actually appear in the running app:
 //   1) read the SAME user keypair the surface fixture persisted
-//      (<dataDir>/.user-keypair.json) so the daemonKey is signed by the same
+//      (--keypair) so the daemonKey is signed by the same
 //      account the server's registry was bootstrapped with
 //   2) bootstrap the singleton account in <dataDir>/registry.json if absent
 //   3) mint a long-lived daemon-key EdDSA-JWT (signed by the user private key)
 //   4) record it in the registry via setDaemonKey — REQUIRED: the server's WS
 //      hello gate rejects a host whose hostId has no DaemonKeyRecord
-//   5) write the daemonKey to <patchHome>/daemon.key so the host picks it up
+//   5) write the daemonKey into <patchHome> (HOST_KEY_FILE) so the host picks it up
 //      on boot instead of falling into the QR registration flow
 //
 // IMPORTANT ordering: run this BEFORE the server boots. The server loads
@@ -21,22 +21,15 @@
 //
 // Invocation:
 //   pnpm --filter @patch/server fixtures:mint-daemon-key \
-//     --data-dir /path/.dev-data --patch-home /path/.dev-data/home \
+//     --data-dir /path/.dev-data --keypair /path/fixtures/user-keypair.json \
+//     --patch-home /path/.dev-data/home \
 //     --daemon-id dev-daemon-1 --label local-dev
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
+import { existsSync, writeFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { loadUserIdentity, mintDaemonKey } from '@patch/auth';
+import { HOST_KEY_FILE, mintDaemonKey } from '@patch/auth';
 import { Registry } from '../registry.js';
-
-const KEYPAIR_FILE = '.user-keypair.json';
-
-interface StoredKeypair {
-  accountLabel: string;
-  publicKey: string;
-  privateKey: string;
-  createdAt: number;
-}
+import { loadKeypair } from './fixture-keypair.js';
 
 function fail(msg: string): never {
   process.stderr.write(`mint-daemon-key: ${msg}\n`);
@@ -45,6 +38,7 @@ function fail(msg: string): never {
 
 function parseArgs(argv: string[]): {
   dataDir: string;
+  keypair: string;
   patchHome: string | null;
   hostId: string;
   label: string;
@@ -63,31 +57,20 @@ function parseArgs(argv: string[]): {
   if (!dataDir) fail('--data-dir <path> or PATCH_DATA_DIR env is required (NO FALLBACK)');
   if (!existsSync(dataDir!)) fail(`data dir does not exist: ${dataDir} (NO FALLBACK)`);
   if (!statSync(dataDir!).isDirectory()) fail(`data dir is not a directory: ${dataDir}`);
+  const keypair = args.get('keypair');
+  if (!keypair) fail('--keypair <file> is required (keep it outside --data-dir)');
   return {
     dataDir: dataDir!,
+    keypair: keypair!,
     patchHome: args.get('patch-home') ?? null,
     hostId: args.get('daemon-id') ?? 'dev-daemon-1',
     label: args.get('label') ?? 'local-dev',
   };
 }
 
-function loadKeypair(dataDir: string): StoredKeypair {
-  const path = join(dataDir, KEYPAIR_FILE);
-  if (!existsSync(path)) {
-    fail(
-      `no keypair at ${path} — run fixtures:mint-surface-jwt first so the account keypair exists`,
-    );
-  }
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as StoredKeypair;
-  // Re-derive to verify integrity — loadUserIdentity throws on a bad seed.
-  const reloaded = loadUserIdentity(parsed.privateKey);
-  if (reloaded.publicKey !== parsed.publicKey) fail(`keypair file ${path} corrupted`);
-  return parsed;
-}
-
-/** Atomic write to <patchHome>/daemon.key with mode 0600. */
+/** Atomic write of the host's key into its home, mode 0600. */
 function writeDaemonKeyFile(patchHome: string, credential: string): string {
-  const path = join(patchHome, 'daemon.key');
+  const path = join(patchHome, HOST_KEY_FILE);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp.${process.pid}.${Date.now()}`;
   writeFileSync(tmp, credential, { encoding: 'utf8', mode: 0o600 });
@@ -97,7 +80,7 @@ function writeDaemonKeyFile(patchHome: string, credential: string): string {
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  const keypair = loadKeypair(args.dataDir);
+  const keypair = loadKeypair(args.keypair);
 
   const registry = Registry.load(args.dataDir);
   // Dev/test fixture: seed the registry with this script's own keypair so it

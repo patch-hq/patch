@@ -172,6 +172,11 @@ export interface VersionReport {
     channel?: 'stable' | 'dev' | 'off';
     autoUpdate: boolean;
     updating: boolean;
+    /**
+     * The release this server tried to install and could not; nothing was switched.
+     * Held until a newer release arrives, the server restarts, or "Update everything".
+     */
+    failed?: { version: string; reason: string; at: string };
   };
   /** The SPA mounted by this server, or null when none is mounted. */
   web: WebLayer | null;
@@ -209,6 +214,7 @@ export interface VersionReport {
 }
 
 export * from './agent-return.js';
+export * from './release-repo.js';
 export * from './chat-send.js';
 export * from './delay.js';
 export * from './events.js';
@@ -450,7 +456,7 @@ export function folderGroupKey(hostId: string, folder: string): string {
 
 /**
  * The project's name in a header: its basename, plus the host's name in
- * brackets when a project on another host shares that basename (spec/04 § Name
+ * brackets when a project on another host shares that basename and the host is named (spec/04 § Name
  * — the same rule a chat title follows). A name used on one host carries no host.
  */
 export function projectLabel(
@@ -461,7 +467,8 @@ export function projectLabel(
 ): string {
   const base = folderName(folder);
   const ambiguous = groups.some((g) => g.hostId !== hostId && folderName(g.folder) === base);
-  return ambiguous ? `${base} (${(hostNames[hostId] ?? hostId).trim()})` : base;
+  const host = hostNames[hostId]?.trim();
+  return ambiguous && host ? `${base} (${host})` : base;
 }
 
 /**

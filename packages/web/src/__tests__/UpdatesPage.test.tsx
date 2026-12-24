@@ -5,7 +5,7 @@
 
 import { usePresenceStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useState, type JSX } from 'react';
 import { openRef } from '../lib/open.js';
@@ -207,6 +207,59 @@ describe('UpdatesPage', () => {
       await loaded();
       expect(screen.getByTestId('update-status')).toHaveTextContent('Updating…');
       expect(screen.queryByTestId('update-all')).toBeNull();
+    });
+
+    it('a release that failed reads as Update failed with its reason, and can be asked for again', async () => {
+      const fetchMock = stubFetch({
+        release: {
+          available: '0.1.320',
+          autoUpdate: true,
+          updating: false,
+          failed: {
+            version: '0.1.320',
+            reason: 'database is at schema 9, this build only knows 8',
+            at: '2026-12-23T10:00:00.000Z',
+          },
+        },
+      });
+      renderPage();
+      await loaded();
+      expect(screen.getByTestId('update-status')).toHaveTextContent('Update failed');
+      expect(screen.getByTestId('version-status')).toHaveTextContent(
+        'database is at schema 9, this build only knows 8',
+      );
+      expect(screen.getByTestId('update-all')).toBeEnabled();
+      expect(screen.getByTestId('update-all')).toHaveTextContent('Update everything');
+      fireEvent.click(screen.getByTestId('update-all'));
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(
+            (c) =>
+              String(c[0]).includes('/api/update-all') &&
+              (c[1] as RequestInit | undefined)?.method === 'POST',
+          ),
+        ).toBe(true),
+      );
+    });
+
+    it('a host that put its old version back reads as Update failed with why, until it tries again', async () => {
+      stubFetch(null);
+      const failed = {
+        hostName: 'laptop',
+        updateAvailable: true,
+        updateRefused: 'Update failed: 0.1.320 began starting 3 times without becoming ready',
+      };
+      reportHost('host-a', failed);
+      renderPage();
+      await loaded();
+      expect(screen.getByTestId('update-status')).toHaveTextContent('Update failed');
+      expect(screen.getByTestId('updates-host-host-a')).toHaveTextContent(failed.updateRefused);
+      expect(screen.getByTestId('update-all')).toBeEnabled();
+      act(() =>
+        reportHost('host-a', { ...failed, update: { wanted: '0.1.320', phase: 'download' } }),
+      );
+      expect(screen.getByTestId('update-status')).toHaveTextContent('Updating…');
+      expect(screen.getByTestId('updates-host-host-a')).toHaveTextContent('Update available');
     });
 
     it('never prints shas or developer commands', async () => {

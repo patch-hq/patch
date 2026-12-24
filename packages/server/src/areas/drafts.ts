@@ -98,6 +98,9 @@ export function buildDraftsArea(
     registry,
     roster: core.store.roster,
     hostLink,
+    isHostOffline: (hostId) =>
+      core.chatState.isHostAway(hostId) && core.chatState.hostAwayKind(hostId) === 'offline',
+    refuseAway: core.refuseAway,
     idGenerator,
     attachmentsDir,
     media: createMediaLinks(loadLinkSecret(core.secrets)),

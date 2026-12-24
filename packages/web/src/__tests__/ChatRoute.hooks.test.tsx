@@ -96,7 +96,7 @@ describe('ChatRoute — message hooks', () => {
     expect(screen.getByTestId('composer-input')).toHaveValue('');
   });
 
-  it('shows Checking… while the request is in flight, then clears it', async () => {
+  it('keeps Send as Send while the check is in flight: nothing reads Checking…', async () => {
     let resolve!: (v: { decision: 'pass'; results: [] }) => void;
     vi.mocked(api.checkHooks).mockReturnValue(
       new Promise((r) => {
@@ -107,11 +107,11 @@ describe('ChatRoute — message hooks', () => {
     const ws = { send: vi.fn(), requestHistory: vi.fn() };
     renderChat(ws);
     typeAndSend('hello there');
-    await waitFor(() => expect(screen.getByTestId('composer-checking')).toBeInTheDocument());
-    expect(screen.queryByTestId('send-btn')).toBeNull();
+    await waitFor(() => expect(api.checkHooks).toHaveBeenCalled());
+    expect(screen.queryByTestId('composer-checking')).toBeNull();
+    expect(screen.queryByText('Checking…')).toBeNull();
     resolve({ decision: 'pass', results: [] });
-    await waitFor(() => expect(screen.queryByTestId('composer-checking')).toBeNull());
-    expect(sentInputs(ws)).not.toHaveLength(0);
+    await waitFor(() => expect(sentInputs(ws)).not.toHaveLength(0));
   });
 
   it('echoes the message at once, before the check answers, and delivers only after it passes', async () => {

@@ -181,6 +181,7 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
     'patch.browser_view.drive': (e) => void browser.viewDrive(e.chatId, e.tabId, e.driver),
     'patch.browser_view.open': (e) => void browser.viewOpen(e.chatId, e.url),
     'patch.browser_view.stop': (e) => void browser.viewStop(e.chatId),
+    'patch.screen_control.drive': (e) => daemon.screen.session.drive(e.chatId, e.action),
     'patch.browser_handoff.input': (e) =>
       void browser.handoff.input(e.chatId, e.handoffId, e.input),
     'patch.browser_handoff.control': (e) =>

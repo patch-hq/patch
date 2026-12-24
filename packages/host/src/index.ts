@@ -25,14 +25,9 @@ import { createMeetings } from './meetingSetup.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 import { HostEnv } from './hostEnv.js';
 import { checkSandbox } from './sandboxState.js';
-import { flipCurrent } from './update/current.js';
 import { UpdateService } from './update/service.js';
 import { SELF_CHECK_FLAG } from './processFlags.js';
-import { recordReady } from './update/probation.js';
-import { WATCHDOG_FLAG, runWatchdog } from './update/watchdog.js';
 
-import { serviceManagerFor } from './installer/artifact.js';
-import { opsFor } from './installer/service/index.js';
 import { ClaudeProvision } from './claudeProvision.js';
 import { createServerLink } from './serverLink.js';
 import { createRecordImports } from './recordImport.js';
@@ -431,7 +426,7 @@ async function startHost(
     logger,
     // The server speaks a protocol this build cannot read: fetch the matching build.
     onGreetingUnreadable: () => {
-      void selfUpdate.update().then(
+      void selfUpdate.serverAhead().then(
         (result) =>
           logger.warn(
             { applied: result.applied, deferred: result.deferred, result: result.message },
@@ -444,7 +439,7 @@ async function startHost(
     onServerRestarting: (version) => selfUpdate.swapToStaged(version),
     // The server is ahead of this host: fetch the matching build now, not at the next scheduled check.
     onClientTooOld: (reason) => {
-      void selfUpdate.update().then(
+      void selfUpdate.serverAhead().then(
         (result) =>
           logger.warn(
             { applied: result.applied, deferred: result.deferred, result: result.message, reason },
@@ -456,6 +451,7 @@ async function startHost(
     onAuthed: (send, greeting_) => {
       greeting.onAuthed(send, greeting_);
       broker.connected();
+      remote.serverMovesCalls(greeting_.callMoves === true);
       selfUpdate.serverRunning(greeting_.serverVersion);
       selfUpdate.checkNow();
       // The network is back for the server, so likely for the providers too.
@@ -490,7 +486,16 @@ async function startHost(
     callFromPreviousRun: (callId) => calls.fromPreviousRun(callId),
     directCallOn: (chatId) => calls.directCallOn(chatId),
     endDirectCall: (callId) => calls.end(callId, 'ended_by_agent'),
-    switchDirectCall: (callId, chatId) => calls.chatSwitched(callId, chatId),
+    switchCall: (req) => remote.switchCallViaServer(req),
+    callRecords: {
+      get: (callId) => calls.get(callId),
+      take: (record, chatId, holder) => calls.take(record, chatId, holder),
+      release: (callId) => {
+        const released = calls.release(callId);
+        if (released !== undefined && lineUp(released)) selfUpdate.callsEnded();
+        return released;
+      },
+    },
     voiceLedger,
     providerKeys,
     notePlanCredits,
@@ -857,7 +862,9 @@ async function startHost(
     dispose: () => boot.dispose(),
   });
   shutdownHook = requestStop;
-  recordReady(config.patchHome, VERSION, (m) => logger.error(m));
+  void selfUpdate
+    .ready()
+    .catch((err: unknown) => logger.error({ err }, 'self-update: ready failed'));
   testHooks?.onReady?.({
     shutdown,
     daemon,
@@ -885,28 +892,7 @@ function isProcessEntrypoint(moduleUrl: string): boolean {
   }
 }
 
-if (isProcessEntrypoint(import.meta.url) && process.argv.includes(WATCHDOG_FLAG)) {
-  // The update watchdog: this same build, run as the judge of the update it just started.
-  const user = homedir();
-  const home = join(process.env['HOME'] ?? user, '.patch');
-  runWatchdog({
-    home,
-    rollBack: async (from) => {
-      flipCurrent(home, from);
-      await opsFor(serviceManagerFor(process.platform)).start({
-        home: user,
-        uid: process.getuid?.() ?? 0,
-      });
-    },
-    log: (line) => console.log(`[update-watchdog] ${new Date().toISOString()} ${line}`),
-  }).then(
-    () => process.exit(0),
-    (err: unknown) => {
-      console.error('[update-watchdog] fatal:', err);
-      process.exit(1);
-    },
-  );
-} else if (isProcessEntrypoint(import.meta.url) && process.argv.includes(SELF_CHECK_FLAG)) {
+if (isProcessEntrypoint(import.meta.url) && process.argv.includes(SELF_CHECK_FLAG)) {
   // Reaching here means every import above loaded: the bundle and the native pieces it needs.
   console.log(`patch host ${VERSION}: self-check ok`);
   process.exit(0);

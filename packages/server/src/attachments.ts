@@ -70,7 +70,7 @@
 //      already-uploaded files rather than uploading again."
 //
 // NO FALLBACK: a missing/invalid credential → 401; an unknown chat/draft →
-// 404; the host being silent → 504; a host-side write failure → 502. The
+// 404; the host offline → 503 `host_offline` with its id; the host being silent → 504; a host-side write failure → 502. The
 // attachment is NEVER silently dropped.
 
 import {
@@ -97,6 +97,7 @@ import {
 import type { Registry } from './registry.js';
 import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
+import type { RefuseAway } from './host-away-refusal.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 import { authed } from './http/authed.js';
@@ -191,6 +192,9 @@ export interface AttachmentRoutesDeps {
   registry: Registry;
   roster: Roster;
   hostLink: HostLink;
+  /** The host is known to be gone, as opposed to restarting or between two sockets. */
+  isHostOffline: (hostId: string) => boolean;
+  refuseAway: RefuseAway;
   idGenerator: () => string;
   /** Root the server writes its serving-copies under: `<dir>/<chatId>/<id>`. */
   attachmentsDir: string;
@@ -363,8 +367,10 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
 
       // NO SILENT FALLBACK (mirrors /voice/note): an attachment for an unknown
       // chatId must be rejected, not stored-then-orphaned.
-      if (!(await deps.roster.get(chatId))) {
-        return reply.code(404).send({ error: `chat not found: ${chatId}` });
+      const chat = await deps.roster.get(chatId);
+      if (!chat) return reply.code(404).send({ error: `chat not found: ${chatId}` });
+      if (deps.isHostOffline(chat.hostId)) {
+        return reply.code(503).send(deps.refuseAway(chat.hostId));
       }
 
       const id = deps.idGenerator();
@@ -619,8 +625,10 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         if (!chatId || chatId.length === 0) {
           return reply.code(400).send({ error: 'chatId is required' });
         }
-        if (!(await deps.roster.get(chatId))) {
-          return reply.code(404).send({ error: `chat not found: ${chatId}` });
+        const chat = await deps.roster.get(chatId);
+        if (!chat) return reply.code(404).send({ error: `chat not found: ${chatId}` });
+        if (deps.isHostOffline(chat.hostId)) {
+          return reply.code(503).send(deps.refuseAway(chat.hostId));
         }
         const attachments = deps.newChatAttachments.get(draftId);
         const srcDir = join(deps.newChatDraftAttachmentsDir, draftId);

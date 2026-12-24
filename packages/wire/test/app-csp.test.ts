@@ -32,7 +32,7 @@ describe('the app policy', () => {
       expect(elsewhere('script-src')).toEqual(["'wasm-unsafe-eval'"]);
       expect(elsewhere('img-src')).toEqual(['data:', 'blob:']);
       expect(elsewhere('frame-src')).toEqual([]);
-      expect(elsewhere('media-src')).toEqual([]);
+      expect(elsewhere('media-src')).toEqual(['blob:']);
       expect(policy['object-src']).toEqual(["'none'"]);
     }
   });

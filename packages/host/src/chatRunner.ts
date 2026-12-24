@@ -78,6 +78,7 @@ import { TurnOrigins } from './chat/turnRequest.js';
 import { BrowserService } from './browserService.js';
 import { ScreenService } from './screen/service.js';
 import { createUnsupportedScreenDriver } from './screen/none.js';
+import { stoppedChats } from './screen/stopped.js';
 import { hostname } from 'node:os';
 import { ChatAttachments } from './chatAttachments.js';
 import { AgentChanges } from './hostFiles/agentChanges.js';
@@ -302,6 +303,10 @@ export class Daemon implements ChatContext {
       hostName: options.hostName ?? (() => hostname()),
       askPermission: (chatId, tool, description) =>
         this.permissions.request(chatId, tool, {}, description),
+      // An unnamed chat reads "New chat" everywhere (spec/04 § Name).
+      chatName: (chatId) => this.chatState.get(chatId)?.name?.trim() || 'New chat',
+      sessionChanged: (chatId) => this.emitState(chatId),
+      stopped: stoppedChats(this.metaStore),
     });
     this.attachments = new ChatAttachments(this);
     this.agentChanges = new AgentChanges({

@@ -20,7 +20,6 @@ import { JudgeReads } from './judgeReads.js';
 
 export type GoalRunnerHost = ChatPart<
   | 'chatLog'
-  | 'decisions'
   | 'delegates'
   | 'lifecycle'
   | 'pending'
@@ -147,8 +146,7 @@ export class GoalRunner {
 
   /**
    * The turn a check is due for, or null. A check is due once the goal's chat has stopped after a
-   * turn that completed (not a failure or a stop by the user), is at rest, has no needs-you card
-   * open, and that turn has not been checked.
+   * turn that completed (not a failure or a stop by the user), is at rest, and has not been checked for that turn.
    */
   private dueTurn(chatId: string): string | null {
     const { host } = this;
@@ -159,7 +157,7 @@ export class GoalRunner {
     const end = host.turnControl.lastEnd(chatId);
     if (end?.cause !== 'completed' || end.turnId === undefined) return null;
     if (end.turnId === set.checkedTurnId) return null;
-    if (!host.pending.atRest(chatId) || host.decisions.hasOpenCard(chatId)) return null;
+    if (!host.pending.atRest(chatId)) return null;
     return end.turnId;
   }
 
@@ -203,13 +201,16 @@ export class GoalRunner {
     const applied = applyVerdict(set, goal.id, verdict, host.now());
     if ('error' in applied) return refused(applied.error);
     const { turnId } = set.check;
-    const result = verdict.outcome;
     const message = verdict.message?.trim() || undefined;
     const ended: StoredGoalSet = {
       ...applied.set,
       check: null,
       checkedTurnId: turnId,
-      lastCheck: { at: host.now(), result, ...(message !== undefined ? { message } : {}) },
+      lastCheck: {
+        at: host.now(),
+        result: verdict.outcome,
+        ...(message !== undefined ? { message } : {}),
+      },
     };
     this.saveAs(chatId, ended);
     this.reads.end(judgeChatId);

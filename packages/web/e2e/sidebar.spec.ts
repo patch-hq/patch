@@ -12,7 +12,7 @@ test.describe('sidebar', () => {
   test.beforeEach(async ({ page }) => {
     await page.route('**/api/chats/counts', (route) =>
       route.fulfill({
-        json: { hidden: 1, archived: 1, snoozed: 1, deleted: 1, automations: 1 },
+        json: { hidden: 1, archived: 1, snoozed: 1, deleted: 1 },
       }),
     );
   });
@@ -30,7 +30,7 @@ test.describe('sidebar', () => {
     // Never the old two-segment "…/projects/…" tail.
     for (const l of labels) expect(l).not.toContain('…/');
     // Full path stays on the header's title attribute.
-    const busHead = page.locator('.sb-folder', { hasText: 'bus' }).locator('.folder-head');
+    const busHead = page.locator('.folder-head', { hasText: 'bus' });
     await expect(busHead).toHaveAttribute('title', '/home/tom/projects/bus');
   });
 
@@ -182,19 +182,20 @@ test.describe('sidebar', () => {
     await page.goto(HARNESS);
 
     const sidebar = page.getByTestId('sidebar');
+    const hiddenToggle = page.getByTestId('hidden-toggle');
     const archivedToggle = page.getByTestId('archived-toggle');
     const deletedToggle = page.getByTestId('deleted-toggle');
-    const automationsToggle = page.getByTestId('automations-toggle');
     const bottomNav = page.getByTestId('bottom-nav');
 
+    await expect(hiddenToggle).toBeVisible();
     await expect(archivedToggle).toBeVisible();
     await expect(deletedToggle).toBeVisible();
-    await expect(automationsToggle).toBeVisible();
+    await expect(page.getByTestId('automations-toggle')).toHaveCount(0);
 
     const sbBox = (await sidebar.boundingBox())!;
+    const hidBox = (await hiddenToggle.boundingBox())!;
     const archBox = (await archivedToggle.boundingBox())!;
     const delBox = (await deletedToggle.boundingBox())!;
-    const autoBox = (await automationsToggle.boundingBox())!;
     const navBox = (await bottomNav.boundingBox())!;
 
     // The icon row sits directly above the bottom nav — the free space is
@@ -206,15 +207,15 @@ test.describe('sidebar', () => {
     // than following the folders in the middle.
     expect(archBox.y).toBeGreaterThan(sbBox.y + sbBox.height * 0.5);
 
-    // Archived, Deleted and Automations are ONE row now (spec/14 § Sidebar
-    // item 6 — "single icon buttons on bottom row"), not a vertical stack:
-    // they share a vertical centre, left-to-right in the documented order,
-    // all above the nav.
+    // Hidden, Archived and Deleted are ONE row (spec/14 § Sidebar item 6 —
+    // "single icon buttons on bottom row"), not a vertical stack: they share
+    // a vertical centre, left-to-right in the documented order, all above
+    // the nav.
+    expect(Math.abs(hidBox.y - archBox.y)).toBeLessThan(1);
     expect(Math.abs(archBox.y - delBox.y)).toBeLessThan(1);
-    expect(Math.abs(delBox.y - autoBox.y)).toBeLessThan(1);
+    expect(hidBox.x).toBeLessThan(archBox.x);
     expect(archBox.x).toBeLessThan(delBox.x);
-    expect(delBox.x).toBeLessThan(autoBox.x);
-    expect(autoBox.y).toBeLessThan(navBox.y);
+    expect(delBox.y).toBeLessThan(navBox.y);
   });
 
   test('the cold-storage row is separated from the chat list by a visible divider', async ({

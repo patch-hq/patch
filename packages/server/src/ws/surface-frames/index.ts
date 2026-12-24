@@ -123,8 +123,17 @@ export class SurfaceFrames {
     }
     const handler = this.handlers.get(event.type);
     if (!handler) throw new Error(`no handler for surface frame type ${event.type}`);
-    void Promise.resolve(handler(event as never, conn, slog)).catch((err: unknown) =>
-      slog.error({ err, type: event.type }, 'ws: handling a surface frame failed'),
-    );
+    const failed = (err: unknown): void =>
+      slog.error({ err, type: event.type }, 'ws: handling a surface frame failed');
+    const run = (): Promise<void> => Promise.resolve(handler(event as never, conn, slog));
+    // Handlers read the chat's row (its host, its status) synchronously. A registered chat the server has
+    // not loaded yet (after a restart) is loaded first, in arrival order: the row's own write lane serialises
+    // the read, so frames for one chat keep their order.
+    const chatId = 'chatId' in event && typeof event.chatId === 'string' ? event.chatId : undefined;
+    if (chatId === undefined || this.deps.chatState.held(chatId) !== undefined) {
+      void run().catch(failed);
+      return;
+    }
+    void this.deps.chatState.open(chatId).then(run).catch(failed);
   }
 }

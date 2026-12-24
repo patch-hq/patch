@@ -101,8 +101,18 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     // Nothing is published unless every surface built and this commit's test
     // run (test.yml) passed; the tests are not re-run here, they run alongside...
     expect(workflow).toMatch(
-      /needs:\s+\[gate, server, host, mac, mac-sign, mac-verify, linux-desktop, android, tv, mobile-update\]/,
+      /needs:\s+\[\s*gate,\s+server,\s+proof,\s+host,\s+mac,\s+mac-sign,\s+mac-verify,\s+linux-desktop,\s+android,\s+tv,\s+mobile-update,?\s*\]/,
     );
+    // The commit is tagged before anything is built, and a failed upload keeps the tag.
+    expect(workflow).toMatch(
+      /\n  gate:\n[\s\S]*?git push origin "\$RELEASE_SHA:refs\/tags\/dev-[\s\S]*?\n  server:/,
+    );
+    expect(workflow).not.toMatch(/--cleanup-tag/);
+    // `proof` updates the previous release to this one; the relay goes live only once it has.
+    expect(workflow).toMatch(
+      /\n  proof:\n[\s\S]*?uses: \.\/\.github\/workflows\/update-proof\.yml/,
+    );
+    expect(workflow).toMatch(/\n  relay:\n[^\n]*\n    needs: \[gate, proof\]/);
     expect(workflow).not.toMatch(/PATCH_BROWSER_SHARD/);
     // The first-run screenshots are an artifact for reading a failed run, never a release file.
     expect(workflow).not.toMatch(/merge-multiple: true/);
@@ -116,7 +126,9 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     expect(tests).toMatch(/^\s*push:\n\s*branches: \[main\]/m);
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --all/);
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --base/);
-    expect(tests).toMatch(/\n  tests:\n[\s\S]*?needs: \[plan, verify, tv, first-run\]/);
+    expect(tests).toMatch(
+      /\n  tests:\n[\s\S]*?needs: \[plan, verify, tv, first-run, root-install\]/,
+    );
     expect(tests).toMatch(/uses: \.\/\.github\/workflows\/desktop-first-run\.yml/);
     // Main's runs queue rather than cancel: each green one starts a release.
     expect(tests).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);

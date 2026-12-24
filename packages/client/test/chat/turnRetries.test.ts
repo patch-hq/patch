@@ -185,7 +185,7 @@ describe('chatStore — a failure belongs to the attempt it ended', () => {
     expect(userBubbles()[0]?.turnFailure?.seq).toBe(9);
   });
 
-  it('draws the host-link notice as a connection notice and drops it when the host is back', () => {
+  it('draws no notice for a try-later error, and the turn keeps its place when the host is back', () => {
     spawn();
     originalTurn();
     useChatStore.getState().applyEvent({
@@ -195,7 +195,7 @@ describe('chatStore — a failure belongs to the attempt it ended', () => {
       seq: -1,
     });
     state('host_offline');
-    expect(timeline().filter((e) => e.kind === 'error')).toHaveLength(1);
+    expect(timeline().filter((e) => e.kind === 'error')).toHaveLength(0);
     state('running');
     expect(timeline().filter((e) => e.kind === 'error')).toHaveLength(0);
     expect(userBubbles()[0]?.attempts).toBeUndefined();

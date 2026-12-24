@@ -119,6 +119,11 @@ describe('FireStore', () => {
     const second = new FireStore(path, logger);
     expect(second.get('slot')?.state).toBe('running');
     expect(second.get('script')?.state).toBe('unanswered');
+    // Out of every index, and kept on disk until whoever speaks for it has written what became of it.
+    expect(second.waiting.keys()).toEqual(['h1']);
+    const told: string[] = [];
+    second.settleUnconfirmed((f) => told.push(f.id));
+    expect(told).toEqual(['loose']);
     expect(second.get('loose')).toBeUndefined();
     expect(second.queued.take('j1', 5).map(([id]) => id)).toEqual(['q']);
     expect(second.waiting.take('h1', 5).map(([id]) => id)).toEqual(['w']);

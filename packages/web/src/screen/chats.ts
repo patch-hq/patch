@@ -14,9 +14,6 @@ export interface ScreenChats {
   idle: ChatRow[];
 }
 
-/** How many idle chats the compact list holds. */
-export const IDLE_LIMIT = 8;
-
 /** The active chats, grouped; most recent activity first within each group. */
 export function groupForScreen(all: ChatRow[]): ScreenChats {
   const g = groupChats(all);
@@ -35,7 +32,7 @@ export function groupForScreen(all: ChatRow[]): ScreenChats {
   return {
     waiting: waiting.sort(byActivity),
     working: working.sort(byActivity),
-    idle: idle.sort(byActivity).slice(0, IDLE_LIMIT),
+    idle: idle.sort(byActivity),
   };
 }
 
@@ -65,9 +62,25 @@ export function stateLabel(r: ChatRow): string {
 export interface ThreadItem {
   /** Stays the same while the item grows or older ones load above it. */
   key: string;
-  kind: 'me' | 'agent' | 'tool';
-  /** A message's markdown, or the line for a run of tool calls. */
+  kind: 'me' | 'agent' | 'tool' | 'artifact';
+  /** A message's markdown, the line for a run of tool calls, or an artifact's title. */
   text: string;
+  artifactId?: string;
+}
+
+/** A page the chat published, which the screen can open. */
+export interface ChatArtifact {
+  artifactId: string;
+  title: string;
+  url: string;
+}
+
+/** The chat's artifacts, the one published last at the end. */
+export function chatArtifacts(entries: readonly ChatEventEntry[]): ChatArtifact[] {
+  return entries
+    .filter((e) => e.kind === 'artifact' && e.artifactRef?.kind === 'artifact')
+    .sort((a, b) => a.seq! - b.seq!)
+    .map((e) => ({ artifactId: e.artifactId!, title: e.artifactTitle!, url: e.artifactUrl! }));
 }
 
 /** The chat's turns, oldest first, with each run of tool calls folded into one line. */
@@ -84,6 +97,12 @@ export function threadItems(entries: readonly ChatEventEntry[]): ThreadItem[] {
     if (e.kind === 'tool_call') {
       if (tools === 0) toolKey = `t${key}`;
       tools += 1;
+      return;
+    }
+    if (e.kind === 'artifact' && e.artifactRef?.kind === 'artifact') {
+      flush();
+      const artifactId = e.artifactId!;
+      items.push({ key: `a${artifactId}`, kind: 'artifact', text: e.artifactTitle!, artifactId });
       return;
     }
     if (e.kind !== 'message' || (e.role !== 'user' && e.role !== 'assistant')) return;

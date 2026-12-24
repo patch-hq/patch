@@ -26,6 +26,7 @@ const STRUCTURED = new Set<string>([
   'backgroundAccount',
   'folderAccounts',
   'filePins',
+  'favouriteFiles',
   'acpAgents',
   'modelEndpoints',
   'providerSettings',

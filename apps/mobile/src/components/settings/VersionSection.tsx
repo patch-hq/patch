@@ -12,7 +12,7 @@
 // the air. The published APK's runtime is what tells the last one apart from
 // genuinely current: that build is INSTALLED in place, from here.
 
-import { usePresenceStore, useLinkDown, type HostPresence, hostNameOf } from '@patch/client';
+import { usePresenceStore, useLinkDown, type HostPresence } from '@patch/client';
 import { DEV_CHANNEL_WARNING } from '@patch/wire/settings';
 import React from 'react';
 import { create } from 'zustand';
@@ -114,6 +114,7 @@ export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): R
   const [checking, setChecking] = React.useState(false);
   const [checkedResult, setCheckedResult] = React.useState<UpdateCheckResult | null>(null);
   const apk = usePublishedApkStore((s) => s.apk);
+  const apkError = usePublishedApkStore((s) => s.error);
   const install = useApkInstallStore((s) => s.state);
   const hosts = usePresenceStore((s) => s.hosts);
   const [restartError, setRestartError] = React.useState<string | null>(null);
@@ -142,7 +143,7 @@ export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): R
   const busy = checking || isChecking || isDownloading;
   const pending = isUpdatePending || checkedResult?.status === 'downloaded';
   // Only a build on another runtime: a newer one on this runtime comes over
-  // the air. (A relayed phone never reads one — publishedApk.ts.)
+  // the air.
   const apkAvailable = !pending && (apk?.needsInstall ?? false);
   const installing = install.phase === 'downloading' || install.phase === 'installing';
   const failure =
@@ -154,7 +155,7 @@ export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): R
 
   const behindHosts = voiceOnly
     ? []
-    : sortedHosts(hosts).filter((h) => h.host?.updateAvailable === true);
+    : Object.values(hosts).filter((h) => h.host?.updateAvailable === true);
   const onlineBehind = behindHosts.filter((h) => h.online);
   // The agent lagging the server is the same fact a host row already states.
   const drift = (report?.drift ?? []).filter(
@@ -170,6 +171,9 @@ export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): R
   else if (restartError) sentence = restartError;
   else if (pending) sentence = 'Update ready';
   else if (apkAvailable) sentence = 'Update available';
+  // Ahead of the over-the-air notes: where there is no over-the-air route, the
+  // APK is the only update there is.
+  else if (apkError) sentence = `Couldn't check for updates: ${apkError}`;
   else if (sourceProblem) sentence = sourceProblem;
   else if (failure) sentence = `Couldn't check for updates: ${failure}`;
   else if (reportError) sentence = `Couldn't check for updates: ${reportError}`;
@@ -319,10 +323,10 @@ export function UpdatesHosts(): React.ReactElement {
   const linkDown = useLinkDown();
   return (
     <>
-      {sortedHosts(hosts).map((h) => (
+      {sortedHosts(hosts).map(({ host: h, name }) => (
         <Row
           key={h.hostId}
-          title={hostNameOf(h, h.hostId)}
+          title={name}
           subtitle={hostStatus(h, linkDown)}
           testID={`version-host-${h.hostId}`}
           right={h.host ? <RowValue>{h.host.hostVersion}</RowValue> : null}

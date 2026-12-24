@@ -7,26 +7,26 @@
 //
 // Mirrors ConfirmModal, which exists for the same family of reason.
 
-import { useEffect, useRef, useState, type JSX } from 'react';
-import { useUiStore } from '../stores/uiStore.js';
+import { useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { useUiStore, type PromptDialog } from '../stores/uiStore.js';
 import { Modal } from './Modal.js';
 
 export function PromptModal(): JSX.Element | null {
   const dialog = useUiStore((s) => s.promptDialog);
+  // Keyed, so a second prompt starts from its own text and not the first one's.
+  return dialog ? <PromptCard key={dialog.id} dialog={dialog} /> : null;
+}
+
+function PromptCard({ dialog }: { dialog: PromptDialog }): JSX.Element {
   const resolvePrompt = useUiStore((s) => s.resolvePrompt);
-  const [value, setValue] = useState('');
+  const [value, setValue] = useState(dialog.initialValue);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Reset + focus per dialog, keyed on id so a second prompt doesn't inherit the
-  // first one's text.
-  useEffect(() => {
-    if (!dialog) return;
-    setValue(dialog.initialValue);
+  // Before the box is painted: typing the moment it shows replaces the text.
+  useLayoutEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
-  }, [dialog?.id, dialog]);
-
-  if (!dialog) return null;
+  }, []);
 
   return (
     <Modal

@@ -1166,6 +1166,9 @@ button {
   letter-spacing: -0.03em;
   line-height: 1;
 }
+.rg .rn.hours {
+  font-size: 11vmin;
+}
 .rg .rs {
   font-size: 3vmin;
   color: var(--ink-faint);
@@ -2354,4 +2357,18 @@ button:disabled {
   .bar-host .tchip {
     padding: 0 2vmin;
   }
+}
+/* an artifact's card in the thread */
+.msgs .made {
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 2.4vmin;
+  padding: 3vmin 5vmin 3vmin 3.6vmin;
+  font-family: var(--display);
+  font-size: 5vmin;
+}
+.msgs .made .ic {
+  color: var(--accent);
 }

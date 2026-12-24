@@ -39,6 +39,7 @@ export function startSession(
   const appCall = surface === 'call' || surface === 'hands-free';
   let restored = false;
   let unspoken = '';
+  let arrived = false;
   // An app call is a record on the host: it says whether this dial is a new call, a
   // redial of one whose line dropped, or one that is over.
   if (appCall) {
@@ -63,6 +64,7 @@ export function startSession(
     conn.dialledSession = dialled.resume ?? start.sessionId;
     restored = dialled.afterRestart;
     unspoken = dialled.unspoken;
+    arrived = dialled.arrived;
     if (dialled.resume !== null) {
       const prior = table.call(dialled.resume);
       if (prior === undefined || prior.init.accountId !== start.accountId) {
@@ -148,6 +150,7 @@ export function startSession(
     opts.onCallRestored?.(start.chatId);
     table.call(start.sessionId)?.session.pushMessage(hostBackMessage());
   }
+  if (arrived) opts.onCallArrived?.({ sessionId: start.sessionId, chatId: start.chatId });
   if (unspoken !== '') {
     const carried = table.call(start.sessionId)?.session.pushMessage(continuedMessage(unspoken));
     log.info(

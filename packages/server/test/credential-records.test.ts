@@ -15,6 +15,7 @@ import { generateUserKeypair, mintSurfaceCredential, type UserKeypair } from '@p
 import { deviceKeyProofMessage, type SignInContext } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { AudioSessionRouter, registerAudioRelayRoute } from '../src/audio-relay.js';
+import { makeRefuseAway } from '../src/host-away-refusal.js';
 import { registerEdge } from '../src/edge/index.js';
 import {
   KEY_BINDING_GRACE_FILE,
@@ -235,6 +236,7 @@ describe('removing a device ends its calls', () => {
       logger: pino({ level: 'silent' }),
       router,
       hostLink,
+      refuseAway: makeRefuseAway({ hostLabel: (id) => id }, { hostAwayKind: () => 'offline' }),
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const { port } = app.server.address() as AddressInfo;

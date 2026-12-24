@@ -12,6 +12,8 @@ export interface PlainSecret {
   /** Where the plain copy is, for the person. */
   where: string;
   read(): string | undefined;
+  /** Write the plain copy of a value made or changed by this build; absent where another writer keeps it. */
+  write?(value: string): void;
   remove(): void;
 }
 

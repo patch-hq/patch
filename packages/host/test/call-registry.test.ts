@@ -67,41 +67,113 @@ describe('commands', () => {
     ]);
   });
 
+  const phone = { surfaceId: 'phone', surfaceKind: 'mobile' };
+  const far = (over: Partial<CallRecord> = {}): CallRecord => ({
+    callId: 'far-1',
+    kind: 'agent',
+    chatId: 'far-chat',
+    state: 'live',
+    ...phone,
+    sessionId: 'far-session',
+    startedAt: 1,
+    rev: 9,
+    ...over,
+  });
+
   test('a switch moves a call another device holds here and on to the new chat, carrying nothing of the old one', () => {
     const { calls, emitted, closed } = build({ unspoken: { 'call-1': 'old words' } });
     calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'direct' }));
     calls.directReading('call-1', 'web', 'c1', { seq: 7, offset: 52 });
-    calls.command(
-      cmd({
-        op: 'move',
-        callId: 'call-1',
-        chatId: 'c2',
-        surfaceId: 'phone',
-        surfaceKind: 'mobile',
-      }),
-    );
-    expect(emitted.at(-1)).toMatchObject({ chatId: 'c2', surfaceId: 'phone', state: 'connecting' });
-    expect(emitted.at(-1)!.readFrom).toBeUndefined();
+    const taken = calls.take(calls.get('call-1')!, 'c2', phone);
+    expect(taken).toMatchObject({ chatId: 'c2', surfaceId: 'phone', state: 'connecting' });
+    expect(emitted.at(-1)).toEqual(taken);
+    expect(taken.readFrom).toBeUndefined();
     expect(closed).toEqual([]);
   });
 
-  test('a switch to a chat that is on a call already, or from the holder itself, changes nothing', () => {
+  test('a switch keeps the open session of a voice agent call', () => {
+    const { calls, closed } = build({ held: ['s1'] });
+    calls.command(cmd({ op: 'start', chatId: 'c1' }));
+    calls.dial({
+      callId: 'call-1',
+      sessionId: 's1',
+      chatId: 'c1',
+      surfaceId: 'web',
+      surfaceKind: 'web',
+    });
+    calls.live('call-1', 's1');
+    expect(calls.take(calls.get('call-1')!, 'c2')).toMatchObject({
+      chatId: 'c2',
+      state: 'live',
+      sessionId: 's1',
+    });
+    expect(closed).toEqual([]);
+  });
+
+  test('a switch to a chat that is on a call already changes nothing', () => {
     const { calls, emitted } = build();
     calls.command(cmd({ op: 'start', chatId: 'c1' }));
-    calls.command(cmd({ op: 'start', chatId: 'c2', surfaceId: 'phone', surfaceKind: 'mobile' }));
+    calls.command(cmd({ op: 'start', chatId: 'c2', ...phone }));
     const before = emitted.length;
-    calls.command(
-      cmd({
-        op: 'move',
-        callId: 'call-1',
-        chatId: 'c2',
-        surfaceId: 'phone',
-        surfaceKind: 'mobile',
-      }),
-    );
-    calls.command(cmd({ op: 'move', callId: 'call-1', chatId: 'c3' }));
+    expect(() => calls.take(calls.get('call-1')!, 'c2')).toThrow('on a call already');
     expect(emitted.length).toBe(before);
-    expect(calls.snapshot().find((r) => r.callId === 'call-1')!.chatId).toBe('c1');
+    expect(calls.get('call-1')!.chatId).toBe('c1');
+  });
+
+  test('a voice agent call taken from another host waits for its device to dial in, once told it came', () => {
+    const { calls, emitted } = build();
+    expect(calls.take(far(), 'c1')).toMatchObject({
+      state: 'connecting',
+      sessionId: null,
+      rev: 10,
+    });
+    // The server says where it went, not this host.
+    expect(emitted).toEqual([]);
+    const dial = { callId: 'far-1', chatId: 'c1', ...phone };
+    expect(calls.dial({ ...dial, sessionId: 's1' })).toMatchObject({ arrived: true, resume: null });
+    expect(calls.dial({ ...dial, sessionId: 's2' })).toMatchObject({ arrived: false });
+  });
+
+  test('a call taken from another host whose device never dials ends', () => {
+    const { calls, emitted } = build();
+    calls.take(far(), 'c1');
+    vi.advanceTimersByTime(WINDOW + 1);
+    expect(emitted.at(-1)).toMatchObject({ state: 'ended', endReason: 'line_lost' });
+  });
+
+  test('a direct call taken from another host is live here at once, and a paused one stays paused', () => {
+    const { calls } = build();
+    expect(calls.take(far({ kind: 'direct', sessionId: null }), 'c1')).toMatchObject({
+      state: 'live',
+    });
+    vi.advanceTimersByTime(WINDOW * 2);
+    expect(calls.get('far-1')).toMatchObject({ state: 'live' });
+    const paused = far({
+      callId: 'far-2',
+      state: 'paused',
+      pauseReason: 'button',
+      sessionId: null,
+    });
+    expect(calls.take(paused, 'c2')).toMatchObject({ state: 'paused', pauseReason: 'button' });
+  });
+
+  test('a released call is forgotten without ending, and its session is closed as moved', () => {
+    const { calls, emitted, closed } = build({ held: ['s1'] });
+    calls.command(cmd({ op: 'start', chatId: 'c1' }));
+    calls.dial({
+      callId: 'call-1',
+      sessionId: 's1',
+      chatId: 'c1',
+      surfaceId: 'web',
+      surfaceKind: 'web',
+    });
+    const before = emitted.length;
+    calls.release('call-1');
+    expect(calls.snapshot()).toEqual([]);
+    expect(closed).toEqual([['s1', 'moved']]);
+    calls.sessionEnded('call-1', 's1', 'moved');
+    expect(emitted.length).toBe(before);
+    expect(calls.release('call-1')).toBeUndefined();
   });
 
   test('a direct call moved to another device carries where its old device would have read on from', () => {

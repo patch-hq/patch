@@ -254,6 +254,15 @@ describe('hostTurnFailureReport', () => {
       hostTurnFailureReport(
         err(
           'sdk_error',
+          'Claude Code returned an error result: Auto mode could not check some actions Claude tried, so they did not run: Bash. To run them, try again or use another permission mode. [auto_mode_unchecked]',
+        ),
+        'host-1',
+      ),
+    ).toBeNull();
+    expect(
+      hostTurnFailureReport(
+        err(
+          'sdk_error',
           'Claude Code returned an error result: [session_crash] error_name=AbortError api_error_status=none cause_name=none',
         ),
         'host-1',

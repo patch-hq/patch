@@ -57,6 +57,8 @@ export type Dialled =
       afterRestart: boolean;
       /** The words the device the call moved from had still to say: this one carries on with them. */
       unspoken: string;
+      /** The call came here from another host: its voice says where it is now. */
+      arrived: boolean;
     }
   | { refused: string };
 
@@ -74,6 +76,8 @@ export class CallRegistry {
   private readonly fromLastRun = new Set<string>();
   /** What a call's line had still to say when it moved or paused, until the next line takes it up. */
   private readonly unspoken = new Map<string, string>();
+  /** Calls taken from another host whose holder has not dialled here yet. */
+  private readonly arrived = new Set<string>();
   /** Where each direct call's holder would carry on reading, as it last said. */
   private readonly readings = new Map<string, { seq: number; offset: number }>();
   private readonly windowMs: number;
@@ -165,11 +169,7 @@ export class CallRegistry {
     clearTimeout(this.deadlines.get(record.callId));
     this.deadlines.delete(record.callId);
     if (state === 'ended') {
-      this.records.delete(record.callId);
-      this.restored.delete(record.callId);
-      this.fromLastRun.delete(record.callId);
-      this.unspoken.delete(record.callId);
-      this.readings.delete(record.callId);
+      this.forget(record.callId);
     } else {
       this.records.set(record.callId, next);
       if (state === 'lost') this.armDeadline(next);
@@ -227,7 +227,7 @@ export class CallRegistry {
         // Ending a call that is still ringing is declining it (spec/09 § `patch_call`).
         return this.end(record.callId, record.state === 'ringing' ? 'declined' : 'ended_by_user');
       case 'move':
-        return cmd.chatId === undefined ? this.hold(record, cmd) : this.switchHere(record, cmd);
+        return this.hold(record, cmd);
       case 'accept':
         if (record.state === 'ringing') this.hold(record, cmd);
         return;
@@ -312,19 +312,83 @@ export class CallRegistry {
   }
 
   /**
-   * A call another surface holds, moved to the sender and on to `cmd.chatId` in one step
-   * (spec/07 § A call stays on its chat). The old chat's unsaid words and reading place mean
-   * nothing on the new one, so neither is carried. A call the sender holds already is moved by
-   * `ChatVoice.moveCall`, which owns its live session.
+   * Run `record`, a call the server is moving, on `chatId` (spec/07 § Switching a call's chat): a call
+   * already run here changes chat, any other is taken up from the host that ran it. A surface taking
+   * the call as it moves is `holder`. The old chat's unsaid words and reading place mean nothing on
+   * the new one, so neither is carried. The record is returned, and announced only when the call was
+   * here already: the server announces one it has moved.
    */
-  private switchHere(record: CallRecord, cmd: CallCommandEvent): void {
-    if (cmd.chatId === undefined) throw new Error('a switch needs a chatId');
-    if (record.surfaceId === cmd.surfaceId) throw new Error('the sender holds the call already');
-    if (cmd.chatId === record.chatId) return this.hold(record, cmd);
-    if (this.onChat(cmd.chatId) !== undefined) throw new Error('the chat is on a call already');
-    this.hold(record, cmd);
-    this.unspoken.delete(record.callId);
-    this.chatSwitched(record.callId, cmd.chatId);
+  take(
+    record: CallRecord,
+    chatId: string,
+    holder?: { surfaceId: string; surfaceKind: string },
+  ): CallRecord {
+    const there = this.onChat(chatId);
+    if (there !== undefined && there.callId !== record.callId) {
+      throw new Error('the chat is on a call already');
+    }
+    const mine = this.records.get(record.callId);
+    if (mine !== undefined) {
+      if (holder !== undefined) {
+        this.hold(mine, { type: 'call.command', requestId: '', op: 'move', ...holder });
+      }
+      this.unspoken.delete(record.callId);
+      if (this.records.get(record.callId)!.chatId !== chatId) {
+        this.chatSwitched(record.callId, chatId);
+      }
+      return this.records.get(record.callId)!;
+    }
+    const { readFrom: _r, lostAt: _l, ...rest } = record;
+    // A device running a direct call carries its line on; a voice agent's line is dialled afresh here.
+    const state =
+      record.state === 'paused'
+        ? 'paused'
+        : record.kind === 'direct' && holder === undefined
+          ? record.state
+          : 'connecting';
+    const taken: CallRecord = {
+      ...rest,
+      ...(holder ?? {}),
+      chatId,
+      state,
+      sessionId: null,
+      ...(state === 'lost' ? { lostAt: record.lostAt ?? this.now() } : {}),
+      rev: record.rev + 1,
+    };
+    this.records.set(taken.callId, taken);
+    this.o.store.save(this.snapshot());
+    if (taken.kind === 'agent') this.arrived.add(taken.callId);
+    if (state === 'lost') this.armDeadline(taken);
+    else if (state === 'connecting') this.awaitDial(taken.callId);
+    return taken;
+  }
+
+  /** A call taken up here whose holder never dials is over: nobody is on it. */
+  private awaitDial(callId: string): void {
+    const timer = setTimeout(() => this.end(callId, 'line_lost'), this.windowMs);
+    timer.unref();
+    this.deadlines.set(callId, timer);
+  }
+
+  /** Another host runs the call now: it is forgotten here, not ended, and its session is closed. */
+  release(callId: string): CallRecord | undefined {
+    const record = this.records.get(callId);
+    if (record === undefined) return undefined;
+    clearTimeout(this.deadlines.get(callId));
+    this.deadlines.delete(callId);
+    this.forget(callId);
+    this.o.store.save(this.snapshot());
+    if (record.sessionId !== null) this.o.lines.close(record.sessionId, 'moved');
+    return record;
+  }
+
+  private forget(callId: string): void {
+    this.records.delete(callId);
+    this.restored.delete(callId);
+    this.fromLastRun.delete(callId);
+    this.unspoken.delete(callId);
+    this.readings.delete(callId);
+    this.arrived.delete(callId);
   }
 
   /** Put the call in the sending surface's hands: whoever held it is hung up on. */
@@ -370,7 +434,13 @@ export class CallRegistry {
       record.sessionId !== null && this.o.lines.has(record.sessionId) ? record.sessionId : null;
     const afterRestart = this.restored.delete(record.callId);
     const next = this.change(record, 'connecting', { sessionId: resume ?? d.sessionId });
-    return { record: next, resume, afterRestart, unspoken: this.takeUnspoken(record.callId) };
+    return {
+      record: next,
+      resume,
+      afterRestart,
+      unspoken: this.takeUnspoken(record.callId),
+      arrived: this.arrived.delete(record.callId),
+    };
   }
 
   /** A dial that names no call: an older build starting one, or moving the chat's call to itself. */
@@ -388,6 +458,7 @@ export class CallRegistry {
       resume: null,
       afterRestart: false,
       unspoken: this.takeUnspoken(record.callId),
+      arrived: false,
     };
   }
 

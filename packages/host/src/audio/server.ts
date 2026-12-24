@@ -20,6 +20,7 @@ import { CLOSE_BAD_FRAME, CLOSE_NORMAL } from './closeCodes.js';
 import { handleConnection } from './frameRouter.js';
 import { isDirectSession } from './openai-direct.js';
 import type { AudioServerHandle, AudioServerOptions, ClipOutcome } from './serverOptions.js';
+import { callGap } from './voicePlan.js';
 import { SessionTable, isPhoneCall } from './sessionTable.js';
 import type { SessionState } from './session.js';
 import type { VoiceSessionLike } from './voice-session-like.js';
@@ -100,7 +101,13 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       const entry = openCall(sessionId);
       entry.session.setFocus(chatId);
       entry.init = { ...entry.init, chatId };
-      if (entry.callId !== undefined) opts.calls.chatSwitched(entry.callId, chatId);
+    },
+    callOfSession: (sessionId) => table.call(sessionId)?.callId,
+    callRefusal() {
+      if (table.size >= opts.maxConcurrentSessions) {
+        return `voice session cap reached (${opts.maxConcurrentSessions})`;
+      }
+      return callGap(opts)?.message ?? null;
     },
     closeLine(sessionId, reason) {
       const entry = table.get(sessionId);

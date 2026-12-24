@@ -17,7 +17,7 @@ export function showTranscribing(chatId: string): string {
   const localId = `transcribing-${Date.now()}-${counter}`;
   const chats = useChatStore.getState();
   chats.addLocalMessage(chatId, '', localId);
-  chats.patchLocalMessage(chatId, localId, { deliveryPending: false, transcribing: true });
+  chats.patchLocalMessage(chatId, localId, { transcribing: true });
   return localId;
 }
 

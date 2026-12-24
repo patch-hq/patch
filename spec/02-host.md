@@ -79,7 +79,10 @@ since its work outlives the restart (§ Host restarts). A host
 behind the current version shows an update control in Settings → Updates. The shared setting
 `autoUpdateHosts` (default on) governs this: off, a host neither installs on its own schedule nor is told
 to by the server when it connects, and stays put until Update (one host) or Update all is pressed. A
-host whose server greeting it cannot read still updates. A failed
+host whose server greeting it cannot read, or that the server refuses as too old (close 4426,
+which names no version), still updates, as soon as it is refused: it never gets a greeting to
+learn what the server runs, and the refusal says it is behind. A build that was put back is
+not tried again at each refusal, only when a newer one is published or Update is pressed. A failed
 update leaves the running version in place and reports the failure to surfaces.
 An install never waits for running work, and no surface offers to force one: a
 restart ends none of it (§ Host restarts), so the host updates whenever it likes.
@@ -88,33 +91,50 @@ for the last call to end (§ Self-update holds for calls).
 The only thing that defers an update is a build whose artifact for this
 host is still being built.
 
-### Update probation
+### Judging a new host
 
-A newly installed build is kept only once it has proved itself. Before the installer
-runs, the host starts a watchdog: a separate process running the old, known-good build,
-because a build that dies while loading can never roll itself back. The server is never
-consulted: a slow boot, or a server that is down, is not a failure.
+A newly installed build is kept only once it has said it is ready. One thing judges it: the
+new build's own program file, before the rest of the host loads, so a build that dies while
+loading is still judged. The server is never consulted, and nothing polls.
 
-The new build writes down what it does in `update-probation.health.json`, for that
-attempt only: its pid in a `starts` list as the first thing the program file does, before
-the rest of the host loads (so a crash on load is still a start), and `ready {pid, at}`
-once the control socket is listening and assembly has finished. Both are written only when
-the build is the one on probation, atomically, and a damaged file is reported and read as
-empty. The watchdog decides from those facts and from whether the pids are alive:
+- Before it switches `current`, the installer writes the attempt into the update record:
+  `from` (what `current` named), `to`, and `starts: 0`. It does so for every install over a
+  different existing version, whoever ran it. `from` and `to` are plain version names and
+  `from` must be a folder that exists under `versions/`; no name from the server is ever used.
+- Each start of the new build adds one to `starts`. The start after the third one that never
+  became ready puts `current` back on `from`, records the failure, and exits non-zero, so the
+  service manager starts the old build. Every start counts, whether the service manager's own
+  restart, a person's or a reboot. Three is a crash loop; a person who restarts a slow boot
+  twice and then loses it to a crash has lost a good build, which is then rejected until a
+  newer one is published or Update is pressed.
+- The write is synchronous and waits for no lock. A damaged record, a held lock, or a
+  `from` that is not kept is said in the log and the host starts regardless.
+- When the host is ready (the control socket is listening and assembly has finished) it
+  settles the attempt as succeeded, and only then removes old version folders, on every ready,
+  so a put-back build's folder goes at the next one. Pruning keeps
+  the version `current` names, the version an unsettled attempt would put back, and any
+  version a running turn started from, so a put-back is never pruned early.
+- The installer restarts the service and reports. Its only put-back is when the service
+  manager refuses the restart command, so no new host ever ran. A first install, which has
+  nothing to put back, waits and tells the person whether the host stayed up.
 
-- Commit: the ready process is alive and has been for 60 seconds. The update record is
-  settled and the old version folders are then pruned, as the watchdog's last act.
-- Roll back: three distinct starts have died and none became ready (a crash loop).
-- Otherwise it waits. A live process that is not ready yet is a slow boot. Only when no
-  process is alive, or no start was ever recorded, is the update given 30 minutes before
-  it is taken back.
+The service manager must leave room for the three starts, the put-back and the old build's
+start: systemd's default limit is five starts in ten seconds against `RestartSec=5`, and
+launchd throttles to one start in ten seconds without giving up, so neither is configured.
 
-Pruning keeps three things: the version `current` names, the version a probation would
-roll back to, and any version a running turn started from. Everything else is removed,
-by the installer when it finishes and by the watchdog on commit.
+If the server has raised its minimum supported host since the update began, the host that was
+put back is refused (close 4426) and offline, and the build it was put back from is rejected.
+It recovers when a newer release is published: a refused host asks the server for its newest
+build over HTTP, which needs no session, as soon as it is refused, and installs it. From that
+computer, `patch hosts update` does the same through the host's own control socket, which does
+not depend on the server link, and also tries a rejected build again.
 
-A rolled-back build is rejected: the record keeps it as a permanent failure, so no
-scheduled check tries that version again. It shows as a stuck `install` update with the
+A build that is alive but never ready is not undone, nor is one that is ready and then dies.
+Such a host can fetch a fix only if it stays up long enough to connect and update; one that
+dies soon after it is ready may not manage it. That is the limit of the judging.
+
+A put-back build is rejected: the record keeps it as a permanent failure, so no
+scheduled check, refusal or server restart stages or installs that version again. It shows as a stuck `install` update with the
 reason (§ A stuck update is said out loud). A newer build is tried as normal, and pressing
 Update tries the rejected one again.
 
@@ -767,8 +787,8 @@ installer does not carry. The host downloads them on demand,
 per host, driven from the app. The VAD model stays off this list — it is ~2 MB
 and ships in the artifact (§ Installation). Two entry points:
 
-- Settings → Hosts → components lists each optional component with its size and
-  state (`not installed`, `downloading`, `installed`, `failed`) and install and
+- Settings → Hosts → components (always shown: dictation, alerts and Read aloud use
+  them as well as calls) lists each optional component with its size and state (`not installed`, `downloading`, `installed`, `failed`) and install and
   remove controls.
 - Starting a meeting on a host with no speech set up asks which route to take
   (§ Speech set-up). Pressing the mic on a host whose voice components are missing asks once —
@@ -1212,32 +1232,95 @@ First use (design/screen-first-use). The card is one line, `Screen control on
 Accessibility`), a short note, and the buttons. Once approved, a call that is
 `blocked` by a macOS permission does not fail at once: the host shows the
 system's own prompt for it, once, and the call waits up to 10 minutes while the
-host asks again every 2 seconds, reporting the action as `Waiting for
-<permission>` so Stop cancels it. A Screen Recording grant reaches only a
+host asks again every 2 seconds, with the session's `waitingFor` naming it so Stop cancels it. A Screen Recording grant reaches only a
 freshly started helper, so the host restarts it while waiting. The card shows
 `Waiting for <host>` with Open again (opens the pane) and Cancel (Stop), then
 `Ready` once the grant lands and the agent carries on. Screen Recording is asked
 for only when a call first needs pixels. Past 10 minutes the call fails
 `screen_blocked`.
 
-The person comes first. The host watches for real input from the computer's own
-mouse and keyboard (not its own synthetic events). Input during an agent action
-stops that action, and the call fails with `user_was_driving`; the next call
-goes through the mode again, so under Ask when in use it now asks. Stop
-(below) fails the in-flight call with `screen_stopped`, whose message tells the
-agent not to retry unless the user asks.
+The session. A computer has one screen, so it has at most one screen session:
+the chat using it, when it began, the action it last took, and who has control
+(`driver`: `agent` or `user`). The host's `ScreenSession` is the only owner of
+that state; the banner, the chat bar, the phone and Settings all show it and
+none works it out for itself.
 
-Watching and stopping. The Computer use status (`06-threads-manager-speakers.md`
-§ Screen tools) carries, per host: whether an action is running, its plain-language label
-("Pressing Load unpacked"), since when, and the chat it belongs to. The chat
-shows a bar while it is using the screen — the host's name, the action, the
-elapsed time, Watch (the agent's latest screenshot, or the latest accessibility
-summary at `controls` reach) and Stop. Settings → Computer use shows the same
-`Patch is using <host> right now` banner with `Stop now`.
+- It begins with a chat's first gated `patch_screen_*` call and covers the time
+  between calls. `patch_screen_status` does not begin one.
+- It ends when the chat comes to rest, when Stop is pressed, when the host is
+  set to Disabled, or 2 minutes after the last screen call finished or the
+  person handed back, while the agent has control. A first call that fails
+  before the banner is up leaves no session.
+- Another chat's call waits for the session to end, in order, up to 10 minutes,
+  then fails `screen_busy` naming the chat that has it.
+- While a call waits on a system permission the session carries it as
+  `waitingFor`.
+
+The person comes first. Any input from this computer's own mouse or keyboard
+during a session, between actions included, takes control (`driver: 'user'`), as
+does Take over in the chat or on the phone.
+
+- An action in progress stops at once, releasing any button or key it holds,
+  and fails `user_was_driving`. With none in progress, the chat's next call
+  fails with it. So the agent is told once, straight away.
+- Every later call waits until the person hands back. The first one after that
+  goes ahead if it only reads (`_look`, `_screenshot`); one that acts fails
+  `user_was_driving`, because the refs and coordinates it was chosen from may be
+  out of date. A call that waits 10 minutes fails `user_driving`, telling the
+  agent to say it is waiting and end its turn.
+- Hand back is always the person's own choice, from the banner, the chat or the
+  phone; nothing hands back on a timer.
+- The agent gets control only once the mouse and keyboard have been still for 1
+  second: at the start of a session, after a permission wait and after Hand
+  back. So the click that approved the card, allowed the permission or pressed
+  Hand back is not taken for a take over. If they are still in use 5 seconds
+  later, the person has control.
+- While the session waits on a system permission the banner is down and input is
+  not a take over: giving the permission takes the mouse.
+- Taking over spends the chat's approval, so under Ask when in use and Always
+  ask the next call asks again after the hand back.
+
+Stop ends the session. An action or wait in progress fails `screen_stopped`,
+and every `patch_screen_*` call of that chat but `_status` fails the same way
+until a person next sends that chat a message; a message from an agent, a job or
+a wake does not lift it, nor does restarting the host. Stop from the banner or the chat affects that chat's
+screen use only. Stop in Settings → Computer use is host-wide: the session and
+every agent browser.
+
+On the computer. While a session is open the computer itself says so
+(design/screen-takeover), over every app, full-screen ones included, on every
+display, and whether or not the Patch app is open:
+
+- The agent has control: a border in the accent colour round each display, and
+  at the top of the main one a banner, `Patch is using this Mac`, the chat's
+  name, `Move the mouse to take over` and Stop. There is no Take over button
+  here: reaching for it already takes over.
+- The person has control: a thin neutral border, and `You have control`, `Hand
+back` and Stop, with Stop in the place it had.
+
+The border passes every click through. The banner never takes focus, and moves
+to the bottom of the display while the agent acts at a point beneath it. Neither
+appears in the agent's screenshots, and the agent's own synthetic events cannot
+press the buttons. The banner is drawn by the process that posts the input, so
+one cannot run without the other; if it cannot be drawn, the action fails rather
+than going ahead unseen. With no display attached there is nothing to draw on: the session
+goes ahead, and the banner appears if a display does. Linux has no banner: the chat, the phone and input at
+the computer work the same there.
+
+Telling a person from the agent. On macOS the helper listens to the input stream
+and reads which process each event came from: any event it did not post itself
+is a person's. Linux reports only when input last happened, so its driver
+compares that with its own last event before each post and at the start of each
+call.
+
+Watching. `chat.state` carries the session of the chat that has it (`screen`,
+`03-wire-protocol.md`), so a surface that joins late shows it without asking.
+Settings → Computer use reads the same session through the Computer use status
+(`06-threads-manager-speakers.md` § Screen tools).
 
 Platform helpers. On macOS a small signed native helper, `patch-screen`, ships
 inside the host's app bundle (so it shares the bundle's privacy grants) and
-does the accessibility, capture and input work. On Linux the host talks to
+does the accessibility, capture and input work, and draws the banner. On Linux the host talks to
 AT-SPI and the portal over D-Bus itself, and on X11 uses XTEST through
 `xdotool` and captures with the X server directly; a missing system package
 fails the tool naming the package to install, with no fallback.
@@ -1627,9 +1710,9 @@ The servers the user already told the `claude` CLI to add are shown, per host, i
 
 The host reads every scope and every project, not one folder, and reports the list in its description (`claudeMcp`, `03-wire-protocol.md`). Each entry carries its name, its origin (which file, and which project), the command or address it is reached by, whether the host has it switched on, and why it cannot be loaded when it cannot (SSE transport, custom headers, no command or address). An entry that cannot be loaded is shown with the reason and is never handed to a chat. The host reads the files again when a chat starts and when one of them changes (a file watcher, with changes compared by content because Claude Code rewrites its global config constantly), and announces only a change in the servers.
 
-A stdio entry that runs `mcp-remote <url>` is a remote server at that URL. It is never started: Patch reaches the URL itself, and the sign-in a bridge would have opened in a browser is Patch's own, run by the server with the credential shared by every host (`01-server.md` § Settings, `mcpOAuth`).
+A stdio entry that runs `mcp-remote <url>` is a remote server at that URL. It is never started: Patch reaches the URL itself, and the sign-in a bridge would have opened in a browser is Patch's own, run by the server with the credential shared by every host (`01-server.md` § Settings, `mcpOAuth`). Patch holds one sign-in per address, so a second bridge to an address with its own environment or flags (a second account through `MCP_REMOTE_CONFIG_DIR`) is shown as unusable rather than borrowing the first one's account; a bridge run with `--transport sse…` is unsupported like an SSE entry.
 
-A server is switched on or off per host and name (`claudeMcpOff` in `host.json`, changed by `host.settings`'s `claudeMcpSet`). It starts on; Patch never writes Claude's files to switch one. What a chat in folder F gets from Claude Code's config is: the user-scope servers, the servers of F's project, and F's trusted `.mcp.json` servers, the later overriding the earlier by name (project over user); minus the ones switched off, the ones that cannot be loaded, and a remote one that needs sign-in and has no credential. A name in the host's own list wins over the same name here. This is one rule, `claudeMcp/source.ts`, used for a chat's agent and for MCP Apps; Claude Code's servers are the agent's only, never the voice's.
+A server is switched on or off per host and name (`claudeMcpOff` in `host.json`, changed by `host.settings`'s `claudeMcpSet`). It starts on; Patch never writes Claude's files to switch one. What a chat in folder F gets from Claude Code's config is: the user-scope servers, the servers of F's project, and F's trusted `.mcp.json` servers, the later overriding the earlier by name (project over user); minus the ones switched off, the ones that cannot be loaded, and a remote one that needs sign-in and has no credential. A name in the host's own list wins over the same name here. This is one rule, `activeFor` in `claudeMcp/index.ts`, used for a chat's agent and for MCP Apps; Claude Code's servers are the agent's only, never the voice's.
 
 A remote server needs sign-in when the host's read of it was refused (HTTP 401) and Patch holds no credential for its address (`mcpOAuth` or `mcpTokens`). Such a server is not handed to a chat; signing in (a click, never automatic) makes the credential appear in the snapshot and the server joins the next message with no further step. The host reads a remote server's tools with a plain HTTP request; nothing opens a browser.
 

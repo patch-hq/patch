@@ -129,6 +129,134 @@ export const CallSurfaceGoneEvent = z
   .strict();
 export type CallSurfaceGoneEvent = z.infer<typeof CallSurfaceGoneEvent>;
 
+const Refused = z.object({ code: z.string().min(1), message: z.string().min(1) }).strict();
+
+/**
+ * Host → server: an agent or a voice asked for the call to go to another chat (spec/07 § Switching a
+ * call's chat). The server finds both hosts and answers once the target's host has taken the call.
+ */
+export const PatchCallSwitchEvent = z
+  .object({
+    type: z.literal('patch.call_switch'),
+    requestId: z.string().min(1),
+    sourceChatId: z.string().min(1),
+    /** The chat whose call moves. */
+    fromChatId: z.string().min(1),
+    targetChatId: z.string().min(1),
+    /** A note for the target chat's agent. */
+    message: z.string().min(1).optional(),
+    /** The user asked by voice, on the call; set by the host's voice session alone. */
+    spoken: z.literal(true).optional(),
+    /** The asking chat is restricted, so what its note starts is too. */
+    restricted: z.literal(true).optional(),
+  })
+  .strict();
+export type PatchCallSwitchEvent = z.infer<typeof PatchCallSwitchEvent>;
+
+/** `ok` with no `callId`: no call is open on `fromChatId`. */
+export const PatchCallSwitchResponseEvent = z
+  .object({
+    type: z.literal('patch.call_switch.response'),
+    requestId: z.string().min(1),
+    ok: z.boolean(),
+    callId: z.string().min(1).optional(),
+    error: Refused.optional(),
+  })
+  .strict();
+export type PatchCallSwitchResponseEvent = z.infer<typeof PatchCallSwitchResponseEvent>;
+
+/**
+ * Host → server → the host running the call: end the call on `targetChatId`, play a clip into it, or
+ * say something in the call the user is on, for an agent whose own chat may be on another host.
+ */
+export const PatchCallActionEvent = z
+  .object({
+    type: z.literal('patch.call_action'),
+    requestId: z.string().min(1),
+    sourceChatId: z.string().min(1),
+    targetChatId: z.string().min(1),
+    action: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('end'), goodbye: z.string().min(1).optional() }).strict(),
+      /** 24 kHz mono PCM16, base64. */
+      z.object({ kind: z.literal('play'), pcm24: z.string().min(1) }).strict(),
+      /** Into whichever voice agent call the user is on, on any chat. */
+      z.object({ kind: z.literal('say'), text: z.string().min(1) }).strict(),
+    ]),
+  })
+  .strict();
+export type PatchCallActionEvent = z.infer<typeof PatchCallActionEvent>;
+
+export const PatchCallActionResponseEvent = z
+  .object({
+    type: z.literal('patch.call_action.response'),
+    requestId: z.string().min(1),
+    ok: z.boolean(),
+    /** `end`: `ended` or `no_call`. `play`: `played`, `cut_off` or `no_call`. `say`: `said` or `no_call`. */
+    outcome: z.string().min(1).optional(),
+    error: Refused.optional(),
+  })
+  .strict();
+export type PatchCallActionResponseEvent = z.infer<typeof PatchCallActionResponseEvent>;
+
+/**
+ * Server → the target chat's host: run this call on `chatId` from now on. The host may be the one
+ * running it already, which keeps its live session. `holder` is a surface taking the call as it moves.
+ */
+export const CallTakeEvent = z
+  .object({
+    type: z.literal('call.take'),
+    requestId: z.string().min(1),
+    /** The call as the server last knew it. */
+    record: CallRecord,
+    chatId: z.string().min(1),
+    /** What the chat it left is called, for the arriving chat's line. */
+    fromName: z.string().min(1),
+    /** What the target chat is called, for the line in the chat it left. */
+    toName: z.string().min(1),
+    message: z.string().min(1).optional(),
+    /** The note is from a restricted chat. */
+    restricted: z.literal(true).optional(),
+    holder: z
+      .object({ surfaceId: z.string().min(1), surfaceKind: z.string().min(1) })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type CallTakeEvent = z.infer<typeof CallTakeEvent>;
+
+/** The target host's answer: the call's record as it now holds it, or why it cannot run it. */
+export const CallTakeResponseEvent = z
+  .object({
+    type: z.literal('call.take.response'),
+    requestId: z.string().min(1),
+    ok: z.boolean(),
+    record: CallRecord.optional(),
+    error: Refused.optional(),
+  })
+  .strict();
+export type CallTakeResponseEvent = z.infer<typeof CallTakeResponseEvent>;
+
+/** Server → the host a call has left: another host runs it. Sent again whenever that host still states the call. */
+export const CallReleaseEvent = z
+  .object({
+    type: z.literal('call.release'),
+    callId: z.string().min(1),
+    toName: z.string().min(1),
+  })
+  .strict();
+export type CallReleaseEvent = z.infer<typeof CallReleaseEvent>;
+
+/** Server → the surface that asked for a call to go to a chat: it cannot, and why. The call is where it was. */
+export const CallRefusedEvent = z
+  .object({
+    type: z.literal('call.refused'),
+    callId: z.string().min(1),
+    chatId: z.string().min(1),
+    message: z.string().min(1),
+  })
+  .strict();
+export type CallRefusedEvent = z.infer<typeof CallRefusedEvent>;
+
 /** The states a call can move to from each state. */
 const NEXT: Readonly<Record<CallState, readonly CallState[]>> = {
   ringing: ['connecting', 'ended'],
