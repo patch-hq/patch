@@ -285,6 +285,24 @@ describe('the network coming back', () => {
   });
 });
 
+describe('the network changing under an open link', () => {
+  it('asks the link for a heartbeat when the OS reports a network, and leaves it alone when it reports none', () => {
+    vi.useFakeTimers();
+    const h = harness({ active: false });
+    registerPresenceEvents(h.conn);
+    const socket = h.greeted();
+    vi.advanceTimersByTime(3000);
+    const before = socket.frames.length;
+    usePresenceStore.getState().setHasInternet(false);
+    expect(socket.frames).toHaveLength(before);
+    usePresenceStore.getState().setHasInternet(true);
+    expect(socket.frames.at(-1)).toMatchObject({ type: 'surface.heartbeat' });
+    expect(FakeSocket.instances).toHaveLength(1);
+    h.conn.close();
+    vi.useRealTimers();
+  });
+});
+
 describe('what the connection says of hosts', () => {
   it('seeds from the greeting, follows host frames, and tells others when a host goes or returns', () => {
     const h = harness();

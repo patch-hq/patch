@@ -66,6 +66,18 @@ describe('HistoryLedger', () => {
     expect(ledger.hasOlder('c')).toBe(true);
   });
 
+  test('is waiting from an ask until its page is answered, and not after the socket closes', () => {
+    const ledger = new HistoryLedger();
+    expect(ledger.waiting).toBe(false);
+    const request = ledger.forward('c')!;
+    expect(ledger.waiting).toBe(true);
+    ledger.answered(page(request.requestId, 0, 10, false, 10));
+    expect(ledger.waiting).toBe(false);
+    ledger.forward('d');
+    ledger.socketClosed();
+    expect(ledger.waiting).toBe(false);
+  });
+
   test('a gap: held 0-100, watch dropped, live 245 ignored, forward asks after 100', () => {
     const ledger = new HistoryLedger();
     lastScreen(ledger, 0, 100, false);
