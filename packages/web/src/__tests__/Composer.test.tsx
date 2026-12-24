@@ -12,6 +12,7 @@ import {
   requirePreferences,
 } from '@patch/client';
 import { ContextMenu } from '../components/ContextMenu.js';
+import { NewChatSplit } from '../components/NewChatSplit.js';
 import { Composer } from '../components/Composer.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { shownPath } from './layoutFixtures.js';
@@ -172,6 +173,18 @@ describe('Composer', () => {
       render(<Composer chatId="c1" hostId="d1" onSend={onSend} onStop={onStop} />);
       return { onSend, onStop, input: screen.getByTestId('composer-input') as HTMLTextAreaElement };
     }
+
+    it('Esc closes an open menu, not the turn, when the message box has taken focus', () => {
+      render(<NewChatSplit standalone={false} />);
+      fireEvent.click(screen.getByTestId('new-chat-split-toggle'));
+      const { onStop, input } = renderRunning();
+      input.focus();
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByTestId('new-chat-split-menu')).toBeNull();
+      expect(onStop).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(onStop).toHaveBeenCalledTimes(1);
+    });
 
     it('⌘↵ with text is a plain send — no promote rides along', () => {
       const { onSend, onStop, input } = renderRunning();
