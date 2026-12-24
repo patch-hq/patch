@@ -6,7 +6,7 @@ import React from 'react';
 import { useRouter, type Href } from 'expo-router';
 import { api } from '../../api/rest';
 import { routeLabel } from '../../config';
-import { signOutWarning } from '@patch/client';
+import { signOutQuestion } from '../../lib/accountData';
 import { deactivateThisDevice } from '../../lib/signOut';
 import { decodeSurfaceClaims } from '../../lib/credential';
 import { friendlyDeviceName } from '../../lib/labels';
@@ -133,14 +133,16 @@ export function AccountDevice(): React.ReactElement {
           label="Deactivate"
           variant="danger"
           onPress={() =>
-            confirmDestructive({
-              title: 'Sign this device out?',
-              message: signOutWarning(
-                'It is removed from your account and has to be paired again to be used.',
-              ),
-              action: 'Deactivate',
-              onConfirm: () => void deactivate(),
-            })
+            void signOutQuestion(
+              'It is removed from your account and has to be paired again to be used.',
+            ).then((message) =>
+              confirmDestructive({
+                title: 'Sign this device out?',
+                message,
+                action: 'Deactivate',
+                onConfirm: () => void deactivate(),
+              }),
+            )
           }
         />
       }

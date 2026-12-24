@@ -40,6 +40,9 @@ export async function readAsStringAsync(fileUri: string): Promise<string> {
 
 export async function deleteAsync(fileUri: string, _options?: object): Promise<void> {
   files.delete(fileUri);
+  // A directory goes with what is in it.
+  if (fileUri.endsWith('/'))
+    for (const name of [...files.keys()]) if (name.startsWith(fileUri)) files.delete(name);
 }
 
 export const __fileNames = (): string[] => [...files.keys()];
