@@ -11,8 +11,10 @@ const SAMPLE_RATE = 16000;
 
 /** The most audio sent again after a drop; past it the stop reads the rest instead. */
 export const MAX_REPLAY_SAMPLES = 3 * 60 * SAMPLE_RATE;
-/** Sessions opened again for one dictation. */
+/** Sessions opened again in a row without the host settling anything new; one that made progress starts the count over. */
 export const MAX_RESUMES = 5;
+/** A replay goes up in pieces of this many samples, the size live audio is sent in, never as one frame (an audio socket takes at most 1 MiB a message). */
+export const REPLAY_PIECE_SAMPLES = 640;
 /** How long a stop waits for the host's last words. */
 export const LEG_FINISH_TIMEOUT_MS = 45_000;
 
@@ -87,7 +89,8 @@ export function createLiveLeg(o: LiveLegOptions): LiveLeg {
   let prior = '';
   let socket: LegSocket | null = null;
   let state: 'live' | 'waiting' | 'stopped' = 'live';
-  let resumes = 0;
+  let fruitless = 0;
+  let settledAtOpen = 0;
   let closed = false;
   let unlink: (() => void) | null = null;
   let pendingFinal: { resolve(r: LegResult): void } | null = null;
@@ -129,10 +132,16 @@ export function createLiveLeg(o: LiveLegOptions): LiveLeg {
     });
   }
 
-  let announced = false;
+  // The person is told once for a drop, and again only after the words have been back.
+  let told = false;
+  function tell(failure: unknown): void {
+    if (told) return;
+    told = true;
+    o.onStopped(failure);
+  }
   function back(): void {
-    if (announced) {
-      announced = false;
+    if (told) {
+      told = false;
       o.onBack();
     }
   }
@@ -143,7 +152,12 @@ export function createLiveLeg(o: LiveLegOptions): LiveLeg {
     unlink = null;
     socket = null;
     pendingFinal?.resolve(tail());
-    o.onStopped(failure);
+    tell(failure);
+  }
+
+  /** Sessions opened in a row that settled nothing new: a session that made progress is not counted. */
+  function fruitlessNow(): number {
+    return settledSamples > settledAtOpen ? 0 : fruitless;
   }
 
   function lose(failure: unknown): void {
@@ -152,17 +166,14 @@ export function createLiveLeg(o: LiveLegOptions): LiveLeg {
       pendingFinal.resolve(tail());
       return;
     }
-    if (o.captured() - settledSamples > MAX_REPLAY_SAMPLES || resumes >= MAX_RESUMES) {
+    if (o.captured() - settledSamples > MAX_REPLAY_SAMPLES || fruitlessNow() >= MAX_RESUMES) {
       stop(failure);
       return;
     }
     state = 'waiting';
     unlink ??= o.link.onUp(() => resume());
     if (o.link.isUp()) resume();
-    else {
-      announced = true;
-      o.onStopped(failure);
-    }
+    else tell(failure);
   }
 
   function resume(): void {
@@ -171,11 +182,13 @@ export function createLiveLeg(o: LiveLegOptions): LiveLeg {
       stop('the unsettled audio is too long to send again');
       return;
     }
-    resumes++;
+    fruitless = fruitlessNow() + 1;
+    settledAtOpen = settledSamples;
     state = 'live';
     open();
     const replay = o.audioFrom(settledSamples);
-    if (replay.length > 0) socket!.send(replay);
+    for (let at = 0; at < replay.length; at += REPLAY_PIECE_SAMPLES)
+      socket!.send(replay.slice(at, at + REPLAY_PIECE_SAMPLES));
   }
 
   open();

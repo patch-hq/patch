@@ -57,6 +57,13 @@ export interface VoiceTokenRouteOpts {
 const SPEAKER_VERDICT_PROTOCOL = 21;
 
 /** A host not linked right now has not said what it reads: it is told, and an older one refuses the token. */
+/** The first host protocol that settles a dictation's words (`audio.dictation_confirmed`) for a surface that asks. */
+const RESUMABLE_DICTATION_PROTOCOL = 22;
+
+/** Only a host that said it speaks it: a host not linked right now is not promised a feature it may lack. */
+const settlesDictation = (protocol: number | undefined): boolean =>
+  protocol !== undefined && protocol >= RESUMABLE_DICTATION_PROTOCOL;
+
 const readsShared = (protocol: number | undefined): boolean =>
   protocol === undefined || protocol >= SPEAKER_VERDICT_PROTOCOL;
 
@@ -155,6 +162,10 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
         sessionId,
         expiresAt: minted.claims.exp,
         audioUrl: `/audio/${sessionId}`,
+        // The surface sends `resumable` on `audio.session_start` only when told the host will read it.
+        ...(parsed.data.role === 'voice-note' && settlesDictation(opts.hostProtocol(chat.hostId))
+          ? { resumable: true as const }
+          : {}),
       });
     }),
   );

@@ -145,6 +145,8 @@ export interface AudioSessionDeps {
 /** A live audio session. Surface keeps a handle to mute / end / inspect it. */
 export interface AudioSession {
   readonly sessionId: string;
+  /** False when the host will not settle a dictation's words for this session (an older host): a drop only stops the live words. */
+  readonly resumable?: boolean;
   readonly chatId: string;
   /** Stop sending mic frames (agent still speaks). */
   setMuted(muted: boolean): void;
@@ -517,12 +519,13 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
         ...(opts.speech !== undefined ? opts.speech : {}),
         ...(opts.callId !== undefined ? { callId: opts.callId } : {}),
         ...(opts.callReason !== undefined ? { callReason: opts.callReason } : {}),
-        ...(opts.resumable === true ? { resumable: true } : {}),
+        ...(opts.resumable === true && minted.resumable === true ? { resumable: true } : {}),
       };
       ws.send(JSON.stringify(start));
       settled = true;
       resolve({
         sessionId: minted.sessionId,
+        resumable: minted.resumable === true,
         chatId,
         setMuted(m: boolean): void {
           muted = m;

@@ -221,7 +221,7 @@ describe('dictation preview', () => {
 
 describe('dictation preview — a streaming engine carries on after a drop', () => {
   /** An opener that hands out a new session each time, so a test sees what each was sent. */
-  function sessions() {
+  function sessions(over: Partial<AudioSession> = {}) {
     const opened: { opts: Parameters<OpenSession>[0]; sent: number[]; finished: number }[] = [];
     const open = (async (o: Parameters<OpenSession>[0]) => {
       const rec = { opts: o, sent: [] as number[], finished: 0 };
@@ -229,6 +229,7 @@ describe('dictation preview — a streaming engine carries on after a drop', () 
       return fakeSession({
         sendPcm: (pcm) => void rec.sent.push(...pcm),
         finishDictation: () => void rec.finished++,
+        ...over,
       });
     }) as OpenSession;
     return { open, opened };
@@ -335,6 +336,24 @@ describe('dictation preview — a streaming engine carries on after a drop', () 
     );
     await settle();
     expect(opened[0]!.opts.resumable).toBeUndefined();
+    opened[0]!.opts.callbacks.onClose('gone');
+    await settle();
+    expect(opened).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('a session the host will not settle words for is not opened again after a drop', async () => {
+    usePresenceStore.setState({ connection: 'connected' });
+    const { open, opened } = sessions({ resumable: false });
+    const errors: string[] = [];
+    const preview = startDictationPreview(
+      'chat1',
+      { onPartial: () => {}, onPreviewError: (m) => errors.push(m) },
+      open,
+      true,
+    );
+    await settle();
+    preview.push(Int16Array.from([1]));
     opened[0]!.opts.callbacks.onClose('gone');
     await settle();
     expect(opened).toHaveLength(1);
