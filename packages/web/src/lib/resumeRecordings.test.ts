@@ -154,4 +154,46 @@ describe('a recording on the device when the page opens', () => {
     expect(useUiStore.getState().errors.some((e) => e.message === 'Nothing heard')).toBe(true);
     expect(await recordings.store.list('a1')).toEqual([]);
   });
+
+  describe('a failure in taking it up', () => {
+    it('a read of the store that throws is said once, lets the lock go, and is not taken up again', async () => {
+      await record('f1');
+      const read = vi.spyOn(recordings.store, 'read').mockRejectedValue(new Error('store gone'));
+      await resumeRecordings();
+      await resumeRecordings();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(useDictationSessionStore.getState().session).toBeNull();
+      expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
+      const release = await holdRecording('f1');
+      expect(release).not.toBeNull();
+      release?.();
+      read.mockRestore();
+    });
+
+    it('words that landed but could not be marked are not landed again in this page, and the session ends', async () => {
+      await record('f2');
+      transcribe.mockResolvedValue({ transcript: 'once only' });
+      const patch = vi.spyOn(recordings.store, 'patch').mockRejectedValue(new Error('no write'));
+      await resumeRecordings();
+      expect(useComposerDraftStore.getState().get('c1')).toBe('once only');
+      expect(useDictationSessionStore.getState().session).toBeNull();
+      await resumeRecordings();
+      expect(transcribe).toHaveBeenCalledTimes(1);
+      expect(useComposerDraftStore.getState().get('c1')).toBe('once only');
+      const release = await holdRecording('f2');
+      expect(release).not.toBeNull();
+      release?.();
+      patch.mockRestore();
+    });
+
+    it('a removal that fails is said and the recording is not read again by this page', async () => {
+      await record('f3');
+      transcribe.mockResolvedValue({ transcript: '' });
+      const remove = vi.spyOn(recordings.store, 'remove').mockRejectedValue(new Error('no delete'));
+      await resumeRecordings();
+      await resumeRecordings();
+      expect(transcribe).toHaveBeenCalledTimes(1);
+      remove.mockRestore();
+    });
+  });
 });

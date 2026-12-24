@@ -19,15 +19,25 @@ import { transcribeReading } from './transcribeReading.js';
 
 const sessions = () => useDictationSessionStore.getState();
 
+// Recordings this page could not take up or remove: said once, and left alone until the page is opened again, so
+// one failing store never loops and words that landed here are never landed twice here.
+const given = new Set<string>();
+
+/** A failure on a recording: said once, the lock let go, and the recording not taken up again by this page. */
+function giveUp(id: string, e: Error, release: () => void): void {
+  given.add(id);
+  useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: e });
+  release();
+}
+
 async function confirm(id: string, release: () => void): Promise<void> {
   try {
     await recordings.store.remove(id);
   } catch (e) {
-    useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: e as Error });
+    giveUp(id, e as Error, release);
     return;
-  } finally {
-    release();
   }
+  release();
   await resumeRecordings();
 }
 
@@ -35,6 +45,7 @@ async function confirm(id: string, release: () => void): Promise<void> {
 export async function resumeRecordings(): Promise<void> {
   if (sessions().session) return;
   for (const meta of await recordings.store.list(recordings.accountId())) {
+    if (given.has(meta.id)) continue;
     const release = await holdRecording(meta.id);
     if (release) {
       await takeUp(meta, release);
@@ -48,7 +59,15 @@ async function takeUp(meta: RecordingMeta<DictationTarget>, release: () => void)
     useUiStore
       .getState()
       .pushError(errorCopy.title('nothingHeard'), { detail: 'Recording removed' });
-  const pcm = meta.landed ? new Int16Array(0) : await recordings.store.read(meta.id);
+  let pcm = new Int16Array(0);
+  if (!meta.landed) {
+    try {
+      pcm = await recordings.store.read(meta.id);
+    } catch (e) {
+      giveUp(meta.id, e as Error, release);
+      return;
+    }
+  }
   if (meta.landed) {
     // Its words landed before the page went; only the audio is left.
     await confirm(meta.id, release);
@@ -85,14 +104,24 @@ async function takeUp(meta: RecordingMeta<DictationTarget>, release: () => void)
       return;
     }
     // The words are put where they go first, and only then marked landed and the audio let go.
-    if (words) {
-      const target = sessions().session?.target ?? meta.target;
-      if (landWords(target, words).newDraft)
-        useUiStore.getState().pushError(errorCopy.title('wordsInNewDraft'), {
-          detail: 'the input is gone: the words are in a new chat draft',
-        });
-      await recordings.store.patch(meta.id, { landed: true });
-    } else nothingHeard();
+    try {
+      if (words) {
+        const target = sessions().session?.target ?? meta.target;
+        // Whatever fails from here, these words are in place (or not) and this page does not land them again.
+        given.add(meta.id);
+        if (landWords(target, words).newDraft)
+          useUiStore.getState().pushError(errorCopy.title('wordsInNewDraft'), {
+            detail: 'the input is gone: the words are in a new chat draft',
+          });
+        await recordings.store.patch(meta.id, { landed: true });
+        given.delete(meta.id);
+      } else nothingHeard();
+    } catch (e) {
+      unfollow();
+      sessions().end(token);
+      giveUp(meta.id, e as Error, release);
+      return;
+    }
     unfollow();
     sessions().end(token);
     await confirm(meta.id, release);

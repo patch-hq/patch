@@ -2,7 +2,7 @@
 // (spec/07 § Nothing said is lost). "Killing" the app is dropping the session's memory: the recordings
 // stay where they are, as files do.
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { getComposerDraft, useComposerDraftStore, useChatStore } from '@patch/client';
 import { readingOf } from '@patch/wire/recording-pieces';
 import { useUiStore } from '../src/stores/uiStore';
@@ -288,5 +288,34 @@ describe('a dictation kept on the phone as it is spoken', () => {
     expect(getComposerDraft('c1')).toBe('new words');
     expect(getComposerDraft('c2')).toBe('from the old one');
     expect(await recordings.store.list('a1')).toHaveLength(0);
+  });
+
+  describe('a delete that keeps failing stops the chain', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('a recording that held no speech is read once, not again after every failed removal', async () => {
+      vi.spyOn(recordings.store, 'remove').mockRejectedValue(new Error('disk says no'));
+      transcribe.mockResolvedValue('');
+      const run = dictate(3);
+      void dictationSession.stop();
+      run.settleWith({ kind: 'discarded' });
+      await flush();
+      await flush();
+      expect(transcribe).toHaveBeenCalledTimes(1);
+      expect(useUiStore.getState().errors.length).toBeGreaterThan(0);
+    });
+
+    it('a landed recording whose audio cannot be removed does not recurse', async () => {
+      const remove = vi.spyOn(recordings.store, 'remove').mockRejectedValue(new Error('no'));
+      const run = dictate(2);
+      const stopping = dictationSession.stop();
+      run.settleWith({ kind: 'text', text: 'hello' });
+      await stopping;
+      await flush();
+      await resumeRecordings();
+      await flush();
+      expect(getComposerDraft('c1')).toBe('hello');
+      expect(remove.mock.calls.length).toBeLessThanOrEqual(3);
+    });
   });
 });

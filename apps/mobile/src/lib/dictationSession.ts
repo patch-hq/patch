@@ -123,11 +123,14 @@ function keep(s: DictationSession, reading: Reading, error: string): void {
  * landed, the person threw it away, or it was read and holds no speech, which is said. No ending of a dictation
  * removes it by itself.
  */
-async function removeAudio(recordingId: string): Promise<void> {
+async function removeAudio(recordingId: string): Promise<boolean> {
   try {
     await recordings.store.remove(recordingId);
+    return true;
   } catch (e) {
+    // Said once. The chain stops here: taking up the next recording (or this one again) would repeat the failure.
     toast(errorCopy.title('recordingFailed'), e as Error);
+    return false;
   }
 }
 
@@ -201,12 +204,14 @@ async function settle(id: number, ending: Ending): Promise<void> {
       return;
     }
   }
+  let removed = true;
   if (rec && (land || nothing)) {
-    if (land) await keepFact(rec, { landed: true });
-    await removeAudio(rec.id);
+    // Marked too when it held no speech, so a removal that fails is never read (and paid for) again.
+    await keepFact(rec, { landed: true });
+    removed = await removeAudio(rec.id);
   }
   if (sends && s.sendAfter) submit(s.target);
-  await resumeRecordings();
+  if (removed) await resumeRecordings();
 }
 
 /** Read what the device holds of the dictation's recording: the way any ending that is not words is read. */
@@ -229,8 +234,7 @@ async function readStored(id: number): Promise<void> {
     // Nothing was ever recorded, and what went wrong has been said: there is no audio to keep.
     dropRow(s);
     store.setState({ session: null });
-    await removeAudio(rec.id);
-    await resumeRecordings();
+    if (await removeAudio(rec.id)) await resumeRecordings();
     return;
   }
   if (pcm.length < (MIN_UTTERANCE_MS / 1000) * SAMPLE_RATE) {
@@ -262,7 +266,7 @@ export async function resumeRecordings(): Promise<void> {
     if (!meta || store.getState().session) return;
     if (meta.landed) {
       // Its words landed before the app went; only the audio is left.
-      await removeAudio(meta.id);
+      if (!(await removeAudio(meta.id))) return;
       resuming = false;
       await resumeRecordings();
       return;
@@ -392,7 +396,7 @@ function cancel(): void {
   if (rec)
     void Promise.resolve(rec.log?.end())
       .then(() => removeAudio(rec.id))
-      .then(resumeRecordings);
+      .then((removed) => (removed ? resumeRecordings() : undefined));
 }
 
 /** Read a kept recording again. */
