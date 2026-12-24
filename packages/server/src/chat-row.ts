@@ -182,6 +182,11 @@ export function rowOnState(
     backgroundTasks: e.backgroundTasks !== undefined ? e.backgroundTasks : was.backgroundTasks,
     runningAgents: e.runningAgents !== undefined ? e.runningAgents : was.runningAgents,
     context: e.context !== undefined ? e.context : was.context,
+    ...(e.screen !== undefined
+      ? { screen: e.screen }
+      : was.screen !== undefined
+        ? { screen: was.screen }
+        : {}),
     ...(e.session !== undefined ? { session: e.session } : {}),
     ...(e.subagentOf !== undefined ? { subagentOf: e.subagentOf } : {}),
   };
@@ -233,6 +238,7 @@ export function stateEventOf(
     ...(typeof row.backgroundTasks === 'number' ? { backgroundTasks: row.backgroundTasks } : {}),
     ...(typeof row.runningAgents === 'number' ? { runningAgents: row.runningAgents } : {}),
     context: row.context,
+    ...(row.screen !== undefined ? { screen: row.screen } : {}),
     ...(row.session !== undefined ? { session: row.session } : {}),
     disabled: row.disabled,
     lastUserActivity: row.lastUserActivity,

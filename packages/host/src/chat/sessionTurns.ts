@@ -41,6 +41,7 @@ import {
   type ProcessBranch,
   type ProcessHost,
 } from './sessionProcess.js';
+import { releaseComputer } from './computer.js';
 import { chatAtRest, settleChat, TurnLoop, type SettleHost } from '../session/settle.js';
 import type { TurnCapture } from '../context/capture.js';
 import { SESSION_TURN_POLICY, SIDE_TRACK_POLICY, TurnRun } from './turnRun.js';
@@ -938,7 +939,7 @@ export class SessionTurns {
     if (turns.holds === 'line' || (turns.holds === undefined && turns.side)) {
       host.turnControl.closeLane(chatId, turns.branchId);
       if (!host.turnControl.isRunning(chatId) && !host.turnControl.sideTurnRunning(chatId))
-        host.browser.closeForChat(chatId);
+        releaseComputer(host, chatId);
     } else {
       chatAtRest(host, chatId);
       host.intake.endDrain(chatId);

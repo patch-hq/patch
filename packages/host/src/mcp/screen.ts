@@ -7,7 +7,7 @@ import { definedOnly, screenshotResult, type ToolCtx } from './ctx.js';
 const ORDER =
   'Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show.';
 const GATE =
-  "Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.";
+  "Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person uses the computer, takes over or presses Stop, the call fails and says what to do next.";
 const IRREVERSIBLE =
   'Ask the user first before anything irreversible: a payment, a sent message, a deletion.';
 

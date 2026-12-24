@@ -3,8 +3,8 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 // Screen control's first use (design/screen-first-use), in a real browser: the card names the
 // computer and what it still needs, Approve also turns Computer use on for the account, then the
 // card waits on the computer (Open again, Cancel) and says Ready once the permission is given.
-// `/api/browser-use` and `/api/settings` are a fake server; the chat's progress is driven through
-// the harness's chat store, as the host's events would.
+// `/api/browser-use` and `/api/settings` are a fake server; the chat's screen session is set through
+// the harness's chat store, as the host's `chat.state` would.
 
 const HARNESS = '/app/dev-harness.html?chat=chat_screen_first_use';
 const CHAT = 'chat_screen_first_use';
@@ -51,38 +51,42 @@ async function fakeServer(page: Page): Promise<Fake> {
   return fake;
 }
 
-/** What the host's events would do: the card answered, the turn running, the screen call made. */
-async function approvedAndRunning(page: Page): Promise<void> {
-  await page.evaluate((chatId) => {
-    type Store = {
-      getState(): {
-        timelines: Record<string, Array<Record<string, unknown>>>;
-        chats: Record<string, Record<string, unknown>>;
+/** What the host's `chat.state` would do: the card answered, and the chat's screen session as given. */
+async function approvedWithSession(
+  page: Page,
+  screen: Record<string, unknown> | null,
+): Promise<void> {
+  await page.evaluate(
+    ([chatId, session]) => {
+      type Store = {
+        getState(): {
+          timelines: Record<string, Array<Record<string, unknown>>>;
+          chats: Record<string, Record<string, unknown>>;
+        };
+        setState(s: unknown): void;
       };
-      setState(s: unknown): void;
-    };
-    const store = (window as unknown as { __chatStore: Store }).__chatStore;
-    const st = store.getState();
-    const timeline = (st.timelines[chatId] ?? []).map((e) =>
-      e.kind === 'permission' ? { ...e, permissionResolved: 'approve' } : e,
-    );
-    timeline.push({
-      seq: 3,
-      kind: 'tool_call',
-      tool: 'mcp__patch__patch_screen_open',
-      toolArgs: { app: 'Google Chrome' },
-      callId: 'call-open',
-      startedAt: Date.now(),
-    });
-    store.setState({
-      timelines: { ...st.timelines, [chatId]: timeline },
-      chats: {
-        ...st.chats,
-        [chatId]: { ...st.chats[chatId], chatStatus: { state: 'running', since: Date.now() } },
-      },
-    });
-  }, CHAT);
+      const store = (window as unknown as { __chatStore: Store }).__chatStore;
+      const st = store.getState();
+      const timeline = (st.timelines[chatId as string] ?? []).map((e) =>
+        e.kind === 'permission' ? { ...e, permissionResolved: 'approve' } : e,
+      );
+      store.setState({
+        timelines: { ...st.timelines, [chatId as string]: timeline },
+        chats: {
+          ...st.chats,
+          [chatId as string]: { ...st.chats[chatId as string], screen: session },
+        },
+      });
+    },
+    [CHAT, screen] as const,
+  );
 }
+
+const session = (extra: Record<string, unknown>) => ({
+  driver: 'agent',
+  since: Date.now(),
+  ...extra,
+});
 
 test('the card asks, turns Computer use on, waits on the computer, then says Ready', async ({
   page,
@@ -114,13 +118,7 @@ test('the card asks, turns Computer use on, waits on the computer, then says Rea
   await expect.poll(() => fake.settingsWrites).toEqual([{ experimentalComputerUse: true }]);
 
   // The host is now waiting on the computer for Accessibility.
-  fake.screen = {
-    ...fake.screen,
-    active: true,
-    chatId: CHAT,
-    actionLabel: 'Waiting for Accessibility',
-  };
-  await approvedAndRunning(page);
+  await approvedWithSession(page, session({ waitingFor: BLOCKED }));
   await expect(card.getByTestId('screen-control-tag')).toHaveText('Waiting for dev-host');
   await expect(card.getByTestId('screen-control-note')).toContainText(
     'On dev-host: Turn on Patch Host in Privacy & Security → Accessibility. If it isn’t listed, drag it in from the Finder window that opens.',
@@ -130,30 +128,19 @@ test('the card asks, turns Computer use on, waits on the computer, then says Rea
   await page.screenshot({ path: 'test-results/screen-first-use-waiting.png' });
 
   // Someone at the computer allows it: the card ticks over by itself.
-  fake.screen = {
-    platform: 'darwin',
-    mode: 'ask',
-    reach: 'full',
-    active: true,
-    chatId: CHAT,
-    actionLabel: 'Opening Google Chrome',
-  };
-  await expect(card.getByTestId('screen-control-tag')).toHaveText('Ready', { timeout: 6_000 });
+  await approvedWithSession(page, session({ action: 'Opening Google Chrome' }));
+  await expect(card.getByTestId('screen-control-tag')).toHaveText('Ready');
   await expect(card.getByTestId('screen-control-open-again')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/screen-first-use-ready.png' });
 });
 
-test('Cancel while waiting stops the screen action', async ({ page }) => {
+test("Cancel while waiting stops this chat's screen use only", async ({ page }) => {
   const fake = await fakeServer(page);
-  fake.screen = {
-    ...fake.screen,
-    active: true,
-    chatId: CHAT,
-    actionLabel: 'Waiting for Accessibility',
-  };
   await page.goto(HARNESS);
-  await approvedAndRunning(page);
-  const card = page.getByTestId('permission');
-  await card.getByTestId('screen-control-cancel').click();
-  await expect.poll(() => fake.calls).toContain('stop');
+  await approvedWithSession(page, session({ waitingFor: BLOCKED }));
+  await page.getByTestId('permission').getByTestId('screen-control-cancel').click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __wsSent: unknown[] }).__wsSent))
+    .toContainEqual({ type: 'patch.screen_control.drive', chatId: CHAT, action: 'stop' });
+  expect(fake.calls).not.toContain('stop');
 });

@@ -17,8 +17,8 @@
     "lint": "eslint src test",
     "test": "node scripts/run-tests.mjs",
     "meeting:e2e": "bash scripts/nightly-meeting-e2e.sh",
-    "build:native": "mkdir -p build/native && swiftc -O -o build/native/patch-screen native/patch-screen/main.swift native/patch-screen/Walk.swift",
-    "test:native": "mkdir -p build/native && swiftc -o build/native/walk-tests native/patch-screen-tests/main.swift native/patch-screen/Walk.swift && build/native/walk-tests"
+    "build:native": "mkdir -p build/native && swiftc -O -o build/native/patch-screen native/patch-screen/*.swift",
+    "test:native": "mkdir -p build/native && swiftc -o build/native/walk-tests native/patch-screen-tests/main.swift native/patch-screen/Walk.swift native/patch-screen/Policy.swift && build/native/walk-tests"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.8.0",

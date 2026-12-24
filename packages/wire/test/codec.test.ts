@@ -897,6 +897,11 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     tabId: 't1',
     input: { kind: 'pointer', action: 'down', x: 10, y: 20, button: 'left', clickCount: 1 },
   },
+  'patch.screen_control.drive': {
+    type: 'patch.screen_control.drive',
+    chatId: 'c1',
+    action: 'take-over',
+  },
   'patch.browser_view.open': {
     type: 'patch.browser_view.open',
     chatId: 'c1',
