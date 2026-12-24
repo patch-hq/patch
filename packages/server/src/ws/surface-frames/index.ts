@@ -5,7 +5,7 @@ import {
   CLOSE_MALFORMED_FRAME,
   VOICE_APP_FORBIDDEN,
   voiceAppMaySend,
-  type WireEvent,
+  WireEvent,
 } from '@patch/wire';
 import type { Logger } from 'pino';
 import { serverClose, type ConnectedSurface } from '../../areas/connections.js';
@@ -58,17 +58,50 @@ export class SurfaceFrames {
   };
 
   readonly handle = (conn: ConnectedSurface, event: WireEvent, log: Logger): void => {
+    void this.run(conn, event, log).then((refusal) => {
+      if (event.type !== 'change') return;
+      conn.socket.send(
+        encode({
+          type: 'change.result',
+          id: event.id,
+          ...(refusal === null ? { outcome: 'done' } : { outcome: 'refused', message: refusal }),
+        }),
+      );
+    });
+  };
+
+  /** Handles one frame; resolves with why it was refused, or null when it was taken. Nothing throws out of it. */
+  private async run(conn: ConnectedSurface, event: WireEvent, log: Logger): Promise<string | null> {
     try {
-      this.dispatch(conn, event, log);
+      return await this.dispatch(conn, event, log);
     } catch (err) {
       log.error(
         { err, type: event.type, surfaceId: conn.surfaceId },
         'ws: handling a surface frame failed',
       );
+      return `${event.type} failed on the server`;
     }
-  };
+  }
 
-  private dispatch(conn: ConnectedSurface, event: WireEvent, log: Logger): void {
+  /** A change is its frame, handled as the bare frame is and answered once it has been. A change inside a change is refused. */
+  private async change(
+    conn: ConnectedSurface,
+    event: Extract<WireEvent, { type: 'change' }>,
+    log: Logger,
+  ): Promise<string | null> {
+    const inner = WireEvent.safeParse(event.event);
+    if (!inner.success || inner.data.type === 'change' || !sentBy('surface', inner.data.type)) {
+      return `not a frame this server takes: ${event.event.type}`;
+    }
+    return this.run(conn, inner.data, log);
+  }
+
+  private async dispatch(
+    conn: ConnectedSurface,
+    event: WireEvent,
+    log: Logger,
+  ): Promise<string | null> {
+    if (event.type === 'change') return this.change(conn, event, log);
     const slog = log.child({
       accountId: conn.accountId,
       surfaceId: conn.surfaceId,
@@ -85,7 +118,7 @@ export class SurfaceFrames {
         VOICE_APP_FORBIDDEN.message,
         'chatId' in event && typeof event.chatId === 'string' ? event.chatId : 'pending-spawn',
       );
-      return;
+      return VOICE_APP_FORBIDDEN.message;
     }
 
     // A frame that names a host this account has not registered is refused before
@@ -113,27 +146,23 @@ export class SurfaceFrames {
           },
         }),
       );
-      return;
+      return `no host registered with hostId: ${addressed}`;
     }
 
     if (!sentBy('surface', event.type)) {
       slog.warn({ type: event.type }, 'rejecting surface→server frame of disallowed type');
       serverClose(conn.socket, CLOSE_MALFORMED_FRAME, 'frame type not valid surface→server');
-      return;
+      return 'frame type not valid surface→server';
     }
     const handler = this.handlers.get(event.type);
     if (!handler) throw new Error(`no handler for surface frame type ${event.type}`);
-    const failed = (err: unknown): void =>
-      slog.error({ err, type: event.type }, 'ws: handling a surface frame failed');
     const run = (): Promise<void> => Promise.resolve(handler(event as never, conn, slog));
     // Handlers read the chat's row (its host, its status) synchronously. A registered chat the server has
     // not loaded yet (after a restart) is loaded first, in arrival order: the row's own write lane serialises
     // the read, so frames for one chat keep their order.
     const chatId = 'chatId' in event && typeof event.chatId === 'string' ? event.chatId : undefined;
-    if (chatId === undefined || this.deps.chatState.held(chatId) !== undefined) {
-      void run().catch(failed);
-      return;
-    }
-    void this.deps.chatState.open(chatId).then(run).catch(failed);
+    if (chatId === undefined || this.deps.chatState.held(chatId) !== undefined) await run();
+    else await this.deps.chatState.open(chatId).then(run);
+    return null;
   }
 }

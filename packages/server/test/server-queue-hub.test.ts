@@ -102,4 +102,54 @@ describe('server-run queue through the hub', () => {
       await t.built.app.close();
     }
   });
+
+  it('takes a change as the bare frame and answers the asking connection once it has', async () => {
+    const t = await start();
+    try {
+      t.state('running');
+      t.client.sendInput({ chatId: 'c1', message: 'while you work', localId: 'L1' });
+      await wait();
+      const cancel = { type: 'chat.unqueue_request', chatId: 'c1', localId: 'L1' } as const;
+      const answered = t.client.waitFor('change.result');
+      t.client.send({ type: 'change', id: 'ch1', event: cancel });
+      expect(await answered).toEqual({
+        type: 'change.result',
+        id: 'ch1',
+        outcome: 'done',
+      });
+      // The same change again is answered again, and passed on as the bare frame is.
+      t.client.send({ type: 'change', id: 'ch1', event: cancel });
+      await wait();
+      const passed = t.hostLink.sent.filter((s) => s.event.type === 'chat.unqueue_request');
+      expect(passed.length).toBeGreaterThan(0);
+      expect(passed[0]!.event).toMatchObject({ localId: 'L1', forSurfaceId: 'srf-1' });
+    } finally {
+      await t.client.close();
+      await t.built.app.close();
+    }
+  });
+
+  it('refuses a change that holds a frame a surface may not send, or another change', async () => {
+    const t = await start();
+    try {
+      const first = t.client.waitFor('change.result');
+      t.client.send({ type: 'change', id: 'ch2', event: { type: 'chat.spawned' } } as never);
+      expect(await first).toMatchObject({
+        id: 'ch2',
+        outcome: 'refused',
+      });
+      const second = t.client.waitFor('change.result', (e) => e.id === 'ch3');
+      t.client.send({
+        type: 'change',
+        id: 'ch3',
+        event: { type: 'change', id: 'x', event: { type: 'ack' } },
+      } as never);
+      expect(await second).toMatchObject({
+        outcome: 'refused',
+      });
+    } finally {
+      await t.client.close();
+      await t.built.app.close();
+    }
+  });
 });

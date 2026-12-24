@@ -54,6 +54,8 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     messageSeq: 0,
     delta: 'hel',
   },
+  change: { type: 'change', id: 'ch1', event: { type: 'chat.stop_request', chatId: 'c1' } },
+  'change.result': { type: 'change.result', id: 'ch1', outcome: 'refused', message: 'no' },
   'chat.input_ack': {
     type: 'chat.input_ack',
     chatId: 'c1',
