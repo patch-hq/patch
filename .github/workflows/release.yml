@@ -2,6 +2,10 @@
 # change reaches anyone, the developer included.
 #
 #   dev      every commit on main whose tests (test.yml) pass, published as a prerelease tagged dev-<version>
+#
+# Each push to main is tested and built in the same run: the builds start with
+# the tests rather than after them, and nothing is signed, published or deployed
+# until that commit's tests have passed.
 #   stable   `node scripts/promote.mjs <version>` re-publishes a dev release,
 #            unchanged, as v<version>
 #
@@ -13,12 +17,12 @@
 # Runs only in the project's public repository (every job is guarded below):
 # Actions minutes are free for public repositories.
 #
-# Two jobs can write to the repository: `gate`, which only tags the commit, and
-# `sign`, the only one that sees the release, artifact, phone-update and Android
+# One job can write to the repository: `sign`, the only one that sees the release, artifact, phone-update and Android
 # keys. `sign` installs nothing and runs one
 # script that imports only Node's own modules (scripts/sign-release.mjs) and the
 # runner's own apksigner, so no build dependency can read those keys or publish
-# a file (spec/11 § Release verification). Only the `mac-sign` job sees the
+# a file (spec/11 § Release verification). The commit's tag is pushed by
+# tag.yml as the commit lands. Only the `mac-sign` job sees the
 # Developer ID certificate and the Apple key, and it too installs nothing.
 #
 # Secrets:
@@ -40,9 +44,8 @@
 name: release
 
 on:
-  workflow_run:
-    workflows: [test]
-    types: [completed]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       rehearsal:
@@ -58,112 +61,31 @@ on:
 permissions:
   contents: read
 
-# One release runs at a time and is never cancelled. Of the green test runs
-# that finish meanwhile only the last to finish waits (GitHub replaces a waiting
-# run with a newer one), and everything in between is collapsed into it; if
-# that is an older commit than the one just released, `newest` skips it.
-#
-# A test run that was cancelled or failed also starts this workflow (the gate
-# skips it). Those runs take a group of their own, so they cannot replace a
-# waiting release for a green commit. A rehearsal publishes nothing, so it
-# queues only behind rehearsals of its own branch.
+# One release runs at a time and is never cancelled. Of the pushes that land
+# meanwhile only the newest waits (GitHub replaces a waiting run with a newer
+# one), so the release that follows is always for the newest commit and
+# everything in between is collapsed into it. A rehearsal publishes nothing, so
+# it queues only behind rehearsals of its own branch.
 concurrency:
-  group: >-
-    ${{ inputs.rehearsal && format('rehearsal-{0}', github.ref) ||
-        github.event_name == 'workflow_dispatch' ||
-        (github.event.workflow_run.conclusion == 'success' &&
-         github.event.workflow_run.event == 'push' &&
-         github.event.workflow_run.head_branch == 'main')
-        && 'release' || format('release-skipped-{0}', github.run_id) }}
+  group: ${{ inputs.rehearsal && format('rehearsal-{0}', github.ref) || 'release' }}
   cancel-in-progress: false
 
 jobs:
-  # The tests are their own workflow (test.yml). This workflow starts when a
-  # test run on main finishes green, so it only ever builds a commit whose full
-  # gate has passed, and never waits on a test run. A red or cancelled run
-  # starts nothing. A manual dispatch builds the branch it is run on.
-  #
-  # Main's test runs overlap and can finish out of order, so a release builds
-  # the newest commit on main whose tests passed, not the commit of the run
-  # that started it. A commit already published, or contained in a newer
-  # release, is not built again.
-  pick:
-    if: >-
-      github.repository == 'patch-hq/patch' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_branch == 'main'))
-    runs-on: ubuntu-latest
+  # The full gate for this commit (test.yml), run beside the builds. Signing,
+  # publishing and the relay deploy need it; a red or cancelled run publishes
+  # nothing.
+  tests:
+    if: github.repository == 'patch-hq/patch'
+    # What test.yml's jobs ask for: a run that grants less does not start.
     permissions:
       contents: read
       actions: read
-    outputs:
-      sha: ${{ steps.pick.outputs.sha }}
-      release: ${{ steps.pick.outputs.release }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: pick
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            printf 'sha=%s\nrelease=true\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?branch=main&event=push&status=success&per_page=1" \
-            --jq '.workflow_runs[0].head_sha')
-          release=true
-          tag=$(git tag -l 'dev-*' --sort=-v:refname | head -1)
-          if [ -n "$tag" ]; then
-            tagged=$(git rev-parse "$tag^{commit}")
-            if [ "$sha" = "$tagged" ]; then
-              # Tagged but not published is a release that failed: build it again.
-              if out=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName 2>&1); then
-                release=false
-              elif ! grep -q 'release not found' <<<"$out"; then
-                echo "$out" >&2
-                exit 1
-              fi
-            elif git merge-base --is-ancestor "$sha" "$tagged"; then
-              release=false
-            fi
-          fi
-          echo "newest tested commit $sha; newest tag ${tag:-none}; release: $release"
-          printf 'sha=%s\nrelease=%s\n' "$sha" "$release" >> "$GITHUB_OUTPUT"
+      issues: write
+    uses: ./.github/workflows/test.yml
 
-  gate:
-    name: tested commit
-    needs: [pick]
-    if: needs.pick.outputs.release == 'true'
-    runs-on: ubuntu-latest
-    # For the tag alone: this job checks out, reads the version and pushes it.
-    permissions:
-      contents: write
-    env:
-      RELEASE_SHA: ${{ needs.pick.outputs.sha }}
-    outputs:
-      sha: ${{ needs.pick.outputs.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.RELEASE_SHA }}
-          fetch-depth: 0 # the patch component of the version is the commit count
-      # GitHub lets this job's token put a tag on a commit only while the commit's
-      # workflow files are on a branch or tag. Tagged now, the commit can be
-      # published after main's workflows change; refused now, nothing is built.
-      - name: Tag the commit
-        if: github.event_name == 'workflow_run' || github.ref == 'refs/heads/main'
-        run: git push origin "$RELEASE_SHA:refs/tags/dev-$(node scripts/version.mjs)"
-
+  # A manual dispatch builds the branch it is run on.
   server:
-    needs: [gate]
     if: github.repository == 'patch-hq/patch'
-    env:
-      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -172,7 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           fetch-depth: 0 # the patch component of the version is the commit count
       - uses: actions/setup-node@v4
         with:
@@ -208,22 +130,17 @@ jobs:
   # Settled before anything is published: the previous release, updated to this
   # one, still opens. See update-proof.yml. It is given no secrets.
   proof:
-    needs: [gate, server]
+    needs: [server]
     if: github.repository == 'patch-hq/patch'
     permissions:
       contents: read
     uses: ./.github/workflows/update-proof.yml
     with:
-      # The scripts the proof runs come from the same commit as update-proof.yml
-      # itself (github.sha), not from the commit being released, which can be older.
       ref: ${{ github.sha }}
       tarball-sha256: ${{ needs.server.outputs.tarball_sha256 }}
 
   host:
-    needs: [gate]
     if: github.repository == 'patch-hq/patch'
-    env:
-      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -232,7 +149,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -271,17 +188,14 @@ jobs:
             ${{ runner.temp }}/out/host-latest-*.json
 
   android:
-    needs: [gate]
     if: github.repository == 'patch-hq/patch'
-    env:
-      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     outputs:
       apk: ${{ steps.build.outputs.apk }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -332,6 +246,29 @@ jobs:
             sleep 15
           done
           exit 1
+      # The native code is most of this job and rarely changes between releases:
+      # ccache reuses an object only when its source, headers, flags and compiler
+      # are the same. A new entry per release, starting from the newest one.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-android-${{ github.sha }}
+          restore-keys: ccache-android-
+      # The NDK is installed afresh each run, so its compiler is known by content,
+      # not by mtime; React Native's precompiled headers need the pch sloppiness.
+      - name: Compile native code through ccache
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq ccache
+          ccache --set-config=cache_dir="$HOME/.cache/ccache"
+          ccache --set-config=max_size=1500M
+          ccache --set-config=base_dir="$GITHUB_WORKSPACE"
+          ccache --set-config=hash_dir=false
+          ccache --set-config=compiler_check=content
+          ccache --set-config=sloppiness=pch_defines,time_macros,include_file_mtime,include_file_ctime
+          ccache --zero-stats
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
       # Gradle will not build a release unsigned, and this job runs dependency
       # code, so it signs with a key made here and thrown away. The sign job
       # replaces the signature with the release key's.
@@ -382,6 +319,7 @@ jobs:
           build_apk main dev.patchhq.app patch android-latest.json
           build_apk voice dev.patchhq.voice patch-voice android-voice-latest.json
           rm -rf "$HOME/.patch-mobile-credentials" apps/mobile/credentials
+          ccache --show-stats
       - uses: actions/upload-artifact@v4
         with:
           name: android
@@ -395,15 +333,12 @@ jobs:
   # its own version code and a `tv-latest.json` sidecar the TV reads to update
   # itself, the way the phone reads android-latest.json.
   tv:
-    needs: [gate]
     if: github.repository == 'patch-hq/patch'
-    env:
-      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -484,10 +419,7 @@ jobs:
   # this release carries the last build forward unchanged, so every running
   # copy is not asked to restart for a release that changed nothing in it.
   mac:
-    needs: [gate]
     if: github.repository == 'patch-hq/patch' && !(inputs.rehearsal && inputs.without_mac)
-    env:
-      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     # Builds the host and the app unsigned: this job runs dependency code, so it
     # holds no certificate. `mac-sign` signs what it uploads.
@@ -503,20 +435,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - name: Take gh-retry from the workflow's own commit
-        run: |
-          # The release can build an older commit than the workflow file, which
-          # may not have the script yet.
-          git show "${{ github.sha }}:scripts/gh-retry.sh" > "$RUNNER_TEMP/gh-retry.sh"
-          chmod +x "$RUNNER_TEMP/gh-retry.sh"
-          echo "GH_RETRY=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
       - name: Does this release change anything inside the Mac app?
         id: scope
         env:
@@ -524,17 +449,17 @@ jobs:
         run: |
           set -euo pipefail
           # The release this run follows (runs are serialised: see `concurrency`).
-          PREV=$("$GH_RETRY" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
+          PREV=$("$GITHUB_WORKSPACE/scripts/gh-retry.sh" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
             --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
           BASE=""
           # Read first, test after: a failed read must fail this step, not read as "no app".
           ASSETS=""
           if [ -n "$PREV" ]; then
-            ASSETS=$("$GH_RETRY" release view "$PREV" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            ASSETS=$("$GITHUB_WORKSPACE/scripts/gh-retry.sh" release view "$PREV" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           fi
           if grep -qx 'desktop-latest.json' <<<"$ASSETS"; then
             mkdir -p "$RUNNER_TEMP/prev"
-            "$GH_RETRY" release download "$PREV" --repo "$GITHUB_REPOSITORY" --pattern desktop-latest.json --dir "$RUNNER_TEMP/prev"
+            "$GITHUB_WORKSPACE/scripts/gh-retry.sh" release download "$PREV" --repo "$GITHUB_REPOSITORY" --pattern desktop-latest.json --dir "$RUNNER_TEMP/prev"
             # The commit the app in that release was BUILT from: a carried-forward
             # app keeps its original commit, so this is the last real build.
             BASE=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).gitSha)' "$RUNNER_TEMP/prev/desktop-latest.json")
@@ -605,7 +530,7 @@ jobs:
           ZIP=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).file)' "$RUNNER_TEMP/carried/desktop-latest.json")
           # A build from before the disk image has none to carry.
           DMG=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).dmg ?? "")' "$RUNNER_TEMP/carried/desktop-latest.json")
-          "$GH_RETRY" release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/carried" \
+          "$GITHUB_WORKSPACE/scripts/gh-retry.sh" release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/carried" \
             --pattern latest-mac.yml --pattern "$ZIP" --pattern "$ZIP.blockmap" ${DMG:+--pattern "$DMG"}
           # NO FALLBACK: the feed and the zip it names must both be there.
           test -f "$RUNNER_TEMP/carried/latest-mac.yml"
@@ -622,17 +547,17 @@ jobs:
   # The only job that holds the Developer ID certificate and the Apple key. It
   # installs nothing and runs one script, which uses Node and Apple's tools only.
   mac-sign:
-    needs: [gate, mac]
-    env:
-      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
-    runs-on: macos-15
+    needs: [tests, mac]
+    # A job of its own, in its own throwaway VM on main, so no dependency code runs
+    # where the certificate is.
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     permissions:
       contents: read
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -697,17 +622,15 @@ jobs:
 
   # Runs what mac-sign made, with no secrets: the release waits for it.
   mac-verify:
-    needs: [gate, mac, mac-sign]
-    env:
-      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
-    runs-on: macos-15
+    needs: [mac, mac-sign]
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     permissions:
       contents: read
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -784,7 +707,6 @@ jobs:
           # runner's screen may not be capturable).
           open "$MNT" && sleep 5 && screencapture -x "$RUNNER_TEMP/first-run/dmg-window.png" \
             || echo "::warning::could not capture the disk image's window"
-          osascript -e 'tell application "Finder" to close every window' || true
           hdiutil detach "$MNT"
       # A stranger's first run, on the app as it is published: the zip, downloaded
       # (quarantined) and unpacked the way Safari does, accepted by Gatekeeper.
@@ -845,9 +767,7 @@ jobs:
   # the last build is carried forward (desktop-linux-latest.json names it).
   linux-desktop:
     if: github.repository == 'patch-hq/patch'
-    needs: [gate, host]
-    env:
-      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
+    needs: [host]
     runs-on: ubuntu-latest
     # Reads the previous release, to carry the last app build forward.
     permissions:
@@ -856,36 +776,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - name: Take gh-retry from the workflow's own commit
-        run: |
-          # The release can build an older commit than the workflow file, which
-          # may not have the script yet.
-          git show "${{ github.sha }}:scripts/gh-retry.sh" > "$RUNNER_TEMP/gh-retry.sh"
-          chmod +x "$RUNNER_TEMP/gh-retry.sh"
-          echo "GH_RETRY=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
       - name: Does this release change anything inside the Linux app?
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          PREV=$("$GH_RETRY" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
+          PREV=$("$GITHUB_WORKSPACE/scripts/gh-retry.sh" release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft,createdAt \
             --jq '[.[] | select(.isDraft | not)] | sort_by(.createdAt) | last | .tagName // ""')
           BASE=""
           ASSETS=""
           if [ -n "$PREV" ]; then
-            ASSETS=$("$GH_RETRY" release view "$PREV" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            ASSETS=$("$GITHUB_WORKSPACE/scripts/gh-retry.sh" release view "$PREV" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           fi
           if grep -qx 'desktop-linux-latest.json' <<<"$ASSETS"; then
             mkdir -p "$RUNNER_TEMP/prev"
-            "$GH_RETRY" release download "$PREV" --repo "$GITHUB_REPOSITORY" --pattern desktop-linux-latest.json --dir "$RUNNER_TEMP/prev"
+            "$GITHUB_WORKSPACE/scripts/gh-retry.sh" release download "$PREV" --repo "$GITHUB_REPOSITORY" --pattern desktop-linux-latest.json --dir "$RUNNER_TEMP/prev"
             BASE=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).gitSha)' "$RUNNER_TEMP/prev/desktop-linux-latest.json")
           fi
           DECISION=$(node scripts/desktop-scope.mjs "$BASE")
@@ -944,7 +857,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"
           cp "$RUNNER_TEMP/prev/desktop-linux-latest.json" "$RUNNER_TEMP/out/"
           IMAGE=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).file)' "$RUNNER_TEMP/out/desktop-linux-latest.json")
-          "$GH_RETRY" release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/out" \
+          "$GITHUB_WORKSPACE/scripts/gh-retry.sh" release download "$PREV" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/out" \
             --pattern latest-linux.yml --pattern "$IMAGE"
           # NO FALLBACK: the feed and the AppImage it names must both be there.
           test -f "$RUNNER_TEMP/out/latest-linux.yml"
@@ -963,15 +876,12 @@ jobs:
   # (spec/11 § Mobile updates). Servers mirror its manifest and serve it to the
   # phones paired to them; the files it names stay here, on the release.
   mobile-update:
-    needs: [gate]
     if: github.repository == 'patch-hq/patch'
-    env:
-      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -1004,10 +914,8 @@ jobs:
   # with the last one published.
   #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that can deploy Workers
   relay:
-    if: github.repository == 'patch-hq/patch' && !inputs.rehearsal && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
-    needs: [gate, proof]
-    env:
-      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
+    if: github.repository == 'patch-hq/patch' && !inputs.rehearsal && github.ref == 'refs/heads/main'
+    needs: [tests, proof]
     runs-on: ubuntu-latest
     # Reads the releases, to find the commit the relay was last deployed from.
     permissions:
@@ -1016,10 +924,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
       # Compared with the commit the newest dev release was built from, not the
-      # previous push: a superseded commit (see the tests job) publishes nothing
+      # previous push: a superseded commit (see `concurrency`) publishes nothing
       # and deploys nothing, so its relay change has to ride on this one.
       - id: changed
         env:
@@ -1029,11 +937,11 @@ jobs:
           # Not this commit's own release, which may publish before this job runs.
           last=""; BEFORE=""
           read -r last BEFORE < <(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq "[.[] | select((.tag_name | startswith(\"dev-\")) and .target_commitish != \"$RELEASE_SHA\")] | sort_by(.created_at) | last | \"\(.tag_name // \"\") \(.target_commitish // \"\")\"" || true) || true
+            --jq "[.[] | select((.tag_name | startswith(\"dev-\")) and .target_commitish != \"$GITHUB_SHA\")] | sort_by(.created_at) | last | \"\(.tag_name // \"\") \(.target_commitish // \"\")\"" || true) || true
           echo "last dev release: ${last:-none} at ${BEFORE:-unknown}"
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-          elif git diff --quiet "$BEFORE" "$RELEASE_SHA" -- packages/relay-worker packages/relay/src; then
+          elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- packages/relay-worker packages/relay/src; then
             echo "the relay did not change; not deploying"
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           else
@@ -1089,8 +997,8 @@ jobs:
     # the Mac job a rehearsal was asked to skip, and a rehearsal publishes nothing.
     if: >-
       !cancelled() && github.repository == 'patch-hq/patch' &&
-      (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main' || inputs.rehearsal) &&
-      needs.gate.result == 'success' && needs.server.result == 'success' &&
+      (github.ref == 'refs/heads/main' || inputs.rehearsal) &&
+      needs.tests.result == 'success' && needs.server.result == 'success' &&
       needs.proof.result == 'success' &&
       needs.host.result == 'success' && needs.linux-desktop.result == 'success' &&
       needs.android.result == 'success' && needs.tv.result == 'success' &&
@@ -1100,7 +1008,7 @@ jobs:
        (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))
     needs:
       [
-        gate,
+        tests,
         server,
         proof,
         host,
@@ -1112,15 +1020,13 @@ jobs:
         tv,
         mobile-update,
       ]
-    env:
-      RELEASE_SHA: ${{ needs.gate.outputs.sha }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ env.RELEASE_SHA }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0 # the version is counted here, not taken from a build job
           filter: blob:none
@@ -1235,7 +1141,7 @@ jobs:
           PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
           PATCH_ARTIFACT_SIGNING_KEY="$keys/artifact.key" \
           PATCH_UPDATE_SIGNING_KEY="$keys/update.key" \
-          node scripts/sign-release.mjs assets --version "$VERSION" --git-sha "$RELEASE_SHA" \
+          node scripts/sign-release.mjs assets --version "$VERSION" --git-sha "$GITHUB_SHA" \
             ${{ inputs.rehearsal && '--rehearsal' || '' }}
       - name: Verify the signature and every file against the committed key
         run: |
@@ -1279,12 +1185,28 @@ jobs:
         run: |
           set -euo pipefail
           tag="dev-$VERSION"
+          # Onto the tag tag.yml pushed as the commit landed. Naming a target would
+          # ask GitHub to create the tag, which it refuses once main's workflows differ.
+          if ! tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha); then
+            echo "::error::$tag does not exist: tag.yml did not tag $GITHUB_SHA" >&2
+            exit 1
+          fi
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$tag is on $tagged, not on $GITHUB_SHA" >&2
+            exit 1
+          fi
           # Asset upload can time out, and the releases API answers 500 for minutes at a time; retry from a clean slate.
           for attempt in 1 2 3 4 5; do
-            if gh release create "$tag" assets/* --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
+            if out=$(gh release create "$tag" assets/* --repo "$GITHUB_REPOSITORY" \
               --title "Patch $VERSION" --prerelease \
-              --notes "Development build $VERSION of ${RELEASE_SHA::8}."; then
+              --notes "Development build $VERSION of ${GITHUB_SHA::8}." 2>&1); then
+              echo "$out"
               break
+            fi
+            echo "$out" >&2
+            if grep -q 'HTTP 403' <<<"$out"; then
+              echo "::error::GitHub refused this workflow's token permission to publish $tag; retrying cannot change that" >&2
+              exit 1
             fi
             [ "$attempt" = 5 ] && exit 1
             gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes || true

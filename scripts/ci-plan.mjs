@@ -2,10 +2,10 @@
 // The slices of the test gate (scripts/verify.mjs) a run needs, one per runner,
 // printed as JSON for the matrix in .github/workflows/test.yml.
 //
-//   node scripts/ci-plan.mjs --all               main: every layer, every package
-//   node scripts/ci-plan.mjs --base origin/main  a PR: the cheap layers, the unit
-//                                                suites this diff reaches, and the
-//                                                browser layer if it can reach the SPA
+//   node scripts/ci-plan.mjs --all               main: every layer, every package,
+//                                                the browser layer in shards
+//   node scripts/ci-plan.mjs --base origin/main  a PR: the cheap layers, and the
+//                                                unit suites this diff reaches
 //
 // Each slice is {name, layers, packages, shard, unitShard, system}: the
 // verify.mjs --layers, --packages and --unit-shard it runs, its PATCH_BROWSER_SHARD, and whether the
@@ -23,7 +23,6 @@
 
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { BROWSER_GATE_PATHS } from './deploy-scope.mjs';
 
 // The suites big enough to want runners of their own, and how many each is split over by vitest
 // --shard, so that every slice's tests take about four minutes; the rest share one runner.
@@ -43,14 +42,6 @@ const DOC_ONLY = [/^spec\//, /^docs\//, /^design\//, /^[^/]+\.md$/];
 export function forcesAll(changedFiles) {
   return changedFiles.some(
     (f) => !/^(packages|apps)\/[^/]+\//.test(f) && !DOC_ONLY.some((re) => re.test(f)),
-  );
-}
-
-/** Can this diff change what the browser layer reports? */
-export function reachesBrowser(changedFiles) {
-  return (
-    forcesAll(changedFiles) ||
-    changedFiles.some((f) => BROWSER_GATE_PATHS.some((p) => f.startsWith(p)))
   );
 }
 
@@ -129,7 +120,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
 
   let packages;
   let why;
-  let browser = true;
   if (all) {
     packages = turboLs([]);
     why = 'all packages (--all)';
@@ -149,8 +139,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       packages = turboLs(['--affected'], { TURBO_SCM_BASE: base });
       why = `affected by ${changed.length} changed file(s)`;
     }
-    browser = reachesBrowser(changed);
   }
-  console.error(`ci-plan: ${why}: ${packages.join(', ') || 'none'}; browser layer: ${browser}`);
-  console.log(JSON.stringify(slices(packages, { browser })));
+  console.error(`ci-plan: ${why}: ${packages.join(', ') || 'none'}`);
+  console.log(JSON.stringify(slices(packages, { browser: all })));
 }

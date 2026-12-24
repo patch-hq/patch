@@ -608,10 +608,26 @@ describe('reach, with the account switch off', () => {
     },
   );
 
-  it.each(actions)('%s from a host’s own command line stays on that host', async (_, frame) => {
+  it.each(actions.slice(1))(
+    '%s from a host’s own command line reaches a chat on any host',
+    async (_, frame) => {
+      const h = off();
+      const event = frame({ sourceChatId: 'cli', targetChatId: 'stranger' });
+      await h.feed(event);
+      expect(h.sent).toMatchObject([{ hostId: 'host-b', event }]);
+      h.dispose();
+    },
+  );
+
+  it('patch_send_to needs a sending chat, so the command line sends to no host', async () => {
     const h = off();
-    await h.feed(frame({ sourceChatId: 'cli', targetChatId: 'stranger' }));
-    expect(h.sent).toMatchObject([{ hostId: 'host-a', event: { ok: false } }]);
+    for (const targetChatId of ['sub', 'stranger']) {
+      await h.feed(sendFrame({ sourceChatId: 'cli', targetChatId }));
+    }
+    expect(h.sent.map((s) => [s.hostId, s.event.type])).toEqual([
+      ['host-a', 'patch.send_to.response'],
+      ['host-a', 'patch.send_to.response'],
+    ]);
     h.dispose();
   });
 
@@ -646,10 +662,11 @@ describe('reach, with the account switch off', () => {
     h.dispose();
   });
 
-  it('starts a chat on another computer only once the switch is on, the command line included', async () => {
+  it('a chat starts a chat on another computer once the switch is on; the command line whether or not', async () => {
     const h = off();
-    await h.feed(spawnFrame({ sourceChatId: 'cli' }));
-    expect(h.sent).toMatchObject([{ hostId: 'host-a', event: { ok: false } }]);
+    const cli = spawnFrame({ sourceChatId: 'cli' });
+    await h.feed(cli);
+    expect(h.sent).toMatchObject([{ hostId: 'host-b', event: cli }]);
     h.dispose();
     const on = harness({ chats });
     await on.feed(spawnFrame({ sourceChatId: 'me' }));

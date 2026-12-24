@@ -13,6 +13,8 @@ export interface HeldAccount {
   auto?: boolean;
   /** Accounts sharing a pool key share one pool of credit. */
   pool?: string;
+  /** Its credential is asked of the server as a turn starts; one that is not (a Bedrock profile) never waits on it. */
+  server?: true;
   /** Runs bill dollars (an API key, Bedrock) rather than a subscription. */
   billsDollars?: boolean;
   /** When the weekly window resets, for `soonest-reset`. */

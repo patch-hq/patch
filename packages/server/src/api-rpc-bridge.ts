@@ -2,12 +2,13 @@
 // calls this server's REST API through the host's link rather than with a
 // paired credential. The request runs as that host, so the route table
 // (`caller/routes.ts`) decides what it may do, on the route the path reaches;
-// the answer goes back to the host that asked.
+// the answer goes back to the host that asked. A request a chat's agent made
+// names the chat, and runs as that agent.
 
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { PatchApiRequestEvent, type WireEvent } from '@patch/wire';
-import { hostCaller, type InternalCallers } from './caller/caller.js';
+import { agentCaller, hostCaller, type InternalCallers } from './caller/caller.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 
@@ -46,15 +47,17 @@ export function attachApiRpcBridge(opts: AttachApiBridgeOptions): () => void {
         const account = registry.getAccount();
         if (!account)
           return reply(503, { error: 'no_account', message: 'the server has no account yet' });
-        const res = await internalCallers.as(
-          hostCaller(account.accountId, fromHostId),
-          (authorization) =>
-            app.inject({
-              method: req.method,
-              url: req.path,
-              headers: { authorization },
-              ...(req.body !== undefined ? { payload: req.body as object } : {}),
-            }),
+        const caller =
+          req.chatId === undefined
+            ? hostCaller(account.accountId, fromHostId)
+            : agentCaller(account.accountId, fromHostId, req.chatId);
+        const res = await internalCallers.as(caller, (authorization) =>
+          app.inject({
+            method: req.method,
+            url: req.path,
+            headers: { authorization },
+            ...(req.body !== undefined ? { payload: req.body as object } : {}),
+          }),
         );
         let body: unknown = res.body;
         if (res.body.length > 0) {

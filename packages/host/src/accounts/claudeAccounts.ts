@@ -32,7 +32,11 @@ import type { HeldAccount } from './accountChoice.js';
 import type { AccountState } from './accountState.js';
 import { BedrockCaps } from './claudeCaps.js';
 import { claudeHeldAccounts, claudeLimitInfo } from './claudeHeld.js';
-import type { CredentialBroker, CredentialUse } from '../credentialBroker.js';
+import {
+  CredentialUnanswered,
+  type CredentialBroker,
+  type CredentialUse,
+} from '../credentialBroker.js';
 import { buildClaudeReport } from './claudeReport.js';
 
 type Store = NonNullable<ReturnType<typeof readPatchStore>>;
@@ -172,7 +176,8 @@ export class ClaudeAccounts {
     accountId?: string,
     use?: Partial<CredentialUse>,
   ): Promise<
-    { ok: true; accessToken: string; expiresAt?: number } | { ok: false; reason: string }
+    | { ok: true; accessToken: string; expiresAt?: number }
+    | { ok: false; reason: string; unanswered?: true }
   > => {
     const account = this.#o.sdkBackend === 'real' ? this.#heldOn(accountId) : undefined;
     if (!account) return this.#localOAuth(accountId);
@@ -181,7 +186,11 @@ export class ClaudeAccounts {
       const { value } = await this.#broker.get('claude', account.id, { purpose: 'turn', ...use });
       return { ok: true, accessToken: value };
     } catch (err) {
-      return { ok: false, reason: `${account.label}: ${(err as Error).message}` };
+      return {
+        ok: false,
+        reason: `${account.label}: ${(err as Error).message}`,
+        ...(err instanceof CredentialUnanswered ? { unanswered: true as const } : {}),
+      };
     }
   };
 

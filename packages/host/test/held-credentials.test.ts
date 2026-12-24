@@ -11,7 +11,8 @@ import type { WireEvent } from '@patch/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAccountState } from '../src/accounts/accountState.js';
 import { ClaudeAccounts } from '../src/accounts/claudeAccounts.js';
-import { CredentialBroker } from '../src/credentialBroker.js';
+import { CredentialBroker, CredentialUnanswered } from '../src/credentialBroker.js';
+import { createOneShots } from '../src/accounts/oneShots.js';
 import { ClaudeAccountEnv, withAccountEnv } from '../src/claudeAccountEnv.js';
 import { overlayClaudeSettings } from '../src/claudeSettingsOverlay.js';
 import type { SdkRunOptions } from '../src/sdkBackend.js';
@@ -25,13 +26,14 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-function broker(online: { is: boolean }) {
+function broker(online: { is: boolean }, o: { timeoutMs?: number } = {}) {
   const sent: Array<Extract<WireEvent, { type: 'credential.request' }>> = [];
   const made = new CredentialBroker({
     hostId: 'h1',
     send: (e) => void sent.push(e as (typeof sent)[number]),
     isOnline: () => online.is,
     logger: silent,
+    ...o,
   });
   return { broker: made, sent };
 }
@@ -56,7 +58,109 @@ describe('CredentialBroker', () => {
   });
 });
 
+describe('a server that does not answer', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('is its own failure, never a refusal', async () => {
+    vi.useFakeTimers();
+    const { broker: b } = broker({ is: true });
+    const got = b.get('claude', 'a', { purpose: 'turn' });
+    const seen = expect(got).rejects.toBeInstanceOf(CredentialUnanswered);
+    await vi.advanceTimersByTimeAsync(30_001);
+    await seen;
+  });
+
+  it('asks the server for a few at a time, so a crowd does not arrive together', async () => {
+    const { broker: b, sent } = broker({ is: true });
+    const asks = Array.from({ length: 50 }, (_, i) =>
+      b.get('claude', `a${i}`, { purpose: 'turn' }),
+    );
+    const first = sent.length;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(50);
+    for (let n = 0; sent.length < 50 && n < 50; n++) {
+      b.answer({ type: 'credential.response', requestId: sent[n]!.requestId, value: 'v' });
+    }
+    expect(sent).toHaveLength(50);
+    for (const r of sent.slice(first))
+      b.answer({ type: 'credential.response', requestId: r.requestId, value: 'v' });
+    expect((await Promise.all(asks)).every((c) => c.value === 'v')).toBe(true);
+  });
+
+  it('a reconnect asks again for what was waiting, still a few at a time', async () => {
+    const online = { is: false };
+    const { broker: b, sent } = broker(online);
+    for (let i = 0; i < 50; i++) void b.get('claude', `a${i}`, { purpose: 'turn' }).catch(() => {});
+    online.is = true;
+    b.connected();
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.length).toBeLessThan(50);
+    b.close();
+  });
+});
+
 describe('Claude accounts the server holds', () => {
+  function held() {
+    const storePath = join(home, 'claude-oauth.json');
+    const state = createAccountState({ patchHome: home, logger: silent });
+    const accounts = new ClaudeAccounts({
+      logger: silent,
+      lifecycle: { own: () => undefined },
+      oauthOpts: { storePath },
+      state,
+      sdkBackend: 'real',
+      claudeCredentialsPath: undefined,
+      credentialOk: true,
+    });
+    accounts.attach({
+      hostId: 'h1',
+      outbox: { pending: () => [] },
+      settings: { accountStrategy: { claude: 'priority', codex: 'priority' } },
+      emit: () => undefined,
+    } as unknown as Parameters<ClaudeAccounts['attach']>[0]);
+    const { broker: b, sent } = broker({ is: true }, { timeoutMs: 20 });
+    accounts.attachBroker(b);
+    accounts.applyShared([
+      { id: 'a', label: 'Work', connected: true, apiKey: false },
+      { id: 'b', label: 'Home', connected: true, apiKey: false },
+    ]);
+    state.directory.register('claude', {
+      held: () => accounts.held(),
+      strategy: () => 'priority',
+    });
+    return { accounts, b, sent, state };
+  }
+
+  it('says the server has not answered apart from the server refusing', async () => {
+    const { accounts, b, sent } = held();
+    const silent_ = await accounts.resolveOAuth('a');
+    expect(silent_).toMatchObject({ ok: false, unanswered: true });
+    const refused = accounts.resolveOAuth('a');
+    await vi.waitFor(() => expect(sent.length).toBeGreaterThan(1));
+    b.answer({ type: 'credential.response', requestId: sent.at(-1)!.requestId, error: 'no' });
+    expect(await refused).toEqual({ ok: false, reason: 'Work: no' });
+  });
+
+  it('a background call stays on its account and ends, rather than moving to the next', async () => {
+    const { accounts, state, sent } = held();
+    const warn = vi.fn();
+    const shots = createOneShots({
+      claude: accounts,
+      state,
+      backgroundAccount: () => 'auto',
+      logger: { ...silent, warn } as unknown as typeof silent,
+    });
+    const run = vi.fn(async () => 'done');
+    await expect(shots.runOnAccountWithCredit('title', run)).rejects.toBeInstanceOf(
+      CredentialUnanswered,
+    );
+    expect(run).not.toHaveBeenCalled();
+    expect(new Set(sent.map((r) => r.id))).toEqual(new Set(['a']));
+    expect(
+      warn.mock.calls.filter(([, text]) => String(text).includes('no account to run on')),
+    ).toEqual([]);
+  });
+
   it('removes a stored token and asks for one as it is used', async () => {
     const storePath = join(home, 'claude-oauth.json');
     writePatchStore(

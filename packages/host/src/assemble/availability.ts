@@ -16,6 +16,7 @@ export function assembleAvailability(d: {
   accountService: Pick<AccountService, 'limitInfo' | 'routing'>;
   darkWake: DarkWake;
   isLinkOnline: () => boolean;
+  serverOrigin: () => string;
   realProviders: boolean;
 }) {
   return createAvailability({
@@ -26,6 +27,7 @@ export function assembleAvailability(d: {
     accounts: d.accountService,
     reachability: new ProviderReachability({
       isLinkOnline: d.isLinkOnline,
+      serverOrigin: d.serverOrigin,
       reachable: d.realProviders ? providerReachable : async () => true,
     }),
     host: new HostAvailability({
