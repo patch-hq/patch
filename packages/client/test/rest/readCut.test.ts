@@ -5,7 +5,6 @@ import {
   usePresenceStore,
   type CredentialPlatform,
 } from '../../src/index.js';
-import { isNotReached, linkProven, linkSuspect } from '../../src/rest/hold.js';
 import { networkChanged } from '../../src/stores/presenceStore.js';
 import { platformBase } from '../memory.js';
 
@@ -161,16 +160,6 @@ describe('a read on a connection that may be dead', () => {
     const stop = new AbortController();
     stop.abort(new Error('gone'));
     await expect(request('/api/x', { signal: stop.signal })).rejects.toThrow('gone');
-  });
-
-  it('is no answer when its body fails on a link that has not changed', async () => {
-    const off = linkSuspect.subscribe(() => linkProven.emit());
-    fetchMock.mockResolvedValue(
-      new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) })),
-    );
-    const failure = await request('/api/x').catch((e: unknown) => e);
-    expect(isNotReached(failure)).toBe(true);
-    off();
   });
 
   it('is sent again once per replacement: N waiting reads make N more requests, no more', async () => {

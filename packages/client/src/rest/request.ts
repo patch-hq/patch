@@ -135,10 +135,7 @@ async function attemptWatched<T>(
       abort.abort();
     });
     try {
-      const res = await attemptOnce(path, { ...init, signal: abort.signal });
-      return await consume(res).catch((e: unknown) => {
-        throw abort.signal.aborted ? e : noAnswer(e);
-      });
+      return await consume(await attemptOnce(path, { ...init, signal: abort.signal }));
     } catch (e) {
       if (cut && !init.signal?.aborted) continue;
       throw e;
