@@ -1,4 +1,11 @@
-import { api, fileErrorText, useHostAway, useScreenLoad } from '@patch/client';
+import {
+  api,
+  fileErrorText,
+  reworded,
+  useHostAway,
+  useOnHostBack,
+  useScreenLoad,
+} from '@patch/client';
 import { LoadState } from '../components/LoadState.js';
 import { Download } from 'lucide-react';
 import { useEffect, type JSX } from 'react';
@@ -20,7 +27,7 @@ export function FilePreview({ hostId, path }: { hostId: string; path: string }):
     try {
       bytes = await api.hostFileRaw(hostId, path);
     } catch (err) {
-      throw new Error(fileErrorText(err));
+      throw reworded(err, fileErrorText(err));
     }
     // Closed, or asked again, while the bytes were in flight: nothing is made that nothing would revoke.
     signal.throwIfAborted();
@@ -29,6 +36,7 @@ export function FilePreview({ hostId, path }: { hostId: string; path: string }):
   const url = read.value;
   useEffect(() => (url === undefined ? undefined : () => URL.revokeObjectURL(url)), [url]);
   const away = useHostAway(hostId);
+  useOnHostBack(hostId, () => void (read.value === undefined && read.retry()));
 
   const name = path.slice(path.lastIndexOf('/') + 1);
   if (url === undefined) {

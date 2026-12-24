@@ -9,6 +9,7 @@
 
 import {
   problemText,
+  reworded,
   relativeTime,
   saveSettings,
   usePreference,
@@ -214,7 +215,7 @@ const useRecentVoices = (): ReturnType<typeof useScreenLoad<RecentVoice[]>> =>
     try {
       return (await api.recentVoices()).recent;
     } catch (e) {
-      throw new Error(problemText(e));
+      throw reworded(e, problemText(e));
     }
   });
 

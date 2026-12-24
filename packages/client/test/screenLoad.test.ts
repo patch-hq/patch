@@ -7,7 +7,12 @@ import {
   combineViews,
   createLoad,
   loadView,
+  hostBack,
+  isNotReached,
   noAnswer,
+  reworded,
+  useOnHostBack,
+  watchHostReturns,
   useChatHistoryView,
   useChatLookup,
   RESIDENT_CHATS,
@@ -232,5 +237,32 @@ describe('a host that is away', () => {
     expect(h.now()).toBe('This host is offline');
     act(() => usePresenceStore.getState().setConnection('offline'));
     expect(h.now()).toBeNull();
+  });
+});
+
+describe('a failure put into words', () => {
+  it('stays askable again only if the original got no answer', () => {
+    expect(isNotReached(reworded(noAnswer(new TypeError('x')), 'words'))).toBe(true);
+    expect(isNotReached(reworded(new Error('x'), 'words'))).toBe(false);
+    expect(reworded(new Error('x'), 'words').message).toBe('words');
+  });
+});
+
+describe('a host that returns', () => {
+  it('is stated once per return and heard by the screen that asked for that host', () => {
+    watchHostReturns();
+    watchHostReturns();
+    const heard = vi.fn();
+    mount(() => useOnHostBack('h9', heard));
+    const other = vi.fn();
+    mount(() => useOnHostBack('h8', other));
+    act(() => usePresenceStore.getState().setHostOnline('h9', false));
+    expect(heard).not.toHaveBeenCalled();
+    act(() => usePresenceStore.getState().setHostOnline('h9', true));
+    act(() => usePresenceStore.getState().setHostOnline('h9', true));
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
+    act(() => hostBack.emit('h9'));
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 });

@@ -24,14 +24,14 @@ import { useUiStore } from '../../stores/uiStore';
 import { Sheet } from '../ui/Sheet';
 import { SheetHeader } from '../ui/SheetHeader';
 import { promptHref } from '../settings/rows/PromptRow';
-import { problemText, useScreenLoad } from '@patch/client';
+import { problemText, reworded, useScreenLoad } from '@patch/client';
 import { Chips, ErrorLine, GroupLabel, LoadLine, Muted, SettingsButton } from '../settings/ui';
 import { StateChip, type StateTone } from '../ui/StateChip';
 
 /** A read whose refusal is said in the server's words. */
 const said = <T,>(read: Promise<T>): Promise<T> =>
   read.catch((e: unknown) => {
-    throw new Error(problemText(e));
+    throw reworded(e, problemText(e));
   });
 
 const TONE: Record<'ok' | 'wait' | 'bad', StateTone> = { ok: 'ok', wait: 'quiet', bad: 'bad' };

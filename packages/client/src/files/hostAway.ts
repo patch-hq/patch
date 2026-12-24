@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { hostAwayPhrase } from '@patch/wire';
+import { createSignal } from '../connection/signal.js';
 import { useLink } from '../lib/link.js';
 import { usePresenceStore, useHostName } from '../stores/presenceStore.js';
 import { useDirStore } from './dirStore.js';
@@ -15,14 +17,21 @@ export function useHostAway(hostId: string): string | null {
   return linkUp && away ? hostAwayPhrase(name ?? 'This host', 'offline') : null;
 }
 
-let stopWatching: (() => void) | null = null;
+/** A host that was away is back: its id. One owner states it; the file stores and any screen load ask again on it. */
+export const hostBack = createSignal<string>();
 
-/**
- * A host that was away and is back: read again what was asked of it and has nothing to show, once per
- * return, so a Files screen saying "<host> is offline" fills in by itself. What is held is left alone:
- * the host's own announcements keep that current.
- */
-export function reaskOnHostReturn(): void {
+/** Run `again` each time `hostId` comes back, for a screen load still showing nothing. */
+export function useOnHostBack(hostId: string, again: () => void): void {
+  const latest = useRef(again);
+  latest.current = again;
+  useEffect(() => hostBack.subscribe((id) => id === hostId && latest.current()), [hostId]);
+}
+
+let stopWatching: (() => void) | null = null;
+let stopStores: (() => void) | null = null;
+
+/** Watch presence for hosts returning, and state each return once. */
+export function watchHostReturns(): void {
   stopWatching?.();
   const online = (): Record<string, boolean> =>
     Object.fromEntries(
@@ -33,13 +42,23 @@ export function reaskOnHostReturn(): void {
     const now = online();
     const back = Object.keys(now).filter((id) => now[id] && before[id] === false);
     before = now;
-    for (const hostId of back) {
-      for (const [key, l] of Object.entries(useDirStore.getState().lists))
-        if (key.startsWith(`${hostId}\n`) && !l.loaded)
-          void useDirStore.getState().list(hostId, l.path);
-      for (const f of Object.values(useFilesStore.getState().files))
-        if (f.hostId === hostId && f.content === null)
-          void useFilesStore.getState().invalidate(hostId, f.path);
-    }
+    for (const hostId of back) hostBack.emit(hostId);
+  });
+}
+
+/**
+ * What the file stores do when a host returns: read again what was asked of it and has nothing to show, once
+ * per return. What is held is left alone: the host's own announcements keep that current.
+ */
+export function reaskOnHostReturn(): void {
+  watchHostReturns();
+  stopStores?.();
+  stopStores = hostBack.subscribe((hostId) => {
+    for (const [key, l] of Object.entries(useDirStore.getState().lists))
+      if (key.startsWith(`${hostId}\n`) && !l.loaded)
+        void useDirStore.getState().list(hostId, l.path);
+    for (const f of Object.values(useFilesStore.getState().files))
+      if (f.hostId === hostId && f.content === null)
+        void useFilesStore.getState().invalidate(hostId, f.path);
   });
 }
