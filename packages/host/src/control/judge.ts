@@ -29,6 +29,6 @@ export function registerJudge(app: FastifyInstance, kit: RouteKit, deps: JudgeDe
     const chatId = judged(callerChat(req));
     const restricted = daemon.permissionMode.restrictedNow(chatId);
     const held = (await callWebhooks(webhooks, 'subscriptions', chatId, {}, restricted)) as object;
-    return { ok: true, ...daemon.goals.reads.status(chatId), ...held };
+    return { ok: true, chatId, ...daemon.goals.reads.status(chatId), ...held };
   });
 }

@@ -18,18 +18,14 @@ const goal = (over: Partial<GoalView> = {}): GoalView => ({
 
 describe('the judge prompt', () => {
   it('names the goal and its items with their ids, and only that goal', () => {
-    const p = judgeSystemPrompt(goal(), 'chat_1');
+    const p = judgeSystemPrompt(goal());
     expect(p).toContain('ship it');
     expect(p).toContain('(id i1)');
   });
 
-  it('names the working chat, for the tools that read it', () => {
-    expect(judgeSystemPrompt(goal(), 'chat_42')).toContain('THE WORKING CHAT: chat_42');
-  });
-
   it('adds the goal’s own instructions after the guidance header', () => {
-    expect(judgeSystemPrompt(goal(), 'chat_1')).not.toContain('Be strict');
-    expect(judgeSystemPrompt(goal({ instructions: 'Be strict' }), 'chat_1')).toContain('Be strict');
+    expect(judgeSystemPrompt(goal())).not.toContain('Be strict');
+    expect(judgeSystemPrompt(goal({ instructions: 'Be strict' }))).toContain('Be strict');
   });
 
   it('puts the user’s global guidance before the goal’s', () => {
@@ -38,12 +34,12 @@ describe('the judge prompt', () => {
         'goal.judge.guidance': { text: 'Global rule', baseHash: 'x', editedAt: 0 },
       }),
     });
-    const p = judgeSystemPrompt(goal({ instructions: 'Goal rule' }), 'chat_1', store);
+    const p = judgeSystemPrompt(goal({ instructions: 'Goal rule' }), store);
     expect(p.indexOf('Global rule')).toBeLessThan(p.indexOf('Goal rule'));
   });
 
   it('speaks of no removed concept', () => {
-    const p = judgeSystemPrompt(goal(), 'chat_1');
+    const p = judgeSystemPrompt(goal());
     for (const gone of ['not_met', 'appeal', 'HISTORY FILE', 'stringency']) {
       expect(p).not.toContain(gone);
     }

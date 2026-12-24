@@ -46,15 +46,13 @@ const goal = {
 describe('a goal judge’s prompt', () => {
   it("carries the user's edit of the judge's text", () => {
     const store = storeWith({ 'goal.judge.scope': 'Judge only what the goals say. (edited)' });
-    expect(judgeSystemPrompt(goal, 'chat_1', store)).toContain(
-      'Judge only what the goals say. (edited)',
-    );
+    expect(judgeSystemPrompt(goal, store)).toContain('Judge only what the goals say. (edited)');
   });
 
   it('stops with an error naming the prompt when the edit lost a slot it needs', () => {
     const store = storeWith({ 'goal.judge.goals': 'No goals here.' });
-    expect(() => judgeSystemPrompt(goal, 'chat_1', store)).toThrow(PromptRenderError);
-    expect(() => judgeSystemPrompt(goal, 'chat_1', store)).toThrow(/goal\.judge\.goals/);
+    expect(() => judgeSystemPrompt(goal, store)).toThrow(PromptRenderError);
+    expect(() => judgeSystemPrompt(goal, store)).toThrow(/goal\.judge\.goals/);
   });
 });
 

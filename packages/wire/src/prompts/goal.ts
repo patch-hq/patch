@@ -72,19 +72,6 @@ Standing rules the user gave mid-chat ("plan first", "ask before X") are checkpo
     ],
   }),
   judge({
-    id: 'goal.judge.chat',
-    title: 'Judge: the working chat',
-    default: 'THE WORKING CHAT: {chatId}',
-    slots: [
-      {
-        name: 'chatId',
-        meaning:
-          "the working chat's id, which patch_peek, patch_history and patch_search_chats take",
-        required: true,
-      },
-    ],
-  }),
-  judge({
     id: 'goal.judge.statement',
     title: "Judge: the agent's last message",
     default: `THE AGENT'S LATEST MESSAGE (any blockers it states are given here):

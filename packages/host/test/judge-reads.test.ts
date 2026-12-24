@@ -134,6 +134,7 @@ describe('the tools a judge chat is offered', () => {
     });
     expect(asked).toEqual([['subscriptions', h.chatId]]);
     expect(res.json()).toMatchObject({
+      chatId: h.chatId,
       waitingOnUser: [],
       subscriptions: [{ description: 'a reply from the supplier' }],
     });
