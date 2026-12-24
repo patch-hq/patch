@@ -1,7 +1,14 @@
 import React from 'react';
 import { useFocusEffect } from 'expo-router';
 import { webhookPreset, type WebhookAddressView } from '@patch/wire/jobs';
-import { deviceCopy, jobsCopy, outbox, useOutboxVersion } from '@patch/client';
+import {
+  deviceCopy,
+  jobsCopy,
+  outbox,
+  useLoad,
+  useOutboxVersion,
+  type LoadView,
+} from '@patch/client';
 import { api } from '../api/rest';
 import type { ChangeEntry, QueueEntry } from '@patch/outbox';
 
@@ -33,8 +40,13 @@ const isJobChange = (e: QueueEntry): e is ChangeEntry =>
 /** The jobs held on the device, refreshed whenever the screen is focused. A failed refresh leaves them as they were. */
 export const refreshJobs = (): Promise<unknown> => Promise.resolve(jobsCopy().refresh());
 
-export function useJobs(): { jobs: JobRow[] | undefined; error: string | null } {
-  const copy = jobsCopy().use();
+export function useJobs(): {
+  jobs: JobRow[] | undefined;
+  error: string | null;
+  view: LoadView;
+  retry(): Promise<void>;
+} {
+  const copy = useLoad(jobsCopy());
   const version = useOutboxVersion();
   useFocusEffect(
     React.useCallback(() => {
@@ -48,7 +60,7 @@ export function useJobs(): { jobs: JobRow[] | undefined; error: string | null } 
         : withChanges(copy.value.jobs as JobRow[], outbox.list().filter(isJobChange)),
     [copy.value, version],
   );
-  return { jobs, error: copy.error };
+  return { jobs, error: copy.error, view: copy.view, retry: copy.retry };
 }
 
 const addressesCopy = () => deviceCopy('addresses', () => api.listAddresses());

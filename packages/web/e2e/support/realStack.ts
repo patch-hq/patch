@@ -184,6 +184,13 @@ export interface BadLink {
   down(): void;
   /** New sockets pass frames at once again. */
   heal(): void;
+  /** The same faults for the page's REST calls, whose path matches `only` (every `/api/` call when absent). A call left hanging stays hanging. */
+  readonly rest: {
+    slow(ms: number, only?: RegExp): void;
+    dead(only?: RegExp): void;
+    down(only?: RegExp): void;
+    heal(): void;
+  };
   /** Sockets dialled so far, and sockets this link closed. */
   readonly dials: number;
   readonly drops: number;
@@ -224,7 +231,23 @@ export async function badLink(page: Page): Promise<BadLink> {
     server.onClose(() => void ws.close());
   });
 
+  let rest: { mode: Mode; only: RegExp | undefined } = { mode: { kind: 'pass' }, only: undefined };
+  await page.route('**/api/**', async (route) => {
+    const { mode: m, only } = rest;
+    if (only && !only.test(new URL(route.request().url()).pathname)) return route.continue();
+    if (m.kind === 'dead') return;
+    if (m.kind === 'down') return route.abort('connectionfailed');
+    if (m.kind === 'slow') await new Promise((resolve) => setTimeout(resolve, m.ms));
+    return route.continue().catch(() => undefined);
+  });
+
   return {
+    rest: {
+      slow: (ms, only) => void (rest = { mode: { kind: 'slow', ms }, only }),
+      dead: (only) => void (rest = { mode: { kind: 'dead' }, only }),
+      down: (only) => void (rest = { mode: { kind: 'down' }, only }),
+      heal: () => void (rest = { mode: { kind: 'pass' }, only: undefined }),
+    },
     slow: (ms) => void (mode = { kind: 'slow', ms }),
     dead() {
       mode = { kind: 'dead' };

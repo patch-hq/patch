@@ -58,6 +58,25 @@
   color: var(--ink-3);
 }
 
+.load-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: auto;
+  padding: 28px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+.load-state button {
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .route-error {
   padding: 28px;
   color: var(--voice);
