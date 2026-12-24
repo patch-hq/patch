@@ -2430,7 +2430,7 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 404,
   },
   "33 POST /internal/artifact": {
-    "body": "{"error":"artifact_not_found","message":"file not found in the chat folder: x.html"}",
+    "body": "{"error":"artifact_not_found","message":"no file at <folder>/x.html"}",
     "status": 404,
   },
   "34 POST /internal/pad": {
@@ -2438,7 +2438,7 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 200,
   },
   "35 POST /internal/view_file": {
-    "body": "{"error":"view_file_not_found","message":"file not found in the chat folder: nope.png"}",
+    "body": "{"error":"view_file_not_found","message":"no file at <folder>/nope.png"}",
     "status": 404,
   },
   "36 POST /internal/link_file": {
