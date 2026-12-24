@@ -29,7 +29,7 @@ import { __getLastAlert, __clearLastAlert, __pressBack } from './stubs/react-nat
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
-import type { Job } from '@patch/wire/jobs';
+import type { Job, JobListEntry } from '@patch/wire/jobs';
 import { putSettings } from './testUtils/settingsFixtures';
 
 /** The one registered host these screens address (spec/03 § Host events). */
@@ -182,20 +182,29 @@ describe('JobEditor — create vs edit mode', () => {
     expect(findAllHost(r.root, byLabel('Delete')).length).toBe(1);
   });
 
-  // The server attaches the concurrency gate's live counts to every job it
-  // hands out (`withCounts` in packages/server/src/jobs/routes.ts), so the
-  // editor's parse has to be the response shape (JobWithCounts), not the
-  // stored one. Parsing `Job` here rejected EVERY job with "Unrecognized
-  // key(s) in object: 'inFlight', 'queued'".
-  it('loads a job that carries the server-attached inFlight/queued counts', async () => {
+  // The editor opens a row of the jobs list, so it takes every field the list adds.
+  const listed: Required<Omit<JobListEntry, keyof Job>> = {
+    inFlight: 2,
+    queued: 5,
+    latestRun: { ts: 1, status: 'ok' },
+    nextFireAt: 1_800_000_000_000,
+  };
+  it.each<Job['trigger']>([
+    { type: 'cron', expression: '0 21 * * *' },
+    { type: 'recurrence', rrule: 'FREQ=DAILY;BYHOUR=21;BYMINUTE=0', timezone: 'Europe/London' },
+  ])('opens, edits and saves a listed $type job', async (trigger) => {
     __setLocalSearchParams({ id: 'job-1' });
-    storedJob.mockResolvedValue({ ...baseJob, inFlight: 2, queued: 5 });
+    storedJob.mockResolvedValue({ ...baseJob, ...listed, trigger });
     const r = renderRN(<JobEditor />);
     await flush();
-    expect(__getLastAlert()).toBeNull();
-    expect(findHost(r.root, byTestId('job-name')).props.value).toBe('Nightly digest');
-    expect(findHost(r.root, byTestId('job-schedule-nl')).props.value).toBe('every day at 9pm');
-    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(0);
+    const name = findHost(r.root, byTestId('job-name'));
+    expect(name.props.value).toBe('Nightly digest');
+    actSync(() => name.props.onChangeText('Renamed'));
+    await actAsync(async () => {
+      findHost(r.root, byTestId('job-save')).props.onPress();
+      await flush();
+    });
+    expect(patchJobSpy.mock.calls[0]?.slice(0, 2)).toEqual(['job-1', { name: 'Renamed' }]);
   });
 
   it('prefills the natural-language schedule text via describeCron for a loaded cron job', async () => {
