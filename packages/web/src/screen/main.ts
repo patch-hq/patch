@@ -32,6 +32,8 @@ import {
   callTurns,
   chatArtifacts,
   groupForScreen,
+  inOrderOf,
+  type ScreenChats,
   lastSaid,
   threadItems,
   type ChatArtifact,
@@ -599,6 +601,8 @@ function syncArtifact(open: ChatArtifact | null): void {
   if (open && artifact?.url !== open.url) {
     artifact?.frame.remove();
     const frame = createContentFrame();
+    // Tells the page it is on a screen, whose bar already shows the time (http/content-shim.ts).
+    frame.name = 'patch-screen';
     boxEl.append(frame);
     artifact = { url: open.url, frame };
     loadArtifact(artifact);
@@ -832,11 +836,16 @@ function barProps(): BarProps {
   };
 }
 
+/** The chat list as last drawn, while it is open. */
+let chatsShown: ScreenChats | null = null;
+
 function choose(now: number): Choice {
   const timers = chooseView(state.pages, state.active, state.timers);
   const clock = (n: number) => clockText(new Date(n));
   const chatRows = listedRows(useChatStore.getState().chats);
-  const chats = groupForScreen(chatRows);
+  const fresh = groupForScreen(chatRows);
+  const chats = chatsShown ? inOrderOf(chatsShown, fresh) : fresh;
+  chatsShown = interactive && state.nav.at === 'chats' ? chats : null;
   const count = activeCount(chats);
   const voice = useVoiceStore.getState();
   const theme = document.documentElement.dataset['theme'];

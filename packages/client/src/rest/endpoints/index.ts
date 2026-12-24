@@ -9,6 +9,7 @@ import { glanceApi } from './glance.js';
 import { hostsApi } from './hosts.js';
 import { jobsApi } from './jobs.js';
 import { mediaApi } from './media.js';
+import { artifactsApi } from './artifacts.js';
 import { padsApi } from './pads.js';
 import { reportsApi } from './reports.js';
 import { settingsApi } from './settings.js';
@@ -25,6 +26,7 @@ export const api = {
   ...hostsApi,
   ...jobsApi,
   ...mediaApi,
+  ...artifactsApi,
   ...padsApi,
   ...reportsApi,
   ...settingsApi,
@@ -40,6 +42,7 @@ export type * from './files.js';
 export type * from './glance.js';
 export type * from './hosts.js';
 export type * from './jobs.js';
+export type * from './artifacts.js';
 export type * from './pads.js';
 export type * from './reports.js';
 export type * from './settings.js';

@@ -355,6 +355,24 @@ export default function Jobs(): React.ReactElement {
               </Text>
             </Pressable>
             <Pressable
+              onPress={() => router.push('/artifacts' as Href)}
+              testID="artifacts-open"
+              accessibilityRole="button"
+              accessibilityLabel="Artifacts"
+              style={{
+                paddingVertical: space.xs,
+                paddingHorizontal: space.sm,
+                marginRight: space.sm,
+                borderRadius: radii.radius,
+                borderWidth: 1,
+                borderColor: colors.divider,
+              }}
+            >
+              <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
+                Artifacts
+              </Text>
+            </Pressable>
+            <Pressable
               onPress={() => openEditor()}
               testID="job-new"
               accessibilityLabel="New job"

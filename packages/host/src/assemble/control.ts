@@ -55,8 +55,15 @@ export async function assembleControl(d: ControlDeps) {
   const { describeHost, folderRegistry, hostOps, components } = d;
   const { selfUpdate, claudeAccounts, remote, serverAsk, serverApiClient } = d;
   const { modelCatalog, accountService } = d.accounts;
-  const { jobs, webhooks, artifactPublisher, padClient, accountsClient, serverEventsClient } =
-    d.linked;
+  const {
+    jobs,
+    webhooks,
+    artifactPublisher,
+    artifactData,
+    padClient,
+    accountsClient,
+    serverEventsClient,
+  } = d.linked;
   const { spawnViaServer, peekFromServer, historyFromServer } = remote;
   const { sendToViaServer, stopViaServer, snoozeViaServer, callActionViaServer } = remote;
   const audioServer = d.audioServer;
@@ -144,6 +151,7 @@ export async function assembleControl(d: ControlDeps) {
     emitWire: emit,
     experimentalPhoneControl: () => settings.experimentalPhoneControl,
     publishArtifact: artifactPublisher.publish,
+    artifactData,
     padRequest: padClient.request,
     accountsRpc: accountsClient.request,
     serverApi: serverApiClient.request,

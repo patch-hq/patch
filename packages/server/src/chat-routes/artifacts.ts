@@ -5,7 +5,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { type ChatArtifactEvent } from '@patch/wire';
 import { isArchived, readArchived, setArchived } from '../artifact-archive.js';
-import { readArtifactStorage } from '../artifacts.js';
+import { MAX_DATA_BYTES } from '../artifact-live.js';
+import { artifactPublished, readArtifactStorage } from '../artifacts.js';
 import { authed, called } from '../http/authed.js';
 import type { RecordStore } from '../record-store.js';
 import { chatToChange, knownChat } from './shared.js';
@@ -14,7 +15,7 @@ import type { ChatRoutesDeps } from './index.js';
 const PAGE = 200;
 
 /** The newest `chat.artifact` per artifactId, read back a page at a time. */
-async function latestArtifacts(
+export async function latestArtifacts(
   records: RecordStore,
   chatId: string,
 ): Promise<Map<string, ChatArtifactEvent>> {
@@ -63,6 +64,12 @@ const ArchiveBody = z
   })
   .strict();
 
+const DataBody = z
+  .object({ data: z.union([z.record(z.unknown()), z.array(z.unknown())]) })
+  .strict()
+  // The host could not read the file: the chat is told, and the page keeps what it shows.
+  .or(z.object({ broken: z.string().min(1).max(1000) }).strict());
+
 export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
   app.get(
     '/api/chats/:id/artifacts',
@@ -97,6 +104,31 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
           .send({ error: 'artifact_not_found', artifactId: req.params.artifactId });
       }
       return reply.code(200).send(artifactRow(found));
+    }),
+  );
+
+  // The JSON file a page was published with, sent again by the host at each change.
+  app.put(
+    '/api/chats/:id/artifacts/:artifactId/data',
+    { bodyLimit: MAX_DATA_BYTES + 1024 },
+    called<{ Params: { id: string; artifactId: string } }>(async (req, reply, caller) => {
+      const { id, artifactId } = req.params;
+      const parsed = DataBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      if (!(await chatToChange(deps, req, reply, caller, id))) return reply;
+      if (
+        !/^[0-9a-f]{2,64}$/.test(artifactId) ||
+        !artifactPublished(deps.artifactsDir, id, artifactId)
+      ) {
+        return reply.code(404).send({ error: 'artifact_not_found', artifactId });
+      }
+      if ('broken' in parsed.data) {
+        await deps.live.dataBroken(id, artifactId, parsed.data.broken);
+        return reply.code(200).send({ ok: true });
+      }
+      return reply.code(200).send({ rev: deps.live.setData(id, artifactId, parsed.data.data) });
     }),
   );
 

@@ -3,7 +3,7 @@
 
 /** Field lists per kind. `id` fields form the ref's identity key, `data` fields
  *  ride along without identifying it. A trailing `?` marks an optional string.
- *  `home` says which subject a ref belongs to: itself, its chat, Jobs or Pads. */
+ *  `home` says which subject a ref belongs to: itself, its chat, Jobs, Pads or Artifacts. */
 export const KINDS = {
   chat: { id: ['chatId'], data: [], home: 'self' },
   newChat: { id: ['draft?'], data: ['folder?', 'host?', 'model?'], home: 'self' },
@@ -21,6 +21,8 @@ export const KINDS = {
   pads: { id: [], data: [], home: 'self' },
   pad: { id: ['padId'], data: [], home: 'pads' },
   newPad: { id: ['chatId?'], data: [], home: 'pads' },
+  artifacts: { id: [], data: ['tab?'], home: 'self' },
+  template: { id: ['templateId'], data: [], home: 'artifacts' },
   inbox: { id: [], data: [], home: 'self' },
   artifact: { id: ['chatId', 'artifactId'], data: [], home: 'chat' },
   view: { id: ['chatId', 'viewId'], data: [], home: 'chat' },
@@ -32,7 +34,7 @@ export const KINDS = {
   {
     id: readonly string[];
     data: readonly string[];
-    home: 'self' | 'chat' | 'jobs' | 'pads';
+    home: 'self' | 'chat' | 'jobs' | 'pads' | 'artifacts';
     dirtyAware?: true;
   }
 >;

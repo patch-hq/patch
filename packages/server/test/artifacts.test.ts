@@ -25,9 +25,9 @@ vi.mock('@patch/wire', async (load) => ({ ...(await load<object>()), MIN_SURFACE
 
 const PAGE = '<!doctype html><html><body><h1>hello artifact</h1></body></html>';
 
-/** The served page minus what the server injects: the storage shim and the artifact chrome. */
+/** The served page minus what the server injects: the storage shim, the live side and the artifact chrome. */
 const unshimmed = (html: string): string =>
-  html.replace(/(<script>\(function\(\)\{[\s\S]*?\}\)\(\);<\/script>){2}/, '');
+  html.replace(/(<script>\(function\(\)\{[\s\S]*?\}\)\(\);<\/script>){3}/, '');
 
 function publishRequest(
   over: Partial<Extract<WireEvent, { type: 'patch.artifact.publish_request' }>> = {},
@@ -1168,5 +1168,91 @@ describe('artifacts', () => {
         await built.app.close();
       }
     });
+
+    it('shows new data at once, and gives the agent a burst of taps as one message', async () => {
+      const { built, hostLink } = await makeApp();
+      try {
+        const page =
+          '<!doctype html><html><body><p id="o"></p><button id="tick">+</button><button id="step">Done</button>' +
+          '<script type="application/json" id="patch-actions">{"Step done":{"wake":true},"Ticked":{"wake":false}}</script>' +
+          '<script>window.opened=Math.random();var n=0,draw=function(){o.textContent=patch.data?patch.data.title:"none"};draw();' +
+          'patch.on("data",draw);tick.onclick=function(){n++;patch.state({ticked:n});patch.act("Ticked")};' +
+          'step.onclick=function(){patch.act("Step done",{step:"peel"})}</script></body></html>';
+        const res = await publish(hostLink, publishRequest({ html: page }));
+        await hostLink.emit({
+          type: 'chat.artifact',
+          chatId: 'c1',
+          artifactId: 'a1',
+          title: 'Dinner',
+          url: res.url!,
+          path: 'dinner.html',
+          ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+          updatedAt: 1,
+          seq: 1,
+        });
+        const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
+        const authorization = `Bearer ${await bearerFor(user)}`;
+        const setData = (data: unknown) =>
+          built.app.inject({
+            method: 'PUT',
+            url: '/api/chats/c1/artifacts/a1/data',
+            headers: { authorization },
+            payload: { data },
+          });
+        const told = () =>
+          hostLink.sent
+            .map((s) => s.event)
+            .filter((e) => e.type === 'chat.input')
+            .map((e) => (e as { message: string }).message);
+        expect((await setData({ title: 'Roast' })).json()).toEqual({ rev: 1 });
+        expect((await setData({ title: 'Roast' })).json()).toEqual({ rev: 1 });
+        expect((await setData('text')).statusCode).toBe(400);
+
+        await built.app.listen({ port: 0, host: '127.0.0.1' });
+        const port = (built.app.server.address() as AddressInfo).port;
+        const pw = await import('playwright');
+        const browser = await pw.chromium.launch();
+        try {
+          const pg = await browser.newPage();
+          await pg.goto(`http://127.0.0.1:${port}${await viewUrl(built, res.url!)}`);
+          const text = (t: string) =>
+            pg.waitForFunction(`document.querySelector('#o').textContent==='${t}'`, null, {
+              timeout: 5000,
+            });
+          await text('Roast');
+          const opened = await pg.evaluate('window.opened');
+          await setData({ title: 'Pie' });
+          await text('Pie');
+          expect(await pg.evaluate('window.opened')).toBe(opened);
+
+          // Ten ticks wake nobody.
+          for (let i = 0; i < 10; i++) await pg.click('#tick');
+          await pg.waitForTimeout(4500);
+          expect(told()).toEqual([]);
+
+          // Two steps, one of them done while the connection was down: one message, with the state.
+          await pg.click('#step');
+          await pg.context().setOffline(true);
+          await pg.click('#step');
+          expect(await pg.evaluate('patch.waiting')).toBeGreaterThan(0);
+          await pg.context().setOffline(false);
+          await vi.waitFor(() => expect(told()).toHaveLength(1), { timeout: 9000 });
+          const [said] = told();
+          expect(said).toMatch(/^\[Page\] "Dinner" \(dinner\.html\)/);
+          expect(said!.match(/Step done \{"step":"peel"\}/g)).toHaveLength(2);
+          expect(said).toContain('The page\'s state now: {"ticked":10}');
+
+          // What changed while nobody was listening is there when the connection is back.
+          await pg.context().setOffline(true);
+          await setData({ title: 'Soup' });
+          await pg.context().setOffline(false);
+          await text('Soup');
+        } finally {
+          await browser.close();
+        }
+      } finally {
+        await built.app.close();
+      }
+    }, 60_000);
   });
 });

@@ -78,9 +78,9 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_artifact",
-      "description": "Publish an HTML file from this chat's folder as a page the user can open — Patch's own Artifact tool. Use it whenever the answer is better as a page than as chat text (a report, a dashboard, a table, a rendered result): write the .html file, then publish it. Returns { artifactId, url, title }; the page appears as a card in the chat and opens in Patch's side panel. Republishing the SAME path replaces that page at the same URL, so iterate on one file instead of making new ones. path may be absolute or relative to the chat folder, but must resolve inside it (or inside the chat's own config dir); HTML only; 2 MB max.",
+      "description": "Publish an HTML file from this chat's folder as a page the user can open — Patch's own Artifact tool. Use it whenever the answer is better as a page than as chat text (a report, a dashboard, a table, a rendered result): write the .html file, then publish it. Returns { artifactId, url, title }; the page appears as a card in the chat and opens in Patch's side panel. Republishing the SAME path replaces that page at the same URL, so iterate on one file instead of making new ones. path may be absolute or relative to the chat folder, but must resolve inside it (or inside the chat's own config dir); HTML only; 2 MB max. For a page whose contents change, pass data: the path of a .json file beside it (an object or list, 1 MB max). The page reads patch.data and redraws in patch.on('data', fn); from then on just edit that file and every open copy updates, with no republish. To hear back, the page calls patch.state({...}) with what the user has set (kept quietly: you get the latest with the next message) and patch.act('Step done', detail) for an action. Declare its actions in the page as <script type=\"application/json\" id=\"patch-actions\">{\"Step done\":{\"wake\":true},\"Ingredient ticked\":{\"wake\":false}}</script>: only one with wake true starts you, as a [Page] message, and a quick run of them arrives as one.",
       "blurb": "Publishes an HTML file from the chat folder as a page you can open — the artifact appears as a card in the chat.",
-      "signature": "path: string, title?: string",
+      "signature": "path: string, title?: string, data?: string",
       "params": []
     },
     {
@@ -1083,6 +1083,27 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
           "description": "Chat whose call to move; defaults to this chat."
         }
       ]
+    },
+    {
+      "name": "patch_template_list",
+      "description": "List the artifact templates every chat shares, as { templateId, name, used, updatedAt }. A template is a finished page with example data. Look here before building a page of a kind that may have been made before.",
+      "blurb": "Lists the account's artifact templates.",
+      "signature": "(no params)",
+      "params": []
+    },
+    {
+      "name": "patch_template_save",
+      "description": "Keep a page as a template any chat can make artifacts from. path is the .html file, data its .json file: put what changes between uses in the data, with example data free of anything personal, and what stays the same in the page. Pass templateId to replace that template; without it a new one is made. Save one when the user asks for it.",
+      "blurb": "Keeps a page as a template any chat can use.",
+      "signature": "path: string, name: string, data?: string, templateId?: string",
+      "params": []
+    },
+    {
+      "name": "patch_template_use",
+      "description": "Copy a template into this chat's folder: its page to path (a new .html file) and its example data beside it, as a .json file of the same name. Returns { path, data }. To make an artifact from it, replace the example data with the real thing, then patch_artifact({ path, title, data }). To change the template itself, edit the copy and patch_template_save it with the same templateId.",
+      "blurb": "Copies a template's page and example data into the chat's folder.",
+      "signature": "templateId: string, path: string",
+      "params": []
     },
     {
       "name": "patch_tv_control",

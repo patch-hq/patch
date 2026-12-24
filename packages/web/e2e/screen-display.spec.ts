@@ -1322,6 +1322,34 @@ for (const [way, size] of [
   });
 }
 
+test('the chat list keeps its order while it is open, and is newest first when opened again', async ({
+  page,
+}) => {
+  const ago = Date.now() - 60_000;
+  const chats = Array.from({ length: 5 }, (_, i) => ({
+    ...chatOf(`c${i}`, `Chat ${i}`, 'running'),
+    lastUpdated: ago - i,
+  }));
+  const s = await open(page, { chats });
+  s.screen([], null);
+  await page.getByRole('button', { name: 'Chats' }).click();
+  const names = page.locator('.row .tt');
+  await expect(names).toHaveText(['Chat 0', 'Chat 1', 'Chat 2', 'Chat 3', 'Chat 4']);
+  s.account.push({
+    type: 'chat.state',
+    chatId: 'c3',
+    chatStatus: { state: 'running', since: Date.now(), message: 'Moved on' },
+    lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
+    permissionMode: 'default',
+  });
+  await expect(page.locator('.row').nth(3)).toContainText('Moved on');
+  await expect(names).toHaveText(['Chat 0', 'Chat 1', 'Chat 2', 'Chat 3', 'Chat 4']);
+  await page.getByRole('button', { name: 'Clock' }).click();
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await expect(names.first()).toHaveText('Chat 3');
+});
+
 test('the chat list stays where it was scrolled when a chat changes', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 1333 });
   const chats = Array.from({ length: 40 }, (_, i) => chatOf(`c${i}`, `Chat ${i}`, 'running'));

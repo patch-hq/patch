@@ -1,5 +1,7 @@
+import { join } from 'node:path';
 import { AccountsClient, ServerApiClient } from '../accountsClient.js';
 import { ACP_BACKEND_ID } from '../acpRegistry.js';
+import { ArtifactDataFollower } from '../artifactData.js';
 import { ArtifactAutoRepublisher, ArtifactPublisher } from '../artifacts.js';
 import { UnconfiguredWhisperBackend } from '../audio/whisper.js';
 import { RemoteJobsStore } from '../jobs-interface.js';
@@ -115,6 +117,12 @@ export function assembleLink(d: LinkDeps) {
     rootsOf: (chatId) => daemon.chatFileRoots(chatId),
     publish: artifactPublisher.publish,
     emitArtifact: (chatId, a) => daemon.chatEvents.artifact(chatId, a),
+    logger,
+  });
+  const artifactData = new ArtifactDataFollower({
+    file: join(patchHome, 'artifact-data.json'),
+    rootsOf: (chatId) => daemon.chatFileRoots(chatId),
+    serverApi: serverApiClient.request,
     logger,
   });
   // patch_pad_* (spec/14 § Pads): the same round trip, for design spaces.
@@ -290,6 +298,7 @@ export function assembleLink(d: LinkDeps) {
     webhooks,
     artifactPublisher,
     artifactAutoRepublisher,
+    artifactData,
     padClient,
     accountsClient,
     serverEventsClient,

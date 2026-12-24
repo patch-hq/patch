@@ -1,4 +1,4 @@
-// The sidebar's page links: Files, Inbox, Pads, Jobs, Settings. Shared by
+// The sidebar's page links: Files, Inbox, Pads, Artifacts, Jobs, Settings. Shared by
 // the regular and batch sidebar bodies. The page that is the focused group's subject gets the
 // `active` class with the accent-tint background (spec/14 § Sidebar §7).
 import { useExperimental } from '@patch/client';
@@ -66,6 +66,9 @@ export function SidebarNav(): JSX.Element {
         )}
         <NavRow to={{ kind: 'pads' }} testId="nav-pads">
           Pads
+        </NavRow>
+        <NavRow to={{ kind: 'artifacts' }} testId="nav-artifacts">
+          Artifacts
         </NavRow>
         <NavRow to={{ kind: 'jobs' }} testId="nav-jobs">
           Jobs
