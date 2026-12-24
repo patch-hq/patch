@@ -118,6 +118,7 @@ const ME = {
 const TOKEN = { token: 'tok-abc', sessionId: 'sess-9', audioUrl: '/audio/sess-9', expiresAt: 999 };
 
 let mic: FakeMic;
+let tokenAnswer: Record<string, unknown> = TOKEN;
 beforeEach(() => {
   mic = createFakeMic();
   useMicCapture(mic);
@@ -127,6 +128,7 @@ afterEach(() => useMicCapture(null));
 describe('audioSession', () => {
   beforeEach(() => {
     FakeWebSocket.instances = [];
+    tokenAnswer = TOKEN;
     // localStorage credential so the rest client attaches a bearer AND so the
     // session can read its surfaceId from the credential's own `surface_id`
     // claim (audioSession reads identity from the credential, not me.surface).
@@ -154,7 +156,7 @@ describe('audioSession', () => {
           // .strict {chatId, role, surfaceKind}).
           const body = JSON.parse(String(init?.body ?? '{}'));
           expect(body).toEqual({ chatId: 'c1', role: 'voice-note', surfaceKind: 'web' });
-          return new Response(JSON.stringify(TOKEN), { status: 200 });
+          return new Response(JSON.stringify(tokenAnswer), { status: 200 });
         }
         throw new Error(`unexpected fetch ${url}`);
       }),
@@ -273,6 +275,24 @@ describe('audioSession', () => {
       role: 'voice-note',
       token: 'tok-abc',
     });
+  });
+
+  it('asks to be resumable only when the token says the host settles words', async () => {
+    tokenAnswer = { ...TOKEN, resumable: true };
+    const asked = await open(noopCallbacks(), { resumable: true });
+    expect(JSON.parse(asked.ws.sent[0] as string).resumable).toBe(true);
+    expect(asked.session.resumable).toBe(true);
+    FakeWebSocket.instances = [];
+    tokenAnswer = TOKEN; // an older host: the token is silent
+    const old = await open(noopCallbacks(), { resumable: true });
+    expect('resumable' in JSON.parse(old.ws.sent[0] as string)).toBe(false);
+    expect(old.session.resumable).toBe(false);
+  });
+
+  it('does not ask when the surface did not mean to, whatever the token says', async () => {
+    tokenAnswer = { ...TOKEN, resumable: true };
+    const { ws } = await open(noopCallbacks());
+    expect('resumable' in JSON.parse(ws.sent[0] as string)).toBe(false);
   });
 
   it('the call it belongs to goes on the session_start frame', async () => {

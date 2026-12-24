@@ -20,10 +20,10 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * person did not type (`chat.input.source` kind `chat`, `fromApp`); a host restricts a webhook's run
  * unless its `job` source says `access`, and what a restricted chat sends or schedules says `restricted`;
  * a host holds no credential and asks the server for each one as it uses it (`credential.request`)
- * (all 21). A peer below the minimum is
+ * (all 21); a dictation host settles words for a surface that asks (`audio.dictation_confirmed`, 22). A peer below the minimum is
  * told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 21;
+export const WIRE_PROTOCOL_VERSION = 22;
 export const MIN_HOST_PROTOCOL = 20;
 export const MIN_SERVER_PROTOCOL = 21;
 /**

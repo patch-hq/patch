@@ -29,6 +29,8 @@ export const HOST_FINISH_TIMEOUT_MS = 10_000;
 
 export interface HostDictationDeps {
   logger: Logger;
+  /** The surface resumes from `audio.dictation_confirmed`. */
+  resumable?: boolean;
   sendAudio: (ev: AudioEvent) => void;
   live: LiveRecognizer;
   /** The host's accurate transcriber, read once per finished phrase. */
@@ -44,10 +46,16 @@ export class HostDictationSession implements DictationSession {
     sessionId: string,
     private readonly deps: HostDictationDeps,
   ) {
-    this.run = new DictationRun(sessionId, deps.logger, deps.sendAudio, {
-      name: 'host',
-      code: 'local_unavailable',
-    });
+    this.run = new DictationRun(
+      sessionId,
+      deps.logger,
+      deps.sendAudio,
+      {
+        name: 'host',
+        code: 'local_unavailable',
+      },
+      deps.resumable === true,
+    );
     this.ledger = new PhraseLedger({
       run: this.run,
       tidyWith: deps.accurate,

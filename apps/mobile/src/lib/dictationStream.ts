@@ -1,65 +1,92 @@
 // Stream engines — deepgram, elevenlabs, host (spec/07 § Dictation engines).
-// The host's stream gives the words as they are spoken, and the stop's final is the transcript only
-// while the stream stayed whole. Whatever is not whole — a socket that dropped, a host that could
-// not vouch for all the audio, a final that never came — is not redialled and not replayed: the
-// microphone carries on into the recording, the live words stop, and the stop reads the recording
-// once through the transcribe route. A host that refuses the session over its setup does the same,
-// and says its own reason (`liveWordsNotice` decides which is which).
+// The host's stream gives the words as they are spoken, and the stop's final is the transcript while the
+// stream stayed whole. When the socket drops, the live leg opens a new session and sends the audio from the last
+// words the host settled (`audio.dictation_confirmed`), so nothing before that is heard twice; with the link
+// down it waits for the link. What it cannot carry on — a host that cannot vouch for the audio, too much to send
+// again, a host that refuses the session over its setup — stops the live words (`liveWordsNotice` says which),
+// the microphone carries on into the recording, and the stop reads the recording from the settled mark through
+// the transcribe route, once.
 
+import { createLiveLeg, samplesFrom, usePresenceStore } from '@patch/client';
 import {
   LIVE_FINISH_TIMEOUT_MS,
   createCapture,
   withTimeout,
   type DictationHandle,
 } from './dictationCapture';
-import { failureText, liveWordsNotice, type SurfaceFailure } from '@patch/wire';
+import { failureText, liveWordsNotice, type SurfaceFailure, type VoiceFailure } from '@patch/wire';
 import { readingOf } from '@patch/wire/recording-pieces';
 import { readRecording } from './dictationWhisper';
-import { openNoteSocket, socketLost, type NoteFailure } from './dictationSocket';
+import { openNoteSocket, socketLost, type NoteFailure, type NoteSocket } from './dictationSocket';
+
+/** The app's link to the host: up now, and told when it comes back. */
+const appLink = {
+  isUp: (): boolean => usePresenceStore.getState().connection === 'connected',
+  onUp: (cb: () => void): (() => void) =>
+    usePresenceStore.subscribe((s, prev) => {
+      if (s.connection === 'connected' && prev.connection !== 'connected') cb();
+    }),
+};
 
 export function startStreamDictation(
   chatId: string,
   onPartial: (text: string) => void,
   onError: (failure: SurfaceFailure) => void,
-  onLiveLost: (notice: string) => void,
+  onLiveLost: (notice: string | null) => void,
   onFrame?: (pcm: Int16Array) => void,
 ): DictationHandle {
   let finished = false;
   let failed = false;
-  let lost: string | null = null;
-  let final: { resolve(text: string): void; reject(e: Error): void } | null = null;
 
   const capture = createCapture((message) => fail(message), onFrame);
 
-  // The microphone, or the host refusing the session (no key), cannot be read around: it is said.
+  // The microphone, or a socket that broke in a way no new session mends, is said and ends the dictation.
   function fail(failure: SurfaceFailure): void {
     if (finished || failed) return;
     failed = true;
-    socket.close();
+    leg.close();
     void capture.stop(false);
     onError(failure);
   }
 
-  function lose(f: NoteFailure): void {
-    if (lost !== null) return;
-    lost = f.failure ? failureText(f.failure) : f.message;
-    socket.close();
-    final?.reject(new Error(lost));
-    if (!finished) onLiveLost(liveWordsNotice(f.failure));
-  }
-
-  const socket = openNoteSocket(chatId, 'authoritative', {
-    onFrame: (frame) => {
-      if (frame.type === 'audio.transcript_partial') onPartial(frame.text);
-      else if (frame.type === 'audio.transcript_final') final?.resolve(frame.text);
+  const leg = createLiveLeg({
+    open: (frames) => {
+      // A host that does not settle words is not asked to carry on: a drop only stops the live words.
+      const carryOn = (): boolean => !socket.opened || socket.resumable;
+      const socket: NoteSocket = openNoteSocket(chatId, 'authoritative', {
+        onFrame: (frame) => {
+          if (frame.type === 'audio.transcript_partial') frames.onPartial(frame.text);
+          else if (frame.type === 'audio.transcript_final') frames.onFinal(frame.text);
+          else if (frame.type === 'audio.dictation_confirmed')
+            frames.onConfirmed(frame.samples, frame.text);
+        },
+        // A lost socket is carried on from; a host's answer or a socket that cannot be read only stops the live words.
+        onFail: (f: NoteFailure) => {
+          if (f.failure === undefined && !socketLost(f)) fail(f.message);
+          else frames.onLost(f, f.failure === undefined && carryOn());
+        },
+      });
+      return socket;
     },
-    // A host's answer or a lost socket only stops the live words; the recording carries on.
-    onFail: (f) => (f.failure !== undefined || socketLost(f) ? lose(f) : fail(f.message)),
+    audioFrom: (from) => samplesFrom(capture.chunks, from),
+    captured: () => capture.chunks.reduce((n, c) => n + c.length, 0),
+    link: appLink,
+    onWords: onPartial,
+    onStopped: (f) => {
+      const failure = f as NoteFailure | string;
+      if (finished) return;
+      if (typeof failure === 'string') onLiveLost(liveWordsNotice(undefined));
+      else onLiveLost(liveWordsNotice(failure.failure as VoiceFailure | undefined));
+      console.warn(
+        `[patch-voice] live words stopped: ${typeof failure === 'string' ? failure : failure.failure ? failureText(failure.failure) : failure.message}`,
+      );
+    },
+    onBack: () => {
+      if (!finished) onLiveLost(null);
+    },
   });
   void capture.open();
-  capture.attach((pcm) => {
-    if (lost === null) socket.send(pcm);
-  });
+  capture.attach((pcm) => leg.push(pcm));
 
   return {
     async finish(send) {
@@ -68,37 +95,28 @@ export function startStreamDictation(
       try {
         await capture.stop(send);
       } catch (e) {
-        socket.close();
+        leg.close();
         const clip = capture.clip();
         return send && clip instanceof Int16Array
           ? { kind: 'failed', reading: readingOf(clip), reason: (e as Error).message }
           : { kind: 'discarded' };
       }
       if (!send || failed) {
-        socket.close();
+        leg.close();
         return { kind: 'discarded' };
       }
       if (capture.chunks.length === 0) {
-        socket.close();
+        leg.close();
         return { kind: 'no-audio' };
       }
-      let live: string | null = null;
-      if (lost === null) {
-        try {
-          live = await withTimeout(
-            new Promise<string>((resolve, reject) => {
-              final = { resolve, reject };
-              socket.finish();
-            }),
-            LIVE_FINISH_TIMEOUT_MS,
-            'the live transcript',
-          );
-        } catch {
-          live = null;
-        }
-      }
-      socket.close();
-      return live === null ? readRecording(capture) : capture.outcome(live);
+      const result = await withTimeout(
+        leg.finish(LIVE_FINISH_TIMEOUT_MS),
+        LIVE_FINISH_TIMEOUT_MS + 1000,
+        'the live transcript',
+      ).catch(() => null);
+      leg.close();
+      if (result?.kind === 'text') return capture.outcome(result.text);
+      return readRecording(capture, result ?? undefined);
     },
   };
 }

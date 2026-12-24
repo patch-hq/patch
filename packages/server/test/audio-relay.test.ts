@@ -242,6 +242,56 @@ describe('audio relay: tunnelled over the host link', () => {
     client.close();
   });
 
+  it('refuses one frame over the audio limit, so a replay goes up in pieces; the pieces all arrive, in order', async () => {
+    const { sessionId, audioUrl } = await mintToken();
+    const tunnelled = (): number[] =>
+      hostLink.sent
+        .filter(
+          (s) =>
+            s.event.type === 'patch.audio_relay.frame' &&
+            (s.event as { sessionId: string }).sessionId === sessionId &&
+            (s.event as { binary: boolean }).binary,
+        )
+        .map((s) => Buffer.from((s.event as { data: string }).data, 'base64').readInt16LE(0));
+
+    // Three minutes of 16 kHz PCM16 in one frame is far over what an audio socket may carry.
+    const whole = new WebSocket(`${serverUrl}${audioUrl}`);
+    await waitOpen(whole);
+    const refused = waitCloseFrame(whole);
+    whole.send(Buffer.alloc(3 * 60 * 16000 * 2));
+    expect((await refused).reason).toMatch(/bytes allowed on an audio session/);
+    expect(tunnelled()).toEqual([]);
+
+    // The same audio in 40 ms pieces (what live audio sends) is carried whole and in order.
+    const second = await mintToken();
+    const client = new WebSocket(`${serverUrl}${second.audioUrl}`);
+    await waitOpen(client);
+    const pieces = (3 * 60 * 16000) / 640;
+    for (let i = 0; i < pieces; i++) {
+      const piece = new Int16Array(640);
+      piece[0] = i % 30000;
+      client.send(Buffer.from(piece.buffer));
+    }
+    await waitFor(
+      () =>
+        hostLink.sent.filter(
+          (s) =>
+            s.event.type === 'patch.audio_relay.frame' &&
+            (s.event as { sessionId: string }).sessionId === second.sessionId,
+        ).length >= pieces || undefined,
+      20000,
+    );
+    const heard = hostLink.sent
+      .filter(
+        (s) =>
+          s.event.type === 'patch.audio_relay.frame' &&
+          (s.event as { sessionId: string }).sessionId === second.sessionId,
+      )
+      .map((s) => Buffer.from((s.event as { data: string }).data, 'base64').readInt16LE(0));
+    expect(heard).toEqual(Array.from({ length: pieces }, (_, i) => i % 30000));
+    client.close();
+  });
+
   it("tells the surface host_unreachable when the host's local bridge fails (patch.audio_relay.error) — NO FALLBACK", async () => {
     const { sessionId, audioUrl } = await mintToken();
     const client = new WebSocket(`${serverUrl}${audioUrl}`);
