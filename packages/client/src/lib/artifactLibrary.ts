@@ -65,17 +65,16 @@ export function useArtifactList({
 
   const shown = answer?.ask === ask ? answer : whole ? kept : undefined;
   // While the server is asked about a new search, what is held is searched here.
-  const held = shown?.artifacts ?? (templateId === undefined ? answer?.artifacts : undefined);
+  const held = templateId === undefined ? (answer ?? kept)?.artifacts : undefined;
   const needle = q.trim().toLowerCase();
-  const artifacts = shown
-    ? shown.artifacts
-    : held?.filter((a) => a.title.toLowerCase().includes(needle));
-  const total = shown?.total ?? artifacts?.length ?? 0;
+  const artifacts = shown?.artifacts ?? held?.filter((a) => a.title.toLowerCase().includes(needle));
+  const total = shown?.total ?? 0;
   return {
     artifacts,
     total,
     error,
     more: () => {
+      // Not while the last one asked for is still on its way.
       if (shown && shown.total > shown.artifacts.length && shown.artifacts.length >= limit)
         setPage({ ask, limit: limit + PAGE });
     },

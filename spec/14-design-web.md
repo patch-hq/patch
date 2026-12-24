@@ -817,7 +817,7 @@ Tracking is held in memory, so after a host restart a page is tracked again from
 its next `patch_artifact` call.
 
 Live data. A page can draw a data file the agent edits, kept apart from the page:
-`patch_artifact({ path, data })` names a `.json` file (an object or an array, 512 KB
+`patch_artifact({ path, data })` names a `.json` file (an object or an array, 1 MB
 at most). The host follows the file, across restarts, and sends each change to the
 server (`PUT /api/chats/:id/artifacts/:artifactId/data`). A file that stays unreadable
 for five seconds is told to the chat once, and the page keeps what it had. Every page

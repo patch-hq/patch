@@ -1,0 +1,1 @@
+Keep a page as a template any chat can make artifacts from. path is the .html file, data its .json file: put what changes between uses in the data, with example data free of anything personal, and what stays the same in the page. Pass templateId to replace that template; without it a new one is made. Save one when the user asks for it.

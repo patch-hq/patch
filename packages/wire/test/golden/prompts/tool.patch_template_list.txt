@@ -1,0 +1,1 @@
+List the artifact templates every chat shares, as { templateId, name, used, updatedAt }. A template is a finished page with example data. Look here before building a page of a kind that may have been made before.
