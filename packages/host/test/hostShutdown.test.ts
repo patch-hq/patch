@@ -3,12 +3,21 @@ import { describe, expect, it, vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { installShutdown, type HostShutdownDeps } from '../src/hostShutdown.js';
 
-async function stopFor(updating: boolean): Promise<WireEvent[]> {
+async function stopFor(
+  updating: boolean,
+  steps: string[] = [],
+  close: () => Promise<void> = async () => undefined,
+): Promise<WireEvent[]> {
   const sent: WireEvent[] = [];
   const { shutdown } = installShutdown({
     hostId: 'h1',
     logger: { info: vi.fn(), error: vi.fn() } as never,
-    lifecycle: { close: async () => undefined } as never,
+    lifecycle: {
+      close: async () => {
+        await close();
+        steps.push('closed');
+      },
+    } as never,
     homeLock: { release: vi.fn() } as never,
     daemon: {
       beginShutdown: vi.fn(),
@@ -19,6 +28,7 @@ async function stopFor(updating: boolean): Promise<WireEvent[]> {
     updating: () => updating,
     stopHealth: vi.fn(),
     noteShutdown: vi.fn(),
+    noteFinished: () => steps.push('finished'),
     dispose: vi.fn(),
   } satisfies HostShutdownDeps);
   await shutdown();
@@ -36,5 +46,21 @@ describe('host shutdown', () => {
     expect(await stopFor(false)).toEqual([
       { type: 'host.restarting', hostId: 'h1', reason: 'restart' },
     ]);
+  });
+
+  it('marks the stop finished last, after everything has closed', async () => {
+    const steps: string[] = [];
+    await stopFor(false, steps);
+    expect(steps).toEqual(['closed', 'finished']);
+  });
+
+  it('does not mark it finished when a step fails', async () => {
+    const steps: string[] = [];
+    await expect(
+      stopFor(false, steps, async () => {
+        throw new Error('stuck');
+      }),
+    ).rejects.toThrow('stuck');
+    expect(steps).toEqual([]);
   });
 });

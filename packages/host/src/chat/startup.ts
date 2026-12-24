@@ -170,15 +170,22 @@ export class Startup {
         'hydrate: meta.json unreadable; chat not loaded (fix or remove the file, then restart the host)',
       );
     }
-    const live = all.filter(
-      (m) =>
-        metaHasLiveWork(m) ||
-        holding.has(m.chatId) ||
-        this.host.pending.hasScheduledWork(m.chatId) ||
-        anyLedgerOwes(chatDirOf(this.host.metaStore, m.chatId)),
-    );
+    const live = all.filter((m) => holding.has(m.chatId) || this.owesWork(m));
     this.host.liveChats.reset(live.map((m) => m.chatId));
     return live;
+  }
+
+  /**
+   * Does this chat hold work that must not be dropped: an owed message or turn, a snooze or a wake, a watch? The one
+   * question behind the live list's full scan and behind clean-up's removal of a chat that is not loaded. It reads the
+   * meta, the chat's directory and what is scheduled, and never opens the chat.
+   */
+  owesWork(meta: ChatMeta): boolean {
+    return (
+      metaHasLiveWork(meta) ||
+      this.host.pending.hasScheduledWork(meta.chatId) ||
+      anyLedgerOwes(chatDirOf(this.host.metaStore, meta.chatId))
+    );
   }
 
   /**
