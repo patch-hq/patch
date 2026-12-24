@@ -281,7 +281,6 @@ export function useSendPipeline({
     sendDraft,
     submit,
     busy,
-    linkDown,
     /** Greyed out, as opposed to held busy while something is under way. */
     looksInactive: sendDisabled && !busy,
     sendDisabled,
