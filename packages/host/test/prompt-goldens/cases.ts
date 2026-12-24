@@ -183,9 +183,10 @@ export function buildPromptGoldens(): Goldens {
 
   // --- Goal judge ----------------------------------------------------------------------------
   g['goal.judge.core.trust'] = promptStore.render('goal.judge.core', { tools: '' });
-  g['goal.judge.prompt'] = judgeSystemPrompt(GOAL);
+  g['goal.judge.prompt'] = judgeSystemPrompt(GOAL, 'chat_1');
   g['goal.judge.prompt.guidance'] = judgeSystemPrompt(
     { ...GOAL, instructions: 'Check the changelog file itself.' },
+    'chat_1',
     withGuidance,
   );
   g['goal.judge.verdict-tool'] = JSON.stringify(

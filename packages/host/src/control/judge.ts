@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { judgeRead, judgeSearch, judgeStatus } from '@patch/wire/control';
+import { judgeStatus } from '@patch/wire/control';
 import type { Daemon } from '../chatRunner.js';
 import { callerChat } from './caller.js';
 import { refuse } from './errors.js';
@@ -12,7 +12,7 @@ export interface JudgeDeps {
   webhooks: WebhooksClient;
 }
 
-/** The routes a goal's judge chat calls. Each acts on the chat the caller judges, found from the caller, never from the request. */
+/** The route only a goal's judge chat calls. It acts on the chat the caller judges, found from the caller, never from the request. */
 export function registerJudge(app: FastifyInstance, kit: RouteKit, deps: JudgeDeps): void {
   const { daemon, webhooks } = deps;
 
@@ -24,19 +24,6 @@ export function registerJudge(app: FastifyInstance, kit: RouteKit, deps: JudgeDe
     }
     return parent;
   };
-
-  kit.route(app, judgeSearch, ({ body, req }) => {
-    const judge = callerChat(req);
-    return { ok: true, ...daemon.goals.reads.search(judge, judged(judge), body.query) };
-  });
-
-  kit.route(app, judgeRead, ({ body, req }) => {
-    const judge = callerChat(req);
-    return {
-      ok: true,
-      ...daemon.goals.reads.read(judge, judged(judge), body.fromSeq, body.limit),
-    };
-  });
 
   kit.route(app, judgeStatus, async ({ req }) => {
     const chatId = judged(callerChat(req));

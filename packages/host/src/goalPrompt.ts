@@ -11,10 +11,14 @@ export function renderJudgedGoal(goal: GoalView): string {
 
 /**
  * What a judge chat is told each turn, from the goal as it stands: the instructions, the user's
- * guidance followed by this goal's own, and only this goal. Built per turn so an edit applies to
- * the next check.
+ * guidance followed by this goal's own, only this goal, and the chat it reads. Built per turn so
+ * an edit applies to the next check.
  */
-export function judgeSystemPrompt(goal: GoalView, store: PromptStore = prompts): string {
+export function judgeSystemPrompt(
+  goal: GoalView,
+  chatId: string,
+  store: PromptStore = prompts,
+): string {
   const guidance = [store.text('goal.judge.guidance').trim(), goal.instructions.trim()]
     .filter((g) => g !== '')
     .join('\n\n');
@@ -22,6 +26,7 @@ export function judgeSystemPrompt(goal: GoalView, store: PromptStore = prompts):
     store.render('goal.judge.core', { tools: '' }),
     ...(guidance === '' ? [] : [store.text('goal.judge.guidance-header'), guidance]),
     store.render('goal.judge.goals', { goals: renderJudgedGoal(goal) }),
+    store.render('goal.judge.chat', { chatId }),
     store.text('goal.judge.scope'),
     store.text('goal.judge.record'),
   ].join('\n\n');

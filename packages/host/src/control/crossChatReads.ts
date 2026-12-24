@@ -37,6 +37,7 @@ function peekLimit(raw: string | undefined): number {
 
 type ReadDeps = Pick<
   CrossChatDeps,
+  | 'daemon'
   | 'peekFromServer'
   | 'historyFromServer'
   | 'listAccountChats'
@@ -51,18 +52,28 @@ type ReadDeps = Pick<
  * view: a partial answer would read as the truth.
  */
 export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps: ReadDeps): void {
+  // A goal's judge reads its working chat with these same tools, within one check's allowance.
+  const charged = <T extends object>(caller: string, answer: T): T => {
+    const spent = deps.daemon.goals.reads.charge(caller, answer);
+    if (spent !== null) throw refuse(429, 'read_allowance_used', spent);
+    return answer;
+  };
+
   // patch_peek: the chat's entry and status, the latest slice of its record, and whether older entries exist.
   kit.route(app, peek, async ({ params, query, req }) => {
     const limit = peekLimit(query.limit);
-    return spoken(
-      await asked(
-        () =>
-          deps.peekFromServer({
-            sourceChatId: callerId(req),
-            targetChatId: params.id,
-            limit,
-          }),
-        relayFailure,
+    return charged(
+      callerId(req),
+      spoken(
+        await asked(
+          () =>
+            deps.peekFromServer({
+              sourceChatId: callerId(req),
+              targetChatId: params.id,
+              limit,
+            }),
+          relayFailure,
+        ),
       ),
     );
   });
@@ -71,16 +82,19 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
   kit.route(app, history, async ({ params, query, req }) => {
     const { id } = parse(history.params, params);
     const q = parse(history.query, query);
-    return spoken(
-      await asked(
-        () =>
-          deps.historyFromServer({
-            sourceChatId: callerId(req),
-            targetChatId: id,
-            ...(q.fromSeq !== undefined ? { fromSeq: q.fromSeq } : {}),
-            ...(q.limit !== undefined ? { limit: Math.min(PAGE_CAP, q.limit) } : {}),
-          }),
-        relayFailure,
+    return charged(
+      callerId(req),
+      spoken(
+        await asked(
+          () =>
+            deps.historyFromServer({
+              sourceChatId: callerId(req),
+              targetChatId: id,
+              ...(q.fromSeq !== undefined ? { fromSeq: q.fromSeq } : {}),
+              ...(q.limit !== undefined ? { limit: Math.min(PAGE_CAP, q.limit) } : {}),
+            }),
+          relayFailure,
+        ),
       ),
     );
   });
@@ -109,12 +123,15 @@ export function registerCrossChatReads(app: FastifyInstance, kit: RouteKit, deps
     );
     // The agent reads a found chat by chatId, and peek/history route to its owner themselves;
     // naming the machine would only invite it to reason about hosts.
-    return spoken({
-      ...answer,
-      results: (answer.results as Array<Record<string, unknown>>).map(
-        ({ hostId: _hostId, ...rest }) => rest,
-      ),
-    });
+    return charged(
+      callerChatId,
+      spoken({
+        ...answer,
+        results: (answer.results as Array<Record<string, unknown>>).map(
+          ({ hostId: _hostId, ...rest }) => rest,
+        ),
+      }),
+    );
   });
 
   // patch_host_log: a host's daemon log, found by host or by the chat on it, read by the server.

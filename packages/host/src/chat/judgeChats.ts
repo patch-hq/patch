@@ -85,7 +85,7 @@ export class JudgeChats {
     const parent = this.host.delegates.parentOf(chatId)!;
     const set = this.host.chatState.get(parent)?.goalSet;
     const goal = set === null || set === undefined ? undefined : currentGoal(set);
-    return goal?.id === judge.goalId ? judgeSystemPrompt(goal) : undefined;
+    return goal?.id === judge.goalId ? judgeSystemPrompt(goal, parent) : undefined;
   }
 
   /** What a judge chat's run is limited to, or nothing for any other chat. */
