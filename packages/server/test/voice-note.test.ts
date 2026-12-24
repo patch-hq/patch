@@ -347,6 +347,25 @@ describe('POST /api/voice/note', () => {
     }
   });
 
+  it('gives the agent no turn when nothing was said and nothing was typed', async () => {
+    const { built, hostLink, jwt } = await makeApp();
+    hostLink.transcript = '   ';
+    try {
+      const body = multipartBody({ chatId: 'c1', audio: Buffer.from('x') });
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/note',
+        headers: { ...authed(jwt), ...body.headers },
+        payload: body.payload,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ ok: true, transcript: '', text: '' });
+      expect(hostLink.sent.filter((s) => s.event.type === 'chat.input')).toEqual([]);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('detects a .wav upload as the wav format', async () => {
     const { built, hostLink, jwt } = await makeApp();
     try {
