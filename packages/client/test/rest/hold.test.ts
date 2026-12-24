@@ -84,7 +84,8 @@ describe('which failures are no answer', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
-  it("a request that ran out its own ceiling is the caller's, not sent again", async () => {
+  it("a request that ran out its own ceiling got no answer: it goes once more, then is the caller's", async () => {
+    const off = linkSuspect.subscribe(() => linkProven.emit());
     fetchMock.mockImplementation(
       (_url: string, init: RequestInit) =>
         new Promise((_resolve, reject) =>
@@ -92,14 +93,15 @@ describe('which failures are no answer', () => {
         ),
     );
     await expect(request('/api/x', { timeoutMs: 20 })).rejects.toThrow('no answer within');
-    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    off();
   });
 
   it('a bad request is held only while the link is down, and fails once the link answers', async () => {
     const off = linkSuspect.subscribe(() => linkProven.emit());
     fetchMock.mockRejectedValue(new TypeError('Invalid URL'));
     await expect(request('/api/x')).rejects.toThrow('Invalid URL');
-    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     off();
   });
 });
@@ -138,11 +140,30 @@ describe('a request with no answer', () => {
     off();
   });
 
-  it('fails to the caller, without going again, when the link proves to be working', async () => {
+  it('goes once more when the link proves to be working, and fails to the caller if that is lost too', async () => {
     const off = linkSuspect.subscribe(() => linkProven.emit());
-    fetchMock.mockResolvedValue(new Response('<html>504</html>', { status: 504 }));
+    fetchMock.mockImplementation(async () => new Response('<html>504</html>', { status: 504 }));
     await expect(request('/api/x')).rejects.toMatchObject({ status: 504 });
-    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    off();
+  });
+
+  it('is not failed by a frame that left the server before the link broke', async () => {
+    // The old link's last frame reads as proof; the request sent on it is lost, and only then is the loss seen.
+    const suspicions = vi.fn();
+    const off = linkSuspect.subscribe(() => {
+      suspicions();
+      if (suspicions.mock.calls.length === 1) linkProven.emit();
+      else link('reconnecting');
+    });
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(answer({ ok: true }));
+    const done = request('/api/x');
+    await vi.waitFor(() => expect(suspicions).toHaveBeenCalledTimes(2));
+    link('connected');
+    await expect(done).resolves.toEqual({ ok: true });
     off();
   });
 
