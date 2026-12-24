@@ -2,7 +2,7 @@
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 /** How long the server has to answer a heartbeat or a greeting: a round trip of 8s still passes. */
 export const ANSWER_LIMIT_MS = 12_000;
-/** The same for a dial, and for a socket whose pages of history are still arriving: a frame on a thin link takes time. */
+/** The same for a dial, and for a debt that begins while pages of history are still to arrive: a frame on a thin link takes time. */
 export const PATIENT_LIMIT_MS = 30_000;
 /** A frame sent into a link that was asked less than this long ago adds no heartbeat of its own. */
 export const PROBE_GAP_MS = 2_000;
@@ -15,7 +15,6 @@ export const PROBE_GAP_MS = 2_000;
 export class Liveness {
   private beat: ReturnType<typeof setInterval> | null = null;
   private deadline: ReturnType<typeof setTimeout> | null = null;
-  private owedSince = 0;
   private lastOwedAt = 0;
   private limit = ANSWER_LIMIT_MS;
   private queued = Infinity;
@@ -25,7 +24,7 @@ export class Liveness {
       beat(): void;
       /** Bytes this surface has sent that the OS has not yet taken. */
       queued(): number;
-      /** Pages the surface asked for, or the server owes it, are still arriving. */
+      /** Pages the surface asked for, or the feed owes it, have not all arrived. */
       waiting(): boolean;
       dead(): void;
       /** Something owed was answered. */
@@ -33,14 +32,17 @@ export class Liveness {
     },
   ) {}
 
-  /** An answer is now owed within `limit`; one already owed keeps its own deadline. */
-  owe(limit = ANSWER_LIMIT_MS): void {
+  /**
+   * An answer is now owed; one already owed keeps its own deadline. The answer to a heartbeat queues behind a page
+   * still on its way, and a frame cannot be seen arriving, so a debt that begins while pages are owed has the longer
+   * limit. Pages asked for after it began do not lengthen it: a link that has died is asked for pages too.
+   */
+  owe(limit?: number): void {
     this.lastOwedAt = Date.now();
     if (this.deadline !== null) return;
-    this.owedSince = this.lastOwedAt;
-    this.limit = limit;
+    this.limit = limit ?? (this.link.waiting() ? PATIENT_LIMIT_MS : ANSWER_LIMIT_MS);
     this.queued = Infinity;
-    this.deadline = setTimeout(() => this.expired(), limit);
+    this.deadline = setTimeout(() => this.expired(), this.limit);
   }
 
   /** Nothing is owed and the link was last asked long enough ago to ask again. */
@@ -67,18 +69,16 @@ export class Liveness {
     this.beat = null;
   }
 
-  /** Late is not dead while this surface's own send queue is draining, or pages are still arriving. */
+  /** Late is not dead while this surface's own send queue is draining. */
   private expired(): void {
     const queued = this.link.queued();
     const draining = queued > 0 && queued < this.queued;
     this.queued = queued;
-    const allowed = this.link.waiting() ? Math.max(this.limit, PATIENT_LIMIT_MS) : this.limit;
-    const wait = draining ? this.limit : this.owedSince + allowed - Date.now();
-    if (wait <= 0) {
-      this.deadline = null;
-      this.link.dead();
+    if (draining) {
+      this.deadline = setTimeout(() => this.expired(), this.limit);
       return;
     }
-    this.deadline = setTimeout(() => this.expired(), wait);
+    this.deadline = null;
+    this.link.dead();
   }
 }

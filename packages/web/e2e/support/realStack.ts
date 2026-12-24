@@ -13,6 +13,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Page, WebSocketRoute } from '@playwright/test';
 import type { WireEvent } from '@patch/wire';
 import { startHarness, type E2EHarness } from '../../../server/test/e2e/harness.js';
 
@@ -36,9 +37,9 @@ export interface RealStack {
   /** A fresh surface credential for a browser (one per device). */
   credential(surfaceId: string): Promise<string>;
   /** Make the chat the server's record holds, with `count` assistant entries `e0`..`e<count-1>`. */
-  seedChat(chatId: string, count: number, name?: string): Promise<void>;
+  seedChat(chatId: string, count: number, name?: string, bytes?: number): Promise<void>;
   /** Entries the host reports from `fromSeq` on, as a running turn would. */
-  say(chatId: string, fromSeq: number, count: number): void;
+  say(chatId: string, fromSeq: number, count: number, bytes?: number): void;
   close(): Promise<void>;
 }
 
@@ -73,12 +74,12 @@ export async function startRealStack(): Promise<RealStack> {
     await new Promise((r) => setTimeout(r, 200));
   }
 
-  const message = (chatId: string, seq: number): WireEvent =>
+  const message = (chatId: string, seq: number, bytes = 0): WireEvent =>
     ({
       type: 'chat.message',
       chatId,
       role: 'assistant',
-      content: entryText(seq),
+      content: bytes > 0 ? `${entryText(seq)} ${'x'.repeat(bytes)}` : entryText(seq),
       seq,
     }) as WireEvent;
 
@@ -86,7 +87,7 @@ export async function startRealStack(): Promise<RealStack> {
     harness,
     appUrl,
     credential: (surfaceId) => harness.mintSurface(surfaceId),
-    async seedChat(chatId, count, name = chatId) {
+    async seedChat(chatId, count, name = chatId, bytes = 0) {
       harness.link.send({
         type: 'chat.spawned',
         chatId,
@@ -106,7 +107,7 @@ export async function startRealStack(): Promise<RealStack> {
         preview: '',
         folder: harness.folder,
       } as WireEvent);
-      for (let seq = 0; seq < count; seq++) harness.link.send(message(chatId, seq));
+      for (let seq = 0; seq < count; seq++) harness.link.send(message(chatId, seq, bytes));
       // The server has committed the last entry once a surface can read it.
       let probe = await harness.connectSurface(`seed-probe-${chatId}`);
       let probes = 0;
@@ -157,12 +158,103 @@ export async function startRealStack(): Promise<RealStack> {
         await probe.close();
       }
     },
-    say(chatId, fromSeq, count) {
-      for (let i = 0; i < count; i++) harness.link.send(message(chatId, fromSeq + i));
+    say(chatId, fromSeq, count, bytes = 0) {
+      for (let i = 0; i < count; i++) harness.link.send(message(chatId, fromSeq + i, bytes));
     },
     async close() {
       vite.kill('SIGTERM');
       await harness.close();
     },
   };
+}
+
+/**
+ * A link between a page and its server that goes wrong. Install it before the page opens its socket; it passes
+ * frames through until told otherwise. `dead` leaves a socket reading OPEN with nothing crossing it, either way,
+ * until it is closed: healing does not revive it, as a half-open connection stays dead.
+ */
+export interface BadLink {
+  /** Every frame, either way, arrives this much later, in order. */
+  slow(ms: number): void;
+  /** Open sockets stop passing frames and read OPEN; so does every socket dialled until `heal`. */
+  dead(): void;
+  /** Each socket is closed this long after it opens. */
+  drop(everyMs: number): void;
+  /** Open sockets are closed and every dial is closed at once. */
+  down(): void;
+  /** New sockets pass frames at once again. */
+  heal(): void;
+  /** Sockets dialled so far, and sockets this link closed. */
+  readonly dials: number;
+  readonly drops: number;
+}
+
+type Mode = { kind: 'pass' } | { kind: 'slow'; ms: number } | { kind: 'dead' } | { kind: 'down' };
+
+export async function badLink(page: Page): Promise<BadLink> {
+  let mode: Mode = { kind: 'pass' };
+  let dropEvery: number | null = null;
+  const open = new Set<{ ws: WebSocketRoute; dead: boolean }>();
+  const link = { dials: 0, drops: 0 };
+  const latency = (): number => (mode.kind === 'slow' ? mode.ms : 0);
+  const cut = (ws: WebSocketRoute): void => {
+    link.drops++;
+    void ws.close({ code: 1011, reason: 'bad link' });
+  };
+
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    link.dials++;
+    if (mode.kind === 'down') return cut(ws);
+    const held = { ws, dead: mode.kind === 'dead' };
+    open.add(held);
+    ws.onClose(() => open.delete(held));
+    if (dropEvery !== null) setTimeout(() => cut(ws), dropEvery).unref();
+    if (held.dead) return;
+    const server = ws.connectToServer();
+    const lane = (to: (message: string | Buffer) => void) => {
+      let last: Promise<unknown> = Promise.resolve();
+      return (message: string | Buffer): void => {
+        if (held.dead) return;
+        const ready = new Promise((resolve) => setTimeout(resolve, latency()));
+        last = last.then(() => ready).then(() => !held.dead && to(message));
+      };
+    };
+    ws.onMessage(lane((m) => server.send(m)));
+    server.onMessage(lane((m) => ws.send(m)));
+    server.onClose(() => void ws.close());
+  });
+
+  return {
+    slow: (ms) => void (mode = { kind: 'slow', ms }),
+    dead() {
+      mode = { kind: 'dead' };
+      for (const held of open) held.dead = true;
+    },
+    drop: (everyMs) => void (dropEvery = everyMs),
+    down() {
+      mode = { kind: 'down' };
+      for (const { ws } of [...open]) cut(ws);
+    },
+    heal() {
+      mode = { kind: 'pass' };
+      dropEvery = null;
+    },
+    get dials() {
+      return link.dials;
+    },
+    get drops() {
+      return link.drops;
+    },
+  };
+}
+
+/** The composer stays shut while no provider account is connected; the real stack has none, so the page is told it has one. */
+export async function withAccountConnected(page: Page): Promise<void> {
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const res = await route.fetch();
+    const state = (await res.json()) as { shared: { secrets: Record<string, unknown> } };
+    state.shared.secrets['claude'] = [{ id: 'a1', label: 'Default', connected: true }];
+    await route.fulfill({ response: res, json: state });
+  });
 }

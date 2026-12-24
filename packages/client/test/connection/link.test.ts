@@ -124,7 +124,7 @@ describe('a frame the server owes an answer to', () => {
     expect(h.states.at(-1)).toBe('connected');
   });
 
-  it('while pages are still arriving the link has the patient limit, not the answer limit', () => {
+  it('a debt that begins while pages are still to arrive has the patient limit, and one that began before them does not', () => {
     const h = harness();
     const socket = h.greeted();
     h.conn.history.forward('chat-1');
@@ -132,6 +132,13 @@ describe('a frame the server owes an answer to', () => {
     expect(dropped(socket)).toBe(false);
     vi.advanceTimersByTime(PATIENT_LIMIT_MS - ANSWER_LIMIT_MS);
     expect(dropped(socket)).toBe(true);
+
+    const early = harness();
+    const first = early.greeted();
+    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+    early.conn.history.forward('chat-1');
+    vi.advanceTimersByTime(ANSWER_LIMIT_MS);
+    expect(dropped(first)).toBe(true);
   });
 
   it('a send queue that is draining is a live link, and one that is stuck is not', () => {
