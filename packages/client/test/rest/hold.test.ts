@@ -6,7 +6,13 @@ import {
   usePresenceStore,
   type CredentialPlatform,
 } from '../../src/index.js';
-import { isNotReached, linkProven, linkSuspect, noAnswer } from '../../src/rest/hold.js';
+import {
+  isNotReached,
+  linkProven,
+  linkSuspect,
+  noAnswer,
+  untilConnected,
+} from '../../src/rest/hold.js';
 import { platformBase } from '../memory.js';
 
 const credential: CredentialPlatform = {
@@ -182,6 +188,12 @@ describe('a request with no answer', () => {
     const stop = new AbortController();
     stop.abort(new Error('gone'));
     await expect(request('/api/x', { signal: stop.signal })).rejects.toThrow();
+  });
+
+  it('a caller that has already given up does not wait for the link', async () => {
+    link('reconnecting');
+    const gone = AbortSignal.abort(new Error('gone'));
+    await expect(untilConnected(gone)).rejects.toThrow('gone');
   });
 
   it('is still an error when the server answers with one', async () => {
