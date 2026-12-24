@@ -881,11 +881,20 @@ test('an artifact published before the part of the chat that is loaded still has
     messages: { c1: [{ role: 'assistant', content: 'Turn the potatoes.' }] },
   });
   const url = '/api/chats/c1/artifact/a1';
-  const made = { artifactId: 'a1', title: 'Christmas plan', path: 'plan.html', url, seq: 1 };
+  const ref = { kind: 'artifact', chatId: 'c1', artifactId: 'a1' };
+  const made = { artifactId: 'a1', title: 'Christmas plan', path: 'plan.html', url, ref, seq: 1 };
   await page.route('**/api/chats/c1/artifacts', (r) =>
     r.fulfill({
       json: {
         artifacts: [
+          {
+            ...made,
+            artifactId: 'pad-p1',
+            title: 'A Pad',
+            url: '/pads/p1',
+            ref: { kind: 'pad', padId: 'p1' },
+            updatedAt: 3,
+          },
           { ...made, updatedAt: 2 },
           { ...made, artifactId: 'a0', title: 'Old' },
         ],
@@ -899,6 +908,7 @@ test('an artifact published before the part of the chat that is loaded still has
   s.screen([], null);
   await page.getByRole('button', { name: 'Chats' }).click();
   await page.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByRole('button', { name: 'A Pad' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Christmas plan' }).click();
   await expect(
     page.frameLocator('iframe[title="Christmas plan"]').getByText('The plan'),
