@@ -20,17 +20,18 @@ const live: CallRecord = {
 
 function relay(path: string, onRingEnded?: (r: CallRecord) => void) {
   const sent: WireEvent[] = [];
+  const toHost: Array<{ hostId: string; event: WireEvent }> = [];
   const error = vi.fn();
   const r = new CallRelay({
     ...(onRingEnded ? { onRingEnded } : {}),
     logger: { error, warn: vi.fn(), info: vi.fn() } as never,
     sendToAll: (e) => sent.push(e),
     onMissed: () => undefined,
-    sendToHost: () => true,
+    sendToHost: (hostId, _surfaceId, event) => toHost.push({ hostId, event }) > 0,
     hostOfChat: async () => 'host-1',
     path,
   });
-  return { r, sent, error };
+  return { r, sent, toHost, error };
 }
 
 const callSet = (r: CallRelay) => r.snapshot();
@@ -48,6 +49,22 @@ describe('call records across a server restart', () => {
     // The host states its records again: they replace what was kept.
     after.fromHost('host-1', { type: 'call.set', records: [live] });
     expect(callSet(after)).toMatchObject({ records: [{ state: 'live', rev: 4 }] });
+  });
+
+  it('a host that missed its release is told the call moved, not that it never came', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'patch-calls-')), 'calls.json');
+    const before = relay(path).r;
+    before.fromHost('host-1', { type: 'call.set', records: [live] });
+    before.moved({ ...live, chatId: 'chat-2', rev: 5 }, 'host-2', 'Garden');
+
+    const { r, toHost } = relay(path);
+    r.fromHost('host-1', { type: 'call.set', records: [live] });
+    expect(toHost).toEqual([
+      {
+        hostId: 'host-1',
+        event: { type: 'call.release', callId: 'call-1', toName: 'another chat' },
+      },
+    ]);
   });
 
   it('a call that ended before the restart stays ended', () => {

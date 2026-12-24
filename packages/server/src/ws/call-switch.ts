@@ -43,7 +43,7 @@ interface ChatFacts {
 
 export interface CallSwitcherDeps {
   logger: Logger;
-  calls: Pick<CallRelay, 'find' | 'moved' | 'takeBegins' | 'takeEnds' | 'release' | 'records'>;
+  calls: Pick<CallRelay, 'find' | 'moved' | 'takeBegins' | 'takeEnds' | 'giveUp' | 'records'>;
   chat(chatId: string): Promise<ChatFacts | undefined>;
   isOnline(hostId: string): boolean;
   /** Whether the host is recent enough to take a call and let one go. */
@@ -51,6 +51,8 @@ export interface CallSwitcherDeps {
   /** Whether the host is recent enough to restrict a note it is handed. */
   restricts(hostId: string): boolean;
   gate: Pick<ReachGate, 'mayReach'>;
+  /** Whether the host has said what it can do since this server started. */
+  hostDescribed(hostId: string): boolean;
   hostLabel(hostId: string): string;
   refuseAway: RefuseAway;
   sendToHost(hostId: string, event: WireEvent): boolean;
@@ -190,6 +192,12 @@ export class CallSwitcher {
       return refused('host_offline', `${message}, so the call stays where it is.`);
     }
     for (const hostId of new Set([target.hostId, from.hostId])) {
+      if (!d.hostDescribed(hostId)) {
+        return refused(
+          'host_starting',
+          `${d.hostLabel(hostId)} is still connecting, so the call stays where it is. Try again in a moment.`,
+        );
+      }
       if (!d.callMoves(hostId)) {
         return refused(
           'host_too_old',
@@ -245,7 +253,7 @@ export class CallSwitcher {
         now.surfaceId !== from.record.surfaceId ||
         (now.state === 'paused') !== (from.record.state === 'paused')
       ) {
-        d.calls.release(target.hostId, callId);
+        d.calls.giveUp(target.hostId, callId);
         return now === undefined
           ? { moved: false, none: true }
           : refused(
@@ -296,7 +304,7 @@ export class CallSwitcher {
           });
         const timer = setTimeout(() => {
           // It may have taken the call and its answer been lost: it must not go on running it too.
-          if (d.calls.find({ callId })?.hostId !== hostId) d.calls.release(hostId, callId);
+          if (d.calls.find({ callId })?.hostId !== hostId) d.calls.giveUp(hostId, callId);
           fail(`${d.hostLabel(hostId)} did not answer, so the call stays where it is.`);
         }, d.takeTimeoutMs ?? CALL_TAKE_TIMEOUT_MS);
         this.takes.set(key, done);
@@ -341,6 +349,10 @@ export class CallSwitcher {
         ok: false,
         error: { code: 'host_offline', message: `${d.refuseAway(on.hostId).message}.` },
       });
+    }
+    if (!d.hostDescribed(on.hostId)) {
+      const message = `${d.hostLabel(on.hostId)} is still connecting. Try again in a moment.`;
+      return answer({ ok: false, error: { code: 'host_starting', message } });
     }
     if (!d.callMoves(on.hostId)) {
       const message = `Patch on ${d.hostLabel(on.hostId)} needs updating first.`;

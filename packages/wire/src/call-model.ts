@@ -242,6 +242,8 @@ export const CallReleaseEvent = z
     type: z.literal('call.release'),
     callId: z.string().min(1),
     toName: z.string().min(1),
+    /** The host took the call and the move was then given up: the call never came to it. */
+    abandoned: z.boolean().optional(),
   })
   .strict();
 export type CallReleaseEvent = z.infer<typeof CallReleaseEvent>;
