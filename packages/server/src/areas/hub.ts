@@ -190,7 +190,7 @@ export function buildHubArea(
       roster: core.store.roster,
       ingest: hostIngest,
       composerDrafts: drafts.composerDrafts,
-      onUserInput: artifacts.sendPendingPads,
+      onUserInput: artifacts.sendPending,
       onChatOpened: (chatId) => notifications.needsYou.opened(chatId),
       viewPosition: drafts.viewPosition,
       listView: drafts.listView,

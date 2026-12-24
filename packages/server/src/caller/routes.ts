@@ -168,6 +168,10 @@ export const ROUTES = {
   'GET /api/chats/:id/artifacts/:artifactId': ['account'],
   'POST /api/chats/:id/artifacts/archive': ['account', 'host'],
   'OPTIONS /api/chats/:chatId/artifact/:artifactId/storage': 'public',
+  'GET /api/chats/:chatId/artifact/:artifactId/live': 'public',
+  'POST /api/chats/:chatId/artifact/:artifactId/ui': 'public',
+  'OPTIONS /api/chats/:chatId/artifact/:artifactId/ui': 'public',
+  'PUT /api/chats/:id/artifacts/:artifactId/data': ['account', 'host'],
 
   // Voice, timers and hardware
   'POST /api/timers': ['account', 'device'],

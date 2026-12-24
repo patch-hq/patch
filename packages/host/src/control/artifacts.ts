@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, resolve, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { ServerApiRpc } from '../accountsClient.js';
+import { readArtifactData, type ArtifactDataFollower } from '../artifactData.js';
 import {
   ArtifactNotFoundError,
   artifactIdFor,
@@ -32,6 +33,8 @@ export interface ArtifactsDeps {
   daemon: Daemon;
   /** Hands a page to the server, which owns the public origin, and resolves with the URL it is served from. */
   publishArtifact: PublishArtifact;
+  /** Sends a page the data file it was published with, at each change. */
+  artifactData: Pick<ArtifactDataFollower, 'follow'>;
   /** Pad create/update/reply/list over the server link. */
   padRequest: PadRequest;
   /** One REST call to the server over the link; the artifact list and archive state live there. */
@@ -92,12 +95,14 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   };
 
   // patch_artifact: the file is read here (the agent runs here), the server owns the public origin.
-  kit.route(app, artifact, async ({ body: { path, title }, req }) => {
+  kit.route(app, artifact, async ({ body: { path, title, data }, req }) => {
     const callerChatId = callerChat(req);
     const { folder, extraRoots } = fileRoots(callerChatId);
     let source: ReturnType<typeof readArtifactSource>;
+    let live: ReturnType<typeof readArtifactData> | undefined;
     try {
       source = readArtifactSource(folder, path, extraRoots);
+      if (data !== undefined) live = readArtifactData({ folder, extraRoots }, data);
     } catch (err) {
       throw fileFailure('artifact_not_found', err);
     }
@@ -115,6 +120,10 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
           html: toDocument(html, resolvedTitle),
         })
       ).url;
+      if (live) {
+        const { absPath } = live;
+        await deps.artifactData.follow({ chatId: callerChatId, artifactId, absPath }, live.data);
+      }
     } catch (err) {
       throw refuse(502, 'artifact_publish_failed', err);
     }

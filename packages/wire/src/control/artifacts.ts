@@ -42,6 +42,8 @@ const ArtifactBody = z
   .object({
     path: z.string().min(1),
     title: z.string().min(1).optional(),
+    /** The JSON file the page shows, followed from here on. */
+    data: z.string().min(1).optional(),
   })
   .strict();
 
