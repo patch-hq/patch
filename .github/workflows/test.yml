@@ -9,18 +9,16 @@
 #   push to main  the release gate: everything above for every package, plus
 #                 the slow layers no PR waits on: the browser layer in shards
 #                 and the desktop app's first run on a Mac (desktop-first-run.yml).
-#                 release.yml publishes a commit only when this run is green,
-#                 so a failure here stops the release, not the merges.
+#                 release.yml calls this workflow for each push to main and
+#                 builds alongside it, and publishes only when this run is
+#                 green, so a failure here stops the release, not the merges.
 #
 # PRs merge as soon as their own check is green, with no merge queue: a queue
 # re-ran the full gate once per PR and could build only three at a time, so a
-# busy day backed up for hours. Main is tested instead. Runs on main queue
-# behind each other: one runs, and of the pushes that land meanwhile only the
-# newest waits, so one run covers every PR merged while the last one ran.
-# Overlapping them was tried (24 Dec): on a busy spell four main runs and the
-# PR runs queued about 60 jobs for 20 runners and every run slowed. release.yml
-# starts from each green run and builds the newest tested commit.
-# A red main stops releases until a fix lands (deploy.md: who fixes it).
+# busy day backed up for hours. Main is tested instead, inside its release run
+# (release.yml § concurrency: one at a time, the newest waiting push covers
+# every PR merged meanwhile). A red main stops releases until a fix lands
+# (deploy.md: who fixes it).
 #
 # scripts/ci-plan.mjs decides the slices: the browser shards first, one for the
 # cheap layers, one or more for each big suite, one for the remaining packages.
@@ -32,15 +30,14 @@ name: test
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push to a PR makes the older run pointless, so it is cancelled. Main
-# is never cancelled mid-run; a waiting push is replaced by a newer one.
+# A newer push to a PR makes the older run pointless, so it is cancelled. Every
+# other run has a group of its own; main's runs are ordered by release.yml.
 concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -225,13 +222,13 @@ jobs:
     if: github.repository == 'patch-hq/patch' && github.event_name != 'pull_request'
     uses: ./.github/workflows/desktop-first-run.yml
 
-  # The one check that branch protection and release.yml look at: green only
-  # when every job it needs is, the first run counting on main alone. It agrees
-  # with the run's own conclusion, which is what starts release.yml. Reports on
-  # forks too, where the plan is skipped, so it is failed rather than absent there.
+  # The one check branch protection looks at: green only when the plan and every
+  # slice are. Reports on forks too, where the plan is skipped, so it is failed
+  # rather than absent there. In a release run (workflow_call) the tests job's
+  # own result already fails when any job here does, so this needs no runner there.
   tests:
-    needs: [plan, verify, tv, first-run, root-install]
-    if: always()
+    needs: [plan, verify, tv, root-install]
+    if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - run: |
@@ -239,5 +236,3 @@ jobs:
           test "${{ needs.verify.result }}" = success || { echo "verify: ${{ needs.verify.result }}" >&2; exit 1; }
           test "${{ needs.tv.result }}" = success || { echo "tv: ${{ needs.tv.result }}" >&2; exit 1; }
           test "${{ needs.root-install.result }}" = success || { echo "root-install: ${{ needs.root-install.result }}" >&2; exit 1; }
-          expected=${{ github.event_name == 'pull_request' && 'skipped' || 'success' }}
-          test "${{ needs.first-run.result }}" = "$expected" || { echo "first-run: ${{ needs.first-run.result }}" >&2; exit 1; }

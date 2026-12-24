@@ -99,20 +99,20 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     // server (src/self-update.ts) — the same installer a self-hoster runs.
     const workflow = read('.github/workflows/release.yml');
     // Nothing is published unless every surface built and this commit's test
-    // run (test.yml) passed; the tests are not re-run here, they run alongside...
+    // run (test.yml) passed; the tests run alongside the builds, in this workflow...
     expect(workflow).toMatch(
-      /needs:\s+\[\s*gate,\s+server,\s+proof,\s+host,\s+mac,\s+mac-sign,\s+mac-verify,\s+linux-desktop,\s+android,\s+tv,\s+mobile-update,?\s*\]/,
+      /needs:\s+\[\s*tests,\s+server,\s+proof,\s+host,\s+mac,\s+mac-sign,\s+mac-verify,\s+linux-desktop,\s+android,\s+tv,\s+mobile-update,?\s*\]/,
     );
-    // The commit is tagged before anything is built, and a failed upload keeps the tag.
-    expect(workflow).toMatch(
-      /\n  gate:\n[\s\S]*?git push origin "\$RELEASE_SHA:refs\/tags\/dev-[\s\S]*?\n  server:/,
+    // The commit is tagged as it lands (tag.yml), and a failed upload keeps the tag.
+    expect(read('.github/workflows/tag.yml')).toMatch(
+      /git push origin "\$GITHUB_SHA:refs\/tags\/dev-/,
     );
     expect(workflow).not.toMatch(/--cleanup-tag/);
     // `proof` updates the previous release to this one; the relay goes live only once it has.
     expect(workflow).toMatch(
       /\n  proof:\n[\s\S]*?uses: \.\/\.github\/workflows\/update-proof\.yml/,
     );
-    expect(workflow).toMatch(/\n  relay:\n[^\n]*\n    needs: \[gate, proof\]/);
+    expect(workflow).toMatch(/\n  relay:\n[^\n]*\n    needs: \[tests, proof\]/);
     expect(workflow).not.toMatch(/PATCH_BROWSER_SHARD/);
     // The first-run screenshots are an artifact for reading a failed run, never a release file.
     expect(workflow).not.toMatch(/merge-multiple: true/);
@@ -121,13 +121,16 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
     // ...the cheap layers and the reachable unit suites on every PR, and the full
     // gate with the desktop first run on every push to main, behind one required
     // check. There is no merge queue: PRs merge on their own check, and main's
-    // run gates the release.
+    // run, inside the release, gates it.
     expect(tests).toMatch(/pull_request:/);
-    expect(tests).toMatch(/^\s*push:\n\s*branches: \[main\]/m);
+    expect(tests).toMatch(/^\s*workflow_call:/m);
+    expect(tests).not.toMatch(/^\s*push:/m);
+    expect(workflow).toMatch(/\n  tests:\n[\s\S]*?uses: \.\/\.github\/workflows\/test\.yml/);
+    expect(workflow).toMatch(/^\s*push:\n\s*branches: \[main\]/m);
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --all/);
     expect(tests).toMatch(/node scripts\/ci-plan\.mjs --base/);
     expect(tests).toMatch(
-      /\n  tests:\n[\s\S]*?needs: \[plan, verify, tv, first-run, root-install\]/,
+      /\n  tests:\n[\s\S]*?needs: \[plan, verify, tv, root-install\]\n    if: always\(\) && github\.event_name == 'pull_request'/,
     );
     expect(tests).toMatch(/uses: \.\/\.github\/workflows\/desktop-first-run\.yml/);
     // A main slice that fails runs once more at once; green then files an issue, never silence.
@@ -135,12 +138,8 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
       /gate && exit 0\n\s*\[ "\$GITHUB_EVENT_NAME" = push \] \|\| exit 1\n[\s\S]*?\n\s*gate\n/,
     );
     expect(tests).toMatch(/gh issue create --title "\$TITLE"/);
-    // Main's runs queue rather than cancel: each green one starts a release.
+    // Main's runs queue rather than cancel, as part of a release that is never cancelled.
     expect(tests).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
-    // The release starts from each green test run on main (workflow_run), so it
-    // only ever builds a commit whose tests passed, and never waits on a run.
-    expect(workflow).toMatch(/workflow_run\.conclusion == 'success'/);
-    expect(workflow).toMatch(/workflow_run\.head_branch == 'main'/);
     expect(workflow).toMatch(/cancel-in-progress: false/);
     // Merging and failure handling live outside the repository (deploy.md): no
     // workflow here merges PRs, re-queues them or reports failures.
