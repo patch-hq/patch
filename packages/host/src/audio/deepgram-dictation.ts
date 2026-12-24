@@ -44,7 +44,6 @@ interface DeepgramResult {
   duration: number;
   is_final?: boolean;
   speech_final?: boolean;
-  from_finalize?: boolean;
   channel?: { alternatives?: Array<{ transcript?: string }> };
 }
 
@@ -72,8 +71,10 @@ export class DeepgramDictationSession implements DictationSession {
   private openWaiter: (() => void) | null = null;
   /** Restarts the quiet deadline of the wait in progress. */
   private progress: (() => void) | null = null;
-  /** Audio fed when the flush was asked for: what Deepgram has answered for once it says it flushed. */
-  private askedAt = 0;
+  /** CloseStream has been sent: the close that follows is the end of the stream, not a failure. */
+  private closing = false;
+  /** Deepgram said it processed everything sent: its Metadata message, or a normal close after CloseStream. */
+  private processedAll = false;
 
   constructor(
     sessionId: string,
@@ -99,7 +100,10 @@ export class DeepgramDictationSession implements DictationSession {
     // Closed while the key was on its way.
     if (this.run.dead) return;
     if (key === undefined) {
-      this.fail('The account has no Deepgram key. Add it in Settings → Connected services.');
+      this.fail(
+        'The account has no Deepgram key. Add it in Settings → Connected services.',
+        'voice_key_missing',
+      );
       return;
     }
     // Accepted: the mic is live from here, and audio is held until the stream
@@ -139,6 +143,7 @@ export class DeepgramDictationSession implements DictationSession {
         return;
       }
       if (msg.type === 'Results') this.onResult(msg as DeepgramResult);
+      else if (msg.type === 'Metadata' && this.closing) this.streamEnded(true);
     });
     ws.on('unexpected-response', (_req, res) => {
       this.fail(refusalFrom('Deepgram', res.statusCode ?? 0, '').message);
@@ -146,8 +151,12 @@ export class DeepgramDictationSession implements DictationSession {
     ws.on('error', (err: Error) => this.fail(`Deepgram connection failed: ${err.message}`));
     ws.on('close', (code: number, reason: Buffer) => {
       this.open = false;
-      this.finalizeWaiter?.();
       this.openWaiter?.();
+      if (this.closing && code === 1000) {
+        this.streamEnded(true);
+        return;
+      }
+      this.finalizeWaiter?.();
       this.fail(
         `Deepgram closed the connection (${code}${reason.length ? `: ${String(reason)}` : ''})`,
       );
@@ -184,15 +193,18 @@ export class DeepgramDictationSession implements DictationSession {
         return;
       }
     }
+    // CloseStream is the documented end: Deepgram processes what it still holds, sends the last
+    // results, then its Metadata and closes. A Finalize may go unanswered when little audio is left.
     await this.waitFor(
       (done) => {
         this.finalizeWaiter = done;
-        this.askedAt = this.run.fed;
-        this.ws!.send(JSON.stringify({ type: 'Finalize' }));
+        this.closing = true;
+        this.ws!.send(JSON.stringify({ type: 'CloseStream' }));
       },
       () => (this.finalizeWaiter = null),
     );
     if (this.run.failed) return;
+    if (this.processedAll) this.run.answered(this.run.fed);
     // Anything Deepgram had not finalised by now is still what was heard.
     if (this.ledger.interim) {
       // The words run to the end of the audio. The phrase's stretch has to
@@ -241,7 +253,6 @@ export class DeepgramDictationSession implements DictationSession {
   private onResult(r: DeepgramResult): void {
     this.progress?.();
     if (r.is_final) this.run.answered(Math.round((r.start + r.duration) * SAMPLE_RATE));
-    if (r.from_finalize) this.run.answered(this.askedAt);
     const transcript = (r.channel?.alternatives?.[0]?.transcript ?? '').trim();
     if (r.is_final) {
       if (transcript) {
@@ -256,14 +267,21 @@ export class DeepgramDictationSession implements DictationSession {
       this.ledger.interim = transcript;
     }
     this.ledger.emit();
-    if (r.from_finalize) this.finalizeWaiter?.();
   }
 
-  private fail(message: string): void {
+  private streamEnded(processedAll: boolean): void {
+    this.processedAll ||= processedAll;
+    this.finalizeWaiter?.();
+  }
+
+  private fail(
+    message: string,
+    code: 'deepgram_unavailable' | 'voice_key_missing' = 'deepgram_unavailable',
+  ): void {
     const failed = this.run.fail(
       {
         type: 'audio.error',
-        code: 'deepgram_unavailable',
+        code,
         message: `Live dictation failed: ${message}`,
         sessionId: this.run.sessionId,
       },
@@ -278,7 +296,7 @@ export class DeepgramDictationSession implements DictationSession {
     if (!this.run.end()) return;
     this.finalizeWaiter?.();
     const ws = this.ws;
-    if (ws && this.open) {
+    if (ws && this.open && !this.closing) {
       try {
         ws.send(JSON.stringify({ type: 'CloseStream' }));
       } catch {

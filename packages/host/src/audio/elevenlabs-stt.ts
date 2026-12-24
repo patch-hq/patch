@@ -113,7 +113,7 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
     private readonly handlers: {
       onText: (text: string) => void;
       /** `restartable`: Scribe ended this session itself; a new one may be opened. */
-      onError: (message: string, restartable?: boolean) => void;
+      onError: (message: string, restartable?: boolean, keyMissing?: boolean) => void;
     },
   ) {}
 
@@ -146,7 +146,11 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
     // Closed while the key was on its way.
     if (this.closed || this.failed) return;
     if (key === undefined) {
-      this.fail('The account has no ElevenLabs key. Set it in Settings → Connected services.');
+      this.fail(
+        'The account has no ElevenLabs key. Set it in Settings → Connected services.',
+        false,
+        true,
+      );
       return;
     }
     const params = new URLSearchParams({
@@ -405,7 +409,7 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
     this.handlers.onText(text);
   }
 
-  private fail(message: string, restartable = false): void {
+  private fail(message: string, restartable = false, keyMissing = false): void {
     if (this.closed || this.failed) return;
     this.failed = true;
     if (this.paceTimer) clearTimeout(this.paceTimer);
@@ -415,7 +419,7 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
     // A failed or restarted session must not leave its socket open.
     this.ws?.close();
     this.deps.logger.error({ err: message }, 'scribe-realtime');
-    this.handlers.onError(message, restartable);
+    this.handlers.onError(message, restartable, keyMissing);
   }
 
   close(): void {

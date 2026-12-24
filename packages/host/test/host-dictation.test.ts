@@ -153,7 +153,7 @@ describe('HostDictationSession', () => {
     t.l.emit({ type: 'error', message: 'model would not load' });
     await t.session.finish();
     expect(t.errors()).toHaveLength(1);
-    expect(t.errors()[0]).toMatchObject({ code: 'whisper_unavailable' });
+    expect(t.errors()[0]).toMatchObject({ code: 'local_unavailable' });
     expect(t.finals()).toEqual([]);
   });
 

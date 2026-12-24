@@ -115,6 +115,31 @@ describe('ElevenLabs dictation', () => {
     s.close();
   });
 
+  test.each(['insufficient_audio_activity', 'commit_throttled'])(
+    'a commit with nothing left to commit is answered with %s: that is the end, not a shortfall',
+    async (answer) => {
+      const fake = await fakeScribe();
+      open.push(fake);
+      const { s, events } = session(fake, 'xi-key', 150);
+      s.start();
+      s.onMicFrame(new Int16Array(1600).fill(1000));
+      const sock = await fake.socket();
+      await until(() => fake.chunks.length === 1, 'audio chunk');
+      sock.send(JSON.stringify({ message_type: 'committed_transcript', text: 'all of it' }));
+      await until(
+        () => events.some((e) => e.type === 'audio.transcript_partial'),
+        'committed text',
+      );
+      sock.on('message', () => sock.send(JSON.stringify({ message_type: answer })));
+      await s.finish();
+      expect(events.some((e) => e.type === 'audio.error')).toBe(false);
+      expect(events.find((e) => e.type === 'audio.transcript_final')).toMatchObject({
+        text: 'all of it',
+      });
+      s.close();
+    },
+  );
+
   test('a stream that keeps being closed with no mic audio gives up and ends the session', async () => {
     const fake = await fakeScribe();
     open.push(fake);
@@ -238,7 +263,7 @@ describe('ElevenLabs dictation', () => {
     s.start();
     await until(() => events.some((e) => e.type === 'audio.error'), 'error');
     expect(events.find((e) => e.type === 'audio.error')).toMatchObject({
-      code: 'elevenlabs_unavailable',
+      code: 'voice_key_missing',
     });
   });
 });

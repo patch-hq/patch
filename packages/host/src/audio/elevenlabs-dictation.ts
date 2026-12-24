@@ -80,10 +80,10 @@ export class ElevenLabsDictationSession implements DictationSession {
         onText: (text) => {
           if (stream === this.stream) this.run.partial(this.joined(text));
         },
-        onError: (m, restartable) => {
+        onError: (m, restartable, keyMissing) => {
           if (stream !== this.stream) return;
           if (restartable && this.restarts < MAX_RESTARTS) this.restart(stream, m);
-          else this.fail(m);
+          else this.fail(m, keyMissing);
         },
       },
     );
@@ -130,12 +130,12 @@ export class ElevenLabsDictationSession implements DictationSession {
     this.run.final(this.joined(this.stream.text()));
   }
 
-  private fail(message: string): void {
+  private fail(message: string, keyMissing = false): void {
     const limit = providerLimitFrom('elevenlabs', { text: message });
     const failed = this.run.fail(
       audioErrorFor(
         limit ? new ProviderLimitError(limit) : undefined,
-        'elevenlabs_unavailable',
+        keyMissing ? 'voice_key_missing' : 'elevenlabs_unavailable',
         `Live dictation failed: ${message}`,
         this.run.sessionId,
       ),

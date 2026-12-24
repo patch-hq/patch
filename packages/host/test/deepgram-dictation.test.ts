@@ -63,7 +63,6 @@ function result(
     duration: number;
     isFinal?: boolean;
     speechFinal?: boolean;
-    fromFinalize?: boolean;
   },
 ): string {
   return JSON.stringify({
@@ -72,10 +71,21 @@ function result(
     duration: o.duration,
     is_final: o.isFinal ?? false,
     speech_final: o.speechFinal ?? false,
-    ...(o.fromFinalize ? { from_finalize: true } : {}),
     channel: { alternatives: [{ transcript }] },
   });
 }
+
+/** What Deepgram does for CloseStream: the last results it holds, then its Metadata, then a normal close. */
+function endStream(sock: WsSocket, tail: string[] = []): void {
+  for (const t of tail) sock.send(t);
+  sock.send(JSON.stringify({ type: 'Metadata', duration: 0 }));
+  sock.close(1000);
+}
+const onCloseStream =
+  (tail: string[] = []) =>
+  (sock: WsSocket, msg: { type: string }): void => {
+    if (msg.type === 'CloseStream') endStream(sock, tail);
+  };
 
 const tick = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
 async function until(cond: () => boolean, what: string): Promise<void> {
@@ -161,18 +171,9 @@ describe('Deepgram dictation — the live words are the transcript', () => {
 
   test('finishing flushes Deepgram and answers with the whole dictation, nothing re-transcribed', async () => {
     const { dg, audio, session } = await open({
-      onControl: (sock, msg) => {
-        if (msg.type === 'Finalize') {
-          sock.send(
-            result('and some bread', {
-              start: 1.2,
-              duration: 1,
-              isFinal: true,
-              fromFinalize: true,
-            }),
-          );
-        }
-      },
+      onControl: onCloseStream([
+        result('and some bread', { start: 1.2, duration: 1, isFinal: true }),
+      ]),
     });
     const sock = await dg.socket();
     session.onMicFrame(new Int16Array(640));
@@ -180,11 +181,11 @@ describe('Deepgram dictation — the live words are the transcript', () => {
     sock.send(result('and some', { start: 1.2, duration: 0.5 }));
     await until(() => partials(audio).length === 2, 'partials');
     await session.finish();
-    expect(dg.received.control).toContain('Finalize');
+    expect(dg.received.control).toContain('CloseStream');
     expect(finals(audio)).toEqual(['buy oat milk and some bread']);
   });
 
-  test('a flush Deepgram never answers fails the dictation; it is never answered as a complete final', async () => {
+  test('a stream Deepgram never ends fails the dictation; it is never answered as a complete final', async () => {
     const { dg, audio, session } = await open({
       deps: { finalizeQuietMs: 150 },
     });
@@ -215,6 +216,21 @@ describe('Deepgram dictation — the live words are the transcript', () => {
     // Nothing more is said for a failed session — no final that looks like success.
     await session.finish();
     expect(finals(audio)).toEqual([]);
+  });
+
+  test('a missing key is told apart from Deepgram being down: voice_key_missing, not deepgram_unavailable', async () => {
+    const audio: AudioEvent[] = [];
+    const session = new DeepgramDictationSession('s1', {
+      logger,
+      apiKey: () => undefined,
+      sendAudio: (e) => audio.push(e),
+    });
+    cleanup.push(async () => session.close());
+    session.start();
+    await until(() => audio.some((e) => e.type === 'audio.error'), 'an error');
+    expect(audio.find((e) => e.type === 'audio.error')).toMatchObject({
+      code: 'voice_key_missing',
+    });
   });
 
   test('Deepgram closing mid-dictation is a failure, not a quiet end', async () => {
@@ -252,13 +268,7 @@ describe('Deepgram dictation — tidy-up with Whisper as it goes', () => {
     });
     const { dg, audio, session } = await open({
       tidyWith: w,
-      onControl: (sock, msg) => {
-        if (msg.type === 'Finalize') {
-          sock.send(
-            result('and sum bread', { start: 0, duration: 1, isFinal: true, fromFinalize: true }),
-          );
-        }
-      },
+      onControl: onCloseStream([result('and sum bread', { start: 0, duration: 1, isFinal: true })]),
     });
     await dg.socket();
     session.onMicFrame(new Int16Array(ONE_SECOND));
@@ -268,8 +278,8 @@ describe('Deepgram dictation — tidy-up with Whisper as it goes', () => {
 
   test('words Deepgram never finalised are inside the audio Whisper hears at the finish', async () => {
     const w = whisper(async () => 'Buy oat milk and bread.');
-    // Finalize answers with nothing: the tail is only ever an interim.
-    const { dg, session } = await open({ tidyWith: w });
+    // The stream ends with nothing more: the tail is only ever an interim.
+    const { dg, session } = await open({ tidyWith: w, onControl: onCloseStream() });
     const sock = await dg.socket();
     session.onMicFrame(new Int16Array(4 * ONE_SECOND));
     await until(() => dg.received.binary === 1, 'audio at Deepgram');
@@ -289,13 +299,7 @@ describe('Deepgram dictation — tidy-up with Whisper as it goes', () => {
     });
     const { dg, audio, session } = await open({
       tidyWith: w,
-      onControl: (sock, msg) => {
-        if (msg.type === 'Finalize') {
-          sock.send(
-            result('and sum bread', { start: 0, duration: 1, isFinal: true, fromFinalize: true }),
-          );
-        }
-      },
+      onControl: onCloseStream([result('and sum bread', { start: 0, duration: 1, isFinal: true })]),
     });
     await dg.socket();
     session.onMicFrame(new Int16Array(ONE_SECOND));
@@ -344,7 +348,7 @@ const wordOf = (n: number): string => `w${n}`;
 
 /**
  * Deepgram working through what it was sent at `paceMs` a word: each finished 0.4 s window is a
- * final result carrying the word its samples encode, and a flush is answered after the backlog.
+ * final result carrying the word its samples encode, and the end of the stream is answered after the backlog.
  */
 function slowDeepgram(paceMs: number) {
   const received: number[] = [];
@@ -371,10 +375,7 @@ function slowDeepgram(paceMs: number) {
         return;
       }
       working = false;
-      if (flushing)
-        sock!.send(
-          result('', { start: done * 0.4, duration: 0.1, isFinal: true, fromFinalize: true }),
-        );
+      if (flushing) endStream(sock!);
     };
     next();
   };
@@ -386,7 +387,7 @@ function slowDeepgram(paceMs: number) {
     },
     onControl: (s: WsSocket, msg: { type: string }) => {
       sock = s;
-      if (msg.type === 'Finalize') {
+      if (msg.type === 'CloseStream') {
         flushing = true;
         work();
       }
@@ -434,5 +435,65 @@ describe('Deepgram dictation — a finish covers all the audio or fails', () => 
       outcome: 'failed',
     });
     expect(JSON.stringify(lines)).not.toContain('private words');
+  });
+});
+
+describe('Deepgram dictation — an ordinary dictation is never mistaken for a short one', () => {
+  const noError = (audio: AudioEvent[]): void =>
+    expect(audio.filter((e) => e.type === 'audio.error')).toEqual([]);
+
+  test('results that stop 0.5 s before the end, in silence, and no from_finalize at all', async () => {
+    const { dg, audio, session } = await open({
+      onControl: onCloseStream(),
+      deps: { finalizeQuietMs: 200 },
+    });
+    const sock = await dg.socket();
+    session.onMicFrame(new Int16Array(4 * ONE_SECOND));
+    sock.send(result('all of it', { start: 0, duration: 3.5, isFinal: true, speechFinal: true }));
+    await until(() => partials(audio).length === 1, 'partial');
+    await session.finish();
+    noError(audio);
+    expect(finals(audio)).toEqual(['all of it']);
+  });
+
+  test('a recording of only silence is answered empty, not as a shortfall', async () => {
+    const { dg, audio, session } = await open({
+      onControl: onCloseStream(),
+      deps: { finalizeQuietMs: 200 },
+    });
+    await dg.socket();
+    session.onMicFrame(new Int16Array(3 * ONE_SECOND));
+    await session.finish();
+    noError(audio);
+    expect(finals(audio)).toEqual(['']);
+  });
+
+  test('a very short recording is answered whole', async () => {
+    const { dg, audio, session } = await open({
+      onControl: onCloseStream(),
+      deps: { finalizeQuietMs: 200 },
+    });
+    await dg.socket();
+    session.onMicFrame(new Int16Array(640));
+    await session.finish();
+    noError(audio);
+    expect(finals(audio)).toEqual(['']);
+  });
+
+  test('a stream that closes badly before saying it finished is a shortfall', async () => {
+    const { dg, audio, session } = await open({
+      onControl: (sock, msg) => {
+        if (msg.type === 'CloseStream') sock.close(1011, 'internal');
+      },
+    });
+    const sock = await dg.socket();
+    session.onMicFrame(new Int16Array(4 * ONE_SECOND));
+    sock.send(result('half', { start: 0, duration: 2, isFinal: true, speechFinal: true }));
+    await until(() => partials(audio).length === 1, 'partial');
+    await session.finish();
+    expect(finals(audio)).toEqual([]);
+    expect(audio.find((e) => e.type === 'audio.error')).toMatchObject({
+      code: 'deepgram_unavailable',
+    });
   });
 });

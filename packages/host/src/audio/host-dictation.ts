@@ -46,7 +46,7 @@ export class HostDictationSession implements DictationSession {
   ) {
     this.run = new DictationRun(sessionId, deps.logger, deps.sendAudio, {
       name: 'host',
-      code: 'whisper_unavailable',
+      code: 'local_unavailable',
     });
     this.ledger = new PhraseLedger({
       run: this.run,
@@ -109,7 +109,7 @@ export class HostDictationSession implements DictationSession {
     this.run.fail(
       {
         type: 'audio.error',
-        code: 'whisper_unavailable',
+        code: 'local_unavailable',
         message: `Live dictation failed: ${message}`,
         sessionId: this.run.sessionId,
       },
