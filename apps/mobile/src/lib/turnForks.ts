@@ -12,12 +12,14 @@ import { loggedOf } from '@patch/wire/rows';
 export function retrySource(
   chatId: string,
   entry: { role?: string; seq: number },
-): ChatEventEntry | null {
+): (ChatEventEntry & { seq: number }) | null {
   if (entry.role !== 'user') return null;
   const hit = loggedOf(useChatStore.getState().timelines[chatId] ?? []).find(
     (e) => e.seq === entry.seq && e.kind === 'message' && e.role === 'user',
   );
-  return hit && ((hit.content ?? '').length > 0 || (hit.attachments ?? []).length > 0) ? hit : null;
+  return hit && ((hit.content ?? '').length > 0 || (hit.attachments ?? []).length > 0)
+    ? { ...hit, seq: entry.seq }
+    : null;
 }
 
 /** Retry a sent turn on the track it is on: the host continues it if the agent took the message and sends it if it never did, folded into the same bubble (spec/12). */

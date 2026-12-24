@@ -593,12 +593,12 @@ describe('e2e chat modes: every turn replies or errors, never hangs', () => {
     h.dropNextInput('flap-1');
     client.sendInput({ chatId, message: 'flappy turn', localId: 'flap-1' });
 
-    // The lost send produces nothing — no reply, no receipt (the host never
-    // saw it). This is precisely the silent-hang state the surface must not sit
-    // in forever.
+    // The lost send produces no reply: the host never saw it. The server holds
+    // it on its disk and says so (one receipt for the surface), which is not the
+    // host having it.
     await new Promise((r) => setTimeout(r, 300));
     expect(replies.length).toBe(0);
-    expect(acks.length).toBe(0);
+    expect(acks.length).toBe(1);
 
     // The surface's pending-timeout redelivery (same localId). The server must
     // FORWARD it despite having already observed the localId — the host is the

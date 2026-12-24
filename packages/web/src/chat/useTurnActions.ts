@@ -110,7 +110,7 @@ export function useTurnActions(
         pushError(errorCopy.title('notConnected'));
         return;
       }
-      void retryTurn(chatId, clicked);
+      if (clicked.seq !== undefined) void retryTurn(chatId, { ...clicked, seq: clicked.seq });
     },
     [ws, chatId, pushError],
   );

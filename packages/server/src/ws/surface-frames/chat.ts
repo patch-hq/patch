@@ -275,7 +275,7 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       }
       relayToHost(conn, { ...request, forkPoint: point } as never, log);
     }),
-    'chat.permission_response': (event, conn, log) => relayToHost(conn, event, log),
+    'chat.permission_response': (event, conn, log) => void relayToHost(conn, event, log),
     'chat.continue_request': (event, conn) => {
       void deps.chatRelay.forwardContinue(event.chatId, conn.surfaceId);
     },
