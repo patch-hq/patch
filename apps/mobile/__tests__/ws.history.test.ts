@@ -67,6 +67,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  ws.close();
   resetWs();
   vi.useRealTimers();
   restoreWebSocket();
