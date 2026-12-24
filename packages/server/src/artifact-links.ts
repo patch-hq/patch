@@ -55,6 +55,11 @@ export function artifactPath(chatId: string, artifactId: string): string {
   return `/api/chats/${chatId}/artifact/${artifactId}`;
 }
 
+/** The artifact's tab in the web app (`TAB_KINDS.artifact` in `web/src/layout/tabKinds.tsx`). */
+export function artifactTabPath(chatId: string, artifactId: string): string {
+  return `/app/chats/${encodeURIComponent(chatId)}/artifacts/${encodeURIComponent(artifactId)}`;
+}
+
 export interface ArtifactLinks {
   /** The address a publish hands back, for the chat card. */
   appUrl(chatId: string, artifactId: string): string;

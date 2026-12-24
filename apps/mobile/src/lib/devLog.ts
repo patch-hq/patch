@@ -16,7 +16,7 @@ interface PatchLogNative {
 }
 
 type Level = 'debug' | 'info' | 'warn' | 'error';
-type Area = 'voice' | 'call' | 'dictation' | 'link' | 'update' | 'nav';
+type Area = 'voice' | 'call' | 'dictation' | 'link' | 'update' | 'nav' | 'stall';
 
 const native = () => requireNative<PatchLogNative>('PatchLog');
 

@@ -42,6 +42,7 @@ export function buildChatsArea(
   registerChatRoutes(app, {
     gate,
     artifactsDir: artifacts.artifactsDir,
+    live: artifacts.live,
     continueChat: (chatId, surfaceId) => hub.forwardContinue(chatId, surfaceId),
     logger: log.child({ component: 'chat-routes' }),
     registry,

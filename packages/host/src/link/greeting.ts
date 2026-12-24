@@ -5,12 +5,9 @@ import type { FolderRegistry } from '../folders.js';
 import type { HostStateStore } from '../hostState.js';
 import type { MemorySync } from '../memorySync.js';
 import type { RecordImport } from '../recordImport.js';
-import { CLAUDE_BACKEND_ID } from '../host.js';
 import type { Sender } from './router.js';
 
 export interface GreetingServices {
-  /** A rejected Claude sign-in, if the host booted without one. */
-  oauth: { error?: { message: string } | undefined };
   describeHost: () => WireEvent;
   /** Claude, Codex and ACP account reports, in announcement order. */
   accountReports: () => WireEvent[];
@@ -69,14 +66,6 @@ export class LinkGreeting {
     this.onlineHosts.clear();
     for (const host of greeting.hosts) {
       if (host.online && host.hostId !== hostId) this.onlineHosts.add(host.hostId);
-    }
-    if (s.oauth.error) {
-      send({
-        type: 'host.unauthenticated',
-        hostId,
-        backendId: CLAUDE_BACKEND_ID,
-        reason: s.oauth.error.message,
-      });
     }
     send(s.describeHost());
     for (const report of s.accountReports()) send(report);

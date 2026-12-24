@@ -48,6 +48,7 @@ const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   webhooks: obj('webhooks'),
   timers: fn('timers'),
   publishArtifact: fn('publishArtifact'),
+  artifactData: obj('artifactData'),
   padRequest: fn('padRequest'),
   meetingAgentEdit: fn('meetingAgentEdit'),
   host: obj('host'),

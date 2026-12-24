@@ -2,6 +2,7 @@ import type { AttachmentRef } from '@patch/wire';
 import { request } from '../request.js';
 import {
   type AttachmentFile,
+  type UploadProgress,
   HAND_OVER_TIMEOUT_MS,
   holdForHost,
   uploadAttachmentTo,
@@ -14,8 +15,18 @@ export const attachmentsApi = {
    * every open surface) and returns the ref with its inline URL. `file.model` is the downscaled
    * copy the agent reads, sent only when a downscale happened.
    */
-  uploadAttachment: (chatId: string, file: AttachmentFile, signal?: AbortSignal) =>
-    uploadAttachmentTo(`/api/chats/${encodeURIComponent(chatId)}/attachment`, file, signal),
+  uploadAttachment: (
+    chatId: string,
+    file: AttachmentFile,
+    signal?: AbortSignal,
+    progress?: UploadProgress,
+  ) =>
+    uploadAttachmentTo(
+      `/api/chats/${encodeURIComponent(chatId)}/attachment`,
+      file,
+      signal,
+      progress,
+    ),
   /** Remove a chip before it was ever sent; 404s once the message has it. */
   deleteAttachment: (chatId: string, id: string) =>
     request<{ ok: true }>(

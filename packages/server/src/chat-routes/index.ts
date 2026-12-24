@@ -19,6 +19,7 @@ import type { DraftAttachmentStore } from '../draft-attachments.js';
 import { hostCalls } from './host-call.js';
 import { registerSpawnRoutes } from './spawn.js';
 import { registerDetailRoutes } from './detail.js';
+import type { ArtifactLive } from '../artifact-live.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import { registerRunningRoutes } from './running.js';
 import { registerCatalogRoutes } from './catalog.js';
@@ -44,6 +45,8 @@ export interface ChatRoutesDeps {
   dropHeld: (chatId: string) => void;
   /** Where artifacts (and their archived-state) live. */
   artifactsDir: string;
+  /** The data of open pages, and what is done on them. */
+  live: ArtifactLive;
   /** Moves a chat that keeps its id to another host: what sending a draft that continues one does. */
   rehome: (move: ChatMove) => Promise<void>;
   idGenerator: () => string;

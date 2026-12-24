@@ -29,6 +29,8 @@ const REFS: Ref[] = [
   { kind: 'job', jobId: 'j1' },
   { kind: 'job', jobId: 'j2' },
   { kind: 'pads' },
+  { kind: 'artifacts' },
+  { kind: 'template', templateId: 't1' },
   { kind: 'newChat', draft: 'd1' },
   { kind: 'newChat', draft: 'd2' },
 ];

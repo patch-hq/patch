@@ -14,7 +14,7 @@ import { AppWindow, ExternalLink, RotateCw } from 'lucide-react';
 import { pageLink, useChatStore } from '@patch/client';
 import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../api/rest.js';
+import { artifactQuery } from '../lib/artifactQuery.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
 import { serverOrigin, serverUrl } from '../lib/serverOrigin.js';
 import { FileError } from './ServerFile.js';
@@ -33,10 +33,7 @@ export function ArtifactPane({
   chatId: string;
   artifactId: string;
 }): JSX.Element {
-  const { data, error } = useQuery({
-    queryKey: ['artifact', chatId, artifactId],
-    queryFn: () => api.getChatArtifact(chatId, artifactId),
-  });
+  const { data, error } = useQuery(artifactQuery(chatId, artifactId));
   if (error) {
     return (
       <div className="artifact-pane" data-testid="artifact-pane-error">
@@ -45,21 +42,23 @@ export function ArtifactPane({
     );
   }
   if (!data) return <div className="artifact-pane" data-testid="artifact-pane-loading" />;
-  return <ArtifactFrame chatId={chatId} artifactId={artifactId} url={data.url} />;
+  return <ArtifactFrame chatId={chatId} artifactId={artifactId} served={data} />;
 }
 
 function ArtifactFrame({
   chatId,
   artifactId,
-  url,
+  served,
 }: {
   chatId: string;
   artifactId: string;
-  url: string;
+  served: { title: string; path: string; url: string };
 }): JSX.Element {
+  const { url } = served;
   const entry = useChatStore((s) =>
     s.timelines[chatId]?.find((e) => e.kind === 'artifact' && e.artifactId === artifactId),
   );
+  const title = entry?.artifactTitle ?? served.title;
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [findOpen, setFindOpen] = useState(false);
   const pathname = new URL(url, serverOrigin()).pathname;
@@ -136,8 +135,8 @@ function ArtifactFrame({
           <RotateCw size={14} aria-hidden />
         </button>
         <div className="artifact-pane-address" data-testid="artifact-pane-address">
-          <span className="artifact-pane-title">{entry?.artifactTitle ?? 'Artifact'}</span>
-          <span className="artifact-pane-file">{entry?.artifactPath ?? ''}</span>
+          <span className="artifact-pane-title">{title}</span>
+          <span className="artifact-pane-file">{entry?.artifactPath ?? served.path}</span>
         </div>
         <ArtifactShare chatId={chatId} artifactId={artifactId} />
         <button
@@ -171,7 +170,7 @@ function ArtifactFrame({
           data-testid="artifact-pane-frame"
           src={src}
           onLoad={restoreScroll}
-          label={entry?.artifactTitle ?? 'Artifact'}
+          label={title}
         />
       )}
     </div>

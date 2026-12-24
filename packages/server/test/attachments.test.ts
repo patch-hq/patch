@@ -40,8 +40,17 @@ function multipart(
   contentType: string,
   bytes: Buffer,
   model?: { filename: string; contentType: string; bytes: Buffer },
+  key?: string,
 ): { payload: Buffer; headers: Record<string, string> } {
-  const parts = [filePart('file', fieldFilename, contentType, bytes)];
+  const parts =
+    key === undefined
+      ? []
+      : [
+          Buffer.from(
+            `--${BOUNDARY}\r\nContent-Disposition: form-data; name="key"\r\n\r\n${key}\r\n`,
+          ),
+        ];
+  parts.push(filePart('file', fieldFilename, contentType, bytes));
   if (model) parts.push(filePart('model', model.filename, model.contentType, model.bytes));
   parts.push(Buffer.from(`--${BOUNDARY}--\r\n`));
   return {
@@ -180,6 +189,75 @@ describe('composer attachments', () => {
     } finally {
       await built.app.close();
     }
+  });
+
+  describe('a file sent again under the same key', () => {
+    const upload = (
+      built: Awaited<ReturnType<typeof makeApp>>['built'],
+      credential: string,
+      url: string,
+      key?: string,
+    ) => {
+      const mp = multipart('shot.png', 'image/png', PNG, undefined, key);
+      return built.app.inject({
+        method: 'POST',
+        url,
+        headers: { authorization: `Bearer ${credential}`, ...mp.headers },
+        payload: mp.payload,
+      });
+    };
+
+    it('is the same attachment on a chat: one id, one chip, however often it lands', async () => {
+      const { built, credential, storeRequests } = await makeApp();
+      try {
+        const a = (await upload(built, credential, '/api/chats/c1/attachment', 'k-1')).json() as {
+          ref: { id: string };
+        };
+        const b = (await upload(built, credential, '/api/chats/c1/attachment', 'k-1')).json() as {
+          ref: { id: string };
+        };
+        const other = (
+          await upload(built, credential, '/api/chats/c1/attachment', 'k-2')
+        ).json() as { ref: { id: string } };
+        expect(b.ref.id).toBe(a.ref.id);
+        expect(other.ref.id).not.toBe(a.ref.id);
+        expect(built.composerAttachments.get('c1').map((r) => r.id)).toEqual([
+          a.ref.id,
+          other.ref.id,
+        ]);
+        expect(storeRequests.filter((r) => r.id === a.ref.id)).toHaveLength(2);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('is the same attachment on a new-chat draft', async () => {
+      const { built, credential } = await makeApp();
+      try {
+        const url = '/api/new-chat-drafts/draft1/attachment';
+        const a = (await upload(built, credential, url, 'k-1')).json() as { ref: { id: string } };
+        const b = (await upload(built, credential, url, 'k-1')).json() as { ref: { id: string } };
+        expect(b.ref.id).toBe(a.ref.id);
+        expect(built.newChatAttachments.get('draft1')).toHaveLength(1);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('without a key is a new attachment each time, as before', async () => {
+      const { built, credential } = await makeApp();
+      try {
+        const a = (await upload(built, credential, '/api/chats/c1/attachment')).json() as {
+          ref: { id: string };
+        };
+        const b = (await upload(built, credential, '/api/chats/c1/attachment')).json() as {
+          ref: { id: string };
+        };
+        expect(b.ref.id).not.toBe(a.ref.id);
+      } finally {
+        await built.app.close();
+      }
+    });
   });
 
   it('serves a filename outside Latin-1 with an ASCII fallback plus filename*', async () => {

@@ -37,7 +37,6 @@ export interface HostDescriptionParts {
   link: Pick<ReturnType<typeof createServerLink>, 'send'>;
   daemon: Pick<Daemon, 'permissionMode' | 'settings' | 'strays'>;
   claudeAccounts: Pick<ClaudeAccounts, 'awsProfiles' | 'credentialOk'>;
-  oauthError: { message: string } | undefined;
   codexAccounts: Pick<CodexAccounts, 'runtime' | 'report'>;
   claude: Pick<ClaudeProvision, 'state'>;
   acpRegistry: Pick<AcpRegistry, 'backendEntries'>;
@@ -99,7 +98,6 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
           provision: p.claude.state,
           version: null,
           credentialOk: p.claudeAccounts.credentialOk,
-          ...(p.oauthError ? { error: p.oauthError.message } : {}),
         }),
         ...p.acpRegistry.backendEntries(),
       ],

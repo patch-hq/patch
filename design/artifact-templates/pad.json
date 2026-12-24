@@ -1,0 +1,49 @@
+{
+  "screens": [
+    {
+      "id": "index",
+      "name": "Artifacts",
+      "path": "index.html"
+    },
+    {
+      "id": "templates",
+      "name": "Templates",
+      "path": "templates.html"
+    },
+    {
+      "id": "template",
+      "name": "One template",
+      "path": "template.html"
+    },
+    {
+      "id": "chat",
+      "name": "Open in chat",
+      "path": "chat.html"
+    },
+    {
+      "id": "delete",
+      "name": "Delete",
+      "path": "delete.html"
+    },
+    {
+      "id": "phone-artifacts",
+      "name": "Phone: Artifacts",
+      "path": "phone-artifacts.html"
+    },
+    {
+      "id": "phone-templates",
+      "name": "Phone: Templates",
+      "path": "phone-templates.html"
+    },
+    {
+      "id": "phone-template",
+      "name": "Phone: One template",
+      "path": "phone-template.html"
+    },
+    {
+      "id": "phone-chat",
+      "name": "Phone: Open in chat",
+      "path": "phone-chat.html"
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 // uploads, sends in order and is dropped on the host's ack. The transcript's pending, uploading and failed rows are
 // drawn from it.
 
+import { uploadProgress } from './uploadProgress.js';
 import {
   Outbox,
   filesOnChat,
@@ -67,10 +68,13 @@ export const outbox = new Outbox({
   promote: (entry, signal) => deliveryPlatform().outbox.promote(entry, signal),
   upload: (entry, file, signal) =>
     deliveryPlatform()
-      .outbox.upload(entry, file, signal)
+      .outbox.upload(entry, file, signal, (fraction) =>
+        uploadProgress.set(entry.localId, file.key, fraction),
+      )
       .catch((e: unknown) => {
         throw asOutboxFailure(e, 'host', false);
-      }),
+      })
+      .finally(() => uploadProgress.clear(entry.localId, file.key)),
   unwanted: (entry, ref) =>
     void attachmentsApi
       .detachAttachments(entry.chatId, [ref.id])

@@ -12,6 +12,7 @@ import {
 import { defaultTtsVoice } from '@patch/wire/audio';
 import type { ComponentManager } from '../components.js';
 import type { HostConfig } from '../config.js';
+import type { CredentialBroker } from '../credentialBroker.js';
 import type { HostLifecycle } from '../hostLifecycle.js';
 import type { HostSettings } from '../hostSettings.js';
 import type { ProviderKeyStore } from '../providerKeys.js';
@@ -27,6 +28,7 @@ export interface TtsDeps {
   components: Pick<ComponentManager, 'describe' | 'runtimeDir'>;
   providerKeys: Pick<ProviderKeyStore, 'has'>;
   settings: HostSettings;
+  untilAnswered: CredentialBroker['untilAnswered'];
   /** Every engine but Kokoro, which this builds. */
   hosted: Omit<Record<TtsBackendId, TtsBackend>, 'kokoro'>;
   publishHost: () => void;
@@ -114,8 +116,8 @@ export function createTts(deps: TtsDeps): Tts {
         }
         continue;
       }
-      void backends[id]
-        .listVoices()
+      void deps
+        .untilAnswered(() => backends[id].listVoices())
         .then((list) => {
           voices[id] = { voices: list };
         })

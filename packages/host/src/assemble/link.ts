@@ -1,5 +1,7 @@
+import { join } from 'node:path';
 import { AccountsClient, ServerApiClient } from '../accountsClient.js';
 import { ACP_BACKEND_ID } from '../acpRegistry.js';
+import { ArtifactDataFollower } from '../artifactData.js';
 import { ArtifactAutoRepublisher, ArtifactPublisher } from '../artifacts.js';
 import { UnconfiguredWhisperBackend } from '../audio/whisper.js';
 import { RemoteJobsStore } from '../jobs-interface.js';
@@ -66,7 +68,6 @@ export interface LinkDeps {
   hostOps: Opt<Admin, 'hostOps'>;
   selfUpdate: Opt<Admin, 'selfUpdate'>;
   hostStateStore: HostStateStore;
-  oauth: Opt<LinkGreeting['attach'], 'oauth'>;
   recordImports: ReturnType<typeof createRecordImports>;
   remote: ReturnType<typeof createRemoteHost>;
   serverAsk: ReturnType<typeof createServerAsk>;
@@ -95,7 +96,7 @@ export function assembleLink(d: LinkDeps) {
     settings,
     claudeAccounts,
   } = d;
-  const { oauth, recordImports, remote, serverAsk, sessions, meetings } = d;
+  const { recordImports, remote, serverAsk, sessions, meetings } = d;
   const { audioRelayBridge, serverApiClient, hostStateStore } = d;
   const { applySnapshot, warmModelCatalog } = d.snapshot;
   const audioServer = d.audioServerNow;
@@ -115,6 +116,12 @@ export function assembleLink(d: LinkDeps) {
     rootsOf: (chatId) => daemon.chatFileRoots(chatId),
     publish: artifactPublisher.publish,
     emitArtifact: (chatId, a) => daemon.chatEvents.artifact(chatId, a),
+    logger,
+  });
+  const artifactData = new ArtifactDataFollower({
+    file: join(patchHome, 'artifact-data.json'),
+    rootsOf: (chatId) => daemon.chatFileRoots(chatId),
+    serverApi: serverApiClient.request,
     logger,
   });
   // patch_pad_* (spec/14 § Pads): the same round trip, for design spaces.
@@ -138,7 +145,6 @@ export function assembleLink(d: LinkDeps) {
       daemon.watch.output(chatId, taskId, tail),
   };
   greeting.attach({
-    oauth,
     describeHost,
     accountReports: () => [
       claudeAccounts.buildReport(),
@@ -290,6 +296,7 @@ export function assembleLink(d: LinkDeps) {
     webhooks,
     artifactPublisher,
     artifactAutoRepublisher,
+    artifactData,
     padClient,
     accountsClient,
     serverEventsClient,

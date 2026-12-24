@@ -59,11 +59,17 @@ describe('DeliveryLine', () => {
     const retry = vi.spyOn(outbox, 'retry').mockImplementation(() => undefined as never);
     const discard = vi.spyOn(outbox, 'discard').mockImplementation(() => undefined as never);
     const { unmount } = draw(
-      state({ phase: 'uploading', upload: { done: 1, total: 3, failed: false } }),
+      state({ phase: 'uploading', upload: { done: 1, total: 3, failed: false, percent: 33 } }),
     );
-    expect(screen.getByTestId('upload-status')).toHaveTextContent('Uploading 1/3');
+    expect(screen.getByTestId('upload-status')).toHaveTextContent('Uploading 33%');
     unmount();
-    draw(state({ phase: 'notSent', line: 'x', upload: { done: 1, total: 3, failed: true } }));
+    draw(
+      state({
+        phase: 'notSent',
+        line: 'x',
+        upload: { done: 1, total: 3, failed: true, percent: 33 },
+      }),
+    );
     expect(screen.getByTestId('upload-status')).toHaveTextContent('Not uploaded');
     fireEvent.click(screen.getByTestId('upload-retry'));
     fireEvent.click(screen.getByTestId('upload-discard'));

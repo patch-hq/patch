@@ -85,5 +85,5 @@ export function bootClaude(d: BootClaudeDeps) {
     },
     (accountId) => claudeAccounts.bedrockRemainingUsd(accountId),
   );
-  return { oauth, rawSdkBackend, sdkBackend, claudeAccounts, accountState };
+  return { rawSdkBackend, sdkBackend, claudeAccounts, accountState };
 }

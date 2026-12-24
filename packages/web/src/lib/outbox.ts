@@ -44,7 +44,7 @@ export const webOutboxPlatform: OutboxPlatform = {
     const { refs } = await api.promoteNewChatDraftAttachments(entry.draftId!, entry.chatId, signal);
     return Object.fromEntries(refs.map((r) => [r.id, r]));
   },
-  upload: async (entry, file, signal) => {
+  upload: async (entry, file, signal, progress) => {
     const raced = racedUpload(file, signal);
     if (raced) {
       // Consumed, so a Retry uploads afresh rather than meeting the same outcome.
@@ -58,8 +58,9 @@ export const webOutboxPlatform: OutboxPlatform = {
       const small = file.kind === 'image' ? await downscaleImageFile(bytes) : bytes;
       const { ref } = await api.uploadAttachment(
         entry.chatId,
-        attachmentFile(bytes, small === bytes ? undefined : small),
+        { ...attachmentFile(bytes, small === bytes ? undefined : small), key: file.key },
         signal,
+        progress,
       );
       return toRef(ref);
     } catch (err) {

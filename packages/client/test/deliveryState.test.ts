@@ -5,6 +5,7 @@ import { HOLD_MS, type QueueEntry } from '@patch/outbox';
 import {
   deliveryIdOf,
   deliveryStateOf,
+  uploadingWords,
   newRow,
   outbox,
   statusLine,
@@ -34,6 +35,11 @@ const link = (kind: StatusLine['kind']): StatusLine =>
 const now = Date.now();
 
 describe('deliveryStateOf', () => {
+  it('says how much of an upload has gone only once some is known to have', () => {
+    expect(uploadingWords(0)).toBe('Uploading…');
+    expect(uploadingWords(40)).toBe('Uploading 40%');
+  });
+
   it('says Sending… only once a handed-over turn has gone a second without an answer', () => {
     const handed = turn({ handedAt: now });
     expect(deliveryStateOf(handed, false, null, null, now + 999)).toMatchObject({
@@ -133,7 +139,10 @@ describe('deliveryStateOf', () => {
     const uploading = turn({ files: [file('a', { id: 'a' }), file('b')] }) as never;
     expect(deliveryStateOf(uploading, false, null, null, now)).toMatchObject({
       phase: 'uploading',
-      upload: { done: 1, total: 2, failed: false },
+      upload: { done: 1, total: 2, failed: false, percent: 50 },
+    });
+    expect(deliveryStateOf(uploading, false, null, null, now, false, 0.5)).toMatchObject({
+      upload: { percent: 75 },
     });
     const failed = {
       ...(uploading as object),
@@ -142,7 +151,7 @@ describe('deliveryStateOf', () => {
     expect(deliveryStateOf(failed, false, null, null, now)).toMatchObject({
       phase: 'notSent',
       line: 'Not sent: no',
-      upload: { done: 1, total: 2, failed: true },
+      upload: { done: 1, total: 2, failed: true, percent: 50 },
     });
   });
 

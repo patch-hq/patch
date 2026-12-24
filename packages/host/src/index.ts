@@ -179,7 +179,7 @@ async function startHost(
     hostId: selfHostId,
     emit,
   });
-  const { oauth, rawSdkBackend, claudeAccounts, accountState } = booted;
+  const { rawSdkBackend, claudeAccounts, accountState } = booted;
   const claudeAccountEnv = new ClaudeAccountEnv();
   const sdkBackend = withAccountEnv(
     withMemorySync(booted.sdkBackend, memories, logger),
@@ -240,6 +240,7 @@ async function startHost(
     settings,
     hostState: hostStateStore,
     providerKeys,
+    untilAnswered: (read) => broker.untilAnswered(read),
     hostId: selfHostId,
     publish: () => publishHost(),
     ...port,
@@ -322,7 +323,6 @@ async function startHost(
     link,
     daemon,
     claudeAccounts,
-    oauthError: oauth.error,
     codexAccounts,
     claude,
     acpRegistry,
@@ -762,7 +762,6 @@ async function startHost(
     hostOps,
     selfUpdate,
     hostStateStore,
-    oauth,
     recordImports,
     remote,
     serverAsk,

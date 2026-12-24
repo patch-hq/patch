@@ -2,7 +2,8 @@
 // navigation cannot attach a bearer, so the server answers with this instead of
 // raw JSON. If this browser holds the SPA's stored credential, the page uses it
 // to mint a signed link for the same resource and goes there; otherwise it
-// points at the app. Failures are shown, never swallowed.
+// points at the resource's page in the app, which opens it after sign-in.
+// Failures are shown, never swallowed.
 
 /** CSP for the page itself: its own inline script/style, same-origin fetch only. */
 export const SIGNIN_PAGE_CSP =
@@ -16,9 +17,11 @@ export function wantsHtml(accept: string | undefined): boolean {
 }
 
 /** `shareUrl` is the POST endpoint that mints a signed link for this resource;
+ * `appUrl` is the resource's page in the app;
  * `reason` is why the link the browser came with did not open. */
 export function signInPage(
   shareUrl: string,
+  appUrl: string,
   reason = 'This link needs you to be signed in.',
 ): string {
   return `<!doctype html>
@@ -36,7 +39,7 @@ a{color:#111;font-weight:600}
 </style></head><body><main>
 <h1 id="title">Sign in to Patch</h1>
 <p id="msg">${reason}</p>
-<a id="open" href="/">Open Patch</a>
+<a id="open" href="${appUrl}">Open Patch</a>
 </main>
 <script>
 (async()=>{

@@ -1881,6 +1881,27 @@ describe('src/index.ts main() — full host boot', () => {
     }
   });
 
+  it('a host that boots with no credential of its own reports the account, not a failed sign-in, each time it connects', async () => {
+    const boot = await bootMain();
+    const greeted = (from: number) => async (): Promise<void> => {
+      await boot.fakeServer.waitForAuthed();
+      await vi.waitFor(() =>
+        expect(boot.fakeServer.received.slice(from).map((e) => e.type)).toContain('call.set'),
+      );
+    };
+    try {
+      await greeted(0)();
+      const first = boot.fakeServer.received.length;
+      boot.fakeServer.dropClient();
+      await greeted(first)();
+      const types = boot.fakeServer.received.map((e) => e.type);
+      expect(types.filter((t) => t === 'host.account').length).toBeGreaterThan(1);
+      expect(types).not.toContain('host.unauthenticated');
+    } finally {
+      await boot.cleanup();
+    }
+  });
+
   it('a host that cannot take its healthz port dies before it hydrates or re-sends any chat turn', async () => {
     // A second host on the same PATCH_HOME shares every chat's history log with
     // the first. Hydrating re-sends each interrupted turn, so a host that went on

@@ -5,7 +5,7 @@
 // tracker's wire send stubbed:
 //
 //   - send with attachments clears the composer and puts the message in the
-//     stream AT ONCE, drawn from the local copies, marked `Uploading 0/2`,
+//     stream AT ONCE, drawn from the local copies, marked `Uploading…`,
 //     counting each landed upload
 //   - only once every upload has landed is the turn handed to delivery (same
 //     localId as the bubble), and from there it is an ordinary send
@@ -191,7 +191,7 @@ describe('sending with attachments reacts at once', () => {
     );
     expect(uris).toEqual(expect.arrayContaining(['file:///cache/a.png', 'file:///cache/b.png']));
     // In the pending style, with the upload count rather than "Sending…".
-    expect(statusText(r)).toBe('Uploading 0/2');
+    expect(statusText(r)).toBe('Uploading…');
     expect(queryHost(r.root, byTestId('delivery-pending'))).toBeNull();
     const body = findHost(r.root, byTestId('message-body-user'));
     expect(body.props['style'].opacity).toBeLessThan(1);
@@ -207,12 +207,12 @@ describe('sending with attachments reacts at once', () => {
     type(r, 'three');
     update(r, <ChatDetailScreen />);
     await send(r);
-    expect(statusText(r)).toBe('Uploading 0/3');
+    expect(statusText(r)).toBe('Uploading…');
 
     await settle(r, () => uploads[0]!.resolve(ok('a.png')));
-    expect(statusText(r)).toBe('Uploading 1/3');
+    expect(statusText(r)).toBe('Uploading 33%');
     await settle(r, () => uploads[1]!.resolve(ok('b.png')));
-    expect(statusText(r)).toBe('Uploading 2/3');
+    expect(statusText(r)).toBe('Uploading 67%');
     expect(submitSpy).not.toHaveBeenCalled();
     await settle(r, () => uploads[2]!.resolve(ok('c.png')));
 
@@ -239,7 +239,7 @@ describe('sending with attachments reacts at once', () => {
     await send(r);
     expect(userBubbles(r)).toHaveLength(1);
     expect(hasText(r.root, 'doc.pdf')).toBe(true);
-    expect(statusText(r)).toBe('Uploading 0/1');
+    expect(statusText(r)).toBe('Uploading…');
   });
 });
 
@@ -262,7 +262,7 @@ describe('a failed upload', () => {
     await settle(r, () => findHost(r.root, byTestId('upload-retry')).props['onPress']());
     expect(uploads).toHaveLength(2);
     expect(uploads[1]!.name).toBe('a.png');
-    expect(statusText(r)).toBe('Uploading 0/1');
+    expect(statusText(r)).toBe('Uploading…');
 
     await settle(r, () => uploads[1]!.resolve(ok('a.png')));
     expect(submitSpy).toHaveBeenCalledTimes(1);

@@ -13,6 +13,7 @@ export * from './outbox.js';
 export * from './permissionResponses.js';
 export * from './retransmit.js';
 export * from './state.js';
+export * from './uploadProgress.js';
 
 /** Whether a chat belongs to `hostId`: its row says, or for a new chat the host its spawn names. A chat with neither is tried again; the host dedups. */
 function onHost(hostId: string): (chatId: string) => boolean {

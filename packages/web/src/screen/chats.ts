@@ -36,6 +36,19 @@ export function groupForScreen(all: ChatRow[]): ScreenChats {
   };
 }
 
+/**
+ * `next` in the order `was` showed it, so a list being read does not move under the finger: a chat
+ * changes place only when it changes group, and joins the end of the new one.
+ */
+export function inOrderOf(was: ScreenChats, next: ScreenChats): ScreenChats {
+  const hold = (key: keyof ScreenChats): ChatRow[] => {
+    const at = new Map(was[key].map((r, i) => [r.chatId, i]));
+    const place = (r: ChatRow): number => at.get(r.chatId) ?? at.size;
+    return [...next[key]].sort((a, b) => place(a) - place(b));
+  };
+  return { waiting: hold('waiting'), working: hold('working'), idle: hold('idle') };
+}
+
 /** Chats that are not idle: the count on the Chats edge tab. */
 export function activeCount(c: ScreenChats): number {
   return c.waiting.length + c.working.length;

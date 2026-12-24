@@ -32,4 +32,5 @@ export const webRestPlatform: RestPlatform = {
     return { body: form, headers: {} };
   },
   streamFetch: (input, init) => fetch(input, init),
+  reportsUploads: () => true,
 };
