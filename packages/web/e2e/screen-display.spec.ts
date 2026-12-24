@@ -1382,7 +1382,7 @@ test('the app is told the colour at the foot of an artifact while it is open', a
   await page.route(`**${url}?**`, (r) =>
     r.fulfill({
       contentType: 'text/html',
-      body: `<!doctype html><head>${liveShim(side)}</head><body style="background: #fff"><nav style="position: fixed; inset: auto 0 0; height: 60px; background: #f7f2ea"><b>Tabs</b></nav>`,
+      body: `<!doctype html><head>${liveShim(side)}</head><body style="background: #fff"><nav style="position: fixed; inset: auto 0 0; height: 60px; background: #f7f2ea"><b style="display: inline-block; width: 50%; height: 60px; margin-left: 25%; background: red">Tabs</b></nav>`,
     }),
   );
   const feet = (): Promise<unknown> =>

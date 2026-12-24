@@ -67,7 +67,7 @@ export function liveShim(side: LiveSide): string {
   return `<script>(function(){
 var side=${json},q=location.search,on={data:[],saved:[],sent:[]},queue=[],posting=false,again=null,wait=1000,es=null,dial=null,seen=false;
 if(window.name==='patch-screen'){document.documentElement.dataset.patch='screen';
-var foot=function(){var n=document.elementFromPoint(innerWidth/2,innerHeight-2),c;for(;n;n=n.parentElement){c=getComputedStyle(n).backgroundColor;if(/^rgb\\(/.test(c)){parent.postMessage({type:'patch-foot',color:c},'*');return}}};
+var foot=function(){var n=document.elementFromPoint(innerWidth/2,innerHeight-2),c;for(;n;n=n.parentElement){if(n.getBoundingClientRect().width<innerWidth*.9)continue;c=getComputedStyle(n).backgroundColor;if(/^rgb\\(/.test(c)){parent.postMessage({type:'patch-foot',color:c},'*');return}}};
 addEventListener('load',foot);addEventListener('resize',foot);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(){requestAnimationFrame(foot)})}
 function tell(k,v){on[k].forEach(function(f){try{f(v)}catch(e){setTimeout(function(){throw e})}})}
 function typing(){var a=document.activeElement;return !!a&&(a.isContentEditable||a.tagName==='TEXTAREA'||(a.tagName==='INPUT'&&!/^(checkbox|radio|button|submit|range)$/.test(a.type)))}
