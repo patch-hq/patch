@@ -32,7 +32,12 @@ import { PassThrough, type Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { PatchArtifactPublishRequestEvent, type WireEvent } from '@patch/wire';
-import { artifactPath, createArtifactLinks, type LinkQuery } from './artifact-links.js';
+import {
+  artifactPath,
+  artifactTabPath,
+  createArtifactLinks,
+  type LinkQuery,
+} from './artifact-links.js';
 import { TEMPLATES, type ArtifactLibrary } from './artifact-library.js';
 import { registerLibraryRoutes } from './artifact-library-routes.js';
 import type { HostLink } from './host-link.js';
@@ -252,6 +257,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
           .send(
             signInPage(
               `${artifactPath(chatId, artifactId)}/view`,
+              artifactTabPath(chatId, artifactId),
               access.refused === 'unauthenticated' ? undefined : LINK_REFUSAL_TEXT[access.refused],
             ),
           );
