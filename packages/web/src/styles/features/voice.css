@@ -743,6 +743,12 @@ button.cb-chat:focus-visible {
   background: color-mix(in srgb, var(--white) 14%, transparent);
   cursor: pointer;
 }
+.dictation-popup .dp-btn-text {
+  width: auto;
+  padding: 0 var(--space-sm);
+  border-radius: var(--space-md);
+  font-size: var(--text-min);
+}
 .dictation-popup .dp-btn:hover {
   background: color-mix(in srgb, var(--white) 26%, transparent);
 }

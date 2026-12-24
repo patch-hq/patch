@@ -108,7 +108,7 @@ export function DictationPill(): React.ReactElement | null {
               style={{ color: fixed.onShade, fontFamily: fonts.body, fontSize: 16 }}
             >
               {session.phase === 'error' ? (
-                (session.error ?? '')
+                `${session.sendAfter ? 'Not sent' : 'Not read'}: ${session.error ?? ''}`
               ) : session.partial === '' ? (
                 <Text style={{ color: fixed.onShade2 }}>
                   {session.phase === 'transcribing'

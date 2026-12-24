@@ -103,15 +103,20 @@ describe('phone engine — finish while the recogniser is restarting', () => {
   });
 });
 
-describe('stream engine — a failure is reported by exactly one path', () => {
+describe('stream engine — a failed live leg loses nothing and is said once', () => {
   async function start(): Promise<{
     handle: import('../src/lib/dictation').DictationHandle;
     onError: ReturnType<typeof vi.fn>;
+    onLiveLost: ReturnType<typeof vi.fn>;
     ws: FakeWebSocket;
   }> {
     const { startDictation } = await import('../src/lib/dictation');
     const onError = vi.fn();
-    const handle = startDictation('c1', vi.fn(), onError, vi.fn(), { engine: 'stream' });
+    const onLiveLost = vi.fn();
+    const handle = startDictation('c1', vi.fn(), onError, vi.fn(), {
+      engine: 'stream',
+      onLiveLost,
+    });
     await flush();
     const ws = FakeWebSocket.instances[0]!;
     ws.emitOpen();
@@ -119,9 +124,8 @@ describe('stream engine — a failure is reported by exactly one path', () => {
     ws.emitMessage(
       encodeAudio({ type: 'audio.transcript_partial', sessionId: 'sess', text: 'buy oat' }),
     );
-    return { handle, onError, ws };
+    return { handle, onError, onLiveLost, ws };
   }
-  // A dropped socket is redialled, so the failure here is the host's own.
   const hostFails = (ws: FakeWebSocket): void =>
     ws.emitMessage(
       encodeAudio({
@@ -132,25 +136,31 @@ describe('stream engine — a failure is reported by exactly one path', () => {
       }),
     );
 
-  it('before finish: onError says it, and finish has nothing more to say', async () => {
-    const { handle, onError, ws } = await start();
+  it('before finish: the live words stop, it is said once, and finish reads the recording', async () => {
+    api.voiceTranscribe.mockResolvedValue({ ok: true, transcript: 'buy oat milk' });
+    const { handle, onError, onLiveLost, ws } = await start();
     hostFails(ws);
-    expect(onError).toHaveBeenCalledTimes(1);
-    expect(await handle.finish(true)).toEqual({ kind: 'discarded' });
-    expect(onError).toHaveBeenCalledTimes(1);
+    hostFails(ws);
+    expect(onLiveLost).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+    expect(await handle.finish(true)).toEqual({ kind: 'text', text: 'buy oat milk' });
+    expect(api.voiceTranscribe).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances).toHaveLength(1);
   });
 
-  it('while finish waits for the words: the outcome keeps them, onError stays silent', async () => {
+  it('while finish waits for the words: the recording is read in their place', async () => {
+    api.voiceTranscribe.mockResolvedValue({ ok: true, transcript: 'buy oat milk' });
     const { handle, onError, ws } = await start();
     const done = handle.finish(true);
     await flush();
     hostFails(ws);
-    expect(await done).toMatchObject({ kind: 'partial', text: 'buy oat' });
+    expect(await done).toEqual({ kind: 'text', text: 'buy oat milk' });
     expect(onError).not.toHaveBeenCalled();
   });
 
   it('while finish is still stopping the mic: the failure is not lost to a 15s timeout', async () => {
-    const { handle, onError, ws } = await start();
+    api.voiceTranscribe.mockResolvedValue({ ok: true, transcript: 'buy oat milk' });
+    const { handle, ws } = await start();
     let stopped!: () => void;
     stopMicCaptureMock.mockImplementationOnce(
       () => new Promise<undefined>((r) => (stopped = () => r(undefined))),
@@ -159,11 +169,15 @@ describe('stream engine — a failure is reported by exactly one path', () => {
     await flush();
     hostFails(ws);
     stopped();
-    expect(await done).toMatchObject({
-      kind: 'partial',
-      text: 'buy oat',
-      reason: expect.objectContaining({ code: 'deepgram_unavailable', message: 'boom' }),
-    });
-    expect(onError).not.toHaveBeenCalled();
+    expect(await done).toEqual({ kind: 'text', text: 'buy oat milk' });
+  });
+
+  it('a read that fails keeps the whole recording, which Try again reads', async () => {
+    api.voiceTranscribe.mockRejectedValue(new Error('server down'));
+    const { handle, ws } = await start();
+    hostFails(ws);
+    const outcome = await handle.finish(true);
+    expect(outcome).toMatchObject({ kind: 'failed', reason: 'server down' });
+    expect((outcome as { reading: { pcm: Int16Array } }).reading.pcm.length).toBe(10 * 640);
   });
 });
