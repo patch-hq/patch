@@ -53,7 +53,8 @@ export async function checkForOtaUpdate(): Promise<void> {
       // Record the check so Settings → Version shows an accurate "Last checked",
       // whether or not an update was found.
       recordUpdateCheck(new Date().toISOString());
-      logUpdater('check', result.isAvailable ? 'update available' : 'up to date');
+      // The reason tells "nothing newer" apart from an update the phone refused.
+      logUpdater('check', result.isAvailable ? 'update available' : `no update: ${result.reason}`);
       if (!result.isAvailable) return;
       // Download only. `useUpdates().isUpdatePending` flips once this resolves,
       // which is what puts "An update is downloaded and ready to install." and
