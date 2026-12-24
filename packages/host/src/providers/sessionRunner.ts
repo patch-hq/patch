@@ -5,6 +5,7 @@
 // class starts or reattaches, hands the owner each line with where it ends, and says when the agent is gone,
 // which is only once its runner has gone too: a new process for the chat never starts over a live one.
 
+import type { ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -52,6 +53,8 @@ export class SessionRunner implements LiveTurn {
   private replayUntil = 0;
   private started = false;
   private done = false;
+  /** The runner this host started, until it has exited. */
+  private child: ChildProcess | undefined;
   private readonly goneWaiters: Array<() => void> = [];
   /** How far into the output the previous host had got: what lies before it was handled already. */
   readonly handledBefore: number;
@@ -102,16 +105,16 @@ export class SessionRunner implements LiveTurn {
       files,
       onFail: (message) => this.end(undefined, message),
     });
+    this.child = child;
     registerLiveTurn(this);
     child.on('exit', (code, signal) => {
-      // A runner gone before the host reached it, leaving no exit file, never started the agent.
-      if (
-        !this.finished &&
-        !this.link.connected &&
-        !this.link.detached &&
-        !isDetachingDurableTurns() &&
-        !existsSync(join(this.dir, RUNNER_EXIT))
-      )
+      this.child = undefined;
+      if (this.finished || this.link.connected || this.link.detached || isDetachingDurableTurns())
+        return;
+      // Ended on purpose before the host reached it: stopped, or its directory retired.
+      if (this.asked || !existsSync(this.dir)) this.end(this.exitOf());
+      // Gone before the host reached it, leaving no exit file: it never started the agent.
+      else if (!existsSync(join(this.dir, RUNNER_EXIT)))
         this.end(
           undefined,
           `the runner exited (${code ?? signal}) without reporting ${this.name}'s exit${runnerLogTail(join(this.dir, RUNNER_LOG))}`,
@@ -161,7 +164,7 @@ export class SessionRunner implements LiveTurn {
   /** Signal the agent's whole process group, via its runner. */
   kill(signal: NodeJS.Signals): void {
     if (this.finished || this.letGo) return;
-    this.link.kill(signal);
+    this.signal(signal);
   }
 
   /** The host has handled the agent's output up to `offset`. */
@@ -215,7 +218,15 @@ export class SessionRunner implements LiveTurn {
   close(): void {
     if (this.finished) return;
     this.asked = true;
-    this.link.kill('SIGKILL');
+    this.signal('SIGKILL');
+  }
+
+  private signal(signal: NodeJS.Signals): void {
+    // A runner not yet reached cannot be told: it is ended itself, and takes what it started with it.
+    if (this.child !== undefined && !this.link.connected) {
+      this.asked = true;
+      this.child.kill('SIGTERM');
+    } else this.link.kill(signal);
   }
 
   private end(exit: RunnerExit | undefined, fault?: string): void {
@@ -236,19 +247,35 @@ export class SessionRunner implements LiveTurn {
     });
   }
 
-  /** Resolves once the runner process is gone, ending it outright if it will not leave. */
+  /**
+   * Resolves once the runner process is gone, ending it if it will not leave. A runner this host started is
+   * known by its process from the moment it is spawned, so one that never wrote `runner.json` is still waited for.
+   */
   private async runnerLeaves(): Promise<void> {
-    const pid = readJson<{ pid?: number }>(join(this.dir, RUNNER_INFO))?.pid;
-    const deadline = Date.now() + RUNNER_LEAVES_MS;
-    while (pid !== undefined && isAlive(pid) && Date.now() < deadline)
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    if (pid !== undefined && isAlive(pid)) {
-      this.req.log.warn(
-        { chatId: this.chatId },
-        `the ${this.name} runner did not exit; retiring it`,
-      );
-      keepRunnerLog(this.dir, 'unresponsive');
-      retireTurn(this.dir);
-    }
+    const pid = this.child?.pid ?? readJson<{ pid?: number }>(join(this.dir, RUNNER_INFO))?.pid;
+    if (pid === undefined || (await this.runnerExits(pid, RUNNER_LEAVES_MS))) return;
+    this.req.log.warn({ chatId: this.chatId }, `the ${this.name} runner did not exit; ending it`);
+    keepRunnerLog(this.dir, 'unresponsive');
+    retireTurn(this.dir, pid);
+    await this.runnerExits(pid, Infinity);
+  }
+
+  /** Whether the runner has exited within `ms`. */
+  private runnerExits(pid: number, ms: number): Promise<boolean> {
+    const child = this.child;
+    if (child !== undefined)
+      return new Promise((resolve) => {
+        const timer = Number.isFinite(ms) ? setTimeout(() => resolve(false), ms) : undefined;
+        child.once('exit', () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+      });
+    return (async () => {
+      const deadline = Date.now() + ms;
+      while (isAlive(pid) && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      return !isAlive(pid);
+    })();
   }
 }
