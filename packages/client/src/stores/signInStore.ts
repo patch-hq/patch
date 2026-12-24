@@ -5,7 +5,7 @@
 // moment — lives here too, so the web dialog and the phone's sheet are two
 // drawings of one flow rather than two copies of it.
 
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import type { SignInContext, SignInOutcome } from '@patch/wire';
 
 export interface SignInRequestRow {
@@ -82,7 +82,7 @@ function clearSignedInTimer(): void {
   signedInTimer = null;
 }
 
-export const useSignInStore = create<SignInStoreState>((set, get) => ({
+export const useSignInStore = createAccountStore<SignInStoreState>((set, get) => ({
   requests: [],
   seq: 0,
   arrived: {},

@@ -3,7 +3,7 @@
 // the list itself. The one thing held locally is a tick, held for TASK_UNDO_MS so Undo is local.
 // Pending ticks live here, not in a component, so leaving the page does not cancel one.
 
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import {
   errorCopy,
   taskOpFrame,
@@ -62,7 +62,7 @@ const without = (pending: TasksState['pending'], taskId: string): TasksState['pe
   return rest;
 };
 
-export const useTasksStore = create<TasksState>((set, get) => ({
+export const useTasksStore = createAccountStore<TasksState>((set, get) => ({
   areas: [],
   tasks: [],
   loadError: null,

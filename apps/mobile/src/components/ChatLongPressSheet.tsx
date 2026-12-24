@@ -33,7 +33,7 @@ import {
   Target,
   Trash2,
 } from 'lucide-react-native';
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import type { LucideIcon } from 'lucide-react-native';
 import { isReservedSpecialThread } from '@patch/wire';
 import { type ChatRow as ChatRowT, isHidden, isSnoozed, useExperimental } from '@patch/client';
@@ -68,7 +68,7 @@ interface SheetState {
   setPage(page: SheetState['page']): void;
 }
 
-const useSheetStore = create<SheetState>((set) => ({
+const useSheetStore = createAccountStore<SheetState>((set) => ({
   row: null,
   page: 'actions',
   show(row, page = 'actions') {

@@ -3,7 +3,7 @@
 // remembered folder stay on this device.
 
 import type { HostFilePlace } from '@patch/wire';
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 import { platform } from '../platform.js';
 import { api } from '../rest/endpoints/index.js';
 import { isUnder } from './keys.js';
@@ -19,7 +19,7 @@ interface PlacesState {
   _reset(): void;
 }
 
-export const usePlacesStore = create<PlacesState>((set) => ({
+export const usePlacesStore = createAccountStore<PlacesState>((set) => ({
   byHost: {},
   async load(hostId) {
     const answer = await api.hostFilePlaces(hostId);
@@ -142,7 +142,7 @@ const NO_NAV: Nav = {
 
 const saveNav = (nav: Nav): void => platform().storage.set(NAV_KEY, JSON.stringify(nav));
 
-export const useNavStore = create<NavState>((set, get) => ({
+export const useNavStore = createAccountStore<NavState>((set, get) => ({
   ...NO_NAV,
   noteOpened(hostId, path) {
     const paths = get().recents[hostId] ?? [];

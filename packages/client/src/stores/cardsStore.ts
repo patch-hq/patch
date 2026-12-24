@@ -2,7 +2,7 @@
 // server: the greeting carries every card and `cards.changed` replaces the list
 // after each change, including when one expires. Nothing is timed out here.
 
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import { errorCopy, type GlanceCard } from '@patch/wire';
 import { platform } from '../platform.js';
 import { api } from '../rest/endpoints/index.js';
@@ -13,7 +13,7 @@ interface CardsState {
   dismiss(id: string): Promise<void>;
 }
 
-export const useCardsStore = create<CardsState>((set) => ({
+export const useCardsStore = createAccountStore<CardsState>((set) => ({
   cards: [],
   apply: (cards) => set({ cards }),
   async dismiss(id) {

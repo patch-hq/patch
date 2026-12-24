@@ -10,7 +10,7 @@ import {
   TAIL_COMPACT_AT,
   dropTranscript,
   setBranch,
-  __resetPendingForTests,
+  discardPendingTranscripts,
   heldChatIds,
   heldSpan,
   loadTranscript,
@@ -50,7 +50,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(1_000_000);
   __clearAllMmkv();
-  __resetPendingForTests();
+  discardPendingTranscripts();
   spans.clear();
 });
 
@@ -68,7 +68,7 @@ describe('transcriptCache', () => {
     vi.advanceTimersByTime(1000);
     saveResolution('q', 'r1', 'approve', { Library: 'Luxon' });
     saveResolution('q', 'r1', 'approve', { Library: 'Luxon' });
-    __resetPendingForTests();
+    discardPendingTranscripts();
     expect(loadTranscript('q')!.resolutions).toEqual({
       r1: [{ decision: 'approve', answers: { Library: 'Luxon' } }],
     });

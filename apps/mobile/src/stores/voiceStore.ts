@@ -4,7 +4,7 @@
 
 import { callFacts, type CallStore, type IncomingCall } from '@patch/wire/call-controller';
 import { createCallRecordSlice } from '@patch/client';
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import { pausedClock } from '@patch/wire/audio';
 import { heldBy, type CallSet, type PauseReason } from '@patch/wire/call-model';
 import type { AudioSessionStateName, AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
@@ -284,7 +284,7 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
 
 export { callUpOnChat, remoteCallsOf } from '@patch/wire/call-model';
 
-export const useVoiceStore = create<VoiceState>((set, get) => ({
+export const useVoiceStore = createAccountStore<VoiceState>((set, get) => ({
   ...createCallRecordSlice<VoiceState>(set, get, {
     view: viewOf,
     refused: () => ({ callPlacing: false }),

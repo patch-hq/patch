@@ -11,7 +11,8 @@ import { StrictMode, useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createQueryClient } from './lib/queryClient.js';
 import { AppShell } from './AppShell.js';
 import { SettingsGate } from './components/SettingsGate.js';
 import { AppErrorBoundary } from './components/AppErrorBoundary.js';
@@ -21,6 +22,7 @@ import {
   loadCredential,
   maybeAcceptDevCredential,
 } from './lib/credential.js';
+import { pairCredential, recordOwner, watchOtherTabs } from './lib/accountData.js';
 import { flushFilesOnLeave } from './files/flushOnLeave.js';
 import { markUnsavedFiles } from './files/unsavedMarks.js';
 import { initWindowChrome } from './lib/windowChrome.js';
@@ -30,15 +32,12 @@ import { warmCallSounds } from './lib/callSound.js';
 import { warmMicDevices } from './lib/micCapture.js';
 import './index.css';
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
-});
+const queryClient = createQueryClient();
 
 import { clearRejectedReason, endRejectedSession, rejectedReason } from './lib/rejectedSession.js';
 
 function Boot(): JSX.Element {
-  const initial = acceptHandedCredential() ?? maybeAcceptDevCredential() ?? loadCredential();
-  const [credential, setCredential] = useState<string | null>(initial);
+  const [credential, setCredential] = useState<string | null>(loadCredential);
   // Why the credential went away, so the sign-in screen can say so rather than
   // appearing for no reason mid-session. It survives the reload that ends the session.
   const [reason, setReason] = useState<string | null>(rejectedReason);
@@ -47,6 +46,8 @@ function Boot(): JSX.Element {
   // only asks whether one is present, so a stale one rendered the whole app and
   // then failed every request, blinking the error bar with no way back to
   // sign-in. Drop it the moment the server says no.
+  useEffect(() => watchOtherTabs(), []);
+
   useEffect(() => {
     const onRejected = (e: Event): void => {
       const why = (e as CustomEvent<string>).detail ?? 'unauthenticated';
@@ -87,8 +88,6 @@ if (!root) throw new Error('#root missing');
 initWindowChrome();
 flushFilesOnLeave();
 markUnsavedFiles();
-// The saved layout and the URL are read once, here; after this the layout is the only state.
-bootLayout();
 
 // Render the call sounds now, so the first press of a call button has one ready
 // to start in its own task.
@@ -103,14 +102,35 @@ warmMicDevices().catch((e: unknown) =>
   console.error(`microphone devices could not be warmed: ${String(e)}`),
 );
 
-createRoot(root).render(
-  <StrictMode>
-    <AppErrorBoundary resetKey="root">
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter basename={APP_BASE}>
-          <Boot />
-        </BrowserRouter>
-      </QueryClientProvider>
-    </AppErrorBoundary>
-  </StrictMode>,
+function draw(screen: JSX.Element): void {
+  createRoot(root as HTMLElement).render(
+    <StrictMode>
+      <AppErrorBoundary resetKey="root">
+        <QueryClientProvider client={queryClient}>
+          <BrowserRouter basename={APP_BASE}>{screen}</BrowserRouter>
+        </QueryClientProvider>
+      </AppErrorBoundary>
+    </StrictMode>,
+  );
+}
+
+function StartFailed({ error }: { error: Error }): never {
+  throw error;
+}
+
+// Whose data this browser holds is settled before anything reads it: a credential handed over by the shell
+// for another account leaves the first, and a browser signed in before the owner was kept records it.
+async function start(): Promise<void> {
+  const handed = acceptHandedCredential();
+  if (handed !== null) await pairCredential(handed);
+  else maybeAcceptDevCredential();
+  recordOwner();
+  // The saved layout and the URL are read once, here; after this the layout is the only state. It writes the
+  // address, so a credential in the address is taken first.
+  bootLayout();
+}
+
+start().then(
+  () => draw(<Boot />),
+  (e: Error) => draw(<StartFailed error={e} />),
 );

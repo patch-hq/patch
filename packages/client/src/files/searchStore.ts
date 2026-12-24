@@ -5,7 +5,7 @@
 // `closeNames` ends.
 
 import type { HostSearchMatch, PatchHostSearchRequestEvent, WireEvent } from '@patch/wire';
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 import { deliveryPlatform } from '../platform.js';
 
 export type SearchRequest = Pick<
@@ -66,7 +66,7 @@ function stop({ searchId, done }: Search): void {
   }
 }
 
-export const useSearchStore = create<SearchState>((set, get) => ({
+export const useSearchStore = createAccountStore<SearchState>((set, get) => ({
   names: idle(),
   content: idle(),
   start(request) {

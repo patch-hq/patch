@@ -1,7 +1,7 @@
 // UI store — banner errors + transient notices. The wire-decoder pushes
 // schema errors here so the user sees something rather than a silent skip.
 
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import {
   conditionCausing,
   errorDetailLine,
@@ -81,7 +81,7 @@ interface UiState {
 
 let _id = 0;
 
-export const useUiStore = create<UiState>((set, get) => ({
+export const useUiStore = createAccountStore<UiState>((set, get) => ({
   errors: [],
   conditions: [],
   taskAddChatId: null,

@@ -371,8 +371,8 @@ export function dropTranscript(chatId: string): void {
   store().set(INDEX_KEY, JSON.stringify(index));
 }
 
-/** Test seam: drop anything waiting to be written. */
-export function __resetPendingForTests(): void {
+/** Drop anything waiting to be written: the account it belongs to is gone. */
+export function discardPendingTranscripts(): void {
   pending.clear();
   if (flushTimer !== null) clearTimeout(flushTimer);
   flushTimer = null;

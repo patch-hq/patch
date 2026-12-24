@@ -45,7 +45,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react-native';
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { openSideThreadDraft } from '../lib/sideThreadActions';
 import { useExperimental } from '@patch/client';
@@ -109,7 +109,7 @@ interface MessageActionState {
   setToast(toast: string | null): void;
 }
 
-const useMessageActionStore = create<MessageActionState>((set) => ({
+const useMessageActionStore = createAccountStore<MessageActionState>((set) => ({
   text: null,
   messageAt: undefined,
   sideThread: undefined,

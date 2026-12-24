@@ -4,7 +4,7 @@
 // per attachment, each uploading, uploaded or failed. A failed upload keeps its chip and its file for Retry.
 // What a file is on this surface, and how it is uploaded, is the surface's `AttachmentFiles`.
 
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 import { errorCopy, type AttachmentKind, type DraftAttachmentRef } from '@patch/wire';
 import { platform } from '../platform.js';
 
@@ -116,7 +116,7 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
     if (e.previewUrl) files.releasePreview(e.previewUrl);
   };
 
-  const store = create<AttachmentState<F>>((set, get) => {
+  const store = createAccountStore<AttachmentState<F>>((set, get) => {
     const edit = (draftKey: string, change: (list: Entry[]) => Entry[]): void =>
       set((s) => {
         const byKey = { ...s.byKey };

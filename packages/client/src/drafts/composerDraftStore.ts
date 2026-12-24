@@ -2,7 +2,7 @@
 // never carried into another. The server owns it, so every open surface hears an edit; this copy is cached
 // per chat on the device so a reload while offline keeps what was typed.
 
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 import { errorCopy, type WireEvent } from '@patch/wire';
 import { chatRemoved } from '../chat/store.js';
 import { platform, whenConfigured } from '../platform.js';
@@ -64,7 +64,7 @@ interface ComposerDraftStore {
   _reset(): void;
 }
 
-export const useComposerDraftStore = create<ComposerDraftStore>((set, get) => {
+export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set, get) => {
   const put = (chatId: string, text: string | undefined, push = false): void => {
     const drafts = { ...get().drafts };
     if (text === undefined) delete drafts[chatId];

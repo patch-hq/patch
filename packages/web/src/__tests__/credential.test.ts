@@ -173,7 +173,7 @@ describe('acceptHandedCredential (the desktop shell hands over its credential, s
     withShell();
     window.history.replaceState({}, '', `/app/?x=1#credential=${token}`);
     expect(acceptHandedCredential()).toBe(token);
-    expect(loadCredential()).toBe(token);
+    expect(loadCredential()).toBeNull();
     expect(window.location.hash).toBe('');
     expect(window.location.pathname + window.location.search).toBe('/app/?x=1');
   });

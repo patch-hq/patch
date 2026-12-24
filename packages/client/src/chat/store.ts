@@ -1,7 +1,7 @@
 // The chat store: the chat roster, each chat's transcript in memory, and the live event reducer.
 // Seeded by `GET /api/chats` (`hydrate`) and kept current by the chat stream (`applyEvents`).
 
-import { create } from 'zustand';
+import { createAccountStore } from '../stores/accountStore.js';
 import { rowsStateOf } from '@patch/wire/rows';
 import type { ChatBranch, ReminderEvery, WireEvent } from '@patch/wire';
 import { createSignal } from '../connection/signal.js';
@@ -141,7 +141,7 @@ function paintsAtStart(prev: ChatRow | undefined, next: ChatRow | null): boolean
   );
 }
 
-export const useChatStore = create<ChatState>((set, get) => {
+export const useChatStore = createAccountStore<ChatState>((set, get) => {
   /**
    * Lay `changes` over the roster (`null` removes a chat) together with `extra`. A row equal to the
    * one it replaces is left alone, so a commit costs the rows it names and subscribers hear of it once.
