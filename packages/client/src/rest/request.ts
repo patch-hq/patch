@@ -139,7 +139,7 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
       ...(init.keepalive ? { keepalive: true } : {}),
     });
   } catch (e) {
-    throw init.signal?.aborted ? e : noAnswer(e);
+    throw init.signal?.aborted ? e : noAnswer(e as Error);
   }
   if (res.ok) return res;
   const parsed = await readBody(res);

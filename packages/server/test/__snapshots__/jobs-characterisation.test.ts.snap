@@ -152,10 +152,12 @@ exports[`dispatcher characterisation > concurrency > a chat that never finishes 
   "frame {"type":"chat.stop_request","chatId":"id2"}",
   "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id4","prompt":"go 2","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id3","hidden":false,"permissionMode":"auto"}",
   "row {"ts":1767614400000,"jobId":"j_00000000000000000000000012","status":"dispatch-error","trigger":"cron","payloadDigest":"04c57bf832af4f48","error":"no answer from host d1 within 20000ms — the fire was sent but never confirmed","action":{"type":"spawn","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767621600000,"jobId":"j_00000000000000000000000012","status":"slot-timeout","trigger":"cron","error":"chat id4 held a concurrency slot for 3600000ms without finishing — the chat was stopped and the slot released so the job's queue could move","action":{"type":"spawn","chatId":"id4","hostId":"d1","folder":"/work"}}",
+  "frame {"type":"chat.stop_request","chatId":"id4"}",
   "frame {"type":"chat.spawn_request","hostId":"d1","folder":"/work","chatId":"id6","prompt":"go 3","source":{"kind":"job","jobId":"j_00000000000000000000000012","name":"nightly","autonomy":"AUTONOMY"},"localId":"job-j_00000000000000000000000012-id5","hidden":false,"permissionMode":"auto"}",
   "result {"status":"sent","id":"id5"}",
-  "row {"ts":1767618060000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"fdde7aaf6d3d2adc","action":{"type":"spawn","chatId":"id6","hostId":"d1","folder":"/work"}}",
-  "row {"ts":1767618360000,"jobId":"j_00000000000000000000000012","status":"slot-timeout","trigger":"cron","error":"chat id6 held a concurrency slot for 300000ms without finishing — the chat was stopped and the slot released so the job's queue could move","action":{"type":"spawn","chatId":"id6","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767621720000,"jobId":"j_00000000000000000000000012","status":"ok","trigger":"cron","payloadDigest":"fdde7aaf6d3d2adc","action":{"type":"spawn","chatId":"id6","hostId":"d1","folder":"/work"}}",
+  "row {"ts":1767622020000,"jobId":"j_00000000000000000000000012","status":"slot-timeout","trigger":"cron","error":"chat id6 held a concurrency slot for 300000ms without finishing — the chat was stopped and the slot released so the job's queue could move","action":{"type":"spawn","chatId":"id6","hostId":"d1","folder":"/work"}}",
   "frame {"type":"chat.stop_request","chatId":"id6"}",
 ]
 `;

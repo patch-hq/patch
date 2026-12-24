@@ -1307,6 +1307,20 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
+    it('a chat fire the host never confirms keeps its concurrency slot: a frozen host is not handed the queue', async () => {
+      // 24 Dec: a host stalled past the ack window, so each fire in a queue of one was written off and the next
+      // sent, and the host, once it caught up, started all of them at once.
+      let n = 0;
+      const { link, disp } = setup({ ids: () => `fire${(n += 1)}` });
+      const job = makeJob({ id: JOB_ID, concurrency: 1 });
+      expect((await disp.dispatch(job, {}, 'webhook')).status).toBe('sent');
+      expect((await disp.dispatch(job, {}, 'webhook')).status).toBe('queued');
+      await new Promise((r) => setTimeout(r, 120));
+      await disp.settled();
+      expect(link.sent.filter((x) => x.event.type === 'chat.spawn_request')).toHaveLength(1);
+      disp.close();
+    });
+
     it('a spawn-action chat error is never retried — a spawn creates its own chat', async () => {
       const { link, disp } = setup();
       const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
