@@ -519,7 +519,7 @@ jobs:
           DMG="Patch-$VERSION-arm64.dmg"
           OUT="$RUNNER_TEMP/unsigned/app"
           mkdir -p "$OUT"
-          tar -cf "$OUT/Patch.app.tar" -C "$REL/mac-arm64" Patch.app
+          # The app travels inside the disk image; mac-sign takes it out from there.
           cp "$REL/$DMG" "$OUT/"
           # electron-builder's yml has a version but no git sha; this traces the binary to a commit.
           # `release` says which release this build completes: the server holds its Restart prompt until it matches.
@@ -529,6 +529,8 @@ jobs:
           name: mac-unsigned
           if-no-files-found: error
           retention-days: 1
+          # The disk image and the tarballs are compressed already.
+          compression-level: 0
           path: ${{ runner.temp }}/unsigned
       - name: Carry the last Mac app build forward unchanged
         if: steps.scope.outputs.build != 'true'
@@ -710,6 +712,10 @@ jobs:
           echo "mounted at $MNT"
           case "$MNT" in /Volumes/*) ;; *) echo "the disk image did not mount under /Volumes" >&2; exit 1 ;; esac
           test -d "$MNT/Patch.app"
+          # The app inside was notarised in the disk image's submission.
+          ASSESS=$(spctl --assess --type execute -vv "$MNT/Patch.app" 2>&1)
+          echo "$ASSESS"
+          grep -q 'source=Notarized Developer ID' <<<"$ASSESS"
           [ "$(readlink "$MNT/Applications")" = /Applications ]
           ls "$MNT"/.background/*.tiff
           # A picture of that window, for a person to look at; not a gate (the

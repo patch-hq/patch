@@ -9,8 +9,8 @@
 //   node scripts/mac-sign.mjs --in=<unsigned> --out=<release files>
 //
 // <unsigned>/host holds the host and voice tarballs and host-latest-darwin-arm64.json;
-// <unsigned>/app, when the app was built, holds Patch.app.tar, the unsigned disk
-// image and desktop-latest.json.
+// <unsigned>/app, when the app was built, holds the unsigned disk image (the app
+// travels inside it) and desktop-latest.json.
 //
 // Env: IDENTITY, APPLE_API_KEY (path), APPLE_API_KEY_ID, APPLE_API_ISSUER.
 
@@ -185,13 +185,17 @@ export function latestMacYml(version, files, releaseDate) {
   );
 }
 
-async function notarise(app) {
-  const notarize = createRequire(import.meta.url)('../packages/desktop/scripts/notarize.cjs');
-  await notarize({
-    electronPlatformName: 'darwin',
-    appOutDir: dirname(app),
-    packager: { appInfo: { productFilename: basename(app, '.app') } },
-  });
+const { submit, staple } = createRequire(import.meta.url)(
+  '../packages/desktop/scripts/notarize.cjs',
+);
+
+/** The unsigned app, out of the disk image it was uploaded in. */
+function appFromDiskImage(dmg, work) {
+  const mount = join(work, 'unsigned-mount');
+  run('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', mount, dmg]);
+  run('ditto', [join(mount, 'Patch.app'), join(work, 'Patch.app')]);
+  run('hdiutil', ['detach', mount]);
+  return join(work, 'Patch.app');
 }
 
 /** The unsigned disk image, keeping its window layout, with the signed app in it. */
@@ -208,24 +212,9 @@ function diskImage(unsigned, app, dmg, work) {
   run('hdiutil', ['detach', mount]);
   run('hdiutil', ['convert', writable, '-format', 'UDZO', '-o', dmg]);
   codesign(dmg);
-  const { APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER } = process.env;
-  run('xcrun', [
-    'notarytool',
-    'submit',
-    dmg,
-    '--key',
-    APPLE_API_KEY,
-    '--key-id',
-    APPLE_API_KEY_ID,
-    '--issuer',
-    APPLE_API_ISSUER,
-    '--wait',
-  ]);
-  run('xcrun', ['stapler', 'staple', dmg]);
-  run('spctl', ['-a', '-vvv', '-t', 'open', '--context', 'context:primary-signature', dmg]);
 }
 
-async function signApp(from, out, hostOut, manifest) {
+function signApp(from, out, hostOut, manifest) {
   const release = json(join(from, 'desktop-latest.json'));
   for (const name of [release.file, release.dmg]) {
     if (!/^Patch-[\d.]+-arm64(-mac\.zip|\.dmg)$/.test(name)) {
@@ -233,8 +222,7 @@ async function signApp(from, out, hostOut, manifest) {
     }
   }
   const work = mkdtempSync(join(tmpdir(), 'patch-sign-app-'));
-  run('tar', ['-xf', join(from, 'Patch.app.tar'), '-C', work]);
-  const app = join(work, 'Patch.app');
+  const app = appFromDiskImage(join(from, release.dmg), work);
 
   // The host the app carries is the signed one, and sealed by the app's signature.
   const carried = join(app, 'Contents', 'Resources', 'host');
@@ -249,11 +237,16 @@ async function signApp(from, out, hostOut, manifest) {
   codesign(app, { entitlements: APP_ENTITLEMENTS });
   run('codesign', ['--verify', '--deep', '--strict', app]);
   checkRequirements(app, 'app');
-  await notarise(app);
 
-  const zip = join(out, release.file);
-  run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, zip]);
-  diskImage(join(from, release.dmg), app, join(out, release.dmg), work);
+  // One submission notarises the disk image and the app inside it; both are stapled from it.
+  const dmg = join(out, release.dmg);
+  diskImage(join(from, release.dmg), app, dmg, work);
+  submit(dmg);
+  staple(dmg);
+  staple(app);
+  run('spctl', ['-a', '-vvv', '-t', 'open', '--context', 'context:primary-signature', dmg]);
+  run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, join(out, release.file)]);
+
   const files = [release.file, release.dmg].map((name) => ({
     name,
     sha512: digest(join(out, name), 'sha512', 'base64'),
@@ -280,5 +273,5 @@ if (isMain(import.meta.url)) {
   const out = arg('out');
   mkdirSync(out, { recursive: true });
   const manifest = signHost(join(from, 'host'), out);
-  if (existsSync(join(from, 'app'))) await signApp(join(from, 'app'), out, out, manifest);
+  if (existsSync(join(from, 'app'))) signApp(join(from, 'app'), out, out, manifest);
 }
