@@ -239,6 +239,32 @@ describe('a read on a connection that may be dead', () => {
     await expect(done).resolves.toEqual({ ok: true });
   });
 
+  it('waits for the other request when the first connection dies half way through its body, and fails with the last', async () => {
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+      signals.push(init.signal as AbortSignal);
+      if (fetchMock.mock.calls.length > 1) {
+        return new Promise((resolve) => setTimeout(() => resolve(answered()), 60));
+      }
+      const body = new ReadableStream({
+        start: (c) => void setTimeout(() => c.error(new TypeError('terminated')), 20),
+      });
+      return Promise.resolve(new Response(body));
+    });
+    const done = request('/api/x');
+    await sent(1);
+    link('reconnecting');
+    link('connected');
+    await expect(done).resolves.toEqual({ ok: true });
+
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) })),
+      ),
+    );
+    await expect(request('/api/x')).rejects.toThrow('terminated');
+  });
+
   it('is not answered twice when the request it let go answers anyway', async () => {
     let late!: () => void;
     fetchMock.mockImplementation(() =>

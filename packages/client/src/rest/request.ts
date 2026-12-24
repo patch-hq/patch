@@ -3,13 +3,7 @@
 // until the link returns and goes again (`holdUntilReached`); the caller sees it fail only when the link proves
 // to be working, so the server is there and not answering.
 
-import {
-  holdUntilReached,
-  isNotReached,
-  noAnswer,
-  untilConnected,
-  watchConnection,
-} from './hold.js';
+import { holdUntilReached, noAnswer, untilConnected, watchConnection } from './hold.js';
 import { SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
 import {
   credentialPlatform,
@@ -182,7 +176,7 @@ function attemptWatched<T>(
             f.detach();
             if (f.cut) return;
             out.splice(out.indexOf(f), 1);
-            if (isNotReached(e) && out.length > 0) return;
+            if (!(e instanceof ApiError) && out.length > 0) return;
             end(() => reject(e));
           },
         );
