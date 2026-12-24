@@ -1605,6 +1605,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
   it('rings for a chat on another host, and 404s one that is nowhere on the account', async () => {
     const { daemon, jobs, folder } = setup();
     const callerChatId = await daemon.spawner.spawn({ folder });
+    // The caller did not start the chat it rings, so it reaches it only with the account's say-so.
+    daemon.opts.agentsControlChats = () => true;
     const upstream: WireEvent[] = [];
     const app = await buildControl(
       testControlDeps({
@@ -1619,8 +1621,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       app.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: { callerChatId, chatId, message: 'hello' },
+        headers: chatAuth(callerChatId),
+        payload: { chatId, message: 'hello' },
       });
     try {
       expect((await call('far-chat')).statusCode).toBe(200);
