@@ -66,6 +66,12 @@ describe('Retry on a message that was sent', () => {
   const ack = (localId: string) =>
     observeDelivery({ type: 'chat.input_ack', chatId: 'c1', localId } as WireEvent);
 
+  it('runs a message that was only attachments again with no words', async () => {
+    await retryTurn('c1', { seq: 4, attachments: [ref] });
+    await settle();
+    expect(wire.sent).toMatchObject([{ type: 'chat.input', message: '', attachments: [ref] }]);
+  });
+
   it('is one turn however often it is pressed before the server answers, reading the live row each time', async () => {
     user();
     for (let i = 0; i < 5; i++) await retryTurn('c1', row());
