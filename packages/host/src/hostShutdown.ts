@@ -22,6 +22,8 @@ export interface HostShutdownDeps {
   stopHealth: () => void;
   /** Records why the host is stopping. */
   noteShutdown: (via: string, caller: string, extra?: Record<string, unknown>) => void;
+  /** Marks the stop finished, after everything the host owed the server is on disk. */
+  noteFinished: () => void;
   /** Last, once everything above has closed. */
   dispose: () => void;
 }
@@ -57,6 +59,7 @@ export function installShutdown(d: HostShutdownDeps) {
     // Everything else closes in the order its stages name (hostLifecycle.ts), each within its own budget.
     await d.lifecycle.close();
     logger.info({ ms: Date.now() - began }, 'patch-daemon: shutdown steps finished');
+    d.noteFinished();
     d.dispose();
   };
   const stop = (): void =>

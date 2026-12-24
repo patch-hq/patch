@@ -20,7 +20,7 @@ import type { loadConfig } from './config.js';
 import { chatTokenSecret, localKeyPath, mintLocalKey } from './localKey.js';
 import { rotateLog, type RotateOptions } from './logRotate.js';
 import { readDaemonKey, registerHost, writeDaemonKey } from './registration.js';
-import { recordShutdown, recordStart, type StartReason } from './runDiag.js';
+import { recordFinished, recordShutdown, recordStart, type StartReason } from './runDiag.js';
 import type { MainTestHooks } from './testing.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 
@@ -62,6 +62,8 @@ export interface BootInfra {
   startReason: StartReason | undefined;
   /** Records why the host is stopping, then logs it. */
   noteShutdown: (via: string, caller: string, extra?: Record<string, unknown>) => void;
+  /** Marks the stop as finished: the last act of an orderly stop. */
+  noteFinished: () => void;
   /** Stops the timers and closes the healthz listener. */
   dispose: () => void;
 }
@@ -105,6 +107,13 @@ export async function startBootInfra(
       recordShutdown(config.patchHome, { via, caller });
     } catch (err) {
       logger.error({ err }, 'patch-daemon: could not record the shutdown reason');
+    }
+  };
+  const noteFinished: BootInfra['noteFinished'] = () => {
+    try {
+      recordFinished(config.patchHome);
+    } catch (err) {
+      logger.error({ err }, 'patch-daemon: could not record that the stop finished');
     }
   };
   process.on('uncaughtException', (err) => {
@@ -206,6 +215,7 @@ export async function startBootInfra(
     logger,
     startReason,
     noteShutdown,
+    noteFinished,
     dispose: () => {
       clearInterval(rotation);
       stopLoopLag();

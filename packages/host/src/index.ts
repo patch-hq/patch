@@ -622,8 +622,7 @@ async function startHost(
   harness.apply();
   daemon.startup.hydrate({
     deferWorkUntilReconciled: true,
-    previousRunStoppedInOrder:
-      boot.startReason !== undefined && previousRunStoppedInOrder(boot.startReason),
+    previousRunStoppedInOrder: previousRunStoppedInOrder(boot.startReason),
   });
   // The host owns the folder registry: project roots first, then folders of recent chats.
   folderRegistry = new FolderRegistry({
@@ -866,6 +865,7 @@ async function startHost(
     updating: () => selfUpdate.installing(),
     stopHealth: () => health.stop(),
     noteShutdown,
+    noteFinished: () => boot.noteFinished(),
     dispose: () => boot.dispose(),
   });
   shutdownHook = requestStop;

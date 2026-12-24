@@ -110,11 +110,14 @@ function within(path: string, dir: string): boolean {
 export async function sweepAgentWorktrees(opts: {
   folders: Iterable<string>;
   cutoff: number;
-  inUse?: Iterable<string>;
+  /** Folders chats work in. A function is asked at the moment of each decision, so a chat that began a turn during the sweep is seen. */
+  inUse?: Iterable<string> | (() => Iterable<string>);
   logger: Logger;
 }): Promise<WorktreeSweepResult> {
   // Many chats share a folder: each distinct one is checked once, not once per chat.
-  const inUse = [...new Set(opts.inUse ?? [])];
+  const inUseNow = (): string[] => [
+    ...new Set(typeof opts.inUse === 'function' ? opts.inUse() : (opts.inUse ?? [])),
+  ];
   const result: WorktreeSweepResult = { removed: [], kept: [] };
   const seen = new Set<string>();
   await eachInSlices(new Set(opts.folders), async (folder) => {
@@ -130,7 +133,7 @@ export async function sweepAgentWorktrees(opts: {
       if (seen.has(wt.path)) continue;
       seen.add(wt.path);
       try {
-        if (inUse.some((f) => within(f, wt.path))) {
+        if (inUseNow().some((f) => within(f, wt.path))) {
           result.kept.push({ path: wt.path, reason: 'chat still active' });
         } else if ((await lastActivityMs(wt)) > opts.cutoff) {
           result.kept.push({ path: wt.path, reason: 'recent' });
@@ -139,6 +142,11 @@ export async function sweepAgentWorktrees(opts: {
         } else if (await hasUnpushed(wt.path)) {
           result.kept.push({ path: wt.path, reason: 'unpushed commits' });
         } else {
+          // The checks above awaited: ask again, last, so a chat that started in the meantime keeps its tree.
+          if (inUseNow().some((f) => within(f, wt.path))) {
+            result.kept.push({ path: wt.path, reason: 'chat still active' });
+            continue;
+          }
           // From inside it, so the filters switched off are the ones its own config defines.
           await gitOutput(wt.path, ['worktree', 'remove', wt.path]);
           result.removed.push(wt.path);

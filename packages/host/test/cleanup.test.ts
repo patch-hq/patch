@@ -112,6 +112,23 @@ describe('sweepAgentWorktrees', () => {
     expect(r.kept[0]?.reason).toBe('chat still active');
   });
 
+  it('asks who is in use again at the moment of removal, so a chat that began a turn mid-sweep keeps its tree', async () => {
+    const p = addWorktree('began-mid-sweep');
+    age(p, 40);
+    let asked = 0;
+    const r = await sweepAgentWorktrees({
+      folders: [repo],
+      // Free at the first decision; a turn has started by the last one, before the removal.
+      inUse: () => (++asked >= 2 ? [join(p, 'sub')] : []),
+      cutoff: cutoffMs(Date.now(), 30),
+      logger,
+    });
+    expect(asked).toBeGreaterThanOrEqual(2);
+    expect(r.removed).toEqual([]);
+    expect(r.kept[0]?.reason).toBe('chat still active');
+    expect(existsSync(p)).toBe(true);
+  });
+
   it('removes a merged branch whose commits are on the remote', async () => {
     const p = addWorktree('merged');
     writeFileSync(join(p, 'm.txt'), 'm');

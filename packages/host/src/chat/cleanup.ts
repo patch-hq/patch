@@ -38,15 +38,26 @@ export class ChatCleanup {
   }
 
   /**
-   * Not at rest (a turn running, starting or owed) or with a watch or wake that will run one.
-   * A chat that is not loaded has none: a chat with work is on the live list and loaded at start, and
-   * one that gains work is added to it and loaded (spec/02 § Chat loading). It is not asked, because
-   * asking a chat loads it, and a walk over every chat would then open every chat.
+   * Is this chat holding work? A loaded chat is asked directly. One that is not loaded is asked the question the
+   * live list's full scan asks (`Startup.owesWork`): normally it has none, but one that owes work and is missing from
+   * the list must not be removed. Neither opens the chat, which a walk over every chat could not afford.
    */
   private inUse(chatId: string): boolean {
-    const { pending, chatState } = this.host;
-    if (!chatState.loaded(chatId)) return false;
-    return !pending.atRest(chatId) || pending.hasScheduledWork(chatId);
+    const { pending, chatState, startup, metaStore } = this.host;
+    if (chatState.loaded(chatId))
+      return !pending.atRest(chatId) || pending.hasScheduledWork(chatId);
+    const meta = metaStore.read(chatId);
+    // No meta to ask about: nothing is established, so the chat is left alone.
+    return meta === undefined || startup.owesWork(meta);
+  }
+
+  /** Folders of the loaded chats that are in use right now; asked at each worktree decision, not once at the start of the walk. */
+  private busyFolders(): string[] {
+    const { chatState, pending } = this.host;
+    return chatState
+      .list()
+      .filter((c) => !pending.atRest(c.chatId) || pending.hasScheduledWork(c.chatId))
+      .map((c) => c.folder);
   }
 
   /** Every chat, one at a time in slices that give the loop back; a chat whose meta cannot be read is reported and left alone. */
@@ -77,13 +88,13 @@ export class ChatCleanup {
     const { host } = this;
     const removed: string[] = [];
     await this.eachChat(async (state) => {
-      if (this.inUse(state.chatId) || !state.sessionId) return;
+      if (!state.sessionId) return;
       const found = host.sessionProbe.hasSession({
         folder: state.folder,
         sessionId: state.sessionId,
         chatDir: chatDirOf(host.metaStore, state.chatId),
       });
-      if (found) return;
+      if (found || this.inUse(state.chatId)) return;
       await this.remove(state.chatId);
       removed.push(state.chatId);
       host.logger.info(
@@ -105,23 +116,26 @@ export class ChatCleanup {
     const { host } = this;
     const special = new Set<string>(Object.values(SPECIAL_THREAD_IDS));
     const chats: string[] = [];
-    // What the worktree sweep needs of each chat that stays: where it works, and whether it is busy or recent.
-    const remaining: Array<{ folder: string; lastUpdated: number; busy: boolean }> = [];
+    // Where each chat that stays works, and when it last did: the worktree sweep keeps a recent chat's folder.
+    const remaining: Array<{ folder: string; lastUpdated: number }> = [];
     await this.eachChat(async (state) => {
-      const busy = this.inUse(state.chatId);
-      if (!special.has(state.chatId) && !state.pinned && !busy && state.lastUpdated <= cutoff) {
+      const old = !special.has(state.chatId) && !state.pinned && state.lastUpdated <= cutoff;
+      if (old && !this.inUse(state.chatId)) {
         await this.remove(state.chatId);
         chats.push(state.chatId);
         return;
       }
-      remaining.push({ folder: state.folder, lastUpdated: state.lastUpdated, busy });
+      remaining.push({ folder: state.folder, lastUpdated: state.lastUpdated });
     });
     if (chats.length > 0) host.logger.info({ count: chats.length }, 'cleanup: removed old chats');
     // Worktrees go on their own, shorter idle cutoff (never longer than the chat one).
     const wtCutoff = Math.max(cutoff, cutoffMs(Date.now(), WORKTREE_IDLE_DAYS));
     const worktrees = await sweepAgentWorktrees({
       folders: remaining.map((s) => s.folder),
-      inUse: remaining.filter((s) => s.busy || s.lastUpdated > wtCutoff).map((s) => s.folder),
+      inUse: () => [
+        ...remaining.filter((s) => s.lastUpdated > wtCutoff).map((s) => s.folder),
+        ...this.busyFolders(),
+      ],
       cutoff: wtCutoff,
       logger: host.logger,
     });
