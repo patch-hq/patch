@@ -563,6 +563,13 @@ export class ChatSession {
         // What it had started is what failed; the owner judges it once. A turn that goes round again is owed as it was.
         this.closing ??= 'failed';
         this.failureHandled = true;
+        // A process that failed before it began what it was handed failed that, not nothing: handed on to the next
+        // process unjudged, a failure that comes before any start would start one process after another.
+        if (ledger.in('started').length === 0) {
+          const [first] = ledger.in('handed');
+          const entry = first && ledger.advance(first.uuid, 'started');
+          if (entry) observer.started(entry);
+        }
         return andThen(observer.failed(event.failure), (again) => {
           // What had started is what failed, whatever the provider reported: the ledger is the record of it.
           const started = ledger.in('started');

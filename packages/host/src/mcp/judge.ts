@@ -1,38 +1,9 @@
-import { z } from 'zod';
 import * as contract from '@patch/wire/control';
 import { type ToolCtx } from './ctx.js';
 
-/** What a goal's judge chat is offered in place of the rest of Patch's tools. */
+/** The one tool only a goal's judge chat is offered; it reads the working chat with the tools every chat has. */
 export function registerJudge(ctx: ToolCtx): void {
   const { server, run } = ctx;
-
-  server.registerTool(
-    'judge_search_record',
-    {
-      _meta: { blurb: 'Searches the chat being judged for text, newest matches first.' },
-      description:
-        "Search the working chat's record for text. Returns seq, who said it and an excerpt for each match.",
-      inputSchema: { query: z.string().min(1) },
-    },
-    async ({ query }) => run(contract.judgeSearch, { body: { query } }),
-  );
-
-  server.registerTool(
-    'judge_read_record',
-    {
-      _meta: { blurb: 'Reads a page of the chat being judged from a given entry.' },
-      description:
-        "Read the working chat's record from a seq: messages, tool calls and their results, oldest first.",
-      inputSchema: {
-        fromSeq: z.number().int().nonnegative(),
-        limit: z.number().int().positive().optional(),
-      },
-    },
-    async ({ fromSeq, limit }) =>
-      run(contract.judgeRead, {
-        body: { fromSeq, ...(limit !== undefined ? { limit } : {}) },
-      }),
-  );
 
   server.registerTool(
     'judge_status',

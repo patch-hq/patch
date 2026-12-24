@@ -24,6 +24,9 @@
 //   exit.json     { code, signal }               written when claude has exited
 //   s             the unix socket
 //
+// The runner's stdout says one thing, RUNNER_READY, once the socket is up: until then the host that started it
+// waits however long a busy machine takes, and a runner that exits first never got there.
+//
 // out.jsonl is the single record of what claude said, and the host reads it by
 // byte offset (`outReader.ts`). The socket carries only what is said TO the
 // runner: `in {line}`, `end`, `kill {signal}`. To the host it sends one frame,
@@ -67,6 +70,9 @@ export const RUNNER_INFO = 'runner.json';
  * a host sees as an ordinary exit. Runners that predate the field speak protocol 1.
  */
 export const RUNNER_PROTOCOL = 3;
+
+/** The one line a runner writes to stdout, once its socket is up. */
+export const RUNNER_READY = 'ready';
 
 /** The nudge the runner sends a host: there is more in the turn directory to read. */
 export const RUNNER_MORE = { t: 'more' } as const;
@@ -114,6 +120,23 @@ export async function runTurnRunner(dir: string): Promise<void> {
   };
 
   const turnTag = newTurnTag();
+  let pgid: number | undefined;
+  const killGroup = (signal: NodeJS.Signals): void => {
+    if (pgid === undefined) return;
+    try {
+      process.kill(-pgid, signal);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ESRCH')
+        log(`kill ${signal}: ${(e as Error).message}`);
+    }
+  };
+  // Ending the runner ends what it started. Set before claude exists: until then the default would end a runner
+  // with nothing to take with it.
+  process.once('SIGTERM', () => {
+    killGroup('SIGKILL');
+    killTagged(turnTag);
+    process.exit(143);
+  });
   // claude's stderr goes straight to a file, never a pipe: a pipe would hold
   // `close` open for as long as anything claude started still had it. Kept so
   // a claude that exits without its result leaves its reason behind.
@@ -133,7 +156,7 @@ export async function runTurnRunner(dir: string): Promise<void> {
   if (claudeIn === null || claudeOut === null)
     throw new Error('claude spawned without stdio pipes');
   noteClaudeProcess(stderrLog, `spawned claude pid ${child.pid ?? '?'} (durable turn runner)`);
-  const pgid = child.pid;
+  pgid = child.pid;
   // `script` names the install this runner came from, so an install that
   // prunes old version folders leaves alone one a live turn still uses
   // (installer/main.ts `pruneOldVersions`).
@@ -144,16 +167,6 @@ export async function runTurnRunner(dir: string): Promise<void> {
     script: process.argv[1] ?? null,
   });
   log(`spawned claude pid ${pgid ?? '?'}`);
-
-  const killGroup = (signal: NodeJS.Signals): void => {
-    if (pgid === undefined) return;
-    try {
-      process.kill(-pgid, signal);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ESRCH')
-        log(`kill ${signal}: ${(e as Error).message}`);
-    }
-  };
 
   const endStdin = (): void => {
     if (stdinEnded) return;
@@ -227,7 +240,9 @@ export async function runTurnRunner(dir: string): Promise<void> {
   });
   const sockPath = join(dir, RUNNER_SOCKET);
   if (existsSync(sockPath)) unlinkSync(sockPath);
-  server.listen(sockPath);
+  // The host that started this may have gone since: a broken stdout is only the end of telling it.
+  process.stdout.on('error', (err) => log(`stdout: ${err.message}`));
+  server.listen(sockPath, () => process.stdout.end(`${RUNNER_READY}\n`));
 
   child.on('error', (err) => log(`claude spawn error: ${err.message}`));
   // `close` follows both the exit and the end of claude's stdout, so every
