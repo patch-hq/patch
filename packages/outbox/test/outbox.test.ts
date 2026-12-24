@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AttachmentRef, ChatInputEvent } from '@patch/wire';
 import {
   HOLD_MS,
+  NOT_CONFIRMED_IN_AN_HOUR,
   NOT_SENT_IN_AN_HOUR,
   Outbox,
+  notSentReason,
   chatInputEvent,
   ensureDraftChat,
   phaseOf,
@@ -145,21 +147,6 @@ describe('outbox', () => {
     expect(w.sent.map((e) => e.message)).toEqual(['bad', 'good']);
   });
 
-  it('retry does nothing for a turn that has not failed', async () => {
-    const w = world();
-    const box = w.make();
-    const id = await box.enqueue(turn('c1', 'a'));
-    box.retry('c1', id);
-    await settle();
-    expect(w.sent).toHaveLength(1);
-  });
-
-  /** An upload held until its signal ends it, as one waiting for an offline host is. */
-  const heldUpload: OutboxPorts['upload'] = (_e, _f, signal) =>
-    new Promise((_resolve, reject) =>
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
-    );
-
   it('ends a held upload when its turn is discarded, and draws nothing for it after', async () => {
     let ended = false;
     const w = world({
@@ -185,7 +172,7 @@ describe('outbox', () => {
     const box = w.make();
     const id = await box.enqueue(turn('c1', 'pic', [file('a')]));
     await vi.advanceTimersByTimeAsync(HOLD_MS);
-    expect(box.get('c1', id)!.failure).toEqual({ stage: 'send', message: NOT_SENT_IN_AN_HOUR });
+    expect(notSentReason(box.get('c1', id)!)).toBe(NOT_SENT_IN_AN_HOUR);
     box.retry('c1', id);
     await vi.advanceTimersByTimeAsync(HOLD_MS - 1);
     expect(box.get('c1', id)!.failure).toBeUndefined();
@@ -262,43 +249,41 @@ describe('outbox', () => {
     expect(w.sent).toHaveLength(1);
   });
 
-  it('waits for the link and sends again on reconnect, failing after the attempt budget', async () => {
-    const w = world({ sendAttempts: 2 });
+  it('waits for the link, and however many times it drops it sends again and never calls the turn failed', async () => {
+    const w = world();
     w.state.linkUp = false;
     const box = w.make();
     const id = await box.enqueue(turn('c1', 'x'));
     await settle();
     expect(w.sent).toEqual([]);
     w.state.linkUp = true;
-    box.reconnected();
-    box.reconnected();
-    expect(w.sent).toHaveLength(2);
-    expect(w.sent[0]!.localId).toBe(id);
-    box.reconnected();
-    expect(box.get('c1', id)!.failure?.stage).toBe('send');
-    expect(w.sent).toHaveLength(2);
+    for (let i = 0; i < 6; i++) box.reconnected();
+    expect(w.sent).toHaveLength(6);
+    expect(w.sent.every((e) => e.localId === id)).toBe(true);
+    expect(box.get('c1', id)!.failure).toBeUndefined();
   });
 
   it('a turn in flight is not held, and a returning host does not send it again', async () => {
     const w = world();
     const box = w.make();
-    const id = await box.enqueue(turn('c1', 'hi'));
+    await box.enqueue(turn('c1', 'hi'));
     await settle();
     expect(w.sent).toHaveLength(1);
     expect(box.stats(true).waiting).toBe(0);
     box.hostReturned(() => true);
     expect(w.sent).toHaveLength(1);
-    expect(box.get('c1', id)!.attempts).toBe(1);
   });
 
-  it('a turn the host could not take yet is held until that host returns, without using up an attempt', async () => {
+  it('a turn the host could not take yet is held until that host returns', async () => {
     const w = world();
     const box = w.make();
     const id = await box.enqueue(turn('c1', 'hi'));
     await settle();
-    box.tryLater('c1');
+    box.tryLater('c1', 'someone-else');
+    expect(box.stats(true).waiting).toBe(0);
+    box.tryLater('c1', id);
     expect(box.stats(true).waiting).toBe(1);
-    expect(box.get('c1', id)!.attempts).toBe(0);
+    expect(box.get('c1', id)!.handedAt).toBeUndefined();
     box.hostReturned((lane) => lane === 'other');
     expect(w.sent).toHaveLength(1);
     box.hostReturned((lane) => lane === 'c1');
@@ -306,32 +291,92 @@ describe('outbox', () => {
     expect(box.stats(true).waiting).toBe(0);
   });
 
-  it('a send failure holds the next turn, and sending again resends in order', async () => {
-    const w = world({ sendAttempts: 1 });
-    const box = w.make();
-    const first = await box.enqueue(turn('c1', 'first'));
-    await box.enqueue(turn('c1', 'second'));
-    await settle();
-    box.reconnected();
-    expect(w.sent.map((e) => e.message)).toEqual(['first']);
-    expect(phaseOf(box.get('c1', first)!)).toBe('notSent');
-    box.retry('c1', first);
-    await settle();
-    box.ack('c1', w.sent[1]!.localId);
-    await settle();
-    expect(w.sent.map((e) => e.message)).toEqual(['first', 'first', 'second']);
-  });
-
-  it('a refused chat input retires the turn in flight', async () => {
+  it('a refusal names the turn it refuses: that turn is not sent, with its reason, and nothing else is touched', async () => {
     const w = world();
     const box = w.make();
-    await box.enqueue(turn('c1', 'a'));
-    await box.enqueue(turn('c1', 'b'));
+    const changes: OutboxChange[] = [];
+    box.subscribe((c) => changes.push(c));
+    const a = await box.enqueue(turn('c1', 'a'));
+    const b = await box.enqueue(turn('c1', 'b'));
     await settle();
-    box.refused('c1');
-    box.refused('other');
+    box.refuse('c1', 'unrelated', 'No', 'raw');
+    box.refuse('other', a, 'No', 'raw');
+    expect(box.get('c1', a)!.failure).toBeUndefined();
+    box.refuse('c1', a, 'Folder not found', 'folder_not_found: /x');
+    expect(box.get('c1', a)!.failure).toEqual({
+      stage: 'send',
+      message: 'Folder not found',
+      detail: 'folder_not_found: /x',
+    });
+    expect(changes.some((c) => c.type === 'remove' && c.delivered)).toBe(false);
+    expect(phaseOf(box.get('c1', a)!)).toBe('notSent');
+    expect(box.get('c1', b)).toBeDefined();
     await settle();
-    expect(w.sent.map((e) => e.message)).toEqual(['a', 'b']);
+    expect(w.sent.map((e) => e.message)).toEqual(['a']);
+  });
+
+  it('a turn handed to a dead socket is not sent at its hour, and says it was not confirmed', async () => {
+    const w = world();
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'x'));
+    await settle();
+    const entry = box.get('c1', id)!;
+    expect(entry.handedAt).toBeTypeOf('number');
+    expect(phaseOf(entry, Date.now() + HOLD_MS + 1)).toBe('notSent');
+    expect(notSentReason(entry, Date.now() + HOLD_MS + 1)).toBe(NOT_CONFIRMED_IN_AN_HOUR);
+  });
+
+  it('a turn that never left the phone says it was not sent at its hour', async () => {
+    const w = world();
+    w.state.linkUp = false;
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'x'));
+    await settle();
+    expect(notSentReason(box.get('c1', id)!, Date.now() + HOLD_MS + 1)).toBe(NOT_SENT_IN_AN_HOUR);
+  });
+
+  it('sending again an unconfirmed turn sends the same id, however often it is pressed', async () => {
+    const w = world();
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'x'));
+    await settle();
+    box.retry('c1', id);
+    box.retry('c1', id);
+    box.retry('c1', id);
+    expect(w.sent.map((e) => e.localId)).toEqual([id, id, id, id]);
+    expect(box.list()).toHaveLength(1);
+    box.ack('c1', id);
+    box.retry('c1', id);
+    expect(w.sent).toHaveLength(4);
+  });
+
+  it('sending again after the hour sends the same id with a new hour', async () => {
+    vi.useFakeTimers();
+    const w = world();
+    const box = w.make();
+    const id = await box.enqueue(turn('c1', 'x'));
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 1000);
+    expect(phaseOf(box.get('c1', id)!)).toBe('notSent');
+    box.retry('c1', id);
+    expect(phaseOf(box.get('c1', id)!)).toBe('sending');
+    expect(w.sent.map((e) => e.localId)).toEqual([id, id]);
+  });
+
+  it('keeps what an earlier version stored, so an update does not lose unsent messages', async () => {
+    const w = world();
+    w.store.set(
+      'outbox/c1/m-my1cge1t-0-fu3p',
+      '{"chatId":"c1","text":"hello","files":[],"disabledTools":["Bash"],"kind":"turn","localId":"m-my1cge1t-0-fu3p","at":1798103595809001,"promoted":true,"attempts":2,"failure":{"stage":"send","message":"not acknowledged"}}',
+    );
+    const box = w.make();
+    await box.resume();
+    await settle();
+    expect(w.sent.map((e) => [e.localId, e.message, e.disabledTools])).toEqual([
+      ['m-my1cge1t-0-fu3p', 'hello', ['Bash']],
+    ]);
+    box.ack('c1', 'm-my1cge1t-0-fu3p');
+    await settle();
+    expect(w.store.size).toBe(0);
   });
 
   it('holds a turn until released, and discard withdraws it', async () => {

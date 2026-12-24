@@ -24,7 +24,6 @@ import {
   type QueueStats,
 } from './entry.js';
 
-export const SEND_ATTEMPTS = 3;
 /** Changes in flight at once, so a link coming back after a long outage does not open a request per lane. */
 export const CHANGES_IN_FLIGHT = 6;
 
@@ -54,7 +53,6 @@ export interface OutboxPorts {
   sendChange(entry: ChangeEntry, signal: AbortSignal): Promise<void>;
   /** The entry has left the outbox: drop what the surface kept for it (blobs). */
   release?(entry: OutboxEntry): void | Promise<void>;
-  sendAttempts?: number;
   now?: () => number;
 }
 
@@ -174,7 +172,6 @@ export class Outbox {
       localId: nextId('m', now),
       at: nextAt(now),
       promoted: turn.draftId === undefined || turn.files.length === 0,
-      attempts: 0,
     };
     await this.store(entry);
     this.start(entry);
@@ -192,7 +189,6 @@ export class Outbox {
       body: input.body,
       localId: input.localId ?? nextId('c', now),
       at: nextAt(now),
-      attempts: 0,
     };
     await this.store(entry);
     this.pump(entry.lane);
@@ -221,7 +217,6 @@ export class Outbox {
     }
     stored.sort((a, b) => a.at - b.at);
     for (const entry of stored) {
-      entry.attempts = 0;
       if (entry.failure?.stage !== 'blocked') delete entry.failure;
       this.add(entry);
       this.emit({ type: 'upsert', entry });
@@ -235,33 +230,24 @@ export class Outbox {
     if (entry) this.settle(entry, true);
   }
 
-  /** The chat refused the turn in flight (`chat.error`, which names no localId). */
-  refused(lane: string): void {
-    const head = this.inFlight.get(lane);
-    const entry = head === undefined ? undefined : this.get(lane, head);
-    if (entry) this.settle(entry, true);
+  /** The chat refused turn `localId` (`chat.error` naming it): it is not sent, for `message`, until the user sends it again or discards it. */
+  refuse(lane: string, localId: string, message: string, detail?: string): void {
+    const entry = this.turn(lane, localId);
+    if (entry) this.fail(entry, 'send', message, detail);
   }
 
-  /** The host could not take the turn in flight now: it is held, hour still running, until its host returns or the link comes back. */
-  tryLater(lane: string): void {
-    const head = this.inFlight.get(lane);
-    const entry = head === undefined ? undefined : this.get(lane, head);
-    if (entry?.kind === 'turn') this.park(entry);
+  /** The host could not take turn `localId` now: it is held, hour still running, until its host returns or the link comes back. */
+  tryLater(lane: string, localId: string): void {
+    const entry = this.turn(lane, localId);
+    if (entry && this.inFlight.get(lane) === localId) this.park(entry);
   }
 
   /** The server greeted us: everything held goes, and each lane's turn awaiting an answer is sent again, since the server's buffer is gone. The host dedups on localId. */
   reconnected(): void {
     this.hostReturned(() => true);
     for (const [lane, localId] of [...this.inFlight]) {
-      const entry = this.get(lane, localId);
-      if (entry?.kind !== 'turn') continue;
-      if (isExpired(entry, this.now())) {
-        this.fail(entry, 'send', NOT_SENT_IN_AN_HOUR);
-      } else if (entry.attempts >= (this.ports.sendAttempts ?? SEND_ATTEMPTS)) {
-        this.fail(entry, 'send', 'not acknowledged');
-      } else {
-        this.transmit(entry);
-      }
+      const entry = this.turn(lane, localId);
+      if (entry && !isExpired(entry, this.now())) this.transmit(entry);
     }
   }
 
@@ -289,17 +275,24 @@ export class Outbox {
     if (entry) this.fail(entry, 'blocked', message);
   }
 
-  /** Send a not-sent entry again, in its place in the lane and with a new hour. Retrying a blocked turn sends it anyway. */
+  /**
+   * Send an entry again. A turn the server has not answered goes again under the same id, which the server and the host dedup;
+   * one that is not sent also gets a new hour. Retrying a blocked turn sends it anyway.
+   */
   retry(lane: string, localId: string): void {
     const entry = this.get(lane, localId);
     if (!entry) return;
-    if (!entry.failure && !isExpired(entry, this.now())) return;
+    const stuck = entry.failure !== undefined || isExpired(entry, this.now());
+    if (!stuck && entry.kind === 'change') return;
     if (entry.kind === 'turn' && entry.failure?.stage === 'blocked') delete entry.held;
-    delete entry.failure;
-    entry.attempts = 0;
-    entry.sentAgainAt = this.now();
+    if (stuck) {
+      delete entry.failure;
+      entry.sentAgainAt = this.now();
+    }
+    this.parked.delete(mapKey(lane, localId));
     this.changed(entry);
-    this.start(entry);
+    if (entry.kind === 'turn' && this.inFlight.get(lane) === localId) this.transmit(entry);
+    else this.start(entry);
   }
 
   /** Drop an entry that was never delivered (discard, or a refused hook check). A new chat that is discarded takes the rest of its lane with it: those belong to a chat that will not exist. */
@@ -359,16 +352,17 @@ export class Outbox {
       if (failed) throw failed.reason;
     } catch (err) {
       if (isGone()) return;
-      if (hold.signal.aborted && !isExpired(entry, this.now())) sentAgain = true;
-      else if (hold.signal.aborted) this.fail(entry, 'send', NOT_SENT_IN_AN_HOUR);
-      else
+      if (!hold.signal.aborted) {
         this.fail(
           entry,
           'upload',
           (err as Error).message,
           err instanceof Refused ? err.detail : undefined,
         );
-      if (!sentAgain) return;
+        return;
+      }
+      if (isExpired(entry, this.now())) return;
+      sentAgain = true;
     } finally {
       clearTimeout(timer);
       this.preparing.delete(key);
@@ -383,11 +377,8 @@ export class Outbox {
     const head = this.headOf(lane);
     if (!head || head.failure || !isReady(head)) return;
     if (this.parked.has(mapKey(lane, head.localId)) && !isExpired(head, this.now())) return;
+    if (isExpired(head, this.now())) return;
     this.parked.delete(mapKey(lane, head.localId));
-    if (isExpired(head, this.now())) {
-      this.markFailed(head, 'send', NOT_SENT_IN_AN_HOUR);
-      return;
-    }
     this.inFlight.set(lane, head.localId);
     if (head.kind === 'turn') this.transmit(head);
     else this.sendChange(head);
@@ -405,7 +396,8 @@ export class Outbox {
     } catch {
       return;
     }
-    entry.attempts += 1;
+    entry.handedAt = this.now();
+    this.changed(entry);
   }
 
   private sendChange(entry: ChangeEntry): void {
@@ -414,7 +406,6 @@ export class Outbox {
       return;
     }
     this.changesActive += 1;
-    entry.attempts += 1;
     const hold = new AbortController();
     const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
     this.ports.sendChange(entry, hold.signal).then(
@@ -452,10 +443,10 @@ export class Outbox {
 
   /** Not refused, only not taken: it waits, with its hour still running, for `hostReturned` or the next `reconnected`. */
   private park(entry: QueueEntry): void {
-    entry.attempts = 0;
+    delete entry.handedAt;
     this.parked.add(mapKey(laneOf(entry), entry.localId));
     if (this.inFlight.get(laneOf(entry)) === entry.localId) this.inFlight.delete(laneOf(entry));
-    this.emit({ type: 'upsert', entry });
+    this.changed(entry);
   }
 
   private markFailed(
