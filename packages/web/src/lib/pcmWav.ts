@@ -27,5 +27,8 @@ export function pcm16ToWavBlob(pcm: Int16Array, sampleRate = MIC_SAMPLE_RATE): B
 
 /** The samples of a WAV blob made by `pcm16ToWavBlob`. */
 export async function wavBlobToPcm16(wav: Blob): Promise<Int16Array> {
-  return new Int16Array((await wav.arrayBuffer()).slice(44));
+  const bytes = await wav.arrayBuffer();
+  if (bytes.byteLength < 44 || new TextDecoder().decode(bytes.slice(0, 4)) !== 'RIFF')
+    throw new Error('the clip is not a WAV file');
+  return new Int16Array(bytes.slice(44));
 }

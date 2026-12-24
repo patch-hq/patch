@@ -54,10 +54,15 @@ describe('e2e: finished chats → the Manager', () => {
     await until(
       () => {
         void history(harness, jwt, 'thread_manager').then((e) => (events = e));
-        return events.some((e) => e.type === 'chat.note' && e.label.startsWith('Finished · '));
+        return (
+          events.some((e) => e.type === 'chat.note' && e.label.startsWith('Finished · ')) &&
+          events.some(
+            (e) => e.type === 'chat.message' && e.role === 'user' && / finished\.$/.test(e.content),
+          )
+        );
       },
       10_000,
-      'the Manager got a Finished note',
+      'the Manager got a Finished note and Patch’s line',
     );
     const note = events.find((e) => e.type === 'chat.note' && e.label.startsWith('Finished · '));
     expect(note).toBeDefined();

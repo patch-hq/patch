@@ -98,31 +98,35 @@ describe('ChatRoute — /model command (spec/04 § Model)', () => {
     resetModelCatalog();
   });
 
-  it('`/model <name>` sends `chat.model_request` for a unique catalogue match WITHOUT a chat turn', () => {
+  it('`/model <name>` sends `chat.model_request` for a unique catalogue match WITHOUT a chat turn', async () => {
     seed();
     const ws = { send: vi.fn(), requestHistory: vi.fn() };
-    renderChat(ws);
+    renderChatSending(ws);
     typeAndSend('/model opus');
 
-    expect(ws.send).toHaveBeenCalledWith({
-      type: 'chat.model_request',
-      chatId: 'c1',
-      model: 'claude-opus-5-5',
-    });
+    await vi.waitFor(() =>
+      expect(ws.send).toHaveBeenCalledWith({
+        type: 'chat.model_request',
+        chatId: 'c1',
+        model: 'claude-opus-5-5',
+      }),
+    );
     expect(screen.queryByTestId('msg')).not.toBeInTheDocument();
   });
 
-  it('matches case-insensitively on the catalogue label', () => {
+  it('matches case-insensitively on the catalogue label', async () => {
     seed('claude-opus-5-5');
     const ws = { send: vi.fn(), requestHistory: vi.fn() };
-    renderChat(ws);
+    renderChatSending(ws);
     typeAndSend('/model SONNET 5.5');
 
-    expect(ws.send).toHaveBeenCalledWith({
-      type: 'chat.model_request',
-      chatId: 'c1',
-      model: 'claude-sonnet-5-5',
-    });
+    await vi.waitFor(() =>
+      expect(ws.send).toHaveBeenCalledWith({
+        type: 'chat.model_request',
+        chatId: 'c1',
+        model: 'claude-sonnet-5-5',
+      }),
+    );
   });
 
   it('a bare `/model` is a usage error — no request sent', () => {

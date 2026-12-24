@@ -8,7 +8,10 @@ export interface CallFrameDeps {
 
 export function callFrames(deps: CallFrameDeps): FrameTable {
   return {
-    'call.command': async (event, conn) =>
-      conn.socket.send(encode(await deps.calls.command(conn, event))),
+    'call.command': async (event, conn) => {
+      const ack = await deps.calls.command(conn, event);
+      if (ack === 'later') return ack;
+      conn.socket.send(encode(ack));
+    },
   };
 }

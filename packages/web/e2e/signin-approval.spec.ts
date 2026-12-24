@@ -254,7 +254,7 @@ test.describe('the approving device', () => {
       denied += 1;
       return route.fulfill({ json: { ok: true } });
     });
-    await page.goto('/app/dev-harness.html?chat=chat_md');
+    await page.goto('/app/dev-harness.html?chat=chat_md&account=none');
     await page.waitForFunction(() => '__signInStore' in window);
     await page.evaluate(() =>
       (window as unknown as Win).__signInStore

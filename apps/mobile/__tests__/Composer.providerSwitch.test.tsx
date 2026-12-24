@@ -180,11 +180,13 @@ describe('Composer — a provider switch starts a linked chat', () => {
     const { root } = renderRN(<Composer chatId="c1" />);
     await openPickerAndChoose(root, 'claude-sonnet-5');
     expect(continueChatSpy).not.toHaveBeenCalled();
-    expect(wsMock.send).toHaveBeenCalledWith({
-      type: 'chat.model_request',
-      chatId: 'c1',
-      model: 'claude-sonnet-5',
-    });
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({
+        type: 'chat.model_request',
+        chatId: 'c1',
+        model: 'claude-sonnet-5',
+      }),
+    );
   });
 
   it('the Manager changes provider in place', async () => {
@@ -193,10 +195,12 @@ describe('Composer — a provider switch starts a linked chat', () => {
     const { root } = renderRN(<Composer chatId="thread_manager" />);
     await openPickerAndChoose(root, 'openai/gpt-5-codex');
     expect(continueChatSpy).not.toHaveBeenCalled();
-    expect(wsMock.send).toHaveBeenCalledWith({
-      type: 'chat.model_request',
-      chatId: 'thread_manager',
-      model: 'openai/gpt-5-codex',
-    });
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith({
+        type: 'chat.model_request',
+        chatId: 'thread_manager',
+        model: 'openai/gpt-5-codex',
+      }),
+    );
   });
 });

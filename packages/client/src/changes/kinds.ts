@@ -4,16 +4,27 @@
 
 import type { ChatRow } from '../chat/row.js';
 import { newRow } from '../chat/rows.js';
-import { taskOpFrame, type ChatEffortRequestEvent, type WireEvent } from '@patch/wire';
+import {
+  errorCopy,
+  taskOpFrame,
+  type CallCommandEvent,
+  type ChatForkRequestEvent,
+  type ChatPermissionResponseEvent,
+  type ChatAccountRequestEvent,
+  type ChatEffortRequestEvent,
+  type ChatModelRequestEvent,
+  type ChatSettingsEvent,
+} from '@patch/wire';
+import { TryLater } from '@patch/outbox';
+import { platform } from '../platform.js';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
-import { untilConnected } from '../rest/hold.js';
-import { deliveryPlatform } from '../platform.js';
+import { changeFrames, HostBack } from './frames.js';
 
 type Spawn = Parameters<typeof api.createChat>[0] & { chatId: string };
 
 interface Kind<B> {
   lane(body: B): string;
-  send(body: B, signal: AbortSignal): Promise<unknown>;
+  send(body: B, signal: AbortSignal, id: string): Promise<unknown>;
   /** The chat's row as it reads with this change applied; `at` is when the person made it. */
   apply?(row: ChatRow, body: B, at: number): ChatRow;
   /** A change of this kind replaces the one still waiting in its lane. */
@@ -24,13 +35,66 @@ interface Kind<B> {
 
 const kind = <B>(k: Kind<B>): Kind<B> => k;
 
-/** A frame the server takes over the socket: it goes once the socket is connected. */
-const frame = async (event: WireEvent, signal: AbortSignal): Promise<void> => {
-  await untilConnected(signal);
-  deliveryPlatform().send(event);
-};
+/** A frame the server takes over the socket, as a change under the change's own id: done when the server says it has it. */
+const frame = changeFrames.send;
+
+/** The host's `chat.permission_response` echo is the answer's own done: the server's say-so is only that it holds it. */
+export const answerLane = (chatId: string | undefined, requestId: string): string =>
+  `${chatId ?? 'chat'}/answer/${requestId}`;
 
 export const changeKinds = {
+  /**
+   * An answer to a permission or question card. The card resolves the moment it is tapped, so the answer is held
+   * until the host echoes the request (sent for an expiry too). A repeat of it, here or on redelivery, is one
+   * entry, and the host answers a repeat with the same echo.
+   */
+  'chat.answer': kind<ChatPermissionResponseEvent>({
+    lane: (b) => answerLane(b.chatId, b.requestId),
+    idOf: (b) => b.requestId,
+    send: async (b, signal, id) => {
+      // Whatever ends this attempt stops waiting for the echo: a change held for the host must not leave one behind.
+      const attempt = new AbortController();
+      try {
+        for (;;) {
+          const echo = changeFrames.awaitEcho(
+            b.requestId,
+            b.chatId,
+            AbortSignal.any([signal, attempt.signal]),
+          );
+          try {
+            await frame(id, b, signal);
+            await echo;
+            return;
+          } catch (e) {
+            // The host came back without echoing: it may have lost the answer, and it echoes a repeat.
+            if (!(e instanceof HostBack)) throw e;
+          }
+        }
+      } finally {
+        attempt.abort();
+      }
+    },
+  }),
+  /** An edit that forks the chat at a message, under an id of its own: sending it again is the one fork, a second edit is another (`forkEdit`). */
+  'chat.fork': kind<ChatForkRequestEvent>({
+    lane: (b) => `${b.chatId}/fork`,
+    idOf: (b) => b.localId,
+    send: (b, signal, id) => frame(id, b, signal),
+  }),
+  /** A command for a call: done when the server has handed it to the call's host. Now or never, so an away host refuses it. */
+  'call.command': kind<CallCommandEvent>({
+    lane: (b) => `call/${b.callId ?? b.chatId ?? b.requestId}`,
+    idOf: (b) => b.requestId,
+    send: async (b, signal, id) => {
+      try {
+        await frame(id, b, signal, { live: true });
+      } catch (e) {
+        if (e instanceof TryLater || signal.aborted) throw e;
+        // A call cannot wait for the host, so it is not kept to send again: the person is told now.
+        platform().toast.error(errorCopy.failed('send'), { detail: e as Error });
+      }
+    },
+  }),
   'chat.spawn': kind<Spawn>({
     lane: (b) => b.chatId,
     idOf: (b) => b.chatId,
@@ -39,11 +103,58 @@ export const changeKinds = {
   'chat.effort': kind<{ chatId: string; effort: ChatEffortRequestEvent['effort'] }>({
     lane: (b) => b.chatId,
     replaces: true,
-    send: (b, signal) => frame({ type: 'chat.effort_request', ...b }, signal),
+    send: (b, signal, id) => frame(id, { type: 'chat.effort_request', ...b }, signal),
+  }),
+  /**
+   * Stop is in a lane of its own, so a message stuck ahead of it never holds it back. It names the turn the person
+   * saw (`turnId`), so one held across a drop can only end that turn.
+   */
+  'chat.stop': kind<{ chatId: string; branchId?: string; turnId?: string }>({
+    lane: (b) => `${b.chatId}/stop`,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.stop_request', ...b }, signal),
+  }),
+  /** What a person picked for the chat's next turn: the latest pick is the one that counts. */
+  'chat.model': kind<Omit<ChatModelRequestEvent, 'type'>>({
+    lane: (b) => b.chatId,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.model_request', ...b }, signal),
+  }),
+  'chat.settings': kind<Omit<ChatSettingsEvent, 'type'>>({
+    lane: (b) => b.chatId,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.settings', ...b }, signal),
+  }),
+  'chat.account': kind<Omit<ChatAccountRequestEvent, 'type'>>({
+    lane: (b) => b.chatId,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.account_request', ...b }, signal),
+  }),
+  /** Continue re-runs a cut-off turn; in a lane of its own, since it is not another message. */
+  'chat.continue': kind<{ chatId: string; turnId?: string }>({
+    lane: (b) => `${b.chatId}/continue`,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.continue_request', ...b }, signal),
+  }),
+  /** What a person does to one queued message; each message has its own lane, so one stuck never holds another. */
+  'chat.unqueue': kind<{ chatId: string; localId: string }>({
+    lane: (b) => `${b.chatId}/queued/${b.localId}`,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.unqueue_request', ...b }, signal),
+  }),
+  'chat.promote': kind<{ chatId: string; localId: string }>({
+    lane: (b) => `${b.chatId}/queued/${b.localId}`,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.promote_request', ...b }, signal),
+  }),
+  'chat.queueEdit': kind<{ chatId: string; localId: string; message: string }>({
+    lane: (b) => `${b.chatId}/queued/${b.localId}`,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.edit_queued_request', ...b }, signal),
   }),
   'chat.assign': kind<{ chatId: string; taskId: string }>({
     lane: (b) => b.chatId,
-    send: (b, signal) => frame(taskOpFrame({ kind: 'chat.assign', ...b }), signal),
+    send: (b, signal, id) => frame(id, taskOpFrame({ kind: 'chat.assign', ...b }), signal),
   }),
   'chat.pin': kind<{ chatId: string; pinned: boolean }>({
     lane: (b) => b.chatId,

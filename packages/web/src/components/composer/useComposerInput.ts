@@ -67,7 +67,7 @@ export function useComposerInput({
   // textarea (with its caret, `/` menu and chips) works on the last reply, the
   // `body`, only.
   const draftText = useDraftText({ chatId, newChatDraftId, inputRef, edit, editingTurn });
-  const { value, setValue, valueRef, thread, body, setBody, setThread } = draftText;
+  const { value, setValue, commitValue, valueRef, thread, body, setBody, setThread } = draftText;
   const [cursorPos, setCursorPos] = useState(0);
   const cursorPosRef = useRef<number | null>(null);
   const pendingCursorRef = useRef<number | null>(null);
@@ -84,6 +84,7 @@ export function useComposerInput({
     inputRef,
     valueRef,
     setValue,
+    commitValue,
     cursorPosRef,
     pendingCursorRef,
     submit: (text, dictated = false) => submitRef.current!(text, { dictated }),

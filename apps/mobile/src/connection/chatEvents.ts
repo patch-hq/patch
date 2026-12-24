@@ -5,7 +5,7 @@ import {
   type Connection,
   followChats,
   observeDelivery,
-  permissionResponses,
+  answerEchoed,
   registerChatStream,
   useChatStore,
 } from '@patch/client';
@@ -21,7 +21,7 @@ const SLOW_COMMIT_MS = 100;
 export function registerChatEvents(conn: Connection): void {
   registerChatStream(conn, {
     observe: observeDelivery,
-    answered: (event) => permissionResponses.ack(event.requestId),
+    answered: (event) => answerEchoed(event.chatId, event.requestId),
     committed(batch, ms) {
       if (ms >= SLOW_COMMIT_MS) noteCrumb(`store commit ${batch.length} events ${ms}ms`);
     },

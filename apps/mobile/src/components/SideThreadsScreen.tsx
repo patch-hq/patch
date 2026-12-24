@@ -14,7 +14,7 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { ChevronLeft, GitFork } from 'lucide-react-native';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import {
-  permissionResponses,
+  changeNow,
   useChatStore,
   DRAFT_TAB_ID,
   type PendingPermission,
@@ -372,7 +372,7 @@ function ThreadPane({
               <Pressable
                 testID="side-threads-permission-deny"
                 onPress={() => {
-                  permissionResponses.send({
+                  changeNow('chat.answer', {
                     type: 'chat.permission_response',
                     chatId,
                     requestId: p.requestId,
@@ -393,7 +393,7 @@ function ThreadPane({
               <Pressable
                 testID="side-threads-permission-approve"
                 onPress={() => {
-                  permissionResponses.send({
+                  changeNow('chat.answer', {
                     type: 'chat.permission_response',
                     chatId,
                     requestId: p.requestId,

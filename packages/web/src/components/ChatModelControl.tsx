@@ -24,6 +24,7 @@ import {
   draftLinkedChat,
   linkedChatError,
   usePreference,
+  changeNow,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { ModelPicker } from './ModelPicker.js';
@@ -197,9 +198,7 @@ export function ModelControl({
       (e) => e.kind === 'message' && e.role === 'user',
     ).length;
     useModelSwitchStore.getState().choose(row.chatId, row.model, modelId, userCount);
-    // Sent on the live socket, not REST: the acknowledgement is a broadcast
-    // `chat.state`, which every surface holding this chat needs anyway.
-    getActiveWs()?.send({ type: 'chat.model_request', chatId: row.chatId, model: modelId });
+    changeNow('chat.model', { chatId: row.chatId, model: modelId });
   }
 
   function chooseModel(modelId: string): void {

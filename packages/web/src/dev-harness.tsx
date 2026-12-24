@@ -4040,6 +4040,9 @@ usePreferencesStore.setState({
   },
 });
 usePresenceStore.getState().setConnection('connected');
+// A recording is kept for an account: the harness is signed in as one (`&account=none` is a page that has not been greeted).
+if (new URLSearchParams(window.location.search).get('account') !== 'none')
+  usePresenceStore.getState().setIdentity('harness-account', 'harness-surface');
 // The `auth.ok` greeting, as the server replays it: one registered host, online,
 // with its own credential and its own last-used model. The last-used model lives
 // on the HOST (spec/04 § Spawn), so without a host here the new-chat picker

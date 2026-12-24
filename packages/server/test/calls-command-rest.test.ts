@@ -10,6 +10,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll, type BuiltApp } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { hostSnapshot } from './support/turn-facts.js';
 
 const account = generateUserKeypair(() => new Uint8Array(32).fill(71));
 const device = generateUserKeypair(() => new Uint8Array(32).fill(72));
@@ -18,9 +19,11 @@ describe('POST /api/calls/command', () => {
   let dir: string;
   let built: BuiltApp;
   let phone: string;
+  let link: InProcessHostLink;
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-calls-rest-'));
+    link = new InProcessHostLink();
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: account });
     registry.upsertSurface({
@@ -32,7 +35,7 @@ describe('POST /api/calls/command', () => {
     built = await buildAll({
       logger: false,
       registry,
-      hostLink: new InProcessHostLink(),
+      hostLink: link,
       internalToken: 'calls-rest-test-secret-0123456789',
     });
     phone = await mintSurfaceCredential({
@@ -70,5 +73,14 @@ describe('POST /api/calls/command', () => {
   it('takes the surface from the credential, never from the body', async () => {
     const res = await post({ requestId: 'r4', op: 'end', callId: 'x', surfaceId: 'someone-else' });
     expect(res.statusCode).toBe(200);
+  });
+
+  it('says so, rather than acking, when the call is on a host the server cannot reach', async () => {
+    await link.emit({ type: 'chat.spawned', chatId: 'c-away', hostId: 'd1', folder: '/w' });
+    await link.emit(hostSnapshot('c-away', {}, 'd1'));
+    link.reachable = false;
+    const res = await post({ requestId: 'r5', op: 'start', chatId: 'c-away' });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ error: 'host_offline' });
   });
 });

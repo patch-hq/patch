@@ -11,7 +11,6 @@ import {
   type OwedLimit,
 } from '@patch/wire';
 import { api } from '../../../api/rest';
-import { getWs } from '../../../api/ws';
 import { fonts, space, useTheme } from '../../../lib/theme';
 import {
   type ChatRow,
@@ -19,6 +18,7 @@ import {
   linkedChatError,
   usePendingConfirm,
   useNow,
+  changeNow,
 } from '@patch/client';
 import { useAccountChoice } from '../../../lib/useAccountChoice';
 import { useUiStore } from '../../../stores/uiStore';
@@ -58,11 +58,7 @@ function Card({ row, limit }: { row: ChatRow; limit: OwedLimit }): React.ReactEl
   });
   const choose = (accountId: string | null): void => {
     choosing.request(accountId);
-    getWs().send({
-      type: 'chat.account_request',
-      chatId: row.chatId,
-      preferredAccountId: accountId,
-    });
+    changeNow('chat.account', { chatId: row.chatId, preferredAccountId: accountId });
   };
   // spec/04 § Provider switches: another provider is a new chat linked to this one.
   const chooseProvider = (providerId: string): void => {

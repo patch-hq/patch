@@ -3,8 +3,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChatStore } from '@patch/client';
 
-const { send, rerun } = vi.hoisted(() => ({
+const { send, rerun, forkEdit } = vi.hoisted(() => ({
   send: vi.fn(),
+  forkEdit: vi.fn(),
   rerun: vi.fn(async () => 'retry-1-1'),
 }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
@@ -12,10 +13,12 @@ vi.mock('../src/lib/outbox', () => ({ sendMessage: vi.fn() }));
 vi.mock('@patch/client', async (original) => ({
   ...(await original<typeof import('@patch/client')>()),
   retryTurn: rerun,
+  forkEdit,
 }));
 
 beforeEach(() => {
   send.mockClear();
+  forkEdit.mockClear();
   rerun.mockClear();
   useChatStore.setState({
     timelines: {
@@ -48,8 +51,11 @@ describe('Edit still branches', () => {
   it('sends the fork request and drops the turns after it from the view', async () => {
     const { editTurn } = await import('../src/lib/turnForks');
     editTurn('c1', 1, 'ask differently');
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'chat.fork_request', seq: 1, message: 'ask differently' }),
-    );
+    expect(forkEdit).toHaveBeenCalledWith({
+      type: 'chat.fork_request',
+      chatId: 'c1',
+      seq: 1,
+      message: 'ask differently',
+    });
   });
 });

@@ -15,7 +15,8 @@
 // still the current one. That one check is what keeps a late result from a
 // cancelled dictation, or a second report from the same one, from landing.
 
-import { createDeviceStore } from '@patch/client';
+import { randomUUID } from 'expo-crypto';
+import { createDeviceStore, startRecordingLog, type RecordingLog } from '@patch/client';
 import { errorCopy, voiceFailureOf, type SurfaceFailure } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore';
 import { pushVoiceError } from './voiceErrors';
@@ -27,7 +28,9 @@ import {
   type DictationHandle,
   type DictationOutcome,
 } from './dictation';
-import type { Reading } from '@patch/wire/recording-pieces';
+import { readingOf, type Reading } from '@patch/wire/recording-pieces';
+import { MIN_UTTERANCE_MS, SAMPLE_RATE } from './dictationCapture';
+import { recordings } from './recordings';
 import { landDictatedWords, wordSinkFor, type WordPlace } from './dictationWords';
 
 export interface DictationTarget {
@@ -62,6 +65,8 @@ export interface DictationSession {
   /** A message editor's words have nowhere to go once it is gone, so it never echoes a send. */
   editor: boolean;
   handle: DictationHandle | null;
+  /** The copy of the recording kept on the phone; `log` is null once it is only being read again. */
+  recording: { id: string; log: RecordingLog<DictationTarget> | null } | null;
 }
 
 interface State {
@@ -113,13 +118,35 @@ function keep(s: DictationSession, reading: Reading, error: string): void {
   patch(s.id, { phase: 'error', reading, error, handle: null });
 }
 
+/**
+ * The audio of a recording goes through here and nowhere else (spec/07 § Nothing said is lost): its words have
+ * landed, the person threw it away, or it was read and holds no speech, which is said. No ending of a dictation
+ * removes it by itself.
+ */
+async function removeAudio(recordingId: string): Promise<boolean> {
+  try {
+    await recordings.store.remove(recordingId);
+    return true;
+  } catch (e) {
+    // Said once. The chain stops here: taking up the next recording (or this one again) would repeat the failure.
+    toast(errorCopy.title('recordingFailed'), e as Error);
+    return false;
+  }
+}
+
+// Dictations whose recording is being read instead of their engine's words.
+const takenUp = new Set<number>();
+
 /** The one way a dictation ends. Says why when there are no words; never a silent no-op. */
-function settle(id: number, ending: Ending): void {
+async function settle(id: number, ending: Ending): Promise<void> {
   const s = current(id);
   if (!s) return;
   let land: { words: string; where: WordPlace } | null = null;
   // A no-text outcome still sends what was typed: Send was pressed.
   let sends = false;
+  // `empty`: the recording holds no speech and that is said, so its audio goes. `read`: the words did not come
+  // from the engine, so what the device holds is read instead.
+  let nothing = false;
   switch (ending.kind) {
     case 'text':
       land = { words: ending.text, where: 'caret' };
@@ -127,55 +154,146 @@ function settle(id: number, ending: Ending): void {
       break;
     case 'no-audio':
       toast(errorCopy.title('nothingRecorded'), 'The mic never started');
-      sends = true;
+      sends = nothing = true;
       break;
     case 'too-short':
       toast(errorCopy.title('tooShort'), `${(ending.ms / 1000).toFixed(1)}s`);
-      sends = true;
+      sends = nothing = true;
       break;
     case 'no-speech':
       toast(errorCopy.title('nothingHeard'));
-      sends = true;
+      sends = nothing = true;
       break;
     case 'failed':
       toast(errorCopy.failed('transcription'), `${ending.reason} — recording kept`);
       keep(s, ending.reading, ending.reason);
       return;
     case 'partial':
-      // The recogniser died at the end: keep what it heard, editable, and never
-      // auto-send a possibly truncated message.
-      land = { words: ending.text, where: 'end' };
-      toastFailure(errorCopy.failed('dictation'), ending.reason);
-      break;
-    case 'engine-error': {
-      const heard = s.partial.trim();
-      if (heard.length > 0) land = { words: heard, where: 'end' };
-      toastFailure(
-        errorCopy.failed('dictation'),
-        typeof ending.failure === 'string' && heard.length > 0
-          ? `${ending.failure} — kept what was heard`
-          : ending.failure,
-      );
-      break;
-    }
-    case 'threw': {
-      const coded = voiceFailureOf(ending.error);
-      if (coded) pushVoiceError(coded);
-      else toast(errorCopy.failed('transcription'), ending.error);
-      break;
-    }
+    case 'engine-error':
+    case 'threw':
     case 'discarded':
-      break;
+      // Whatever the engine heard or failed to hear, the recording is what was said: it is read instead.
+      // An engine that fails and then reports its failure again has the recording read once.
+      if (takenUp.has(id)) return;
+      takenUp.add(id);
+      if (ending.kind === 'partial') toastFailure(errorCopy.failed('dictation'), ending.reason);
+      else if (ending.kind === 'engine-error')
+        toastFailure(errorCopy.failed('dictation'), ending.failure);
+      else if (ending.kind === 'threw') {
+        const coded = voiceFailureOf(ending.error);
+        if (coded) pushVoiceError(coded);
+        else toast(errorCopy.failed('transcription'), ending.error);
+      }
+      return readStored(id);
   }
   dropRow(s);
   store.setState({ session: null });
+  const rec = s.recording;
   try {
-    if (land) landDictatedWords(s.target.key, s.target.draft, land.words, land.where);
+    await rec?.log?.end();
   } catch (e) {
-    toast(errorCopy.failed('dictation'), e as Error);
-    return;
+    toast(errorCopy.title('recordingFailed'), e as Error);
+  }
+  if (land) {
+    // The words go where they are going first, and only then is the audio let go: a kill in between puts
+    // them in twice (the person can see that and delete them), never none.
+    try {
+      landDictatedWords(s.target.key, s.target.draft, land.words, land.where);
+    } catch (e) {
+      toast(errorCopy.failed('dictation'), e as Error);
+      return;
+    }
+  }
+  let removed = true;
+  if (rec && (land || nothing)) {
+    // Marked too when it held no speech, so a removal that fails is never read (and paid for) again.
+    await keepFact(rec, { landed: true });
+    removed = await removeAudio(rec.id);
   }
   if (sends && s.sendAfter) submit(s.target);
+  if (removed) await resumeRecordings();
+}
+
+/** Read what the device holds of the dictation's recording: the way any ending that is not words is read. */
+async function readStored(id: number): Promise<void> {
+  const s = current(id);
+  const rec = s?.recording;
+  if (!s || !rec) return;
+  let pcm: Int16Array;
+  try {
+    await rec.log?.end();
+    pcm = await recordings.store.read(rec.id);
+  } catch (e) {
+    // The audio stays where it is, and the next launch or the end of the next dictation reads it.
+    toast(errorCopy.title('recordingFailed'), e as Error);
+    dropRow(s);
+    store.setState({ session: null });
+    return;
+  }
+  if (pcm.length === 0) {
+    // Nothing was ever recorded, and what went wrong has been said: there is no audio to keep.
+    dropRow(s);
+    store.setState({ session: null });
+    if (await removeAudio(rec.id)) await resumeRecordings();
+    return;
+  }
+  if (pcm.length < (MIN_UTTERANCE_MS / 1000) * SAMPLE_RATE) {
+    await settle(id, { kind: 'too-short', ms: (pcm.length / SAMPLE_RATE) * 1000 });
+    return;
+  }
+  patch(id, { phase: 'error', reading: readingOf(pcm), error: null, handle: null });
+  await retry();
+}
+
+/** Change a fact of the kept recording, in order with its writes while it is still being made. */
+async function keepFact(
+  rec: NonNullable<DictationSession['recording']>,
+  change: Parameters<RecordingLog<DictationTarget>['patch']>[0],
+): Promise<void> {
+  if (rec.log) rec.log.patch(change);
+  else await recordings.store.patch(rec.id, change);
+}
+
+let resuming = false;
+
+/** A launch (or a finished dictation) takes up the oldest recording still waiting on this phone: read it, land its words, send if Send was pressed. */
+export async function resumeRecordings(): Promise<void> {
+  if (store.getState().session || resuming) return;
+  resuming = true;
+  try {
+    const [meta] = await recordings.store.list(recordings.accountId());
+    // A dictation that began while the list was read has the microphone and its own recording.
+    if (!meta || store.getState().session) return;
+    if (meta.landed) {
+      // Its words landed before the app went; only the audio is left.
+      if (!(await removeAudio(meta.id))) return;
+      resuming = false;
+      await resumeRecordings();
+      return;
+    }
+    const id = nextId++;
+    store.setState({
+      session: {
+        id,
+        target: meta.target,
+        phase: 'transcribing',
+        partial: '',
+        notice: null,
+        error: null,
+        reading: null,
+        startedAt: meta.startedAt,
+        sendAfter: meta.sendAfter,
+        row: meta.sendAfter && !meta.target.draft ? showTranscribing(meta.target.key) : null,
+        editor: false,
+        handle: null,
+        recording: { id: meta.id, log: null },
+      },
+    });
+    resuming = false;
+    void readStored(id).catch((e: Error) => toast(errorCopy.title('recordingFailed'), e));
+  } finally {
+    resuming = false;
+  }
 }
 
 /** Send what is in the box for `target`: the composer on screen sends its own draft. */
@@ -198,12 +316,27 @@ export interface StartOptions {
 }
 
 function start(o: StartOptions): void {
-  if (store.getState().session?.reading) {
+  const waiting = store.getState().session;
+  // A recording being read again (kept, or taken up at launch) has the session until its words land or it is discarded.
+  if (waiting && (waiting.reading || waiting.recording?.log === null)) {
     toast(errorCopy.title('dictationBusy'), 'The last recording is still waiting to be read');
     return;
   }
   cancel();
   const id = nextId++;
+  const recordingId = randomUUID();
+  const log = startRecordingLog(
+    recordings.store,
+    {
+      id: recordingId,
+      accountId: recordings.accountId(),
+      startedAt: Date.now(),
+      target: o.target,
+      sendAfter: false,
+      landed: false,
+    },
+    (e) => toast(errorCopy.title('recordingFailed'), e),
+  );
   store.setState({
     session: {
       id,
@@ -218,16 +351,22 @@ function start(o: StartOptions): void {
       row: null,
       editor: o.editor,
       handle: null,
+      recording: { id: recordingId, log },
     },
   });
   const handle = (o.factory ?? startDictation)(
     o.chatId,
     (partial) => patch(id, { partial }),
-    (failure) => settle(id, { kind: 'engine-error', failure }),
+    (failure) => void settle(id, { kind: 'engine-error', failure }),
     // A preview or tidy-up failure is optional: logged, never shown, and the
     // recording carries on (spec/07 § Dictation into the composer).
     (message) => console.error(`[patch-voice] no live words: ${message}`),
-    { engine: o.engine, tidy: o.tidy, onLiveLost: (notice) => patch(id, { notice }) },
+    {
+      engine: o.engine,
+      tidy: o.tidy,
+      onLiveLost: (notice) => patch(id, { notice }),
+      onFrame: (pcm) => log.write(pcm),
+    },
   );
   patch(id, { handle });
 }
@@ -243,7 +382,7 @@ async function stop(): Promise<void> {
   } catch (e) {
     ending = { kind: 'threw', error: e as Error };
   }
-  settle(s.id, ending);
+  await settle(s.id, ending);
 }
 
 /** Throw the dictation away; whatever it still has in flight lands nowhere. */
@@ -253,6 +392,11 @@ function cancel(): void {
   dropRow(s);
   store.setState({ session: null });
   if (s.handle) void s.handle.finish(false);
+  const rec = s.recording;
+  if (rec)
+    void Promise.resolve(rec.log?.end())
+      .then(() => removeAudio(rec.id))
+      .then((removed) => (removed ? resumeRecordings() : undefined));
 }
 
 /** Read a kept recording again. */
@@ -272,10 +416,8 @@ async function retry(): Promise<void> {
   if (text instanceof Error) {
     toast(errorCopy.failed('transcription'), `${text.message} — recording kept`);
     keep(live, reading, text.message);
-  } else if (text.length === 0) {
-    toast(errorCopy.title('nothingHeard'), 'Recording kept');
-    keep(live, reading, 'no speech recognised');
-  } else settle(s.id, { kind: 'text', text });
+  } else if (text.length === 0) await settle(s.id, { kind: 'no-speech' });
+  else await settle(s.id, { kind: 'text', text });
 }
 
 /** Send was pressed mid-dictation, or while its recording waits to be read again: send once the words have landed. */
@@ -284,6 +426,7 @@ function requestSend(): void {
   if (!s) return;
   const row = s.row ?? (s.editor || s.target.draft ? null : showTranscribing(s.target.key));
   patch(s.id, { sendAfter: true, row });
+  if (s.recording) void keepFact(s.recording, { sendAfter: true });
   if (s.phase === 'listening') void stop();
   else if (s.phase === 'error') void retry();
 }
@@ -292,7 +435,9 @@ function requestSend(): void {
 function retarget(draftId: string, chatId: string, label: string): void {
   const s = store.getState().session;
   if (s?.target.draft && s.target.key === draftId) {
-    patch(s.id, { target: { key: chatId, draft: false, label } });
+    const target = { key: chatId, draft: false, label };
+    patch(s.id, { target });
+    if (s.recording) void keepFact(s.recording, { target });
   }
 }
 

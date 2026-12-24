@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   __resetRouterMock();
   useUiStore.setState({ errors: [] });
-  usePresenceStore.setState({ hosts: {} });
+  usePresenceStore.setState({ hosts: {}, connection: 'connected' });
   accounts(['a']);
 });
 
@@ -85,7 +85,7 @@ describe('RateLimitCard', () => {
     expect(queryHost(r.root, byTestId('rate-limit-account-b'))).toBeNull();
   });
 
-  it('a pinned chat names its account, offers Automatic then the others, and waits for the host after a choice', () => {
+  it('a pinned chat names its account, offers Automatic then the others, and waits for the host after a choice', async () => {
     accounts(['a', 'b']);
     const pinned = { ...row({ accountId: 'a' }), preferredAccountId: 'a' } as ChatRow;
     const r = renderRN(<RateLimitCard row={pinned} />);
@@ -95,11 +95,13 @@ describe('RateLimitCard', () => {
       true,
     );
     actSync(() => findHost(r.root, byTestId('rate-limit-account-b')).props.onPress());
-    expect(wsSend).toHaveBeenCalledWith({
-      type: 'chat.account_request',
-      chatId: 'c1',
-      preferredAccountId: 'b',
-    });
+    await vi.waitFor(() =>
+      expect(wsSend).toHaveBeenCalledWith({
+        type: 'chat.account_request',
+        chatId: 'c1',
+        preferredAccountId: 'b',
+      }),
+    );
     expect(findHost(r.root, byTestId('rate-limit-account-auto')).props.disabled).toBe(true);
   });
 

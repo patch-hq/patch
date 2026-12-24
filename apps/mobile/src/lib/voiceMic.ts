@@ -12,6 +12,7 @@
 
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import { useMicLevelStore } from '../stores/micLevelStore';
+import { base64ToBytes } from './base64';
 
 interface PatchVoiceMicModule {
   start: (takesFocus: boolean) => Promise<void>;
@@ -42,42 +43,6 @@ function getModule(): PatchVoiceMicModule | null {
     );
   }
   return mod as PatchVoiceMicModule;
-}
-
-// Standard base64 → bytes. RN/Hermes has no atob, and pulling in a decoder dep
-// for a hot audio path is overkill; this table decode is dependency-free and
-// allocates one fresh (2-byte-aligned) buffer per frame.
-const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const B64_LOOKUP = ((): Int16Array => {
-  const t = new Int16Array(256).fill(-1);
-  for (let i = 0; i < B64_CHARS.length; i++) t[B64_CHARS.charCodeAt(i)] = i;
-  return t;
-})();
-
-function decodeBase64(s: string): Uint8Array {
-  let len = s.length;
-  // The only caller guards `if (!ev.base64) return;` before decoding, so an
-  // empty string never actually reaches here — kept as a defensive guard
-  // against decodeBase64 being called directly in the future.
-  /* v8 ignore next */
-  if (len === 0) return new Uint8Array(0);
-  let pad = 0;
-  if (s.charCodeAt(len - 1) === 61) pad++; // '='
-  if (s.charCodeAt(len - 2) === 61) pad++;
-  const outLen = ((len * 3) >> 2) - pad;
-  const out = new Uint8Array(outLen);
-  let o = 0;
-  for (let i = 0; i < len; i += 4) {
-    const a = B64_LOOKUP[s.charCodeAt(i)]!;
-    const b = B64_LOOKUP[s.charCodeAt(i + 1)]!;
-    const c = B64_LOOKUP[s.charCodeAt(i + 2)]!;
-    const d = B64_LOOKUP[s.charCodeAt(i + 3)]!;
-    const chunk = (a << 18) | (b << 12) | ((c & 63) << 6) | (d & 63);
-    if (o < outLen) out[o++] = (chunk >> 16) & 0xff;
-    if (o < outLen) out[o++] = (chunk >> 8) & 0xff;
-    if (o < outLen) out[o++] = chunk & 0xff;
-  }
-  return out;
 }
 
 let _sub: { remove: () => void } | null = null;
@@ -139,7 +104,7 @@ export function startMicCapture(
       }
       if (!ev.base64) return;
       if (_sub === mine) clearWatchdog();
-      const bytes = decodeBase64(ev.base64);
+      const bytes = base64ToBytes(ev.base64);
       // `bytes` is a fresh 0-offset buffer, so this Int16Array view is 2-byte
       // aligned and spans the whole buffer — safe to forward as `.buffer`.
       const pcm = new Int16Array(bytes.buffer, 0, bytes.byteLength >>> 1);

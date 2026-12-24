@@ -2317,13 +2317,31 @@ describe('chatStore message queueing (spec/04)', () => {
     });
   });
 
+  it.each([
+    ['promote', 'delivered'],
+    ['promote', 'unknown'],
+    ['unqueue', 'unknown'],
+  ] as const)(
+    'a %s refused as %s is what the person wanted, or moot: nothing is said',
+    (action, reason) => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.queue_refused',
+        chatId: 'c1',
+        localId: 'x',
+        action,
+        reason,
+      });
+      expect(useChatStore.getState().queueRefusal).toBeNull();
+    },
+  );
+
   it('each queue refusal is a new event, even a repeat', () => {
     const s = useChatStore.getState();
     const refuse = {
       type: 'chat.queue_refused',
       chatId: 'c1',
       localId: 'x',
-      action: 'promote',
+      action: 'edit',
       reason: 'unknown',
     } as const;
     s.applyEvent(refuse);

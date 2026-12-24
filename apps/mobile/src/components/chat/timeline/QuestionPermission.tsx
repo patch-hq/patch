@@ -1,5 +1,5 @@
 import React from 'react';
-import { type ChatEventEntry, permissionResponses, useChatStore } from '@patch/client';
+import { type ChatEventEntry, changeNow, useChatStore } from '@patch/client';
 import { sendQuestionActivity } from '../../../lib/questionActivity';
 import { QuestionCard } from '../../QuestionCard';
 import { answerInputFocusedRef } from '../shared';
@@ -21,7 +21,7 @@ export function QuestionPermission({
       // Through the delivery tracker, not a bare send: an answer given right after foregrounding from a push
       // is likely mid-reconnect, and the tracker redelivers until it sees the host's echo.
       onAnswer={(requestId, answers) => {
-        permissionResponses.send({
+        changeNow('chat.answer', {
           type: 'chat.permission_response',
           chatId,
           requestId,
@@ -32,7 +32,7 @@ export function QuestionPermission({
         useChatStore.getState().resolvePermission(chatId, requestId, 'approve', answers);
       }}
       onCancel={(requestId) => {
-        permissionResponses.send({
+        changeNow('chat.answer', {
           type: 'chat.permission_response',
           chatId,
           requestId,

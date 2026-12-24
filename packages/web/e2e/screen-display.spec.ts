@@ -1,4 +1,5 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { liveShim } from '../../server/src/http/content-shim.js';
 import { DEFAULT_SHARED_SETTINGS, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 
 // spec/16 § Screens — Patch's display page, in a real browser. The control
@@ -880,6 +881,7 @@ test('an artifact published before the part of the chat that is loaded still has
     chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
     messages: { c1: [{ role: 'assistant', content: 'Turn the potatoes.' }] },
   });
+  let plan = 'The plan';
   const url = '/api/chats/c1/artifact/a1';
   const ref = { kind: 'artifact', chatId: 'c1', artifactId: 'a1' };
   const made = { artifactId: 'a1', title: 'Christmas plan', path: 'plan.html', url, ref, seq: 1 };
@@ -903,7 +905,7 @@ test('an artifact published before the part of the chat that is loaded still has
   );
   await page.route(`**${url}/view`, (r) => r.fulfill({ json: { url: `${url}?link=x` } }));
   await page.route(`**${url}?**`, (r) =>
-    r.fulfill({ contentType: 'text/html', body: '<h1>The plan</h1>' }),
+    r.fulfill({ contentType: 'text/html', body: `<h1>${plan}</h1>` }),
   );
   s.screen([], null);
   await page.getByRole('button', { name: 'Chats' }).click();
@@ -912,6 +914,23 @@ test('an artifact published before the part of the chat that is loaded still has
   await page.getByRole('button', { name: 'Christmas plan' }).click();
   await expect(
     page.frameLocator('iframe[title="Christmas plan"]').getByText('The plan'),
+  ).toBeVisible();
+
+  // Published again: its first card is not in the loaded part, so nothing there is replaced.
+  plan = 'The new plan';
+  s.account.push({
+    type: 'chat.artifact',
+    chatId: 'c1',
+    seq: 9,
+    artifactId: 'a1',
+    title: 'Christmas plan',
+    url,
+    path: 'plan.html',
+    ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+    updatedAt: 9,
+  });
+  await expect(
+    page.frameLocator('iframe[title="Christmas plan"]').getByText('The new plan'),
   ).toBeVisible();
 });
 
@@ -1272,7 +1291,7 @@ for (const [way, size] of [
     const box = (await page.locator('iframe[title="Christmas plan"]').boundingBox())!;
     expect((box.width * box.height) / (size.width * size.height)).toBeGreaterThan(0.84);
 
-    // The last exchange floats over it from the Chat button, and a tap puts it away.
+    // The last answer floats over it from the Chat button. A swipe takes a message away, and a tap goes to the chat.
     await frame.getByLabel('Baste').check();
     await expect(page.locator('.av .clock')).toHaveText(/^\d\d:\d\d$/);
     const chat = page.getByRole('button', { name: 'Chat', exact: true });
@@ -1280,14 +1299,35 @@ for (const [way, size] of [
     await expect(said).toBeHidden();
     await chat.click();
     await expect(said).toBeVisible();
-    await expect(said.locator('.m')).toHaveText(['Make me a plan', 'Done.']);
+    await expect(said.locator('.m')).toHaveText(['Done.']);
     await page.screenshot({ path: info.outputPath('said.png') });
-    await said.getByText('Done.').click();
+    const swipe = async (text: string): Promise<void> => {
+      const m = (await said.getByText(text).boundingBox())!;
+      await page.mouse.move(m.x + 5, m.y + m.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(m.x + 90, m.y + m.height / 2, { steps: 4 });
+      await page.mouse.move(m.x + 180, m.y + m.height / 2, { steps: 4 });
+      await page.mouse.up();
+    };
+    await swipe('Done.');
     await expect(said).toBeHidden();
+    await chat.click();
+    await said.getByText('Done.').click();
+    await expect(page.locator('iframe[title="Christmas plan"]')).toBeHidden();
+    await card.click();
     await expect(frame.getByLabel('Baste')).toBeChecked();
 
     // A new answer shows by itself, then fades and marks the button for whoever missed it.
     await expect(chat).not.toHaveClass(/fresh/);
+    // What the user sent does not pop up, whichever device it was sent from.
+    s.account.push({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 3,
+      ts: Date.now(),
+      role: 'user',
+      content: 'What now?',
+    });
     s.account.push({
       type: 'chat.message',
       chatId: 'c1',
@@ -1296,7 +1336,8 @@ for (const [way, size] of [
       role: 'assistant',
       content: 'Turn the potatoes.',
     });
-    await expect(said.getByText('Turn the potatoes.')).toBeVisible();
+    await expect(said.locator('.m')).toHaveText(['Turn the potatoes.']);
+    await expect(said).toBeVisible();
     await expect(said).toBeHidden({ timeout: 20_000 });
     await expect(chat).toHaveClass(/fresh/);
     await chat.click();
@@ -1331,6 +1372,54 @@ for (const [way, size] of [
     await expect(frame.getByText('Version 2')).toBeVisible();
   });
 }
+
+test('the app is told the colour at the foot of an artifact while it is open', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    const w = window as unknown as Record<string, unknown>;
+    w['feet'] = [];
+    w['patchScreenCallKey'] = 'k';
+    w['patchScreenFoot'] = true;
+    w['ReactNativeWebView'] = {
+      postMessage: (m: string) => {
+        const said = JSON.parse(m) as { type: string; color: string | null };
+        if (said.type === 'patch.screen.foot') (w['feet'] as unknown[]).push(said.color);
+      },
+    };
+  });
+  const s = await open(page, {
+    chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
+    messages: { c1: [{ role: 'assistant', content: 'Done.' }] },
+  });
+  const url = '/api/chats/c1/artifact/a1';
+  const ref = { kind: 'artifact', chatId: 'c1', artifactId: 'a1' };
+  await page.route('**/api/chats/c1/artifacts', (r) =>
+    r.fulfill({
+      json: {
+        artifacts: [
+          { artifactId: 'a1', title: 'Plan', path: 'p.html', url, ref, seq: 1, updatedAt: 1 },
+        ],
+      },
+    }),
+  );
+  await page.route(`**${url}/view`, (r) => r.fulfill({ json: { url: `${url}?link=x` } }));
+  const side = { rev: 0, data: null, base: url, acts: false };
+  await page.route(`**${url}?**`, (r) =>
+    r.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><head>${liveShim(side)}</head><body style="background: #fff"><nav style="position: fixed; inset: auto 0 0; height: 60px; background: #f7f2ea"><b style="display: inline-block; width: 50%; height: 60px; margin-left: 25%; background: red">Tabs</b></nav>`,
+    }),
+  );
+  const feet = (): Promise<unknown> =>
+    page.evaluate(() => (window as unknown as { feet: unknown[] }).feet);
+  s.screen([], null);
+  await page.getByRole('button', { name: 'Chats' }).click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Plan' }).click();
+  await expect.poll(feet).toEqual(['rgb(247, 242, 234)']);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect.poll(feet).toEqual(['rgb(247, 242, 234)', null]);
+});
 
 test('the chat list keeps its order while it is open, and is newest first when opened again', async ({
   page,

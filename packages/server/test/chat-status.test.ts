@@ -326,7 +326,7 @@ describe('ChatState status', () => {
     expect(reg.get('c1')?.chatStatus).toEqual({ state: 'idle', since: 100 });
     tick(200);
     await reg.observe(snapshot({ turns: [turn] }));
-    expect(reg.get('c1')?.chatStatus).toEqual({ state: 'running', since: 200 });
+    expect(reg.get('c1')?.chatStatus).toEqual({ state: 'running', since: 200, turnId: 't' });
     tick(300);
     await reg.observe(snapshot());
     expect(reg.get('c1')?.chatStatus).toEqual({ state: 'idle', since: 300 });
