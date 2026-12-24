@@ -1,27 +1,28 @@
 // A stop the host chose tells the server why, so its chats read updating, not offline.
 import { describe, expect, it, vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
+import { createLifecycle } from '../src/hostLifecycle.js';
 import { installShutdown, type HostShutdownDeps } from '../src/hostShutdown.js';
 
 async function stopFor(
   updating: boolean,
   steps: string[] = [],
-  close: () => Promise<void> = async () => undefined,
+  opts: { closing?: () => Promise<unknown> | unknown; flush?: () => void } = {},
 ): Promise<WireEvent[]> {
   const sent: WireEvent[] = [];
+  const lifecycle = createLifecycle({ budgetMs: 20 });
+  lifecycle.own('link', 'transport', async () => {
+    await opts.closing?.();
+    steps.push('closed');
+  });
   const { shutdown } = installShutdown({
     hostId: 'h1',
     logger: { info: vi.fn(), error: vi.fn() } as never,
-    lifecycle: {
-      close: async () => {
-        await close();
-        steps.push('closed');
-      },
-    } as never,
+    lifecycle,
     homeLock: { release: vi.fn() } as never,
     daemon: {
       beginShutdown: vi.fn(),
-      events: { flush: vi.fn() },
+      events: { flush: opts.flush ?? vi.fn() },
       startup: { trimLiveChats: vi.fn() },
     } as never,
     send: (e) => sent.push(e),
@@ -54,13 +55,16 @@ describe('host shutdown', () => {
     expect(steps).toEqual(['closed', 'finished']);
   });
 
-  it('does not mark it finished when a step fails', async () => {
+  const boom = (): never => {
+    throw new Error('disk full');
+  };
+  it.each([
+    ['a step fails', { closing: boom }],
+    ['a step is abandoned', { closing: () => new Promise(() => undefined) }],
+    ['the history log cannot be written', { flush: boom }],
+  ])('does not mark it finished when %s', async (_what, opts) => {
     const steps: string[] = [];
-    await expect(
-      stopFor(false, steps, async () => {
-        throw new Error('stuck');
-      }),
-    ).rejects.toThrow('stuck');
-    expect(steps).toEqual([]);
+    await stopFor(false, steps, opts);
+    expect(steps).not.toContain('finished');
   });
 });

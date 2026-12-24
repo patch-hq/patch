@@ -45,9 +45,11 @@ export function installShutdown(d: HostShutdownDeps) {
     logger.info('patch-daemon: shutting down');
     const began = Date.now();
     // Everything the history log was told is on disk before the process goes.
+    let flushed = true;
     try {
       daemon.events.flush();
     } catch (err) {
+      flushed = false;
       logger.error({ err }, 'patch-daemon: history log flush failed on shutdown');
     }
     // The live-chats list names only chats that still have work, so the next start loads only those.
@@ -57,9 +59,10 @@ export function installShutdown(d: HostShutdownDeps) {
       logger.error({ err }, 'patch-daemon: live-chats list trim failed on shutdown');
     }
     // Everything else closes in the order its stages name (hostLifecycle.ts), each within its own budget.
-    await d.lifecycle.close();
+    const closed = await d.lifecycle.close();
     logger.info({ ms: Date.now() - began }, 'patch-daemon: shutdown steps finished');
-    d.noteFinished();
+    // A step that failed or was abandoned may have left something unwritten: the next start offers the tails again.
+    if (flushed && closed) d.noteFinished();
     d.dispose();
   };
   const stop = (): void =>
