@@ -1,7 +1,7 @@
 // The handover offer on screen, and this surface's own scroll position in the open chat
 // (spec/05 § Handover). ViewPositionSync decides; this store only holds the facts.
 
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import type { RemotePosition } from '@patch/client';
 
 interface ViewPositionState {
@@ -13,7 +13,7 @@ interface ViewPositionState {
   setScroll(chatId: string, seq: number | null): void;
 }
 
-export const useViewPositionStore = create<ViewPositionState>((set) => ({
+export const useViewPositionStore = createAccountStore<ViewPositionState>((set) => ({
   offer: null,
   scroll: null,
   setOffer: (offer) => set({ offer }),

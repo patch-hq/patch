@@ -12,7 +12,7 @@
 // `pty: true` is not accepted: the session becomes an error that says why, and
 // the screen closes the shell it did not ask for.
 
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 import type { WireEvent } from '@patch/wire';
 
 type TerminalStatus = 'starting' | 'live' | 'ended' | 'error';
@@ -130,7 +130,7 @@ function append(s: HostTerminal, data: string): HostTerminal {
   return { ...s, output, outputChars, outputTotal: s.outputTotal + 1 };
 }
 
-export const useTerminalStore = create<TerminalState>((set) => ({
+export const useTerminalStore = createAccountStore<TerminalState>((set) => ({
   sessions: {},
 
   start: (sessionId, hostId, cwd) =>

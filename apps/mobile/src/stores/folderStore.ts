@@ -8,7 +8,7 @@
 // The list is a read-mirror: the host is authoritative and every
 // `folders.list` / `folders.updated` replaces it wholesale.
 
-import { create } from 'zustand';
+import { createAccountStore } from '@patch/client';
 
 /** One host's published registry (spec/04 § Folders). */
 interface HostFolders {
@@ -33,7 +33,7 @@ interface FolderState {
   foldersFor(hostId: string): string[];
 }
 
-export const useFolderStore = create<FolderState>((set, get) => ({
+export const useFolderStore = createAccountStore<FolderState>((set, get) => ({
   byHost: {},
   setHostFolders(entry) {
     set((s) => ({

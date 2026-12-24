@@ -4,7 +4,7 @@
 // sent once the link is back.
 
 import { DEFAULT_LIST_VIEW, ListViewStored, type ListView } from '@patch/wire';
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import { NOT_CONNECTED_MESSAGE } from '../connection/connection.js';
 import { deliveryPlatform, platform, whenConfigured } from '../platform.js';
 
@@ -36,7 +36,7 @@ function readStored(): ListViewStored | null {
   }
 }
 
-export const useListViewStore = create<ListViewState>((set, get) => ({
+export const useListViewStore = createAccountStore<ListViewState>((set, get) => ({
   ...DEFAULT_LIST_VIEW,
   owed: {},
   set(patch) {

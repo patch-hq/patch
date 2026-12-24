@@ -4,7 +4,7 @@
 
 import { isNotReached, usePresenceStore } from '@patch/client';
 import { AppState, type NativeEventSubscription } from 'react-native';
-import { create } from 'zustand';
+import { createDeviceStore } from '@patch/client';
 import { stageApk } from './apkInstall';
 import { fetchPublishedApk, type PublishedApk } from './updateCheck';
 
@@ -14,7 +14,10 @@ interface PublishedApkState {
   error: string | null;
 }
 
-export const usePublishedApkStore = create<PublishedApkState>(() => ({ apk: null, error: null }));
+export const usePublishedApkStore = createDeviceStore<PublishedApkState>(
+  'the app update this device can install',
+  () => ({ apk: null, error: null }),
+);
 
 /** Read what the server publishes now. Never rejects: a failure lands in `error`. */
 export async function refreshPublishedApk(): Promise<void> {

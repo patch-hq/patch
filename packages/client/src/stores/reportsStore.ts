@@ -2,7 +2,7 @@
 // holds `reports.state` and never edits the list itself, except to take a report off screen the
 // moment the user marks it done; a Done the server refuses puts it back.
 
-import { create } from 'zustand';
+import { createAccountStore } from './accountStore.js';
 import type { ReportView, ReportsStateEvent } from '@patch/wire';
 import { api } from '../rest/endpoints/index.js';
 
@@ -24,7 +24,7 @@ interface ReportsState {
 
 const initial = { open: [], loadError: null, loaded: false, leaving: {} };
 
-export const useReportsStore = create<ReportsState>((set, get) => ({
+export const useReportsStore = createAccountStore<ReportsState>((set, get) => ({
   ...initial,
   // A report the server no longer lists as open has left for good: stop holding it back.
   apply: (event) =>

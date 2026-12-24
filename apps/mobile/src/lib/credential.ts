@@ -3,7 +3,7 @@
 // breaks pairing in non-obvious ways.
 
 import { createMMKV, type MMKV } from 'react-native-mmkv';
-import { JOBS_CACHE_KEY, clearMediaLinks } from '@patch/client';
+import { clearMediaLinks } from '@patch/client';
 
 const STORAGE_KEY = 'patch.credential.v1';
 const ACCOUNT_KEY = 'patch.accountId.v1';
@@ -39,13 +39,35 @@ export function saveCredential(jwt: string): void {
   store().set(STORAGE_KEY, jwt);
 }
 
+/**
+ * What this phone keeps whoever is signed in: its own key, the server it is paired to, its logs, its updates, the readings of
+ * its hardware and settings of its speaker. Every other key is the account's and goes at sign-out,
+ * so a key added tomorrow is forgotten unless it is named here.
+ */
+const DEVICE_KEYS: readonly string[] = [
+  'patch.devicePrivateKey.v1',
+  'patch.exitLog.v1',
+  'patch.exitSession.v1',
+  'patch.shareCrashReports.v1',
+  'patch.crash.pending',
+  'patch.problemLog.v1',
+  'patch.updaterLog.v1',
+  'patch.updates.source',
+  'patch.ota.lastCheckedAt',
+  'patch.apk.notifiedVersion',
+  'patch.clientTooOldReloadAt',
+  'patch.readRate',
+  'patch.readAll',
+  'patch.route.v1',
+  'patch.notifications.off',
+  'patch.screenToken.v1',
+  'patch.timezone.notNow',
+  'patch.usageStats.v1',
+  'patch.inbox.mode',
+];
+
 export function clearCredential(): void {
-  store().remove(STORAGE_KEY);
-  store().remove(ACCOUNT_KEY);
-  store().remove(SURFACE_KEY);
-  store().remove(CHAT_LIST_KEY);
-  store().remove(JOBS_CACHE_KEY);
-  store().remove(SERVER_INFO_KEY);
+  for (const key of store().getAllKeys()) if (!DEVICE_KEYS.includes(key)) store().remove(key);
   clearMediaLinks();
 }
 

@@ -16,10 +16,10 @@ import { initPush, resetPush } from './push';
 import { startNotificationLevelSync } from './notificationLevelSync';
 import { useUiStore } from '../stores/uiStore';
 import {
+  forgetAccount,
   projectsCopy,
   restoreHostsFromCopy,
   useNotificationsStore,
-  usePreferencesStore,
 } from '@patch/client';
 import { useFolderStore } from '../stores/folderStore';
 import { refreshRoster } from './rosterRefresh';
@@ -155,9 +155,6 @@ export function teardown(): void {
   stopProjects = null;
   resetPush();
   resetWs();
-  // The account being left must not leak into the next: its "keep the newer version" rule would
-  // otherwise hold the old account's preferences against the new account's lower version.
-  usePreferencesStore.getState().forget();
-  useNotificationsStore.getState()._reset();
+  forgetAccount();
   _booted = false;
 }

@@ -15,7 +15,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Notifications from 'expo-notifications';
-import { create } from 'zustand';
+import { createDeviceStore } from '@patch/client';
 import { apkStem, appName } from './appVariant';
 import { store } from './credential';
 import { noteInstallAborted, noteInstallStarting } from './exitLog';
@@ -32,9 +32,12 @@ type ApkInstallState =
   | { phase: 'installing'; version: string }
   | { phase: 'error'; version: string; message: string };
 
-export const useApkInstallStore = create<{ state: ApkInstallState }>(() => ({
-  state: { phase: 'idle' },
-}));
+export const useApkInstallStore = createDeviceStore<{ state: ApkInstallState }>(
+  "the state of this device's own app update",
+  () => ({
+    state: { phase: 'idle' },
+  }),
+);
 
 const set = (state: ApkInstallState): void => useApkInstallStore.setState({ state });
 

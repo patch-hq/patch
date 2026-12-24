@@ -106,7 +106,9 @@ describe('bootstrap()', () => {
     await bootstrap();
     expect(wsMock.connect).toHaveBeenCalled();
     expect(useChatStore.getState().chats['c1']).toBeDefined();
-    expect(useFolderStore.getState().foldersFor('d1')).toEqual(['~/x', '~/y']);
+    await vi.waitFor(() =>
+      expect(useFolderStore.getState().foldersFor('d1')).toEqual(['~/x', '~/y']),
+    );
   });
 
   it('is idempotent — a second call does nothing further', async () => {

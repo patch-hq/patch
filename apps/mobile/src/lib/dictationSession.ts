@@ -13,7 +13,7 @@
 // still the current one. That one check is what keeps a late result from a
 // cancelled dictation, or a second report from the same one, from landing.
 
-import { create } from 'zustand';
+import { createDeviceStore } from '@patch/client';
 import { errorCopy, voiceFailureOf, type SurfaceFailure } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore';
 import { pushVoiceError } from './voiceErrors';
@@ -65,10 +65,13 @@ interface State {
   shown: Record<string, number>;
 }
 
-export const useDictationSessionStore = create<State>(() => ({
-  session: null,
-  shown: {},
-}));
+export const useDictationSessionStore = createDeviceStore<State>(
+  'the microphone session of this device',
+  () => ({
+    session: null,
+    shown: {},
+  }),
+);
 
 const store = useDictationSessionStore;
 let nextId = 1;
