@@ -76,9 +76,11 @@ jobs:
   # nothing.
   tests:
     if: github.repository == 'patch-hq/patch'
+    # What test.yml's jobs ask for: a run that grants less does not start.
     permissions:
       contents: read
       actions: read
+      issues: write
     uses: ./.github/workflows/test.yml
 
   # A manual dispatch builds the branch it is run on.
