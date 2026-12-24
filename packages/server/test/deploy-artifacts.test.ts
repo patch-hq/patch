@@ -130,6 +130,11 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
       /\n  tests:\n[\s\S]*?needs: \[plan, verify, tv, first-run, root-install\]/,
     );
     expect(tests).toMatch(/uses: \.\/\.github\/workflows\/desktop-first-run\.yml/);
+    // A main slice that fails runs once more at once; green then files an issue, never silence.
+    expect(tests).toMatch(
+      /gate && exit 0\n\s*\[ "\$GITHUB_EVENT_NAME" = push \] \|\| exit 1\n[\s\S]*?\n\s*gate\n/,
+    );
+    expect(tests).toMatch(/gh issue create --title "\$TITLE"/);
     // Main's runs queue rather than cancel: each green one starts a release.
     expect(tests).toMatch(/cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
     // The release starts from each green test run on main (workflow_run), so it

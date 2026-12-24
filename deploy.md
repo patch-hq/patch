@@ -5,13 +5,13 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
 
 0. **Tests** (`.github/workflows/test.yml`) split the gate (`scripts/verify.mjs`)
    across runners; `scripts/ci-plan.mjs` decides the slices. A PR runs the
-   cheap layers, the unit, contract and integration suites of the packages
+   cheap layers plus the unit, contract and integration suites of the packages
    its diff can reach (all of them if it touches anything outside the packages
-   but docs), and the browser layer if the diff can reach the web app, and is
-   merged, rebased onto main, as soon as that is green: no other run is needed.
-   There is no merge queue. Every push to `main` runs the whole gate straight
-   away, alongside any run still going: every package, the browser layer, and
-   the desktop app's first run on a Mac.
+   but docs), and is merged as soon as that is green: no other run is needed.
+   There is no merge queue. Every push to `main` runs the whole gate: every
+   package, the browser layer, and the desktop app's first run on a Mac. Main's
+   runs queue, and only the newest waiting push is kept, so one run covers
+   everything merged while the last one ran.
    A red main stops releases, not merges, until a fix lands.
    Merging and failures are handled outside the repository, by a GitHub App the
    maintainer installs on the repo: it merges an eligible PR (the maintainer's
@@ -54,7 +54,8 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    and installs it in place (spec/11 § Mobile updates).
 
 A merge reaches every device in roughly main's test run (~10 min) plus the
-build time (~25 min) plus two.
+build time (~25 min) plus two, or longer when main's previous test run is
+still going.
 
 The Mac jobs run on GitHub's `macos-15` runners. The repository variable
 `MAC_RUNNER` names a self-hosted runner label to use instead, for runs on `main`

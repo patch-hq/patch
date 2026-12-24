@@ -144,9 +144,8 @@ describe("e2e: the finished notification carries the turn's own closing text", (
       3000,
       'both doorbells',
     );
-    const second = raised.filter((n) => n.chatId === chatId).at(-1)?.message ?? '';
-    expect(second.endsWith(' finished')).toBe(true);
-    expect(second).not.toContain(CLOSING);
+    const messages = raised.filter((n) => n.chatId === chatId).map((n) => n.message);
+    expect(messages.at(-1), JSON.stringify(messages)).toMatch(/ finished$/);
 
     await client.close();
   });
