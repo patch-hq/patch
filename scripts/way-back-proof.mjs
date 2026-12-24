@@ -184,8 +184,8 @@ async function startHost(tree, name, nonce) {
       PATCH_SERVER_WS_URL: `ws://127.0.0.1:${PORT}/ws`,
       ...(nonce ? { PATCH_PAIR_NONCE: nonce } : {}),
       // Answers every turn itself: no provider, no account, nothing paid.
-      SDK_BACKEND: 'mock',
-      VAD_BACKEND: 'mock',
+      SDK_BACKEND: 'mock', // mock-check:allow a data-format proof: a real turn would need an account and be paid
+      VAD_BACKEND: 'mock', // mock-check:allow no audio is sent, and the voice model is not on the runner
     },
     stdio: ['ignore', fd, fd],
   });

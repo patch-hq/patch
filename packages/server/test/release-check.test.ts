@@ -17,9 +17,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SCHEMA } from '../src/db/schema.js';
 import { releaseProblem, serverEnv } from '../src/release-check.js';
-import { openSealedStore } from '../src/sealed-store.js';
+import { openSealedStore, sealedKeyName } from '../src/sealed-store.js';
 import { encrypt, obtainKey, platformKeyStore } from '../src/secrets-key/index.js';
 import { decideBoot, MARKER_FILE } from '../src/server-move/marker.js';
+import { forgetKey } from './helpers/key-store.js';
 
 const NEWEST = SCHEMA.migrations.at(-1)!.version;
 
@@ -122,21 +123,10 @@ describe('the data', () => {
 });
 
 describe('the sealed secrets', () => {
-  let keys: string;
-  beforeEach(() => void (keys = mkdtempSync(join(tmpdir(), 'patch-check-keys-'))));
-  afterEach(() => rmSync(keys, { recursive: true, force: true }));
-
+  // Every test's key store is the in-memory one (helpers/key-store-setup), held by folder.
   const storeFor = (name: string) =>
-    platformKeyStore({
-      accountDir: join(dataDir, name),
-      dataDir,
-      keysDir: keys,
-      keyDir: keys,
-    });
-  const check = () => releaseProblem(env({ PATCH_KEY_DIR: keys }));
-  const forgetKeys = () => {
-    for (const name of readdirSync(keys)) rmSync(join(keys, name), { recursive: true });
-  };
+    platformKeyStore({ accountDir: join(dataDir, name), dataDir, keysDir: dataDir });
+  const check = () => releaseProblem(env());
 
   it('can be opened: nothing is written', async () => {
     openSealedStore(dataDir, storeFor).set('relay-key', 'k');
@@ -147,7 +137,7 @@ describe('the sealed secrets', () => {
 
   it('whose key is gone stops the install', async () => {
     openSealedStore(dataDir, storeFor).set('relay-key', 'k');
-    forgetKeys();
+    forgetKey(join(dataDir, sealedKeyName(dataDir)!));
     expect(await check()).toMatch(/key store does not hold/);
   });
 
@@ -159,7 +149,7 @@ describe('the sealed secrets', () => {
       encrypt(obtainKey(storeFor('accounts/a1'), account), '{}'),
     );
     expect(await check()).toBeNull();
-    forgetKeys();
+    forgetKey(account);
     expect(await check()).toMatch(/key store does not hold its key/);
   });
 });

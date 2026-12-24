@@ -5,11 +5,18 @@ import { TRUST_CONFIRM_MS, trustChatFolder, untrustChatFolder } from '../src/lib
 import { toasts } from './memory.js';
 
 const state = (folderUntrusted: boolean, lastUpdated: number) =>
-  useChatStore
-    .getState()
-    .applyEvents([
-      { type: 'chat.state', chatId: 'c1', permissionMode: 'auto', lastUpdated, folderUntrusted },
-    ]);
+  useChatStore.getState().applyEvents([
+    {
+      type: 'chat.state',
+      chatId: 'c1',
+      hostId: 'h1',
+      permissionMode: 'auto',
+      lastUpdated,
+      folderUntrusted,
+      feedPos: lastUpdated,
+      status: 'active',
+    },
+  ]);
 
 beforeEach(() => {
   vi.useFakeTimers();
