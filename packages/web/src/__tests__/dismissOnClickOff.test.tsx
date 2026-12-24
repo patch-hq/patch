@@ -3,7 +3,7 @@
 // (e2e/dropdown-click-off.spec.ts); these cover the hook's own edge cases — the
 // closed state, unsubscribing on close, and a region whose ref is still null.
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, fireEvent } from '@testing-library/react';
 import { useRef, type RefObject } from 'react';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 
@@ -88,5 +88,29 @@ describe('useDismissOnClickOff', () => {
     expect(onDismiss).not.toHaveBeenCalled();
     pointerDown(getByTestId('outside'));
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives Escape from elsewhere to the newest pop-up alone, and stops it there', () => {
+    const older = vi.fn();
+    const newer = vi.fn();
+    render(<Harness open onDismiss={older} />);
+    render(<Harness open onDismiss={newer} />);
+    const elsewhere = vi.fn();
+    document.body.addEventListener('keydown', elsewhere);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    document.body.removeEventListener('keydown', elsewhere);
+    expect(newer).toHaveBeenCalledTimes(1);
+    expect(older).not.toHaveBeenCalled();
+    expect(elsewhere).not.toHaveBeenCalled();
+  });
+
+  it('leaves Escape inside a region to the field that has it', () => {
+    const onDismiss = vi.fn();
+    const { getByTestId } = render(<Harness open onDismiss={onDismiss} />);
+    const own = vi.fn((e: Event) => e.stopPropagation());
+    getByTestId('inside-child').addEventListener('keydown', own);
+    fireEvent.keyDown(getByTestId('inside-child'), { key: 'Escape' });
+    expect(own).toHaveBeenCalledTimes(1);
+    expect(onDismiss).not.toHaveBeenCalled();
   });
 });
