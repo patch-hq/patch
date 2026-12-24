@@ -319,9 +319,9 @@ describe('web dictation is kept on the device', () => {
   });
 
   it('a browser with no room refuses the start and says so, and keeps nothing', async () => {
-    vi.stubGlobal('navigator', {
-      ...navigator,
-      storage: { estimate: async () => ({ quota: 100 * 1024 * 1024, usage: 90 * 1024 * 1024 }) },
+    Object.defineProperty(navigator, 'storage', {
+      configurable: true,
+      value: { estimate: async () => ({ quota: 100 * 1024 * 1024, usage: 90 * 1024 * 1024 }) },
     });
     try {
       useUiStore.setState({ errors: [] });
@@ -338,7 +338,7 @@ describe('web dictation is kept on the device', () => {
       expect(session()).toBeNull();
       expect(await kept()).toEqual([]);
     } finally {
-      vi.unstubAllGlobals();
+      Reflect.deleteProperty(navigator, 'storage');
     }
   });
 
