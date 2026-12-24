@@ -339,6 +339,24 @@ export const DEFAULT_MEETING_SETTINGS: MeetingSettings = { clipSeconds: 6, analy
 /** Least gap between live research passes unless Settings say otherwise. */
 export const DEFAULT_MEETING_RESEARCH_SECONDS = 60;
 
+/**
+ * The clips of audio the host holds for a meeting (spec/07 § Meetings: audio is kept until the host has it). The host
+ * writes a clip to its own disk and only then lists it here, so a surface keeps a clip until its number is in
+ * `received`, and deletes it then. A host that sends no `audio` keeps no clips: a surface sends it today's frames.
+ */
+export const MeetingAudioLedger = z
+  .object({
+    /** Per `capture/lane` (a capture is one run of a surface's microphone), the inclusive ranges of clip numbers the host holds. */
+    received: z.record(
+      z.string(),
+      z.array(z.tuple([z.number().int().min(0), z.number().int().min(0)])),
+    ),
+    /** Clips the host holds whose words are not in the record yet because reading them failed; they are read again. */
+    failed: z.number().int().min(0),
+  })
+  .strict();
+export type MeetingAudioLedger = z.infer<typeof MeetingAudioLedger>;
+
 export const MeetingState = z
   .object({
     status: MeetingStatus,
@@ -383,6 +401,8 @@ export const MeetingState = z
     listeningOn: z.string().optional(),
     /** Set when the last analysis or transcription failed; cleared by the next success. */
     error: z.string().nullable(),
+    /** Which clips the host holds. Present from a host that keeps clips (protocol 22). */
+    audio: MeetingAudioLedger.optional(),
   })
   .strict();
 export type MeetingState = z.infer<typeof MeetingState>;

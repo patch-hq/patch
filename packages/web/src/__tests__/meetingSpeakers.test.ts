@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const send = vi.fn();
@@ -23,6 +24,7 @@ vi.mock('../lib/meetingCapture.js', () => ({
 import { startMeeting, endMeeting, NO_PARTICIPANTS_AFTER_MS } from '../lib/meetingControl.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
+import { usePresenceStore } from '@patch/client';
 
 // 1 s of 16 kHz PCM16 + 44-byte header, base64.
 const CLIP = btoa('a'.repeat(44 + 32000));
@@ -50,6 +52,9 @@ describe('meeting speaker names (desktop shell)', () => {
     send.mockReset();
     vi.useRealTimers();
     useMeetingStore.getState().reset();
+    // A host that keeps no clips: the clips go as today's frames.
+    usePresenceStore.setState({ connection: 'connected' });
+    useMeetingStore.setState({ byChat: { c1: { id: 'm', status: 'running' } as never } });
     Object.defineProperty(globalThis.navigator, 'mediaDevices', {
       value: { getUserMedia: async () => ({ getTracks: () => [], getAudioTracks: () => [] }) },
       configurable: true,
@@ -66,6 +71,9 @@ describe('meeting speaker names (desktop shell)', () => {
     now.mockReturnValue(11_000);
     onClip('system', CLIP);
     onClip('mic', CLIP);
+    await vi.waitFor(() =>
+      expect(send.mock.calls.filter((c) => c[0].type === 'meeting.audio')).toHaveLength(2),
+    );
     const audio = send.mock.calls.map((c) => c[0]).filter((e) => e.type === 'meeting.audio');
     expect(audio[0]).toMatchObject({ source: 'system', speakerName: 'Priya' });
     expect(audio[1].speakerName).toBeUndefined();
@@ -76,6 +84,9 @@ describe('meeting speaker names (desktop shell)', () => {
     await startMeeting('c1');
     speakers({ participants: ['Priya'], speaking: [] });
     onClip('system', CLIP);
+    await vi.waitFor(() =>
+      expect(send.mock.calls.some((c) => c[0].type === 'meeting.audio')).toBe(true),
+    );
     const e = send.mock.calls.map((c) => c[0]).find((x) => x.type === 'meeting.audio');
     expect(e.speakerName).toBeUndefined();
   });

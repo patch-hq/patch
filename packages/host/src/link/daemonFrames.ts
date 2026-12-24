@@ -29,6 +29,7 @@ export interface DaemonFrameServices extends SpawnServices {
 function meetingFrames({ meetings: m, speechSetUp }: DaemonFrameServices): FrameTable {
   return {
     'meeting.get_request': (e) => m.publish(e.chatId),
+    'meeting.audio_retry_request': (e) => m.retryAudio(e.chatId),
     'meeting.control_request': async (e) => {
       switch (e.action) {
         case 'start':
@@ -51,14 +52,21 @@ function meetingFrames({ meetings: m, speechSetUp }: DaemonFrameServices): Frame
           return m.end(e.chatId);
       }
     },
-    'meeting.audio': (e) =>
-      m.ingestAudio(
+    'meeting.audio': (e) => {
+      const given = [e.capture, e.seq, e.capturedAt].filter((x) => x !== undefined).length;
+      if (given !== 0 && given !== 3)
+        throw new Error('meeting.audio needs all of capture, seq and capturedAt, or none');
+      return m.ingestAudio(
         e.chatId,
         e.source,
         Buffer.from(e.audioBase64, 'base64'),
         e.speakerName,
         e.device,
-      ),
+        e.capture !== undefined
+          ? { capture: e.capture, seq: e.seq!, capturedAt: e.capturedAt! }
+          : undefined,
+      );
+    },
     'meeting.action_request': async (e) => {
       const given = [e.decision, e.owner, e.agentRuns, e.assign, e.title, e.add].filter(
         (x) => x !== undefined,

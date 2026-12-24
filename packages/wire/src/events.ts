@@ -6188,6 +6188,12 @@ export const MeetingGetRequestEvent = z
   .strict();
 export type MeetingGetRequestEvent = z.infer<typeof MeetingGetRequestEvent>;
 
+/** Surface → host: read the clips the host holds whose words are not in the record yet (`MeetingState.audio.failed`). */
+export const MeetingAudioRetryRequestEvent = z
+  .object({ type: z.literal('meeting.audio_retry_request'), chatId: z.string().min(1) })
+  .strict();
+export type MeetingAudioRetryRequestEvent = z.infer<typeof MeetingAudioRetryRequestEvent>;
+
 /** Surface → host: one clip of meeting audio (16 kHz mono PCM16 WAV). */
 export const MeetingAudioEvent = z
   .object({
@@ -6199,6 +6205,13 @@ export const MeetingAudioEvent = z
     speakerName: z.string().min(1).optional(),
     /** Which device is sending the audio, e.g. "Chrome on a Mac"; other surfaces name it as where the meeting is listening. */
     device: z.string().min(1).optional(),
+    /**
+     * A clip the surface keeps until the host holds it: which run of the microphone, its number in that run's lane
+     * (from 0, no gaps) and when it was captured. Sent again under the same three, it is the same clip. All three or none.
+     */
+    capture: z.string().min(1).optional(),
+    seq: z.number().int().min(0).optional(),
+    capturedAt: z.number().int().positive().optional(),
   })
   .strict();
 export type MeetingAudioEvent = z.infer<typeof MeetingAudioEvent>;
@@ -11832,6 +11845,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatPinRequestEvent,
   MeetingControlRequestEvent,
   MeetingGetRequestEvent,
+  MeetingAudioRetryRequestEvent,
   MeetingAudioEvent,
   MeetingActionRequestEvent,
   MeetingNotesRequestEvent,
@@ -12206,6 +12220,7 @@ export const EVENT_SCHEMAS = {
   'chat.pin_request': ChatPinRequestEvent,
   'meeting.control_request': MeetingControlRequestEvent,
   'meeting.get_request': MeetingGetRequestEvent,
+  'meeting.audio_retry_request': MeetingAudioRetryRequestEvent,
   'meeting.audio': MeetingAudioEvent,
   'meeting.action_request': MeetingActionRequestEvent,
   'meeting.notes_request': MeetingNotesRequestEvent,
@@ -12605,6 +12620,7 @@ export const EVENT_DIRECTIONS = {
   'chat.pin_request': SURFACE_TO_HOST,
   'meeting.control_request': SURFACE_TO_HOST,
   'meeting.get_request': SURFACE_TO_HOST,
+  'meeting.audio_retry_request': SURFACE_TO_HOST,
   'meeting.audio': SURFACE_TO_HOST,
   'meeting.action_request': SURFACE_TO_HOST,
   'meeting.notes_request': SURFACE_TO_HOST,

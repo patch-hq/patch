@@ -79,6 +79,8 @@ import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
 import { savePrompts, useChatStore, useNow, usePreference, usePresenceStore } from '@patch/client';
 import { Tag, type TagTone } from './Tag.js';
+import { discardHeldMeetingAudio, useHeldMeetingAudio } from '../lib/meetingAudio.js';
+import { retryMeetingAudio } from '../lib/meetingControl.js';
 
 const DECISION = /^Decision:\s*/;
 
@@ -545,9 +547,49 @@ function AlertLine({
 function MeetingAlerts({ chatId, meeting }: { chatId: string; meeting: MeetingState }) {
   const capturing = useMeetingStore((s) => s.capturingChatId === chatId);
   const notListening = meeting.status === 'live' && !capturing;
-  if (!meeting.error && !meeting.researchError && !notListening) return null;
+  const held = useHeldMeetingAudio((s) => s.byChat[chatId]);
+  const linked = usePresenceStore((s) => s.connection === 'connected');
+  const unread = meeting.audio?.failed ?? 0;
+  if (!meeting.error && !meeting.researchError && !notListening && !held && unread === 0)
+    return null;
   return (
     <div className="mm-alerts">
+      {held ? (
+        <AlertLine
+          testid="meeting-audio-held"
+          text={`${Math.max(1, Math.round(held.seconds / 60))} min of audio not sent. ${linked ? 'Sending' : 'Sends when you’re back online'}`}
+        >
+          <button
+            type="button"
+            className="btn btn-sm"
+            data-testid="meeting-audio-discard"
+            onClick={(e) => {
+              e.stopPropagation();
+              void discardHeldMeetingAudio(chatId);
+            }}
+          >
+            Discard
+          </button>
+        </AlertLine>
+      ) : null}
+      {unread > 0 ? (
+        <AlertLine
+          testid="meeting-audio-unread"
+          text={`${unread} ${unread === 1 ? 'clip' : 'clips'} not read`}
+        >
+          <button
+            type="button"
+            className="btn btn-sm"
+            data-testid="meeting-audio-retry"
+            onClick={(e) => {
+              e.stopPropagation();
+              retryMeetingAudio(chatId);
+            }}
+          >
+            Retry
+          </button>
+        </AlertLine>
+      ) : null}
       {meeting.error ? <AlertLine testid="meeting-error" text={meeting.error} /> : null}
       {meeting.researchError ? (
         <AlertLine testid="meeting-research-error" text={meeting.researchError} />

@@ -50,7 +50,7 @@ export function unsentWork(): number {
  * `message` for a sign-out question, with what the sign-out would throw away when there is something: unsent
  * messages and changes, and `recordings` kept on the device that are not yet words (the surface counts those).
  */
-export function signOutWarning(message: string, recordings = 0): string {
+export function signOutWarning(message: string, recordings = 0, meetingSeconds = 0): string {
   const n = unsentWork();
   const lost: string[] = [];
   if (n > 0) lost.push(`${n} unsent ${n === 1 ? 'message or change' : 'messages or changes'}`);
@@ -58,5 +58,7 @@ export function signOutWarning(message: string, recordings = 0): string {
     lost.push(
       `${recordings} ${recordings === 1 ? 'recording' : 'recordings'} not yet turned into words`,
     );
+  if (meetingSeconds > 0)
+    lost.push(`${Math.max(1, Math.round(meetingSeconds / 60))} min of meeting audio not yet sent`);
   return lost.length === 0 ? message : `${message} ${lost.join(' and ')} will be lost.`;
 }
