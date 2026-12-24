@@ -33,7 +33,8 @@ function retryingOf(
     provider: wait.reason.server ? 'the Patch server' : providerLabelForModel(model),
     ...(wait.until !== undefined ? { retryAt: wait.until } : {}),
     attempt: wait.reason.attempt,
-    ...(wait.reason.unreachable ? { unreachable: true } : {}),
+    // The server not handing over a credential reads as not reached, whether or not it answers a look.
+    ...(wait.reason.unreachable || wait.reason.server ? { unreachable: true } : {}),
   };
 }
 

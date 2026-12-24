@@ -707,7 +707,11 @@ export class SessionTurns {
         ),
       failed: (failure) => this.failed(chatId, turns, failure),
       // What is still owed is a turn that goes round again; its runner decides whether it goes or waits.
-      failureSettled: () => this.release(chatId, turns),
+      failureSettled: () => {
+        this.release(chatId, turns);
+        // What a refused start withdrew is no longer owed: the state said before that was drawn while it still was.
+        this.host.emitState(chatId);
+      },
       requiresAction: () => undefined,
       startFailed: (entries, error) => this.startFailed(chatId, turns, entries, error),
     };
