@@ -83,12 +83,23 @@ export function startDictationPreview(
     // Logged as well as surfaced: the surfaced copy is what the user sees,
     // the log is what a later diagnosis reads.
     console.error(`[patch-voice] live dictation preview: ${message}`);
+    if (lastError !== null) return;
     lastError = message;
+    pending.length = 0;
     if (finishing) {
       finishing.reject(new Error(message));
       return;
     }
     callbacks.onPreviewError(message);
+  }
+
+  function send(pcm: Int16Array): void {
+    if (lastError !== null) return;
+    try {
+      session!.sendPcm(pcm);
+    } catch (e) {
+      report((e as Error).message);
+    }
   }
 
   void (async () => {
@@ -116,8 +127,8 @@ export function startDictationPreview(
             if (!stopped) report(rawOf(f));
           },
           onClose: () => {
-            if (finishing)
-              finishing.reject(new Error('the live dictation closed before it finished'));
+            if (!stopped && lastError === null)
+              report('the live dictation closed before it finished');
           },
         },
       });
@@ -126,8 +137,8 @@ export function startDictationPreview(
         return;
       }
       session = s;
-      for (const pcm of pending.splice(0)) s.sendPcm(pcm);
-      if (finishAsked) s.finishDictation();
+      for (const pcm of pending.splice(0)) send(pcm);
+      if (finishAsked && lastError === null) s.finishDictation();
     } catch (e) {
       if (!stopped) report((e as Error).message);
     }
@@ -135,8 +146,8 @@ export function startDictationPreview(
 
   return {
     push(pcm: Int16Array): void {
-      if (stopped) return;
-      if (session) session.sendPcm(pcm);
+      if (stopped || lastError !== null) return;
+      if (session) send(pcm);
       else pending.push(pcm);
     },
     finish(): Promise<string> {

@@ -72,7 +72,7 @@ export function DictationPopup(): JSX.Element | null {
     if (el) el.scrollTop = el.scrollHeight;
   }, [partial]);
 
-  if (!session || session.targetVisible) return null;
+  if (!session || (session.targetVisible && session.phase !== 'error')) return null;
 
   const pos = pxFor(anchor, size.w, size.h);
   const { settled, fresh } = splitLiveWords(partial);
