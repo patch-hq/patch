@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TryLater } from '@patch/outbox';
 import {
   answerEchoed,
+  forkLocalId,
   changeFrames,
   changeKinds,
   changeNow,
@@ -299,5 +300,32 @@ describe('a command for a call', () => {
     await settle();
     expect(toasts.errors).toHaveLength(1);
     expect(outbox.list()).toHaveLength(0);
+  });
+});
+
+describe('an edit that forks the chat', () => {
+  const fork = (message: string) =>
+    ({
+      type: 'chat.fork_request',
+      chatId: 'c1',
+      seq: 4,
+      message,
+      localId: forkLocalId('c1', 4, message),
+    }) as const;
+
+  it('is the one fork when pressed twice, or sent again', async () => {
+    await submitChange('chat.fork', fork('again'));
+    await submitChange('chat.fork', fork('again'));
+    await settle();
+    expect(outbox.list().filter((e) => e.kind === 'change' && e.name === 'chat.fork')).toHaveLength(
+      1,
+    );
+    expect(wire.sent).toHaveLength(1);
+  });
+
+  it('is another fork when what it says, or what it forks from, differs', () => {
+    expect(forkLocalId('c1', 4, 'a')).not.toBe(forkLocalId('c1', 4, 'b'));
+    expect(forkLocalId('c1', 4, 'a')).not.toBe(forkLocalId('c1', 5, 'a'));
+    expect(forkLocalId('c1', 4, 'a', ['f1'])).not.toBe(forkLocalId('c1', 4, 'a', ['f2']));
   });
 });

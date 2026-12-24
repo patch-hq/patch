@@ -8,6 +8,7 @@ import {
   errorCopy,
   taskOpFrame,
   type CallCommandEvent,
+  type ChatForkRequestEvent,
   type ChatPermissionResponseEvent,
   type ChatAccountRequestEvent,
   type ChatEffortRequestEvent,
@@ -37,6 +38,18 @@ const kind = <B>(k: Kind<B>): Kind<B> => k;
 /** A frame the server takes over the socket, as a change under the change's own id: done when the server says it has it. */
 const frame = changeFrames.send;
 
+/** The id of an edit's fork, made from the chat, the message edited and what it was edited to. */
+export function forkLocalId(
+  chatId: string,
+  seq: number,
+  message: string,
+  files: readonly string[] = [],
+): string {
+  let h = 0;
+  for (const c of JSON.stringify([message, files])) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0;
+  return `fork-${chatId}-${seq}-${h.toString(36)}`;
+}
+
 /** The host's `chat.permission_response` echo is the answer's own done: the server's say-so is only that it holds it. */
 export const answerLane = (chatId: string | undefined, requestId: string): string =>
   `${chatId ?? 'chat'}/answer/${requestId}`;
@@ -61,6 +74,15 @@ export const changeKinds = {
         attempt.abort();
       }
     },
+  }),
+  /**
+   * An edit that forks the chat at a message. Its id is made from what it says, so pressing twice, or sending
+   * again, is the one fork: the same edit of the same message is one edit.
+   */
+  'chat.fork': kind<ChatForkRequestEvent>({
+    lane: (b) => `${b.chatId}/fork`,
+    idOf: (b) => b.localId,
+    send: (b, signal, id) => frame(id, b, signal),
   }),
   /** A command for a call: done when the server has handed it to the call's host. Now or never, so an away host refuses it. */
   'call.command': kind<CallCommandEvent>({

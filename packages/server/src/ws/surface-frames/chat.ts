@@ -278,7 +278,10 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         });
         return;
       }
-      relayToHost(conn, { ...request, forkPoint: point } as never, log);
+      // Held by the server's own queue while the host is away; only a request it could not write down is later.
+      return relayToHost(conn, { ...request, forkPoint: point } as never, log)
+        ? undefined
+        : 'later';
     }),
     'chat.permission_response': (event, conn, log) =>
       relayToHost(conn, event, log) ? undefined : 'later',
