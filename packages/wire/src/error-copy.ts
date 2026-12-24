@@ -193,6 +193,7 @@ const TITLES = {
   recordingFailed: 'Recording failed',
   nothingRecorded: 'Nothing recorded',
   noRoomToRecord: 'No space to record',
+  meetingAudioDropped: 'Meeting audio dropped',
   nothingHeard: 'Nothing heard',
   tooShort: 'Too short',
   liveTranscriptOff: 'Live transcript off',
