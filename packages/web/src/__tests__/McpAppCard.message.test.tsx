@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useChatStore } from '@patch/client';
 import { McpAppCard } from '../components/McpAppCard.js';
@@ -29,6 +29,8 @@ describe('a message an MCP app asks to send', () => {
       />,
     );
     const frame = await screen.findByTestId<HTMLIFrameElement>('mcp-app-frame');
+    // The card listens from an effect, which can run after its frame is on the page.
+    await act(async () => {});
     const ask = (id: number, text: string): void => {
       window.dispatchEvent(
         new MessageEvent('message', {
