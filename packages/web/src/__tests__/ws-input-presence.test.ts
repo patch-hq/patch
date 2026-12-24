@@ -100,7 +100,10 @@ describe('Connection input reports', () => {
 
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     document.dispatchEvent(new Event('visibilitychange'));
-    await vi.advanceTimersByTimeAsync(INPUT_REPORT_INTERVAL_MS * 2 + 10);
+    for (let t = 0; t < INPUT_REPORT_INTERVAL_MS * 2 + 10; t += 5_000) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      fake.receive({ type: 'surface.heartbeat_ack' });
+    }
     expect(inputs(fake)).toHaveLength(3);
     ws.close();
   });
