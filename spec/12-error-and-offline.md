@@ -327,7 +327,7 @@ In-chat timers use `patch_wake_me` (`02-host.md` § Self-wake), which is durable
 ### Voice session mid-disconnect
 
 - All voice surfaces (phone, web, voice device) stream audio to the host over WSS for host-side Whisper + Kokoro. If the WSS drops, the audio session ends. On the phone/web, surface UI shows "voice disconnected" and falls back to text input. On the voice device, LED ring shows the disconnected state and returns to idle.
-- Reconnect resumes the next voice session from scratch — audio sessions are not replayed on reconnect (audio is ephemeral).
+- Reconnect resumes the next voice session from scratch — audio sessions are not replayed on reconnect. Dictation is the exception to "audio is ephemeral": a dictation's audio stays in the device's memory until the words it became have landed, the dropped live leg is not redialled, and the whole recording is read once at the stop through the transcribe route, which waits for the link (`07-voice-app.md` § Dictation engines). That memory is not durable: the app being killed or updated during a recording loses it.
 - If a voice user-turn message had been transcribed but not yet delivered to the chat when WSS dropped, the host retries on reconnect. If retry fails within 10s, the surface is told "delivery failed, try again."
 
 ## What we don't do

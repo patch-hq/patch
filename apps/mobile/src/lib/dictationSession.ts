@@ -5,7 +5,9 @@
 // module is the only thing that starts the engine.
 //
 //   start ─▶ listening ─stop▶ transcribing ─▶ settle ─▶ (ended)
-//                                      └ failed clip ─▶ error ─retry▶ transcribing
+//                                      └ failed read ─▶ error ─retry▶ transcribing
+// A Send pressed on the way waits in the transcript as a row, through a failed read too, and is sent
+// once, when the words have landed.
 //   cancel, from any state, ends it and drops whatever is still in flight.
 //
 // Every way a dictation can end — the engine's outcome, the engine's own
@@ -20,11 +22,12 @@ import { pushVoiceError } from './voiceErrors';
 import { clearTranscribing, sendLandedDraft, showTranscribing } from './dictatedSend';
 import {
   startDictation,
-  transcribeClip,
+  transcribeReading,
   type DictationEngine,
   type DictationHandle,
   type DictationOutcome,
 } from './dictation';
+import type { Reading } from '@patch/wire/recording-pieces';
 import { landDictatedWords, wordSinkFor, type WordPlace } from './dictationWords';
 
 export interface DictationTarget {
@@ -44,10 +47,12 @@ export interface DictationSession {
   phase: Phase;
   /** Live words heard so far; '' until there are some. */
   partial: string;
+  /** Why the live words stopped, while the recording goes on; null while they are whole. */
+  notice: string | null;
   /** Why a kept recording is waiting (phase 'error'). */
   error: string | null;
   /** The recording that could not be read, kept for `retry`. */
-  clip: string | null;
+  reading: Reading | null;
   /** When the recording began (ms), so an input that shows it later shows its real length. */
   startedAt: number;
   /** Send was pressed: send once the words have landed. */
@@ -103,10 +108,9 @@ function dropRow(s: DictationSession): void {
   if (s.row !== null) clearTranscribing(s.target.key, s.row);
 }
 
-/** Put a recording that could not be read to one side, for Try again or Clear. */
-function keep(s: DictationSession, clip: string, error: string): void {
-  dropRow(s);
-  patch(s.id, { phase: 'error', clip, error, row: null, sendAfter: false, handle: null });
+/** Put a recording that could not be read to one side, for Try again or Clear. A Send pressed stays pressed. */
+function keep(s: DictationSession, reading: Reading, error: string): void {
+  patch(s.id, { phase: 'error', reading, error, handle: null });
 }
 
 /** The one way a dictation ends. Says why when there are no words; never a silent no-op. */
@@ -135,7 +139,7 @@ function settle(id: number, ending: Ending): void {
       break;
     case 'failed':
       toast(errorCopy.failed('transcription'), `${ending.reason} — recording kept`);
-      keep(s, ending.uri, ending.reason);
+      keep(s, ending.reading, ending.reason);
       return;
     case 'partial':
       // The recogniser died at the end: keep what it heard, editable, and never
@@ -194,6 +198,10 @@ export interface StartOptions {
 }
 
 function start(o: StartOptions): void {
+  if (store.getState().session?.reading) {
+    toast(errorCopy.title('dictationBusy'), 'The last recording is still waiting to be read');
+    return;
+  }
   cancel();
   const id = nextId++;
   store.setState({
@@ -202,8 +210,9 @@ function start(o: StartOptions): void {
       target: o.target,
       phase: 'listening',
       partial: '',
+      notice: null,
       error: null,
-      clip: null,
+      reading: null,
       startedAt: Date.now(),
       sendAfter: false,
       row: null,
@@ -218,7 +227,7 @@ function start(o: StartOptions): void {
     // A preview or tidy-up failure is optional: logged, never shown, and the
     // recording carries on (spec/07 § Dictation into the composer).
     (message) => console.error(`[patch-voice] no live words: ${message}`),
-    { engine: o.engine, tidy: o.tidy },
+    { engine: o.engine, tidy: o.tidy, onLiveLost: (notice) => patch(id, { notice }) },
   );
   patch(id, { handle });
 }
@@ -249,12 +258,12 @@ function cancel(): void {
 /** Read a kept recording again. */
 async function retry(): Promise<void> {
   const s = store.getState().session;
-  if (!s || s.phase !== 'error' || s.clip === null) return;
-  const clip = s.clip;
+  if (!s || s.phase !== 'error' || s.reading === null) return;
+  const reading = s.reading;
   patch(s.id, { phase: 'transcribing', error: null });
   let text: string | Error;
   try {
-    text = await transcribeClip(clip);
+    text = await transcribeReading(reading);
   } catch (e) {
     text = e as Error;
   }
@@ -262,20 +271,21 @@ async function retry(): Promise<void> {
   if (!live) return;
   if (text instanceof Error) {
     toast(errorCopy.failed('transcription'), `${text.message} — recording kept`);
-    keep(live, clip, `transcription failed: ${text.message} — recording kept`);
+    keep(live, reading, text.message);
   } else if (text.length === 0) {
     toast(errorCopy.title('nothingHeard'), 'Recording kept');
-    keep(live, clip, 'no speech recognised — recording kept');
+    keep(live, reading, 'no speech recognised');
   } else settle(s.id, { kind: 'text', text });
 }
 
-/** Send was pressed mid-dictation: end it, and send once the words have landed. */
+/** Send was pressed mid-dictation, or while its recording waits to be read again: send once the words have landed. */
 function requestSend(): void {
   const s = store.getState().session;
-  if (!s || s.phase === 'error') return;
+  if (!s) return;
   const row = s.row ?? (s.editor || s.target.draft ? null : showTranscribing(s.target.key));
   patch(s.id, { sendAfter: true, row });
   if (s.phase === 'listening') void stop();
+  else if (s.phase === 'error') void retry();
 }
 
 /** A chat was created from new-chat draft `draftId`: its dictation now goes into that chat. */

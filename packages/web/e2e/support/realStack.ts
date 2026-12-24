@@ -45,8 +45,10 @@ export interface RealStack {
 
 export const entryText = (seq: number): string => `entry-${String(seq).padStart(6, '0')}`;
 
-export async function startRealStack(): Promise<RealStack> {
-  const harness = await startHarness({ unsyncedOutbox: true });
+export async function startRealStack(
+  opts: { transcribe?: (audio: Buffer, format: string) => Promise<string> } = {},
+): Promise<RealStack> {
+  const harness = await startHarness({ unsyncedOutbox: true, ...opts });
   const port = await freePort();
   const vite: ChildProcess = spawn(
     'npx',

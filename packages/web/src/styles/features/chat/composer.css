@@ -1024,3 +1024,8 @@ select.permission-mode.is-pending {
     height: var(--tap-min);
   }
 }
+.composer-dict-notice {
+  padding: var(--space-xs) var(--space-sm);
+  font-size: var(--text-min);
+  color: var(--danger);
+}

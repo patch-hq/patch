@@ -5,17 +5,40 @@
 // captures the note (the failure that got the first streaming attempt reverted).
 
 import { type SurfaceFailure, type VoiceFailure } from '@patch/wire';
+import { readPieces, readingOf, type Reading } from '@patch/wire/recording-pieces';
 import { api } from '../api/rest';
-import { createCapture, writeWav, type DictationHandle } from './dictationCapture';
+import {
+  createCapture,
+  writeWav,
+  type Capture,
+  type DictationHandle,
+  type DictationOutcome,
+} from './dictationCapture';
 import { openNoteSocket, type NoteSocket } from './dictationSocket';
 
-/** Upload a recorded clip for transcription; the api waits for the link. */
-export async function transcribeClip(uri: string): Promise<string> {
+/** Upload one piece of a recording for transcription; the api waits for the link. */
+async function readPiece(pcm: Int16Array): Promise<string> {
   const { transcript } = await api.voiceTranscribe({
     name: 'dictation.wav',
-    source: { uri, mimeType: 'audio/wav' },
+    source: { uri: await writeWav(pcm, 'dictation'), mimeType: 'audio/wav' },
   });
   return transcript.trim();
+}
+
+/** The words of a recording, each piece not yet read read in order. */
+export const transcribeReading = (reading: Reading): Promise<string> =>
+  readPieces(reading, readPiece);
+
+/** The words of a stopped recording, read once; a read that fails keeps the recording for Try again. */
+export async function readRecording(capture: Capture): Promise<DictationOutcome> {
+  const clip = capture.clip();
+  if (!(clip instanceof Int16Array)) return clip;
+  const reading = readingOf(clip);
+  try {
+    return capture.outcome(await transcribeReading(reading));
+  } catch (e) {
+    return { kind: 'failed', reading, reason: (e as Error).message };
+  }
 }
 
 export function startWhisperDictation(
@@ -61,15 +84,7 @@ export function startWhisperDictation(
       finished = true;
       socket?.close();
       await capture.stop(send);
-      if (!send) return { kind: 'discarded' };
-      const clip = capture.clip();
-      if (!(clip instanceof Int16Array)) return clip;
-      const uri = await writeWav(clip, 'dictation');
-      try {
-        return capture.outcome(await transcribeClip(uri));
-      } catch (e) {
-        return { kind: 'failed', uri, reason: (e as Error).message };
-      }
+      return send ? readRecording(capture) : { kind: 'discarded' };
     },
   };
 }

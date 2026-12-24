@@ -108,6 +108,11 @@ export function ComposerInput({
           />
         ),
       )}
+      {dictation.notice ? (
+        <div className="composer-dict-notice" data-testid="dictation-notice" role="status">
+          {dictation.notice}
+        </div>
+      ) : null}
       {micState === 'recording' ? (
         <div
           className="composer-dict-grip"

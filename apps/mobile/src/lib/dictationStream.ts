@@ -1,11 +1,10 @@
 // Stream engines — deepgram, elevenlabs, host (spec/07 § Dictation engines).
-// The host's stream is the only source of the words, so a socket that fails is
-// the dictation failing, said through `onError` — not a preview hiccup. A failed
-// tidy-up on the host (`whisper_unavailable`) goes through `onPreviewError`: the
-// live words still stand.
-//
-// A failure is reported exactly once: through `onError` if `finish` has not been
-// called, otherwise through `finish`'s outcome — never both.
+// The host's stream gives the words as they are spoken, and the stop's final is the transcript only
+// while the stream stayed whole. Whatever is not whole — a socket that dropped, a host that could
+// not vouch for all the audio, a final that never came — is not redialled and not replayed: the
+// microphone carries on into the recording, the live words stop, and the stop reads the recording
+// once through the transcribe route. A failed tidy-up on the host (`whisper_unavailable`) goes
+// through `onPreviewError`: the live words still stand.
 
 import {
   LIVE_FINISH_TIMEOUT_MS,
@@ -13,115 +12,98 @@ import {
   withTimeout,
   type DictationHandle,
 } from './dictationCapture';
-import { failureError, voiceFailureOf, type SurfaceFailure } from '@patch/wire';
-import { openNoteSocket, socketLost, type NoteFailure, type NoteSocket } from './dictationSocket';
-
-/** A live socket that drops (a network blip, a server restart) is redialled for this long, then the dictation fails. */
-export const LIVE_REDIAL_MS = 30_000;
-export const LIVE_REDIAL_INTERVAL_MS = 1_000;
+import { DICTATION_STREAM_LOST, failureText, type SurfaceFailure } from '@patch/wire';
+import { readingOf } from '@patch/wire/recording-pieces';
+import { readRecording } from './dictationWhisper';
+import { openNoteSocket, socketLost, type NoteFailure } from './dictationSocket';
 
 export function startStreamDictation(
   chatId: string,
   onPartial: (text: string) => void,
   onError: (failure: SurfaceFailure) => void,
   onPreviewError: (message: string) => void,
+  onLiveLost: (reason: string) => void,
 ): DictationHandle {
   let finished = false;
-  let over = false;
-  let failure: SurfaceFailure | null = null;
-  let lastHeard = '';
+  let failed = false;
+  let lost: string | null = null;
   let final: { resolve(text: string): void; reject(e: Error): void } | null = null;
-  let redialUntil: number | null = null;
-  let socket: NoteSocket;
 
   const capture = createCapture((message) => fail(message));
 
-  function fail(reason: SurfaceFailure): void {
-    if (failure !== null) return;
-    failure = reason;
-    over = true;
+  // The microphone, or the host refusing the session (no key), cannot be read around: it is said.
+  function fail(failure: SurfaceFailure): void {
+    if (finished || failed) return;
+    failed = true;
     socket.close();
     void capture.stop(false);
-    if (finished) final?.reject(failureError(reason));
-    else onError(reason);
+    onError(failure);
   }
 
-  function describe(f: NoteFailure): SurfaceFailure {
-    if (f.failure) return f.failure;
-    if (f.kind === 'send') return `live dictation failed: ${f.message}`;
-    if (f.kind !== 'mint') return f.message;
-    return redialUntil === null
-      ? `live dictation could not start: ${f.message}`
-      : `live dictation lost its connection and could not reconnect: ${f.message}`;
+  function lose(f: NoteFailure): void {
+    if (lost !== null) return;
+    lost = f.failure ? failureText(f.failure) : f.message;
+    socket.close();
+    final?.reject(new Error(lost));
+    if (!finished) onLiveLost(lost);
   }
 
-  // A socket that had opened and then dropped is dialled again: the new session
-  // replays everything captured so far, so no words are lost. Dials that fail
-  // are retried until the window from the drop runs out. A socket that never
-  // opened at all is a dictation that could not start.
-  function redials(): boolean {
-    if (socket.opened) redialUntil = Date.now() + LIVE_REDIAL_MS;
-    else if (redialUntil === null || Date.now() >= redialUntil) return false;
-    setTimeout(() => {
-      if (!over) dial();
-    }, LIVE_REDIAL_INTERVAL_MS);
-    return true;
-  }
-
-  function dial(): void {
-    socket = openNoteSocket(chatId, 'authoritative', {
-      onFrame: (frame) => {
-        if (frame.type === 'audio.transcript_partial') {
-          lastHeard = frame.text;
-          onPartial(frame.text);
-        } else if (frame.type === 'audio.transcript_final') final?.resolve(frame.text);
-      },
-      onFail: (f) => {
-        if (f.failure?.code === 'whisper_unavailable') onPreviewError(f.message);
-        else if (!(socketLost(f) && redials())) fail(describe(f));
-      },
-    });
-    capture.attach((pcm) => socket.send(pcm));
-    if (final) socket.finish();
-  }
-
+  const socket = openNoteSocket(chatId, 'authoritative', {
+    onFrame: (frame) => {
+      if (frame.type === 'audio.transcript_partial') onPartial(frame.text);
+      else if (frame.type === 'audio.transcript_final') final?.resolve(frame.text);
+    },
+    onFail: (f) => {
+      if (f.failure?.code === 'whisper_unavailable') onPreviewError(f.message);
+      else if (
+        socketLost(f) ||
+        (f.failure !== undefined && DICTATION_STREAM_LOST.has(f.failure.code))
+      )
+        lose(f);
+      else fail(f.failure ?? f.message);
+    },
+  });
   void capture.open();
-  dial();
+  capture.attach((pcm) => socket.send(pcm));
 
   return {
     async finish(send) {
       if (finished) return { kind: 'discarded' };
       finished = true;
-      const reported = failure !== null;
       try {
         await capture.stop(send);
-        if (!send || reported) return { kind: 'discarded' };
-        if (capture.chunks.length === 0) return { kind: 'no-audio' };
-        const text = await withTimeout(
-          new Promise<string>((resolve, reject) => {
-            final = { resolve, reject };
-            if (failure !== null) reject(failureError(failure));
-            else socket.finish();
-          }),
-          LIVE_FINISH_TIMEOUT_MS,
-          'the live transcript',
-        );
-        return capture.outcome(text);
       } catch (e) {
-        // Words already shown are never discarded because the end failed.
-        const heard = lastHeard.trim();
-        if (send && heard.length > 0)
-          return {
-            kind: 'partial',
-            text: heard,
-            reason: voiceFailureOf(e) ?? (e as Error).message,
-          };
-        throw e;
-      } finally {
-        over = true;
-        final = null;
         socket.close();
+        const clip = capture.clip();
+        return send && clip instanceof Int16Array
+          ? { kind: 'failed', reading: readingOf(clip), reason: (e as Error).message }
+          : { kind: 'discarded' };
       }
+      if (!send || failed) {
+        socket.close();
+        return { kind: 'discarded' };
+      }
+      if (capture.chunks.length === 0) {
+        socket.close();
+        return { kind: 'no-audio' };
+      }
+      let live: string | null = null;
+      if (lost === null) {
+        try {
+          live = await withTimeout(
+            new Promise<string>((resolve, reject) => {
+              final = { resolve, reject };
+              socket.finish();
+            }),
+            LIVE_FINISH_TIMEOUT_MS,
+            'the live transcript',
+          );
+        } catch {
+          live = null;
+        }
+      }
+      socket.close();
+      return live === null ? readRecording(capture) : capture.outcome(live);
     },
   };
 }

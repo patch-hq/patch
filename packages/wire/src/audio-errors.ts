@@ -44,6 +44,17 @@ export const AudioErrorCode = openEnum([
   'voice_cost_limit',
   'video_unsupported',
 ]);
+/**
+ * A live dictation stream that fails with one of these could not vouch for the audio it was given,
+ * which says nothing about the person's settings: the recording can be read another way. Any other
+ * failure (no key, out of credits, a component not installed) is the person's to fix and is said.
+ */
+export const DICTATION_STREAM_LOST: ReadonlySet<string> = new Set([
+  'deepgram_unavailable',
+  'elevenlabs_unavailable',
+  'local_unavailable',
+]);
+
 /** A code this build knows. A decoded one may also be `UnknownEnumValue`. */
 export type AudioErrorCode = (typeof AudioErrorCode.options)[number];
 
