@@ -8,8 +8,9 @@
 //   2) a note released BEFORE the mic was ready surfaces a loud error instead
 //      of a silent no-op (NO FALLBACK).
 //
-// The expo-audio AudioRecorder is the aliased test stub (__tests__/stubs/expo-audio.ts):
-// prepare/record/stop all succeed and `uri` is a fixed file:// uri.
+// The microphone is the stand-in `startMicCapture` below: by default it delivers one second of audio as soon as it
+// is started, the way the real one delivers frames. A note is recorded the way a dictation is (spec/07 § Nothing
+// said is lost), so one killed while recording is kept on the phone and is never sent.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { micNeedsPrompt } from './testUtils/permissionPrompt';
@@ -26,8 +27,13 @@ import * as Audio from 'expo-audio';
 
 // Mock the REST surface with a spy for `voiceNote` so we can assert the upload
 // call without opening a socket or hitting the network.
-const { voiceNoteSpy } = vi.hoisted(() => ({ voiceNoteSpy: vi.fn() }));
-vi.mock('../src/api/rest', () => ({ api: { voiceNote: voiceNoteSpy } }));
+const { voiceNoteSpy, transcribeSpy } = vi.hoisted(() => ({
+  voiceNoteSpy: vi.fn(),
+  transcribeSpy: vi.fn(),
+}));
+vi.mock('../src/api/rest', () => ({
+  api: { voiceNote: voiceNoteSpy, voiceTranscribe: transcribeSpy },
+}));
 
 const { previewStop, previewHolder, micStart, micStop } = vi.hoisted(() => ({
   previewStop: vi.fn(),
@@ -35,7 +41,7 @@ const { previewStop, previewHolder, micStart, micStop } = vi.hoisted(() => ({
     onPartial: null as null | ((t: string) => void),
     onError: null as null | ((m: string) => void),
   },
-  micStart: vi.fn().mockResolvedValue(undefined),
+  micStart: vi.fn(),
   micStop: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../src/lib/dictationPreview', () => ({
@@ -54,7 +60,16 @@ vi.mock('../src/lib/voiceMic', () => ({ startMicCapture: micStart, stopMicCaptur
 import { startVoiceNote, endVoiceNote } from '../src/lib/voiceNote';
 import { toastText } from './helpers/errorTitle';
 
+const ONE_SECOND = 16000;
 beforeEach(async () => {
+  micStart.mockReset();
+  micStart.mockImplementation(async (onFrame: (pcm: Int16Array) => void) => {
+    onFrame(new Int16Array(ONE_SECOND).fill(5));
+  });
+  micStop.mockReset();
+  micStop.mockResolvedValue(undefined);
+  transcribeSpy.mockReset();
+  transcribeSpy.mockResolvedValue({ ok: true, transcript: 'words from a cut-off note' });
   useVoiceStore.setState({
     incomingCall: null,
     activeSession: null,
@@ -85,9 +100,14 @@ describe('voice note — upload path', () => {
     await endVoiceNote(true);
 
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
-    const [chatId, clip] = voiceNoteSpy.mock.calls[0] as [string, { source: { uri: string } }];
+    const [chatId, clip] = voiceNoteSpy.mock.calls[0] as [
+      string,
+      { name: string; source: { uri: string; mimeType: string } },
+    ];
+    expect(clip.name).toBe('voice-note.wav');
+    expect(clip.source.mimeType).toBe('audio/wav');
     expect(chatId).toBe('c1');
-    expect(clip.source.uri).toMatch(/^file:\/\//); // the local clip uri from expo-audio
+    expect(clip.source.uri).toMatch(/^file:\/\//); // the WAV made from the kept recording
     // The overlay stays up showing the whole transcript (spec/15 § Voice
     // states) — it closes itself after a reading pause.
     expect(useVoiceStore.getState().voiceNoteChatId).toBe('c1');
@@ -178,9 +198,7 @@ describe('voice note — upload path', () => {
   });
 
   it('a stop failure on commit surfaces an error and never uploads', async () => {
-    vi.spyOn(Audio.AudioModule.AudioRecorder.prototype, 'stop').mockRejectedValueOnce(
-      new Error('hardware went away'),
-    );
+    micStop.mockRejectedValueOnce(new Error('hardware went away'));
     startVoiceNote('c1', 'hold');
     await endVoiceNote(true);
     expect(voiceNoteSpy).not.toHaveBeenCalled();
@@ -189,14 +207,26 @@ describe('voice note — upload path', () => {
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
   });
 
-  it('a null uri (nothing actually captured) surfaces an error and never uploads', async () => {
-    vi.spyOn(Audio.AudioModule.AudioRecorder.prototype, 'uri', 'get').mockReturnValueOnce(null);
+  it('a note with no audio captured surfaces an error, never uploads, and keeps nothing', async () => {
+    micStart.mockImplementationOnce(async () => undefined);
     startVoiceNote('c1', 'hold');
     await endVoiceNote(true);
     expect(voiceNoteSpy).not.toHaveBeenCalled();
     const errors = useUiStore.getState().errors.map((e) => toastText(e));
     expect(errors.some((m) => /nothing recorded/i.test(m))).toBe(true);
     expect(useVoiceStore.getState().voiceNoteChatId).toBeNull();
+    expect(await recordings.store.list('a1')).toEqual([]);
+  });
+
+  it('a note too short to read says so and keeps nothing', async () => {
+    micStart.mockImplementationOnce(async (onFrame: (pcm: Int16Array) => void) =>
+      onFrame(new Int16Array(100)),
+    );
+    startVoiceNote('c1', 'hold');
+    await endVoiceNote(true);
+    expect(voiceNoteSpy).not.toHaveBeenCalled();
+    expect(useUiStore.getState().errors.map((e) => toastText(e))[0]).toMatch(/^Too short/);
+    expect(await recordings.store.list('a1')).toEqual([]);
   });
 });
 
@@ -327,27 +357,9 @@ describe('startVoiceNote — background prepare chain', () => {
 
   it('never sets an audio mode, which leaves a speakerphone route registered', async () => {
     const spy = vi.spyOn(Audio, 'setAudioModeAsync');
-    const startSpy = vi.spyOn(Audio.AudioModule.AudioRecorder.prototype, 'record');
     startVoiceNote('c1', 'hold');
-    await vi.waitFor(() => expect(startSpy).toHaveBeenCalled());
+    await vi.waitFor(() => expect(micStart).toHaveBeenCalled());
     expect(spy).not.toHaveBeenCalled();
-  });
-
-  it('a note superseded right after the recorder starts tears the just-started recording down', async () => {
-    let resolvePrepare!: () => void;
-    vi.spyOn(Audio.AudioModule.AudioRecorder.prototype, 'prepareToRecordAsync').mockReturnValueOnce(
-      new Promise<void>((r) => {
-        resolvePrepare = r;
-      }),
-    );
-    const stopSpy = vi.spyOn(Audio.AudioModule.AudioRecorder.prototype, 'stop');
-    startVoiceNote('c1', 'hold');
-    await vi.waitFor(() =>
-      expect(Audio.AudioModule.AudioRecorder.prototype.prepareToRecordAsync).toHaveBeenCalled(),
-    );
-    startVoiceNote('c2', 'tap');
-    resolvePrepare();
-    await vi.waitFor(() => expect(stopSpy).toHaveBeenCalled());
   });
 });
 
@@ -465,5 +477,38 @@ describe('voice note — kept on the phone until the server has it', () => {
     dictationSession.cancel();
     await vi.waitFor(async () => expect(await kept()).toEqual([]));
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe('killed while it is being recorded', () => {
+    it('is kept on the phone as a recording nobody pressed Send on, and is not taken up while it is still being made', async () => {
+      startVoiceNote('c1', 'tap');
+      await vi.waitFor(async () => expect(await kept()).toHaveLength(1));
+      const [meta] = await kept();
+      expect(meta!.note).toBeUndefined();
+      expect(meta!.sendAfter).toBe(false);
+      await vi.waitFor(async () =>
+        expect((await recordings.store.read(meta!.id)).length).toBe(ONE_SECOND),
+      );
+      await resumeRecordings();
+      expect(useDictationSessionStore.getState().session).toBeNull();
+      expect(voiceNoteSpy).not.toHaveBeenCalled();
+    });
+
+    it('what it leaves is read at the next launch like a cut-off dictation: its words wait, and nothing is sent', async () => {
+      // Exactly what the note's recorder leaves on the phone (see the test above), with no one holding it.
+      const meta = {
+        id: 'killed-note',
+        accountId: 'a1',
+        startedAt: Date.now(),
+        target: { key: 'c1', draft: false, label: 'Chat' },
+        sendAfter: false,
+        landed: false,
+      };
+      await recordings.store.create(meta);
+      await recordings.store.append(meta.id, new Int16Array(ONE_SECOND).fill(5));
+      await resumeRecordings();
+      await vi.waitFor(() => expect(transcribeSpy).toHaveBeenCalled());
+      expect(voiceNoteSpy).not.toHaveBeenCalled();
+    });
   });
 });
