@@ -45,3 +45,15 @@ function readTheBigFileSynchronously(path, times) {
 }
 module.exports.hashItSynchronously = hashItSynchronously;
 module.exports.readTheBigFileSynchronously = readTheBigFileSynchronously;
+
+function blockOnAnAtomicsWait(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** A read that waits in the kernel until a writer opens the other end of a named pipe. */
+function blockOnASynchronousRead(fifoPath) {
+  return require('node:fs').readFileSync(fifoPath).length;
+}
+
+module.exports.blockOnAnAtomicsWait = blockOnAnAtomicsWait;
+module.exports.blockOnASynchronousRead = blockOnASynchronousRead;

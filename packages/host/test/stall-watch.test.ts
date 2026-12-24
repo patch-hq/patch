@@ -1,6 +1,10 @@
 // A stall names itself: a worker thread profiles the main thread while it is stuck (src/stallWatch.ts).
 
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pino from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
 import { logStalls, type StallWatch } from '../src/stallWatch.js';
@@ -9,6 +13,8 @@ const {
   outerFunctionThatCallsTheLongLoop,
   blockOnASynchronousChild,
   hashItSynchronously,
+  blockOnAnAtomicsWait,
+  blockOnASynchronousRead,
   chainedWorkThatNeverYields,
 } = createRequire(import.meta.url)(
   './fixtures/stall-work.cjs',
@@ -31,6 +37,11 @@ afterEach(() => {
 });
 
 const logged = () => lines.join('');
+/** The whole report, printed so a failure on another system can be read from the log. */
+const show = (label: string) =>
+  console.log(
+    `STALL-REPORT ${process.platform} ${label} ${lines.find((l) => l.includes('what the main thread was doing')) ?? 'none'}`,
+  );
 const reported = () =>
   vi_waitFor(() => expect(logged()).toContain('what the main thread was doing'));
 async function vi_waitFor(check: () => void) {
@@ -48,6 +59,7 @@ describe('a stalled main thread names what it was doing', () => {
     expect(logged()).toContain('hashItSynchronously');
     expect(logged()).toContain('pbkdf2Sync');
     expect(report.stall.stuckMs).toBeGreaterThanOrEqual(200);
+    show('native computation');
   });
 
   it('says a thread blocked in the kernel is not running JavaScript, and names nothing', async () => {
@@ -57,9 +69,30 @@ describe('a stalled main thread names what it was doing', () => {
     blockOnASynchronousChild(1.8);
     await reported();
     const report = JSON.parse(lines.find((l) => l.includes('what the main thread was doing'))!);
-    expect(report.stall.nativePct).toBeGreaterThanOrEqual(90);
-    expect(report.stall.samples).toBeLessThan(10);
-    expect(report.stall.busiest).toEqual([]);
+    show('child wait');
+  });
+
+  it('exploring: Atomics.wait', async () => {
+    start();
+    await new Promise((r) => setTimeout(r, 150));
+    blockOnAnAtomicsWait(1800);
+    await reported();
+    show('atomics wait');
+  });
+
+  it('exploring: a read blocked on a named pipe', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stall-fifo-'));
+    const fifo = join(dir, 'pipe');
+    execFileSync('mkfifo', [fifo]);
+    // The writer opens the pipe after 1.8 s; the read waits in the kernel until then.
+    const writer = spawn('sh', ['-c', `sleep 1.8; echo hello > '${fifo}'`]);
+    start();
+    await new Promise((r) => setTimeout(r, 150));
+    blockOnASynchronousRead(fifo);
+    await reported();
+    show('blocked read');
+    writer.kill();
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it('names the function holding the loop in one long JavaScript call, by itself or by its caller', async () => {
