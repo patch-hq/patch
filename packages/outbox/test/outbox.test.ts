@@ -598,3 +598,100 @@ describe('ensureDraftChat', () => {
     expect(await ensureDraftChat('d3', draft)).toBe('chat-3');
   });
 });
+
+// What an older build left in storage, in the shape it was stored in on main: `attempts` counted the times the
+// entry was handed to the link (there is no `handedAt`), and nothing else is different.
+describe('entries stored by the build before this one', () => {
+  const NOW = 1_700_000_000_000;
+  const stored = (over: object) =>
+    JSON.stringify({ localId: 'old', at: NOW * 1000, attempts: 0, ...over });
+  const oldTurn = (over: object = {}) =>
+    stored({
+      kind: 'turn',
+      chatId: 'c1',
+      text: 'hello',
+      files: [],
+      disabledTools: [],
+      promoted: false,
+      ...over,
+    });
+  const oldChange = (over: object = {}) =>
+    stored({
+      kind: 'change',
+      name: 'chat.pin',
+      lane: 'c1',
+      body: { chatId: 'c1', pinned: true },
+      ...over,
+    });
+
+  it('are resumed and sent: a turn never handed over, a turn handed over, and a change', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW + 60_000);
+    const sentChanges: string[] = [];
+    const w = world({
+      sendChange: (e) => {
+        sentChanges.push(e.localId);
+        return Promise.resolve();
+      },
+    });
+    w.store.set('outbox/c1/t0', oldTurn({ localId: 't0', attempts: 0 }));
+    w.store.set('outbox/c2/t1', oldTurn({ localId: 't1', chatId: 'c2', attempts: 3 }));
+    w.store.set('outbox/c3/k1', oldChange({ localId: 'k1', lane: 'c3', attempts: 2 }));
+    const box = w.make();
+    await box.resume();
+    await settle();
+    expect(w.corrupted).toEqual([]);
+    expect(w.sent.map((e) => e.localId).sort()).toEqual(['t0', 't1']);
+    expect(sentChanges).toEqual(['k1']);
+    expect(box.list().every((e) => e.failure === undefined)).toBe(true);
+  });
+
+  it('are not sent again past their hour, and say so; one handed over reads as not sent, as nothing records it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW + HOLD_MS + 60_000);
+    const w = world();
+    w.store.set('outbox/c1/t0', oldTurn({ localId: 't0', attempts: 0 }));
+    w.store.set('outbox/c2/t1', oldTurn({ localId: 't1', chatId: 'c2', attempts: 3 }));
+    const box = w.make();
+    await box.resume();
+    await settle();
+    expect(w.sent).toEqual([]);
+    expect(box.list().map((e) => [e.localId, phaseOf(e), notSentReason(e)])).toEqual([
+      ['t0', 'notSent', NOT_SENT_IN_AN_HOUR],
+      ['t1', 'notSent', NOT_SENT_IN_AN_HOUR],
+    ]);
+  });
+});
+
+describe('discarding a change that is being sent', () => {
+  it('ends its send and frees its place, so changes behind it are not held up', async () => {
+    const aborted: string[] = [];
+    const sentIds: string[] = [];
+    const w = world({
+      sendChange: (e, signal) => {
+        sentIds.push(e.localId);
+        return new Promise<void>((_ok, fail) =>
+          signal.addEventListener('abort', () => {
+            aborted.push(e.localId);
+            fail(new Error('ended'));
+          }),
+        );
+      },
+    });
+    const box = w.make();
+    const ids: string[] = [];
+    // More than the outbox sends at once, each waiting on an answer that never comes.
+    for (let n = 0; n < 7; n += 1)
+      ids.push(await box.submit({ name: 'x', lane: `l${n}`, body: {}, localId: `k${n}` }));
+    await settle();
+    expect(aborted).toEqual([]);
+    box.discard('l0', 'k0');
+    await settle();
+    expect(aborted).toEqual(['k0']);
+    // The seventh, which was waiting for a place, now goes.
+    box.discard('l1', 'k1');
+    await settle();
+    expect(aborted).toEqual(['k0', 'k1']);
+    expect(sentIds).toContain('k6');
+  });
+});

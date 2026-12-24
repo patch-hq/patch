@@ -5,7 +5,7 @@ import {
   CLOSE_MALFORMED_FRAME,
   VOICE_APP_FORBIDDEN,
   voiceAppMaySend,
-  type WireEvent,
+  WireEvent,
 } from '@patch/wire';
 import type { Logger } from 'pino';
 import { serverClose, type ConnectedSurface } from '../../areas/connections.js';
@@ -17,7 +17,10 @@ import { feedFrames, refollowVoiceApp, type FeedFrameDeps } from './feed.js';
 import { hostFrames, type HostFrameDeps } from './hosts.js';
 import { storeFrames, type StoreFrameDeps } from './stores.js';
 import { surfaceFrames, type SurfaceFrameDeps } from './surface.js';
-import { sendControlError, type FrameTable, type Handler } from './table.js';
+import { sendControlError, type FrameTable, type Handler, type Verdict } from './table.js';
+
+/** How a frame came out: taken, or why it was not. */
+type Answer = Verdict | { refused: string } | null;
 
 export type SurfaceFramesDeps = SurfaceFrameDeps &
   ChatFrameDeps &
@@ -39,8 +42,15 @@ export function surfaceFrameTable(deps: SurfaceFramesDeps): FrameTable {
   };
 }
 
+/** How many finished change ids are remembered. A resend arrives within a drop of the socket, so the newest are the ones that matter. */
+const DONE_KEPT = 2000;
+
 export class SurfaceFrames {
   private readonly handlers: Map<string, Handler>;
+  /** Changes answered done, by account and id: a resend of one (its answer lost with a socket) is answered done, not done twice. */
+  private readonly done = new Set<string>();
+  /** Changes being handled, by the same key: a copy that arrives meanwhile (a resend over a new socket) waits for this one's answer. */
+  private readonly running = new Map<string, Promise<Answer>>();
 
   constructor(private readonly deps: SurfaceFramesDeps) {
     this.handlers = new Map(Object.entries(surfaceFrameTable(deps)) as [string, Handler][]);
@@ -58,17 +68,62 @@ export class SurfaceFrames {
   };
 
   readonly handle = (conn: ConnectedSurface, event: WireEvent, log: Logger): void => {
+    void this.run(conn, event, log).then((answer) => {
+      if (event.type !== 'change') return;
+      conn.socket.send(
+        encode({
+          type: 'change.result',
+          id: event.id,
+          ...(answer === null
+            ? { outcome: 'done' }
+            : typeof answer === 'string'
+              ? { outcome: answer }
+              : { outcome: 'refused', message: answer.refused }),
+        }),
+      );
+    });
+  };
+
+  /** Handles one frame; resolves with how it came out. Nothing throws out of it. */
+  private async run(conn: ConnectedSurface, event: WireEvent, log: Logger): Promise<Answer> {
     try {
-      this.dispatch(conn, event, log);
+      return await this.dispatch(conn, event, log);
     } catch (err) {
       log.error(
         { err, type: event.type, surfaceId: conn.surfaceId },
         'ws: handling a surface frame failed',
       );
+      return { refused: `${event.type} failed on the server` };
     }
-  };
+  }
 
-  private dispatch(conn: ConnectedSurface, event: WireEvent, log: Logger): void {
+  /** A change is its frame, handled as the bare frame is and answered once it has been. A change inside a change is refused. */
+  private async change(
+    conn: ConnectedSurface,
+    event: Extract<WireEvent, { type: 'change' }>,
+    log: Logger,
+  ): Promise<Answer> {
+    const inner = WireEvent.safeParse(event.event);
+    if (!inner.success || inner.data.type === 'change' || !sentBy('surface', inner.data.type)) {
+      return { refused: `not a frame this server takes: ${event.event.type}` };
+    }
+    const key = `${conn.accountId}\0${event.id}`;
+    if (this.done.has(key)) return null;
+    const first = this.running.get(key);
+    if (first) return first;
+    const handling = this.run(conn, inner.data, log);
+    this.running.set(key, handling);
+    const answer = await handling;
+    this.running.delete(key);
+    if (answer === null) {
+      this.done.add(key);
+      if (this.done.size > DONE_KEPT) this.done.delete(this.done.values().next().value!);
+    }
+    return answer;
+  }
+
+  private async dispatch(conn: ConnectedSurface, event: WireEvent, log: Logger): Promise<Answer> {
+    if (event.type === 'change') return this.change(conn, event, log);
     const slog = log.child({
       accountId: conn.accountId,
       surfaceId: conn.surfaceId,
@@ -85,7 +140,7 @@ export class SurfaceFrames {
         VOICE_APP_FORBIDDEN.message,
         'chatId' in event && typeof event.chatId === 'string' ? event.chatId : 'pending-spawn',
       );
-      return;
+      return { refused: VOICE_APP_FORBIDDEN.message };
     }
 
     // A frame that names a host this account has not registered is refused before
@@ -113,27 +168,25 @@ export class SurfaceFrames {
           },
         }),
       );
-      return;
+      return { refused: `no host registered with hostId: ${addressed}` };
     }
 
     if (!sentBy('surface', event.type)) {
       slog.warn({ type: event.type }, 'rejecting surface→server frame of disallowed type');
       serverClose(conn.socket, CLOSE_MALFORMED_FRAME, 'frame type not valid surface→server');
-      return;
+      return { refused: 'frame type not valid surface→server' };
     }
     const handler = this.handlers.get(event.type);
     if (!handler) throw new Error(`no handler for surface frame type ${event.type}`);
-    const failed = (err: unknown): void =>
-      slog.error({ err, type: event.type }, 'ws: handling a surface frame failed');
-    const run = (): Promise<void> => Promise.resolve(handler(event as never, conn, slog));
+    const run = async (): Promise<Verdict | void> => handler(event as never, conn, slog);
     // Handlers read the chat's row (its host, its status) synchronously. A registered chat the server has
     // not loaded yet (after a restart) is loaded first, in arrival order: the row's own write lane serialises
     // the read, so frames for one chat keep their order.
     const chatId = 'chatId' in event && typeof event.chatId === 'string' ? event.chatId : undefined;
-    if (chatId === undefined || this.deps.chatState.held(chatId) !== undefined) {
-      void run().catch(failed);
-      return;
-    }
-    void this.deps.chatState.open(chatId).then(run).catch(failed);
+    const verdict =
+      chatId === undefined || this.deps.chatState.held(chatId) !== undefined
+        ? await run()
+        : await this.deps.chatState.open(chatId).then(run);
+    return verdict ?? null;
   }
 }

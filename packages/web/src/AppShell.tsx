@@ -82,7 +82,7 @@ import { useFrontChatReport } from './lib/frontChat.js';
 import {
   type Connection,
   isHidden,
-  permissionResponses,
+  changeNow,
   useChatStore,
   useBatchView,
   requirePreferences,
@@ -634,7 +634,7 @@ export function AppShell(): JSX.Element {
             if (!perm || perm.requestId !== requestId) {
               throw new Error(`no voice permission for request ${requestId}`);
             }
-            permissionResponses.send({
+            changeNow('chat.answer', {
               type: 'chat.permission_response',
               chatId: perm.chatId,
               requestId,

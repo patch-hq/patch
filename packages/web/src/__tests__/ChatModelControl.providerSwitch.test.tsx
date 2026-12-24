@@ -163,22 +163,28 @@ describe('model control — provider switch starts a linked chat', () => {
     expect(sent).toEqual([]);
   });
 
-  it('a same-provider pick is an ordinary model change', () => {
+  it('a same-provider pick is an ordinary model change', async () => {
     render(row({ model: 'claude-sonnet-4-6' }));
     fireEvent.click(screen.getByTestId('chat-model'));
     fireEvent.click(screen.getByTestId('model-option-claude-opus-4-1'));
     expect(continueChat).not.toHaveBeenCalled();
-    expect(sent).toEqual([{ type: 'chat.model_request', chatId: 'c1', model: 'claude-opus-4-1' }]);
+    await vi.waitFor(() =>
+      expect(sent).toEqual([
+        { type: 'chat.model_request', chatId: 'c1', model: 'claude-opus-4-1' },
+      ]),
+    );
   });
 
-  it('the Manager changes provider in place', () => {
+  it('the Manager changes provider in place', async () => {
     render(row({ chatId: 'thread_manager', model: 'claude-sonnet-4-6' }));
     fireEvent.click(screen.getByTestId('chat-model'));
     fireEvent.click(screen.getByTestId('model-option-openai/gpt-5-codex'));
     expect(continueChat).not.toHaveBeenCalled();
-    expect(sent).toEqual([
-      { type: 'chat.model_request', chatId: 'thread_manager', model: 'openai/gpt-5-codex' },
-    ]);
+    await vi.waitFor(() =>
+      expect(sent).toEqual([
+        { type: 'chat.model_request', chatId: 'thread_manager', model: 'openai/gpt-5-codex' },
+      ]),
+    );
   });
 
   it('offers every model in the catalogue, ChatGPT included', () => {

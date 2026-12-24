@@ -173,11 +173,15 @@ describe('composer model selector', () => {
     );
   });
 
-  it('choosing a model sends chat.model_request for this chat', () => {
+  it('choosing a model sends chat.model_request for this chat', async () => {
     render(row());
     fireEvent.click(screen.getByTestId('chat-model'));
     fireEvent.click(screen.getByTestId('model-option-claude-opus-4-1'));
-    expect(sent).toEqual([{ type: 'chat.model_request', chatId: 'c1', model: 'claude-opus-4-1' }]);
+    await vi.waitFor(() =>
+      expect(sent).toEqual([
+        { type: 'chat.model_request', chatId: 'c1', model: 'claude-opus-4-1' },
+      ]),
+    );
   });
 
   it('sends nothing when the chat is already on the chosen model', () => {

@@ -12,7 +12,13 @@ import {
 import { api } from '../api/rest.js';
 import { loggedOf } from '@patch/wire/rows';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
-import { type ChatEventEntry, type Connection, retryTurn, useChatStore } from '@patch/client';
+import {
+  type ChatEventEntry,
+  type Connection,
+  forkEdit,
+  retryTurn,
+  useChatStore,
+} from '@patch/client';
 import { awaitForkAck } from '../stores/forkAck.js';
 import { useToolsStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
@@ -80,20 +86,14 @@ export function useTurnActions(
         return false;
       }
       const disabledTools = useToolsStore.getState().disabledFor(chatId);
-      try {
-        ws.send({
-          type: 'chat.fork_request',
-          chatId,
-          seq,
-          message,
-          localId: `fork-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          ...(refs.length > 0 ? { attachments: refs } : {}),
-          ...(disabledTools.length > 0 ? { disabledTools } : {}),
-        });
-      } catch (err) {
-        pushError(errorCopy.failed('edit'), { detail: err as Error });
-        return false;
-      }
+      forkEdit({
+        type: 'chat.fork_request',
+        chatId,
+        seq,
+        message,
+        ...(refs.length > 0 ? { attachments: refs } : {}),
+        ...(disabledTools.length > 0 ? { disabledTools } : {}),
+      });
       awaitForkAck(chatId, seq, (branchId) => {
         editedToBranchRef.current = branchId;
       }).catch((err: unknown) => pushError(errorCopy.failed('edit'), { detail: err as Error }));

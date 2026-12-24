@@ -4,7 +4,6 @@ import { errorCopy, modelHasCapability, sendLabel, stopOffered, stopWarning } fr
 import type { HookRunResult } from '@patch/wire/hooks';
 import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { api } from '../../api/rest';
-import { getWs } from '../../api/ws';
 import { checkHeld } from '../../lib/hookGate';
 import { enablePushNotifications } from '../../lib/push';
 import { addToTodo } from '../../lib/addToTodo';
@@ -16,6 +15,7 @@ import {
   isRunning,
   markDictatedSend,
   outbox,
+  submitChange,
   useChatStore,
   useDeliveryState,
   usePendingConfirm,
@@ -373,7 +373,12 @@ export function useSendPipeline({
     stop(): void {
       const go = (): void => {
         pendingSend.clear();
-        getWs().send({ type: 'chat.stop_request', chatId });
+        submitChange('chat.stop', {
+          chatId,
+          ...(row?.chatStatus?.turnId !== undefined ? { turnId: row.chatStatus.turnId } : {}),
+        }).catch((e: unknown) =>
+          useUiStore.getState().pushError(errorCopy.failed('stop'), { detail: e as Error }),
+        );
       };
       const warning = stopWarning(row?.runningAgents);
       if (!warning) {

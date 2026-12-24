@@ -18,6 +18,7 @@ import {
   templatesCopy,
   pendingChatRow,
   projectsCopy,
+  changeFrames,
   sendAgain,
   submitChange,
   useChatsWithChanges,
@@ -26,6 +27,7 @@ import {
   usePresenceStore,
   type ChangeName,
 } from '../src/index.js';
+import { laneOf } from '@patch/outbox';
 import { clearDeviceCopies } from '../src/copy/deviceCopy.js';
 import { newRow } from '../src/chat/rows.js';
 import { memory, wire } from './memory.js';
@@ -98,10 +100,9 @@ describe('change kinds send an absolute value or a device-chosen id', () => {
   ];
   it.each(cases)('%s → %s', async (name, body, fn, args) => {
     const spy = vi.spyOn(api, fn as never).mockResolvedValue({} as never);
-    await (changeKinds[name] as { send(b: unknown, s: AbortSignal): Promise<unknown> }).send(
-      body,
-      signal,
-    );
+    await (
+      changeKinds[name] as { send(b: unknown, s: AbortSignal, id: string): Promise<unknown> }
+    ).send(body, signal, 'id1');
     expect(spy).toHaveBeenCalledWith(...args);
     const kind = changeKinds[name] as { lane(b: unknown): string; idOf?(b: unknown): string };
     expect(kind.lane(body)).toBe(
@@ -265,6 +266,17 @@ describe('what a screen reads from the outbox', () => {
     expect(lane.current().map((c) => c.phase)).toEqual(['held']);
     stats.unmount();
     lane.unmount();
+  });
+
+  it('counts a chat’s own lanes, its Stop and its answers, as the chat’s, and no other chat’s', async () => {
+    // With the server taking changes, a Stop stays held until it answers.
+    changeFrames.takesChanges(true);
+    const lane = mount(() => useLaneChanges('a'));
+    await submit('chat.stop', { chatId: 'a' });
+    await submit('chat.stop', { chatId: 'ab' });
+    expect(lane.current().map((c) => laneOf(c.entry))).toEqual(['a/stop']);
+    lane.unmount();
+    changeFrames.takesChanges(false);
   });
 
   it('re-reads at the moment the next hour ends', async () => {

@@ -22,9 +22,9 @@ import {
   draftLinkedChat,
   linkedChatError,
   useHostModels,
+  changeNow,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { getActiveWs } from '../api/ws.js';
 import { EXTRA_USAGE_URL, formatReset, formatResetDetail } from '../lib/usage.js';
 import { openPath } from '../lib/open.js';
 
@@ -82,11 +82,7 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
 
   const choose = (accountId: string | null): void => {
     choosing.request(accountId);
-    getActiveWs()?.send({
-      type: 'chat.account_request',
-      chatId: row.chatId,
-      preferredAccountId: accountId,
-    });
+    changeNow('chat.account', { chatId: row.chatId, preferredAccountId: accountId });
   };
   // spec/04 § Provider switches — another provider is a new chat linked to this one, its first message
   // carrying the request that met the limit, for the user to read, edit and send.

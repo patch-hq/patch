@@ -26,7 +26,7 @@ import { ExternalLink, GitFork, PanelRight } from 'lucide-react';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import {
-  permissionResponses,
+  changeNow,
   useChatStore,
   DRAFT_TAB_ID,
   type PendingPermission,
@@ -436,7 +436,7 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
                 type="button"
                 data-testid="stp-permission-deny"
                 onClick={() => {
-                  permissionResponses.send({
+                  changeNow('chat.answer', {
                     type: 'chat.permission_response',
                     chatId,
                     requestId: p.requestId,
@@ -452,7 +452,7 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
                 className="stp-approve"
                 data-testid="stp-permission-approve"
                 onClick={() => {
-                  permissionResponses.send({
+                  changeNow('chat.answer', {
                     type: 'chat.permission_response',
                     chatId,
                     requestId: p.requestId,

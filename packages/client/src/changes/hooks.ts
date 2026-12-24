@@ -48,7 +48,7 @@ export interface ChangeView {
   detail: string | null;
 }
 
-/** What is waiting or not sent in one lane (a chat, a job, a view), oldest first. */
+/** What is waiting or not sent in one lane (a chat, a job, a view), oldest first; a chat's own lanes (its Stop, its answers) are part of it. */
 export function useLaneChanges(lane: string): ChangeView[] {
   const v = useOutboxVersion();
   const stats = useQueueStats();
@@ -56,7 +56,10 @@ export function useLaneChanges(lane: string): ChangeView[] {
     const now = Date.now();
     return outbox
       .list()
-      .filter((e) => (e.kind === 'turn' ? e.chatId : e.lane) === lane)
+      .filter((e) => {
+        const own = e.kind === 'turn' ? e.chatId : e.lane;
+        return own === lane || own.startsWith(`${lane}/`);
+      })
       .sort((a, b) => a.at - b.at)
       .map((entry) => ({
         entry,

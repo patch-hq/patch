@@ -108,4 +108,20 @@ describe('a chat nobody has opened since the server restarted', () => {
     expect(ack).toEqual({ type: 'call.ack', requestId: 'r1' });
     expect(sendToHost).toHaveBeenCalledWith(HOST, 'srf', expect.objectContaining({ chatId: CHAT }));
   });
+
+  it('says later, and acks nothing, for a command whose host link is down', async () => {
+    const relay = new CallRelay({
+      hostOfChat: async () => HOST,
+      sendToHost: () => false,
+      sendToAll: () => undefined,
+      logger: { warn: () => undefined, error: () => undefined },
+    } as never);
+    const answer = await relay.command({ surfaceId: 'srf', surfaceKind: 'web' }, {
+      type: 'call.command',
+      requestId: 'r2',
+      op: 'end',
+      chatId: CHAT,
+    } as never);
+    expect(answer).toBe('later');
+  });
 });
