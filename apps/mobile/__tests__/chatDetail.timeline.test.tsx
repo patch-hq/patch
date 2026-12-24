@@ -28,6 +28,7 @@ import { __lastCopied, __resetClipboard, __setFail } from './stubs/expo-clipboar
 import { __resetMessageActions } from '../src/components/MessageActions';
 import { useUiStore } from '../src/stores/uiStore';
 import { reportHost } from './testUtils/settingsFixtures';
+import { resetOutbox } from './testUtils/outbox';
 
 const { uploadAttachmentSpy } = vi.hoisted(() => ({ uploadAttachmentSpy: vi.fn() }));
 vi.mock('../src/api/rest', () => ({
@@ -66,6 +67,7 @@ import { toastText } from './helpers/errorTitle';
 let ChatDetailScreen: React.ComponentType;
 
 beforeEach(async () => {
+  resetOutbox();
   vi.clearAllMocks();
   __resetOpenedUrls();
   useChatStore.getState()._reset();
@@ -1218,7 +1220,7 @@ describe('permission request', () => {
     expect(hasText(r.root, '1. Yes')).toBe(true);
   });
 
-  it('approve sends decision=approve', () => {
+  it('approve sends decision=approve', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'c1',
@@ -1231,18 +1233,20 @@ describe('permission request', () => {
       hasText(p, '1. Yes'),
     );
     opts[0]!.props.onPress();
-    expect(sendMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        chatId: 'c1',
-        requestId: 'r1',
-        approve: true,
-        decision: 'approve',
-      }),
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          chatId: 'c1',
+          requestId: 'r1',
+          approve: true,
+          decision: 'approve',
+        }),
+      ),
     );
   });
 
-  it('deny sends decision=deny', () => {
+  it('deny sends decision=deny', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'c1',
@@ -1258,19 +1262,21 @@ describe('permission request', () => {
     // Deny opens the reason box first; nothing is sent until it is confirmed.
     expect(sendMock).not.toHaveBeenCalled();
     actSync(() => findHost(r.root, byTestId('permission-deny-confirm'))!.props.onPress());
-    expect(sendMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        chatId: 'c1',
-        requestId: 'r1',
-        approve: false,
-        decision: 'deny',
-      }),
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          chatId: 'c1',
+          requestId: 'r1',
+          approve: false,
+          decision: 'deny',
+        }),
+      ),
     );
     expect(sendMock.mock.calls[0]![0]).not.toHaveProperty('reason');
   });
 
-  it('deny sends the typed reason', () => {
+  it('deny sends the typed reason', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'c1',
@@ -1287,8 +1293,10 @@ describe('permission request', () => {
       findHost(r.root, byTestId('permission-reason-input'))!.props.onChangeText('  not that dir '),
     );
     actSync(() => findHost(r.root, byTestId('permission-deny-confirm'))!.props.onPress());
-    expect(sendMock).toHaveBeenCalledWith(
-      expect.objectContaining({ approve: false, decision: 'deny', reason: 'not that dir' }),
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ approve: false, decision: 'deny', reason: 'not that dir' }),
+      ),
     );
   });
 
@@ -1325,7 +1333,7 @@ describe('permission request', () => {
     expect(() => renderRN(<ChatDetailScreen />)).not.toThrow();
   });
 
-  it('"allow all during this session" sends decision=approve_with_session_allow, not plain approve', () => {
+  it('"allow all during this session" sends decision=approve_with_session_allow, not plain approve', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.permission_request',
       chatId: 'c1',
@@ -1338,14 +1346,16 @@ describe('permission request', () => {
       hasText(p, 'allow all Bash during this session'),
     )!;
     allowSession.props.onPress();
-    expect(sendMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        chatId: 'c1',
-        requestId: 'r1',
-        approve: true,
-        decision: 'approve_with_session_allow',
-      }),
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          chatId: 'c1',
+          requestId: 'r1',
+          approve: true,
+          decision: 'approve_with_session_allow',
+        }),
+      ),
     );
   });
 
@@ -1468,7 +1478,7 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
     expect(optionsOn(r.root)).toBe(0);
   });
 
-  it('an answered card cannot be tapped a second time', () => {
+  it('an answered card cannot be tapped a second time', async () => {
     // A duplicate `chat.permission_response` addresses a requestId the host
     // has already resolved, so the option must be off screen, not merely inert.
     request('r1');
@@ -1477,7 +1487,7 @@ describe('answered permission request (spec/15 § Chat detail)', () => {
       hasText(p, '1. Yes'),
     )!;
     actSync(() => approve.props.onPress());
-    expect(sendMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(sendMock).toHaveBeenCalledTimes(1));
     expect(optionsOn(r.root)).toBe(0);
   });
 

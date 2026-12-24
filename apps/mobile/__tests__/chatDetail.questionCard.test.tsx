@@ -8,6 +8,7 @@ import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, findAllHost, queryHost, byTestId, hasText } from './testUtils/render';
+import { resetOutbox } from './testUtils/outbox';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -55,6 +56,7 @@ const askQuestion = (requestId = 'r1'): void =>
   });
 
 beforeEach(async () => {
+  resetOutbox();
   vi.clearAllMocks();
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
@@ -90,7 +92,7 @@ describe('AskUserQuestion — question card, not a permission prompt', () => {
     expect(hasText(r.root, '1. Yes')).toBe(false);
   });
 
-  it('answering sends approve_with_edits with the selection as the answer', () => {
+  it('answering sends approve_with_edits with the selection as the answer', async () => {
     askQuestion();
     const r = renderRN(<ChatDetailScreen />);
     const options = findAllHost(r.root, byTestId('question-option'));
@@ -98,20 +100,22 @@ describe('AskUserQuestion — question card, not a permission prompt', () => {
     dateFns.props.onPress();
     const submit = findHost(r.root, byTestId('question-submit'));
     submit.props.onPress();
-    expect(sendMock).toHaveBeenCalledWith({
-      type: 'chat.permission_response',
-      // The chat the answer belongs to. Without it the server cannot relay the
-      // response to the chat's OWNING host, so an answer to a question asked by
-      // a Mac-owned chat was accepted here and then lost (Todoist, "question
-      // answers for chats on the Mac go to Hetzner and are lost").
-      chatId: 'c1',
-      requestId: 'r1',
-      approve: true,
-      decision: 'approve_with_edits',
-      editedNewString: JSON.stringify({
-        'Which library should we use for date formatting?': 'date-fns',
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith({
+        type: 'chat.permission_response',
+        // The chat the answer belongs to. Without it the server cannot relay the
+        // response to the chat's OWNING host, so an answer to a question asked by
+        // a Mac-owned chat was accepted here and then lost (Todoist, "question
+        // answers for chats on the Mac go to Hetzner and are lost").
+        chatId: 'c1',
+        requestId: 'r1',
+        approve: true,
+        decision: 'approve_with_edits',
+        editedNewString: JSON.stringify({
+          'Which library should we use for date formatting?': 'date-fns',
+        }),
       }),
-    });
+    );
   });
 
   it('the submit button is disabled until a question has an answer', () => {
@@ -125,16 +129,18 @@ describe('AskUserQuestion — question card, not a permission prompt', () => {
     expect(sendMock).not.toHaveBeenCalled();
   });
 
-  it('cancel sends a plain deny, not an answer', () => {
+  it('cancel sends a plain deny, not an answer', async () => {
     askQuestion();
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byTestId('question-cancel')).props.onPress();
-    expect(sendMock).toHaveBeenCalledWith({
-      type: 'chat.permission_response',
-      chatId: 'c1',
-      requestId: 'r1',
-      approve: false,
-    });
+    await vi.waitFor(() =>
+      expect(sendMock).toHaveBeenCalledWith({
+        type: 'chat.permission_response',
+        chatId: 'c1',
+        requestId: 'r1',
+        approve: false,
+      }),
+    );
   });
 
   it('an unreadable question shows an error and offers only Cancel', () => {

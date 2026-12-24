@@ -662,3 +662,36 @@ describe('entries stored by the build before this one', () => {
     ]);
   });
 });
+
+describe('discarding a change that is being sent', () => {
+  it('ends its send and frees its place, so changes behind it are not held up', async () => {
+    const aborted: string[] = [];
+    const sentIds: string[] = [];
+    const w = world({
+      sendChange: (e, signal) => {
+        sentIds.push(e.localId);
+        return new Promise<void>((_ok, fail) =>
+          signal.addEventListener('abort', () => {
+            aborted.push(e.localId);
+            fail(new Error('ended'));
+          }),
+        );
+      },
+    });
+    const box = w.make();
+    const ids: string[] = [];
+    // More than the outbox sends at once, each waiting on an answer that never comes.
+    for (let n = 0; n < 7; n += 1)
+      ids.push(await box.submit({ name: 'x', lane: `l${n}`, body: {}, localId: `k${n}` }));
+    await settle();
+    expect(aborted).toEqual([]);
+    box.discard('l0', 'k0');
+    await settle();
+    expect(aborted).toEqual(['k0']);
+    // The seventh, which was waiting for a place, now goes.
+    box.discard('l1', 'k1');
+    await settle();
+    expect(aborted).toEqual(['k0', 'k1']);
+    expect(sentIds).toContain('k6');
+  });
+});

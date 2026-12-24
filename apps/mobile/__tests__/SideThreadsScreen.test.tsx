@@ -300,13 +300,15 @@ describe('SideThreadsScreen', () => {
 
     expect(findAllHost(r.root, byTestId('side-threads-permission-card'))).toHaveLength(1);
     actSync(() => findHost(r.root, byTestId('side-threads-permission-approve')).props.onPress());
-    expect(wsMock.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        chatId: 'c1',
-        requestId: 'r1',
-        approve: true,
-      }),
+    await vi.waitFor(() =>
+      expect(wsMock.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.permission_response',
+          chatId: 'c1',
+          requestId: 'r1',
+          approve: true,
+        }),
+      ),
     );
     expect(useChatStore.getState().sideThreadPermissions['c1::c1-b1']).toHaveLength(0);
   });
