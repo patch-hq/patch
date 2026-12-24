@@ -17,10 +17,10 @@
 // rename). A corrupt file is logged loudly and the store starts empty;
 // `dataDir` is optional (a bare-registry test): in memory only then.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { DraftAttachmentRef } from '@patch/wire';
+import { readDraftFile, writeDraftFile } from './draft-file.js';
 
 export interface DraftAttachmentsEntry {
   key: string;
@@ -58,23 +58,8 @@ export class DraftAttachmentStore {
   }
 
   private load(): Record<string, Stored> {
-    if (!this.path || !existsSync(this.path)) return {};
-    let raw: unknown;
-    try {
-      raw = JSON.parse(readFileSync(this.path, 'utf8'));
-    } catch (err) {
-      this.logger?.warn(
-        { path: this.path, err: (err as Error).message },
-        `${this.label}: unreadable file; starting empty`,
-      );
-      return {};
-    }
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      this.logger?.warn({ path: this.path }, `${this.label}: malformed file; starting empty`);
-      return {};
-    }
     const out: Record<string, Stored> = {};
-    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    for (const [key, value] of readDraftFile(this.path, this.label, this.logger)) {
       const e = value as Partial<Stored> | null;
       if (typeof e !== 'object' || e === null || typeof e.updatedAt !== 'number') continue;
       const parsed = DraftAttachmentRef.array().safeParse(e.attachments);
@@ -85,11 +70,7 @@ export class DraftAttachmentStore {
   }
 
   private persist(): void {
-    if (!this.path) return;
-    mkdirSync(dirname(this.path), { recursive: true });
-    const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.entries, null, 2), 'utf8');
-    renameSync(tmp, this.path);
+    writeDraftFile(this.path, this.label, this.entries, this.logger);
   }
 
   /** Every key that holds attachments — the cold-start snapshot. */

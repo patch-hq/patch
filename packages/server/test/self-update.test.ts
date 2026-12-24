@@ -506,7 +506,9 @@ exit ${code}
         'release 1.1.5 cannot run here, so nothing was changed: database is at schema 9',
       );
       expect(readFileSync(join(home, 'logs', 'update.log'), 'utf8')).toContain('an older run');
-      expect(readFileSync(join(home, 'logs', 'args'), 'utf8')).toMatch(/--wait --collect /);
+      expect(readFileSync(join(home, 'logs', 'args'), 'utf8')).toMatch(
+        /--wait --collect .*--property=RuntimeMaxSec=/,
+      );
     });
 
     it('what reaches Updates is one line, without control characters, and capped', async () => {

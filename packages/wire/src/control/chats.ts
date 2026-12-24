@@ -28,12 +28,12 @@ export const chatStop = route({
   result: ok,
 });
 
-/** `resumed: false` means nothing was parked. */
+/** `resumed: false` means nothing was parked; absent for a chat on another host, which does not say. */
 export const chatResumeNow = route({
   method: 'POST',
   path: '/chats/:id/resume-now',
   params: ChatParams,
-  result: z.object({ ok: z.boolean(), resumed: z.boolean() }),
+  result: z.object({ ok: z.boolean(), resumed: z.boolean().optional() }),
 });
 
 /** `continued: false` means the chat had not failed. */
@@ -57,7 +57,11 @@ export const chatModel = route({
   method: 'POST',
   path: '/chats/:id/model',
   params: ChatParams,
-  result: z.object({ ok: z.boolean(), chatId: z.string().optional(), model: z.string() }),
+  result: z.object({
+    ok: z.boolean(),
+    chatId: z.string().optional(),
+    model: z.string().optional(),
+  }),
 });
 
 /** Body `{disabled?: boolean}`, default true; the host does not validate it. */

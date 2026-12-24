@@ -8,13 +8,21 @@
 // inputs (`chat.input`) carry `localId` for server-side dedup on (chatId, localId).
 
 import { AccountRefusal, AccountState } from './accountState.js';
-import { ScreenMode, ScreenUseStatus } from './screen-control.js';
+import { ScreenMode, ScreenSessionView, ScreenUseStatus } from './screen-control.js';
 import {
   CallAckEvent,
   CallCommandEvent,
   CallRecordEvent,
   CallSetEvent,
   CallSurfaceGoneEvent,
+  CallTakeEvent,
+  CallTakeResponseEvent,
+  CallReleaseEvent,
+  CallRefusedEvent,
+  PatchCallSwitchEvent,
+  PatchCallSwitchResponseEvent,
+  PatchCallActionEvent,
+  PatchCallActionResponseEvent,
 } from './call-model.js';
 import { z } from 'zod';
 import {
@@ -2035,6 +2043,8 @@ export const ChatStateEvent = z
      */
     backgroundTasks: z.number().int().nonnegative().optional(),
     runningAgents: z.number().int().nonnegative().optional(),
+    /** The screen session this chat has on its host's computer; `null` when it has none, absent when the host is too old to say. */
+    screen: ScreenSessionView.nullable().optional(),
     /**
      * How full the chat's context window is (spec/14 § Composer — context
      * ring): the tokens the model read on the chat's latest request, against
@@ -4484,6 +4494,8 @@ export const HostInfoEvent = z
     update: HostUpdateStatus.optional(),
     /** The server's verdict on this host's version, stamped by the server on every relay and replay; a host never sends it. */
     compat: CompatVerdict.optional(),
+    /** This host can take a call from another host and let one go (spec/07 § Switching a call's chat). */
+    callMoves: z.boolean().optional(),
     /** The PATH chats run with: resolving, resolved, or why it could not be read. */
     userEnv: UserEnvState.optional(),
     /** Whether the agent sandbox works on this host. */
@@ -7990,6 +8002,16 @@ export const PatchScreenControlRequestEvent = z
   })
   .strict();
 export type PatchScreenControlRequestEvent = z.infer<typeof PatchScreenControlRequestEvent>;
+
+/** Surface → host: who has the computer this chat is using (spec/02 § Screen control). Ignored when the chat has no screen session. */
+export const PatchScreenControlDriveEvent = z
+  .object({
+    type: z.literal('patch.screen_control.drive'),
+    chatId: z.string().min(1),
+    action: z.enum(['take-over', 'hand-back', 'stop']),
+  })
+  .strict();
+export type PatchScreenControlDriveEvent = z.infer<typeof PatchScreenControlDriveEvent>;
 
 export const PatchBrowserUseResponseEvent = z
   .object({
@@ -11554,6 +11576,8 @@ export const AuthOkEvent = z
     protocol: z.number().int().positive(),
     /** The server's build version (`1.1.2890`), for saying which side is behind. */
     serverVersion: z.string().min(1).optional(),
+    /** Sent to a host by a server that moves and acts on calls (`patch.call_switch`, `patch.call_action`). */
+    callMoves: z.boolean().optional(),
     /**
      * Sent to a surface by a server that answers `chat.history_request` and runs
      * the account feed (`feed.resume`, spec/03 § Account feed). Every current
@@ -11660,6 +11684,14 @@ export const WireEvent = z.discriminatedUnion('type', [
   CallCommandEvent,
   CallAckEvent,
   CallSurfaceGoneEvent,
+  CallTakeEvent,
+  CallTakeResponseEvent,
+  CallReleaseEvent,
+  CallRefusedEvent,
+  PatchCallSwitchEvent,
+  PatchCallSwitchResponseEvent,
+  PatchCallActionEvent,
+  PatchCallActionResponseEvent,
   FoldersListEvent,
   FoldersUpdatedEvent,
   // Composer drafts (spec/14 § Composer — server-owned)
@@ -11820,6 +11852,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchBrowserUseRequestEvent,
   PatchBrowserUseResponseEvent,
   PatchScreenControlRequestEvent,
+  PatchScreenControlDriveEvent,
   PatchStopEvent,
   PatchStopResponseEvent,
   PatchSnoozeEvent,
@@ -12026,6 +12059,14 @@ export const EVENT_SCHEMAS = {
   'call.command': CallCommandEvent,
   'call.ack': CallAckEvent,
   'call.surface_gone': CallSurfaceGoneEvent,
+  'call.take': CallTakeEvent,
+  'call.take.response': CallTakeResponseEvent,
+  'call.release': CallReleaseEvent,
+  'call.refused': CallRefusedEvent,
+  'patch.call_switch': PatchCallSwitchEvent,
+  'patch.call_switch.response': PatchCallSwitchResponseEvent,
+  'patch.call_action': PatchCallActionEvent,
+  'patch.call_action.response': PatchCallActionResponseEvent,
   'folders.list': FoldersListEvent,
   'folders.updated': FoldersUpdatedEvent,
   'composer_draft.set': ComposerDraftSetEvent,
@@ -12182,6 +12223,7 @@ export const EVENT_SCHEMAS = {
   'patch.browser_use.request': PatchBrowserUseRequestEvent,
   'patch.browser_use.response': PatchBrowserUseResponseEvent,
   'patch.screen_control.request': PatchScreenControlRequestEvent,
+  'patch.screen_control.drive': PatchScreenControlDriveEvent,
   'patch.stop': PatchStopEvent,
   'patch.stop.response': PatchStopResponseEvent,
   'patch.snooze': PatchSnoozeEvent,
@@ -12409,6 +12451,15 @@ export const EVENT_DIRECTIONS = {
   'call.command': SURFACE_TO_HOST,
   'call.ack': SERVER_TO_SURFACES,
   'call.surface_gone': SERVER_TO_HOST,
+  'call.take': SERVER_TO_HOST,
+  'call.take.response': HOST_TO_SERVER,
+  'call.release': SERVER_TO_HOST,
+  'call.refused': SERVER_TO_SURFACES,
+  'patch.call_switch': HOST_TO_SERVER,
+  'patch.call_switch.response': SERVER_TO_HOST,
+  'patch.call_action': via('host>server', 'server>host'),
+  'patch.call_action.response': via('host>server', 'server>host'),
+  'patch.screen_control.drive': SURFACE_TO_HOST,
   'folders.list': HOST_OR_SERVER_TO_SURFACES,
   'folders.updated': HOST_TO_SURFACES,
   'composer_draft.set': SURFACE_TO_SERVER,

@@ -48,7 +48,7 @@ export interface PatchToolsServerOptions {
    * `judge`: only a goal's judge tools, for a judge chat. `catalogue`: every tool including the
    * judge's, for the list of tool prompts. Absent: every tool a chat has.
    */
-  toolset?: 'judge' | 'catalogue';
+  toolset?: 'judge' | 'catalogue' | undefined;
 }
 
 /** Each Patch tool's built-in description, by tool name — what an edit replaces. */

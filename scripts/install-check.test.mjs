@@ -4,7 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   chmodSync,
   cpSync,
@@ -89,6 +90,12 @@ function setup() {
   return { root, home };
 }
 
+const installEnv = (root) => ({
+  ...process.env,
+  PATH: `${join(root, 'bin')}:${process.env.PATH}`,
+  XDG_CONFIG_HOME: join(root, 'config'),
+});
+
 function install(root, home, rel, { system = false, umask = '022' } = {}) {
   const args = ['--home', home, ...(system ? ['--system', '--no-service'] : [])];
   return spawnSync(
@@ -96,11 +103,7 @@ function install(root, home, rel, { system = false, umask = '022' } = {}) {
     ['-c', `umask ${umask}; exec "$@"`, 'sh', 'sh', join(rel, 'install'), ...args],
     {
       encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${join(root, 'bin')}:${process.env.PATH}`,
-        XDG_CONFIG_HOME: join(root, 'config'),
-      },
+      env: installEnv(root),
     },
   );
 }
@@ -185,6 +188,39 @@ test('a release that can run is switched to, after the check, and the one it rep
     'it ran on the copy, before it was put in place',
   );
   assert.match(last.current, /versions\/1\.0\.2$/, 'current had not moved when it ran');
+});
+
+test('what installs that were cut off left in versions/ goes with the old releases', () => {
+  const { root, home } = setup();
+  install(root, home, fakeRelease(root, '1.0.2'));
+  for (const d of ['1.0.1.new.4242', '1.0.1.old.4242']) mkdirSync(join(home, 'versions', d));
+  assert.equal(install(root, home, fakeRelease(root, '1.0.3')).status, 0);
+  assert.deepEqual(readdirSync(join(home, 'versions')).sort(), ['1.0.2', '1.0.3']);
+});
+
+test('an install stopped part way says so, moves nothing, and lets the next one run', async () => {
+  const { root, home } = setup();
+  install(root, home, fakeRelease(root, '1.0.2'));
+  const rel = fakeRelease(root, '1.0.3');
+  const playwright = join(rel, 'server/node_modules/playwright');
+  mkdirSync(playwright, { recursive: true });
+  // A download that hangs: it says it has started, and never ends.
+  writeFileSync(join(playwright, 'cli.js'), "console.log('HUNG'); setInterval(() => {}, 1000);\n");
+  const child = spawn('sh', [join(rel, 'install'), '--home', home], {
+    detached: true,
+    env: installEnv(root),
+  });
+  let [out, err] = ['', ''];
+  child.stderr.on('data', (d) => (err += d));
+  child.stdout.on('data', (d) => {
+    out += d;
+    if (out.includes('HUNG')) process.kill(-child.pid, 'SIGTERM');
+  });
+  const [code] = await once(child, 'close');
+  assert.equal(code, 1);
+  assert.match(err, /install: stopped before it finished\n$/);
+  assert.equal(basename(readlinkSync(join(home, 'current'))), '1.0.2');
+  assert.ok(!existsSync(join(home, 'install.lock')));
 });
 
 test('a first install is checked too, against the home it is installing', () => {

@@ -151,6 +151,8 @@ export interface AudioServerOptions {
   onCallRefused?: (info: { chatId: string; message: string }) => void;
   /** A call's provider session reached its limit and the call went on in a new one. */
   onProviderSessionSwitched?: (info: { init: SessionInit; chatId: string }) => void;
+  /** A call that moved here from another host has its line: its voice says where the user is. */
+  onCallArrived?: (info: { sessionId: string; chatId: string }) => void;
   /** Test hooks. */
   nowMs?: () => number;
   geminiWsCtor?: new (url: string) => import('ws').WebSocket;
@@ -173,8 +175,12 @@ export interface AudioServerHandle {
   sessionsOnChat(chatId: string): VoiceSessionLike[];
   /** One open session by id; undefined once it has closed. */
   sessionById(sessionId: string): VoiceSessionLike | undefined;
-  /** The voice agent moved the call to `chatId`: the session, the call record and the surface's call bar follow. */
+  /** The call is on `chatId` now: aim its open session there. */
   retargetCall(sessionId: string, chatId: string): void;
+  /** The call record an open session carries; undefined for a voice device's. */
+  callOfSession(sessionId: string): string | undefined;
+  /** Why a voice agent call could not open here now, or null: what `session_start` would refuse it with. */
+  callRefusal(): string | null;
   /** Close the session now for `reason`, as the call's record asks. */
   closeLine(sessionId: string, reason: string): void;
   /** Push a focus-change to whatever session belongs to this surface. */

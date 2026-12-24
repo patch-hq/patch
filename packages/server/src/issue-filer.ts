@@ -130,6 +130,10 @@ export function hostTurnFailureReport(event: WireEvent, from: string | null): Is
   // A turn sent in the seconds after a host starts, while it reads the login shell's PATH
   // (HostEnv.refusal): the turn is refused on purpose and a retry works, so it is not a defect.
   if (/^still reading your shell’s PATH/.test(message)) return null;
+  // Auto mode's classifier could not check an action, so Claude Code refused to run it
+  // (auto_mode_unchecked): the permission service was unavailable, and a retry or another
+  // permission mode works. It is not a defect in Patch.
+  if (/\[auto_mode_unchecked\]/.test(message)) return null;
   return { kind: 'server-error', message, surface: 'host' };
 }
 

@@ -3,7 +3,10 @@ import { configDefaults, defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     env: { PATCH_DB_READERS: '1' },
-    globalSetup: ['../../scripts/vitest/isolate-run.ts'],
+    globalSetup: [
+      '../../scripts/vitest/isolate-run.ts',
+      '../../scripts/vitest/compile-server-workers.ts',
+    ],
     setupFiles: ['test/helpers/key-store-setup.ts'],
     include: ['test/**/*.test.ts'],
     // The real-stack checklist is its own run (`pnpm test:realstack`), and so is the scale run (`pnpm test:scale`).

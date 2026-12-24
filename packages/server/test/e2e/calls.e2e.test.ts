@@ -27,12 +27,12 @@ const nextRecord = (
     )
     .then((e) => e.record);
 
-async function spawn(harness: E2EHarness, jwt: string): Promise<string> {
+async function spawn(harness: E2EHarness, jwt: string, hostId = harness.hostId): Promise<string> {
   const res = await harness.built.app.inject({
     method: 'POST',
     url: '/api/chats',
     headers: { authorization: `Bearer ${jwt}` },
-    payload: { hostId: harness.hostId, folder: harness.folder },
+    payload: { hostId, folder: harness.folder },
   });
   expect(res.statusCode).toBe(202);
   return (res.json() as { chatId: string }).chatId;
@@ -240,6 +240,149 @@ describe('e2e: calls', () => {
     });
     await a.close();
     await late.close();
+  });
+
+  describe('switching a call to a chat on another host', () => {
+    /** A live direct call on the first host's chat, and a chat on a second host. */
+    async function twoHosts() {
+      const s = await setup();
+      const far = await s.host.addHost('d2');
+      const farChat = await spawn(s.host, await s.host.mintSurface('srf-call-a'), 'd2');
+      await until(
+        async () => (await s.host.built.chatState.open(farChat))?.hostId === 'd2',
+        3000,
+        'far chat known',
+      );
+      const started = nextRecord(s.a, 'connecting');
+      s.command(s.a, { op: 'start', chatId: s.chatId, kind: 'direct' });
+      const call = await started;
+      s.host.calls.directLive(call.callId);
+      await nextRecord(s.b, 'live', call.callId);
+      const refusal = () => s.a.waitFor('call.refused', undefined, 14_000).then((e) => e.message);
+      const close = async () => {
+        await s.a.close();
+        await s.b.close();
+      };
+      /** An agent's switch, asked by `from`'s host as `patch_switch_call` does. */
+      let n = 0;
+      const agentAsks = async (link: typeof far.link, fromChatId: string, targetChatId: string) => {
+        link.send({
+          type: 'patch.call_switch',
+          requestId: `ask-${++n}`,
+          sourceChatId: fromChatId,
+          fromChatId,
+          targetChatId,
+        });
+      };
+      return { ...s, far, farChat, call, refusal, close, agentAsks };
+    }
+
+    it('the far host runs it, every surface is told, and the first host lets it go without ending it', async () => {
+      const { a, b, host, far, farChat, call, command, close } = await twoHosts();
+      const ended: string[] = [];
+      b.on('call.record', (e) => e.record.state === 'ended' && ended.push(e.record.callId));
+      const onA = a.waitFor('call.record', (e) => e.record.chatId === farChat, 4000);
+      const onB = b.waitFor('call.record', (e) => e.record.chatId === farChat, 4000);
+      command(a, { op: 'move', callId: call.callId, chatId: farChat });
+      expect((await onA).record).toMatchObject({
+        callId: call.callId,
+        state: 'live',
+        surfaceId: 'srf-call-a',
+      });
+      await onB;
+      await until(() => host.calls.snapshot().length === 0, 3000, 'first host let go');
+      expect(far.calls.get(call.callId)).toMatchObject({ chatId: farChat });
+      // From here on the call is the far host's: a command finds it there.
+      const paused = nextRecord(b, 'paused', call.callId);
+      command(a, { op: 'pause', callId: call.callId, pauseReason: 'button' });
+      expect(await paused).toMatchObject({ chatId: farChat });
+      expect(ended).toEqual([]);
+      await close();
+    });
+
+    it('goes there and back again, asked by the chat the call is on', async () => {
+      const { b, host, far, chatId, farChat, call, close, agentAsks } = await twoHosts();
+      const there = b.waitFor('call.record', (e) => e.record.chatId === farChat, 4000);
+      await agentAsks(host.link, chatId, farChat);
+      await there;
+      const back = b.waitFor('call.record', (e) => e.record.chatId === chatId, 4000);
+      await agentAsks(far.link, farChat, chatId);
+      expect((await back).record).toMatchObject({ callId: call.callId, state: 'live' });
+      await until(() => far.calls.snapshot().length === 0, 3000, 'far host let go');
+      expect(host.calls.get(call.callId)).toMatchObject({ chatId });
+      await close();
+    });
+
+    it('a surface that does not hold the call takes it as it moves', async () => {
+      const { b, far, farChat, call, command, close } = await twoHosts();
+      const moved = b.waitFor('call.record', (e) => e.record.chatId === farChat, 4000);
+      command(b, { op: 'move', callId: call.callId, chatId: farChat });
+      expect((await moved).record).toMatchObject({ surfaceId: 'srf-call-b', state: 'connecting' });
+      expect(far.calls.get(call.callId)).toMatchObject({ surfaceId: 'srf-call-b' });
+      await close();
+    });
+
+    it('stays where it is and says why when the far host is offline', async () => {
+      const { a, host, far, chatId, farChat, call, command, refusal, close } = await twoHosts();
+      await far.close();
+      await until(() => !host.built.hostLink.isOnline('d2'), 5000, 'far host offline');
+      const why = refusal();
+      command(a, { op: 'move', callId: call.callId, chatId: farChat });
+      expect(await why).toMatch(/so the call stays where it is/);
+      expect(host.calls.get(call.callId)).toMatchObject({ chatId, state: 'live' });
+      await close();
+    });
+
+    it('stays where it is when the far chat is on a call already', async () => {
+      const { a, b, host, chatId, farChat, call, command, refusal, close } = await twoHosts();
+      const other = nextRecord(a, 'connecting');
+      command(b, { op: 'start', chatId: farChat, kind: 'direct' });
+      await other;
+      const why = refusal();
+      command(a, { op: 'move', callId: call.callId, chatId: farChat });
+      expect(await why).toMatch(/is on a call already/);
+      expect(host.calls.get(call.callId)).toMatchObject({ chatId, state: 'live' });
+      await close();
+    });
+
+    it('stays where it is when the far host never answers', async () => {
+      const { a, host, chatId, farChat, call, command, refusal, close } = await twoHosts();
+      host.ignoreCallTakes('d2');
+      const why = refusal();
+      command(a, { op: 'move', callId: call.callId, chatId: farChat });
+      expect(await why).toMatch(/did not answer, so the call stays where it is/);
+      expect(host.calls.get(call.callId)).toMatchObject({ chatId, state: 'live' });
+      await close();
+    }, 20_000);
+
+    it('a host that missed being told to let go is told again when it returns', async () => {
+      const { a, host, farChat, call, command, far, close } = await twoHosts();
+      const record = host.calls.get(call.callId)!;
+      const moved = a.waitFor('call.record', (e) => e.record.chatId === farChat, 4000);
+      command(a, { op: 'move', callId: call.callId, chatId: farChat });
+      await moved;
+      await until(() => host.calls.snapshot().length === 0, 3000, 'first host let go');
+      // As if the release had been lost with its link: it still holds the call, and says so on return.
+      host.calls.take(record, record.chatId);
+      host.link.send({ type: 'call.set', hostId: host.hostId, records: host.calls.snapshot() });
+      await until(() => host.calls.snapshot().length === 0, 3000, 'told again');
+      expect(far.calls.get(call.callId)).toMatchObject({ chatId: farChat });
+      await close();
+    });
+
+    it('a call is ended from a chat on another host', async () => {
+      const { b, far, chatId, farChat, call, close } = await twoHosts();
+      const ended = nextRecord(b, 'ended', call.callId);
+      far.link.send({
+        type: 'patch.call_action',
+        requestId: 'act-1',
+        sourceChatId: farChat,
+        targetChatId: chatId,
+        action: { kind: 'end' },
+      });
+      expect(await ended).toMatchObject({ endReason: 'ended_by_agent' });
+      await close();
+    });
   });
 
   describe('an agent calling', () => {

@@ -60,6 +60,13 @@ describe('rowFromServer', () => {
     });
   });
 
+  it('carries the screen session, so a fresh load shows who has the computer', () => {
+    const screen = { driver: 'agent' as const, since: 1, action: 'Clicking' };
+    expect(rowFromServer({ ...base, screen }).screen).toEqual(screen);
+    expect(rowFromServer({ ...base, screen: null }).screen).toBeNull();
+    expect('screen' in rowFromServer(base)).toBe(false);
+  });
+
   it('carries the questions the chat has open, so a fresh load shows them', () => {
     const decisions = [{ id: 'd1', kind: 'yesno', title: 'Nuts OK?', createdAt: 2 }];
     const asked = { ...base, decisions } as unknown as ChatSummaryRow;

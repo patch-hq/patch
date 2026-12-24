@@ -213,6 +213,7 @@ export function buildHubArea(
         : {}),
       ...(opts.helloTimeoutMs !== undefined ? { helloTimeoutMs: opts.helloTimeoutMs } : {}),
       ...(opts.surfaceKeepalive !== undefined ? { surfaceKeepalive: opts.surfaceKeepalive } : {}),
+      agentsControlChats: () => settings.current().agentsControlChats,
       onCallMissed: (record) => void notifications.callOrchestrator.missed(record),
       onCallRingEnded: (record) => void ringEnded(record),
     },

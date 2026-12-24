@@ -5,7 +5,7 @@
 
 import { usePresenceStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useState, type JSX } from 'react';
 import { openRef } from '../lib/open.js';
@@ -240,6 +240,26 @@ describe('UpdatesPage', () => {
           ),
         ).toBe(true),
       );
+    });
+
+    it('a host that put its old version back reads as Update failed with why, until it tries again', async () => {
+      stubFetch(null);
+      const failed = {
+        hostName: 'laptop',
+        updateAvailable: true,
+        updateRefused: 'Update failed: 0.1.320 began starting 3 times without becoming ready',
+      };
+      reportHost('host-a', failed);
+      renderPage();
+      await loaded();
+      expect(screen.getByTestId('update-status')).toHaveTextContent('Update failed');
+      expect(screen.getByTestId('updates-host-host-a')).toHaveTextContent(failed.updateRefused);
+      expect(screen.getByTestId('update-all')).toBeEnabled();
+      act(() =>
+        reportHost('host-a', { ...failed, update: { wanted: '0.1.320', phase: 'download' } }),
+      );
+      expect(screen.getByTestId('update-status')).toHaveTextContent('Updating…');
+      expect(screen.getByTestId('updates-host-host-a')).toHaveTextContent('Update available');
     });
 
     it('never prints shas or developer commands', async () => {

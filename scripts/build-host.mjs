@@ -108,6 +108,7 @@ function hostAppInfoPlist() {
  * changes patch-host's code hash, and the installer replaces the app).
  */
 export function buildScreenHelper(outFile) {
+  const source = join(DAEMON, 'native', 'patch-screen');
   mkdirSync(dirname(outFile), { recursive: true });
   sh('swiftc', [
     '-O',
@@ -115,8 +116,10 @@ export function buildScreenHelper(outFile) {
     'arm64-apple-macos14.0',
     '-o',
     outFile,
-    join(DAEMON, 'native', 'patch-screen', 'main.swift'),
-    join(DAEMON, 'native', 'patch-screen', 'Walk.swift'),
+    ...readdirSync(source)
+      .filter((f) => f.endsWith('.swift'))
+      .sort()
+      .map((f) => join(source, f)),
   ]);
 }
 

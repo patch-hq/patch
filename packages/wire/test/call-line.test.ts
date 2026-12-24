@@ -60,6 +60,10 @@ class Surface implements CallLineSurface {
   phases: Array<{ next: CallLinePhase; prev: CallLinePhase; reason?: string }> = [];
   open = true;
   contacts: boolean[] = [];
+  moves = 0;
+  moving(): void {
+    this.moves += 1;
+  }
   costs: LiveCallCost[] = [];
   contact(heard: boolean): void {
     this.contacts.push(heard);
@@ -157,6 +161,35 @@ describe('a dropped call comes back', () => {
     line.acked(2, 's2');
     expect(surface.phases.map((p) => p.next)).toEqual(['live', 'reconnecting', 'live']);
     expect(surface.phases.at(-1)?.prev).toBe('reconnecting');
+  });
+
+  test('a line closed because another host runs the call now is opened there at once, not as a drop', () => {
+    live();
+    line.moved(1);
+    expect(surface.moves).toBe(1);
+    // A new session: the old host's is over, and is not this call's to end any more.
+    expect(surface.dials.at(-1)).toEqual({ attempt: 2, resumes: null });
+    expect(line.sessionId).toBeNull();
+    expect(surface.phases.some((p) => p.next === 'reconnecting')).toBe(false);
+    line.acked(2, 's2');
+    expect(surface.phases.at(-1)).toMatchObject({ next: 'live', prev: 'connecting' });
+    clock.advance(CALL_RESUME_WINDOW_MS);
+    expect(surface.phases.at(-1)).toMatchObject({ next: 'live' });
+    // Dropped after that, it resumes the new session as any line does.
+    line.lost(2, 'connection_closed', 'gone');
+    clock.advance(CALL_RESUME_DELAYS_MS[0]!);
+    expect(surface.dials.at(-1)).toEqual({ attempt: 3, resumes: 's2' });
+  });
+
+  test('a moved line whose first try fails is a dropped line, and ends when the window runs out', () => {
+    live();
+    line.moved(1);
+    line.lost(2, 'connection_closed', 'refused');
+    expect(surface.phases.at(-1)).toMatchObject({ next: 'reconnecting' });
+    clock.advance(CALL_RESUME_DELAYS_MS[0]!);
+    expect(surface.dials.at(-1)).toMatchObject({ attempt: 3 });
+    clock.advance(CALL_RESUME_WINDOW_MS);
+    expect(surface.phases.at(-1)).toMatchObject({ next: 'ended' });
   });
 
   test('a resume that fails tries again on the next delay, then keeps trying until the window runs out', () => {

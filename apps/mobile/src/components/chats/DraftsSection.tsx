@@ -66,7 +66,7 @@ function DraftRow({
       </View>
       <Pressable
         testID={`draft-discard-${draft.id}`}
-        onPress={() => useNewChatDraftStore.getState().remove(draft.id)}
+        onPress={() => useNewChatDraftStore.getState().discard(draft.id)}
         accessibilityRole="button"
         accessibilityLabel="Discard draft"
         hitSlop={8}

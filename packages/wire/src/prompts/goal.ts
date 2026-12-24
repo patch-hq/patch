@@ -81,7 +81,7 @@ Standing rules the user gave mid-chat ("plan first", "ask before X") are checkpo
   judge({
     id: 'goal.judge.scope',
     title: 'Judge: work outside the goals',
-    default: `Judge the goal against the goals above. Work the user did not ask for is not unmet: if the agent reports a problem that lies outside the goals (for example a design bug a test turned up) and says it is leaving it, that does not make the goal open. If it names a blocker that stops the in-scope work and only the user can clear it, mark it waiting if it has asked on a card, otherwise not_complete (impossible is only for a goal no one could ever meet).`,
+    default: `Judge the goal against the goals above. Work the user did not ask for is not unmet: if the agent reports a problem that lies outside the goals (for example a design bug a test turned up) and says it is leaving it, that does not make the goal open. If it names a blocker that stops the in-scope work and only the user can clear it, mark it waiting if it has asked on a card, otherwise not_complete.`,
   }),
   judge({
     id: 'goal.judge.record',

@@ -26,7 +26,7 @@ function ActionText({
         action.onPress();
         onDone?.();
       }}
-      hitSlop={8}
+      style={{ minHeight: 44, justifyContent: 'center' }}
     >
       <Text
         style={{ color: tone, fontSize: typography.meta.fontSize, fontFamily: fonts.bodyMedium }}

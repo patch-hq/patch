@@ -9,7 +9,7 @@ import type { ChatState } from '../chatState.js';
 import { expandHome } from '../expandHome.js';
 import { createChatCommands } from '../link/chatCommands.js';
 import { callerId, hostOnly, listedChats, reaching } from './caller.js';
-import { linkFailure, parseCli, refuse, relayFailure } from './errors.js';
+import { Refusal, linkFailure, parseCli, refuse, relayFailure } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import {
   SpawnBody,
@@ -127,6 +127,37 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     }
   };
 
+  /**
+   * A command on a chat: run here when the chat is this host's, else through the server to the host
+   * that has it. With `elsewhere: 'person'` only a person at this host's terminal reaches another
+   * host's chat: the server sees this host, not which of its chats asked, so it could not gate one.
+   */
+  const onOwner = <T>(
+    req: FastifyRequest,
+    id: string,
+    action: string,
+    body: unknown,
+    here: () => T | Promise<T>,
+    elsewhere: 'person' | 'any' = 'person',
+  ): Promise<T> =>
+    onChat(async () => {
+      // Refused here, whichever host has the chat: the server is asked with this host's whole authority.
+      const target = reached(req, id);
+      if (chats.find(id) !== undefined) return await here();
+      if (elsewhere === 'person') hostOnly(req);
+      const ans = await deps
+        .serverApi({
+          method: 'POST',
+          path: `/api/chats/${encodeURIComponent(target)}/${action}`,
+          ...(body !== undefined && body !== null ? { body } : {}),
+        })
+        .catch((err: unknown) => {
+          throw linkFailure(err, 500);
+        });
+      if (ans.status >= 400) throw new Refusal(ans.status, ans.body as Refusal['body']);
+      return ans.body as T;
+    });
+
   /** `patch stop`: the server routes it to the owning host, so a chat here and a chat elsewhere stop the same way. */
   const stopThroughServer = async (
     req: FastifyRequest,
@@ -154,11 +185,14 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   );
 
   kit.cliRoute(app, chatResumeNow, ({ params, req }) =>
-    onChat(() => ({ ok: true, resumed: chats.resumeNow(reached(req, params.id)) })),
+    onOwner(req, params.id, 'resume-now', req.body, () => ({
+      ok: true,
+      resumed: chats.resumeNow(reached(req, params.id)),
+    })),
   );
 
   kit.cliRoute(app, chatContinueTurn, ({ params, req }) =>
-    onChat(async () => ({
+    onOwner(req, params.id, 'continue-turn', req.body, async () => ({
       ok: true,
       continued: await chats.continueTurn(reached(req, params.id)),
     })),
@@ -186,7 +220,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   // A refused change (unknown model, no catalogue) is a 400 with the host's code and leaves
   // the chat on the model it had.
   kit.cliRoute(app, chatModel, ({ params: { id }, req }) =>
-    onChat(async () => {
+    onOwner(req, id, 'model', req.body, async () => {
       const model = (req.body as { model?: unknown } | undefined)?.model;
       if (typeof model !== 'string' || model.length === 0) throw refuse(400, 'model is required');
       const chatId = reached(req, id);
@@ -204,18 +238,25 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   );
 
   kit.cliRoute(app, chatDisable, ({ params: { id }, req }) =>
-    onChat(async () => {
-      await chats.disable(
-        reached(req, id),
-        (req.body as { disabled?: boolean } | undefined)?.disabled ?? true,
-      );
-      return { ok: true };
-    }),
+    onOwner(
+      req,
+      id,
+      'disable',
+      req.body,
+      async () => {
+        await chats.disable(
+          reached(req, id),
+          (req.body as { disabled?: boolean } | undefined)?.disabled ?? true,
+        );
+        return { ok: true };
+      },
+      'any',
+    ),
   );
 
   // A past timestamp is a 400; the caller is never given "now".
   kit.cliRoute(app, chatSnooze, ({ params: { id }, req }) =>
-    onChat(async () => {
+    onOwner(req, id, 'snooze', req.body, async () => {
       const snoozedUntil = (req.body as { snoozedUntil?: number | null } | undefined)?.snoozedUntil;
       if (snoozedUntil === undefined) {
         throw refuse(400, 'snoozedUntil is required (number ms epoch or null)');

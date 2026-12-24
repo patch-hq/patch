@@ -1002,7 +1002,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       const endedAt = Date.now();
       if (startedAt > endedAt) return reply.code(400).send({ error: 'startedAt is in the future' });
       if (!inOwnCall(reply, 'end', auth.surfaceId, chatId, callId)) return reply;
-      if (isVoiceApp(auth.surfaceId)) deps.surfaceCalls.endDirect(auth.surfaceId, chatId);
+      if (isVoiceApp(auth.surfaceId)) deps.surfaceCalls.endDirect(auth.surfaceId, chatId, callId);
       deps.hostLink.send(auth.surfaceId, {
         type: 'patch.voice.direct_call_end',
         chatId,

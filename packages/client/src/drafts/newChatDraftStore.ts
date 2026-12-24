@@ -46,6 +46,10 @@ const sync = createDraftSync<NewChatDraft>({
   removing: (id) => keptText(id) === undefined,
 });
 
+function freeFiles(id: string): void {
+  draftsPlatform().attachments.getState().discardAll(id, { kind: 'new-chat-draft', draftId: id });
+}
+
 function keptText(id: string): NewChatDraft | undefined {
   const draft = useNewChatDraftStore.getState().drafts[id];
   return draft && hasDraftText(draft.text) ? draft : undefined;
@@ -142,7 +146,10 @@ interface NewChatDraftStore {
   /** A first send was refused: keep `text` and record why. */
   markFailed(id: string, text: string, failure: Omit<NewChatDraftFailure, 'at'>): void;
   clearFailure(id: string): void;
+  /** The draft became a chat: drop it. Its files went with the message. */
   remove(id: string): void;
+  /** The user threw the draft away: drop it and free the files attached to it. */
+  discard(id: string): void;
   /** Drop every draft that is not worth keeping, except `keepId`. */
   pruneBlank(keepId?: string): void;
   get(id: string): NewChatDraft | undefined;
@@ -231,15 +238,18 @@ export const useNewChatDraftStore = create<NewChatDraftStore>((set, get) => {
       sync.owe(id, true);
     },
 
+    discard(id) {
+      freeFiles(id);
+      get().remove(id);
+    },
+
     pruneBlank(keepId) {
       const dead = Object.values(get().drafts).filter((d) => d.id !== keepId && !isKeptDraft(d));
       if (dead.length === 0) return;
       const drafts = { ...get().drafts };
       for (const { id } of dead) {
         delete drafts[id];
-        draftsPlatform()
-          .attachments.getState()
-          .discardAll(id, { kind: 'new-chat-draft', draftId: id });
+        freeFiles(id);
       }
       commit(drafts);
     },

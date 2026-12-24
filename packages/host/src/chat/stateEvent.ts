@@ -26,7 +26,8 @@ export type StateEventHost = ChatPart<
   | 'pending'
   | 'permissions'
   | 'intake'
-  | 'folderTrust',
+  | 'folderTrust'
+  | 'screen',
   'hostId' | 'accountService' | 'turnSpokenInCall'
 >;
 
@@ -127,6 +128,8 @@ export class StateEventBuilder {
       ...this.goals(s),
       ...this.activityFields(s),
       ...this.background(s),
+      // The session this chat has on the host's computer; `null` clears one a surface still holds.
+      screen: this.host.screen.session.viewOf(chatId) ?? null,
     };
   }
 

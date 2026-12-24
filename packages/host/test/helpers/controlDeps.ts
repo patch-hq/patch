@@ -58,7 +58,7 @@ const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   screens: fn('screens'),
   experimentalPhoneControl: () => false,
   agentsCanCall: () => true,
-  interruptOpenCall: () => false,
+  interruptOpenCall: async () => false,
   endOpenCall: fn('endOpenCall'),
   playCallClip: fn('playCallClip'),
   callChatNamed: fn('callChatNamed'),

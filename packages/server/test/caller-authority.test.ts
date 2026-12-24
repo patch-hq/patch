@@ -271,6 +271,13 @@ describe('a host through its link', () => {
     expect(rig.registry.isRegisteredHost('host-b')).toBe(true);
   });
 
+  it('acts on another computer’s chat for the person at its terminal', async () => {
+    for (const action of ['resume-now', 'continue-turn', 'model', 'snooze']) {
+      const res = await rig.bridge('host-a', 'POST', `/api/chats/no-such-chat/${action}`, {});
+      expect(res.status, action).not.toBe(403);
+    }
+  });
+
   it('still does what a host may do', async () => {
     const hosts = await rig.bridge('host-a', 'GET', '/api/hosts');
     expect(hosts.status).toBe(200);

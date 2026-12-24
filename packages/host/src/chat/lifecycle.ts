@@ -5,6 +5,7 @@ import { isReservedSpecialThread, type ReminderEvery } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
 import type { ChatMeta } from '../meta.js';
 import { assertOrdinaryThread } from './errors.js';
+import { releaseComputer } from './computer.js';
 import type { ChatPart } from './context.js';
 
 export function sameEvery(a: ReminderEvery | null, b: ReminderEvery | null): boolean {
@@ -18,6 +19,7 @@ export type LifecycleHost = ChatPart<
   | 'watch'
   | 'wake'
   | 'browser'
+  | 'screen'
   | 'goals'
   | 'stopChat'
   | 'delegates'
@@ -131,7 +133,7 @@ export class ChatLifecycle {
       }));
       await this.stopAllWork(chatId);
       await this.host.sessionTurns.close(chatId, 'archive');
-      this.host.browser.closeForChat(chatId);
+      releaseComputer(this.host, chatId);
     } else {
       this.announceArchiveStopped(chatId);
     }
@@ -144,7 +146,7 @@ export class ChatLifecycle {
       await this.host.sessionTurns.close(chatId, 'delete');
       await this.stopAllWork(chatId);
       await this.host.goals.retire(chatId);
-      this.host.browser.closeForChat(chatId);
+      releaseComputer(this.host, chatId);
     }
     this.host.emitState(chatId);
   }
@@ -293,7 +295,7 @@ export class ChatLifecycle {
     await this.host.sessionTurns.close(chatId, 'delete');
     await this.stopAllWork(chatId);
     await this.host.sessionTurns.endRunners(chatId);
-    this.host.browser.closeForChat(chatId);
+    releaseComputer(this.host, chatId);
     this.host.chatLog.close(chatId);
     const keptAt = setAsideMovedChat(chatId, this.movePaths(), this.host.now());
     this.host.turnControl.forget(chatId);

@@ -407,6 +407,9 @@ export async function claudeQueryOptions(
     ...repoKeptOut(opts),
     ...inferenceProfileOptions(opts),
     ...answer,
+    ...(opts.allowedTools !== undefined || answer.allowedTools !== undefined
+      ? { allowedTools: [...(opts.allowedTools ?? []), ...(answer.allowedTools ?? [])] }
+      : {}),
     ...(mcp !== undefined || answer.mcpServers !== undefined
       ? { mcpServers: { ...mcp?.inline, ...answer.mcpServers } }
       : {}),

@@ -124,6 +124,7 @@ function HostSection({
     );
   }
   const screenActive = screen?.active === true;
+  const youDrive = screenActive && screen?.driver === 'user';
   const active = host.active === true || screenActive;
   const action = (screenActive ? screen?.actionLabel : host.actionLabel) ?? 'Working';
   const blocked = screen?.blocked;
@@ -142,9 +143,13 @@ function HostSection({
           }}
         >
           <Text style={{ ...typography.label, color: colors.ink }}>
-            Patch is using {name} right now
+            {youDrive ? `You have control of ${name}` : `Patch is using ${name} right now`}
           </Text>
-          <Muted>{action}. Touching the mouse or keyboard pauses it.</Muted>
+          <Muted>
+            {youDrive
+              ? 'The agent is paused.'
+              : `${action}. Touching the mouse or keyboard takes over.`}
+          </Muted>
           <SettingsButton
             testID="computer-use-stop"
             label={busy ? 'Stopping…' : 'Stop now'}

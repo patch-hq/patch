@@ -122,6 +122,7 @@ export function mergeSnapshotRow(existing: ChatRow | undefined, r: RowInput): Ch
     ...(live
       ? {
           chatStatus: existing.chatStatus,
+          screen: existing.screen,
           decisions: existing.decisions,
           permissionMode: existing.permissionMode,
           lastUpdated: existing.lastUpdated,
@@ -174,6 +175,7 @@ const STATE_PASSTHROUGH = [
   'effort',
   'backgroundTasks',
   'runningAgents',
+  'screen',
   'context',
   'chatStatus',
   'readSeq',

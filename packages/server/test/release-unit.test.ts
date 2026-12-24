@@ -45,6 +45,8 @@ describe.skipIf(process.platform !== 'darwin')('server installer --no-start on a
       mkdirSync(join(rel, 'web'));
       writeFileSync(join(rel, 'server', 'dist', 'index.js'), '');
       writeFileSync(join(rel, 'web', 'index.html'), '');
+      // The installer asks the release whether it can run here before it does anything.
+      writeFileSync(join(rel, 'patch-server'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
       writeFileSync(join(rel, 'build-info.json'), JSON.stringify({ release: 'r1', gitSha: 'abc' }));
       cpSync(join(RELEASE, 'server.env.example'), join(rel, 'server.env.example'));
       cpSync(join(RELEASE, 'install'), join(rel, 'install'));

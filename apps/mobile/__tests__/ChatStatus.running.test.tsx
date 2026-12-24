@@ -16,7 +16,7 @@ import {
   actSync,
   textOf,
 } from './testUtils/render';
-import { useChatStore, useBrowserHandoffStore } from '@patch/client';
+import { useChatStore, useBrowserHandoffStore, usePresenceStore } from '@patch/client';
 import { useBrowserViewStore } from '../src/stores/browserViewStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
@@ -421,65 +421,73 @@ describe('the agent’s browser', () => {
 });
 
 describe('screen control', () => {
-  const setTimeline = (entries: unknown[], state = 'running'): void =>
+  const session = (over: Record<string, unknown> | null | undefined): void =>
     act(() => {
+      usePresenceStore.setState({ hosts: { d1: { online: true } } } as never);
       useChatStore.setState((s) => ({
-        timelines: { ...s.timelines, c1: entries as never },
-        chats: { ...s.chats, c1: { ...s.chats.c1!, chatStatus: { state, since: 0 } as never } },
+        chats: { ...s.chats, c1: { ...s.chats.c1!, screen: over } as never },
       }));
     });
+  const press = (r: ReturnType<typeof renderRN>, id: string): void =>
+    act(() => findHost(r.root, byTestId(id)).props.onPress());
+  const drive = (action: string) => ({ type: 'patch.screen_control.drive', chatId: 'c1', action });
+  const agent = { driver: 'agent', since: Date.now() - 5_000, action: 'Clicking' };
 
-  it('a running screen call is a row naming the action; Stop stops screen control on the host', async () => {
+  it('shows the agent driving with its last action, Take over and Stop', () => {
     const r = renderRN(<Harness />);
-    setTimeline([
-      {
-        kind: 'tool_call',
-        tool: 'mcp__patch__patch_screen_keys',
-        toolArgs: { keys: ['cmd+s'] },
-        callId: 'k',
-        seq: 1,
-        startedAt: Date.now() - 5_000,
-      },
-    ]);
+    session(agent);
     expect(backgroundCount(r)).toBe('1');
     openSheet(r);
     const row = findHost(r.root, byTestId('status-screen'));
-    expect(hasText(row, 'Pressing cmd+s')).toBe(true);
-    expect(hasText(row, 'screen')).toBe(true);
-    await act(async () => {
-      await findHost(r.root, byTestId('status-screen-stop')).props.onPress();
+    expect(hasText(row, 'Clicking')).toBe(true);
+    press(r, 'status-screen-take-over');
+    expect(ws.safeSend).toHaveBeenCalledWith(drive('take-over'));
+  });
+
+  it("Stop ends this chat's session, never the host-wide stop", () => {
+    const r = renderRN(<Harness />);
+    session(agent);
+    openSheet(r);
+    press(r, 'status-screen-stop');
+    expect(ws.safeSend).toHaveBeenCalledWith(drive('stop'));
+    expect(apiMocks.stopComputerUse).not.toHaveBeenCalled();
+  });
+
+  it('after a take over says You have control and offers Hand back', () => {
+    const r = renderRN(<Harness />);
+    session({ ...agent, driver: 'user' });
+    openSheet(r);
+    const row = findHost(r.root, byTestId('status-screen'));
+    expect(hasText(row, 'You have control')).toBe(true);
+    expect(hasText(row, 'agent paused')).toBe(true);
+    expect(queryHost(r.root, byTestId('status-screen-take-over'))).toBeNull();
+    press(r, 'status-screen-hand-back');
+    expect(ws.safeSend).toHaveBeenCalledWith(drive('hand-back'));
+  });
+
+  it('says Waiting for you while a permission is awaited', () => {
+    const r = renderRN(<Harness />);
+    session({
+      ...agent,
+      waitingFor: { permission: 'accessibility', label: 'Accessibility', canOpenSettings: true },
     });
-    expect(apiMocks.stopComputerUse).toHaveBeenCalledWith('d1');
+    openSheet(r);
+    expect(hasText(findHost(r.root, byTestId('status-screen')), 'Waiting for you')).toBe(true);
   });
 
-  it('is gone once the call has its result, and a status check never shows', () => {
+  it.each([
+    ['no session', null],
+    ['a host too old to say', undefined],
+  ])('has no row with %s', (_name, value) => {
     const r = renderRN(<Harness />);
-    setTimeline([
-      { kind: 'tool_call', tool: 'mcp__patch__patch_screen_status', callId: 's', seq: 1 },
-    ]);
-    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
-    setTimeline([
-      { kind: 'tool_call', tool: 'mcp__patch__patch_screen_type', callId: 't', seq: 1 },
-      { kind: 'tool_result', callId: 't', seq: 2, toolResult: 'ok' },
-    ]);
+    session(value);
     expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
   });
 
-  it('an interrupted turn leaves no screen item behind', () => {
+  it('has no row while the host is offline', () => {
     const r = renderRN(<Harness />);
-    setTimeline(
-      [{ kind: 'tool_call', tool: 'mcp__patch__patch_screen_type', callId: 't', seq: 1 }],
-      'idle',
-    );
-    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
-  });
-
-  it('an interrupted turn leaves no screen item behind', () => {
-    const r = renderRN(<Harness />);
-    setTimeline(
-      [{ kind: 'tool_call', tool: 'mcp__patch__patch_screen_type', callId: 't', seq: 1 }],
-      'idle',
-    );
+    session(agent);
+    act(() => usePresenceStore.setState({ hosts: { d1: { online: false } } } as never));
     expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
   });
 });

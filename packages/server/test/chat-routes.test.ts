@@ -2526,29 +2526,19 @@ describe('chat REST routes', () => {
       );
       expect(hostLink.sent.find((s) => s.event.type === 'chat.archive_request')).toBeUndefined();
 
-      // Gone from the active list...
-      const activeIds = (
-        (
-          await built.app.inject({
-            method: 'GET',
-            url: '/api/chats',
-            headers: { authorization: `Bearer ${jwt}` },
-          })
-        ).json() as { chats: Array<{ chatId: string }> }
-      ).chats.map((c) => c.chatId);
-      expect(activeIds).not.toContain('c-ordinary');
+      const listed = async (query: string): Promise<string[]> => {
+        const list = await built.app.inject({
+          method: 'GET',
+          url: `/api/chats${query}`,
+          headers: { authorization: `Bearer ${jwt}` },
+        });
+        return (list.json() as { chats: Array<{ chatId: string }> }).chats.map((c) => c.chatId);
+      };
 
-      // ...but present under the Deleted view (recoverable, not hard-removed).
-      const deletedIds = (
-        (
-          await built.app.inject({
-            method: 'GET',
-            url: '/api/chats?deleted=only',
-            headers: { authorization: `Bearer ${jwt}` },
-          })
-        ).json() as { chats: Array<{ chatId: string }> }
-      ).chats.map((c) => c.chatId);
-      expect(deletedIds).toContain('c-ordinary');
+      // Under the Deleted view (recoverable, not hard-removed), and gone from the active list. The row moves
+      // just after the answer.
+      await vi.waitFor(async () => expect(await listed('?deleted=only')).toContain('c-ordinary'));
+      expect(await listed('')).not.toContain('c-ordinary');
 
       // Restore returns it to the active list.
       const restoreRes = await built.app.inject({
@@ -2561,16 +2551,7 @@ describe('chat REST routes', () => {
       expect(
         restoreReq.some((s) => s.event.type === 'chat.delete_request' && s.event.deleted === false),
       ).toBe(true);
-      const activeAfter = (
-        (
-          await built.app.inject({
-            method: 'GET',
-            url: '/api/chats',
-            headers: { authorization: `Bearer ${jwt}` },
-          })
-        ).json() as { chats: Array<{ chatId: string }> }
-      ).chats.map((c) => c.chatId);
-      expect(activeAfter).toContain('c-ordinary');
+      await vi.waitFor(async () => expect(await listed('')).toContain('c-ordinary'));
     } finally {
       await built.app.close();
     }
@@ -2720,7 +2701,7 @@ describe('chat REST routes', () => {
         });
       }
     };
-    const built = await makeApp({ registry, hostLink });
+    const built = await makeApp({ registry, hostLink, spawnErrorWaitMs: 5_000 });
     try {
       const res = await built.app.inject({
         method: 'POST',
@@ -2755,7 +2736,7 @@ describe('chat REST routes', () => {
   it('POST /api/chats with a repeated localId returns the first chat and spawns once', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
+    const built = await makeApp({ registry, hostLink, spawnErrorWaitMs: 5_000 });
     try {
       const post = (localId: string) =>
         built.app.inject({

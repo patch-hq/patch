@@ -5,17 +5,13 @@ import React from 'react';
 import { useRouter } from 'expo-router';
 import { CalendarClock, Globe, Monitor, Terminal } from 'lucide-react-native';
 import {
-  errorCopy,
   formatRunElapsed,
-  runningScreenCall,
-  screenActionLabel,
   isLive,
   liveItemOf,
   type LiveItem,
   watchTailCommand,
   type RunningItem,
 } from '@patch/wire';
-import { api } from '../../../api/rest';
 import { getWs } from '../../../api/ws';
 import {
   useBrowserHandoffStore,
@@ -26,8 +22,10 @@ import {
   tickCountdown,
   tickSchedule,
   useChatJobTicks,
+  useScreenSession,
+  sendScreenDrive,
+  type ScreenDriveAction,
 } from '@patch/client';
-import { useUiStore } from '../../../stores/uiStore';
 import { useRunning } from '../../../stores/running';
 import {
   browsingSummary,
@@ -151,35 +149,39 @@ function useBrowserItem(chatId: string): StatusItem | null {
 }
 
 /**
- * The agent using the host's screen (spec/15 § Screen control): the action of its running
- * patch_screen_* call and how long it has run, with Stop. Derived from the chat's own timeline,
- * as the web's bar is.
+ * The computer's screen session on this chat (spec/02 § Screen control), as the host reports it: who has
+ * control, the last action and how long it has run. Take over and Hand back change who; Stop ends the session.
  */
 function useScreenItem(chatId: string): StatusItem | null {
-  const timeline = useChatStore((s) => s.timelines[chatId]);
-  const hostId = useChatStore((s) => s.chats[chatId]?.hostId);
-  // Only while the turn runs: an interrupted turn's call has no result, and one waiting on its
-  // permission card is not acting yet.
-  const turnRunning = useChatStore((s) => s.chats[chatId]?.chatStatus?.state === 'running');
-  const call = timeline && turnRunning ? runningScreenCall(timeline) : undefined;
-  if (!call || hostId === undefined) return null;
-  const since = call.startedAt;
-  const stop = async (): Promise<void> => {
-    try {
-      await api.stopComputerUse(hostId);
-    } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('stop'), { detail: e as Error });
-    }
-  };
+  const session = useScreenSession(chatId);
+  if (!session) return null;
+  const drive = (action: ScreenDriveAction) => (): void =>
+    sendScreenDrive((e) => getWs().safeSend(e), chatId, action);
+  const stop = drive('stop');
+  const mine = session.driver === 'user';
+  const summary = session.waitingFor
+    ? `Waiting for you · ${session.waitingFor.label}`
+    : mine
+      ? 'You have control'
+      : (session.action ?? 'Using the screen');
   return {
     id: 'screen',
     tier: 'running',
     icon: Monitor,
-    kind: 'screen',
-    summary: screenActionLabel(call.tool ?? '', call.toolArgs),
-    clock: since === undefined ? undefined : (now) => formatRunElapsed(since, now),
+    kind: mine ? 'screen · agent paused' : 'screen',
+    summary,
+    clock: (now) => formatRunElapsed(session.since, now),
     stop,
-    actions: [{ id: 'stop', label: 'Stop', danger: true, onPress: () => void stop() }],
+    actions: [
+      ...(session.waitingFor
+        ? []
+        : [
+            mine
+              ? { id: 'hand-back', label: 'Hand back', onPress: drive('hand-back') }
+              : { id: 'take-over', label: 'Take over', onPress: drive('take-over') },
+          ]),
+      { id: 'stop', label: 'Stop', danger: true, onPress: stop },
+    ],
     testID: 'status-screen',
   };
 }

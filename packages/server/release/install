@@ -253,7 +253,7 @@ HELD=1
 release_lock() { [ "${HELD}" = 0 ] || rm -rf "${LOCK}"; HELD=0; }
 cleanup() { [ -z "${STAGE}" ] || rm -rf "${STAGE}"; release_lock; }
 trap cleanup EXIT
-trap 'exit 1' INT TERM HUP
+trap 'die "stopped before it finished"' INT TERM HUP
 
 # Copy in, check, then swap. Re-installing the release that is already current is a
 # repair: it replaces that directory's contents. The copy goes to a staging dir
@@ -297,7 +297,7 @@ switch_current() {
     const [dir, ...keep] = process.argv.slice(1);
     for (const n of fs.readdirSync(dir)) {
       const p = path.join(dir, n);
-      if (keep.includes(p) || /\.(new|old)\.\d+$/.test(p)) continue;
+      if (keep.includes(p)) continue;
       fs.rmSync(p, { recursive: true, force: true });
       console.log('removed old release ' + n);
     }
