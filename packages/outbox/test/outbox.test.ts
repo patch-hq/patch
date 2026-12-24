@@ -383,7 +383,7 @@ describe('outbox', () => {
     const w = world();
     w.store.set(
       'outbox/c1/m-my1cge1t-0-fu3p',
-      '{"chatId":"c1","text":"hello","files":[],"disabledTools":["Bash"],"kind":"turn","localId":"m-my1cge1t-0-fu3p","at":1798103595809001,"promoted":true,"attempts":2,"failure":{"stage":"send","message":"not acknowledged"}}',
+      `{"chatId":"c1","text":"hello","files":[],"disabledTools":["Bash"],"kind":"turn","localId":"m-my1cge1t-0-fu3p","at":${Date.now() * 1000},"promoted":true,"attempts":2,"failure":{"stage":"send","message":"not acknowledged"}}`,
     );
     const box = w.make();
     await box.resume();
