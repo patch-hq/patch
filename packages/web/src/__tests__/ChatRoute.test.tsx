@@ -2554,29 +2554,26 @@ describe('ChatRoute regression', () => {
     });
 
     it('shows a retry past its hour as not sent with Send again and Discard, and later messages wait behind it', async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ['Date'] });
       try {
         const send = vi.fn();
         seedChat('c-rt2', [sentBubble()]);
         setActiveWs({ send, requestHistory() {} } as unknown as Parameters<
           typeof ChatRoute
         >[0]['ws']);
-        usePresenceStore.getState().setConnection('offline');
         const id = (await retryTurn('c-rt2', retryRow('c-rt2')))!;
-        await vi.advanceTimersByTimeAsync(61 * 60_000);
+        vi.setSystemTime(Date.now() + 61 * 60_000);
         renderChat('c-rt2');
         expect(screen.getByTestId('delivery-failed')).toHaveTextContent(
           /^Not confirmed within an hour/,
         );
         expect(screen.getByTestId('delivery-retry')).toBeInTheDocument();
         const later = (await sendMessage('c-rt2', 'a later one'))!;
-        await vi.advanceTimersByTimeAsync(0);
+        await new Promise((r) => setTimeout(r, 50));
         expect(chatInputs(send).map((e) => e.localId)).not.toContain(later);
-        console.log('BEHIND', document.body.textContent);
         fireEvent.click(screen.getByTestId('delivery-discard'));
         expect(outbox.get('c-rt2', id)).toBeUndefined();
-        await vi.advanceTimersByTimeAsync(0);
-        expect(chatInputs(send).map((e) => e.localId)).toContain(later);
+        await waitFor(() => expect(chatInputs(send).map((e) => e.localId)).toContain(later));
         expect(screen.queryByTestId('delivery-failed')).toBeNull();
       } finally {
         vi.useRealTimers();
