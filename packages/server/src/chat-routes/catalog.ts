@@ -4,8 +4,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
-import { replyForbidden } from '../caller/authority.js';
-import { namesAnotherHost, senderOf } from '../caller/caller.js';
+import { senderOf } from '../caller/caller.js';
 import { authed, called } from '../http/authed.js';
 import { respond, type HostCalls } from './host-call.js';
 import type { ChatRoutesDeps } from './index.js';
@@ -69,7 +68,6 @@ export function registerCatalogRoutes(
         return reply.code(400).send({ error: 'invalid query', issues: q.error.issues });
       }
       const { hostId } = q.data;
-      if (namesAnotherHost(caller, hostId)) return replyForbidden(req, reply);
       const unknownHost = checkRegisteredHost(deps.registry, hostId);
       if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       const result = await requestModels(calls, senderOf(caller), hostId);
@@ -99,7 +97,6 @@ export function registerCatalogRoutes(
         return reply.code(400).send({ error: 'invalid query', issues: q.error.issues });
       }
       const { hostId } = q.data;
-      if (namesAnotherHost(caller, hostId)) return replyForbidden(req, reply);
       const unknownHost = checkRegisteredHost(deps.registry, hostId);
       if (unknownHost) return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       const result = await calls.call(

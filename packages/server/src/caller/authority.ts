@@ -3,7 +3,7 @@
 // route Fastify matched, so an encoded path is judged as the route it reaches.
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { AUTH_CLOSE_REASONS, VOICE_APP_FORBIDDEN, needsPerson } from '@patch/wire';
+import { AUTH_CLOSE_REASONS, VOICE_APP_FORBIDDEN, hostOnlyRefusal, needsPerson } from '@patch/wire';
 import { signedIn } from '../edge/index.js';
 import { handlerTakesHost } from '../http/authed.js';
 import { routeOf } from '../logging.js';
@@ -56,6 +56,11 @@ export function replyForbidden(req: FastifyRequest, reply: FastifyReply): Fastif
   if (isHostSide(caller)) return reply.code(403).send(needsPerson(route));
   if (isVoiceOnly(caller)) return reply.code(403).send(VOICE_APP_FORBIDDEN);
   return reply.code(403).send({ error: 'forbidden' });
+}
+
+/** The refusal of an agent, on a route a person may use from any host's command line. */
+export function replyAgentRefused(req: FastifyRequest, reply: FastifyReply): FastifyReply {
+  return reply.code(403).send(hostOnlyRefusal(routeKey(req.method, routeOf(req))));
 }
 
 /**

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { createHostBlobRelay, registerBlobRoutes } from '../blob-routes.js';
 import { createMediaLinks } from '../media-links.js';
+import { reachGate } from '../reach-gate.js';
 import { loadLinkSecret } from '../artifact-links.js';
 import { registerContextRoutes } from '../context-routes.js';
 import type { ChatMove } from '../chat-rehome.js';
@@ -37,7 +38,9 @@ export function buildChatsArea(
   const { log, registry, idGenerator, chatState, hostLink } = core;
   const { hub, serverQueue, settings, drafts, artifacts } = deps;
   const dropHeld = (chatId: string): void => serverQueue.clear(chatId);
+  const gate = reachGate(chatState, () => settings.current().agentsControlChats);
   registerChatRoutes(app, {
+    gate,
     artifactsDir: artifacts.artifactsDir,
     continueChat: (chatId, surfaceId) => hub.forwardContinue(chatId, surfaceId),
     logger: log.child({ component: 'chat-routes' }),
@@ -119,6 +122,7 @@ export function buildChatsArea(
     registry,
     hostLink,
     roster: core.store.roster,
+    gate,
     records: core.store.records,
     newChatDrafts: drafts.newChatDrafts,
     idGenerator,

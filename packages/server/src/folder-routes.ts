@@ -6,7 +6,7 @@
 // how `GET /api/chats` exposes the ChatState. Live updates still
 // arrive over the WS (`folders.list` / `folders.updated` fan-out).
 //
-// Same surface-JWT gate as the sibling `/api/chats` / `/api/settings` routes.
+// Open to a person and to any host of the account, for any host (spec/10 § Callers).
 // NO FALLBACK — missing/invalid/revoked → 401.
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -16,7 +16,8 @@ import type { Registry } from './registry.js';
 import type { FolderRegistry } from './folder-registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
-import { authed, called } from './http/authed.js';
+import { called } from './http/authed.js';
+import { senderOf } from './caller/caller.js';
 
 export interface FolderRoutesDeps {
   logger: Logger;
@@ -64,12 +65,11 @@ export function registerFolderRoutes(app: FastifyInstance, deps: FolderRoutesDep
     w.resolve(event);
   });
   const handleBrowse = (create: boolean) =>
-    authed(
-      deps.registry,
+    called(
       async (
         req: FastifyRequest<{ Querystring: { dir?: string; hostId?: string } }>,
         reply: FastifyReply,
-        auth,
+        caller,
       ) => {
         // Browsing is addressed to ONE host — the surface must say which, because
         // it is never the surface's own filesystem being browsed (spec/04 §
@@ -99,7 +99,7 @@ export function registerFolderRoutes(app: FastifyInstance, deps: FolderRoutesDep
             resolveP('timeout');
           }, BROWSE_REQUEST_TIMEOUT_MS);
           browsePending.set(requestId, { resolve: resolveP, timeout });
-          deps.hostLink.send(auth.surfaceId, {
+          deps.hostLink.send(senderOf(caller), {
             type: 'patch.folders.browse.request',
             requestId,
             hostId,

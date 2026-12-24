@@ -85,6 +85,7 @@ async function setup(agentsControlChats = false) {
   }).id;
 
   const done: string[] = [];
+  const askedAs: string[] = [];
   const moved: Array<[string, string]> = [];
   let named = stranger;
   let relayRefusal: RemoteRelayError | undefined;
@@ -104,6 +105,7 @@ async function setup(agentsControlChats = false) {
       },
       serverApi: async (call) => {
         done.push(call.path);
+        askedAs.push(call.chatId ?? 'host');
         return { status: 200, body: {} };
       },
       accountsRpc: async (req) => void done.push(req.op),
@@ -133,6 +135,7 @@ async function setup(agentsControlChats = false) {
     theirs,
     ordinary,
     done,
+    askedAs,
     moved,
     closed,
     call,
@@ -165,9 +168,7 @@ describe('a route that changes the host or the account', () => {
     const res = await t.call(chatAuth(t.me), method, url, body);
     expect(res.statusCode).toBe(403);
     expect(res.json().error).toBe('host_only');
-    expect(res.json().message).toMatch(
-      /a person, at the host's own terminal or on a Patch surface/,
-    );
+    expect(res.json().message).toMatch(/a person, at a host's command line or on a Patch surface/);
     expect(t.done).toEqual([]);
   });
 
@@ -207,18 +208,18 @@ describe('resuming, continuing or changing the model of a chat on another host',
     ['resume-now', {}],
     ['continue-turn', {}],
     ['model', { model: 'm' }],
+    ['disable', { disabled: true }],
   ];
 
-  it.each(ACTIONS)('%s is a person’s to ask, whatever a chat reaches', async (action, body) => {
+  // The server holds the chat to what it reaches, as this host does for its own chats.
+  it.each(ACTIONS)('%s goes to the server, naming the chat that asks', async (action, body) => {
     for (const switchOn of [true, false]) {
       const t = await setup(switchOn);
       const res = await t.call(chatAuth(t.me), 'POST', `/chats/elsewhere/${action}`, body);
-      expect(res.statusCode).toBe(403);
-      // With the switch off the chat is refused before it is told whether that chat is here.
-      expect(res.json().error).toBe(switchOn ? 'host_only' : SWITCH_OFF);
-      expect(t.done).toEqual([]);
+      expect(res.statusCode).toBe(200);
       await t.call(HOST, 'POST', `/chats/elsewhere/${action}`, body);
-      expect(t.done).toEqual([`/api/chats/elsewhere/${action}`]);
+      expect(t.done).toEqual([`/api/chats/elsewhere/${action}`, `/api/chats/elsewhere/${action}`]);
+      expect(t.askedAs).toEqual([t.me, 'host']);
       await app?.close();
       t.daemon.shutdown();
     }
@@ -237,25 +238,16 @@ describe('resuming, continuing or changing the model of a chat on another host',
   }
 
   it.each([
-    ['/api/chats/elsewhere/model', 'host_only'],
-    ['/api/chats/elsewhere/model?x=1', 'host_only'],
-    ['/api/chats/a;b/model', 'host_only'],
-    ['/api/chats/elsewhere/%6dodel', 'host_only'],
-    ['/api/%63hats/elsewhere/resume-now', 'host_only'],
-    ['/api/hosts/../chats/elsewhere/continue-turn', 'host_only'],
-    ['/api/hosts/%2e%2e/chats/elsewhere/continue-turn', 'host_only'],
-    ['/api/chats/%zz/model', 'host_only'],
-    ['http://server/api/chats/elsewhere/model', 'host_only'],
     // Each of these is another server's address to `URL`, and some a path on this one to the router.
-    ['a:http://x/api/chats/elsewhere/model', 'invalid_path'],
-    ['http://x/api/chats/elsewhere/model', 'invalid_path'],
-    ['//x/api/chats/elsewhere/model', 'invalid_path'],
-    ['/\\x/api/chats/elsewhere/model', 'invalid_path'],
-  ])('a chat does not get there through the relay either: %s', async (path, error) => {
+    'a:http://x/api/chats/elsewhere/model',
+    'http://x/api/chats/elsewhere/model',
+    '//x/api/chats/elsewhere/model',
+    '/\\x/api/chats/elsewhere/model',
+  ])('the relay sends nothing that names another server: %s', async (path) => {
     const t = await setup(true);
     const res = await t.call(chatAuth(t.me), 'POST', '/server-api', { method: 'POST', path });
-    expect(res.json().error).toBe(error);
-    expect(res.statusCode).toBe(error === 'host_only' ? 403 : 400);
+    expect(res.json().error).toBe('invalid_path');
+    expect(res.statusCode).toBe(400);
     expect(t.done).toEqual([]);
   });
 
@@ -270,6 +262,7 @@ describe('resuming, continuing or changing the model of a chat on another host',
       const res = await t.call(chatAuth(t.me), 'POST', '/server-api', { method: 'POST', path });
       expect(res.statusCode, path).toBe(200);
       expect(t.done, path).toEqual([sent]);
+      expect(t.askedAs.at(-1), path).toBe(t.me);
       expect(await routed(sent), path).toBeNull();
     }
     // The router does run what the relay refuses, so the refusals above are of something real.

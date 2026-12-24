@@ -9,6 +9,7 @@
 import type { RefuseAway } from './host-away-refusal.js';
 import type { Logger } from 'pino';
 import {
+  HOST_CALLER_ID,
   type ChatErrorCode,
   type PatchSendToEvent,
   type PatchSendToResponseEvent,
@@ -245,7 +246,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       (sender !== undefined && sender.hostId !== fromHostId
         ? notYours(event.sourceChatId)
         : undefined) ??
-      (event.hostId !== fromHostId && !gate.switchOn()
+      (event.sourceChatId !== HOST_CALLER_ID && event.hostId !== fromHostId && !gate.switchOn()
         ? switchOff('patch_spawn on another computer')
         : undefined) ??
       reach(event.hostId, `computer ${event.hostId}`) ??
