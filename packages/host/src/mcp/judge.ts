@@ -41,7 +41,7 @@ export function registerJudge(ctx: ToolCtx): void {
         blurb: 'What the chat being judged has running or armed, and what waits on the user.',
       },
       description:
-        'What the working chat has running or armed (agents, watches, wakes) and what is waiting on the user. A wait the agent describes is valid only if it is listed here.',
+        'What the working chat has running or armed (agents, watches, wakes, subscriptions) and what is waiting on the user. A wait the agent describes is valid only if it is listed here.',
       inputSchema: {},
     },
     async () => run(contract.judgeStatus, { query: { chatId: caller.chatId } }),

@@ -10,6 +10,13 @@ export function parseOmitToolsArg(argv: readonly string[]): string[] {
   return (arg?.slice('--omit-tools='.length) ?? '').split(',').filter((n) => n.length > 0);
 }
 
+/** The toolset after `--toolset=` in the server's arguments; undefined when absent, for every tool a chat has. */
+export function parseToolsetArg(argv: readonly string[]): 'judge' | undefined {
+  const toolset = argv.find((a) => a.startsWith('--toolset='))?.slice('--toolset='.length);
+  if (toolset === undefined || toolset === 'judge') return toolset;
+  throw new Error(`patch-tools-server: unknown toolset ${toolset}`);
+}
+
 /** The host's answer to `GET /internal/tool-prompts`: tool name → description; anything else is a bug to surface. */
 export function parseToolPromptOverrides(parsed: unknown): Record<string, string> {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -68,6 +75,7 @@ export async function runPatchToolsServerStdio(): Promise<void> {
     toolPromptOverrides,
     browserTabsOpen: tabs.length > 0,
     omitTools: parseOmitToolsArg(process.argv.slice(2)),
+    toolset: parseToolsetArg(process.argv.slice(2)),
     localKey: currentKey,
     ...(branchId && branchId.length > 0 ? { branchId } : {}),
   });

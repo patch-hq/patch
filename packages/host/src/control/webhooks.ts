@@ -32,6 +32,21 @@ interface PendingSubscribe {
 const isPending = (r: unknown): r is PendingSubscribe =>
   typeof r === 'object' && r !== null && (r as { pending?: unknown }).pending === true;
 
+/** One call to the server's webhooks, its refusal answered as this socket's. */
+export async function callWebhooks(
+  webhooks: WebhooksClient,
+  op: PatchWebhooksOp,
+  chatId: string,
+  args: object,
+): Promise<unknown> {
+  try {
+    return await webhooks.call(op, chatId, args);
+  } catch (err) {
+    if (err instanceof WebhooksError) throw refuse(STATUS[err.code], err.code, err);
+    throw err;
+  }
+}
+
 export function registerWebhooks(app: FastifyInstance, kit: RouteKit, deps: WebhooksDeps): void {
   for (const [op, def] of Object.entries(WEBHOOK_ROUTES) as [
     PatchWebhooksOp,
@@ -39,13 +54,7 @@ export function registerWebhooks(app: FastifyInstance, kit: RouteKit, deps: Webh
   ][]) {
     kit.route(app, def, async ({ body }) => {
       const { chatId, ...args } = body;
-      let result: unknown;
-      try {
-        result = await deps.webhooks.call(op, chatId, args);
-      } catch (err) {
-        if (err instanceof WebhooksError) throw refuse(STATUS[err.code], err.code, err);
-        throw err;
-      }
+      const result = await callWebhooks(deps.webhooks, op, chatId, args);
       // A chat that may not use webhooks yet has asked: the user is shown the question in the chat.
       if (op === 'subscribe' && isPending(result)) {
         const line = {
