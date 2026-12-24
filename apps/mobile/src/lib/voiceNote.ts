@@ -27,7 +27,6 @@
 
 import { AudioModule, RecordingPresets, type AudioRecorder } from 'expo-audio';
 import { Keyboard } from 'react-native';
-import { api } from '../api/rest';
 import { useVoiceStore, type VoiceNoteMode } from '../stores/voiceStore';
 import { useUiStore } from '../stores/uiStore';
 import { useChatStore } from '@patch/client';
@@ -36,6 +35,12 @@ import { ensureDictationReady } from './voiceReadiness';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { startDictationPreview, type DictationPreview } from './dictationPreview';
 import { errorCopy } from '@patch/wire';
+import * as FileSystem from 'expo-file-system/legacy';
+import { randomUUID } from 'expo-crypto';
+import { bytesToSamples, type RecordingMeta } from '@patch/client';
+import { base64ToBytes } from './base64';
+import { recordings } from './recordings';
+import { sendKeptNote, type DictationTarget } from './dictationSession';
 
 let _recording: AudioRecorder | null = null;
 // Live-words leg (spec/07 § Live transcript): an audio session opened alongside
@@ -220,44 +225,63 @@ export async function endVoiceNote(send: boolean): Promise<void> {
     return;
   }
 
-  console.log(`[patch-voice] note uploading clip chatId=${chatId} uri=${uri}`);
+  // The clip is kept on the phone before it is sent, and goes only once the server has it (spec/07 § Nothing
+  // said is lost); the dictation session sends it, and sends it again after a failure or a kill.
+  console.log(`[patch-voice] note keeping clip chatId=${chatId} uri=${uri}`);
+  const meta: RecordingMeta<DictationTarget> = {
+    id: randomUUID(),
+    accountId: recordings.accountId(),
+    startedAt: Date.now(),
+    target: { key: chatId, draft: false, label: 'Voice note' },
+    sendAfter: false,
+    landed: false,
+  };
   try {
-    const { transcript } = await api.voiceNote(chatId, {
-      name: 'voice-note.m4a',
-      source: { uri, mimeType: 'audio/m4a' },
-    });
-    console.log(`[patch-voice] note transcribed + turn submitted`);
-    // Echo the transcribed turn into the chat timeline. The host streams back
-    // ONLY the assistant reply — never a live echo of the user's own input — so
-    // without this the user never sees what they said (the transcript vanished
-    // the instant the overlay closed). Mirrors the composer's optimistic send
-    // (addLocalMessage + localId); the persisted `[voice • mobile]` copy
-    // reconciles against it by content on replay (chatStore.stripVoicePrefix).
-    const text = transcript.trim();
-    if (text) {
-      const localId = `voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const chat = useChatStore.getState();
-      chat.addLocalMessage(chatId, text, localId, undefined, {
-        dedupeAgainstPersisted: true,
-      });
-    }
-    // Leave the overlay up showing what was heard, in full (spec/15 § Voice
-    // states) — the overlay clears itself after a reading pause, or on its
-    // close control. A note that a newer one has already replaced is left
-    // alone. An empty transcript has nothing to show, so it just closes.
-    const st = useVoiceStore.getState();
-    if (st.voiceNoteChatId !== chatId || st.voiceNoteState !== 'sending') return;
-    if (!text) {
-      // Never a silent close: a note that heard nothing says so.
-      useUiStore.getState().pushError(errorCopy.title('nothingHeard'));
-      st.endVoiceNote();
-      return;
-    }
-    st.setVoiceNoteTranscript(text);
-    st.setVoiceNoteState('done');
+    const bytes = base64ToBytes(
+      await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 }),
+    );
+    meta.note = { localId: randomUUID(), chatId, prefix: '', format: 'm4a', bytes: bytes.length };
+    await recordings.store.create(meta);
+    await recordings.store.append(meta.id, bytesToSamples(bytes));
   } catch (e) {
-    useUiStore.getState().pushError(errorCopy.failed('voice note'), { detail: e as Error });
-    console.log(`[patch-voice] note upload FAILED: ${(e as Error).message}`);
+    useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: e as Error });
+    useVoiceStore.getState().endVoiceNote();
+    return;
+  }
+  const sent = await sendKeptNote(meta, {
+    delivered: (transcript) => showDelivered(chatId, transcript),
+    failed: () => useVoiceStore.getState().endVoiceNote(),
+  });
+  if (!sent) {
+    useUiStore.getState().pushError(errorCopy.title('notSent'), {
+      detail: 'Another recording has the microphone; the note is kept and sent after it',
+    });
     useVoiceStore.getState().endVoiceNote();
   }
+}
+
+/** The note was sent: show what was heard, in the chat and in the overlay. */
+function showDelivered(chatId: string, transcript: string): void {
+  const text = transcript.trim();
+  if (text) {
+    const localId = `voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const chat = useChatStore.getState();
+    chat.addLocalMessage(chatId, text, localId, undefined, {
+      dedupeAgainstPersisted: true,
+    });
+  }
+  // Leave the overlay up showing what was heard, in full (spec/15 § Voice
+  // states) — the overlay clears itself after a reading pause, or on its
+  // close control. A note that a newer one has already replaced is left
+  // alone. An empty transcript has nothing to show, so it just closes.
+  const st = useVoiceStore.getState();
+  if (st.voiceNoteChatId !== chatId || st.voiceNoteState !== 'sending') return;
+  if (!text) {
+    // Never a silent close: a note that heard nothing says so.
+    useUiStore.getState().pushError(errorCopy.title('nothingHeard'));
+    st.endVoiceNote();
+    return;
+  }
+  st.setVoiceNoteTranscript(text);
+  st.setVoiceNoteState('done');
 }
