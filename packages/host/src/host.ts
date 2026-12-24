@@ -227,7 +227,6 @@ export function claudeBackendEntry(input: {
   provision?: { state: 'present' | 'installing' | 'absent' | 'failed'; error?: string };
   version: string | null;
   credentialOk: boolean;
-  error?: string | undefined;
 }): HostBackend {
   const provisioning = input.provision?.state;
   const state: HostBackend['state'] =
@@ -241,7 +240,7 @@ export function claudeBackendEntry(input: {
   const error =
     state === 'installing' || state === 'failed' || state === 'absent'
       ? input.provision?.error
-      : input.error;
+      : undefined;
   return {
     id: CLAUDE_BACKEND_ID,
     label: CLAUDE_BACKEND_LABEL,
