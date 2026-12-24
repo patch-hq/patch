@@ -42,7 +42,28 @@ const blocks = (id: string): IDBKeyRange => IDBKeyRange.bound([id, 0], [id, Infi
 // Blocks written so far, per recording: only the page that is recording appends.
 const written = new Map<string, number>();
 
-export const recordingStore: RecordingStore<DictationTarget> = {
+export const recordingStore: RecordingStore<DictationTarget> & {
+  clear(): Promise<void>;
+  all(): Promise<RecordingMeta<DictationTarget>[]>;
+} = {
+  /** Every recording in this browser, whoever's: the account is being left. */
+  async clear() {
+    written.clear();
+    const db = await open();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([META, AUDIO], 'readwrite');
+      tx.objectStore(META).clear();
+      tx.objectStore(AUDIO).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('recording storage failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('recording storage aborted'));
+    });
+  },
+  /** Every recording in this browser, whoever's, oldest first. */
+  async all() {
+    const all = (await run('readonly', (m) => m.getAll())) as RecordingMeta<DictationTarget>[];
+    return all.sort((a, b) => a.startedAt - b.startedAt);
+  },
   async create(meta) {
     written.set(meta.id, 0);
     await run('readwrite', (m) => m.put(meta, meta.id));
@@ -78,8 +99,7 @@ export const recordingStore: RecordingStore<DictationTarget> = {
     });
   },
   async list(accountId) {
-    const all = (await run('readonly', (m) => m.getAll())) as RecordingMeta<DictationTarget>[];
-    return all.filter((m) => m.accountId === accountId).sort((a, b) => a.startedAt - b.startedAt);
+    return (await this.all()).filter((m) => m.accountId === accountId);
   },
   async remove(id) {
     written.delete(id);

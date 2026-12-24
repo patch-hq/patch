@@ -65,7 +65,10 @@ beforeEach(() => {
 });
 
 async function confirmDeactivate(root: Parameters<typeof findHost>[0]): Promise<void> {
-  findHost(root, byTestId('deactivate-surface')).props.onPress();
+  await actAsync(async () => {
+    findHost(root, byTestId('deactivate-surface')).props.onPress();
+    await flush();
+  });
   await actAsync(async () => {
     __getLastAlert()!.buttons!.find((b) => b.text === 'Deactivate')!.onPress!();
     await flush();
@@ -213,10 +216,13 @@ describe('Settings — This device', () => {
     expect(hasText(r.root, 'Log out')).toBe(false);
   });
 
-  it('Deactivate is confirmed first; Cancel does nothing at all', () => {
+  it('Deactivate is confirmed first; Cancel does nothing at all', async () => {
     saveCredential(jwt({ sub: 'a', surface_id: 's-me', surface_kind: 'mobile', label: '' }));
     const r = renderRN(<AccountDevice />);
-    findHost(r.root, byTestId('deactivate-surface')).props.onPress();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('deactivate-surface')).props.onPress();
+      await flush();
+    });
     const alert = __getLastAlert()!;
     expect(alert.title).toBe('Sign this device out?');
     expect(alert.message).toBe(
