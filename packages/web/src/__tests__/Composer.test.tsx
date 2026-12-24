@@ -1914,6 +1914,7 @@ describe('Composer', () => {
           onSend={() => {}}
           previewFactory={preview.factory}
           recorderFactory={async () => rec as unknown as VoiceRecording}
+          transcribeClip={async () => ({ transcript: '' })}
         />,
       );
       const mic = screen.getByTestId('voice-note-btn');
