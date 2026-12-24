@@ -14,7 +14,6 @@
 
 import {
   hostNameOf,
-  jobsCopy,
   submitChange,
   useExperimental,
   useLinkDown,
@@ -74,6 +73,7 @@ import { JOBS_SEARCH_PLACEHOLDER } from '../../src/lib/labels';
 import { getSectionOpen, setSectionOpen } from '../../src/lib/sectionCollapse';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
 import { confirmDestructive, reportFailure } from '../../src/lib/dialogs';
+import { JobChangeNotes } from '../../src/components/JobChangeNotes';
 
 /** A job as this screen needs it — tolerant of whatever shape the server (or
  * an older/newer host relaying one) actually sends, same convention the old
@@ -236,10 +236,7 @@ export default function Jobs(): React.ReactElement {
       message: 'Delete this job? This cannot be undone.',
       action: 'Delete',
       onConfirm: () => {
-        void api
-          .deleteJob(job.id)
-          .then(() => jobsCopy().refresh())
-          .catch((e: Error) => reportFailure('delete', e));
+        void submitChange('job.delete', { id: job.id });
       },
     });
   };
@@ -478,6 +475,7 @@ export default function Jobs(): React.ReactElement {
               </View>
             </View>
           ) : null}
+          <JobChangeNotes />
           <ScrollView contentContainerStyle={{ padding: space.lg }}>
             {loading ? (
               <NotLoaded
@@ -767,7 +765,6 @@ function JobRow({ job: j, actions }: { job: Row; actions: RowActions }): React.R
         </Pressable>
         <Pressable
           onPress={() => actions.remove(j)}
-          disabled={linkDown}
           testID={`job-delete-${j.id}`}
           accessibilityLabel="Delete"
           hitSlop={8}
