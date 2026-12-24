@@ -15,6 +15,7 @@ import type {
 } from '@patch/wire';
 import type { LinkPort } from './linkPort.js';
 import { rows, type FrameTable } from './link/router.js';
+import { deadline } from './deadline.js';
 
 export type AccountChat = PatchListChatsResponseEvent['chats'][number];
 
@@ -55,16 +56,15 @@ export function createServerAsk(deps: ServerAskDeps) {
     return await new Promise<T>((resolve, reject) => {
       const queue = waiters.get(slot) ?? [];
       const onAnswer = (answer: ServerAnswer): void => {
-        clearTimeout(timer);
+        cancel();
         resolve(answer as T);
       };
-      const timer = setTimeout(() => {
+      const cancel = deadline(opts.timeoutMs, () => {
         const idx = queue.indexOf(onAnswer);
         if (idx >= 0) queue.splice(idx, 1);
         if (queue.length === 0 && waiters.get(slot) === queue) waiters.delete(slot);
         reject(new Error(opts.timeoutMessage));
-      }, opts.timeoutMs);
-      timer.unref();
+      });
       queue.push(onAnswer);
       waiters.set(slot, queue);
       deps.send(opts.request);
