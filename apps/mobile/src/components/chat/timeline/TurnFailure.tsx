@@ -45,6 +45,8 @@ export function TurnFailure({
   const colors = useTheme();
   const agent = useChatStore((s) => providerLabelForModel(s.chats[chatId]?.model ?? null));
   const turn = useLiveTurn(chatId, turnSeq, failure.seq);
+  // The failure this Continue is for: a newer one makes a Continue held for the link stale.
+  const failedTurnId = useChatStore((s) => s.chats[chatId]?.chatStatus?.lastEnd?.turnId);
   const live = turn !== undefined;
   const [open, setOpen] = React.useState(false);
   const { headline, note, details } = turnFailureView(failure, agent);
@@ -64,7 +66,12 @@ export function TurnFailure({
                 <Pressable
                   accessibilityRole="button"
                   testID="turn-failure-continue"
-                  onPress={() => changeNow('chat.continue', { chatId })}
+                  onPress={() =>
+                    changeNow('chat.continue', {
+                      chatId,
+                      ...(failedTurnId !== undefined ? { turnId: failedTurnId } : {}),
+                    })
+                  }
                 >
                   <Text style={link}>Continue</Text>
                 </Pressable>

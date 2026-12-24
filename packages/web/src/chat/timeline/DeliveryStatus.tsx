@@ -1,6 +1,8 @@
+import { laneOf } from '@patch/outbox';
 import { Clock } from 'lucide-react';
 import type { JSX } from 'react';
 import {
+  CHANGE_LABELS,
   discardChange,
   outbox,
   sendAgain,
@@ -79,21 +81,6 @@ export function DeliveryLine({
   );
 }
 
-const CHANGE_LABEL: Record<string, string> = {
-  'chat.pin': 'Pin',
-  'chat.rename': 'Rename',
-  'chat.read': 'Mark read',
-  'chat.snooze': 'Snooze',
-  'chat.archive': 'Archive',
-  'chat.delete': 'Delete',
-  'chat.spawn': 'New chat',
-  'job.create': 'New job',
-  'job.patch': 'Job change',
-  'pad.patch': 'Pad change',
-  'view.mark': 'Answer',
-  'view.send': 'Send',
-};
-
 /** Something that did not go: why, and, when the device still holds it, what a person can do about it. */
 export function NotSentLine({
   lane,
@@ -155,11 +142,11 @@ export function NotSentChanges({ lane }: { lane: string }): JSX.Element | null {
       {failed.map((c) => (
         <NotSentLine
           key={c.entry.localId}
-          lane={lane}
+          lane={laneOf(c.entry)}
           localId={c.entry.localId}
           text={c.line}
           detail={c.detail}
-          what={c.entry.kind === 'change' ? CHANGE_LABEL[c.entry.name] : undefined}
+          what={c.entry.kind === 'change' ? CHANGE_LABELS[c.entry.name] : undefined}
         />
       ))}
     </div>

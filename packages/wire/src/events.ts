@@ -1198,15 +1198,18 @@ export const ChangeEvent = z
 export type ChangeEvent = z.infer<typeof ChangeEvent>;
 
 /**
- * The server's answer to a `change`, to the connection that sent it only: `done` is that the server took the
- * change and passed it on as the bare frame would have been; `refused` is that it did not, with `message` why.
+ * The server's answer to a `change`, to the connection that sent it only. `done`: the server took the change and
+ * passed it on as the bare frame would have been. `stale`: what it meant is no longer the case (the turn a Stop named
+ * has ended), so nothing was done and nothing is owed. `later`: the host it is for cannot be reached, so nothing was
+ * done; the surface keeps the change and sends it again when the host is back. `refused`: it was not taken, with
+ * `message` why.
  * Sending the same change again is answered again, and does what the bare frame does when sent twice.
  */
 export const ChangeResultEvent = z
   .object({
     type: z.literal('change.result'),
     id: z.string().min(1),
-    outcome: z.enum(['done', 'refused']),
+    outcome: z.enum(['done', 'stale', 'later', 'refused']),
     message: z.string().optional(),
   })
   .strict();
@@ -1737,6 +1740,8 @@ const chatStatusFields = {
   state: z.string().min(1),
   /** ms-epoch the chat entered this state. */
   since: z.number().int().nonnegative(),
+  /** The turn running now, while one is: what a Stop names, so a late one cannot end a later turn. */
+  turnId: z.string().min(1).optional(),
   /** Why: the limit's scope, the failure's code, `session_gone`. */
   reason: z.string().min(1).optional(),
   /**
@@ -5435,6 +5440,8 @@ export const ChatContinueRequestEvent = z
   .object({
     type: z.literal('chat.continue_request'),
     chatId: z.string().min(1),
+    /** The turn whose failure the person saw (`chatStatus.lastEnd.turnId`); a newer failure makes this one stale. Never passed to the host. */
+    turnId: z.string().min(1).optional(),
   })
   .strict();
 export type ChatContinueRequestEvent = z.infer<typeof ChatContinueRequestEvent>;
@@ -5497,6 +5504,12 @@ export const ChatStopRequestEvent = z
      * chat's active branch — today's behaviour, unchanged.
      */
     branchId: z.string().min(1).optional(),
+    /**
+     * The turn the person was looking at when they pressed Stop (`chatStatus.turnId`). The server
+     * stops only if that turn is still the one running, and answers a change `stale` otherwise;
+     * it never passes this on to the host. Absent from an older surface: Stop ends what is running.
+     */
+    turnId: z.string().min(1).optional(),
   })
   .strict();
 export type ChatStopRequestEvent = z.infer<typeof ChatStopRequestEvent>;

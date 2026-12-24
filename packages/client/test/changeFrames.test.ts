@@ -68,6 +68,31 @@ describe('a frame sent as a change', () => {
     );
   });
 
+  it('is done when the server says what it meant is no longer the case', async () => {
+    const sent = changeFrames.send('ch1', stop, signal);
+    await settle();
+    changeFrames.result({ type: 'change.result', id: 'ch1', outcome: 'stale' });
+    await sent;
+  });
+
+  it('is held for its host when the server could not reach it, and sent again under the same id', async () => {
+    const sent = changeFrames.send('ch1', stop, signal).catch((e: unknown) => e);
+    await settle();
+    changeFrames.result({ type: 'change.result', id: 'ch1', outcome: 'later' });
+    expect(await sent).toBeInstanceOf(TryLater);
+    const again = changeFrames.send('ch1', stop, signal);
+    await settle();
+    expect(wire.sent.map((e) => (e as { id?: string }).id)).toEqual(['ch1', 'ch1']);
+    changeFrames.result({ type: 'change.result', id: 'ch1', outcome: 'done' });
+    await again;
+  });
+
+  it('sends a server that does not take changes the bare frame, without the turn it names', async () => {
+    changeFrames.takesChanges(false);
+    await changeFrames.send('ch1', { ...stop, turnId: 't1' }, signal);
+    expect(wire.sent).toEqual([stop]);
+  });
+
   it('goes bare to a server that does not take changes, and is done once sent', async () => {
     changeFrames.takesChanges(false);
     await changeFrames.send('ch1', stop, signal);
@@ -172,5 +197,26 @@ describe('a change nobody waits on', () => {
     stopBranch('c1', 'b1');
     await vi.waitFor(() => expect(toasts.errors).toHaveLength(1));
     store.mockRestore();
+  });
+});
+
+describe('a change for a host that is away', () => {
+  it('stays in the outbox, not failed, until the host is back, then goes again and is done', async () => {
+    const id = await submitChange('chat.model', { chatId: 'c1', model: 'm' });
+    await settle();
+    expect(wire.sent).toHaveLength(1);
+    changeFrames.result({ type: 'change.result', id, outcome: 'later' });
+    await settle();
+    const held = outbox.list().find((e) => e.localId === id);
+    expect(held).toBeDefined();
+    expect(held?.failure).toBeUndefined();
+    expect(wire.sent).toHaveLength(1);
+    outbox.hostReturned(() => true);
+    await settle();
+    expect(wire.sent).toHaveLength(2);
+    expect(wire.sent[1]).toEqual(wire.sent[0]);
+    changeFrames.result({ type: 'change.result', id, outcome: 'done' });
+    await settle();
+    expect(outbox.list().map((e) => e.localId)).not.toContain(id);
   });
 });

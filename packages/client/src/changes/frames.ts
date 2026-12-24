@@ -27,7 +27,9 @@ export const changeFrames = {
     await untilConnected(signal);
     try {
       if (!serverTakesChanges) {
-        deliveryPlatform().send(event);
+        // An older server reads no `turnId`, and refuses a frame that carries one.
+        const { turnId: _turn, ...bare } = event as WireEvent & { turnId?: string };
+        deliveryPlatform().send(bare as WireEvent);
         return;
       }
       const answered = new Promise<void>((done, fail) => {
@@ -55,7 +57,9 @@ export const changeFrames = {
     const waiter = waiting.get(event.id);
     if (!waiter) return;
     waiting.delete(event.id);
-    if (event.outcome === 'done') waiter.done();
+    // `stale` is that what the change meant has already come about or passed: nothing is owed.
+    if (event.outcome === 'done' || event.outcome === 'stale') waiter.done();
+    else if (event.outcome === 'later') waiter.fail(new TryLater('host'));
     else waiter.fail(new Error(event.message));
   },
 

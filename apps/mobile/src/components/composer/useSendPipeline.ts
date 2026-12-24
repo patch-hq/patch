@@ -370,7 +370,10 @@ export function useSendPipeline({
     stop(): void {
       const go = (): void => {
         pendingSend.clear();
-        submitChange('chat.stop', { chatId }).catch((e: unknown) =>
+        submitChange('chat.stop', {
+          chatId,
+          ...(row?.chatStatus?.turnId !== undefined ? { turnId: row.chatStatus.turnId } : {}),
+        }).catch((e: unknown) =>
           useUiStore.getState().pushError(errorCopy.failed('stop'), { detail: e as Error }),
         );
       };

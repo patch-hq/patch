@@ -52,6 +52,8 @@ const handlers: Handlers = {
   },
 
   'chat.queue_refused'(d, e) {
+    // Run-next on a message that has started or is gone is what the person wanted or moot, and so is removing one that is gone.
+    if (e.action === 'promote' || (e.action === 'unqueue' && e.reason === 'unknown')) return;
     d.queueRefusal = {
       chatId: e.chatId,
       localId: e.localId,

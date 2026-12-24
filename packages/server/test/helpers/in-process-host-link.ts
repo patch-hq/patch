@@ -107,7 +107,11 @@ export class InProcessHostLink implements HostLink {
     this.inbox = inbox;
   }
 
+  /** Test helper: false makes the link answer, as a real one does for a host that is not linked, that nothing went. */
+  reachable = true;
+
   send(surfaceId: string, event: WireEvent): boolean {
+    if (!this.reachable) return false;
     this.sent.push({ surfaceId, event });
     if (this.inbox && isInboxEvent(event))
       this.inbox.append(this.attachedHostId ?? 'd1', surfaceId, event);

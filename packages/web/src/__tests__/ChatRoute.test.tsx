@@ -13,6 +13,7 @@ import * as copyImage from '../lib/copyImage.js';
 import { useUiStore } from '../stores/uiStore.js';
 import {
   type ChatEventEntry,
+  changeFrames,
   chatPlatform,
   markDictatedSend,
   observeDelivery,
@@ -1928,6 +1929,34 @@ describe('ChatRoute regression', () => {
     );
   });
 
+  it('Stop names the turn the person was looking at', async () => {
+    const send = vi.fn();
+    changeFrames.takesChanges(true);
+    seedChat('c-stop-turn', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
+    useChatStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        ['c-stop-turn']: {
+          ...s.chats['c-stop-turn']!,
+          chatStatus: { state: 'running', since: 0, turnId: 't9' },
+        },
+      },
+    }));
+    renderChatSending('c-stop-turn', { send, requestHistory() {} } as unknown as Parameters<
+      typeof ChatRoute
+    >[0]['ws']);
+    fireEvent.click(screen.getByTestId('stop-btn'));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'change',
+          event: { type: 'chat.stop_request', chatId: 'c-stop-turn', turnId: 't9' },
+        }),
+      ),
+    );
+    changeFrames.takesChanges(false);
+  });
+
   it('Stop asks first when sub-agents are running, and only sends once confirmed', async () => {
     const send = vi.fn();
     seedChat('c-stop-agents', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
@@ -2013,6 +2042,9 @@ describe('ChatRoute regression', () => {
         outbox.list().find((e) => e.kind === 'change' && e.name === 'chat.stop'),
       ).toMatchObject({ failure: { stage: 'send' } }),
     );
+    // Where it was pressed: the chat says it was not sent, with what to do about it.
+    expect(await screen.findByTestId('not-sent-changes')).toHaveTextContent('Stop ·');
+    expect(screen.getByTestId('delivery-retry')).toBeInTheDocument();
   });
 
   it('removes a queued (type-ahead) turn via its × affordance and fires chat.unqueue_request', async () => {
@@ -2115,6 +2147,9 @@ describe('ChatRoute regression', () => {
         outbox.list().find((e) => e.kind === 'change' && e.name === 'chat.unqueue'),
       ).toMatchObject({ failure: { stage: 'send' } }),
     );
+    // Where it was pressed: the chat says it was not sent, with what to do about it.
+    expect(await screen.findByTestId('not-sent-changes')).toHaveTextContent('Remove ·');
+    expect(screen.getByTestId('delivery-retry')).toBeInTheDocument();
   });
 
   // spec/04 ## Message queueing § Promote — the ↑ affordance on a queued turn.
@@ -2227,6 +2262,9 @@ describe('ChatRoute regression', () => {
         outbox.list().find((e) => e.kind === 'change' && e.name === 'chat.promote'),
       ).toMatchObject({ failure: { stage: 'send' } }),
     );
+    // Where it was pressed: the chat says it was not sent, with what to do about it.
+    expect(await screen.findByTestId('not-sent-changes')).toHaveTextContent('Run next ·');
+    expect(screen.getByTestId('delivery-retry')).toBeInTheDocument();
   });
 
   // spec/04 ## Message queueing — sending never interrupts. 2026-09-29: every

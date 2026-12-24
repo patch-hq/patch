@@ -43,16 +43,14 @@ export const changeKinds = {
     replaces: true,
     send: (b, signal, id) => frame(id, { type: 'chat.effort_request', ...b }, signal),
   }),
-  /** Stop is in a lane of its own, so a message stuck ahead of it never holds it back. */
-  'chat.stop': kind<{ chatId: string; branchId?: string }>({
+  /**
+   * Stop is in a lane of its own, so a message stuck ahead of it never holds it back. It names the turn the person
+   * saw (`turnId`), so one held across a drop can only end that turn.
+   */
+  'chat.stop': kind<{ chatId: string; branchId?: string; turnId?: string }>({
     lane: (b) => `${b.chatId}/stop`,
     replaces: true,
-    send: ({ chatId, branchId }, signal, id) =>
-      frame(
-        id,
-        { type: 'chat.stop_request', chatId, ...(branchId !== undefined ? { branchId } : {}) },
-        signal,
-      ),
+    send: (b, signal, id) => frame(id, { type: 'chat.stop_request', ...b }, signal),
   }),
   /** What a person picked for the chat's next turn: the latest pick is the one that counts. */
   'chat.model': kind<Omit<ChatModelRequestEvent, 'type'>>({
@@ -71,7 +69,7 @@ export const changeKinds = {
     send: (b, signal, id) => frame(id, { type: 'chat.account_request', ...b }, signal),
   }),
   /** Continue re-runs a cut-off turn; in a lane of its own, since it is not another message. */
-  'chat.continue': kind<{ chatId: string }>({
+  'chat.continue': kind<{ chatId: string; turnId?: string }>({
     lane: (b) => `${b.chatId}/continue`,
     replaces: true,
     send: (b, signal, id) => frame(id, { type: 'chat.continue_request', ...b }, signal),

@@ -17,7 +17,10 @@ import { feedFrames, refollowVoiceApp, type FeedFrameDeps } from './feed.js';
 import { hostFrames, type HostFrameDeps } from './hosts.js';
 import { storeFrames, type StoreFrameDeps } from './stores.js';
 import { surfaceFrames, type SurfaceFrameDeps } from './surface.js';
-import { sendControlError, type FrameTable, type Handler } from './table.js';
+import { sendControlError, type FrameTable, type Handler, type Verdict } from './table.js';
+
+/** How a frame came out: taken, or why it was not. */
+type Answer = Verdict | { refused: string } | null;
 
 export type SurfaceFramesDeps = SurfaceFrameDeps &
   ChatFrameDeps &
@@ -58,20 +61,24 @@ export class SurfaceFrames {
   };
 
   readonly handle = (conn: ConnectedSurface, event: WireEvent, log: Logger): void => {
-    void this.run(conn, event, log).then((refusal) => {
+    void this.run(conn, event, log).then((answer) => {
       if (event.type !== 'change') return;
       conn.socket.send(
         encode({
           type: 'change.result',
           id: event.id,
-          ...(refusal === null ? { outcome: 'done' } : { outcome: 'refused', message: refusal }),
+          ...(answer === null
+            ? { outcome: 'done' }
+            : typeof answer === 'string'
+              ? { outcome: answer }
+              : { outcome: 'refused', message: answer.refused }),
         }),
       );
     });
   };
 
-  /** Handles one frame; resolves with why it was refused, or null when it was taken. Nothing throws out of it. */
-  private async run(conn: ConnectedSurface, event: WireEvent, log: Logger): Promise<string | null> {
+  /** Handles one frame; resolves with how it came out. Nothing throws out of it. */
+  private async run(conn: ConnectedSurface, event: WireEvent, log: Logger): Promise<Answer> {
     try {
       return await this.dispatch(conn, event, log);
     } catch (err) {
@@ -79,7 +86,7 @@ export class SurfaceFrames {
         { err, type: event.type, surfaceId: conn.surfaceId },
         'ws: handling a surface frame failed',
       );
-      return `${event.type} failed on the server`;
+      return { refused: `${event.type} failed on the server` };
     }
   }
 
@@ -88,19 +95,15 @@ export class SurfaceFrames {
     conn: ConnectedSurface,
     event: Extract<WireEvent, { type: 'change' }>,
     log: Logger,
-  ): Promise<string | null> {
+  ): Promise<Answer> {
     const inner = WireEvent.safeParse(event.event);
     if (!inner.success || inner.data.type === 'change' || !sentBy('surface', inner.data.type)) {
-      return `not a frame this server takes: ${event.event.type}`;
+      return { refused: `not a frame this server takes: ${event.event.type}` };
     }
     return this.run(conn, inner.data, log);
   }
 
-  private async dispatch(
-    conn: ConnectedSurface,
-    event: WireEvent,
-    log: Logger,
-  ): Promise<string | null> {
+  private async dispatch(conn: ConnectedSurface, event: WireEvent, log: Logger): Promise<Answer> {
     if (event.type === 'change') return this.change(conn, event, log);
     const slog = log.child({
       accountId: conn.accountId,
@@ -118,7 +121,7 @@ export class SurfaceFrames {
         VOICE_APP_FORBIDDEN.message,
         'chatId' in event && typeof event.chatId === 'string' ? event.chatId : 'pending-spawn',
       );
-      return VOICE_APP_FORBIDDEN.message;
+      return { refused: VOICE_APP_FORBIDDEN.message };
     }
 
     // A frame that names a host this account has not registered is refused before
@@ -146,23 +149,25 @@ export class SurfaceFrames {
           },
         }),
       );
-      return `no host registered with hostId: ${addressed}`;
+      return { refused: `no host registered with hostId: ${addressed}` };
     }
 
     if (!sentBy('surface', event.type)) {
       slog.warn({ type: event.type }, 'rejecting surface→server frame of disallowed type');
       serverClose(conn.socket, CLOSE_MALFORMED_FRAME, 'frame type not valid surface→server');
-      return 'frame type not valid surface→server';
+      return { refused: 'frame type not valid surface→server' };
     }
     const handler = this.handlers.get(event.type);
     if (!handler) throw new Error(`no handler for surface frame type ${event.type}`);
-    const run = (): Promise<void> => Promise.resolve(handler(event as never, conn, slog));
+    const run = async (): Promise<Verdict | void> => handler(event as never, conn, slog);
     // Handlers read the chat's row (its host, its status) synchronously. A registered chat the server has
     // not loaded yet (after a restart) is loaded first, in arrival order: the row's own write lane serialises
     // the read, so frames for one chat keep their order.
     const chatId = 'chatId' in event && typeof event.chatId === 'string' ? event.chatId : undefined;
-    if (chatId === undefined || this.deps.chatState.held(chatId) !== undefined) await run();
-    else await this.deps.chatState.open(chatId).then(run);
-    return null;
+    const verdict =
+      chatId === undefined || this.deps.chatState.held(chatId) !== undefined
+        ? await run()
+        : await this.deps.chatState.open(chatId).then(run);
+    return verdict ?? null;
   }
 }

@@ -18,6 +18,7 @@ import {
 } from '@patch/client';
 import { useChatStatus } from '../chat/useChatStatus.js';
 import { AgentRow } from '../components/AgentRow.js';
+import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
 import { ChatBar } from '../components/ChatBar.js';
 import { SubscribedRows } from '../chat/SubscribedRows.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
@@ -170,9 +171,10 @@ function ChatPane({
     ) {
       return;
     }
-    submitChange('chat.stop', { chatId }).catch((err: unknown) =>
-      pushError(errorCopy.failed('stop'), { detail: err as Error }),
-    );
+    submitChange('chat.stop', {
+      chatId,
+      ...(row.chatStatus?.turnId !== undefined ? { turnId: row.chatStatus.turnId } : {}),
+    }).catch((err: unknown) => pushError(errorCopy.failed('stop'), { detail: err as Error }));
   }
 
   const rowsState = rowsStateOf(timeline);
@@ -316,6 +318,7 @@ function ChatPane({
               ) : null}
               <ChatDecisionCards chatId={chatId} decisions={row.decisions} />
               <AgentRow agents={status.agents} />
+              <NotSentChanges lane={chatId} />
               <Composer
                 key={chatId}
                 chatId={chatId}
