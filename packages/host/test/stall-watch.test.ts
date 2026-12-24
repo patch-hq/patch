@@ -31,7 +31,24 @@ function start(opts: { stuckMs?: number; maxCaptureMs?: number } = {}) {
   watch = logStalls(logger, { stuckMs: 200, ...opts });
   pulse = setInterval(() => watch!.beat(), 50);
 }
-afterEach(() => {
+function expectBlocked(
+  stall: {
+    blocked: boolean;
+    unresponsiveMs: number;
+    samples: number;
+    busiest: unknown[];
+    hottest: unknown[];
+  },
+  atLeastMs: number,
+) {
+  expect(stall.blocked).toBe(true);
+  expect(stall.unresponsiveMs).toBeGreaterThanOrEqual(atLeastMs);
+  expect(stall.busiest).toEqual([]);
+  expect(stall.hottest).toEqual([]);
+}
+
+afterEach((ctx) => {
+  show(ctx.task.name);
   clearInterval(pulse);
   watch?.stop();
 });
@@ -59,28 +76,30 @@ describe('a stalled main thread names what it was doing', () => {
     expect(logged()).toContain('hashItSynchronously');
     expect(logged()).toContain('pbkdf2Sync');
     expect(report.stall.stuckMs).toBeGreaterThanOrEqual(200);
-    show('native computation');
   });
 
-  it('says a thread blocked in the kernel is not running JavaScript, and names nothing', async () => {
-    // A synchronous wait on a child, a disk or a lock gives the sampler nothing to take: that, not a name, is what the report says.
+  it('says a thread blocked in the kernel could not be profiled, and names nothing', async () => {
+    // The profiler is started by the main thread, which is inside one native call: it answers only when the call
+    // returns, so nothing of the stall is sampled (Linux and macOS alike; what a profile would then show ran
+    // after the stall, in unrelated code, and must not be reported as the cause).
     start();
     await new Promise((r) => setTimeout(r, 150));
     blockOnASynchronousChild(1.8);
     await reported();
     const report = JSON.parse(lines.find((l) => l.includes('what the main thread was doing'))!);
-    show('child wait');
+    expectBlocked(report.stall, 1000);
   });
 
-  it('exploring: Atomics.wait', async () => {
+  it('names the function waiting in Atomics.wait, which the profiler can interrupt', async () => {
     start();
     await new Promise((r) => setTimeout(r, 150));
     blockOnAnAtomicsWait(1800);
     await reported();
-    show('atomics wait');
+    expect(logged()).toContain('blockOnAnAtomicsWait');
+    expect(JSON.parse(lines[0]!).stall.blocked).toBe(false);
   });
 
-  it('exploring: a read blocked on a named pipe', async () => {
+  it('says a read blocked on a named pipe could not be profiled', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'stall-fifo-'));
     const fifo = join(dir, 'pipe');
     execFileSync('mkfifo', [fifo]);
@@ -90,7 +109,8 @@ describe('a stalled main thread names what it was doing', () => {
     await new Promise((r) => setTimeout(r, 150));
     blockOnASynchronousRead(fifo);
     await reported();
-    show('blocked read');
+    const report = JSON.parse(lines.find((l) => l.includes('what the main thread was doing'))!);
+    expectBlocked(report.stall, 1000);
     writer.kill();
     rmSync(dir, { recursive: true, force: true });
   });
