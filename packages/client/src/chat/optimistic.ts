@@ -38,10 +38,10 @@ export interface OptimisticActions {
   /** Fill the bubble with the transcript; an empty transcript removes it. */
   resolveTranscription(chatId: string, localId: string, transcript: string): void;
   cancelTranscription(chatId: string, localId: string): void;
-  /** Retry in place: open a pending attempt on the turn whose original seq this is. */
-  beginRetryAttempt(chatId: string, retryOfSeq: number): void;
-  /** The retry never reached the host: drop the pending attempt it opened. */
-  cancelRetryAttempt(chatId: string, retryOfSeq: number): void;
+  /** Retry in place: open a pending attempt, holding the retry's `localId`, on the turn whose original seq this is. */
+  beginRetryAttempt(chatId: string, retryOfSeq: number, localId: string): void;
+  /** The retry ended without an attempt in the record: drop the pending attempt that holds `localId`. */
+  cancelRetryAttempt(chatId: string, localId: string): void;
 }
 
 /** The user turn a retry of `retryOfSeq` folds into: its own seq, or one of its earlier attempts. */
@@ -164,23 +164,23 @@ export function optimisticActions(
       patchEntry(chatId, localId, () => null);
     },
 
-    beginRetryAttempt(chatId, retryOfSeq) {
+    beginRetryAttempt(chatId, retryOfSeq, localId) {
       edit(chatId, (rows) => {
         const anchor = retryAnchor(rows, retryOfSeq);
         const prior = anchor?.attempts ?? [{ seq: anchor?.seq ?? retryOfSeq }];
         if (!anchor || prior[prior.length - 1]!.pending) return rows;
         return editEntry(rows, anchor.key, (e) => ({
           ...e,
-          attempts: [...prior, { seq: Number.MAX_SAFE_INTEGER, pending: true }],
+          attempts: [...prior, { seq: Number.MAX_SAFE_INTEGER, pending: true, localId }],
         }));
       });
     },
 
-    cancelRetryAttempt(chatId, retryOfSeq) {
+    cancelRetryAttempt(chatId, localId) {
       edit(chatId, (rows) => {
-        const anchor = retryAnchor(rows, retryOfSeq);
+        const anchor = rows.live.find((e) => e.attempts?.at(-1)?.localId === localId);
         const attempts = anchor?.attempts;
-        if (!anchor || !attempts || !attempts[attempts.length - 1]!.pending) return rows;
+        if (!anchor || !attempts) return rows;
         const kept = attempts.slice(0, -1);
         return editEntry(rows, anchor.key, ({ attempts: _drop, ...rest }) =>
           kept.length > 1 ? { ...rest, attempts: kept } : rest,

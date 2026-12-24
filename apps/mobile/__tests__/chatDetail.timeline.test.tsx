@@ -552,8 +552,8 @@ describe('copying message text (spec/15 § Chat detail — Copying message text)
 });
 
 describe('Retry on a sent message (spec/12 § Retry in place)', () => {
-  it('long-press offers Retry on any sent user message, and it runs the turn again under one id per press', async () => {
-    const enqueue = vi.spyOn(outbox, 'enqueue').mockResolvedValue('retry-1-1');
+  it('long-press offers Retry on any sent user message, and it runs the turn again as a new retry', async () => {
+    const enqueue = vi.spyOn(outbox, 'enqueue').mockResolvedValue('r1');
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'c1',
@@ -569,7 +569,7 @@ describe('Retry on a sent message (spec/12 § Retry in place)', () => {
     });
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ chatId: 'c1', text: 'ask', retryOfSeq: 1 }),
-      'retry-1-1',
+      undefined,
     );
     enqueue.mockRestore();
   });

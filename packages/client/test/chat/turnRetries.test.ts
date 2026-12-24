@@ -277,7 +277,7 @@ describe('chatStore — a pending retry attempt', () => {
   it('is replaced, not added to, when the host echoes the retry', () => {
     spawn();
     originalTurn();
-    useChatStore.getState().beginRetryAttempt('c1', 2);
+    useChatStore.getState().beginRetryAttempt('c1', 2, 'r1');
     expect(userBubbles()[0]!.attempts).toHaveLength(2);
     resend(7, 2);
     expect(userBubbles()[0]!.attempts!.map((a) => a.seq)).toEqual([2, 7]);
@@ -286,18 +286,18 @@ describe('chatStore — a pending retry attempt', () => {
   it('is dropped when the retry never reached the host', () => {
     spawn();
     originalTurn();
-    useChatStore.getState().beginRetryAttempt('c1', 2);
-    useChatStore.getState().cancelRetryAttempt('c1', 2);
+    useChatStore.getState().beginRetryAttempt('c1', 2, 'r1');
+    useChatStore.getState().cancelRetryAttempt('c1', 'r1');
     expect(userBubbles()[0]!.attempts).toBeUndefined();
   });
 
   it('is dropped on its own when earlier retries were echoed', () => {
     spawn();
     originalTurn();
-    useChatStore.getState().beginRetryAttempt('c1', 2);
+    useChatStore.getState().beginRetryAttempt('c1', 2, 'r1');
     resend(7, 2);
-    useChatStore.getState().beginRetryAttempt('c1', 2);
-    useChatStore.getState().cancelRetryAttempt('c1', 2);
+    useChatStore.getState().beginRetryAttempt('c1', 2, 'r1');
+    useChatStore.getState().cancelRetryAttempt('c1', 'r1');
     expect(userBubbles()[0]!.attempts!.map((a) => a.seq)).toEqual([2, 7]);
   });
 });

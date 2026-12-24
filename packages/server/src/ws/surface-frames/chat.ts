@@ -48,30 +48,38 @@ export interface ChatFrameDeps {
 
 /** Everything a surface says about one chat that goes on to its host. */
 export function chatFrames(deps: ChatFrameDeps): FrameTable {
-  /** A message the server could not write down was not accepted: the sender is told which one. */
+  /** A message the handler does not accept is answered to the sender, naming it. */
+  const refuseInput = (
+    conn: ConnectedSurface,
+    event: { chatId?: string; localId?: string },
+    code: 'input_not_saved' | 'speaker_not_trusted',
+    message: string,
+  ): void => {
+    if (event.chatId === undefined) return;
+    deps.connections.sendToSurface(conn.surfaceId, {
+      type: 'chat.error',
+      chatId: event.chatId,
+      error: { code, message },
+      ...(event.localId !== undefined ? { rejectedLocalId: event.localId } : {}),
+    });
+  };
+
   const refuseUnsaved = (
     conn: ConnectedSurface,
-    event: { type: string; chatId?: string },
+    event: { type: string; chatId?: string; localId?: string },
     err: Error,
     log: Logger,
   ): void => {
-    const { chatId } = event;
     log.error(
-      { chatId, type: event.type, err: err.message },
+      { chatId: event.chatId, type: event.type, err: err.message },
       'could not save a message for the host; refusing it',
     );
-    if (chatId === undefined) return;
-    deps.connections.sendToSurface(conn.surfaceId, {
-      type: 'chat.error',
-      chatId,
-      error: {
-        code: 'input_not_saved',
-        message: 'The server could not save your message, so it was not sent. Try again.',
-      },
-      ...('localId' in event && typeof event.localId === 'string'
-        ? { rejectedLocalId: event.localId }
-        : {}),
-    });
+    refuseInput(
+      conn,
+      event,
+      'input_not_saved',
+      'The server could not save your message, so it was not sent. Try again.',
+    );
   };
 
   /**
@@ -176,11 +184,7 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       // speaking), so those words are the owner's only where the owner said the screen trusts them.
       const overheard = event.spoken === true && conn.surfaceKind === 'screen';
       if (overheard && !deps.voiceTrustedDevices().includes(conn.surfaceId)) {
-        deps.connections.sendToSurface(conn.surfaceId, {
-          type: 'chat.error',
-          chatId: event.chatId,
-          error: { code: 'speaker_not_trusted', message: ONE_WAY_UNTRUSTED },
-        });
+        refuseInput(conn, event, 'speaker_not_trusted', ONE_WAY_UNTRUSTED);
         return;
       }
       // A message sent is a draft done, whichever surface sent it. Only while the

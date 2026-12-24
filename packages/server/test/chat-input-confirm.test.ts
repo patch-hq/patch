@@ -5,7 +5,12 @@ import { chatFrames, type ChatFrameDeps } from '../src/ws/surface-frames/chat.js
 
 type Input = Extract<WireEvent, { type: 'chat.input' }>;
 
-function send(opts: { enqueue?: () => boolean; hostSend?: () => boolean }) {
+function send(opts: {
+  enqueue?: () => boolean;
+  hostSend?: () => boolean;
+  extra?: Record<string, unknown>;
+  surfaceKind?: string;
+}) {
   const ack = vi.fn();
   const hostSend = vi.fn(opts.hostSend ?? (() => true));
   const sendToSurface = vi.fn();
@@ -14,10 +19,21 @@ function send(opts: { enqueue?: () => boolean; hostSend?: () => boolean }) {
     onUserInput: vi.fn(async () => {}),
     serverQueue: { enqueue: opts.enqueue ?? (() => false), ack },
     connections: { sendToSurface },
+    voiceTrustedDevices: () => [],
   } as unknown as ChatFrameDeps;
   const handler = chatFrames(deps)['chat.input'] as (e: Input, c: unknown, l: unknown) => void;
-  const event = { type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'L1' } as Input;
-  handler(event, { surfaceId: 's1', watchedChats: new Set<string>() }, { error: vi.fn() });
+  const event = {
+    type: 'chat.input',
+    chatId: 'c1',
+    message: 'hi',
+    localId: 'L1',
+    ...opts.extra,
+  } as Input;
+  handler(
+    event,
+    { surfaceId: 's1', surfaceKind: opts.surfaceKind, watchedChats: new Set<string>() },
+    { error: vi.fn() },
+  );
   return {
     ack,
     hostSend,
@@ -73,6 +89,22 @@ describe('confirming a message', () => {
       expect.objectContaining({
         rejectedLocalId: 'L1',
         error: expect.objectContaining({ code: 'input_not_saved' }),
+      }),
+    );
+  });
+
+  it('refuses by name words overheard by a screen that is not trusted', () => {
+    const { ack, hostSend, sendToSurface } = send({
+      extra: { spoken: true },
+      surfaceKind: 'screen',
+    });
+    expect(hostSend).not.toHaveBeenCalled();
+    expect(ack).not.toHaveBeenCalled();
+    expect(sendToSurface).toHaveBeenCalledWith(
+      's1',
+      expect.objectContaining({
+        rejectedLocalId: 'L1',
+        error: expect.objectContaining({ code: 'speaker_not_trusted' }),
       }),
     );
   });

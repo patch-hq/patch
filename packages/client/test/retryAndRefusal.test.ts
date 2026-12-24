@@ -38,7 +38,7 @@ describe('Retry on a message that was sent', () => {
         type: 'chat.input',
         chatId: 'c1',
         message: 'again',
-        localId: 'retry-4-1',
+        localId: expect.any(String),
         retryOfSeq: 4,
         attachments: [ref],
       },
@@ -48,24 +48,27 @@ describe('Retry on a message that was sent', () => {
   const row = () => useChatStore.getState().timelines['c1']!.find((e) => e.seq === 4)!;
   const pendingAttempts = () => (row().attempts ?? []).filter((a) => a.pending).length;
   const user = () =>
-    useChatStore
-      .getState()
-      .applyEvents([
-        {
-          type: 'chat.message',
-          chatId: 'c1',
-          role: 'user',
-          content: 'again',
-          seq: 4,
-          createdAt: 1,
-        } as never,
-      ]);
+    useChatStore.getState().applyEvents([
+      {
+        type: 'chat.message',
+        chatId: 'c1',
+        role: 'user',
+        content: 'again',
+        seq: 4,
+        createdAt: 1,
+      } as never,
+    ]);
+
+  const ids = () => (wire.sent as Array<{ localId: string }>).map((e) => e.localId);
+  const ack = (localId: string) =>
+    observeDelivery({ type: 'chat.input_ack', chatId: 'c1', localId } as WireEvent);
 
   it('is one turn however often it is pressed before the server answers, reading the live row each time', async () => {
     user();
     for (let i = 0; i < 5; i++) await retryTurn('c1', row());
     await settle();
-    expect(outbox.turns().map((e) => e.localId)).toEqual(['retry-4-1']);
+    expect(outbox.turns()).toHaveLength(1);
+    expect(new Set(ids()).size).toBe(1);
     expect(pendingAttempts()).toBe(1);
   });
 
@@ -73,51 +76,93 @@ describe('Retry on a message that was sent', () => {
     user();
     await retryTurn('c1', row());
     await settle();
-    observeDelivery({ type: 'chat.input_ack', chatId: 'c1', localId: 'retry-4-1' } as WireEvent);
+    const [id] = ids();
+    ack(id!);
     expect(outbox.turns()).toEqual([]);
     await retryTurn('c1', row());
     await settle();
-    expect((wire.sent as Array<{ localId: string }>).map((e) => e.localId)).toEqual([
-      'retry-4-1',
-      'retry-4-1',
-    ]);
+    expect(ids()).toEqual([id, id]);
     expect(pendingAttempts()).toBe(1);
   });
 
-  it('takes the next id once the record shows the attempt', async () => {
+  it('is a new turn under a new id once the record shows the attempt', async () => {
     user();
     await retryTurn('c1', row());
-    useChatStore
-      .getState()
-      .applyEvents([
-        {
-          type: 'chat.message',
-          chatId: 'c1',
-          role: 'user',
-          content: 'again',
-          seq: 7,
-          retryOfSeq: 4,
-          createdAt: 2,
-        } as never,
-      ]);
+    const [id] = ids();
+    useChatStore.getState().applyEvents([
+      {
+        type: 'chat.message',
+        chatId: 'c1',
+        role: 'user',
+        content: 'again',
+        seq: 7,
+        retryOfSeq: 4,
+        createdAt: 2,
+      } as never,
+    ]);
     expect(row().attempts?.map((a) => a.pending ?? false)).toEqual([false, false]);
+    ack(id!);
     await retryTurn('c1', row());
-    expect(outbox.turns().map((e) => e.localId)).toContain('retry-4-2');
+    await settle();
+    expect(new Set(ids()).size).toBe(2);
   });
 
-  it('gives the same id again after a retry was refused', async () => {
+  describe.each([
+    ['it is discarded', (id: string) => outbox.discard('c1', id)],
+    [
+      'the host refuses it',
+      (id: string) =>
+        observeDelivery({
+          type: 'chat.error',
+          chatId: 'c1',
+          error: { code: 'folder_not_found', message: 'x' },
+          rejectedLocalId: id,
+        } as WireEvent),
+    ],
+    [
+      'it is withdrawn while queued (Stop)',
+      (id: string) => {
+        ack(id);
+        observeDelivery({
+          type: 'chat.dequeued',
+          chatId: 'c1',
+          localId: id,
+          reason: 'cancelled',
+        } as WireEvent);
+      },
+    ],
+  ])('when %s', (_why, end) => {
+    it('ends the pending attempt, and the next Retry sends a new turn', async () => {
+      user();
+      await retryTurn('c1', row());
+      await settle();
+      const [first] = ids();
+      end(first!);
+      expect(pendingAttempts()).toBe(0);
+      wire.sent = [];
+      await retryTurn('c1', row());
+      await settle();
+      expect(ids()).toHaveLength(1);
+      expect(ids()[0]).not.toBe(first);
+      expect(pendingAttempts()).toBe(1);
+    });
+  });
+
+  it('when the chat is cleared the pending attempt goes with the row, and the next Retry sends a new turn', async () => {
     user();
     await retryTurn('c1', row());
     await settle();
-    observeDelivery({
-      type: 'chat.error',
-      chatId: 'c1',
-      error: { code: 'folder_not_found', message: 'x' },
-      rejectedLocalId: 'retry-4-1',
-    } as WireEvent);
+    const [first] = ids();
+    ack(first!);
+    useChatStore.getState().clearTimeline('c1');
+    user();
     expect(pendingAttempts()).toBe(0);
+    wire.sent = [];
     await retryTurn('c1', row());
-    expect(outbox.turns().map((e) => e.localId)).toEqual(['retry-4-1']);
+    await settle();
+    expect(ids()).toHaveLength(1);
+    expect(ids()[0]).not.toBe(first);
+    expect(pendingAttempts()).toBe(1);
   });
 });
 

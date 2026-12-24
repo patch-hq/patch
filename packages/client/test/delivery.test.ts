@@ -378,12 +378,12 @@ describe('the outbox', () => {
     const begin = vi.spyOn(useChatStore.getState(), 'beginRetryAttempt');
     const cancel = vi.spyOn(useChatStore.getState(), 'cancelRetryAttempt');
     const localId = (await sendTurn({ chatId: 'c1', text: 'again', files: [], retryOfSeq: 4 }))!;
-    expect(begin).toHaveBeenCalledWith('c1', 4);
+    expect(begin).toHaveBeenCalledWith('c1', 4, localId);
     expect(timeline()).toEqual([]);
     outbox.block('c1', localId, 'no');
-    expect(cancel).toHaveBeenCalledWith('c1', 4);
+    expect(cancel).toHaveBeenCalledWith('c1', localId);
     expect(toasts.errors.at(-1)!.title).toEqual(errorCopy.failed('send'));
-    echo(outbox.turn('c1', localId)!);
+    expect(outbox.turn('c1', localId)).toBeUndefined();
   });
 
   it('sends an interrupting turn with its promote request', async () => {

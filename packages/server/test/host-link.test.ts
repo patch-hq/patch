@@ -686,6 +686,22 @@ describe('InboundHostLink', () => {
       expect(inbox.pending('d-other')).toEqual([]);
     });
 
+    it('tells the surface, naming the message, when no host is registered at all', () => {
+      link = newLink({ resolveChatHost: () => null, registeredHostIds: () => [] });
+      const events: WireEvent[] = [];
+      link.onEvent((e) => void events.push(e));
+      expect(link.send('srf-1', input('L1', 'c1'))).toBe(false);
+      expect(events).toEqual([
+        expect.objectContaining({
+          type: 'chat.error',
+          chatId: 'c1',
+          error: expect.objectContaining({ code: 'daemon_unavailable' }),
+          rejectedLocalId: 'L1',
+          forSurfaceId: 'srf-1',
+        }),
+      ]);
+    });
+
     it("with one registered host, an unresolved chat is that host's", async () => {
       const inbox = new HostInbox({ logger: silentLogger });
       link = newLink({
