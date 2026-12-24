@@ -131,6 +131,11 @@ export class Outbox {
       .sort((a, b) => a.at - b.at);
   }
 
+  /** The entries of one lane, in no order, read without scanning the rest. */
+  inLane(lane: string): QueueEntry[] {
+    return [...(this.lanes.get(lane)?.values() ?? [])];
+  }
+
   list(): QueueEntry[] {
     return [...this.lanes.values()].flatMap((lane) => [...lane.values()]);
   }
@@ -346,7 +351,7 @@ export class Outbox {
     if (this.preparing.has(key)) return;
     const hold = new AbortController();
     this.preparing.set(key, hold);
-    const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
+    const timer = this.endAt(entry, hold);
     let sentAgain = false;
     const isGone = (): boolean => this.get(entry.chatId, entry.localId) !== entry;
     try {
@@ -419,6 +424,17 @@ export class Outbox {
     this.changed(entry);
   }
 
+  /** Ends `hold` when the entry's hour does; an entry with no end has no timer. */
+  private endAt(
+    entry: QueueEntry,
+    hold: AbortController,
+  ): ReturnType<typeof setTimeout> | undefined {
+    const at = expiresAt(entry);
+    return Number.isFinite(at)
+      ? setTimeout(() => hold.abort(), Math.max(0, at - this.now()))
+      : undefined;
+  }
+
   private sendChange(entry: ChangeEntry): void {
     if (this.changesActive >= CHANGES_IN_FLIGHT) {
       this.changesWaiting.push(entry);
@@ -427,7 +443,7 @@ export class Outbox {
     this.changesActive += 1;
     const hold = new AbortController();
     this.holds.set(mapKey(entry.lane, entry.localId), hold);
-    const timer = setTimeout(() => hold.abort(), Math.max(0, expiresAt(entry) - this.now()));
+    const timer = this.endAt(entry, hold);
     this.ports.sendChange(entry, hold.signal).then(
       () => this.finishChange(entry, timer, null),
       (err: Error) =>
@@ -441,7 +457,7 @@ export class Outbox {
 
   private finishChange(
     entry: ChangeEntry,
-    timer: ReturnType<typeof setTimeout>,
+    timer: ReturnType<typeof setTimeout> | undefined,
     failure: Error | null,
   ): void {
     clearTimeout(timer);

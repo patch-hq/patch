@@ -12,6 +12,6 @@ export const mediaApi = {
   viewArtifact: (chatId: string, artifactId: string) =>
     request<{ url: string }>(
       `/api/chats/${encodeURIComponent(chatId)}/artifact/${encodeURIComponent(artifactId)}/view`,
-      { method: 'POST' },
+      { method: 'POST', repeatable: true },
     ),
 };

@@ -30,6 +30,8 @@ const own = {
   signInCancel: (id: string, secret: string) =>
     request<{ ok: true }>(`/api/auth/signin/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
+      // Cancelling twice is cancelled.
+      repeatable: true,
       body: { secret },
     }),
   signInRedeem: (id: string, secret: string, code: string) =>

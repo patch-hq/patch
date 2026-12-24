@@ -4,6 +4,7 @@ import {
   HOLD_MS,
   NOT_SENT_IN_AN_HOUR,
   Outbox,
+  laneOf,
   notSentReason,
   phaseOf,
   statsOf,
@@ -137,6 +138,32 @@ describe('changes', () => {
     await vi.advanceTimersByTimeAsync(HOLD_MS + 1);
     expect(w.calls[0]!.signal.aborted).toBe(true);
     expect(box.get('c1', id)!.failure?.message).toBe(NOT_SENT_IN_AN_HOUR);
+  });
+
+  it('never ends the hold of a background change, however long it waits', async () => {
+    vi.useFakeTimers();
+    const w = world({ now: Date.now() });
+    const box = w.make({ now: () => Date.now() });
+    const id = await box.submit({
+      name: 'draft.sync',
+      lane: 'draft/c1',
+      body: {},
+      background: true,
+    });
+    await vi.advanceTimersByTimeAsync(HOLD_MS * 2);
+    expect(w.calls[0]!.signal.aborted).toBe(false);
+    expect(phaseOf(box.get('draft/c1', id)!, Date.now())).toBe('sending');
+    w.calls[0]!.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.get('draft/c1', id)).toBeUndefined();
+  });
+
+  it('reads one lane without the rest', async () => {
+    const box = world().make();
+    await box.submit(pin('c1', true));
+    await box.submit(pin('c2', true));
+    expect(box.inLane('c1').map((e) => laneOf(e))).toEqual(['c1']);
+    expect(box.inLane('none')).toEqual([]);
   });
 
   it('sending again starts a new hour', async () => {

@@ -20,6 +20,7 @@ export const voiceApi = {
       '/api/voice/token',
       {
         method: 'POST',
+        repeatable: true,
         body: { chatId, role, surfaceKind: restPlatform().surfaceKind },
       },
     ),
@@ -89,6 +90,7 @@ export const voiceApi = {
   callCommand: (req: { requestId: string; op: 'end'; callId: string }) =>
     request<{ type: 'call.ack'; requestId: string }>('/api/calls/command', {
       method: 'POST',
+      repeatable: true,
       body: req,
     }),
   /** Read aloud: the chat's host speaks `text` and the WAV clip comes back. */

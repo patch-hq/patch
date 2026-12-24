@@ -128,7 +128,7 @@ export const chatsApi = {
     }),
   // spec/04 § Bulk actions — a refused `expectedTotal` is an ApiError 409 whose body carries the current `total`.
   bulkChats: (req: BulkRequest) =>
-    request<BulkResponse>('/api/chats/bulk', { method: 'POST', body: req }),
+    request<BulkResponse>('/api/chats/bulk', { method: 'POST', repeatable: true, body: req }),
   // spec/05 § Chat status — the server reads to its own newest agent message; the caller sends no seq.
   readChats: (ids: string[], signal?: AbortSignal) =>
     request<BulkResponse>('/api/chats/read', {
@@ -138,7 +138,11 @@ export const chatsApi = {
       signal,
     }),
   unreadChats: (ids: string[]) =>
-    request<BulkResponse>('/api/chats/unread', { method: 'POST', body: { target: { ids } } }),
+    request<BulkResponse>('/api/chats/unread', {
+      method: 'POST',
+      repeatable: true,
+      body: { target: { ids } },
+    }),
   archiveChat: (chatId: string, archived: boolean, signal?: AbortSignal) =>
     request<{ ok: true; cancelled?: ArchiveCancelled }>(
       `/api/chats/${encodeURIComponent(chatId)}/archive`,
@@ -153,6 +157,7 @@ export const chatsApi = {
   disableChat: (chatId: string, disabled: boolean) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/disable`, {
       method: 'POST',
+      repeatable: true,
       body: { disabled },
     }),
   rotateChat: (chatId: string, opts?: { carry: false }) =>
@@ -175,6 +180,7 @@ export const chatsApi = {
   clearSnoozeBack: (chatId: string) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/snooze/back-clear`, {
       method: 'POST',
+      repeatable: true,
     }),
   // spec/04 § Hidden — `hidden: false` is Show: the chat moves into the active
   // list without anything being sent to it.
@@ -189,11 +195,13 @@ export const chatsApi = {
   trustChatFolder: (chatId: string, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/trust-folder`, {
       method: 'POST',
+      repeatable: true,
       signal,
     }),
   untrustChatFolder: (chatId: string, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/untrust-folder`, {
       method: 'POST',
+      repeatable: true,
       signal,
     }),
   pinChat: (chatId: string, pinned: boolean, signal?: AbortSignal) =>
@@ -215,12 +223,14 @@ export const chatsApi = {
   setGoal: (chatId: string, goals: GoalSetInput | null) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/goal`, {
       method: 'POST',
+      repeatable: true,
       body: { goals },
     }),
   // spec/04 § Snooze — the goal "Snooze until complete" offers a chat with none. Sets nothing.
   draftGoal: (chatId: string) =>
     request<{ goal: string }>(`/api/chats/${encodeURIComponent(chatId)}/goal-draft`, {
       method: 'POST',
+      repeatable: true,
       body: {},
     }),
   // spec/02 § Task list — replace the chat's task list with `todos` (the WHOLE
@@ -228,6 +238,7 @@ export const chatsApi = {
   setTodos: (chatId: string, todos: TodoItem[]) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/todos`, {
       method: 'POST',
+      repeatable: true,
       body: { todos },
     }),
   // spec/09 § `patch_decide` — settle an open decision card: answer it or dismiss it.
@@ -236,6 +247,7 @@ export const chatsApi = {
       `/api/chats/${encodeURIComponent(chatId)}/decisions/${encodeURIComponent(decisionId)}`,
       {
         method: 'POST',
+        repeatable: true,
         body: action,
       },
     ),
@@ -243,6 +255,7 @@ export const chatsApi = {
   setReminder: (chatId: string, reminder: string | null, every: ReminderEvery | null = null) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/reminder`, {
       method: 'POST',
+      repeatable: true,
       body: { reminder, every },
     }),
   // 02-host.md § Self-wake — `/loop <interval> <message>`: arm (or, with
@@ -266,6 +279,7 @@ export const chatsApi = {
   ) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/loop`, {
       method: 'POST',
+      repeatable: true,
       body: { loop },
     }),
   // Host-owned folder list for cold-start (spec/04 § Folders) — the one-tap

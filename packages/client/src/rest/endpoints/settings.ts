@@ -115,6 +115,7 @@ export const settingsApi = {
   stopComputerUse: (hostId: string) =>
     request<ComputerUseHost>(`/api/browser-use/${encodeURIComponent(hostId)}/stop`, {
       method: 'POST',
+      repeatable: true,
     }),
   setScreenMode: (hostId: string, mode: ScreenMode) =>
     request<ComputerUseHost>(`/api/browser-use/${encodeURIComponent(hostId)}/screen-mode`, {

@@ -59,7 +59,7 @@ export const hostsApi = {
       method: 'PUT',
       body: { channel },
     }),
-  updateAll: () => request<{ ok: true }>('/api/update-all', { method: 'POST' }),
+  updateAll: () => request<{ ok: true }>('/api/update-all', { method: 'POST', repeatable: true }),
   // Remove a host from the account (Settings → Hosts → "Remove this host").
   // Revokes its credential so it cannot reconnect without pairing again. Every
   // connected surface (this one included) is also sent `host.removed
@@ -143,6 +143,7 @@ export const hostsApi = {
   hostJoinStatus: (code: string) =>
     request<HostJoinStatus>('/api/auth/daemon/join/status', {
       method: 'POST',
+      repeatable: true,
       body: { code },
     }),
   // What host builds the server has published (Add a host).

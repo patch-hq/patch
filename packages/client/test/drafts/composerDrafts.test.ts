@@ -316,12 +316,18 @@ describe('a draft held for the link', () => {
     expect(outbox.stats(false).waiting).toBe(0);
   });
 
-  it('is no longer owed once its hour has passed, so the server’s copy is taken again', async () => {
+  it('is never given up: typed offline, two hours on, the link returns and the server holds the typed text', async () => {
     usePresenceStore.setState({ connection: 'offline' });
     setComposerDraft('c', 'typed offline');
     await wait();
-    vi.setSystemTime(Date.now() + 61 * 60_000);
-    store().applyDraftUpdated('c', 'theirs', Date.now());
-    expect(getComposerDraft('c')).toBe('theirs');
+    await wait(2 * 60 * 60_000);
+    // An older copy from the server does not replace what is still owed.
+    store().applyDraftUpdated('c', 'older', 1);
+    expect(getComposerDraft('c')).toBe('typed offline');
+    usePresenceStore.setState({ connection: 'connected' });
+    outbox.reconnected();
+    await wait(0);
+    expect(sent().at(-1)).toEqual(set('c', 'typed offline'));
+    expect(getComposerDraft('c')).toBe('typed offline');
   });
 });

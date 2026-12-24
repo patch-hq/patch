@@ -122,6 +122,7 @@ export const padsApi = {
   sendPad: (id: string, batch: string) =>
     request<unknown>(`/api/pads/${encodeURIComponent(id)}/send`, {
       method: 'POST',
+      repeatable: true,
       body: { id: batch },
     }),
   deletePad: (id: string) =>

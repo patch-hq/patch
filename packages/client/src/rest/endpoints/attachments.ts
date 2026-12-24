@@ -37,6 +37,7 @@ export const attachmentsApi = {
   detachAttachments: (chatId: string, ids: string[]) =>
     request<{ ok: true }>(`/api/chats/${encodeURIComponent(chatId)}/attachments/detach`, {
       method: 'POST',
+      repeatable: true,
       body: { ids },
     }),
   /** A new-chat draft has no chat yet, so its uploads stay on the server until `promoteNewChatDraftAttachments`. */

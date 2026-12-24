@@ -88,9 +88,11 @@ export type OutboxPhase = 'uploading' | 'held' | 'sending' | 'notSent';
 export const laneOf = (entry: QueueEntry): string =>
   entry.kind === 'turn' ? entry.chatId : entry.lane;
 
-/** When an entry that has not reached the server stops being sent. */
+/** When an entry that has not reached the server stops being sent. The hour is for what a person sent: a background change never stops. */
 export const expiresAt = (entry: QueueEntry): number =>
-  (entry.sentAgainAt ?? Math.floor(entry.at / 1000)) + HOLD_MS;
+  entry.kind === 'change' && entry.background
+    ? Infinity
+    : (entry.sentAgainAt ?? Math.floor(entry.at / 1000)) + HOLD_MS;
 
 /** Past its hour without the server's answer: it is not sent again, whatever has happened to it since. */
 export const isExpired = (entry: QueueEntry, now: number): boolean => now >= expiresAt(entry);
