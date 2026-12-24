@@ -5,6 +5,7 @@
 // outlives the composer, shows in the session store (the pop-up's source) and
 // its words land in the draft they were dictated into.
 
+import { pcm16ToWavBlob } from '../lib/pcmWav.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -20,7 +21,7 @@ function makeRec() {
   return {
     onLevel: () => {},
     onPcm: () => {},
-    stop: vi.fn(async () => new Blob(['x'], { type: 'audio/wav' })),
+    stop: vi.fn(async () => pcm16ToWavBlob(new Int16Array(16000))),
     cancel: vi.fn(),
   };
 }
@@ -53,7 +54,7 @@ describe('dictation survives leaving the chat', () => {
 
   async function startDictating(opts: {
     onValueChange?: (t: string) => void;
-    transcribe: () => Promise<{ transcript: string }>;
+    transcribe: (clip: Blob) => Promise<{ transcript: string }>;
   }) {
     const rec = makeRec();
     const preview = makePreview();
@@ -121,19 +122,21 @@ describe('dictation survives leaving the chat', () => {
     expect(session()).toBeNull();
   });
 
-  it('a failed read after leaving still keeps the words heard live, and says so', async () => {
-    const { preview, ui } = await startDictating({
-      transcribe: async () => {
-        throw new Error('quota');
-      },
-    });
-    preview.emit('remember the vet');
+  it('a failed read after leaving keeps the whole recording for Try again, and says so', async () => {
+    const reads = vi
+      .fn<(c: Blob) => Promise<{ transcript: string }>>()
+      .mockRejectedValueOnce(new Error('quota'))
+      .mockResolvedValue({ transcript: 'remember the vet' });
+    const { preview, ui } = await startDictating({ transcribe: reads });
+    preview.emit('remember the');
     ui.unmount();
     act(() => session()!.controls.stop());
+    await waitFor(() => expect(session()?.error).toBe('Not read: quota'));
+    expect(useComposerDraftStore.getState().get('c1')).toBe('');
+    act(() => session()!.controls.retry!());
     await waitFor(() =>
       expect(useComposerDraftStore.getState().get('c1')).toBe('remember the vet'),
     );
-    expect(useUiStore.getState().errors.some((e) => /quota/.test(e.detail ?? ''))).toBe(true);
   });
 
   it('the dictate chord from elsewhere ends a dictation the composer cannot reach, instead of starting a second', async () => {

@@ -4,7 +4,7 @@ import { LIVE_WORDS_STOPPED, errorCopy } from '@patch/wire';
 import { readingOf, type Reading } from '@patch/wire/recording-pieces';
 import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
 import { api } from '../../api/rest.js';
-import { appendWords, appendToDraft } from '../../lib/composerDraftText.js';
+import { appendWords, appendToDraft, keepInNewDraft } from '../../lib/composerDraftText.js';
 import { deriveChatTitle } from '../../lib/chatTitle.js';
 import {
   landLateWords,
@@ -23,6 +23,7 @@ import { openFeatureSetup } from '../../lib/featureSetup.js';
 import { startLocalDictationPreview } from '../../lib/localDictationPreview.js';
 import { ownDictationEngine } from '../../lib/ownDictation.js';
 import { wavBlobToPcm16 } from '../../lib/pcmWav.js';
+import { holdRecording } from '../../lib/recordingLock.js';
 import { recordings } from '../../lib/recordings.js';
 import { transcribeReading } from '../../lib/transcribeReading.js';
 import { smoothLevel } from '../../lib/smoothLevel.js';
@@ -42,6 +43,7 @@ import {
 } from '@patch/client';
 import {
   useDictationSessionStore,
+  followRetargets,
   type DictationTarget,
 } from '../../stores/dictationSessionStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -109,6 +111,7 @@ export function useDictation({
   const previewRef = useRef<DictationPreview | null>(null);
   const lastPartialRef = useRef('');
   const sessionTokenRef = useRef<number | null>(null);
+  const unfollowRef = useRef<(() => void) | null>(null);
   const mountedRef = useRef(true);
   const inViewRef = useRef(true);
   const dictationKey = newChatDraftId ?? chatId;
@@ -130,18 +133,26 @@ export function useDictation({
       },
     );
     sessionTokenRef.current = token;
+    // A chat made from the new-chat draft this is going into: the kept recording follows it.
+    unfollowRef.current = followRetargets(token, (target) => logRef.current?.log.patch({ target }));
     if (!inViewRef.current) useDictationSessionStore.getState().setVisible(token, false);
   }
   function publishEnd(): void {
     const token = sessionTokenRef.current;
     sessionTokenRef.current = null;
+    unfollowRef.current?.();
+    unfollowRef.current = null;
     if (token !== null) useDictationSessionStore.getState().end(token);
   }
   function landWithoutComposer(words: string): void {
     markLanded();
     const target = useDictationSessionStore.getState().session?.target;
-    const lost = (why: string): void =>
-      pushError(errorCopy.title('wordsNotKept'), { detail: `${why}: "${words}"` });
+    const lost = (why: string): void => {
+      keepInNewDraft(words);
+      pushError(errorCopy.title('wordsInNewDraft'), {
+        detail: `${why}: the words are in a new chat draft`,
+      });
+    };
     if (isEdit) {
       lost('the message editor was closed');
       return;
@@ -166,7 +177,9 @@ export function useDictation({
   /** A recording the live words did not cover, waiting for its words; null when nothing is kept. */
   const keptRef = useRef<Reading | null>(null);
   /** The recording on the device, kept as it is made; removed when its words have landed or it is discarded. */
-  const logRef = useRef<{ id: string; log: RecordingLog<DictationTarget> } | null>(null);
+  const logRef = useRef<{ id: string; log: RecordingLog<DictationTarget>; release(): void } | null>(
+    null,
+  );
   function markLanded(): void {
     logRef.current?.log.patch({ landed: true });
   }
@@ -177,7 +190,8 @@ export function useDictation({
     void kept.log
       .end()
       .then(() => recordings.store.remove(kept.id))
-      .catch((e: Error) => pushError(errorCopy.title('recordingFailed'), { detail: e }));
+      .catch((e: Error) => pushError(errorCopy.title('recordingFailed'), { detail: e }))
+      .finally(kept.release);
   }
   function settle(): void {
     dropRecording();
@@ -227,9 +241,14 @@ export function useDictation({
     publishBegin();
     const factory = recorderFactory ?? startRecording;
     recPrepareRef.current = (async () => {
+      let held: Promise<(() => void) | null> | undefined;
+      let gave: (() => void) | undefined;
       try {
         const accountId = recordings.accountId();
-        const [rec, previewChatId] = await Promise.all([
+        const id = crypto.randomUUID();
+        // Other pages of this browser leave a recording alone while this one holds its lock.
+        held = holdRecording(id);
+        const [rec, previewChatId, release] = await Promise.all([
           factory().then((r) => {
             // The recorder resolves on the first audio frame: only now is it listening.
             if (gen === recGenRef.current) {
@@ -240,18 +259,22 @@ export function useDictation({
             return r;
           }),
           resolveChatId ? resolveChatId() : Promise.resolve(chatId),
+          held,
         ]);
+        if (!release) throw new Error('another page holds this recording');
+        gave = release;
         if (gen !== recGenRef.current) {
           rec.cancel();
+          release();
           return;
         }
         if (previewChatId === null) {
           rec.cancel();
+          release();
           settle();
           return;
         }
         recordingRef.current = rec;
-        const id = crypto.randomUUID();
         const target = useDictationSessionStore.getState().session?.target;
         if (!target) throw new Error('the dictation has no target');
         const log = startRecordingLog(
@@ -259,7 +282,7 @@ export function useDictation({
           { id, accountId, startedAt: Date.now(), target, sendAfter: false, landed: false },
           (e) => pushError(errorCopy.title('recordingFailed'), { detail: e }),
         );
-        logRef.current = { id, log };
+        logRef.current = { id, log, release };
         rec.onPcm((pcm) => {
           log.write(pcm);
           previewRef.current?.push(pcm);
@@ -267,6 +290,9 @@ export function useDictation({
         rec.onLevel(feedMicLevel);
         startLivePreview(rec, gen, previewChatId);
       } catch (e) {
+        // The lock may still be on its way: it is let go as soon as it arrives.
+        if (!gave) void held?.then((release) => release?.());
+        else if (!logRef.current) gave();
         if (gen !== recGenRef.current) return;
         recordingRef.current = null;
         stopPreview();
@@ -328,7 +354,7 @@ export function useDictation({
     }
     let transcript: string;
     try {
-      transcript = await transcribeReading(reading);
+      transcript = await transcribeReading(reading, transcribeClip);
     } catch (e) {
       if (keptRef.current !== reading) return;
       if (token !== null) {
@@ -378,16 +404,19 @@ export function useDictation({
           transcript = await livePreview.finish();
         } catch (e) {
           if (e instanceof PreviewRefused) throw e;
+          const reading = readingOf(await wavBlobToPcm16(clip));
           handedOver = true;
-          await readAndLand(readingOf(await wavBlobToPcm16(clip)));
+          await readAndLand(reading);
           return;
         } finally {
           livePreview.stop();
         }
       } else {
-        const doTranscribe =
-          transcribeClip ?? ((c: Blob) => api.voiceTranscribe({ name: 'voice.wav', source: c }));
-        ({ transcript } = await doTranscribe(clip));
+        // The engine reads the whole clip once it is over; a read that fails is kept like any other.
+        const reading = readingOf(await wavBlobToPcm16(clip));
+        handedOver = true;
+        await readAndLand(reading);
+        return;
       }
       land(transcript);
     } catch (e) {

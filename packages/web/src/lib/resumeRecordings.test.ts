@@ -1,8 +1,14 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { startRecordingLog, usePresenceStore, useComposerDraftStore } from '@patch/client';
+import {
+  startRecordingLog,
+  usePresenceStore,
+  useComposerDraftStore,
+  useNewChatDraftStore,
+} from '@patch/client';
 import { recordings } from './recordings.js';
 import { resumeRecordings } from './resumeRecordings.js';
+import { holdRecording } from './recordingLock.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 
 const transcribe = vi.hoisted(() => vi.fn());
@@ -78,5 +84,65 @@ describe('a recording on the device when the page opens', () => {
     useDictationSessionStore.getState().session!.controls.cancel();
     await vi.waitFor(async () => expect(await recordings.store.list('a1')).toEqual([]));
     expect(useComposerDraftStore.getState().get('c1')).toBe('');
+  });
+
+  it('leaves a recording another page is still making or reading, and takes it up once that page is gone', async () => {
+    await record('r1');
+    const other = await holdRecording('r1');
+    expect(other).not.toBeNull();
+    await resumeRecordings();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(await recordings.store.list('a1')).toHaveLength(1);
+    // The other page dies: the browser lets go of its lock.
+    other!();
+    transcribe.mockResolvedValue({ transcript: 'now free' });
+    await resumeRecordings();
+    expect(useComposerDraftStore.getState().get('c1')).toBe('now free');
+    expect(await recordings.store.list('a1')).toEqual([]);
+  });
+
+  it('takes the next recording when the oldest is held elsewhere', async () => {
+    await record('r1');
+    await record('r2');
+    await holdRecording('r1');
+    transcribe.mockResolvedValue({ transcript: 'second' });
+    await resumeRecordings();
+    expect((await recordings.store.list('a1')).map((m) => m.id)).toEqual(['r1']);
+    expect(useComposerDraftStore.getState().get('c1')).toBe('second');
+  });
+
+  it('two pages opening at once do not both read one recording', async () => {
+    await record('r1');
+    transcribe.mockResolvedValue({ transcript: 'once' });
+    await Promise.all([resumeRecordings(), resumeRecordings()]);
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(useComposerDraftStore.getState().get('c1')).toBe('once');
+  });
+
+  it('holds its lock while a failed read is kept, and lets go when it is discarded', async () => {
+    await record('r1');
+    transcribe.mockRejectedValue(new Error('offline'));
+    await resumeRecordings();
+    expect(await holdRecording('r1')).toBeNull();
+    useDictationSessionStore.getState().session!.controls.cancel();
+    await vi.waitFor(async () => expect(await holdRecording('r1')).not.toBeNull());
+  });
+
+  it('words whose new-chat draft is gone are kept in a new draft of their own, not only in a notice', async () => {
+    const lost = { kind: 'composer' as const, id: 'new', label: 'New chat', draftId: 'draft-gone' };
+    const log = startRecordingLog(
+      recordings.store,
+      { id: 'r1', accountId: 'a1', startedAt: 1, target: lost, sendAfter: false, landed: false },
+      (e) => {
+        throw e;
+      },
+    );
+    log.write(second);
+    await log.end();
+    transcribe.mockResolvedValue({ transcript: 'buy oat milk' });
+    await resumeRecordings();
+    const drafts = Object.values(useNewChatDraftStore.getState().drafts);
+    expect(drafts.map((d) => d.text)).toContain('buy oat milk');
+    expect(await recordings.store.list('a1')).toEqual([]);
   });
 });

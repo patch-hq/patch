@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
+import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { api as sharedApi } from '@patch/client';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
@@ -1657,7 +1658,7 @@ describe('Composer', () => {
           pcmCb = cb;
         },
         emitPcm: (pcm) => pcmCb?.(pcm),
-        stop: vi.fn(async () => new Blob(['x'], { type: 'audio/wav' })),
+        stop: vi.fn(async () => pcm16ToWavBlob(new Int16Array(16000))),
         cancel: vi.fn(),
       };
     }
@@ -2239,11 +2240,13 @@ describe('Composer', () => {
       fireEvent.mouseUp(mic);
       await waitFor(() => expect(preview.opened()).toBe(1));
       fireEvent.click(screen.getByTestId('send-btn'));
+      // The recording is kept, not dropped, with the Send still pressed (spec/07 § Nothing said is lost).
       await waitFor(() =>
-        expect(useUiStore.getState().errors.at(-1)?.message).toBe('Transcription failed'),
+        expect(useDictationSessionStore.getState().session?.error).toBe('Not sent: groq 500'),
       );
       expect(onSend).not.toHaveBeenCalled();
       expect(input().value).toBe('typed first');
+      act(() => useDictationSessionStore.getState().session!.controls.cancel());
     });
 
     it('⌘; reaches this composer: first press dictates, second keeps the words in the box', async () => {
@@ -2312,7 +2315,7 @@ describe('Composer', () => {
       await waitFor(() => expect(input().value).toBe('second go'));
     });
 
-    it('a transcription failure surfaces a toast (NO silent drop)', async () => {
+    it('a transcription failure keeps the recording and says so (NO silent drop)', async () => {
       const rec = makeRec();
       render(
         <Composer
@@ -2332,9 +2335,10 @@ describe('Composer', () => {
       await waitFor(() => expect(rec.stop).not.toHaveBeenCalled());
       fireEvent.mouseDown(mic);
       await waitFor(() =>
-        expect(useUiStore.getState().errors.at(-1)?.message).toBe('Transcription failed'),
+        expect(useDictationSessionStore.getState().session?.error).toBe('Not read: groq 500'),
       );
       expect(input().value).toBe('');
+      act(() => useDictationSessionStore.getState().session!.controls.cancel());
     });
 
     it('a recorder start failure surfaces a toast and clears the recording state', async () => {

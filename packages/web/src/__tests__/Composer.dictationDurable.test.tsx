@@ -14,6 +14,7 @@ import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { pcm16ToWavBlob } from '../lib/pcmWav.js';
 import type { DictationPreview } from '../lib/dictationPreview.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
+import { dropAllLocks } from './webLocksFake.js';
 import { reportAccount, clearSharedAccounts } from './presenceHelpers.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
@@ -21,7 +22,10 @@ const session = () => useDictationSessionStore.getState().session;
 const input = () => screen.getByTestId('composer-input') as HTMLTextAreaElement;
 const kept = () => recordings.store.list('test-account');
 
-function dictate(finish: () => Promise<string>) {
+function dictate(
+  finish: () => Promise<string>,
+  transcribeClip?: (clip: Blob) => Promise<{ transcript: string }>,
+) {
   let pcmCb: ((pcm: Int16Array) => void) | null = null;
   const chunks: Int16Array[] = [];
   const rec = {
@@ -37,6 +41,7 @@ function dictate(finish: () => Promise<string>) {
         chatId="c1"
         hostId="d1"
         onSend={vi.fn()}
+        {...(transcribeClip ? { transcribeClip } : {})}
         previewFactory={(() => preview) as never}
         recorderFactory={async () => rec as unknown as VoiceRecording}
       />
@@ -97,7 +102,8 @@ describe('web dictation is kept on the device', () => {
     await waitFor(async () =>
       expect((await recordings.store.read(meta!.id)).length).toBeGreaterThanOrEqual(4 * 16000),
     );
-    // The tab dies: nothing of the page survives but what is on the device.
+    // The tab dies: nothing of the page survives but what is on the device, and the browser lets go of its lock.
+    dropAllLocks();
     d.view.unmount();
     useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
     vi.spyOn(api, 'voiceTranscribe').mockResolvedValue({
@@ -125,5 +131,61 @@ describe('web dictation is kept on the device', () => {
     await waitFor(async () => expect(await kept()).toHaveLength(1));
     act(() => session()!.controls.cancel());
     await waitFor(async () => expect(await kept()).toEqual([]));
+  });
+
+  it('is locked to this page while it is made, and the lock goes when the recording does', async () => {
+    const locked = async () =>
+      (await navigator.locks.query()).held!.some((l) => l.name?.includes(id ?? ''));
+    let id: string | undefined;
+    const d = dictate(async () => 'all of it');
+    await listening(d);
+    d.speak(2);
+    await waitFor(async () => expect(await kept()).toHaveLength(1));
+    id = (await kept())[0]!.id;
+    expect(await locked()).toBe(true);
+    fireEvent.mouseDown(d.mic);
+    await waitFor(async () => expect(await kept()).toEqual([]));
+    await waitFor(async () => expect(await locked()).toBe(false));
+  });
+
+  it('a read that fails on a whole-clip engine keeps the recording; Try again lands it, Discard throws it away', async () => {
+    usePreferencesStore.setState({
+      preferences: {
+        ...usePreferencesStore.getState().preferences!,
+        voiceConfig: {
+          ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+          dictation: { ...DEFAULT_SHARED_SETTINGS.voiceConfig.dictation, computer: 'whisper' },
+        },
+      },
+    });
+    const read = vi
+      .fn<(clip: Blob) => Promise<{ transcript: string }>>()
+      .mockRejectedValueOnce(new Error('the transcriber is not answering'))
+      .mockResolvedValue({ transcript: 'all of it' });
+    const d = dictate(async () => 'unused', read);
+    await listening(d);
+    d.speak(2);
+    fireEvent.mouseDown(d.mic);
+    await waitFor(() => expect(session()?.phase).toBe('error'));
+    expect(session()?.error).toBe('Not read: the transcriber is not answering');
+    expect(await kept()).toHaveLength(1);
+    expect(input().value).toBe('');
+    act(() => session()!.controls.retry!());
+    await waitFor(() => expect(input().value).toBe('all of it'));
+    await waitFor(async () => expect(await kept()).toEqual([]));
+  });
+
+  it('a new-chat draft that became a chat: the saved recording follows, so the words land in the chat', async () => {
+    const d = dictate(async () => 'never');
+    await listening(d);
+    d.speak(2);
+    await waitFor(async () => expect(await kept()).toHaveLength(1));
+    // The session's target is the draft's; the chat is created from it.
+    useDictationSessionStore.getState().retarget(session()!.token, {
+      kind: 'composer',
+      id: 'c9',
+      label: 'Made chat',
+    });
+    await waitFor(async () => expect((await kept())[0]!.target.id).toBe('c9'));
   });
 });

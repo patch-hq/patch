@@ -10,6 +10,10 @@ import { cleanup, configure } from '@testing-library/react';
 import { useComposerDraftStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
+import { dropAllLocks, installWebLocksFake } from './webLocksFake.js';
+
+installWebLocksFake();
+beforeEach(dropAllLocks);
 
 // Components read server data through react-query; every render gets a provider unless the test supplies its own.
 vi.mock('@testing-library/react', async (importOriginal) => {

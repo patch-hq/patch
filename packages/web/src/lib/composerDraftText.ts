@@ -36,3 +36,9 @@ export function appendToDraft(key: DraftTextKey, words: string): boolean {
   writeDraftText(key, appendWords(readDraftText(key), words));
   return true;
 }
+
+/** Words with nowhere left to go (their input is gone) are kept in a new-chat draft of their own, so the person can still find them. */
+export function keepInNewDraft(words: string): void {
+  const drafts = useNewChatDraftStore.getState();
+  drafts.update(drafts.create(), { text: words });
+}
