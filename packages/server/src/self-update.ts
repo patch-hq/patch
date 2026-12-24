@@ -180,6 +180,9 @@ async function readFrom(path: string, from: number): Promise<string> {
 // Everything here runs while the server is serving: the unpacked release is
 // hundreds of megabytes, so removing, unpacking and launching it never block
 // the event loop.
+/** A hung installer is stopped after this, so the update fails with a reason instead of running for ever. */
+const INSTALL_LIMIT = '20min';
+
 async function launchWithSystemd(installer: string, home: string, unit: string): Promise<void> {
   const log = join(home, 'logs', 'update.log');
   const from = existsSync(log) ? statSync(log).size : 0;
@@ -191,6 +194,7 @@ async function launchWithSystemd(installer: string, home: string, unit: string):
       '--collect',
       '--quiet',
       `--unit=${unit}`,
+      `--property=RuntimeMaxSec=${INSTALL_LIMIT}`,
       `--property=StandardOutput=append:${log}`,
       `--property=StandardError=append:${log}`,
       `--setenv=PATH=${process.env.PATH ?? ''}`,

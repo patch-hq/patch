@@ -472,7 +472,8 @@ Updating one part on its own while the switch is off is a bug.
   again on its own: the failure is held in memory until a newer release is
   mirrored, the server restarts, or Update everything is pressed. Updates shows
   Update failed with the reason in the Status row and offers Update everything
-  whatever the switch says.
+  whatever the switch says. It shows the same for a host whose update failed or
+  was put back, with the reason in that host's row.
 - The window has one prompt, never two: "A new version of Patch is ready." with
   one Restart button. In the desktop app the shell owns the question: it folds
   its build staged by Squirrel and a newer web bundle that has fully arrived
