@@ -82,8 +82,8 @@ export interface SessionObserver {
   /** The ledger now says what became of the failed turn: the owner lets go of the branch when nothing more is owed. */
   failureSettled(): void;
   requiresAction(): void;
-  /** The messages that asked for a process are withdrawn: it could not be started, or the owner refused the turn. The owner says why. */
-  startFailed(entries: LedgerEntry[], error: Error): MaybeAsync<void>;
+  /** The messages that asked for a process are withdrawn: it could not be started, or the owner refused the turn. The owner says why, or true when the turn goes round again and is owed as it was. */
+  startFailed(entries: LedgerEntry[], error: Error): MaybeAsync<boolean>;
 }
 
 export interface ChatSessionDeps {
@@ -424,7 +424,10 @@ export class ChatSession {
   async refuse(error: Error): Promise<void> {
     const asked = this.deps.ledger.in('accepted');
     for (const e of asked) this.deps.ledger.advance(e.uuid, 'cancelled');
-    await this.deps.observer.startFailed(asked, error);
+    const again = await this.deps.observer.startFailed(asked, error);
+    if (again) this.deps.ledger.retry(asked);
+    this.deps.observer.failureSettled();
+    if (again) void this.deliverOwed();
   }
 
   private async launch(go: { accountId: string | undefined }): Promise<void> {

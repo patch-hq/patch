@@ -213,7 +213,7 @@ export class Ledger {
 
   /** A turn that was refused or cut off goes back to wait for its next go, ahead of what was accepted behind it. */
   retry(entries: readonly LedgerEntry[]): void {
-    const back = entries.filter((e) => RANK[e.state] < RANK.completed);
+    const back = entries.filter((e) => RANK[e.state] < RANK.completed || e.state === 'cancelled');
     if (back.length === 0) return;
     this.entries = this.entries.filter((e) => !back.includes(e));
     const first = this.entries.findIndex((e) => RANK[e.state] < RANK.completed);

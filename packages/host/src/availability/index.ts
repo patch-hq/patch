@@ -125,6 +125,9 @@ export function createAvailability(o: {
           ? { kind: 'go', accountId: undefined }
           : { kind: 'wait', reason: { kind: 'signedOut', backend: scope, text } };
       }
+      // The credential of an account the server holds is the server's to hand over.
+      const silent = o.reachability.answer(o.reachability.server);
+      if (silent) return silent;
       const choice = o.chooser.choose({
         scope,
         model: req.model,

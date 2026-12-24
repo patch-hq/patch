@@ -30,7 +30,7 @@ function retryingOf(
   if (wait?.reason.kind !== 'outage') return null;
   return {
     cause: 'outage',
-    provider: providerLabelForModel(model),
+    provider: wait.reason.server ? 'the Patch server' : providerLabelForModel(model),
     ...(wait.until !== undefined ? { retryAt: wait.until } : {}),
     attempt: wait.reason.attempt,
     ...(wait.reason.unreachable ? { unreachable: true } : {}),

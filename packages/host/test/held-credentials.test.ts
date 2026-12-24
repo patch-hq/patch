@@ -102,11 +102,12 @@ describe('a server that does not answer', () => {
 describe('Claude accounts the server holds', () => {
   function held() {
     const storePath = join(home, 'claude-oauth.json');
+    const state = createAccountState({ patchHome: home, logger: silent });
     const accounts = new ClaudeAccounts({
       logger: silent,
       lifecycle: { own: () => undefined },
       oauthOpts: { storePath },
-      state: createAccountState({ patchHome: home, logger: silent }),
+      state,
       sdkBackend: 'real',
       claudeCredentialsPath: undefined,
       credentialOk: true,
@@ -123,7 +124,11 @@ describe('Claude accounts the server holds', () => {
       { id: 'a', label: 'Work', connected: true, apiKey: false },
       { id: 'b', label: 'Home', connected: true, apiKey: false },
     ]);
-    return { accounts, b, sent };
+    state.directory.register('claude', {
+      held: () => accounts.held(),
+      strategy: () => 'priority',
+    });
+    return { accounts, b, sent, state };
   }
 
   it('says the server has not answered apart from the server refusing', async () => {
@@ -137,11 +142,11 @@ describe('Claude accounts the server holds', () => {
   });
 
   it('a background call stays on its account and ends, rather than moving to the next', async () => {
-    const { accounts } = held();
+    const { accounts, state, sent } = held();
     const warn = vi.fn();
     const shots = createOneShots({
       claude: accounts,
-      state: createAccountState({ patchHome: home, logger: silent }),
+      state,
       backgroundAccount: () => 'auto',
       logger: { ...silent, warn } as unknown as typeof silent,
     });
@@ -150,6 +155,7 @@ describe('Claude accounts the server holds', () => {
       CredentialUnanswered,
     );
     expect(run).not.toHaveBeenCalled();
+    expect(new Set(sent.map((r) => r.id))).toEqual(new Set(['a']));
     expect(
       warn.mock.calls.filter(([, text]) => String(text).includes('no account to run on')),
     ).toEqual([]);
