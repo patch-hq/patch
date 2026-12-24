@@ -246,6 +246,27 @@ describe('voice-app scope', () => {
       );
     });
 
+    it('takes what was sent before the app heard its call had moved, and then its end', async () => {
+      await call(voice, 'POST', '/api/voice/direct/start', { chatId: 'called', callId: 'call-1' });
+      const moved = { callId: 'call-1', kind: 'direct' as const, chatId: 'other' };
+      await hostLink.emit({ type: 'call.record', record: record(moved) });
+      const turn = { chatId: 'called', text: 'said as it moved' };
+      expect((await call(voice, 'POST', '/api/voice/direct/turn', turn)).statusCode).toBe(200);
+      expect(inputs().at(-1)!.event).toMatchObject({ message: 'said as it moved' });
+      await hostLink.emit({
+        type: 'call.record',
+        record: record({ ...moved, state: 'ended', rev: 9 }),
+      });
+      expect((await call(voice, 'POST', '/api/voice/direct/end', end)).statusCode).toBe(200);
+      expect(
+        hostLink.sent.filter((f) => f.event.type === 'patch.voice.direct_call_end'),
+      ).toHaveLength(1);
+      // Ended: it holds neither chat.
+      for (const chatId of ['called', 'other']) {
+        forbidden(await call(voice, 'POST', '/api/voice/direct/turn', { chatId, text: 'late' }));
+      }
+    });
+
     it('lets a call go once it has been quiet for a day', () => {
       let now = 1000;
       const calls = new SurfaceCalls({ now: () => now });

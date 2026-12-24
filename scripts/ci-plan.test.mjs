@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buckets, forcesAll, slices } from './ci-plan.mjs';
+import { buckets, forcesAll, reachesBrowser, slices } from './ci-plan.mjs';
 
 test('a change inside one package is left to turbo', () => {
   assert.equal(forcesAll(['packages/web/src/App.tsx', 'apps/mobile/app/index.tsx']), false);
@@ -26,6 +26,16 @@ test('a lockfile, root config, script or workflow change runs every package', ()
   ]) {
     assert.equal(forcesAll(['packages/web/src/a.ts', f]), true, f);
   }
+});
+
+test('a diff that can reach the SPA runs the browser layer', () => {
+  assert.equal(reachesBrowser(['packages/server/src/app.ts']), true);
+  assert.equal(reachesBrowser(['pnpm-lock.yaml']), true);
+});
+
+test('a diff the SPA cannot see skips the browser layer', () => {
+  assert.equal(reachesBrowser(['apps/mobile/src/a.ts', 'packages/auth/src/a.ts']), false);
+  assert.equal(reachesBrowser(['docs/x.md']), false);
 });
 
 test('a big suite gets runners of its own, the rest share one', () => {
@@ -62,6 +72,13 @@ test('a docs-only PR still runs the cheap layers', () => {
     slices([], { browser: false }).map((x) => x.name),
     ['checks'],
   );
+});
+
+test('the browser shards come first, so they take the first free runners', () => {
+  const s = slices(['@patch/auth'], { browser: true });
+  const firstOther = s.findIndex((x) => x.layers !== 'browser');
+  assert.ok(firstOther > 0);
+  assert.ok(s.slice(firstOther).every((x) => x.layers !== 'browser'));
 });
 
 test('main covers every verify layer, the browser layer in shards', () => {

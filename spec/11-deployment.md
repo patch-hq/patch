@@ -534,7 +534,8 @@ it, and the binary it fetches is checked against a manifest from the same
 origin, so neither is pinned by this project.
 
 The signature is made in one place, the `sign` job of `release.yml`. It is the
-only job that can write to the repository and the only one given the keys. It
+only job that can write to the repository and the only one given the release,
+artifact, phone-update and Android keys. It
 installs no dependencies and runs one script, `scripts/sign-release.mjs`,
 which imports only Node's own modules, so nothing a build job installed runs
 beside a key. The script refuses a key that is not the committed public key's
@@ -557,6 +558,16 @@ The APKs are built under a key made for the run and thrown away; the sign job
 puts the Android release key's signature on them and refuses to publish one whose
 certificate is not `release/android-certificate.sha256`, the certificate installed
 apps have.
+
+The Mac host and app are built unsigned, too. The `mac-sign` job alone holds the
+Developer ID certificate and the Apple notarisation key; it installs nothing and
+runs `scripts/mac-sign.mjs`, which signs the host, puts it in the app, signs and
+notarises the app and disk image and writes `latest-mac.yml`. Entitlements and
+identifiers come from the checkout, and the signed code must satisfy the
+requirements in `release/mac-requirements.json`, which installed copies check
+before they accept an update or keep a macOS permission. `mac-verify`, which has
+no secrets, runs the result before anything is published. This keeps a build
+dependency from reading the keys, not from putting code into what is signed.
 
 ## Desktop web bundle
 
@@ -653,6 +664,19 @@ stable code.
   sign job signs it with `PATCH_UPDATE_SIGNING_KEY`. The bundle and its assets become release files
   (`mobile-update-<md5>.<ext>`) beside `mobile-update.json`, the signed manifest.
   Promoting a release re-publishes the same files, so the signature still holds.
+- Never backwards. A signed manifest stays signed, so a server, or anyone who
+  can stand in for one, could offer an old one again. The phone therefore takes
+  no update dated (`createdAt`, inside the signed bytes) before the bundle built
+  into its APK, or before any update it has already been given, and never
+  launches a stored one older than its APK's bundle. This holds with nothing yet
+  launched, after pairing to another server, and after a new APK. It is native
+  (`patches/expo-updates@58.0.23.patch`), so it protects APKs of runtime 0.3.22
+  and later. Moving to a server on an older release leaves the phone on its own
+  bundle until that server has something newer.
+- Nor an older APK. The phone app's `versionCode` comes from the version being
+  built (major·10,000,000 + minor·100,000 + commits, as the TV app's does), and
+  Android refuses to install a lower one over a higher one. A development build
+  is 1.
 - Served by the server. The release mirror copies `mobile-update.json` (and not
   the files it names, which stay on the release). `GET /api/mobile/updates` is
   the update check (Expo Updates protocol v1, unauthenticated like the APK

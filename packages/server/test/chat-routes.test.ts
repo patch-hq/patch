@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
-import { turnStarted } from './support/turn-facts.js';
+import { hostSnapshot, turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -20,6 +20,7 @@ async function makeApp(opts: {
   spawnErrorWaitMs?: number;
   /** Whether `d1` has re-announced its chats (default true) — see unknown-chat.ts. */
   synced?: boolean;
+  hostAnswerWaitMs?: number;
 }) {
   const built = await buildAll({
     logger: false,
@@ -28,6 +29,7 @@ async function makeApp(opts: {
     // Default to a tiny window so tests don't wait the full 5s for the
     // synchronous spawn-error race when they don't simulate a host emit.
     spawnErrorWaitMs: opts.spawnErrorWaitMs ?? 50,
+    hostAnswerWaitMs: opts.hostAnswerWaitMs ?? 2_000,
     ...(opts.idGenerator ? { idGenerator: opts.idGenerator } : {}),
   });
   opts.hostLink.keepInInbox(built.hostInbox);
@@ -3508,7 +3510,8 @@ describe('chat REST routes', () => {
         headers: { authorization: `Bearer ${jwt}` },
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ ok: true });
+      // Nothing of the chat's was waiting.
+      expect(res.json()).toEqual({ ok: true, resumed: false });
       const sent = hostLink.sent.find((s) => s.event.type === 'chat.resume_now_request');
       expect(sent?.event).toMatchObject({ chatId: 'c-rn' });
       const missing = await built.app.inject({
@@ -3517,6 +3520,114 @@ describe('chat REST routes', () => {
         headers: { authorization: `Bearer ${jwt}` },
       });
       expect(missing.statusCode).toBe(404);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  describe('POST /api/chats/:id/model answers with what the host did', () => {
+    const state = (model: string): WireEvent => ({
+      type: 'chat.state',
+      chatId: 'c-m',
+      hostId: 'd1',
+      folder: '/x',
+      name: null,
+      status: 'active',
+      permissionMode: 'auto',
+      lastUpdated: 1,
+      model,
+    });
+
+    /** Ask for `new-model` of a host that says `answer` to it. */
+    async function ask(answer: WireEvent[], opts: { away?: boolean; waitMs?: number } = {}) {
+      const { registry, jwt } = await bootstrap();
+      const hostLink = new InProcessHostLink();
+      const built = await makeApp({
+        registry,
+        hostLink,
+        ...(opts.waitMs !== undefined ? { hostAnswerWaitMs: opts.waitMs } : {}),
+      });
+      try {
+        await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-m', folder: '/x' });
+        await hostLink.emit(state('old-model'));
+        if (opts.away) hostLink.setStatus('offline');
+        const send = hostLink.send.bind(hostLink);
+        hostLink.send = (surfaceId, event) => {
+          const went = send(surfaceId, event);
+          if (event.type === 'chat.model_request') for (const e of answer) void hostLink.emit(e);
+          return went;
+        };
+        const res = await built.app.inject({
+          method: 'POST',
+          url: '/api/chats/c-m/model',
+          headers: { authorization: `Bearer ${jwt}` },
+          payload: { model: 'new-model' },
+        });
+        const asked = hostLink.sent.filter((s) => s.event.type === 'chat.model_request');
+        expect(asked).toMatchObject([{ event: { chatId: 'c-m', model: 'new-model' } }]);
+        return { status: res.statusCode, body: res.json() as unknown };
+      } finally {
+        await built.app.close();
+      }
+    }
+
+    const refusal = (chatId: string, code: 'unknown_model' | 'sdk_error'): WireEvent => ({
+      type: 'chat.error',
+      chatId,
+      error: { code, message: 'no such model here' },
+    });
+
+    it('ok once the chat is on the model, not at a state from before', async () => {
+      expect(await ask([state('old-model'), state('new-model')])).toEqual({
+        status: 200,
+        body: { ok: true },
+      });
+    });
+
+    it('the refusal, and not another failure or another chat', async () => {
+      const others = [refusal('c-other', 'unknown_model'), refusal('c-m', 'sdk_error')];
+      expect(await ask([...others, refusal('c-m', 'unknown_model')])).toEqual({
+        status: 400,
+        body: { error: 'unknown_model', message: 'no such model here' },
+      });
+    });
+
+    it('504 when the host says nothing', async () => {
+      expect(await ask([state('old-model')], { waitMs: 50 })).toMatchObject({
+        status: 504,
+        body: { error: 'daemon_timeout' },
+      });
+    });
+
+    it('says it is kept for a host that is away', async () => {
+      expect(await ask([], { away: true })).toEqual({
+        status: 200,
+        body: { ok: true, queued: true },
+      });
+    });
+  });
+
+  it('POST /api/chats/:id/resume-now says a waiting turn was resumed, and refuses when the host is away', async () => {
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    const resume = async () =>
+      await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c-p/resume-now',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+    try {
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-p', folder: '/x' });
+      const waiting = { retrying: { cause: 'outage' as const, attempt: 1 } };
+      await hostLink.emit(hostSnapshot('c-p', waiting, 'd1'));
+      expect((await resume()).json()).toEqual({ ok: true, resumed: true });
+      hostLink.setStatus('offline');
+      const away = await resume();
+      expect(away.statusCode).toBe(503);
+      expect(away.json()).toMatchObject({ error: 'host_offline' });
+      const sent = hostLink.sent.filter((s) => s.event.type === 'chat.resume_now_request');
+      expect(sent).toHaveLength(1);
     } finally {
       await built.app.close();
     }

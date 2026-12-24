@@ -17,28 +17,15 @@ import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { isMain } from './lib/is-main.mjs';
 import { signingFromCredentials } from './build-apk-local.mjs';
+import { apkVersionCode } from './version.mjs';
 
 export const TV_APK_OUTPUT = 'apps/tv/app/build/outputs/apk/release/app-release.apk';
-
-/**
- * An Android versionCode that rises with the build: `<major>.<minor>.<commits>`
- * as major·10,000,000 + minor·100,000 + commits. Android compares only this
- * number, so a release that did not raise it would never be offered.
- */
-export function tvVersionCode(version) {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  if (!m) throw new Error(`not a release version: ${version}`);
-  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  if (major > 200 || minor > 99 || patch > 99_999)
-    throw new Error(`${version} does not fit a versionCode`);
-  return major * 10_000_000 + minor * 100_000 + patch;
-}
 
 /** What `tv-latest.json` says about a build. */
 export function tvSidecar({ version, sha, builtAt }) {
   return {
     version,
-    versionCode: tvVersionCode(version),
+    versionCode: apkVersionCode(version),
     gitSha: sha,
     builtAt,
     file: `patch-tv-${version}.apk`,
@@ -63,7 +50,7 @@ export function parseArgs(argv) {
 export function gradleProps({ version, signing, keystore }) {
   return [
     `-PPATCH_TV_VERSION_NAME=${version}`,
-    `-PPATCH_TV_VERSION_CODE=${tvVersionCode(version)}`,
+    `-PPATCH_TV_VERSION_CODE=${apkVersionCode(version)}`,
     `-PPATCH_TV_STORE_FILE=${keystore}`,
     `-PPATCH_TV_STORE_PASSWORD=${signing.storePassword}`,
     `-PPATCH_TV_KEY_ALIAS=${signing.keyAlias}`,

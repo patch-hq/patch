@@ -68,6 +68,8 @@ export class CallRelay {
   private readonly owners = new Map<string, string>();
   /** The name of the chat each moved call went to, for telling a host that missed its release again. */
   private readonly movedTo = new Map<string, string>();
+  /** The host that took each call whose move was then given up, for the same. */
+  private readonly givenUp = new Map<string, string>();
   /** The host a call is being taken by, whose word on it waits for its answer. */
   private readonly taking = new Map<string, string>();
 
@@ -85,6 +87,7 @@ export class CallRelay {
       if (this.owners.size <= OWNERS_KEPT) break;
       this.owners.delete(oldest);
       this.movedTo.delete(oldest);
+      this.givenUp.delete(oldest);
     }
   }
 
@@ -107,12 +110,19 @@ export class CallRelay {
   }
 
   /** Tell a host the call is no longer its own. */
-  release(hostId: string, callId: string): void {
+  private release(hostId: string, callId: string): void {
     this.d.sendToHost(hostId, 'server', {
       type: 'call.release',
       callId,
       toName: this.movedTo.get(callId) ?? 'another chat',
+      ...(this.givenUp.get(callId) === hostId ? { abandoned: true } : {}),
     });
+  }
+
+  /** `hostId` took the call, or may have, and the move was then given up: the call never came to it. */
+  giveUp(hostId: string, callId: string): void {
+    this.givenUp.set(callId, hostId);
+    this.release(hostId, callId);
   }
 
   /** The call and the host running it, by call id or by the chat it is on. */
@@ -144,6 +154,7 @@ export class CallRelay {
     }
     this.own(record.callId, toHostId);
     this.movedTo.set(record.callId, toName);
+    this.givenUp.delete(record.callId);
     // A call that has been on this host before is remembered there at an older rev, and still applies.
     this.sets.set(toHostId, applyCallRecord(this.sets.get(toHostId) ?? EMPTY_CALL_SET, record));
     this.changed();

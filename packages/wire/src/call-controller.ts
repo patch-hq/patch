@@ -72,6 +72,25 @@ export function reconcile(
   return mine.slice(0, 1).map((record) => ({ kind: 'dial', record }));
 }
 
+/**
+ * Whether the voice agent call this surface holds has just gone to another chat with its line up
+ * throughout, as between two chats on one host. A redial plays its own sound when it is up, and a
+ * direct call's line plays one as it follows; here nothing else would say the call moved.
+ */
+export function movedInPlace(prev: CallSet, next: CallSet, surfaceId: string | null): boolean {
+  if (surfaceId === null) return false;
+  const now = heldBy(next, surfaceId)[0];
+  const was = now === undefined ? undefined : prev.calls[now.callId];
+  return (
+    now?.kind === 'agent' &&
+    now.state === 'live' &&
+    was?.state === 'live' &&
+    was.surfaceId === surfaceId &&
+    was.sessionId === now.sessionId &&
+    was.chatId !== now.chatId
+  );
+}
+
 /** Applies `reconcile` to a driver each time the set changes. */
 export class CallController {
   constructor(

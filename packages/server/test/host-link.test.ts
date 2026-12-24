@@ -339,6 +339,17 @@ describe('InboundHostLink', () => {
     return { server, client, frames };
   }
 
+  it('a frame the gate refuses is never logged at error, which would auto-file it as a Patch bug', async () => {
+    const errors: string[] = [];
+    const logger = { ...silentLogger, error: (_o: unknown, m?: string) => errors.push(m ?? '') };
+    link = newLink({ logger: logger as never });
+    const { client, frames } = await attached(link);
+    client.send(JSON.stringify({ type: 'chat.stop_request', chatId: 'c1' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(errors).toEqual([]);
+    expect(frames.filter((f) => f.type === 'host.outbox_ack')).toEqual([]);
+  });
+
   describe('host outbox: what is acknowledged', () => {
     it('acknowledges a position only once the record has answered for every position below it', async () => {
       link = newLink();

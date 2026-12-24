@@ -11,6 +11,7 @@ import type { Registry } from '../registry.js';
 import type { HostLink } from '../host-link.js';
 import type { Roster } from '../roster.js';
 import type { ChatState } from '../chat-state.js';
+import type { RefuseAway } from '../host-away-refusal.js';
 import type { RecordStore } from '../record-store.js';
 import type { ComposerDraftStore } from '../composer-drafts.js';
 import type { DraftAttachmentStore } from '../draft-attachments.js';
@@ -48,6 +49,9 @@ export interface ChatRoutesDeps {
   /** What a host last reported for one backend's accounts; lets a model-less spawn skip a provider with nothing able to run. */
   accountReport?: (hostId: string, backendId: string) => ReportedBackend | undefined;
   spawnErrorWaitMs?: number;
+  refuseAway: RefuseAway;
+  /** Override the wait for a host's answer to a change (tests). */
+  hostAnswerWaitMs?: number;
   /** Sends a `chat.state` the server produced to every surface. */
   broadcastChatState?: (event: ChatStateEvent) => void;
 }

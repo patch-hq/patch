@@ -486,7 +486,7 @@ The action's `includePayload: false` opts a job out (on `spawn`, `continue` and 
 
 ### Webhook text in a prompt
 
-What a webhook's request sends is data, and the agent is shown which text that is. Each fire of a webhook job into a chat gets a mark, 16 random hex characters made for that fire, carried as `source.mark`. In the view the prompt renders against, every string of `payload` and `headers` is wrapped as `⟦webhook <mark>⟧…⟦/webhook <mark>⟧`, so it is marked wherever the template puts it: a `{{field}}`, a `{{{field}}}`, each item of a `{{#section}}`. The characters `⟦` and `⟧` are removed from the text first, so nothing in a request can end the block. An empty string is left empty. A skill with no prompt has its whole JSON body wrapped, keys included, and so does the event the host appends. Numbers, booleans, `now`, a group's `webhook` and a gate's output are not from the request and are not marked.
+What a webhook's request sends is data, and the agent is shown which text that is. Each fire of a webhook job into a chat gets a mark, 16 random hex characters made for that fire, carried as `source.mark`. In the view the prompt renders against, every string from the request (`payload`, `headers`, and a sender's named fields such as `github`) is wrapped as `⟦webhook <mark>⟧…⟦/webhook <mark>⟧`, so it is marked wherever the template puts it: a `{{field}}`, a `{{{field}}}`, each item of a `{{#section}}`. The characters `⟦` and `⟧` are removed from the text first, so nothing in a request can end the block. An empty string is left empty. A skill with no prompt has its whole JSON body wrapped, keys included, and so does the event the host appends. Numbers, booleans, `now`, a group's `webhook` and a gate's output are not from the request and are not marked.
 
 Key templates (`action.key`, `queueing.key`) render against the request as sent: the result is slugged and never read as text. A `script` action receives the payload as data, unmarked. `cron`, `recurrence` and `follows` fires carry no mark. A chat's subscription sends its own fixed line with the request as `source.event`, marked the same way. A webhook fire stored without a mark (imported from older directories, or left by a server from before marking) is given one round its whole message as it is sent, so it too needs the grant.
 
@@ -538,7 +538,7 @@ never declared `scriptPayload` and is never sent the event, so `PATCH_PAYLOAD_FI
 unset there rather than pointing at nothing.
 
 A GitHub webhook also carries `github: { event, delivery }`, from the `X-GitHub-Event`
-and `X-GitHub-Delivery` headers: GitHub names the event in a header, not the body, and a
+and `X-GitHub-Delivery` headers, named by the GitHub preset (`named`), so it is there on any address whose `preset` is `github`: GitHub names the event in a header, not the body, and a
 `check_suite` and a `workflow_run` delivery are otherwise hard to tell apart. Filters and
 templates read it too (`github.event = 'check_suite'`).
 
