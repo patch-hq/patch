@@ -110,18 +110,42 @@ describe('Retry on a message that was sent', () => {
     expect(new Set(ids()).size).toBe(2);
   });
 
+  it('keeps a refused retry pending, held with its reason; the next press sends the same id again', async () => {
+    user();
+    await retryTurn('c1', row());
+    await settle();
+    const [id] = ids();
+    observeDelivery({
+      type: 'chat.error',
+      chatId: 'c1',
+      error: { code: 'folder_not_found', message: 'x' },
+      rejectedLocalId: id,
+    } as WireEvent);
+    expect(outbox.turn('c1', id!)?.failure).toBeDefined();
+    expect(pendingAttempts()).toBe(1);
+    await retryTurn('c1', row());
+    await settle();
+    expect(new Set(ids())).toEqual(new Set([id]));
+    expect(outbox.turns()).toHaveLength(1);
+  });
+
+  it('gives a stuck retry and the message behind it a way out: Discard frees the lane', async () => {
+    user();
+    await retryTurn('c1', row());
+    await settle();
+    const [id] = ids();
+    outbox.refuse('c1', id!, 'no');
+    const later = (await sendTurn({ chatId: 'c1', text: 'later', files: [] }))!;
+    await settle();
+    expect(ids()).not.toContain(later);
+    outbox.discard('c1', id!);
+    await settle();
+    expect(ids()).toContain(later);
+    expect(pendingAttempts()).toBe(0);
+  });
+
   describe.each([
     ['it is discarded', (id: string) => outbox.discard('c1', id)],
-    [
-      'the host refuses it',
-      (id: string) =>
-        observeDelivery({
-          type: 'chat.error',
-          chatId: 'c1',
-          error: { code: 'folder_not_found', message: 'x' },
-          rejectedLocalId: id,
-        } as WireEvent),
-    ],
     [
       'it is withdrawn while queued (Stop)',
       (id: string) => {

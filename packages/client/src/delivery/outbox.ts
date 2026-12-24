@@ -145,12 +145,6 @@ function mirror(change: OutboxChange): void {
   }
   const { entry } = change;
   if (entry.kind !== 'turn') return;
-  if (change.type === 'failed' && entry.retryOfSeq !== undefined) {
-    // A retry has no bubble of its own to show it failed on, so the toast says so and the next Retry starts again.
-    outbox.discard(entry.chatId, entry.localId);
-    platform().toast.error(errorCopy.failed('send'), { detail: entry.failure!.message });
-    return;
-  }
   echo(entry);
 }
 outbox.subscribe(mirror);

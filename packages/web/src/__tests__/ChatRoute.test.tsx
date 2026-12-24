@@ -17,6 +17,7 @@ import {
   markDictatedSend,
   observeDelivery,
   outbox,
+  retryTurn,
   permissionResponses,
   useChatStore,
   usePresenceStore,
@@ -2513,6 +2514,74 @@ describe('ChatRoute regression', () => {
         }),
       ),
     );
+  });
+
+  describe("a retry's delivery is shown on the bubble it folds into", () => {
+    const sentBubble = (): ChatEventEntry => ({
+      seq: 1,
+      kind: 'message',
+      role: 'user',
+      content: 'ask',
+    });
+    const retryRow = (chatId: string) => {
+      const row = useChatStore.getState().timelines[chatId]!.find((e) => e.seq === 1)!;
+      return { ...row, seq: 1 };
+    };
+    const lastSent = (send: ReturnType<typeof vi.fn>) => chatInputs(send).at(-1);
+
+    it('shows a refused retry with its reason, Send again sends the same id, and Discard ends the attempt and frees the lane', async () => {
+      const send = vi.fn();
+      seedChat('c-rt', [sentBubble()]);
+      setActiveWs({ send, requestHistory() {} } as unknown as Parameters<
+        typeof ChatRoute
+      >[0]['ws']);
+      const id = (await retryTurn('c-rt', retryRow('c-rt')))!;
+      outbox.refuse('c-rt', id, 'Folder not found');
+      renderChat('c-rt');
+      expect(screen.getByTestId('delivery-failed')).toHaveTextContent('Not sent: Folder not found');
+      send.mockClear();
+      fireEvent.click(screen.getByTestId('delivery-retry'));
+      await waitFor(() => expect(lastSent(send)).toMatchObject({ localId: id, retryOfSeq: 1 }));
+      outbox.refuse('c-rt', id, 'Folder not found');
+      fireEvent.click(await screen.findByTestId('delivery-discard'));
+      expect(outbox.list()).toEqual([]);
+      expect(
+        useChatStore.getState().timelines['c-rt']!.find((e) => e.seq === 1)!.attempts,
+      ).toBeUndefined();
+      send.mockClear();
+      const next = (await sendMessage('c-rt', 'the next one'))!;
+      await waitFor(() => expect(lastSent(send)).toMatchObject({ localId: next }));
+    });
+
+    it('shows a retry past its hour as not sent with Send again and Discard, and later messages wait behind it', async () => {
+      vi.useFakeTimers();
+      try {
+        const send = vi.fn();
+        seedChat('c-rt2', [sentBubble()]);
+        setActiveWs({ send, requestHistory() {} } as unknown as Parameters<
+          typeof ChatRoute
+        >[0]['ws']);
+        usePresenceStore.getState().setConnection('offline');
+        const id = (await retryTurn('c-rt2', retryRow('c-rt2')))!;
+        await vi.advanceTimersByTimeAsync(61 * 60_000);
+        renderChat('c-rt2');
+        expect(screen.getByTestId('delivery-failed')).toHaveTextContent(
+          /^Not confirmed within an hour/,
+        );
+        expect(screen.getByTestId('delivery-retry')).toBeInTheDocument();
+        const later = (await sendMessage('c-rt2', 'a later one'))!;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(chatInputs(send).map((e) => e.localId)).not.toContain(later);
+        console.log('BEHIND', document.body.textContent);
+        fireEvent.click(screen.getByTestId('delivery-discard'));
+        expect(outbox.get('c-rt2', id)).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(chatInputs(send).map((e) => e.localId)).toContain(later);
+        expect(screen.queryByTestId('delivery-failed')).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   // A failed turn: the user message that is marked, then the failure as its own row after it.

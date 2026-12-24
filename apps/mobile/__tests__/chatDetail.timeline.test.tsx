@@ -606,6 +606,48 @@ describe('delivery status (spec/12 § Host-offline UX)', () => {
   beforeEach(() => reportHost('h1', { hostName: 'Mac' }));
   afterEach(() => vi.restoreAllMocks());
 
+  describe("a retry's delivery, shown under the bubble it folds into", () => {
+    const retrying = (over: Record<string, unknown>): ReturnType<typeof renderRN> => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.message',
+        chatId: 'c1',
+        seq: 1,
+        role: 'user',
+        content: 'ask',
+      } as never);
+      useChatStore.getState().beginRetryAttempt('c1', 1, 'R1');
+      held({ localId: 'R1', retryOfSeq: 1, handedAt: Date.now() - 5000, ...over });
+      return renderRN(<ChatDetailScreen />);
+    };
+
+    it('a refused retry says why, and Send again and Discard act on the retry', () => {
+      const r = retrying({ failure: { stage: 'send', message: 'Folder not found' } });
+      expect(textOf(findHost(r.root, byTestId('delivery-not-sent')))).toBe(
+        'Not sent: Folder not found',
+      );
+      const again = vi.spyOn(outbox, 'retry').mockImplementation(() => {});
+      const drop = vi.spyOn(outbox, 'discard').mockImplementation(() => {});
+      findHost(r.root, byTestId('delivery-retry')).props.onPress();
+      findHost(r.root, byTestId('delivery-discard')).props.onPress();
+      expect(again.mock.calls).toEqual([['c1', 'R1']]);
+      expect(drop.mock.calls).toEqual([['c1', 'R1']]);
+    });
+
+    it('a retry past its hour says it was not confirmed, with Send again and Discard', () => {
+      const r = retrying({ at: (Date.now() - 61 * 60_000) * 1000 });
+      expect(textOf(findHost(r.root, byTestId('delivery-not-sent')))).toBe(
+        'Not confirmed within an hour',
+      );
+      expect(findHost(r.root, byTestId('delivery-retry'))).toBeTruthy();
+      expect(findHost(r.root, byTestId('delivery-discard'))).toBeTruthy();
+    });
+
+    it('a retry still being sent says Sending… with Retry', () => {
+      const r = retrying({});
+      expect(textOf(findHost(r.root, byTestId('delivery-pending')))).toBe('Sending…');
+    });
+  });
+
   it('says nothing under a message on its way with nothing to wait for', () => {
     held();
     useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');

@@ -373,16 +373,17 @@ describe('the outbox', () => {
     expect(timeline()).toEqual([]);
   });
 
-  it('folds a retry into the bubble it re-runs, and tells the user when that retry fails', async () => {
+  it('folds a retry into the bubble it re-runs, and a failed retry stays held for Send again or Discard', async () => {
     const begin = vi.spyOn(useChatStore.getState(), 'beginRetryAttempt');
     const cancel = vi.spyOn(useChatStore.getState(), 'cancelRetryAttempt');
     const localId = (await sendTurn({ chatId: 'c1', text: 'again', files: [], retryOfSeq: 4 }))!;
     expect(begin).toHaveBeenCalledWith('c1', 4, localId);
     expect(timeline()).toEqual([]);
     outbox.block('c1', localId, 'no');
+    expect(cancel).not.toHaveBeenCalled();
+    expect(outbox.turn('c1', localId)?.failure?.message).toBe('no');
+    outbox.discard('c1', localId);
     expect(cancel).toHaveBeenCalledWith('c1', localId);
-    expect(toasts.errors.at(-1)!.title).toEqual(errorCopy.failed('send'));
-    expect(outbox.turn('c1', localId)).toBeUndefined();
   });
 
   it('sends an interrupting turn with its promote request', async () => {

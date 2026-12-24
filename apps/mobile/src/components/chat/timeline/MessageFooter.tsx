@@ -156,17 +156,19 @@ export function MessageFooter({
   chatId,
   entry,
   delivery,
+  deliveryId,
 }: {
   chatId: string;
   entry: ChatEventEntry;
   delivery: DeliveryState | null;
+  deliveryId?: string | undefined;
 }): React.ReactElement {
   return (
     <>
       {isLogged(entry) ? <SideThreadMarkers chatId={chatId} seq={entry.seq} /> : null}
       {entry.transcribing ? <Transcribing /> : null}
-      {delivery && entry.localId ? (
-        <DeliveryLine chatId={chatId} localId={entry.localId} state={delivery} />
+      {delivery && deliveryId ? (
+        <DeliveryLine chatId={chatId} localId={deliveryId} state={delivery} />
       ) : null}
       {entry.hookAdvise && entry.hookAdvise.length > 0 ? (
         <View testID="hook-advise-group" style={{ marginTop: space.xs }}>

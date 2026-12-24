@@ -88,6 +88,24 @@ export function deliveryStateOf(
   };
 }
 
+/**
+ * The id whose delivery a transcript entry shows: a retry still pending on it (the entry is the sent message it
+ * re-runs), else the entry's own id while this device is still sending it or the server holds it.
+ */
+export function deliveryIdOf(entry: {
+  role?: string | undefined;
+  localId?: string | undefined;
+  seq?: number | undefined;
+  queued?: boolean | undefined;
+  attempts?: readonly { pending?: true | undefined; localId?: string | undefined }[] | undefined;
+}): string | undefined {
+  const last = entry.attempts?.at(-1);
+  if (last?.pending && last.localId !== undefined) return last.localId;
+  return entry.role === 'user' && entry.localId && (entry.seq === undefined || entry.queued)
+    ? entry.localId
+    : undefined;
+}
+
 /** The delivery state of one message in a chat's transcript, read from the outbox, the link and the chat's server status. */
 export function useDeliveryState(chatId: string, localId: string): DeliveryState {
   const v = useOutboxVersion();

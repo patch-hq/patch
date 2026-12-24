@@ -3,6 +3,7 @@ import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HOLD_MS, type QueueEntry } from '@patch/outbox';
 import {
+  deliveryIdOf,
   deliveryStateOf,
   newRow,
   outbox,
@@ -213,5 +214,18 @@ describe('useDeliveryState', () => {
       'updating',
     );
     act(() => root.unmount());
+  });
+});
+
+describe('deliveryIdOf', () => {
+  it('is the retry pending on a sent message, else the id of a message still being sent', () => {
+    const pending = { pending: true as const, localId: 'R1' };
+    expect(deliveryIdOf({ role: 'user', localId: 'L1', seq: 4, attempts: [{}, pending] })).toBe(
+      'R1',
+    );
+    expect(deliveryIdOf({ role: 'user', localId: 'L1', seq: 4 })).toBeUndefined();
+    expect(deliveryIdOf({ role: 'user', localId: 'L1' })).toBe('L1');
+    expect(deliveryIdOf({ role: 'user', localId: 'L1', seq: 4, queued: true })).toBe('L1');
+    expect(deliveryIdOf({ role: 'assistant', localId: 'L1' })).toBeUndefined();
   });
 });

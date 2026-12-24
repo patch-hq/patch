@@ -147,8 +147,12 @@ Patch sends only what a person sent, or what a person pressed Continue for, apar
   own, and the host's resulting `chat.message` folds into the existing bubble
   as another attempt — the `< >` pager gains a page. The page is added the moment
   Retry is pressed, not when the host answers: the earlier reply leaves the
-  transcript at once (one `<` away), and only the new run's content appears. A
-  retry that never reaches the host takes the page back off.
+  transcript at once (one `<` away), and only the new run's content appears. The
+  page holds the retry's own `localId`, and the bubble shows that retry's delivery
+  under it like any message (Sending…, Sends when you're back online, Not sent with
+  Send again and Discard); a press while it is pending sends the same id again. The
+  page comes off when the retry ends without reaching the record: discarded, or
+  withdrawn while queued.
 - Retry vs Continue. A turn that failed offers BOTH on the failed message, and both run it on the track it was on. Retry runs that same message again as `chat.input` with `retryOfSeq`: where the agent took the message (the record holds anything it produced for the turn) the host carries it on with the one visible "Continue", and where it never did the message is sent as it was, folded into the same bubble. Continue is always the carry-on. Since a turn fails only for a permanent named cause (§ A turn that did not finish), Retry is for after that cause is put right (signing in again, a setting corrected).
 - A failure belongs to the attempt it ended. It sits on the failed turn until a
   Retry of that turn folds in; from then on it is filed on that attempt, where
