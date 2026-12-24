@@ -16,9 +16,9 @@
       "path": "template.html"
     },
     {
-      "id": "edit",
-      "name": "Edit: a new chat",
-      "path": "edit.html"
+      "id": "chat",
+      "name": "Open in chat",
+      "path": "chat.html"
     },
     {
       "id": "delete",
@@ -41,9 +41,9 @@
       "path": "phone-template.html"
     },
     {
-      "id": "phone-edit",
-      "name": "Phone: Edit",
-      "path": "phone-edit.html"
+      "id": "phone-chat",
+      "name": "Phone: Open in chat",
+      "path": "phone-chat.html"
     }
   ]
 }
