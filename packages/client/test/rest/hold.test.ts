@@ -181,7 +181,7 @@ describe('a request with no answer', () => {
     link('reconnecting');
     const stop = new AbortController();
     stop.abort(new Error('gone'));
-    await expect(request('/api/x', { signal: stop.signal })).rejects.toThrow();
+    await expect(request('/api/x', { method: 'POST', signal: stop.signal })).rejects.toThrow();
   });
 
   it('is still an error when the server answers with one', async () => {

@@ -3,7 +3,13 @@
 // until the link returns and goes again (`holdUntilReached`); the caller sees it fail only when the link proves
 // to be working, so the server is there and not answering.
 
-import { holdUntilReached, noAnswer, untilConnected, watchConnection } from './hold.js';
+import {
+  holdUntilReached,
+  isNotReached,
+  noAnswer,
+  untilConnected,
+  watchConnection,
+} from './hold.js';
 import { SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
 import {
   credentialPlatform,
@@ -115,35 +121,84 @@ function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<
     .finally(() => clearTimeout(timer));
 }
 
+interface Flight {
+  abort: AbortController;
+  /** Stops forwarding the caller's abort to this request. */
+  detach(): void;
+  cut: boolean;
+}
+
+function takeOff(init: RequestOptions): Flight {
+  const abort = new AbortController();
+  const forward = (): void => abort.abort(init.signal!.reason);
+  if (init.signal?.aborted) forward();
+  else init.signal?.addEventListener('abort', forward, { once: true });
+  return {
+    abort,
+    detach: () => init.signal?.removeEventListener('abort', forward),
+    cut: false,
+  };
+}
+
 /**
- * A read is safe to send again, so one whose connection may be dead (`watchConnection`) is cut and sent again,
- * body included. On a link that has not changed nothing cuts it, however long the server takes.
+ * A read is safe to send again, so one on a connection that may be dead (`watchConnection`) is. When the socket is
+ * replaced the read goes again beside the first, which a dropped socket does not prove dead: the first answer wins
+ * and the other is let go, with at most two out, the oldest and the newest. When the route changes the old
+ * connection is gone and the read goes again in its place. On a link that has not changed nothing sends it again,
+ * however long the server takes. The caller's abort reaches the request that answers until its body is read.
  */
-async function attemptWatched<T>(
+function attemptWatched<T>(
   path: string,
   init: RequestOptions,
   consume: (res: Response) => Promise<T>,
 ): Promise<T> {
-  for (;;) {
-    const abort = new AbortController();
-    const forward = (): void => abort.abort(init.signal!.reason);
-    if (init.signal?.aborted) forward();
-    else init.signal?.addEventListener('abort', forward, { once: true });
-    let cut = false;
-    const stop = watchConnection(() => {
-      cut = true;
-      abort.abort();
-    });
-    try {
-      return await consume(await attemptOnce(path, { ...init, signal: abort.signal }));
-    } catch (e) {
-      if (cut && !init.signal?.aborted) continue;
-      throw e;
-    } finally {
+  return new Promise<T>((resolve, reject) => {
+    const out: Flight[] = [];
+    const letGo = (flights: Flight[]): void => {
+      for (const f of flights) {
+        f.cut = true;
+        f.abort.abort();
+        f.detach();
+        out.splice(out.indexOf(f), 1);
+      }
+    };
+    const end = (finish: () => void, winner?: Flight): void => {
       stop();
-      init.signal?.removeEventListener('abort', forward);
-    }
-  }
+      letGo(out.filter((f) => f !== winner));
+      finish();
+    };
+    const fly = (): void => {
+      const f = takeOff(init);
+      out.push(f);
+      attemptOnce(path, { ...init, signal: f.abort.signal })
+        .then(async (res) => ({ res, value: await consume(res) }))
+        .then(
+          ({ res, value }) => {
+            if (f.cut) return;
+            if (res.bodyUsed) f.detach();
+            end(() => resolve(value), f);
+          },
+          (e: unknown) => {
+            f.detach();
+            if (f.cut) return;
+            out.splice(out.indexOf(f), 1);
+            if (isNotReached(e) && out.length > 0) return;
+            end(() => reject(e));
+          },
+        );
+    };
+    const stop = watchConnection({
+      replaced() {
+        if (out.length > 1) letGo([out[1]!]);
+        fly();
+      },
+      rerouted() {
+        letGo([...out]);
+        fly();
+      },
+    });
+    fly();
+  });
 }
 
 async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {

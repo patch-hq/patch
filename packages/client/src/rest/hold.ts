@@ -76,17 +76,18 @@ export async function holdUntilReached<T>(
 }
 
 /**
- * Calls `cut` when the connection a read began on may be dead: the route changed, or the socket was replaced
- * (the link came back after a loss), which leaves pooled connections of the old route dead. A launch's first
- * greeting replaces nothing. Returns what stops the watch.
+ * Says when the connection a read began on may be dead. `replaced`: the socket was replaced (the link came back
+ * after a loss), which says nothing sure about the HTTP connection, so the read may only be sent again beside the
+ * first. `rerouted`: the route changed, so the old connection is gone. A launch's first greeting replaces nothing.
+ * Returns what stops the watch.
  */
-export function watchConnection(cut: () => void): () => void {
+export function watchConnection(on: { replaced(): void; rerouted(): void }): () => void {
   const replaceable = usePresenceStore.getState().everConnected;
   const stops = [
-    networkChanged.subscribe(cut),
+    networkChanged.subscribe(on.rerouted),
     usePresenceStore.subscribe((state, before) => {
       if (replaceable && state.connection === 'connected' && before.connection !== 'connected')
-        cut();
+        on.replaced();
     }),
   ];
   return () => stops.forEach((stop) => stop());
