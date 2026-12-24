@@ -1,73 +1,84 @@
-import type { WireEvent } from '@patch/wire';
-
 /** A surface emits `surface.heartbeat` this often while it is in front of the user. */
 export const HEARTBEAT_INTERVAL_MS = 10_000;
-/** No inbound frame for this long is a dead link: three missed cycles. */
-export const HEARTBEAT_LIVENESS_TIMEOUT_MS = 30_000;
-/** How long a probe waits for any frame before the link is judged dead. */
-export const PROBE_TIMEOUT_MS = HEARTBEAT_INTERVAL_MS;
+/** How long the server has to answer a heartbeat or a greeting: a round trip of 8s still passes. */
+export const ANSWER_LIMIT_MS = 12_000;
+/** The same for a dial, and for a debt that begins while pages of history are still to arrive: a frame on a thin link takes time. */
+export const PATIENT_LIMIT_MS = 30_000;
+/** A frame sent into a link that was asked less than this long ago adds no heartbeat of its own. */
+export const PROBE_GAP_MS = 2_000;
 
 /**
- * The heartbeat and the half-open-socket watchdog. The server acks every heartbeat, so silence wider than
- * the timeout means the link died without a close frame. A probe asks the
- * same question at once, for a link something else has cast doubt on.
+ * Whether the socket is answering, as one fact: a frame the server must answer is owed, and the socket is dead
+ * when it is not answered in time. Anything heard clears the debt. The heartbeat's interval keeps a debt
+ * arriving while the surface is in front of the user; every other send proves the link by the same means.
  */
 export class Liveness {
-  private timer: ReturnType<typeof setInterval> | null = null;
-  private lastInboundAt = 0;
-  private probeTimer: ReturnType<typeof setTimeout> | null = null;
+  private beat: ReturnType<typeof setInterval> | null = null;
+  private deadline: ReturnType<typeof setTimeout> | null = null;
+  private lastOwedAt = 0;
+  private limit = ANSWER_LIMIT_MS;
+  private queued = Infinity;
 
   constructor(
     private readonly link: {
-      send(event: WireEvent): void;
-      isOpen(): boolean;
+      beat(): void;
+      /** Bytes this surface has sent that the OS has not yet taken. */
+      queued(): number;
+      /** Pages the surface asked for, or the feed owes it, have not all arrived. */
+      waiting(): boolean;
       dead(): void;
-      /** A probe was answered. */
+      /** Something owed was answered. */
       alive(): void;
     },
   ) {}
 
-  /** A new socket: nothing heard yet. */
-  reset(): void {
-    this.endProbe();
-    this.lastInboundAt = Date.now();
+  /**
+   * An answer is now owed; one already owed keeps its own deadline. The answer to a heartbeat queues behind a page
+   * still on its way, and a frame cannot be seen arriving, so a debt that begins while pages are owed has the longer
+   * limit. Pages asked for after it began do not lengthen it: a link that has died is asked for pages too.
+   */
+  owe(limit?: number): void {
+    this.lastOwedAt = Date.now();
+    if (this.deadline !== null) return;
+    this.limit = limit ?? (this.link.waiting() ? PATIENT_LIMIT_MS : ANSWER_LIMIT_MS);
+    this.queued = Infinity;
+    this.deadline = setTimeout(() => this.expired(), this.limit);
   }
 
-  inbound(): void {
-    this.lastInboundAt = Date.now();
-    if (this.endProbe()) this.link.alive();
+  /** Nothing is owed and the link was last asked long enough ago to ask again. */
+  probeDue(): boolean {
+    return this.deadline === null && Date.now() - this.lastOwedAt >= PROBE_GAP_MS;
   }
 
-  /** Send a heartbeat now; the link is dead if nothing at all comes back in time. One probe at a time: doubts arriving while it waits add nothing. */
-  probe(): void {
-    if (this.probeTimer !== null || !this.link.isOpen()) return;
-    this.link.send({ type: 'surface.heartbeat' });
-    this.probeTimer = setTimeout(() => {
-      this.probeTimer = null;
-      if (this.link.isOpen()) this.link.dead();
-    }, PROBE_TIMEOUT_MS);
+  /** A frame, or the socket opening: the other end is there. */
+  heard(): void {
+    if (this.deadline === null) return;
+    clearTimeout(this.deadline);
+    this.deadline = null;
+    this.link.alive();
   }
 
   start(): void {
-    this.timer ??= setInterval(() => {
-      this.link.send({ type: 'surface.heartbeat' });
-      if (this.link.isOpen() && Date.now() - this.lastInboundAt > HEARTBEAT_LIVENESS_TIMEOUT_MS)
-        this.link.dead();
-    }, HEARTBEAT_INTERVAL_MS);
+    this.beat ??= setInterval(() => this.link.beat(), HEARTBEAT_INTERVAL_MS);
   }
 
   stop(): void {
-    this.endProbe();
-    if (this.timer === null) return;
-    clearInterval(this.timer);
-    this.timer = null;
+    if (this.deadline !== null) clearTimeout(this.deadline);
+    this.deadline = null;
+    if (this.beat !== null) clearInterval(this.beat);
+    this.beat = null;
   }
 
-  /** True when a probe was waiting. */
-  private endProbe(): boolean {
-    if (this.probeTimer === null) return false;
-    clearTimeout(this.probeTimer);
-    this.probeTimer = null;
-    return true;
+  /** Late is not dead while this surface's own send queue is draining. */
+  private expired(): void {
+    const queued = this.link.queued();
+    const draining = queued > 0 && queued < this.queued;
+    this.queued = queued;
+    if (draining) {
+      this.deadline = setTimeout(() => this.expired(), this.limit);
+      return;
+    }
+    this.deadline = null;
+    this.link.dead();
   }
 }

@@ -6,7 +6,13 @@ import {
   usePresenceStore,
   type CredentialPlatform,
 } from '../../src/index.js';
-import { isNotReached, linkProven, linkSuspect } from '../../src/rest/hold.js';
+import {
+  isNotReached,
+  linkProven,
+  linkSuspect,
+  noAnswer,
+  untilConnected,
+} from '../../src/rest/hold.js';
 import { platformBase } from '../memory.js';
 
 const credential: CredentialPlatform = {
@@ -29,34 +35,71 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('isNotReached', () => {
+describe('which failures are no answer', () => {
+  const reached = async (rejection: unknown): Promise<boolean> => {
+    fetchMock.mockRejectedValueOnce(rejection).mockResolvedValueOnce(answer({ ok: true }));
+    link('reconnecting');
+    const done = request('/api/x');
+    await new Promise((r) => setTimeout(r, 5));
+    const held = fetchMock.mock.calls.length === 1;
+    link('connected');
+    await done.catch(() => undefined);
+    return held && fetchMock.mock.calls.length === 2;
+  };
+
   it.each([
     new TypeError('Network request failed'),
-    new TypeError('fetch failed: java.net.UnknownHostException: Unable to resolve host'),
+    new TypeError('Network request timed out'),
+    new TypeError('fetch failed: java.net.SocketTimeoutException: timeout'),
     new TypeError('Failed to fetch'),
-    new Error('The network connection was lost.'),
-    new Error('read ECONNRESET'),
-  ])('%s has no answer', (e) => expect(isNotReached(e)).toBe(true));
+    new Error('something no list of wordings has'),
+  ])('a fetch that rejects with %s is held, whatever it says', async (e) =>
+    expect(await reached(e)).toBe(true),
+  );
 
   it.each([502, 503, 504])(
     'a %i with no Patch error body is a proxy saying the server is not there',
     (status) => {
-      expect(isNotReached(new ApiError(status, `HTTP ${status}`, null))).toBe(true);
-      expect(isNotReached(new ApiError(status, 'bad gateway', '<html>Bad Gateway</html>'))).toBe(
-        true,
-      );
+      expect(isNotReached(noAnswer(new ApiError(status, `HTTP ${status}`, null)))).toBe(true);
     },
   );
 
-  it('a Patch error is an answer, on any status', () => {
-    expect(isNotReached(new ApiError(503, 'host_offline', { error: 'host_offline' }))).toBe(false);
-    expect(isNotReached(new ApiError(500, 'HTTP 500', null))).toBe(false);
-    expect(isNotReached(new ApiError(404, 'HTTP 404', null))).toBe(false);
+  it('a Patch error is an answer, on any status', async () => {
+    fetchMock.mockResolvedValueOnce(answer({ error: 'host_offline' }, 503));
+    await expect(request('/api/x')).rejects.toMatchObject({ status: 503, code: 'host_offline' });
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
-  it('an answer that is not a proxy gap, and any other error, are not', () => {
-    expect(isNotReached(new Error('boom'))).toBe(false);
-    expect(isNotReached(null)).toBe(false);
+  it('a caller that aborts is not held', async () => {
+    const stop = new AbortController();
+    fetchMock.mockImplementation(() => {
+      stop.abort();
+      return Promise.reject(new DOMException('aborted', 'AbortError'));
+    });
+    link('reconnecting');
+    await expect(request('/api/x', { signal: stop.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("a request that ran out its own ceiling is the caller's, not sent again", async () => {
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError'))),
+        ),
+    );
+    await expect(request('/api/x', { timeoutMs: 20 })).rejects.toThrow('no answer within');
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('a bad request is held only while the link is down, and fails once the link answers', async () => {
+    const off = linkSuspect.subscribe(() => linkProven.emit());
+    fetchMock.mockRejectedValue(new TypeError('Invalid URL'));
+    await expect(request('/api/x')).rejects.toThrow('Invalid URL');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    off();
   });
 });
 
@@ -145,6 +188,12 @@ describe('a request with no answer', () => {
     const stop = new AbortController();
     stop.abort(new Error('gone'));
     await expect(request('/api/x', { signal: stop.signal })).rejects.toThrow();
+  });
+
+  it('a caller that has already given up does not wait for the link', async () => {
+    link('reconnecting');
+    const gone = AbortSignal.abort(new Error('gone'));
+    await expect(untilConnected(gone)).rejects.toThrow('gone');
   });
 
   it('is still an error when the server answers with one', async () => {

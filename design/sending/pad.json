@@ -1,0 +1,54 @@
+{
+ "screens": [
+  {
+   "id": "slow",
+   "name": "Slow connection",
+   "path": "index.html"
+  },
+  {
+   "id": "lost",
+   "name": "Connection lost",
+   "path": "waiting.html"
+  },
+  {
+   "id": "upload",
+   "name": "Photo, slow connection",
+   "path": "upload.html"
+  },
+  {
+   "id": "refused",
+   "name": "Not sent",
+   "path": "not-sent.html"
+  },
+  {
+   "id": "answer",
+   "name": "Answering a question",
+   "path": "answer.html"
+  },
+  {
+   "id": "voice",
+   "name": "Voice note, slow connection",
+   "path": "voice.html"
+  },
+  {
+   "id": "loading",
+   "name": "Slow to load",
+   "path": "loading.html"
+  },
+  {
+   "id": "menu",
+   "name": "Long-press: Retry",
+   "path": "menu.html"
+  },
+  {
+   "id": "desktop",
+   "name": "Desktop",
+   "path": "desktop.html"
+  },
+  {
+   "id": "before",
+   "name": "Before (today)",
+   "path": "before.html"
+  }
+ ]
+}

@@ -1,32 +1,21 @@
 import { createSignal } from '../connection/signal.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
-/** A request got no answer while the socket still reads connected: the link has to prove itself now. */
+/** Something doubts the link while the socket still reads connected (a request got no answer, the machine woke): it has to prove itself now. */
 export const linkSuspect = createSignal<void>();
 /** The link answered: the socket is alive. */
 export const linkProven = createSignal<void>();
 
-const NOT_REACHED =
-  /network request failed|fetch failed|failed to fetch|load failed|network connection was lost|unknownhost|unable to resolve host|enotfound|eai_again|econnrefused|econnreset|etimedout|ehostunreach|enetunreach|connection refused|connection reset|software caused connection abort|\bssl\b|handshake|network is unreachable|internet connection appears to be offline/i;
+const unanswered = new WeakSet<object>();
 
-const PROXY_GAP = new Set([502, 503, 504]);
-
-const isPatchError = (body: unknown): boolean =>
-  typeof body === 'object' &&
-  body !== null &&
-  typeof (body as { error?: unknown }).error === 'string';
-
-/**
- * True when the request never reached the Patch server: no HTTP response (DNS, refused or reset, offline, TLS cut,
- * fetch's own TypeError), or a 502/503/504 that is a proxy's page rather than a Patch JSON error (a restart behind a proxy).
- */
-export function isNotReached(e: unknown): boolean {
-  if (typeof e !== 'object' || e === null) return false;
-  const { status, body } = e as { status?: unknown; body?: unknown };
-  if (typeof status === 'number') return PROXY_GAP.has(status) && !isPatchError(body);
-  const message = (e as { message?: unknown }).message;
-  return typeof message === 'string' && NOT_REACHED.test(message);
+/** Marks `e` as the failure of a request that got no HTTP answer: the fetch itself rejected, or a proxy answered in the server's place. */
+export function noAnswer<E extends object>(e: E): E {
+  unanswered.add(e);
+  return e;
 }
+
+/** True for an error `noAnswer` marked. */
+export const isNotReached = (e: unknown): boolean => unanswered.has(e as object);
 
 /**
  * Resolves 'up' when the socket next becomes connected, or, when `proving`, 'answered' if the open socket answers a
@@ -76,6 +65,7 @@ export async function holdUntilReached<T>(
       return await send();
     } catch (e) {
       if (!isNotReached(e)) throw e;
+      console.warn('[patch] request got no answer, holding it:', (e as Error).message);
       const proving = usePresenceStore.getState().connection === 'connected';
       const verdict = nextLinkVerdict(signal, proving);
       if (proving) linkSuspect.emit();

@@ -12,8 +12,11 @@ import type { LinkState, LinkStatus } from '../connection/connection.js';
 import { createSignal } from '../connection/signal.js';
 import { platform } from '../platform.js';
 
-/** The device had no network and now has one. */
-export const internetReturned = createSignal<void>();
+/** The route to the server changed: a different kind of network, or one back after none. The first report is a state, not a change. */
+export const networkChanged = createSignal<void>();
+
+/** The last route reported: `undefined` before any report, `null` while there is no network. */
+let lastRoute: string | null | undefined;
 
 /** The link, or `unauthenticated`: the server refused this surface's credential for good. */
 export type ConnectionState = LinkState | 'unauthenticated';
@@ -175,7 +178,8 @@ interface PresenceState {
   setAuthRejected(reason: string | null): void;
   /** Whether the device itself has a network, as its OS says. Not whether the server answers. */
   hasInternet: boolean;
-  setHasInternet(on: boolean): void;
+  /** The OS's word on the network; `route` names the kind of network, so a report that repeats one is not a change. */
+  setHasInternet(on: boolean, route?: string): void;
   /** Account / surface info, populated after `auth.ok`. */
   accountId: string | null;
   surfaceId: string | null;
@@ -259,7 +263,7 @@ function blankHost(hostId: string): HostPresence {
 const anyOnline = (hosts: Record<string, HostPresence>): boolean =>
   Object.values(hosts).some((h) => h.online);
 
-export const usePresenceStore = create<PresenceState>((set, get) => ({
+export const usePresenceStore = create<PresenceState>((set) => ({
   connection: 'connecting',
   authRejected: null,
   hosts: {},
@@ -273,10 +277,11 @@ export const usePresenceStore = create<PresenceState>((set, get) => ({
   lastClose: null,
   nextRetryAt: null,
   hasInternet: true,
-  setHasInternet(on) {
-    const returned = on && !get().hasInternet;
+  setHasInternet(on, route = '') {
+    const was = lastRoute;
+    lastRoute = on ? route : null;
     set({ hasInternet: on });
-    if (returned) internetReturned.emit();
+    if (on && was !== undefined && was !== route) networkChanged.emit();
   },
   updateNeeded: null,
   setUpdateNeeded(u) {

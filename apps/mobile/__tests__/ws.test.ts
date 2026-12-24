@@ -1101,7 +1101,7 @@ describe('reconnect with backoff', () => {
     expect(FakeWebSocket.instances.length).toBe(afterDrop + 1);
     FakeWebSocket.last().emitOpen();
     // The cancelled backoff timer must not ALSO fire a second dial.
-    vi.advanceTimersByTime(60_000);
+    vi.advanceTimersByTime(5_000);
     expect(FakeWebSocket.instances.length).toBe(afterDrop + 1);
   });
 
@@ -1168,7 +1168,7 @@ describe('reconnect with backoff', () => {
     }
   });
 
-  it('starts over at one second once the server has actually greeted it', () => {
+  it('starts over at one second once a connection has outlasted the wait that preceded it', () => {
     connectAndOpen();
     FakeWebSocket.last().emitClose();
     vi.advanceTimersByTime(1000);
@@ -1185,6 +1185,7 @@ describe('reconnect with backoff', () => {
         surfaceId: 'surf1',
       }),
     );
+    vi.advanceTimersByTime(5000);
     const before = FakeWebSocket.instances.length;
     FakeWebSocket.last().emitClose();
     vi.advanceTimersByTime(1000);

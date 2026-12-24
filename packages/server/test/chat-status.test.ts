@@ -122,6 +122,19 @@ describe('deriveStatus: every status from its facts', () => {
       facts({ retrying: { cause: 'outage', unreachable: true, provider: 'Claude', attempt: 1 } }),
     );
     expect(unreachable.message).toBe("Can't reach Claude");
+    const silent = deriveStatus(
+      facts({
+        retrying: {
+          cause: 'outage',
+          unreachable: true,
+          provider: 'the Patch server',
+          attempt: 1,
+          retryAt: Date.UTC(2027, 0, 1, 10, 40),
+        },
+      }),
+    );
+    expect(silent).toMatchObject({ state: 'paused', reason: 'retrying' });
+    expect(silent.message).toMatch(/^Can't reach the Patch server · trying again /);
   });
 
   test('work the server owes keeps a chat running between turns', async () => {

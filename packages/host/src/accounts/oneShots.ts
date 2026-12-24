@@ -6,6 +6,7 @@ import type { LimitFacts } from '../providers/claude/limits.js';
 import type { HeldAccount } from './accountChoice.js';
 import type { AccountState } from './accountState.js';
 import type { ClaudeAccounts } from './claudeAccounts.js';
+import { CredentialUnanswered } from '../credentialBroker.js';
 import { isAccountExhausted, recordRefusal } from './refusal.js';
 
 /**
@@ -72,6 +73,9 @@ export function createOneShots(o: {
       const credential = await claude.credentialOf(choice.account, {
         purpose: label.slice(0, 80),
       });
+      // The server not answering says nothing of this account, and no other is any likelier to be answered.
+      if (!credential.ok && credential.unanswered)
+        throw new CredentialUnanswered(credential.reason);
       if (!credential.ok) {
         logger.warn(
           { label, accountId: id, reason: credential.reason },
@@ -116,6 +120,7 @@ export function createOneShots(o: {
       let lastError: unknown;
       for (const accountId of ids) {
         const resolved = await claude.resolveOAuth(accountId, { purpose: 'models' });
+        if (!resolved.ok && resolved.unanswered) throw new CredentialUnanswered(resolved.reason);
         if (!resolved.ok) {
           logger.warn(
             { label, accountId, reason: resolved.reason },

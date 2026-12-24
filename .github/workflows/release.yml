@@ -132,6 +132,15 @@ jobs:
               release=false
             fi
           fi
+          # A commit whose workflow files are no longer main's cannot be tagged or
+          # released with this token ("refusing to allow a GitHub App to create or
+          # update workflow ... without `workflows` permission"). Main's test runs
+          # overlap, so the newest green one can predate a workflow change; skip it
+          # and let the next green run, which carries that change, release.
+          if [ "$release" = true ] && [ "$(git rev-parse "$sha:.github/workflows")" != "$(git rev-parse HEAD:.github/workflows)" ]; then
+            echo "$sha has older workflow files than main; waiting for a newer tested commit"
+            release=false
+          fi
           echo "newest tested commit $sha; newest tag ${tag:-none}; release: $release"
           printf 'sha=%s\nrelease=%s\n' "$sha" "$release" >> "$GITHUB_OUTPUT"
 
@@ -625,7 +634,9 @@ jobs:
     needs: [gate, mac]
     env:
       RELEASE_SHA: ${{ needs.gate.outputs.sha }}
-    runs-on: macos-15
+    # A job of its own, in its own throwaway VM on main, so no dependency code runs
+    # where the certificate is.
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     permissions:
       contents: read
     timeout-minutes: 45
@@ -700,7 +711,7 @@ jobs:
     needs: [gate, mac, mac-sign]
     env:
       RELEASE_SHA: ${{ needs.gate.outputs.sha }}
-    runs-on: macos-15
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     permissions:
       contents: read
     timeout-minutes: 45
@@ -784,7 +795,6 @@ jobs:
           # runner's screen may not be capturable).
           open "$MNT" && sleep 5 && screencapture -x "$RUNNER_TEMP/first-run/dmg-window.png" \
             || echo "::warning::could not capture the disk image's window"
-          osascript -e 'tell application "Finder" to close every window' || true
           hdiutil detach "$MNT"
       # A stranger's first run, on the app as it is published: the zip, downloaded
       # (quarantined) and unpacked the way Safari does, accepted by Gatekeeper.

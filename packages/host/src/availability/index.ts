@@ -131,7 +131,13 @@ export function createAvailability(o: {
         pin: req.pinnedAccountId,
         sessionAccount: req.preferredAccountId,
       });
-      if ('account' in choice) return { kind: 'go', accountId: choice.account.id };
+      if ('account' in choice) {
+        // Only a credential the server hands over waits on the server: a live process, a Bedrock profile and the rest do not.
+        const silent = choice.account.server
+          ? o.reachability.answer(o.reachability.server)
+          : undefined;
+        return silent ?? { kind: 'go', accountId: choice.account.id };
+      }
       if ('waitingOn' in choice) {
         const held = o.ledger.blocking(choice.waitingOn.accountId, req.model);
         return held?.pool === 'signin'

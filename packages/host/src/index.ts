@@ -160,6 +160,8 @@ async function startHost(
     send: port.send,
     isOnline: port.isLinkOnline,
     logger,
+    // The server answering ends the wait of every turn that was waiting on it (`availability` is built below).
+    answered: () => availability.reachability.noteAnswer(availability.reachability.server),
   });
   providerKeys.attach((id, use) => broker.get('providerKey', id, use));
   lifecycle.own('credential asks', 'work', () => broker.close());
@@ -541,6 +543,7 @@ async function startHost(
     adapters: providerAdapters,
     darkWake,
     isLinkOnline: port.isLinkOnline,
+    serverOrigin: () => endpoint.http(),
     realProviders: config.sdkBackend === 'real',
   });
   lifecycle.own('provider reachability', 'work', () => availability.reachability.close());

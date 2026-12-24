@@ -86,6 +86,11 @@ export class HistoryLedger {
     return this.outstanding(chatId, (ask) => ask.kind === 'before');
   }
 
+  /** Pages asked for, or the feed's own catch-up, are still to arrive on this socket. */
+  get waiting(): boolean {
+    return this.asks.size > 0;
+  }
+
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

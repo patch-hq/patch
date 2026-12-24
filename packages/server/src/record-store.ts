@@ -174,9 +174,10 @@ export class RecordStore {
   /** A person-readable page of the record (spec/03 § Chat history): after a seq, before one, or the last. */
   page(
     chatId: string,
-    at: { after?: number; before?: number; limit: number; track?: TrackAsk },
+    at: { after?: number; before?: number; limit: number; maxBytes?: number; track?: TrackAsk },
   ): Promise<Page> {
     const ask: PageAsk = { chatId, limit: at.limit, track: trackOf(at.track) };
+    if (at.maxBytes !== undefined) ask.maxBytes = at.maxBytes;
     if (at.after !== undefined) ask.after = at.after;
     if (at.before !== undefined) ask.before = at.before;
     return this.read(RECORD_READ.page, ask);

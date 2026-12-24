@@ -285,6 +285,38 @@ describe('the network coming back', () => {
   });
 });
 
+describe('the network changing under an open link', () => {
+  it('redials at once when the route changes, and leaves the link alone when a report repeats it or says none', () => {
+    vi.useFakeTimers();
+    const h = harness({ active: false });
+    registerPresenceEvents(h.conn);
+    const presence = usePresenceStore.getState();
+    presence.setHasInternet(true, 'wifi');
+    const socket = h.greeted();
+    vi.advanceTimersByTime(3000);
+    const before = socket.frames.length;
+    presence.setHasInternet(true, 'wifi');
+    presence.setHasInternet(false);
+    expect(socket.frames).toHaveLength(before);
+    expect(FakeSocket.instances).toHaveLength(1);
+    presence.setHasInternet(true, 'cellular');
+    expect(FakeSocket.instances).toHaveLength(2);
+    presence.setHasInternet(true, 'cellular');
+    expect(FakeSocket.instances).toHaveLength(2);
+    h.conn.close();
+  });
+
+  it('the first report is a state: it dials nothing', () => {
+    const h = harness({ active: false });
+    registerPresenceEvents(h.conn);
+    const dials = FakeSocket.instances.length;
+    usePresenceStore.getState().setHasInternet(true, 'wifi');
+    usePresenceStore.getState().setHasInternet(true, 'wifi');
+    expect(FakeSocket.instances).toHaveLength(dials);
+    h.conn.close();
+  });
+});
+
 describe('what the connection says of hosts', () => {
   it('seeds from the greeting, follows host frames, and tells others when a host goes or returns', () => {
     const h = harness();

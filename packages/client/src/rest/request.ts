@@ -3,7 +3,7 @@
 // until the link returns and goes again (`holdUntilReached`); the caller sees it fail only when the link proves
 // to be working, so the server is there and not answering.
 
-import { holdUntilReached } from './hold.js';
+import { holdUntilReached, noAnswer, untilConnected } from './hold.js';
 import { SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
 import {
   credentialPlatform,
@@ -62,6 +62,13 @@ export interface RequestOptions {
   keepalive?: boolean;
 }
 
+const PROXY_GAP = new Set([502, 503, 504]);
+
+const isPatchError = (body: unknown): boolean =>
+  typeof body === 'object' &&
+  body !== null &&
+  typeof (body as { error?: unknown }).error === 'string';
+
 /** The message for a non-2xx body: the code, with the host's detail when it sent one. */
 function errorFields(parsed: unknown, status: number): { code: string; detail: string | null } {
   const obj = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
@@ -95,11 +102,7 @@ async function readBody(res: Response): Promise<unknown> {
 
 function attempt(path: string, init: RequestOptions): Promise<Response> {
   const { timeoutMs } = init;
-  return holdUntilReached(
-    () =>
-      timeoutMs === undefined ? attemptOnce(path, init) : attemptWithin(timeoutMs, path, init),
-    init.signal,
-  );
+  return timeoutMs === undefined ? attemptOnce(path, init) : attemptWithin(timeoutMs, path, init);
 }
 
 function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<Response> {
@@ -126,21 +129,27 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
     body = JSON.stringify(init.body);
   }
   const send = init.stream ? restPlatform().streamFetch : fetch;
-  const res = await send(platform().serverUrl(path), {
-    method: init.method ?? 'GET',
-    headers,
-    body,
-    ...(init.signal ? { signal: init.signal } : {}),
-    ...(init.keepalive ? { keepalive: true } : {}),
-  });
+  let res: Response;
+  try {
+    res = await send(platform().serverUrl(path), {
+      method: init.method ?? 'GET',
+      headers,
+      body,
+      ...(init.signal ? { signal: init.signal } : {}),
+      ...(init.keepalive ? { keepalive: true } : {}),
+    });
+  } catch (e) {
+    throw init.signal?.aborted ? e : noAnswer(e as Error);
+  }
   if (res.ok) return res;
   const parsed = await readBody(res);
-  throw new ApiError(
+  const error = new ApiError(
     res.status,
     errorMessageFrom(parsed, res.status),
     parsed,
     res.headers.get('retry-after'),
   );
+  throw PROXY_GAP.has(res.status) && !isPatchError(parsed) ? noAnswer(error) : error;
 }
 
 /**
@@ -149,13 +158,18 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
  * nothing out: only the socket's verdict does, since a REST 401 cannot tell a revoked credential
  * from an expired one on a server too old to name it.
  */
-function renewing<T>(run: () => Promise<T>): Promise<T> {
+function renewing<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const credential = credentialPlatform();
   return sendRenewing<T>({
     loadCredential: credential.load,
     send: run,
     isExpired: (e) => e instanceof ApiError && isExpiredAnswer(e.status, e.message),
-    renew: credential.renew,
+    renew: async () => {
+      const outcome = await credential.renew();
+      if (outcome.kind !== 'failed') return outcome;
+      await untilConnected(signal);
+      return { kind: 'renewed' };
+    },
     renewalFailed: (outcome) => {
       if (outcome.kind === 'refused') credential.refused(SESSION_EXPIRED, { neverLinked: false });
     },
@@ -164,7 +178,7 @@ function renewing<T>(run: () => Promise<T>): Promise<T> {
 
 /** The answer, its body unread, for a caller that wants bytes or a stream. */
 export function requestResponse(path: string, init: RequestOptions = {}): Promise<Response> {
-  return renewing(() => attempt(path, init));
+  return renewing(() => holdUntilReached(() => attempt(path, init), init.signal), init.signal);
 }
 
 /** The answer's body, parsed as JSON (or the text it is). */
@@ -172,7 +186,10 @@ export async function request<T>(path: string, init: RequestOptions = {}): Promi
   return (await readBody(await requestResponse(path, init))) as T;
 }
 
-/** As `request`, but an expired credential is not renewed: for the call that renews it. */
+/**
+ * As `request`, but an expired credential is not renewed and a request with no answer is not held: for the call
+ * that renews it, which the socket's redial waits on, so it fails fast and the redial's backoff is its retry.
+ */
 export async function requestUnrenewed<T>(path: string, init: RequestOptions = {}): Promise<T> {
   return (await readBody(await attempt(path, init))) as T;
 }

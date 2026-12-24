@@ -13,6 +13,7 @@
 // app is the "Restart to update" button in Settings → Version.
 
 import * as Updates from 'expo-updates';
+import { noAnswer } from '@patch/client';
 import { RELEASE_REPO } from '@patch/wire';
 import { apiUrl, getRoute } from '../config';
 import { apkSidecar, apkStem } from './appVariant';
@@ -96,7 +97,9 @@ function releaseApkUrl(tag: string | undefined, file: string): string {
  */
 export async function fetchPublishedApk(): Promise<PublishedApk | null> {
   const { sidecar: sidecarName } = apkSidecar();
-  const res = await fetch(apiUrl(`/api/download/${sidecarName}`));
+  const res = await fetch(apiUrl(`/api/download/${sidecarName}`)).catch((e: unknown) => {
+    throw noAnswer(e as Error);
+  });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`${sidecarName} returned HTTP ${res.status}`);
   const sidecar = (await res.json()) as {

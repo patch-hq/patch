@@ -189,6 +189,8 @@ export interface E2EHarness {
    * the eventual delivery runs exactly once.
    */
   dropNextInput(localId: string): void;
+  /** Every `chat.input` frame that reached the primary host's link, in arrival order (a redelivery is a second frame). */
+  inputsReceived: Array<{ chatId: string; localId: string; message: string }>;
   /**
    * Register and boot another REAL host against the same server (its own
    * `~/.patch`), for scenarios that span hosts — replacing one. Resolves once
@@ -401,6 +403,10 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           dropNextInputLocalIds.delete(event.localId);
           return;
         }
+        if (event.type === 'chat.input') {
+          const { chatId, localId, message } = event;
+          inputsReceived.push({ chatId, localId, message });
+        }
         if (event.type === 'call.command') return calls.command(event);
         if (event.type === 'call.surface_gone') return calls.surfaceGone(event.surfaceId);
         if (event.type === 'chat.call_request') return calls.ring(event);
@@ -460,6 +466,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
   // localIds whose next inbound `chat.input` delivery is swallowed at the
   // host's serverLink (models flap/server-restart loss — see `dropNextInput`).
   const dropNextInputLocalIds = new Set<string>();
+  const inputsReceived: E2EHarness['inputsReceived'] = [];
   /** Hosts that never answer a `call.take`. */
   const takesNoCalls = new Set<string>();
   let primary = await bootHost(hostId);
@@ -529,6 +536,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     dropNextInput(localId: string): void {
       dropNextInputLocalIds.add(localId);
     },
+    inputsReceived,
     ignoreCallTakes(id: string): void {
       takesNoCalls.add(id);
     },

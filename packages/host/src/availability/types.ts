@@ -14,6 +14,8 @@ export type WaitReason =
   | {
       kind: 'outage';
       provider: string;
+      /** The provider is the Patch server, which has not handed over a credential. */
+      server?: true;
       attempt: number;
       retryAt: number;
       unreachable: boolean;
