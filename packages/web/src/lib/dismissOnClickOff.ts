@@ -63,7 +63,9 @@ export function useDismissOnClickOff(
     openPopups.push(self);
     function onEscapeElsewhere(e: KeyboardEvent): void {
       if (e.key !== 'Escape' || openPopups[openPopups.length - 1] !== self) return;
-      const node = e.target as Node;
+      const node = e.target;
+      // Dispatched on the window itself: nothing else can claim it, and the listener below hears it.
+      if (!(node instanceof Node)) return;
       const { regions: current, onDismiss: dismiss } = latest.current;
       if (current.some((r) => r.current?.contains(node) === true)) return;
       e.preventDefault();
