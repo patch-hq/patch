@@ -22,10 +22,23 @@ const draw = (s: DeliveryState) => render(<DeliveryLine chatId="c1" localId="L1"
 describe('DeliveryLine', () => {
   it('says what a held message waits for, once', () => {
     draw(state({ line: 'Sends when Mac is back' }));
-    expect(screen.getByTestId('delivery-pending')).toHaveTextContent(/^Sends when Mac is back$/);
+    expect(screen.getByTestId('delivery-pending')).toHaveTextContent(
+      /^Sends when Mac is backRetry$/,
+    );
   });
 
-  it('says nothing while the message is on its way or delivered', () => {
+  it('says Sending… with Retry, and Retry sends it again under its own id', () => {
+    const again = vi.spyOn(outbox, 'retry').mockImplementation(() => undefined as never);
+    draw(state({ phase: 'sending', line: 'Sending…' }));
+    expect(screen.getByTestId('delivery-pending')).toHaveTextContent(/^Sending…Retry$/);
+    expect(screen.queryByTestId('delivery-pending-icon')).toBeNull();
+    fireEvent.click(screen.getByTestId('delivery-retry-now'));
+    fireEvent.click(screen.getByTestId('delivery-retry-now'));
+    expect(again).toHaveBeenCalledTimes(2);
+    expect(again).toHaveBeenCalledWith('c1', 'L1');
+  });
+
+  it('says nothing while the message is on its way for under a second, or delivered', () => {
     for (const phase of ['sending', 'delivered'] as const) {
       const { container } = draw(state({ phase }));
       expect(container.firstChild).toBeNull();
@@ -49,9 +62,18 @@ describe('DeliveryLine', () => {
     expect(discard).toHaveBeenCalledWith('c1', 'L1');
   });
 
+  it('says an hour that ran out after the send was not confirmed, with Send again and Discard', () => {
+    draw(state({ phase: 'notSent', line: 'Not confirmed within an hour' }));
+    expect(screen.getByTestId('delivery-failed')).toHaveTextContent(
+      /^Not confirmed within an hourSend againDiscard$/,
+    );
+  });
+
   it('shows why a message was not sent, with the server’s words under Details', () => {
-    draw(state({ phase: 'notSent', line: 'Host refused', detail: 'chat is locked' }));
+    draw(state({ phase: 'notSent', line: 'Not sent: Host refused', detail: 'chat is locked' }));
     expect(screen.getByTestId('delivery-failed')).toHaveTextContent('Not sent: Host refused');
+    expect(screen.getByTestId('delivery-retry')).toHaveTextContent('Send again');
+    expect(screen.getByTestId('delivery-discard')).toHaveTextContent('Discard');
     expect(screen.getByTestId('delivery-details')).toHaveTextContent('chat is locked');
   });
 });

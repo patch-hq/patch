@@ -3,41 +3,33 @@
 
 import { errorCopy } from '@patch/wire';
 import { getWs } from '../api/ws';
-import { useChatStore } from '@patch/client';
+import { retryTurn as rerunTurn, useChatStore, type ChatEventEntry } from '@patch/client';
 import { sendMessage } from './outbox';
 import { useUiStore } from '../stores/uiStore';
 import { loggedOf } from '@patch/wire/rows';
 
-/**
- * The user turn Retry re-runs for `entry`: the row itself, when it is a text-only user message
- * (attachments would be dropped by the re-send). Null when there is none to resend.
- */
+/** The user message Retry re-runs for `entry`: the row itself, when it is a user message with something to send. */
 export function retrySource(
   chatId: string,
   entry: { role?: string; seq: number },
-): { content: string; seq: number } | null {
+): ChatEventEntry | null {
   if (entry.role !== 'user') return null;
   const hit = loggedOf(useChatStore.getState().timelines[chatId] ?? []).find(
     (e) => e.seq === entry.seq && e.kind === 'message' && e.role === 'user',
   );
-  return hit && (hit.content ?? '').length > 0 && (hit.attachments ?? []).length === 0
-    ? { content: hit.content ?? '', seq: hit.seq }
-    : null;
+  return hit && ((hit.content ?? '').length > 0 || (hit.attachments ?? []).length > 0) ? hit : null;
 }
 
-/**
- * Retry a failed turn (see {@link retrySource}) on the track it is on: the host continues it if the
- * agent took the message and sends it if it never did, folded into the same bubble (spec/12).
- */
+/** Retry a sent turn on the track it is on: the host continues it if the agent took the message and sends it if it never did, folded into the same bubble (spec/12). */
 export function retryTurn(chatId: string, entry: { role?: string; seq: number }): void {
   const src = retrySource(chatId, entry);
   if (!src) {
     useUiStore
       .getState()
-      .pushError(errorCopy.title('noEarlierMessage'), { detail: 'No text-only message to retry' });
+      .pushError(errorCopy.title('noEarlierMessage'), { detail: 'No message to retry' });
     return;
   }
-  void sendMessage(chatId, src.content, [], { retryOfSeq: src.seq });
+  void rerunTurn(chatId, src);
 }
 
 /**

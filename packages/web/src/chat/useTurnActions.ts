@@ -12,8 +12,7 @@ import {
 import { api } from '../api/rest.js';
 import { loggedOf } from '@patch/wire/rows';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
-import { type ChatEventEntry, type Connection, useChatStore } from '@patch/client';
-import { sendMessage } from '../lib/outbox.js';
+import { type ChatEventEntry, type Connection, retryTurn, useChatStore } from '@patch/client';
 import { awaitForkAck } from '../stores/forkAck.js';
 import { useToolsStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
@@ -103,22 +102,15 @@ export function useTurnActions(
     [ws, chatId, pushError, editedToBranchRef],
   );
 
-  // A failed turn's localId is used up (the host dedups a repeat), so retrying
-  // it is a new turn with the same text, unlike retry-delivery of one that never landed.
+  // Retry in place (spec/12): the retry names the turn it re-runs, on the track it is on. The host
+  // continues a turn its agent took, sends one it never took, and folds the result into that bubble.
   const handleRetryTurn = useCallback(
     (clicked: ChatEventEntry): void => {
       if (!ws) {
         pushError(errorCopy.title('notConnected'));
         return;
       }
-      // Retry in place (spec/12): the retry names the turn it re-runs, on the track it is on. The host
-      // continues a turn its agent took, sends one it never took, and folds the result into that bubble.
-      void sendMessage(
-        chatId,
-        clicked.content ?? '',
-        (clicked.attachments ?? []).map((ref) => ({ name: ref.name, kind: ref.kind, ref })),
-        { retryOfSeq: clicked.seq },
-      );
+      void retryTurn(chatId, clicked);
     },
     [ws, chatId, pushError],
   );

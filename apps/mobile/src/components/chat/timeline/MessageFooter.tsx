@@ -75,7 +75,7 @@ function DeliveryLine({
     return (
       <View style={row}>
         <Text testID="delivery-not-sent" style={{ color: colors.red, fontSize: textMin }}>
-          {state.line ? `Not sent: ${state.line}` : 'Not sent'}
+          {state.line ?? 'Not sent'}
         </Text>
         {state.detail !== null ? (
           <Pressable
@@ -113,15 +113,25 @@ function DeliveryLine({
       </View>
     );
   }
-  if (state.phase !== 'waiting') return null;
+  if (state.line === null || (state.phase !== 'waiting' && state.phase !== 'sending')) return null;
   return (
     <View style={{ ...row, gap: 4 }}>
-      <View testID="delivery-pending-icon">
-        <Clock size={textMin} color={colors.ink3} />
-      </View>
+      {state.phase === 'waiting' ? (
+        <View testID="delivery-pending-icon">
+          <Clock size={textMin} color={colors.ink3} />
+        </View>
+      ) : null}
       <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
         {state.line}
       </Text>
+      <Pressable
+        testID="delivery-retry-now"
+        accessibilityRole="button"
+        onPress={() => sendAgain(chatId, localId)}
+        hitSlop={8}
+      >
+        <Text style={{ color: colors.ink, fontSize: textMin, fontWeight: '600' }}>Retry</Text>
+      </Pressable>
     </View>
   );
 }

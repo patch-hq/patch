@@ -2498,8 +2498,7 @@ describe('ChatRoute regression', () => {
     seedChat('c-retry', []);
     setActiveWs({ send, requestHistory() {} } as unknown as Parameters<typeof ChatRoute>[0]['ws']);
     const localId = (await sendMessage('c-retry', 'retry me'))!;
-    // Three reconnects without an ack use up the send attempts.
-    for (let i = 0; i < 3; i++) outbox.reconnected();
+    outbox.refuse('c-retry', localId, 'Folder not found');
     send.mockClear();
     renderChat('c-retry');
     expect(screen.getByTestId('delivery-failed')).toBeInTheDocument();
