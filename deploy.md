@@ -5,13 +5,15 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
 
 0. **Tests** (`.github/workflows/test.yml`) split the gate (`scripts/verify.mjs`)
    across runners; `scripts/ci-plan.mjs` decides the slices. A PR runs the
-   cheap layers, the unit, contract and integration suites of the packages
+   cheap layers plus the unit, contract and integration suites of the packages
    its diff can reach (all of them if it touches anything outside the packages
    but docs), and the browser layer if the diff can reach the web app, and is
    merged, rebased onto main, as soon as that is green: no other run is needed.
-   There is no merge queue. Every push to `main` runs the whole gate straight
-   away, alongside any run still going: every package, the browser layer, and
-   the desktop app's first run on a Mac.
+   There is no merge queue. Every push to `main` runs the whole gate, inside
+   its release run (step 1): every package, the browser layer, and the desktop
+   app's first run on a Mac. Main's runs queue, and only the newest waiting
+   push is kept, so one run covers everything merged while the last one ran; a
+   commit skipped that way is superseded and not released.
    A red main stops releases, not merges, until a fix lands.
    Merging and failures are handled outside the repository, by a GitHub App the
    maintainer installs on the repo: it merges an eligible PR (the maintainer's
@@ -19,15 +21,16 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    a failed PR check, a refused merge, a red run on `main` or a new issue to
    the maintainer's own agents to fix. A fork or a self-hosted copy needs its
    own equivalent, or merges by hand; nothing in `.github/` merges anything.
-1. **GitHub Actions** (`.github/workflows/release.yml`) starts when a test run on
-   main finishes green and builds the newest commit on main whose tests have
-   passed, so a release never waits on tests and is never for an untested
-   commit; releases are one at a time, and those that queue meanwhile collapse
-   into one for the newest tested commit: the
+1. **GitHub Actions** (`.github/workflows/release.yml`) starts on each push to
+   main and runs that commit's tests (test.yml) and its builds side by side, so
+   a release does not wait for the tests to finish before building, and is never
+   signed, published or deployed until they pass; releases are one at a time,
+   and those that queue meanwhile collapse into one for the newest commit: the
    server and web release, the Linux and macOS hosts, the signed and notarised
    desktop app, the APK and the phone's over-the-air update. When all of it
    builds, one job signs the lot with the project release key and publishes it
-   as the prerelease `dev-<version>` (spec/11 § Release verification). That job
+   as the prerelease `dev-<version>` (spec/11 § Release verification), onto
+   the tag `.github/workflows/tag.yml` pushed as the commit landed. That job
    is the only one that can write to the repository or see the release keys,
    and it installs no dependencies.
 2. **Each server** follows a channel and checks GitHub every two minutes
@@ -53,8 +56,9 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    over-the-air update — or, when a release needs a new APK, gets one push
    and installs it in place (spec/11 § Mobile updates).
 
-A merge reaches every device in roughly main's test run (~10 min) plus the
-build time (~25 min) plus two.
+A merge reaches every device in roughly the longer of main's tests and the
+build (~25 min) plus signing and two, or longer when main's previous release is
+still going.
 
 The Mac jobs run on GitHub's `macos-15` runners. The repository variable
 `MAC_RUNNER` names a self-hosted runner label to use instead, for runs on `main`

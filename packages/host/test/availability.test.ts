@@ -14,6 +14,7 @@ import {
   type HeldAccount,
 } from '../src/accounts/accountChoice.js';
 import { AccountLedger } from '../src/accounts/ledger.js';
+import { CredentialUnanswered } from '../src/credentialBroker.js';
 import { recordRefusal } from '../src/accounts/refusal.js';
 import type { ProviderAdapters } from '../src/providerAdapters.js';
 
@@ -25,6 +26,7 @@ function reachability(o: { link: boolean; reachable: boolean }) {
   const state = { ...o, now: 1_000_000 };
   const r = new ProviderReachability({
     isLinkOnline: () => state.link,
+    serverOrigin: () => 'https://patch.test',
     reachable: async () => state.reachable,
     now: () => state.now,
   });
@@ -184,6 +186,18 @@ describe('canRun composed over the chooser', () => {
     ...extra,
   });
   const req = (extra = {}) => ({ chatId: 'c', model: MODEL, folder: tmp(), ...extra });
+
+  it('a server that has not answered holds a turn that will ask it, and no other', async () => {
+    const { q, r } = build([held('one', { server: true })]);
+    await r.noteFailure(r.server, new CredentialUnanswered());
+    expect(await q.canRun(req())).toMatchObject({
+      kind: 'wait',
+      reason: { kind: 'outage', server: true },
+    });
+    const bedrock = build([held('bedrock')]);
+    await bedrock.r.noteFailure(bedrock.r.server, new CredentialUnanswered());
+    expect(await bedrock.q.canRun(req())).toEqual({ kind: 'go', accountId: 'bedrock' });
+  });
 
   it('the bug: a model-credit refusal then a probe that does not measure it still waits, with the real reason', async () => {
     const { q, ledger } = build([held('one')]);

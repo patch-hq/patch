@@ -20,6 +20,7 @@ import type { ChatContext, ChatPart } from './context.js';
 import { makePreviewSnippet } from './prompt.js';
 import type { TurnRun } from './turnRun.js';
 import type { RunRequest } from '../availability/index.js';
+import { CredentialUnanswered } from '../credentialBroker.js';
 import { TurnRefused } from './runner/outcome.js';
 
 /** The note a fresh Manager session starts with: every chat that is open. */
@@ -82,6 +83,7 @@ export class Preflight {
     if (envProblem !== undefined) throw new TurnRefused('sdk_error', envProblem);
     const oauth = await host.availability.credentialFor(req, accountId);
     if (!oauth.ok) {
+      if (oauth.unanswered) throw new CredentialUnanswered(oauth.reason);
       const refusal =
         oauth.code !== undefined
           ? { code: oauth.code, message: oauth.reason }

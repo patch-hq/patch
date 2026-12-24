@@ -155,3 +155,15 @@ export function callTurns(
   }
   return shown;
 }
+
+/** The last thing the user said and the chat's newest answer to it. */
+export function lastSaid(
+  items: readonly ThreadItem[],
+): { key: string; you: boolean; text: string }[] {
+  const said = items.filter((i) => i.kind === 'me' || i.kind === 'agent');
+  const me = said.map((i) => i.kind).lastIndexOf('me');
+  const answer = said.slice(me + 1).at(-1);
+  return [said[me], answer]
+    .filter((i) => i !== undefined)
+    .map((i) => ({ key: i.key, you: i.kind === 'me', text: i.text }));
+}

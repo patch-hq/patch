@@ -85,12 +85,13 @@ describe('reading a chat with the account switch off', () => {
   });
 
   it.each(reads)(
-    '%s from a host’s own command line reads that host’s chats only',
-    async (tool, request) => {
-      const own = await ask({ ...request, sourceChatId: 'cli', targetChatId: 'stranger' });
-      expect(own).toMatchObject({ ok: true });
-      const other = await ask({ ...request, sourceChatId: 'cli', targetChatId: 'elsewhere' });
-      expect(other).toMatchObject(refused(tool));
+    '%s from a host’s own command line reads a chat on any host',
+    async (_, request) => {
+      for (const targetChatId of ['stranger', 'elsewhere']) {
+        expect(await ask({ ...request, sourceChatId: 'cli', targetChatId })).toMatchObject({
+          ok: true,
+        });
+      }
     },
   );
 
@@ -137,19 +138,21 @@ describe('listing and searching with the account switch off', () => {
     );
     return (answer.results as { chatId: string }[]).map((c) => c.chatId).sort();
   };
-  const own = ['child', 'me', 'parent', 'stranger'];
   const everyone = ['child', 'elsewhere', 'me', 'parent', 'stranger'];
 
   it.each([
     ['a listing', listed],
     ['a search', found],
-  ])('%s shows a chat itself and its lineage, and everything to the others', async (_, see) => {
-    expect(await see('me')).toEqual(['child', 'me', 'parent']);
-    expect(await see('stranger')).toEqual(['stranger']);
-    expect(await see('cli')).toEqual(own);
-    expect(await see('elsewhere')).toEqual([]);
-    expect(await see('me', true)).toEqual(everyone);
-  });
+  ])(
+    '%s shows a chat itself and its lineage, and everything to the others and to the command line',
+    async (_, see) => {
+      expect(await see('me')).toEqual(['child', 'me', 'parent']);
+      expect(await see('stranger')).toEqual(['stranger']);
+      expect(await see('cli')).toEqual(everyone);
+      expect(await see('elsewhere')).toEqual([]);
+      expect(await see('me', true)).toEqual(everyone);
+    },
+  );
 
   it('a listing counts only what it shows', async () => {
     const answer = await ask({
@@ -169,13 +172,12 @@ describe('patch_activity with the account switch off', () => {
     );
     return (answer.messages as { chatId: string }[]).map((m) => m.chatId).sort();
   };
-  const own = ['child', 'me', 'parent', 'stranger', 'sub'];
   const everyone = ['child', 'elsewhere', 'me', 'parent', 'stranger', 'sub'];
 
-  it('shows a chat what was said in itself and its lineage, and everything to the others', async () => {
+  it('shows a chat what was said in itself and its lineage, and everything to the others and to the command line', async () => {
     expect(await activity('me')).toEqual(['child', 'me', 'parent', 'sub']);
     expect(await activity('stranger')).toEqual(['stranger']);
-    expect(await activity('cli')).toEqual(own);
+    expect(await activity('cli')).toEqual(everyone);
     expect(await activity('elsewhere')).toEqual([]);
     expect(await activity('me', true)).toEqual(everyone);
   });

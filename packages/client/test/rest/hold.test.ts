@@ -196,6 +196,12 @@ describe('a request with no answer', () => {
     await expect(untilConnected(gone)).rejects.toThrow('gone');
   });
 
+  it('a caller that has already given up does not wait for the link', async () => {
+    link('reconnecting');
+    const gone = AbortSignal.abort(new Error('gone'));
+    await expect(untilConnected(gone)).rejects.toThrow('gone');
+  });
+
   it('is still an error when the server answers with one', async () => {
     fetchMock.mockResolvedValue(answer({ error: 'nope' }, 500));
     await expect(request('/api/x')).rejects.toMatchObject({ status: 500 });

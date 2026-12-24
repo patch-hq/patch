@@ -21,12 +21,12 @@ const jobs = Object.fromEntries(
 const condition = (job) =>
   /\n    if: (>-\n(?:      .*\n)+|.*\n)/.exec(jobs[job])[1].replace(/\s+/g, ' ');
 
-test('only the sign job holds the project keys; it and the tagging gate hold a write token', () => {
+test('only the sign job holds the project keys and a write token', () => {
   for (const [name, text] of Object.entries(jobs)) {
     const holdsKeys = /secrets\.PATCH_(RELEASE|ARTIFACT|UPDATE|ANDROID)_/.test(text);
     const writes = /contents: write/.test(text);
     assert.equal(holdsKeys, name === 'sign', `${name} and the project keys`);
-    assert.equal(writes, name === 'sign' || name === 'gate', `${name} and contents: write`);
+    assert.equal(writes, name === 'sign', `${name} and contents: write`);
   }
   assert.match(workflow, /\npermissions:\n  contents: read\n/);
 });
@@ -41,11 +41,36 @@ test('only the mac-sign job holds the Apple certificate and key', () => {
   for (const uses of job.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
 });
 
-test('the gate job does nothing with its write token but tag the commit', () => {
-  assert.deepEqual(jobs.gate.match(/uses: .*/g), ['uses: actions/checkout@v4']);
-  assert.deepEqual(jobs.gate.match(/\brun: .*/g), [
-    'run: git push origin "$RELEASE_SHA:refs/tags/dev-$(node scripts/version.mjs)"',
+test('each push to main is tagged as it lands, by a job that does nothing else with its write token', () => {
+  const tag = readFileSync(new URL('../.github/workflows/tag.yml', import.meta.url), 'utf8');
+  assert.match(tag, /\non:\n  push:\n    branches: \[main\]\n\n/);
+  assert.doesNotMatch(tag, /concurrency/);
+  assert.equal(tag.match(/contents: write/g).length, 1);
+  assert.deepEqual(tag.match(/uses: .*/g), ['uses: actions/checkout@v4']);
+  assert.deepEqual(tag.match(/\brun: .*/g), [
+    'run: git push origin "$GITHUB_SHA:refs/tags/dev-$(node scripts/version.mjs)"',
   ]);
+});
+
+test('the tests job grants every permission a job in the workflows it calls asks for', () => {
+  const read = (name) =>
+    readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
+  const granted = /\n    permissions:\n((?:      .*\n)+)/.exec(jobs.tests)[1];
+  for (const called of ['test.yml', 'desktop-first-run.yml']) {
+    for (const [, block] of read(called).matchAll(/\n    permissions:\n((?:      .*\n)+)/g)) {
+      for (const line of block.split('\n').filter(Boolean))
+        assert.ok(granted.includes(line), `${called}: ${line.trim()}`);
+    }
+  }
+});
+
+test('a release is published onto its own tag, never creating one, and a refusal is not retried', () => {
+  const publish = jobs.sign.slice(jobs.sign.indexOf('- name: Publish the release'));
+  assert.doesNotMatch(publish, /--target/);
+  assert.match(publish, /git\/ref\/tags\/\$tag/);
+  assert.match(publish, /\[ "\$tagged" != "\$GITHUB_SHA" \]/);
+  assert.ok(publish.indexOf('"$tagged" != "$GITHUB_SHA"') < publish.indexOf('gh release create'));
+  assert.match(publish, /grep -q 'HTTP 403'[^\n]*\n[^\n]*::error::[^\n]*\n\s*exit 1/);
 });
 
 test('the sign job installs nothing and runs one script', () => {
@@ -75,11 +100,11 @@ test('the Mac job is skipped only by a rehearsal that asks for it', () => {
   );
 });
 
-test('signing needs every build and the update proof to have succeeded, but for the Mac job a rehearsal skipped', () => {
+test('signing needs the tests, every build and the update proof to have succeeded, but for the Mac job a rehearsal skipped', () => {
   const sign = condition('sign');
   const needs = /needs:\s+\[([^\]]*)\]/.exec(jobs.sign)[1].match(/[\w-]+/g);
   assert.deepEqual(needs, [
-    'gate',
+    'tests',
     'server',
     'proof',
     'host',
@@ -106,7 +131,17 @@ test('the update proof gates signing, and what is signed is what it ran', () => 
   assert.match(jobs.proof, /uses: \.\/\.github\/workflows\/update-proof\.yml\n/);
   assert.doesNotMatch(jobs.proof, /secrets/);
   assert.match(jobs.sign, /needs\.proof\.outputs\.tarball_sha256/);
-  assert.match(jobs.relay, /\n    needs: \[gate, proof\]\n/);
+  assert.match(jobs.relay, /\n    needs: \[tests, proof\]\n/);
+});
+
+test("the builds start with the commit's tests, and nothing that signs or deploys runs before they pass", () => {
+  assert.match(workflow, /\non:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n/);
+  assert.match(jobs.tests, /\n    uses: \.\/\.github\/workflows\/test\.yml\n/);
+  for (const [name, text] of Object.entries(jobs)) {
+    const needs = /\n    needs:\s+\[([^\]]*)\]/.exec(text)?.[1].match(/[\w-]+/g) ?? [];
+    const signsOrDeploys = /\$\{\{ secrets\./.test(text);
+    assert.equal(needs.includes('tests'), signsOrDeploys, `${name} and the tests`);
+  }
 });
 
 test('a rehearsal publishes nothing and signs under its own namespace', () => {
@@ -125,10 +160,9 @@ test('a rehearsal publishes nothing and signs under its own namespace', () => {
 });
 
 test('a rehearsal never queues with releases', () => {
-  const group = /\nconcurrency:\n  group: >-\n((?:    .*\n)+)/.exec(workflow)[1];
   assert.match(
-    group,
-    /^ +\$\{\{ inputs\.rehearsal && format\('rehearsal-\{0\}', github\.ref\) \|\|/,
+    workflow,
+    /\nconcurrency:\n  group: \$\{\{ inputs\.rehearsal && format\('rehearsal-\{0\}', github\.ref\) \|\| 'release' \}\}\n  cancel-in-progress: false\n/,
   );
 });
 

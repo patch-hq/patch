@@ -672,6 +672,7 @@ export class CodexAccounts {
               : 'Your ChatGPT sign-in has expired or is missing. Sign in again in Settings > Providers.',
           ...(a.auto !== undefined ? { auto: a.auto } : {}),
           ...(a.identity !== undefined ? { pool: a.identity } : {}),
+          ...(a.store === 'server' ? { server: true as const } : {}),
           ...(a.kind === 'apiKey' ? { billsDollars: true } : {}),
           ...(a.usage?.week?.resetsAt !== undefined ? { weekResetsAt: a.usage.week.resetsAt } : {}),
           ...(used.length > 0 ? { utilization: Math.max(...used) } : {}),

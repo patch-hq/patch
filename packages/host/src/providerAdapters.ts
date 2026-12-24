@@ -27,6 +27,11 @@ export type CredentialResult =
       ok: false;
       reason: string;
       code?: ChatErrorCode;
+      /**
+       * The server holding the credential did not answer: nothing is known about the account, which is
+       * neither signed out nor refused. The turn waits for the server and nothing is marked.
+       */
+      unanswered?: true;
       limit?: {
         accountId: string;
         resetsAt?: number;

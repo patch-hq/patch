@@ -8,7 +8,7 @@ import type { Daemon } from '../chatRunner.js';
 import type { ChatState } from '../chatState.js';
 import { expandHome } from '../expandHome.js';
 import { createChatCommands } from '../link/chatCommands.js';
-import { callerId, hostOnly, listedChats, reaching } from './caller.js';
+import { askingChat, callerId, hostOnly, listedChats, reaching } from './caller.js';
 import { Refusal, linkFailure, parseCli, refuse, relayFailure } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import {
@@ -31,7 +31,7 @@ const ChatIdBody = z.object({ chatId: z.string().min(1) }).strict();
 
 export interface ChatsDeps extends Pick<
   CrossChatDeps,
-  'peekFromServer' | 'stopViaServer' | 'heldAccounts'
+  'peekFromServer' | 'stopViaServer' | 'snoozeViaServer' | 'heldAccounts'
 > {
   daemon: Daemon;
   /** One REST call to the server over the link; an archive of a chat on another machine goes through it. */
@@ -129,8 +129,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
 
   /**
    * A command on a chat: run here when the chat is this host's, else through the server to the host
-   * that has it. With `elsewhere: 'person'` only a person at this host's terminal reaches another
-   * host's chat: the server sees this host, not which of its chats asked, so it could not gate one.
+   * that has it. The server holds an agent to the reach it has here (`askingChat`).
    */
   const onOwner = <T>(
     req: FastifyRequest,
@@ -138,18 +137,15 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     action: string,
     body: unknown,
     here: () => T | Promise<T>,
-    elsewhere: 'person' | 'any' = 'person',
   ): Promise<T> =>
     onChat(async () => {
-      // Refused here, whichever host has the chat: the server is asked with this host's whole authority.
-      const target = reached(req, id);
       if (chats.find(id) !== undefined) return await here();
-      if (elsewhere === 'person') hostOnly(req);
       const ans = await deps
         .serverApi({
           method: 'POST',
-          path: `/api/chats/${encodeURIComponent(target)}/${action}`,
+          path: `/api/chats/${encodeURIComponent(id)}/${action}`,
           ...(body !== undefined && body !== null ? { body } : {}),
+          ...askingChat(req),
         })
         .catch((err: unknown) => {
           throw linkFailure(err, 500);
@@ -199,16 +195,17 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   );
 
   // The server says what an archive cancelled (a wake, watches, a running turn), so every
-  // archive goes through it. A prefix is expanded against this host's chats.
+  // archive goes through it, which also holds an agent to its reach. A prefix is expanded against this host's chats.
   kit.cliRoute(app, chatArchive, ({ params: { id }, req, reply }) =>
     onChat(async () => {
       const body = req.body as { archived?: boolean } | undefined;
-      const chatId = reached(req, id);
+      const chatId = chats.find(id) ?? id;
       try {
         const ans = await deps.serverApi({
           method: 'POST',
           path: `/api/chats/${encodeURIComponent(chatId)}/archive`,
           body: { archived: body?.archived ?? true },
+          ...askingChat(req),
         });
         return reply.code(ans.status).send(ans.body ?? '');
       } catch (err) {
@@ -238,36 +235,31 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   );
 
   kit.cliRoute(app, chatDisable, ({ params: { id }, req }) =>
-    onOwner(
-      req,
-      id,
-      'disable',
-      req.body,
-      async () => {
-        await chats.disable(
-          reached(req, id),
-          (req.body as { disabled?: boolean } | undefined)?.disabled ?? true,
-        );
-        return { ok: true };
-      },
-      'any',
-    ),
+    onOwner(req, id, 'disable', req.body, async () => {
+      await chats.disable(
+        reached(req, id),
+        (req.body as { disabled?: boolean } | undefined)?.disabled ?? true,
+      );
+      return { ok: true };
+    }),
   );
 
-  // This host's own chats only: one elsewhere is snoozed by `patch_snooze`, which the account's
-  // Let agents control chats setting allows. A past timestamp is a 400; the caller is never given "now".
+  // Through the server, like `patch stop`, so a chat here and a chat elsewhere snooze the same way.
+  // A past timestamp is refused by the host that has the chat; the caller is never given "now".
   kit.cliRoute(app, chatSnooze, ({ params: { id }, req }) =>
     onChat(async () => {
       const snoozedUntil = (req.body as { snoozedUntil?: number | null } | undefined)?.snoozedUntil;
       if (snoozedUntil === undefined) {
         throw refuse(400, 'snoozedUntil is required (number ms epoch or null)');
       }
-      const chatId = reached(req, id);
       try {
-        await chats.snooze(chatId, snoozedUntil);
+        await deps.snoozeViaServer({
+          sourceChatId: callerId(req),
+          targetChatId: chats.find(id) ?? id,
+          snoozedUntil,
+        });
       } catch (err) {
-        if (err instanceof ChatNotFoundError) throw err;
-        throw refuse(400, (err as Error).message);
+        throw relayFailure(err);
       }
       return { ok: true };
     }),

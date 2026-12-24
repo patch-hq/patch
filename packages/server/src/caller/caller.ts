@@ -95,6 +95,13 @@ export const hostCaller = (accountId: string, hostId: string): HostCaller => ({
   expiresAt: null,
 });
 
+/** A chat's agent, as its host vouches: the chat counts only where the server's record puts it on that host (`reach-gate.ts`). */
+export const agentCaller = (accountId: string, hostId: string, chatId: string): AgentCaller => ({
+  ...hostCaller(accountId, hostId),
+  kind: 'agent',
+  chatId,
+});
+
 const INTERNAL_SCHEME = 'Internal ';
 const BEARER_SCHEME = 'Bearer ';
 
@@ -106,11 +113,6 @@ export function isVoiceOnly(caller: Caller): boolean {
 /** A host or one of its agents: a caller with no person behind it. */
 export function isHostSide(caller: Caller): caller is HostCaller | AgentCaller {
   return caller.kind === 'host' || caller.kind === 'agent';
-}
-
-/** A host or its agent naming a host that is not its own. A host speaks only for itself. */
-export function namesAnotherHost(caller: Caller, hostId: string | undefined): boolean {
-  return isHostSide(caller) && caller.hostId !== hostId;
 }
 
 /** Who a frame sent to a host on this caller's behalf is from: the surface, or the asking host. */

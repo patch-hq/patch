@@ -3,11 +3,11 @@
 
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { HOST_CALLER_ID, agentsControlChatsOff } from '@patch/wire';
+import { HOST_CALLER_ID, agentsControlChatsOff, hostOnlyRefusal } from '@patch/wire';
 import { mayReach } from '../chat/confinement.js';
 import type { Daemon } from '../chatRunner.js';
 import type { ChatState } from '../chatState.js';
-import { refuse } from './errors.js';
+import { Refusal, refuse } from './errors.js';
 
 export type ControlCaller = { kind: 'host' } | { kind: 'chat'; chatId: string };
 
@@ -71,27 +71,8 @@ export function callerChat(req: FastifyRequest): string {
 /** Refuses a chat, on a route that changes this host or the account for everyone on it. */
 export function hostOnly(req: FastifyRequest): void {
   if (callerOf(req).kind === 'chat') {
-    throw refuse(
-      403,
-      'host_only',
-      `${req.method} ${req.routeOptions.url} is done by a person, at the host's own terminal or on a Patch surface. An agent cannot do it.`,
-    );
+    throw new Refusal(403, hostOnlyRefusal(`${req.method} ${req.routeOptions.url}`));
   }
-}
-
-/** What only a person asks of a chat on another host: the server cannot tell which chat is asking. */
-const PERSONS_CHAT_ACTIONS: ReadonlySet<string> = new Set(['resume-now', 'continue-turn', 'model']);
-
-/** Whether a path as `serverPath` reads it is one of those. A part that does not decode counts as one. */
-export function isPersonsChatAction({ pathname }: URL): boolean {
-  let segments: string[];
-  try {
-    segments = pathname.split('/').map((s) => decodeURIComponent(s));
-  } catch {
-    return true;
-  }
-  const [, api, chats, , action] = segments;
-  return api === 'api' && chats === 'chats' && PERSONS_CHAT_ACTIONS.has(action ?? '');
 }
 
 const SERVER = 'http://server';
@@ -122,6 +103,12 @@ export function acrossAccount(req: FastifyRequest, daemon: Pick<Daemon, 'opts'>)
       ),
     );
   }
+}
+
+/** What a call relayed to the server says of who asks: the chat, when an agent asks. */
+export function askingChat(req: FastifyRequest): { chatId?: string } {
+  const caller = callerOf(req);
+  return caller.kind === 'chat' ? { chatId: caller.chatId } : {};
 }
 
 /** The caller as the id a relay or a rate limit names it by. */

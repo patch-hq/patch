@@ -280,7 +280,7 @@ export function chatsView(p: ChatsProps): View {
 
 /** What the foot of a chat holds: how to talk to it, or the talking under way. */
 export type ChatFoot =
-  | { kind: 'idle'; call(): void; oneWay(): void; dictate(): void }
+  | { kind: 'idle'; call(): void; dictate(): void }
   | {
       kind: 'dictating';
       /** Listening, or working on the words after Send. */
@@ -291,9 +291,11 @@ export type ChatFoot =
       send(): void;
     }
   | {
-      /** A call (Patch speaks) or a one-way call (it answers in text). */
-      kind: 'call' | 'one-way';
+      kind: 'call';
       label: string;
+      /** Whether Patch speaks its answers, or only writes them. */
+      speaks: boolean;
+      setSpeaks(on: boolean): void;
       cost: LiveCallCost | null;
       muted: boolean;
       words: string;
@@ -315,6 +317,41 @@ export interface ChatProps {
   openArtifact(artifactId: string): void;
   /** The reader is near the top: load what came before. */
   earlier(): void;
+}
+
+type Talking = Exclude<ChatFoot, { kind: 'idle' }>;
+
+/** What the foot's buttons are drawn from: they are made again only when this changes. */
+const footSignature = (f: ChatFoot): string =>
+  JSON.stringify([
+    f.kind,
+    'status' in f && f.status,
+    'muted' in f && [f.muted, f.speaks, f.label, f.cost],
+  ]);
+
+function waveEl(): HTMLElement {
+  const wave = el('div', 'wave');
+  for (let i = 0; i < 7; i++) wave.append(el('i'));
+  return wave;
+}
+
+/** The buttons of the talking under way. */
+function talkButtons(f: Talking): HTMLElement[] {
+  if (f.kind === 'dictating') {
+    const send = iconButton('btn pri', 'send', 'Send', f.send);
+    send.disabled = f.status !== 'listening';
+    return [iconButton('btn', 'close', 'Cancel', f.cancel), send];
+  }
+  const speak = iconButton('btn speak', f.speaks ? 'speak' : 'speakOff', 'Speak', () =>
+    f.setSpeaks(!f.speaks),
+  );
+  speak.setAttribute('aria-pressed', String(f.speaks));
+  speak.append(el('span', undefined, 'Speak'));
+  return [
+    speak,
+    iconButton('btn', f.muted ? 'micOff' : 'mic', f.muted ? 'Unmute' : 'Mute', f.mute),
+    iconButton('btn end', 'call', 'End', f.end),
+  ];
 }
 
 export interface ChatView extends View {
@@ -424,11 +461,7 @@ export function chatView(first: ChatProps): ChatView {
   const drawFoot = (): void => {
     const f = p.foot;
     root.classList.toggle('talking', f.kind !== 'idle');
-    const is = JSON.stringify([
-      f.kind,
-      'status' in f && f.status,
-      'muted' in f && [f.muted, f.label, f.cost],
-    ]);
+    const is = footSignature(f);
     if (is !== footIs) {
       footIs = is;
       num = el('span', 'num');
@@ -438,18 +471,13 @@ export function chatView(first: ChatProps): ChatView {
         foot.replaceChildren(acts);
         acts.append(
           labelled('btn pri', 'call', 'Call', f.call),
-          labelled('btn tint', 'read', 'One-way call', f.oneWay),
           labelled('btn tint', 'mic', 'Dictate', f.dictate),
         );
       } else {
         const box = el('div', 'dict');
         const tp = el('div', 'tp');
         const muted = f.kind !== 'dictating' && f.muted;
-        if (!muted) {
-          const wave = el('div', 'wave');
-          for (let i = 0; i < 7; i++) wave.append(el('i'));
-          tp.append(wave);
-        }
+        if (!muted) tp.append(waveEl());
         tp.append(
           f.kind === 'dictating'
             ? f.status === 'transcribing'
@@ -461,16 +489,7 @@ export function chatView(first: ChatProps): ChatView {
         tp.append(num);
         words = el('div', 'w');
         box.append(tp, words);
-        if (f.kind === 'dictating') {
-          const send = iconButton('btn pri', 'send', 'Send', () => f.send());
-          send.disabled = f.status !== 'listening';
-          acts.append(iconButton('btn', 'close', 'Cancel', f.cancel), send);
-        } else {
-          acts.append(
-            iconButton('btn', f.muted ? 'micOff' : 'mic', f.muted ? 'Unmute' : 'Mute', f.mute),
-            iconButton('btn end', 'call', 'End', f.end),
-          );
-        }
+        acts.append(...talkButtons(f));
         foot.replaceChildren(box, acts);
       }
     }
@@ -522,13 +541,30 @@ export function barView(p: BarProps): View {
     c.append(el('span', 'dot live'), icon('call'));
     root.append(c);
   }
-  const chips = p.timers.map((t) => {
+  const chips = p.timers.map((t, i) => {
     const b = button(t.state === 'paused' ? 'tchip paused' : 'tchip', '', () => p.open(t.id));
+    b.classList.toggle('past1', i >= 1);
+    b.classList.toggle('past3', i >= 3);
     const time = el('span', 'tm num');
     b.append(el('span', 'n', timerName(t)), time);
     root.append(b);
     return { t, time };
   });
+  // Where there is room for only some of them (an artifact's row), the rest are behind a count.
+  for (const [cls, room] of [
+    ['upright', 1],
+    ['wide', 3],
+  ] as const) {
+    if (p.timers.length <= room) continue;
+    const count = `+${p.timers.length - room}`;
+    const more = button(`tmore ${cls}`, count, () => {
+      const all = root.classList.toggle('all');
+      more.replaceChildren(all ? icon('close') : count);
+      more.setAttribute('aria-label', all ? 'Fewer timers' : 'More timers');
+    });
+    more.setAttribute('aria-label', 'More timers');
+    root.append(more);
+  }
   return {
     root,
     tick(now) {
@@ -541,18 +577,153 @@ export function barView(p: BarProps): View {
 
 // --- an artifact --------------------------------------------------------------
 
-export interface ArtifactProps {
-  title: string;
-  back(): void;
+/** Something said in the chat, floating over the artifact. */
+export interface Line {
+  key: string;
+  you: boolean;
+  text: string;
 }
 
-/** The row over an artifact; the artifact itself is in the page's box. */
-export function artifactView(p: ArtifactProps): View {
-  const root = fill('');
+export interface ArtifactProps {
+  back(): void;
+  /** How to talk to the chat that made it, or the talking under way. */
+  foot: ChatFoot;
+  /** The last thing said each way, and what is being heard. */
+  said: readonly Line[];
+  clock(now: number): string;
+}
+
+export interface ArtifactView extends View {
+  sync(next: ArtifactProps): void;
+}
+
+/** How long what was said stays up: a moment to look over, and the time it takes to read. */
+export const readingMs = (said: readonly Line[]): number =>
+  Math.min(30_000, 8000 + 60 * said.reduce((n, l) => n + l.text.length, 0));
+
+/**
+ * The one row over an artifact, which has the rest of the screen (it is in the page's box). What
+ * is said floats over its lower part until it has had time to be read, or is tapped away.
+ */
+export function artifactView(first: ArtifactProps): ArtifactView {
+  let p = first;
+  const root = fill('av');
   const hd = el('div', 'hd');
-  hd.append(iconButton('back', 'back', 'Back', p.back), el('h1', undefined, p.title), barSlot());
-  root.append(hd);
-  return { root };
+  const clock = el('span', 'clock num');
+  const ctl = el('div', 'ctl');
+  const over = el('div', 'said gone');
+  hd.append(
+    iconButton('back', 'back', 'Back', () => p.back()),
+    clock,
+    barSlot(),
+    ctl,
+  );
+  root.append(hd, over);
+
+  const chat = iconButton('btn', 'read', 'Chat', () => (up() ? putAway() : show()));
+  const up = (): boolean => !over.classList.contains('gone');
+  let fading: ReturnType<typeof setTimeout> | undefined;
+  const hide = (): void => {
+    clearTimeout(fading);
+    over.classList.add('gone');
+    chat.setAttribute('aria-expanded', 'false');
+  };
+  const show = (): void => {
+    clearTimeout(fading);
+    over.classList.remove('gone');
+    chat.classList.remove('fresh');
+    chat.setAttribute('aria-expanded', 'true');
+    // What is being dictated stays until it is sent.
+    if (p.foot.kind === 'dictating') return;
+    fading = setTimeout(() => {
+      hide();
+      // It went by itself, so nobody may have seen the answer.
+      chat.classList.toggle('fresh', p.said.at(-1)?.you === false);
+    }, readingMs(p.said));
+  };
+  const putAway = (): void => {
+    hide();
+    chat.classList.remove('fresh');
+  };
+  over.addEventListener('click', putAway);
+  over.addEventListener('scroll', () => up() && show(), { capture: true, passive: true });
+
+  let saidIs = JSON.stringify(first.said);
+  /** What was said when nothing was being dictated: dropping a dictation brings nothing new. */
+  let settledIs = saidIs;
+  const lines = new Map<string, { node: HTMLElement; text: string }>();
+  const drawSaid = (): void => {
+    for (const [key, l] of lines) {
+      if (p.said.some((s) => s.key === key)) continue;
+      l.node.remove();
+      lines.delete(key);
+    }
+    for (const s of p.said) {
+      let l = lines.get(s.key);
+      if (!l) {
+        l = { node: el('div', s.you ? 'm me' : 'm ag'), text: '' };
+        lines.set(s.key, l);
+      }
+      if (l.text !== s.text) {
+        drawMessage(l.node, s.text);
+        l.text = s.text;
+      }
+      over.append(l.node);
+    }
+  };
+
+  let ctlIs = '';
+  const drawControls = (): void => {
+    const f = p.foot;
+    const is = footSignature(f);
+    if (is !== ctlIs) {
+      ctlIs = is;
+      if (f.kind === 'idle') {
+        ctl.replaceChildren(
+          chat,
+          iconButton('btn', 'mic', 'Dictate', f.dictate),
+          iconButton('btn', 'call', 'Call', f.call),
+        );
+      } else {
+        const label = f.kind === 'call' ? f.label : 'Listening';
+        const wave = waveEl();
+        wave.setAttribute('role', 'img');
+        wave.setAttribute('aria-label', label);
+        const quiet = f.kind === 'call' ? f.muted : f.status !== 'listening';
+        wave.classList.toggle('still', quiet);
+        ctl.replaceChildren(wave, ...talkButtons(f));
+      }
+    }
+    chat.hidden = p.said.length === 0;
+  };
+
+  const sync = (next: ArtifactProps): void => {
+    p = next;
+    drawControls();
+    const is = JSON.stringify(p.said);
+    if (is === saidIs) return;
+    const dictating = p.foot.kind === 'dictating';
+    const fresh = dictating || is !== settledIs;
+    saidIs = is;
+    if (!dictating) settledIs = is;
+    if (fresh && p.said.length > 0) {
+      drawSaid();
+      show();
+    } else {
+      hide();
+      drawSaid();
+    }
+  };
+  drawControls();
+  drawSaid();
+  if (first.foot.kind !== 'idle' && first.said.length > 0) show();
+  return {
+    root,
+    sync,
+    tick(now) {
+      clock.textContent = p.clock(now);
+    },
+  };
 }
 
 // --- a page ----------------------------------------------------------------

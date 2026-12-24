@@ -1,0 +1,28 @@
+# Tags each push to main dev-<version> the moment it lands. GitHub lets the
+# workflow token create a ref only while the commit's workflow files match
+# main's, so this cannot wait for the release run, which can sit behind the one
+# before it while main's workflows change. release.yml publishes onto this tag.
+#
+# The only job outside release.yml's `sign` that can write to the repository: it
+# installs nothing and pushes one tag.
+
+name: tag
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    if: github.repository == 'patch-hq/patch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the patch component of the version is the commit count
+      - run: git push origin "$GITHUB_SHA:refs/tags/dev-$(node scripts/version.mjs)"

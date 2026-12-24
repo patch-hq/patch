@@ -289,15 +289,22 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
 
   it('puts a chat command for a chat on another host to the server, and answers as it does', async () => {
     const { daemon, jobs } = setup();
-    const asked: Array<{ path: string; body: unknown }> = [];
-    const serverApi = async (c: { path: string; body?: unknown }) => {
-      asked.push({ path: c.path, body: c.body });
+    const asked: Array<{ path: string; body: unknown; chatId?: string }> = [];
+    const serverApi = async (c: { path: string; body?: unknown; chatId?: string }) => {
+      asked.push({ path: c.path, body: c.body, ...(c.chatId ? { chatId: c.chatId } : {}) });
       return c.path.endsWith('/disable')
         ? { status: 403, body: { error: 'not a special thread' } }
         : { status: 200, body: { ok: true } };
     };
+    const snoozed: Array<{ sourceChatId: string; targetChatId: string }> = [];
     const app = await buildControl(
-      testControlDeps({ daemon, jobs, localKey: LOCAL_KEY, serverApi }),
+      testControlDeps({
+        daemon,
+        jobs,
+        localKey: LOCAL_KEY,
+        serverApi,
+        snoozeViaServer: async (req) => void snoozed.push(req),
+      }),
     );
     const post = (action: string, payload?: object) =>
       app.inject({
@@ -307,22 +314,22 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
         ...(payload ? { payload } : {}),
       });
     try {
-      // A chat's agent does not get another computer's chat this way, whatever it may reach here.
-      for (const action of ['resume-now', 'continue-turn', 'model']) {
-        const agent = await app.inject({
-          method: 'POST',
-          url: `/chats/far-chat/${action}`,
-          headers: chatAuth('some-chat'),
-          payload: {},
-        });
-        expect(agent.statusCode, action).toBe(403);
-      }
-      expect(asked).toEqual([]);
+      // A chat's agent asks the same way, naming itself, and the server judges what it reaches.
+      const agent = await app.inject({
+        method: 'POST',
+        url: '/chats/far-chat/resume-now',
+        headers: chatAuth('some-chat'),
+        payload: {},
+      });
+      expect(agent.statusCode).toBe(200);
+      expect(asked.splice(0)).toEqual([
+        { path: '/api/chats/far-chat/resume-now', body: {}, chatId: 'some-chat' },
+      ]);
       expect((await post('resume-now')).json()).toEqual({ ok: true });
       expect((await post('continue-turn')).statusCode).toBe(200);
       expect((await post('model', { model: 'opus' })).statusCode).toBe(200);
-      // Snoozing a chat elsewhere is behind an account setting, so it is not passed on from here.
-      expect((await post('snooze', { snoozedUntil: null })).statusCode).toBe(404);
+      expect((await post('snooze', { snoozedUntil: null })).statusCode).toBe(200);
+      expect(snoozed).toMatchObject([{ targetChatId: 'far-chat' }]);
       const refused = await post('disable', { disabled: true });
       expect(refused.statusCode).toBe(403);
       expect(refused.json()).toEqual({ error: 'not a special thread' });
