@@ -51,11 +51,13 @@ export function fanOutStoreChanges(deps: StoreFanoutDeps): () => void {
               chatId: change.chatId,
               text: change.text,
               updatedAt: change.updatedAt,
+              ...(change.by ? { from: change.by } : {}),
             }
           : {
               type: 'composer_draft.cleared',
               chatId: change.chatId,
               updatedAt: change.updatedAt,
+              ...(change.by ? { from: change.by } : {}),
             },
       ),
     ),
@@ -83,9 +85,19 @@ export function fanOutStoreChanges(deps: StoreFanoutDeps): () => void {
     deps.newChatDrafts?.onChange((change) => {
       if (change.type === 'set') {
         const { updatedAt, ...draft } = change.draft;
-        send({ type: 'new_chat_draft.updated', draft, updatedAt });
+        send({
+          type: 'new_chat_draft.updated',
+          draft,
+          updatedAt,
+          ...(change.by ? { from: change.by } : {}),
+        });
       } else {
-        send({ type: 'new_chat_draft.removed', id: change.id, updatedAt: change.updatedAt });
+        send({
+          type: 'new_chat_draft.removed',
+          id: change.id,
+          updatedAt: change.updatedAt,
+          ...(change.by ? { from: change.by } : {}),
+        });
       }
     }),
     tasks && tasks.onChange(() => send(tasks.state())),

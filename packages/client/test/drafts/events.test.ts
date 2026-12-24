@@ -4,6 +4,7 @@ import {
   useComposerDraftStore,
   useNewChatDraftStore,
 } from '../../src/index.js';
+import { outbox } from '../../src/index.js';
 import { harness } from '../connection/support.js';
 import { attachments, memory } from '../memory.js';
 
@@ -17,7 +18,8 @@ const ref = (id: string) => ({
 const keys = (draftKey: string) =>
   (attachments.useComposerAttachmentStore.getState().byKey[draftKey] ?? []).map((a) => a.key);
 
-beforeEach(() => {
+beforeEach(async () => {
+  await outbox.resume();
   vi.useFakeTimers();
   memory.clear();
   useComposerDraftStore.getState()._reset();

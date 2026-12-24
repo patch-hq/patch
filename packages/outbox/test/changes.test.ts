@@ -158,6 +158,21 @@ describe('changes', () => {
     expect(box.get('draft/c1', id)).toBeUndefined();
   });
 
+  it('says when what was stored has been reloaded, to those waiting and those who ask after', async () => {
+    const w = world();
+    const box = w.make();
+    expect(box.isResumed()).toBe(false);
+    let woke = false;
+    void box.resumed().then(() => (woke = true));
+    await settle();
+    expect(woke).toBe(false);
+    await box.resume();
+    await settle();
+    expect(woke).toBe(true);
+    expect(box.isResumed()).toBe(true);
+    await expect(box.resumed()).resolves.toBeUndefined();
+  });
+
   it('reads one lane without the rest', async () => {
     const box = world().make();
     await box.submit(pin('c1', true));

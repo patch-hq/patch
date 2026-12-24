@@ -4,10 +4,11 @@
 // replace what is on screen.
 
 import { errorCopy, type WireEvent } from '@patch/wire';
-import { phaseOf, type QueueEntry } from '@patch/outbox';
+import { laneOf, phaseOf, type QueueEntry } from '@patch/outbox';
 import { submitChange } from '../changes/submit.js';
 import { outbox } from '../delivery/outbox.js';
 import { platform } from '../platform.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 
 /** How long after the last edit the server is told. */
 export const DRAFT_SEND_DEBOUNCE_MS = 400;
@@ -30,9 +31,11 @@ export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
   const editedAt = new Map<string, number>();
   const focused = new Set<string>();
   const held = new Map<string, Held<T>>();
-  /** Ids being stored in the outbox, which takes a moment: owed all the same. */
-  const storing = new Set<string>();
-  const lastEdit = (id: string): number => editedAt.get(id) ?? 0;
+  /** Edits being stored in the outbox, which takes a moment: owed all the same. A count, since two can overlap. */
+  const storing = new Map<string, number>();
+  /** The newest edit's time: from memory, and from the outbox entry, which is what remains after a restart. */
+  const lastEdit = (id: string): number =>
+    Math.max(editedAt.get(id) ?? 0, ...inOutbox(id).map((e) => Math.floor(e.at / 1000)));
 
   const inOutbox = (id: string): QueueEntry[] =>
     outbox.inLane(lane(id)).filter((e) => phaseOf(e) !== 'notSent');
@@ -52,12 +55,16 @@ export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
   };
 
   const flush = (id: string): void => {
-    storing.add(id);
+    storing.set(id, (storing.get(id) ?? 0) + 1);
     submitChange('draft.sync', { lane: lane(id), event: event(id) })
       .catch((err: unknown) =>
         platform().toast.error(errorCopy.title('draftNotSavedToServer'), { detail: err as Error }),
       )
-      .finally(() => storing.delete(id));
+      .finally(() => {
+        const left = (storing.get(id) ?? 1) - 1;
+        if (left > 0) storing.set(id, left);
+        else storing.delete(id);
+      });
   };
 
   /** A local edit of `id` the server has yet to hear: after the debounce, or at once. */
@@ -76,6 +83,14 @@ export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
   };
 
   return {
+    /**
+     * `from` is the surface that wrote the change the server is telling us of. When that is this surface and an edit is
+     * still owed, it is the echo of an earlier edit of ours: its own answer ends it, and the time the server received
+     * it says nothing of whether a later edit here is newer.
+     */
+    isOwnEcho: (id: string, from: string | undefined): boolean =>
+      from !== undefined && from === usePresenceStore.getState().surfaceId && owes(id),
+
     isFocused: (id: string): boolean => focused.has(id),
     owes,
     editedAt: lastEdit,
@@ -122,3 +137,17 @@ export function createDraftSync<T>({ lane, event }: DraftSyncOptions) {
     },
   };
 }
+
+/** A draft change the server refused is said once, and not kept: nothing can make it land. */
+function sayRefusedDrafts(): void {
+  for (const e of outbox.list()) {
+    if (e.kind !== 'change' || e.name !== 'draft.sync' || e.failure === undefined) continue;
+    platform().toast.error(errorCopy.title('draftNotSavedToServer'), { detail: e.failure.message });
+    outbox.discard(laneOf(e), e.localId);
+  }
+}
+
+outbox.subscribe((change) => {
+  if (change.type === 'failed') sayRefusedDrafts();
+});
+void outbox.resumed().then(sayRefusedDrafts);

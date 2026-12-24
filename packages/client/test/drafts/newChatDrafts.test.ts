@@ -291,3 +291,42 @@ describe('which drafts are kept', () => {
     store().pruneBlank();
   });
 });
+
+describe('the server’s echo of this surface’s own write, on a slow link', () => {
+  beforeEach(() => {
+    changeFrames.takesChanges(true);
+    usePresenceStore.getState().setIdentity('acct', 'me');
+  });
+
+  it('does not discard the edit still waiting, nor put the older text back', async () => {
+    const id = store().create('/work');
+    store().update(id, { text: 'one' });
+    await wait();
+    await wait(1000);
+    store().update(id, { text: 'one two' });
+    await wait();
+    store().applyUpdated(body(id, 'one', { folder: '/work' }), Date.now() + 2000, 'me');
+    expect(store().get(id)?.text).toBe('one two');
+    expect(outbox.list()).toHaveLength(2);
+  });
+
+  it('does not let the echo of an earlier removal take back what was typed after it', async () => {
+    const id = store().create('/work');
+    store().update(id, { text: 'one' });
+    await wait();
+    store().update(id, { text: ' ' });
+    await wait(0);
+    store().update(id, { text: 'again' });
+    await wait();
+    store().applyRemoved(id, Date.now() + 2000, 'me');
+    expect(store().get(id)?.text).toBe('again');
+  });
+
+  it('still judges a change from another surface by its time', async () => {
+    const id = store().create('/work');
+    store().update(id, { text: 'one' });
+    await wait();
+    store().applyUpdated(body(id, 'theirs', { folder: '/work' }), Date.now() + 2000, 'other');
+    expect(store().get(id)?.text).toBe('theirs');
+  });
+});

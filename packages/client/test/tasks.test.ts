@@ -49,7 +49,7 @@ it('holds the server’s whole say from tasks.state, and which task a chat is fi
 
 it('makes an op a change: sent as a frame under an id, applying nothing locally, and held while the link is down', async () => {
   const flush = () => vi.advanceTimersByTimeAsync(0);
-  expect(sendTaskOp({ kind: 'area.create', id: 'a9', name: 'Work' })).toBe(true);
+  sendTaskOp({ kind: 'area.create', id: 'a9', name: 'Work' });
   await flush();
   expect(wire.sent).toMatchObject([
     {
@@ -116,4 +116,33 @@ it('unticks a sent tick the server refuses, but not one still in its window', as
   tasks()._reset();
   await vi.advanceTimersByTimeAsync(TASK_UNDO_MS);
   expect(wire.sent).toMatchObject([{ type: 'change', event: complete('t2') }]);
+});
+
+it('keeps a sent tick while its change is held or not sent, and unticks it when the change is discarded', async () => {
+  tasks().apply(state(['t1']));
+  usePresenceStore.setState({ connection: 'offline' });
+  tasks().tick('t1');
+  await vi.advanceTimersByTimeAsync(TASK_UNDO_MS);
+  const [entry] = outbox.list();
+  expect(entry).toBeDefined();
+  expect(Object.keys(tasks().pending)).toEqual(['t1']);
+  // Not sent (refused): the row still reads ticked, beside the note that says so.
+  changeFrames.takesChanges(true);
+  outbox.discard('tasks', entry!.localId);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(tasks().pending).toEqual({});
+});
+
+it('leaves another sent tick ticked when one is discarded', async () => {
+  tasks().apply(state(['t1', 't2']));
+  usePresenceStore.setState({ connection: 'offline' });
+  tasks().tick('t1');
+  tasks().tick('t2');
+  await vi.advanceTimersByTimeAsync(TASK_UNDO_MS);
+  const first = outbox
+    .list()
+    .find((e) => e.kind === 'change' && (e.body as { id: string }).id === 't1')!;
+  outbox.discard('tasks', first.localId);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(Object.keys(tasks().pending)).toEqual(['t2']);
 });

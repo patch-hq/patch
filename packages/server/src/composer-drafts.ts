@@ -40,8 +40,8 @@ export interface ComposerDraftEntry {
 }
 
 export type ComposerDraftChange =
-  | { type: 'set'; chatId: string; text: string; updatedAt: number }
-  | { type: 'cleared'; chatId: string; updatedAt: number };
+  | { type: 'set'; chatId: string; text: string; updatedAt: number; by?: string }
+  | { type: 'cleared'; chatId: string; updatedAt: number; by?: string };
 
 interface StoredDraft {
   text: string;
@@ -119,16 +119,16 @@ export class ComposerDraftStore {
    * (`hasDraftText`) and is a CLEAR instead, so the store never grows a key
    * per chat ever opened.
    */
-  set(chatId: string, text: string): void {
+  set(chatId: string, text: string, by?: string): void {
     if (chatId === NEW_CHAT_PLACEHOLDER_ID) return;
     if (!hasDraftText(text)) {
-      this.clear(chatId);
+      this.clear(chatId, by);
       return;
     }
     const updatedAt = this.nowMs();
     this.drafts = { ...this.drafts, [chatId]: { text, updatedAt } };
     this.persist();
-    this.emit({ type: 'set', chatId, text, updatedAt });
+    this.emit({ type: 'set', chatId, text, updatedAt, ...(by ? { by } : {}) });
   }
 
   /**
@@ -138,7 +138,7 @@ export class ComposerDraftStore {
    * surface that typed something then went offline before the clear reached
    * the server must still hear about it once reconnected).
    */
-  clear(chatId: string): void {
+  clear(chatId: string, by?: string): void {
     const updatedAt = this.nowMs();
     if (chatId in this.drafts) {
       const next = { ...this.drafts };
@@ -146,7 +146,7 @@ export class ComposerDraftStore {
       this.drafts = next;
       this.persist();
     }
-    this.emit({ type: 'cleared', chatId, updatedAt });
+    this.emit({ type: 'cleared', chatId, updatedAt, ...(by ? { by } : {}) });
   }
 
   onChange(handler: (change: ComposerDraftChange) => void): () => void {

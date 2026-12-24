@@ -56,8 +56,8 @@ interface ComposerDraftStore {
   /** Whether the composer has focus. On blur, returns the text to show if a newer server update was held back meanwhile. */
   setFocused(chatId: string, focused: boolean): string | undefined;
   applyDraftList(drafts: { chatId: string; text: string; updatedAt: number }[]): void;
-  applyDraftUpdated(chatId: string, text: string, updatedAt: number): void;
-  applyDraftCleared(chatId: string, updatedAt: number): void;
+  applyDraftUpdated(chatId: string, text: string, updatedAt: number, from?: string): void;
+  applyDraftCleared(chatId: string, updatedAt: number, from?: string): void;
   _reset(): void;
 }
 
@@ -130,14 +130,16 @@ export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set
       set({ drafts });
     },
 
-    applyDraftUpdated(chatId, text, updatedAt) {
+    applyDraftUpdated(chatId, text, updatedAt, from) {
+      if (sync.isOwnEcho(chatId, from)) return;
       if (sync.isFocused(chatId)) return sync.holdUpdate(chatId, text, updatedAt);
       if (sync.owesNewerEdit(chatId, updatedAt)) return;
       sync.settle(chatId);
       put(chatId, text);
     },
 
-    applyDraftCleared(chatId, updatedAt) {
+    applyDraftCleared(chatId, updatedAt, from) {
+      if (sync.isOwnEcho(chatId, from)) return;
       if (sync.isFocused(chatId)) {
         // Nothing typed here is unconfirmed, so the text on screen is the draft that was just sent or emptied elsewhere.
         if (!sync.owes(chatId) && updatedAt >= sync.editedAt(chatId)) {

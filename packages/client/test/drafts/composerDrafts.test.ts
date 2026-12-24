@@ -331,3 +331,183 @@ describe('a draft held for the link', () => {
     expect(getComposerDraft('c')).toBe('typed offline');
   });
 });
+
+describe('the server’s echo of this surface’s own write, on a slow link', () => {
+  beforeEach(() => {
+    changeFrames.takesChanges(true);
+    usePresenceStore.getState().setIdentity('acct', 'me');
+  });
+
+  /** Edit 1 is sent and unanswered; edit 2 is typed after it and waits behind it. */
+  const twoEdits = async () => {
+    setComposerDraft('c', 'one');
+    await wait();
+    await wait(1000);
+    setComposerDraft('c', 'one two');
+    await wait();
+    return wire.sent[0] as { id: string };
+  };
+
+  it('does not discard the edit still waiting, nor put the older text back', async () => {
+    const first = await twoEdits();
+    // The server got edit 1 later than edit 2 was typed here.
+    store().applyDraftUpdated('c', 'one', Date.now() + 2000, 'me');
+    expect(getComposerDraft('c')).toBe('one two');
+    expect(outbox.list()).toHaveLength(2);
+    changeFrames.result({ type: 'change.result', id: first.id, outcome: 'done' });
+    await wait(0);
+    expect((wire.sent.at(-1) as { event: unknown }).event).toEqual(set('c', 'one two'));
+  });
+
+  it('does not overwrite the typing under the cursor when it is focused', async () => {
+    store().setFocused('c', true);
+    await twoEdits();
+    store().applyDraftUpdated('c', 'one', Date.now() + 2000, 'me');
+    expect(store().setFocused('c', false)).toBeUndefined();
+    expect(getComposerDraft('c')).toBe('one two');
+    expect(outbox.list()).toHaveLength(2);
+  });
+
+  it('does not let the echo of an earlier clear bring back what was typed after it', async () => {
+    setComposerDraft('c', 'one');
+    await wait();
+    clearComposerDraft('c');
+    await wait(0);
+    setComposerDraft('c', 'next');
+    await wait();
+    store().applyDraftCleared('c', Date.now() + 2000, 'me');
+    expect(getComposerDraft('c')).toBe('next');
+    expect(outbox.list().length).toBeGreaterThan(0);
+  });
+
+  it('still judges a change from another surface by its time', async () => {
+    await twoEdits();
+    store().applyDraftUpdated('c', 'elsewhere', Date.now() + 2000, 'other');
+    expect(getComposerDraft('c')).toBe('elsewhere');
+    expect(outbox.list()).toEqual([]);
+  });
+});
+
+describe('after the app is closed and opened again', () => {
+  it('keeps what was typed offline when the server’s list arrives before the outbox has been reloaded', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    setComposerDraft('c', 'typed offline');
+    await wait();
+    const [held] = outbox.list();
+    const outboxKey = `outbox/${(held as { lane: string }).lane}/${held!.localId}`;
+    const seed = {
+      [COMPOSER_DRAFT_PREFIX + 'c']: memory.get(COMPOSER_DRAFT_PREFIX + 'c')!,
+      [outboxKey]: memory.get(outboxKey)!,
+    };
+
+    vi.resetModules();
+    const m = await import('../memory.js');
+    for (const [key, value] of Object.entries(seed)) m.memory.set(key, value);
+    const client = await import('../../src/index.js');
+    const handlers = new Map<string, (e: never) => void>();
+    client.registerDraftEvents({
+      onLink: () => undefined,
+      own: (type: string, fn: (e: never) => void) => void handlers.set(type, fn),
+    } as never);
+    const receive = (event: { type: string }) => handlers.get(event.type)!(event as never);
+
+    // The list comes first: the outbox has not been read yet, so nothing says the text is owed.
+    receive({
+      type: 'composer_draft.list',
+      drafts: [{ chatId: 'c', text: 'older on the server', updatedAt: Date.now() + 10_000 }],
+    } as never);
+    await client.outbox.resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.getComposerDraft('c')).toBe('typed offline');
+    expect(client.outbox.list()).toHaveLength(1);
+
+    // The link returns and the typed text is what the server is told.
+    client.changeFrames.takesChanges(false);
+    client.usePresenceStore.setState({ connection: 'connected' });
+    client.outbox.reconnected();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(m.wire.sent.map((e) => (e as { event?: unknown }).event ?? e)).toEqual([
+      set('c', 'typed offline'),
+    ]);
+    // A later update from another surface, newer than the typing, is then taken as usual.
+    client.useComposerDraftStore
+      .getState()
+      .applyDraftUpdated('c', 'elsewhere', Date.now() + 5000, 'other');
+    expect(client.getComposerDraft('c')).toBe('elsewhere');
+  });
+
+  it('judges an edit made before the restart by when it was made, not as never', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    setComposerDraft('c', 'typed offline');
+    await wait();
+    const [held] = outbox.list();
+    const outboxKey = `outbox/${(held as { lane: string }).lane}/${held!.localId}`;
+    const typedAt = Date.now();
+    const seed = {
+      [COMPOSER_DRAFT_PREFIX + 'c']: memory.get(COMPOSER_DRAFT_PREFIX + 'c')!,
+      [outboxKey]: memory.get(outboxKey)!,
+    };
+    vi.resetModules();
+    const m = await import('../memory.js');
+    for (const [key, value] of Object.entries(seed)) m.memory.set(key, value);
+    const client = await import('../../src/index.js');
+    await client.outbox.resume();
+    // A live update stamped before the typing does not beat it.
+    client.useComposerDraftStore.getState().applyDraftUpdated('c', 'old', typedAt - 5000, 'other');
+    expect(client.getComposerDraft('c')).toBe('typed offline');
+  });
+});
+
+describe('two sends of one draft at once', () => {
+  it('stays owed until both are stored', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const real = outbox.submit.bind(outbox);
+    let calls = 0;
+    vi.spyOn(outbox, 'submit').mockImplementation(async (input) => {
+      calls += 1;
+      if (calls === 1) await gate;
+      return real(input);
+    });
+    setComposerDraft('c', 'one');
+    await wait();
+    setComposerDraft('c', 'one two');
+    await wait();
+    // The second has been stored and sent; the first is still being stored.
+    store().applyDraftUpdated('c', 'older', 1);
+    expect(getComposerDraft('c')).toBe('one two');
+    release();
+    vi.restoreAllMocks();
+  });
+});
+
+describe('a draft being stored when the stores are reset', () => {
+  it('finishes without owing anything', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const real = outbox.submit.bind(outbox);
+    vi.spyOn(outbox, 'submit').mockImplementation(async (input) => {
+      await gate;
+      return real(input);
+    });
+    setComposerDraft('c', 'one');
+    await wait();
+    store()._reset();
+    release();
+    await wait(0);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('a draft the server refuses', () => {
+  it('is said once and not kept', async () => {
+    changeFrames.takesChanges(true);
+    setComposerDraft('c', 'hello');
+    await wait();
+    const frame = wire.sent[0] as { id: string };
+    changeFrames.result({ type: 'change.result', id: frame.id, outcome: 'refused', message: 'no' });
+    await wait(0);
+    expect(toasts.errors.map((e) => e.title)).toEqual([errorCopy.title('draftNotSavedToServer')]);
+    expect(outbox.list()).toEqual([]);
+  });
+});

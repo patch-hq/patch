@@ -6,6 +6,7 @@
 import { createAccountStore } from './accountStore.js';
 import { type TaskArea, type TaskItem, type TaskOp, type TasksStateEvent } from '@patch/wire';
 import { changeNow } from '../changes/submit.js';
+import { outbox } from '../delivery/outbox.js';
 
 export const TASK_UNDO_MS = 5000;
 
@@ -30,9 +31,8 @@ interface TasksState {
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** Make one edit of the areas or tasks: stored on the device, sent in order, and shown as not sent if the server does not take it. */
-export function sendTaskOp(op: TaskOp): boolean {
+export function sendTaskOp(op: TaskOp): void {
   changeNow('task.op', op);
-  return true;
 }
 
 /** A surface-minted id for an area or a task. */
@@ -44,6 +44,18 @@ export function newTaskId(prefix: 'area' | 'task'): string {
 export function taskOfChat(tasks: readonly TaskItem[], chatId: string): TaskItem | undefined {
   return tasks.find((t) => t.chatIds.includes(chatId));
 }
+
+/** Whether the outbox still holds the complete of `taskId`, sent or not. */
+const completing = (taskId: string): boolean =>
+  outbox
+    .inLane('tasks')
+    .some(
+      (e) =>
+        e.kind === 'change' &&
+        e.name === 'task.op' &&
+        (e.body as TaskOp).kind === 'task.complete' &&
+        (e.body as { id: string }).id === taskId,
+    );
 
 const without = (pending: TasksState['pending'], taskId: string): TasksState['pending'] => {
   const { [taskId]: _gone, ...rest } = pending;
@@ -108,3 +120,15 @@ export const useTasksStore = createAccountStore<TasksState>((set, get) => ({
     set({ areas: [], tasks: [], loadError: null, loaded: false, pending: {} });
   },
 }));
+
+// A complete the person discards leaves the outbox without the server having acted on it: the row is unticked then, not before,
+// so a tick that is held or not sent keeps reading as ticked beside the note that says so.
+outbox.subscribe((change) => {
+  if (change.type !== 'remove' || change.delivered || change.lane !== 'tasks') return;
+  const { pending } = useTasksStore.getState();
+  const kept = Object.fromEntries(
+    Object.entries(pending).filter(([id, p]) => p.sentAt === null || completing(id)),
+  );
+  if (Object.keys(kept).length !== Object.keys(pending).length)
+    useTasksStore.setState({ pending: kept });
+});

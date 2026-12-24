@@ -89,6 +89,8 @@ export class Outbox {
   private readonly listeners = new Set<(change: OutboxChange) => void>();
   private readonly changesWaiting: ChangeEntry[] = [];
   private changesActive = 0;
+  private loaded = false;
+  private readonly loadedWaiters: (() => void)[] = [];
   private writes: Promise<void> = Promise.resolve();
   private version = 0;
 
@@ -230,6 +232,27 @@ export class Outbox {
 
   /** Reload every stored entry and restart its lane. The only restart path. A failed turn gets another go; a blocked one waits for the user. An unreadable value is reported and left in storage; the rest resume. */
   async resume(): Promise<void> {
+    try {
+      await this.reload();
+    } finally {
+      this.loaded = true;
+      for (const wake of this.loadedWaiters.splice(0)) wake();
+    }
+  }
+
+  /** True once `resume` has finished: what was stored is here to be read. */
+  isResumed(): boolean {
+    return this.loaded;
+  }
+
+  /** Resolves when `resume` has finished; a surface that must not judge by the outbox before then waits on it. */
+  resumed(): Promise<void> {
+    return this.loaded
+      ? Promise.resolve()
+      : new Promise((resolve) => this.loadedWaiters.push(resolve));
+  }
+
+  private async reload(): Promise<void> {
     const stored: QueueEntry[] = [];
     for (const [key, value] of await this.ports.storage.entries(PREFIX)) {
       try {

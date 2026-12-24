@@ -19,8 +19,8 @@ import { readDraftFile, writeDraftFile } from './draft-file.js';
 export type NewChatDraft = NewChatDraftBody & { updatedAt: number };
 
 export type NewChatDraftChange =
-  | { type: 'set'; draft: NewChatDraft }
-  | { type: 'removed'; id: string; updatedAt: number };
+  | { type: 'set'; draft: NewChatDraft; by?: string }
+  | { type: 'removed'; id: string; updatedAt: number; by?: string };
 
 export class NewChatDraftStore {
   private readonly path: string | null;
@@ -86,19 +86,19 @@ export class NewChatDraftStore {
   }
 
   /** Record a draft; whitespace-only text is not a draft and is a remove instead. */
-  set(draft: NewChatDraftBody): void {
+  set(draft: NewChatDraftBody, by?: string): void {
     if (!hasDraftText(draft.text)) {
-      this.remove(draft.id);
+      this.remove(draft.id, by);
       return;
     }
     const stored: NewChatDraft = { ...draft, updatedAt: this.nowMs() };
     this.drafts = { ...this.drafts, [draft.id]: stored };
     this.persist();
-    this.emit({ type: 'set', draft: stored });
+    this.emit({ type: 'set', draft: stored, ...(by ? { by } : {}) });
   }
 
   /** Always emits, even when absent, so a surface holding a stale copy drops it. */
-  remove(id: string): void {
+  remove(id: string, by?: string): void {
     const updatedAt = this.nowMs();
     if (id in this.drafts) {
       const next = { ...this.drafts };
@@ -106,7 +106,7 @@ export class NewChatDraftStore {
       this.drafts = next;
       this.persist();
     }
-    this.emit({ type: 'removed', id, updatedAt });
+    this.emit({ type: 'removed', id, updatedAt, ...(by ? { by } : {}) });
   }
 
   onChange(handler: (change: NewChatDraftChange) => void): () => void {
