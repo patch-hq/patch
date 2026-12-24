@@ -2,13 +2,13 @@
 # twice:
 #
 #   pull request  the merge gate: the cheap layers (lint, types, the static
-#                 checks), the unit, contract and integration suites of the
+#                 checks) and the unit, contract and integration suites of the
 #                 packages the diff can reach, sharded into slices of about
-#                 the same length, and the browser layer when the diff can
-#                 reach the SPA. The `tests` check a PR needs to merge, and all
-#                 it needs: nothing else has to pass first
+#                 the same length. The `tests` check a PR needs to merge, and all
+#                 it needs: no other run has to pass first
 #   push to main  the release gate: everything above for every package, plus
-#                 the desktop app's first run on a Mac (desktop-first-run.yml).
+#                 the slow layers no PR waits on: the browser layer in shards
+#                 and the desktop app's first run on a Mac (desktop-first-run.yml).
 #                 release.yml publishes a commit only when this run is green,
 #                 so a failure here stops the release, not the merges. A first
 #                 run GitHub never found a Mac for has tested nothing and fails
@@ -16,10 +16,12 @@
 #
 # PRs merge as soon as their own check is green, with no merge queue: a queue
 # re-ran the full gate once per PR and could build only three at a time, so a
-# busy day backed up for hours. Main is tested instead. Every push to main
-# starts its own run straight away, overlapping any still going, so a merge
-# never waits for the one before it to finish; release.yml starts from each
-# green run and skips a commit a newer release already contains.
+# busy day backed up for hours. Main is tested instead. Runs on main queue
+# behind each other: one runs, and of the pushes that land meanwhile only the
+# newest waits, so one run covers every PR merged while the last one ran.
+# Overlapping them was tried (24 Dec): on a busy spell four main runs and the
+# PR runs queued about 60 jobs for 20 runners and every run slowed. release.yml
+# starts from each green run and builds the newest tested commit.
 # A red main stops releases until a fix lands (deploy.md: who fixes it).
 #
 # scripts/ci-plan.mjs decides the slices: the browser shards first, one for the
@@ -39,10 +41,10 @@ on:
 permissions:
   contents: read
 
-# A newer push to a PR makes the older run pointless, so it is cancelled. Every
-# other run has a group of its own: main never waits on, or cancels, another run.
+# A newer push to a PR makes the older run pointless, so it is cancelled. Main
+# is never cancelled mid-run; a waiting push is replaced by a newer one.
 concurrency:
-  group: test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: test-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
