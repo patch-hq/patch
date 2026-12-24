@@ -237,10 +237,12 @@ export function keepRunnerLog(dir: string, reason: string): void {
 
 /**
  * End a turn nobody is going to carry on — its chat was deleted — and remove
- * its directory. Kills claude's whole process group and the runner.
+ * its directory. Kills claude's whole process group and the runner: `runnerPid`
+ * when the caller started it and so knows it before `runner.json` says.
  */
-export function retireTurn(dir: string): void {
+export function retireTurn(dir: string, runnerPid?: number): void {
   const info = readJson<{ pid?: number; claudePid?: number | null }>(join(dir, RUNNER_INFO));
+  const pid = runnerPid ?? info?.pid;
   // The runner records claude's exit before it goes; macOS answers EPERM, not ESRCH, for a process group
   // whose only members are zombies, so EPERM means gone only once the child is known to have exited.
   const exited = existsSync(join(dir, RUNNER_EXIT));
@@ -253,7 +255,7 @@ export function retireTurn(dir: string): void {
     }
   };
   if (info?.claudePid) kill(-info.claudePid, 'SIGKILL');
-  if (info?.pid && isAlive(info.pid)) kill(info.pid, 'SIGTERM');
+  if (pid && isAlive(pid)) kill(pid, 'SIGTERM');
   rmSync(dir, { recursive: true, force: true });
 }
 
