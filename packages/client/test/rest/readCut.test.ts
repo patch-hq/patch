@@ -5,6 +5,7 @@ import {
   usePresenceStore,
   type CredentialPlatform,
 } from '../../src/index.js';
+import { isNotReached, linkProven, linkSuspect } from '../../src/rest/hold.js';
 import { networkChanged } from '../../src/stores/presenceStore.js';
 import { platformBase } from '../memory.js';
 
@@ -27,6 +28,7 @@ function hang(hung: number): void {
   fetchMock.mockImplementation((_url: string, init: RequestInit) => {
     signals.push(init.signal as AbortSignal);
     if (n++ >= hung) return Promise.resolve(answered());
+    if (init.signal?.aborted) return Promise.reject(init.signal.reason);
     return new Promise((_resolve, reject) =>
       init.signal?.addEventListener('abort', () => reject(init.signal!.reason)),
     );
@@ -141,6 +143,34 @@ describe('a read on a connection that may be dead', () => {
     expect(await done).toEqual(new Error('gone'));
     networkChanged.emit();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not sent again when its caller let go in the same moment', async () => {
+    hang(1);
+    const stop = new AbortController();
+    const done = request('/api/x', { signal: stop.signal }).catch((e: unknown) => e);
+    await sent(1);
+    networkChanged.emit();
+    stop.abort(new Error('gone'));
+    expect(await done).toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is released at once by a caller that had already let go', async () => {
+    hang(1);
+    const stop = new AbortController();
+    stop.abort(new Error('gone'));
+    await expect(request('/api/x', { signal: stop.signal })).rejects.toThrow('gone');
+  });
+
+  it('is no answer when its body fails on a link that has not changed', async () => {
+    const off = linkSuspect.subscribe(() => linkProven.emit());
+    fetchMock.mockResolvedValue(
+      new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) })),
+    );
+    const failure = await request('/api/x').catch((e: unknown) => e);
+    expect(isNotReached(failure)).toBe(true);
+    off();
   });
 
   it('is sent again once per replacement: N waiting reads make N more requests, no more', async () => {
