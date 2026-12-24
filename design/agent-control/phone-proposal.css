@@ -1,0 +1,17 @@
+.p-tools { gap: 2px; padding: 4px 0 0; }
+.p-tools .b { height: 40px; min-width: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; color: var(--ink3); }
+.p-tools .p-model { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px 4px 14px; }
+.p-send { width: 40px; height: 40px; background: var(--divider); color: var(--paper-raised); }
+.p-input { padding: 8px 12px; }
+.screen { position: relative; }
+.p-menu.mode { left: 10px; bottom: 58px; width: 290px; max-height: calc(100% - 80px); overflow-y: auto; padding: 4px 0; }
+.p-menu.mode .it { padding: 8px 12px; border-radius: 0; gap: 8px; }
+.p-menu.mode .it .tx { flex: 1; display: block; padding: 0; font-weight: 500; }
+.p-menu.mode .it small { display: block; font-size: 14px; font-weight: 400; color: var(--ink3); }
+.p-menu.mode .it svg { color: var(--leaf); }
+.p-menu.mode .hd { display: block; padding: 8px 12px 2px; font-size: 14px; color: var(--ink3); }
+.p-menu.mode .danger { color: var(--red); } .p-menu.mode .off { color: var(--ink-faint); }
+.p-tools .danger { color: var(--red); }
+.p-row .rs { font-size: 14px; color: var(--ink3); margin-top: 2px; }
+.p-pills span { padding: 4px 12px; }
+.p-seld { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--divider); border-radius: 10px; padding: 8px 12px; background: var(--paper); }

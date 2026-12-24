@@ -1,0 +1,64 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Chat: choose control",
+   "path": "index.html"
+  },
+  {
+   "id": "chat-patch",
+   "name": "Chat: controls Patch",
+   "path": "chat-patch.html"
+  },
+  {
+   "id": "chat-others",
+   "name": "Chat: controls other chats",
+   "path": "chat-others.html"
+  },
+  {
+   "id": "chat-outside",
+   "name": "Chat: outside content",
+   "path": "chat-outside.html"
+  },
+  {
+   "id": "settings",
+   "name": "Settings: all agents",
+   "path": "settings.html"
+  },
+  {
+   "id": "settings-three",
+   "name": "Settings: with Other chats",
+   "path": "settings-three.html"
+  },
+  {
+   "id": "phone-chat",
+   "name": "Phone: choose control",
+   "path": "phone-chat.html"
+  },
+  {
+   "id": "phone-chat-patch",
+   "name": "Phone: controls Patch",
+   "path": "phone-chat-patch.html"
+  },
+  {
+   "id": "phone-chat-others",
+   "name": "Phone: controls other chats",
+   "path": "phone-chat-others.html"
+  },
+  {
+   "id": "phone-chat-outside",
+   "name": "Phone: outside content",
+   "path": "phone-chat-outside.html"
+  },
+  {
+   "id": "phone-settings",
+   "name": "Phone settings: all agents",
+   "path": "phone-settings.html"
+  },
+  {
+   "id": "phone-settings-three",
+   "name": "Phone settings: with Other chats",
+   "path": "phone-settings-three.html"
+  }
+ ]
+}

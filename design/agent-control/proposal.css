@@ -1,0 +1,9 @@
+/* Only what the proposal adds; everything else is the captured app stylesheet. */
+@media (max-width: 760px) { .sb, .sidebar-backdrop, .set-nav { display: none !important; } }
+.menu-heading { padding: 10px 8px 4px; font-size: 14px; color: var(--ink3, #645c50); }
+.menu-rule { border: 0; border-top: 1px solid var(--line-soft, #e8e2d4); margin: 6px 0; }
+.permission-mode .control-mark { display: inline-flex; margin-left: 6px; }
+.permission-mode .control-mark.danger { color: var(--red, #b4462f); }
+.permission-mode-wrap .popup-select-list { max-height: calc(100vh - 90px); overflow-y: auto; }
+.model-option:disabled { opacity: .55; }
+@media (max-width: 760px) { .permission-mode-wrap .popup-select-list, .popup-select-list { position: fixed !important; left: 8px !important; right: auto !important; top: auto !important; bottom: 64px !important; } }
