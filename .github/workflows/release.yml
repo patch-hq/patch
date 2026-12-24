@@ -625,7 +625,9 @@ jobs:
     needs: [gate, mac]
     env:
       RELEASE_SHA: ${{ needs.gate.outputs.sha }}
-    runs-on: macos-15
+    # Signing and notarising do not depend on the processor, and GitHub's arm64
+    # Macs are often all taken. The keys stay on GitHub's machines, never a self-hosted one.
+    runs-on: macos-15-intel
     permissions:
       contents: read
     timeout-minutes: 45
@@ -700,7 +702,8 @@ jobs:
     needs: [gate, mac, mac-sign]
     env:
       RELEASE_SHA: ${{ needs.gate.outputs.sha }}
-    runs-on: macos-15
+    # An arm64 Mac, to run the arm64 app: on main the throwaway runner the mac job uses.
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     permissions:
       contents: read
     timeout-minutes: 45
@@ -784,7 +787,6 @@ jobs:
           # runner's screen may not be capturable).
           open "$MNT" && sleep 5 && screencapture -x "$RUNNER_TEMP/first-run/dmg-window.png" \
             || echo "::warning::could not capture the disk image's window"
-          osascript -e 'tell application "Finder" to close every window' || true
           hdiutil detach "$MNT"
       # A stranger's first run, on the app as it is published: the zip, downloaded
       # (quarantined) and unpacked the way Safari does, accepted by Gatekeeper.
