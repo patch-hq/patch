@@ -291,11 +291,16 @@ describe('uploadAttachmentTo', () => {
       return x;
     });
     const fractions: number[] = [];
-    const done = uploadAttachmentTo('/api/up', { ...file, key: 'k1' }, undefined, (f) =>
-      fractions.push(f),
+    const done = uploadAttachmentTo(
+      '/api/up',
+      { ...file, key: 'k1', forMessage: true },
+      undefined,
+      (f) => fractions.push(f),
     );
     await vi.waitFor(() => expect(xhrs).toHaveLength(1));
-    expect(multipart).toHaveBeenLastCalledWith({ key: 'k1' }, [{ field: 'file', ...file }]);
+    expect(multipart).toHaveBeenLastCalledWith({ key: 'k1', for: 'message' }, [
+      { field: 'file', ...file },
+    ]);
     xhrs[0]!.upload.onprogress!({ loaded: 25, total: 100 });
     xhrs[0]!.upload.onprogress!({ loaded: 100, total: 100 });
     xhrs[0]!.upload.onprogress!({ loaded: 0, total: 0 });

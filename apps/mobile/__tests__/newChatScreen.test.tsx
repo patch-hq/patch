@@ -912,6 +912,7 @@ describe('NewChat — the first send creates the chat', () => {
     expect(api.uploadNewChatDraftAttachment).toHaveBeenCalledWith(
       draftId,
       {
+        key: expect.any(String),
         name: 'doc.pdf',
         source: { uri: 'file:///c/doc.pdf', mimeType: 'application/pdf' },
       },

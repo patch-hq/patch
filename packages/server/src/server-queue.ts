@@ -87,6 +87,8 @@ export interface ServerQueueDeps {
   inject: (event: WireEvent) => void;
   /** The work this queue owes a chat changed outside a host frame (a message cancelled). */
   onOwedChange?: (chatId: string) => void;
+  /** A message is the server's from here, as its acknowledgement says; told again when it is sent again. */
+  accepted?: (event: ChatInputEvent) => void;
   /** A person's message was taken for a chat: they are waiting on it until the queue is empty and the work ends. */
   userWaiting?: (chatId: string) => void;
   /** A message waited too long for its away host and was dropped: say so in the chat and to the host. */
@@ -705,6 +707,7 @@ export class ServerQueue {
 
   /** The server holds the message: it is the surface's no more, and `gate` still takes the host's own acknowledgement for it landing. */
   ack(surfaceId: string, event: ChatInputEvent): void {
+    this.deps.accepted?.(event);
     this.deps.inject({
       type: 'chat.input_ack',
       chatId: event.chatId,

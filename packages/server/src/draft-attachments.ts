@@ -112,6 +112,13 @@ export class DraftAttachmentStore {
     }
   }
 
+  /** A message now owns the files `ids`: they leave `key`'s draft, wherever they were attached. */
+  release(key: string, ids: string[]): void {
+    const held = this.get(key);
+    const left = held.filter((a) => !ids.includes(a.id));
+    if (left.length !== held.length) this.set(key, left);
+  }
+
   onChange(handler: (change: DraftAttachmentsChange) => void): () => void {
     this.handlers.add(handler);
     return () => {

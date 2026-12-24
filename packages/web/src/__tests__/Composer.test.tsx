@@ -1295,6 +1295,7 @@ describe('Composer', () => {
           {
             name: 'photo.png',
             source: file,
+            key: expect.any(String),
           },
           expect.any(AbortSignal),
         ),

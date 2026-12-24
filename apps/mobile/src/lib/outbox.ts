@@ -57,7 +57,7 @@ export const phoneOutboxPlatform: OutboxPlatform = {
         file.kind === 'image'
           ? await downscaleImage({ ...local, width: file.width, height: file.height })
           : local;
-      const sent = { ...attachmentFile(up), key: file.key };
+      const sent = { ...attachmentFile(up), key: file.key, forMessage: true };
       return toRef((await api.uploadAttachment(entry.chatId, sent, signal, progress)).ref);
     } catch (err) {
       if (!signal.aborted)

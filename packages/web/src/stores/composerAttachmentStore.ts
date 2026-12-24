@@ -21,13 +21,14 @@ const files: AttachmentFiles<File> = {
     ...(file.type.startsWith('image/') ? { preview: URL.createObjectURL(file) } : {}),
   }),
   releasePreview: (url) => URL.revokeObjectURL(url),
-  upload: async (target, file, signal) => {
+  upload: async (target, file, key, signal) => {
     // The original is stored and shown; the agent gets a copy within its vision limits.
     const small = file.type.startsWith('image/') ? await downscaleImageFile(file) : file;
     const model = small === file ? undefined : small;
+    const sent = { ...attachmentFile(file, model), key };
     return target.kind === 'chat'
-      ? api.uploadAttachment(target.chatId, attachmentFile(file, model), signal)
-      : api.uploadNewChatDraftAttachment(target.draftId, attachmentFile(file, model), signal);
+      ? api.uploadAttachment(target.chatId, sent, signal)
+      : api.uploadNewChatDraftAttachment(target.draftId, sent, signal);
   },
   remove: (target, id) =>
     target.kind === 'chat'
