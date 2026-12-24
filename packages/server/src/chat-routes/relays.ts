@@ -1,5 +1,6 @@
 // The routes that put one request to the chat's host and answer 200: the surface's own socket frame, for HTTP
 // clients. The host validates and applies the change, then reports it in a `chat.state` every surface sees.
+// A command line shows nothing but the answer, so what it asks for is answered with what came of it.
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -16,6 +17,9 @@ import { senderOf } from '../caller/caller.js';
 import { called } from '../http/authed.js';
 import { chatToChange } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
+
+/** How long a host is given to say what came of a change. */
+const HOST_ANSWER_WAIT_MS = 10_000;
 
 interface Relay<B> {
   path: string;
@@ -57,6 +61,44 @@ function relay<B = undefined>(app: FastifyInstance, deps: ChatRoutesDeps, spec: 
       return reply.code(200).send({ ok: true });
     }),
   );
+}
+
+const ModelBody = z.object({ model: z.string().min(1) }).strict();
+
+const MODEL_REFUSALS: ReadonlySet<string> = new Set([
+  'unknown_model',
+  'no_model_catalogue',
+  'provider_switch_needs_new_chat',
+  'chat_not_found',
+]);
+
+/** Ask for a model change and wait for the host: null once the chat is on the model, or why it is not. */
+function modelOutcome(
+  deps: Pick<ChatRoutesDeps, 'hostLink' | 'hostAnswerWaitMs'>,
+  chatId: string,
+  model: string,
+  ask: () => void,
+): Promise<{ code: string; message: string } | 'timeout' | null> {
+  return new Promise((resolve) => {
+    const done = (outcome: { code: string; message: string } | 'timeout' | null): void => {
+      clearTimeout(timer);
+      stop();
+      resolve(outcome);
+    };
+    const timer = setTimeout(() => done('timeout'), deps.hostAnswerWaitMs ?? HOST_ANSWER_WAIT_MS);
+    const stop = deps.hostLink.onEvent((event) => {
+      if (event.type === 'chat.state' && event.chatId === chatId && event.model === model) {
+        done(null);
+      } else if (
+        event.type === 'chat.error' &&
+        event.chatId === chatId &&
+        MODEL_REFUSALS.has(event.error.code)
+      ) {
+        done(event.error);
+      }
+    });
+    ask();
+  });
 }
 
 const LoopBody = z
@@ -108,16 +150,55 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
     path: '/api/chats/:id/stop',
     frame: (chatId) => ({ type: 'chat.stop_request', chatId }),
   });
-  // Runs a usage-limit-parked chat's turn now.
-  relay(app, deps, {
-    path: '/api/chats/:id/resume-now',
-    frame: (chatId) => ({ type: 'chat.resume_now_request', chatId }),
-  });
-  relay(app, deps, {
-    path: '/api/chats/:id/model',
-    body: z.object({ model: z.string().min(1) }).strict(),
-    frame: (chatId, b) => ({ type: 'chat.model_request', chatId, model: b.model }),
-  });
+  // Runs a usage-limit-parked chat's turn now. The host does not answer, so whether one was waiting is
+  // read from the chat's status.
+  app.post(
+    '/api/chats/:id/resume-now',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+      const chatId = req.params.id;
+      const row = await knownChat(deps, reply, chatId);
+      if (!row) return reply;
+      const status = row.chatStatus;
+      const resumed = status?.state === 'paused' || status?.limit !== undefined;
+      if (!deps.hostLink.isOnline(row.hostId)) {
+        return reply.code(503).send(deps.refuseAway(row.hostId));
+      }
+      deps.hostLink.send(auth.surfaceId, { type: 'chat.resume_now_request', chatId });
+      return reply.code(200).send({ ok: true, resumed });
+    }),
+  );
+  app.post(
+    '/api/chats/:id/model',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+      const body = ModelBody.safeParse(req.body);
+      if (!body.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: body.error.issues });
+      }
+      const chatId = req.params.id;
+      const row = await knownChat(deps, reply, chatId);
+      if (!row) return reply;
+      const { model } = body.data;
+      const change = (): void => {
+        deps.hostLink.send(auth.surfaceId, { type: 'chat.model_request', chatId, model });
+      };
+      // Kept for a host that is away, which decides when it is back.
+      if (!deps.hostLink.isOnline(row.hostId)) {
+        change();
+        return reply.code(200).send({ ok: true, queued: true });
+      }
+      const outcome = await modelOutcome(deps, chatId, model, change);
+      if (outcome === 'timeout') {
+        return reply.code(504).send({
+          error: 'daemon_timeout',
+          message: 'The computer this chat is on has not answered; it may still change the model.',
+        });
+      }
+      if (outcome !== null) {
+        return reply.code(400).send({ error: outcome.code, message: outcome.message });
+      }
+      return reply.code(200).send({ ok: true });
+    }),
+  );
   relay(app, deps, {
     path: '/api/chats/:id/snooze',
     body: SnoozeBody,

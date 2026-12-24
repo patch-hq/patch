@@ -28,7 +28,7 @@ export const chatStop = route({
   result: ok,
 });
 
-/** `resumed: false` means nothing was parked; absent for a chat on another host, which does not say. */
+/** `resumed: false` means nothing was parked; absent from a server too old to say for a chat on another host. */
 export const chatResumeNow = route({
   method: 'POST',
   path: '/chats/:id/resume-now',
@@ -52,7 +52,7 @@ export const chatArchive = route({
   result: z.unknown(),
 });
 
-/** Body `{model: string}`; the host refuses an unknown model itself. */
+/** Body `{model: string}`; the chat's host refuses an unknown model itself. `queued`: it is away, and decides when it is back. */
 export const chatModel = route({
   method: 'POST',
   path: '/chats/:id/model',
@@ -61,6 +61,7 @@ export const chatModel = route({
     ok: z.boolean(),
     chatId: z.string().optional(),
     model: z.string().optional(),
+    queued: z.boolean().optional(),
   }),
 });
 

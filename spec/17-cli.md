@@ -77,12 +77,12 @@ patch chats history <id> [--limit N]      # print the chat's transcript, read fr
 patch chats attach <id>                   # reattach to a live chat's TUI
 patch chats resume [<id>]                 # reopen the most recent chat's TUI, or the one named
 patch chats stop <id>                     # stop a chat
-patch chats resume-now <id>              # re-send a paused turn now instead of waiting for the reset
+patch chats resume-now <id>              # re-send a paused turn now instead of waiting for the reset, or say nothing was waiting
 patch chats continue <id>                 # continue a failed turn (12-error-and-offline.md § Continue)
 patch chats account <id> [<accountId>]    # lock the chat to an account; no account returns it to Automatic (10-auth.md § Choosing an account)
 patch chats archive <id>                  # archive a chat (UI hides; its record stays on the server)
 patch chats hide <id> [--show]   # move a chat to Hidden, or back with --show (04-chats-and-folders.md § Hidden)
-patch chats set-model <id> <model>       # change an existing chat's model, from its next turn (spec/04 § Model)
+patch chats set-model <id> <model>       # change an existing chat's model, from its next turn (spec/04 § Model); answers with what the chat's host did, or that the change is kept for a host that is away
 patch chats rename <id> [<name>]          # rename a chat; no name clears it back to the derived label
 patch chats move <id> --host H --folder F   # start a linked chat on host H in folder F, with the drafted first message to edit and send (04-chats-and-folders.md § Moving to another host)
 
