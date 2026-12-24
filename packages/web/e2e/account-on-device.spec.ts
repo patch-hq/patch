@@ -52,11 +52,15 @@ test('a refused session keeps the draft, and it is there after signing in again'
   await expect
     .poll(() => page.evaluate((k) => window.localStorage.getItem(k), KEY), { timeout: 30_000 })
     .toBeNull();
-  await page.evaluate(([k, v]) => window.localStorage.setItem(k!, v!), [KEY, jwt]);
-  await withAccountConnected(page);
-  await page.goto(chat());
-  await expect(page.getByText(entryText(2))).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByTestId('composer-input')).toHaveValue('words not yet sent');
+  // The refused page reloads itself, so the same account signs in again on a page of its own.
+  await page.close();
+  const again = await context.newPage();
+  await again.goto(`${stack.appUrl}/app/`);
+  await again.evaluate(([k, v]) => window.localStorage.setItem(k!, v!), [KEY, jwt]);
+  await withAccountConnected(again);
+  await again.goto(chat());
+  await expect(again.getByText(entryText(2))).toBeVisible({ timeout: 60_000 });
+  await expect(again.getByTestId('composer-input')).toHaveValue('words not yet sent');
 });
 
 test('signing out in one tab takes the other to the sign-in screen', async ({ context }) => {
