@@ -357,10 +357,67 @@ describe('an edit that forks the chat', () => {
     expect(wire.sent).toHaveLength(2);
   });
 
+  it('is not mistaken for another kind of change waiting', async () => {
+    await submitChange('chat.model', { chatId: 'c1', model: 'm' });
+    forkEdit(edit('x'));
+    await settle();
+    expect(forks()).toHaveLength(1);
+  });
+
   it('a different edit while one waits is its own fork', async () => {
     forkEdit(edit('a'));
     forkEdit(edit('b'));
     await settle();
     expect(forks()).toHaveLength(2);
+  });
+});
+
+describe('the lane of an answer or a call command', () => {
+  it('is the chat’s when it names one, and its own when it does not', () => {
+    const lane = (name: 'chat.answer' | 'call.command', body: object) =>
+      (changeKinds[name] as unknown as { lane(b: unknown): string }).lane(body);
+    expect(lane('chat.answer', { chatId: 'c1', requestId: 'r' })).toBe('c1/answer/r');
+    expect(lane('chat.answer', { requestId: 'r' })).toBe('chat/answer/r');
+    expect(lane('call.command', { callId: 'k', chatId: 'c', requestId: 'q' })).toBe('call/k');
+    expect(lane('call.command', { chatId: 'c', requestId: 'q' })).toBe('call/c');
+    expect(lane('call.command', { requestId: 'q' })).toBe('call/q');
+  });
+
+  it('an answer that names no chat is sent, and goes again for any host’s return', async () => {
+    await submitChange('chat.answer', {
+      type: 'chat.permission_response',
+      requestId: 'nochat',
+      approve: true,
+    });
+    await settle();
+    changeFrames.result({ type: 'change.result', id: 'nochat', outcome: 'done' });
+    changeFrames.hostBack(() => true);
+    await settle();
+    expect(wire.sent).toHaveLength(2);
+  });
+
+  it('a call command that ends in the caller’s own abort is not told as a failure', async () => {
+    const stop = new AbortController();
+    const sent = changeKinds['call.command'].send(
+      { type: 'call.command', requestId: 'q', op: 'end', callId: 'k' },
+      stop.signal,
+      'q',
+    );
+    await settle();
+    stop.abort(new Error('hold ended'));
+    await expect(sent).rejects.toThrow('hold ended');
+    expect(toasts.errors).toHaveLength(0);
+  });
+
+  it('a call command refused for a reason other than the host being away is told as a failure', async () => {
+    const sent = changeKinds['call.command'].send(
+      { type: 'call.command', requestId: 'q2', op: 'end', callId: 'k' },
+      new AbortController().signal,
+      'q2',
+    );
+    await settle();
+    changeFrames.result({ type: 'change.result', id: 'q2', outcome: 'refused', message: 'no' });
+    await sent;
+    expect(toasts.errors).toHaveLength(1);
   });
 });
