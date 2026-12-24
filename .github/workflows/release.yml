@@ -132,6 +132,15 @@ jobs:
               release=false
             fi
           fi
+          # A commit whose workflow files are no longer main's cannot be tagged or
+          # released with this token ("refusing to allow a GitHub App to create or
+          # update workflow ... without `workflows` permission"). Main's test runs
+          # overlap, so the newest green one can predate a workflow change; skip it
+          # and let the next green run, which carries that change, release.
+          if [ "$release" = true ] && [ "$(git rev-parse "$sha:.github/workflows")" != "$(git rev-parse HEAD:.github/workflows)" ]; then
+            echo "$sha has older workflow files than main; waiting for a newer tested commit"
+            release=false
+          fi
           echo "newest tested commit $sha; newest tag ${tag:-none}; release: $release"
           printf 'sha=%s\nrelease=%s\n' "$sha" "$release" >> "$GITHUB_OUTPUT"
 
