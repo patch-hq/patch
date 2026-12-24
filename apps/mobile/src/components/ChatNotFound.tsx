@@ -7,7 +7,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { goHome } from '../lib/goBack';
 import { fonts, space, textMin, useTheme } from '../lib/theme';
-import { LOAD_WAITING_WORDS, type ChatLookup } from '@patch/client';
+import { waitWords, type ChatLookup } from '@patch/client';
 
 export function ChatNotFound({
   chatId,
@@ -20,11 +20,7 @@ export function ChatNotFound({
   const router = useRouter();
   const title =
     lookup.phase === 'looking'
-      ? lookup.view === 'waiting'
-        ? LOAD_WAITING_WORDS
-        : lookup.view === 'slow'
-          ? 'Still loading'
-          : 'Loading chat…'
+      ? waitWords(lookup.view, 'Loading chat…')
       : lookup.phase === 'absent'
         ? 'Chat not found'
         : 'Could not load this chat';
@@ -51,30 +47,28 @@ export function ChatNotFound({
           {detail}
         </Text>
       ) : null}
-      {
-        <View style={{ flexDirection: 'row', gap: space.lg }}>
+      <View style={{ flexDirection: 'row', gap: space.lg }}>
+        <Pressable
+          testID="chat-not-found-back"
+          accessibilityRole="button"
+          onPress={() => goHome(router)}
+        >
+          <Text style={{ color: colors.leaf, fontSize: textMin, fontFamily: fonts.bodyMedium }}>
+            Back to chats
+          </Text>
+        </Pressable>
+        {lookup.phase === 'failed' || (lookup.phase === 'looking' && lookup.view === 'slow') ? (
           <Pressable
-            testID="chat-not-found-back"
+            testID="chat-not-found-retry"
             accessibilityRole="button"
-            onPress={() => goHome(router)}
+            onPress={lookup.retry}
           >
             <Text style={{ color: colors.leaf, fontSize: textMin, fontFamily: fonts.bodyMedium }}>
-              Back to chats
+              Retry
             </Text>
           </Pressable>
-          {lookup.phase === 'failed' || (lookup.phase === 'looking' && lookup.view === 'slow') ? (
-            <Pressable
-              testID="chat-not-found-retry"
-              accessibilityRole="button"
-              onPress={lookup.retry}
-            >
-              <Text style={{ color: colors.leaf, fontSize: textMin, fontFamily: fonts.bodyMedium }}>
-                Retry
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-      }
+        ) : null}
+      </View>
     </View>
   );
 }

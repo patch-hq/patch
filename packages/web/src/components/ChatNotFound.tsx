@@ -4,7 +4,7 @@
 
 import type { JSX } from 'react';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { LOAD_WAITING_WORDS, useChatLookup } from '@patch/client';
+import { useChatLookup, waitWords } from '@patch/client';
 import { OpenableLink } from './OpenableLink.js';
 
 export function ChatNotFound({ chatId }: { chatId: string }): JSX.Element {
@@ -14,11 +14,9 @@ export function ChatNotFound({ chatId }: { chatId: string }): JSX.Element {
     lookup.phase === 'looking' ? lookup.view : lookup.phase === 'found' ? 'loading' : null;
   const loading = view === 'loading';
   const retry =
-    lookup.phase === 'found'
+    lookup.phase === 'found' || (lookup.phase === 'looking' && view !== 'slow')
       ? null
-      : lookup.phase === 'looking' && view !== 'slow'
-        ? null
-        : lookup.retry;
+      : lookup.retry;
 
   return (
     <main className="chat-main" data-testid={loading ? 'chat-main-loading' : 'chat-main-empty'}>
@@ -34,7 +32,7 @@ export function ChatNotFound({ chatId }: { chatId: string }): JSX.Element {
           </>
         ) : (
           <p className="chat-missing-note" data-testid={`load-${view}`}>
-            {loading ? 'Loading chat…' : view === 'waiting' ? LOAD_WAITING_WORDS : 'Still loading'}
+            {waitWords(view, 'Loading chat…')}
           </p>
         )}
         <div className="chat-missing-actions">

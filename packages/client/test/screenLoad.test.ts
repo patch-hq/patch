@@ -10,6 +10,7 @@ import {
   noAnswer,
   useChatHistoryView,
   useChatLookup,
+  RESIDENT_CHATS,
   useChatStore,
   useHostAway,
   usePresenceStore,
@@ -18,6 +19,7 @@ import {
   waitWords,
   type ChatLookup,
 } from '../src/index.js';
+import { device } from './memory.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -41,6 +43,7 @@ beforeEach(() => {
   usePresenceStore.getState().setConnection('connected');
 });
 afterEach(() => {
+  device.shown = null;
   act(() => roots.splice(0).forEach((r) => r.unmount()));
   vi.restoreAllMocks();
 });
@@ -159,6 +162,54 @@ describe('a chat history first page', () => {
     expect(h.now()).toEqual({ view: 'failed', error: 'refused' });
     act(() => useChatStore.getState().setReplaying('c1', true));
     expect(h.now().error).toBeNull();
+  });
+});
+
+describe('a chat history first page that was answered, then left memory', () => {
+  const answerEmpty = (id: string): void => {
+    useChatStore.setState({ timelines: { ...useChatStore.getState().timelines, [id]: [] } });
+    useChatStore.getState().setReplaying(id, true);
+    useChatStore.getState().setReplaying(id, false);
+  };
+
+  it('is loading again, then waiting, once its transcript is evicted and reopened with the link down', () => {
+    device.shown = new Set();
+    const h = mount(() => useChatHistoryView('c0'));
+    act(() => answerEmpty('c0'));
+    expect(h.now().view).toBe('shown');
+    act(() => {
+      for (let i = 1; i <= RESIDENT_CHATS + 1; i++) useChatStore.getState().show(`e${i}`);
+    });
+    expect(useChatStore.getState().timelines['c0']).toBeUndefined();
+    expect(h.now().view).toBe('loading');
+    act(() => usePresenceStore.getState().setConnection('offline'));
+    expect(h.now().view).toBe('waiting');
+  });
+
+  it('is not known to be empty after a restart, until the replay is answered', () => {
+    const h = mount(() => useChatHistoryView('c3'));
+    act(() => answerEmpty('c3'));
+    act(() => useChatStore.getState().clearTimeline('c3', true));
+    expect(h.now().view).toBe('loading');
+    act(() => usePresenceStore.getState().setConnection('offline'));
+    expect(h.now().view).toBe('waiting');
+    act(() => usePresenceStore.getState().setConnection('connected'));
+    act(() => useChatStore.getState().setReplaying('c3', true));
+    act(() => useChatStore.getState().setReplaying('c3', false));
+    expect(h.now().view).toBe('shown');
+  });
+
+  it('stays empty after /clear, which empties the view only', () => {
+    const h = mount(() => useChatHistoryView('c4'));
+    act(() => answerEmpty('c4'));
+    act(() => useChatStore.getState().clearTimeline('c4'));
+    expect(h.now().view).toBe('shown');
+  });
+
+  it('goes with a chat that is removed', () => {
+    act(() => answerEmpty('c5'));
+    act(() => void useChatStore.getState().removeChat('c5'));
+    expect(useChatStore.getState().answered['c5']).toBeUndefined();
   });
 });
 

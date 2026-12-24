@@ -115,7 +115,7 @@ export function registerChatStream(conn: Connection, surface: ChatStreamSurface 
     },
     reset(chatId) {
       chatPlatform().persistence.dropTranscript(chatId);
-      chats().clearTimeline(chatId);
+      chats().clearTimeline(chatId, true);
     },
   });
 

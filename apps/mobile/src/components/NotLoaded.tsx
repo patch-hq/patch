@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { LOAD_WAITING_WORDS, type LoadView } from '@patch/client';
+import { waitWords, type LoadView } from '@patch/client';
 import { space, typography, useTheme } from '../lib/theme';
 
 /**
@@ -22,11 +22,10 @@ export function NotLoaded({
   const colors = useTheme();
   const said = view === 'waiting' ? null : away;
   const slow = view === 'slow';
-  const offline = view === 'waiting';
   return (
     <View testID="not-loaded" style={{ alignItems: 'center', padding: space.xl, gap: space.md }}>
       <Text style={{ ...typography.body, color: error && !said ? colors.red : colors.ink3 }}>
-        {said ?? error ?? (offline ? LOAD_WAITING_WORDS : slow ? 'Still loading' : 'Loading…')}
+        {said ?? error ?? waitWords(view ?? 'loading')}
       </Text>
       {onRetry && (slow || error || said) ? (
         <Pressable testID="not-loaded-retry" accessibilityRole="button" onPress={onRetry}>

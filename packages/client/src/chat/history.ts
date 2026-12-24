@@ -21,8 +21,13 @@ export interface HistoryState {
   noteHistoryFailed(chatId: string, message: string): void;
   /** Nothing in flight any more: the socket that carried the asks is gone. */
   clearReplaying(): void;
-  /** Drop a chat's transcript because the track changed; the host's replay is the authority. */
-  clearTimeline(chatId: string): void;
+  /**
+   * Empty a chat's transcript. A restart (the track changed) also forgets that the first page was answered,
+   * since the host's replay is the authority and until it lands the chat is not known to be empty.
+   */
+  clearTimeline(chatId: string, restart?: boolean): void;
+  /** The transcripts of `chatIds` left memory: whether their first page was answered goes with them. */
+  forgetAnswered(chatIds: readonly string[]): void;
   /** Turn ends a history page states, each drawn after the entry at its `seq`; ones already held are kept. */
   noteHistoryTurnEnds(
     chatId: string,
@@ -64,8 +69,18 @@ export function historyActions(
     clearReplaying() {
       set((s) => (Object.keys(s.replaying).length === 0 ? s : { replaying: {} }));
     },
-    clearTimeline(chatId) {
-      set((s) => ({ timelines: { ...s.timelines, [chatId]: [] } }));
+    clearTimeline(chatId, restart = false) {
+      set((s) => {
+        const { [chatId]: _answered, ...answered } = s.answered;
+        return { timelines: { ...s.timelines, [chatId]: [] }, ...(restart ? { answered } : {}) };
+      });
+    },
+    forgetAnswered(chatIds) {
+      set((s) => {
+        const answered = { ...s.answered };
+        for (const id of chatIds) delete answered[id];
+        return { answered };
+      });
     },
     noteHistoryTurnEnds(chatId, ends) {
       const held = get().timelines[chatId] ?? [];

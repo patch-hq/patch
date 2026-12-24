@@ -15,12 +15,16 @@ export const isPreviewable = (path: string): boolean => IMAGE.test(path) || PDF.
  * nothing a host sends is framed without one.
  */
 export function FilePreview({ hostId, path }: { hostId: string; path: string }): JSX.Element {
-  const read = useScreenLoad(`${hostId}\n${path}`, async () => {
+  const read = useScreenLoad(`${hostId}\n${path}`, async (signal) => {
+    let bytes: Blob;
     try {
-      return URL.createObjectURL(await api.hostFileRaw(hostId, path));
+      bytes = await api.hostFileRaw(hostId, path);
     } catch (err) {
       throw new Error(fileErrorText(err));
     }
+    // Closed, or asked again, while the bytes were in flight: nothing is made that nothing would revoke.
+    signal.throwIfAborted();
+    return URL.createObjectURL(bytes);
   });
   const url = read.value;
   useEffect(() => (url === undefined ? undefined : () => URL.revokeObjectURL(url)), [url]);
