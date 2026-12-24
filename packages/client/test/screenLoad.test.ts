@@ -191,6 +191,15 @@ describe('a chat history first page that was answered, then left memory', () => 
     expect(h.now().view).toBe('waiting');
   });
 
+  it('is answered by the feed alone, which the screen never asked for', () => {
+    const h = mount(() => useChatHistoryView('c6'));
+    expect(h.now().view).toBe('loading');
+    act(() => useChatStore.getState().setReplaying('c6', false));
+    expect(h.now().view).toBe('shown');
+    act(() => useChatStore.getState().setReplaying('c6', false));
+    expect(h.now().view).toBe('shown');
+  });
+
   it('is not known to be empty after a restart, until the replay is answered', () => {
     const h = mount(() => useChatHistoryView('c3'));
     act(() => answerEmpty('c3'));

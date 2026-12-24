@@ -53,7 +53,12 @@ export function historyActions(
   return {
     setReplaying: (chatId, on) =>
       set((s) => {
-        if ((s.replaying[chatId] === true) === on) return s;
+        const asked = s.replaying[chatId] === true;
+        // A page settles the chat whether or not this surface asked: the feed's own catch-up answers a
+        // followed chat that no screen has opened, and an empty answer is then the chat's first page.
+        if (!on && !asked)
+          return s.answered[chatId] ? s : { answered: { ...s.answered, [chatId]: true } };
+        if (asked === on) return s;
         const next = { ...s.replaying };
         if (on) next[chatId] = true;
         else delete next[chatId];

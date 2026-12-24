@@ -1637,6 +1637,13 @@ describe('empty states', () => {
     expect(hasText(r.root, 'No messages yet')).toBe(true);
   });
 
+  it('shows the empty state for a chat with nothing in it yet when only the feed answered it', () => {
+    // The feed's catch-up answers the first page; the screen never asked, so nothing was "replaying".
+    useChatStore.getState().setReplaying('c1', false);
+    const r = renderRN(<ChatDetailScreen />);
+    expect(hasText(r.root, 'No messages yet')).toBe(true);
+  });
+
   it('shows neither empty state while working with no messages yet', () => {
     useChatStore.getState().applyEvent({
       type: 'chat.state',
