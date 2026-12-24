@@ -4,7 +4,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { outbox, submitChange, usePresenceStore } from '@patch/client';
-import { ChatChangeNotes } from '../src/components/chat/ChatChangeNotes';
+import { ChangeNotes } from '../src/components/ChangeNotes';
 import {
   renderRN,
   findHost,
@@ -30,7 +30,7 @@ describe('a change not sent, in its chat', () => {
   it('says what was refused, and Send again and Discard act on that change', async () => {
     const id = await submitChange('chat.pin', { chatId: 'c1', pinned: true });
     await vi.waitFor(() => expect(outbox.list()[0]?.failure).toBeDefined());
-    const r = renderRN(<ChatChangeNotes chatId="c1" />);
+    const r = renderRN(<ChangeNotes lane="c1" />);
     await actAsync(flush);
     expect(textOf(findHost(r.root, byTestId(`chat-change-note-${id}`)))).toContain(
       'Folder not found',
@@ -49,7 +49,7 @@ describe('a change not sent, in its chat', () => {
   it('says nothing for another chat', async () => {
     await submitChange('chat.pin', { chatId: 'c2', pinned: true });
     await vi.waitFor(() => expect(outbox.list()[0]?.failure).toBeDefined());
-    const r = renderRN(<ChatChangeNotes chatId="c1" />);
+    const r = renderRN(<ChangeNotes lane="c1" />);
     await actAsync(flush);
     expect(queryHost(r.root, byTestId('chat-change-notes'))).toBeNull();
   });

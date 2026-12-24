@@ -4,15 +4,8 @@
 // Pending ticks live here, not in a component, so leaving the page does not cancel one.
 
 import { createAccountStore } from './accountStore.js';
-import {
-  errorCopy,
-  taskOpFrame,
-  type TaskArea,
-  type TaskItem,
-  type TaskOp,
-  type TasksStateEvent,
-} from '@patch/wire';
-import { deliveryPlatform, platform } from '../platform.js';
+import { type TaskArea, type TaskItem, type TaskOp, type TasksStateEvent } from '@patch/wire';
+import { changeNow } from '../changes/submit.js';
 
 export const TASK_UNDO_MS = 5000;
 
@@ -36,15 +29,10 @@ interface TasksState {
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
-/** Send one op. False, with an error toast, when it could not go out: nothing is dropped silently. */
+/** Make one edit of the areas or tasks: stored on the device, sent in order, and shown as not sent if the server does not take it. */
 export function sendTaskOp(op: TaskOp): boolean {
-  try {
-    deliveryPlatform().send(taskOpFrame(op));
-    return true;
-  } catch (err) {
-    platform().toast.error(errorCopy.failed('edit'), { detail: (err as Error).message });
-    return false;
-  }
+  changeNow('task.op', op);
+  return true;
 }
 
 /** A surface-minted id for an area or a task. */
@@ -96,10 +84,8 @@ export const useTasksStore = createAccountStore<TasksState>((set, get) => ({
       taskId,
       setTimeout(() => {
         timers.delete(taskId);
-        // Not sent, so not done: the tick is undone and the toast says why.
-        if (sendTaskOp({ kind: 'task.complete', id: taskId })) {
-          set((s) => ({ pending: { ...s.pending, [taskId]: { sentAt: Date.now(), dueAt } } }));
-        } else set((s) => ({ pending: without(s.pending, taskId) }));
+        sendTaskOp({ kind: 'task.complete', id: taskId });
+        set((s) => ({ pending: { ...s.pending, [taskId]: { sentAt: Date.now(), dueAt } } }));
       }, TASK_UNDO_MS),
     );
   },

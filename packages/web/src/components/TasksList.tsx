@@ -12,6 +12,7 @@ import { useEffect, useRef, useState, type DragEvent, type JSX, type ReactNode }
 import { create } from 'zustand';
 import { openPath } from '../lib/open.js';
 import { ChevronDown, ChevronRight, Check, GripVertical, MoreHorizontal, Plus } from 'lucide-react';
+import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
 import { newTaskId, sendTaskOp, useTasksStore, type ChatRow } from '@patch/client';
 import type { TaskGroup, TasksView } from '../lib/chatGroups.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
@@ -715,6 +716,7 @@ export function TasksList({
       }}
       onDrop={onDrop}
     >
+      <NotSentChanges lane="tasks" />
       {loadError !== null ? (
         <div className="empty-hint" data-testid="tasks-load-error">
           Tasks couldn&apos;t be read. The file was set aside on the server.

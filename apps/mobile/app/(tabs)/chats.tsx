@@ -20,6 +20,7 @@ import { useTasksGrouping } from '../../src/components/chats/TaskEntries';
 import { NeedsUpdateBanner } from '../../src/components/NeedsUpdateBanner';
 import { SidebarViewRow, useEffectiveGrouping } from '../../src/components/ViewRow';
 import { useHeldAttention } from '../../src/lib/attentionHold';
+import { ChangeNotes } from '../../src/components/ChangeNotes';
 import { buildList, entryKey, type Grouping, type ListEntry } from '../../src/lib/chatList';
 import { listBottomInset, useTheme } from '../../src/lib/theme';
 import {
@@ -150,6 +151,7 @@ export default function ChatsScreen(): React.ReactElement {
       {batchRunning || serverQuery !== null ? null : <SidebarViewRow />}
       <AppUpdateBanner />
       <NeedsUpdateBanner />
+      <ChangeNotes lane="tasks" />
       {batchMode ? (
         <BatchView />
       ) : serverQuery !== null ? (

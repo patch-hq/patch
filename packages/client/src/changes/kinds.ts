@@ -7,6 +7,7 @@ import { newRow } from '../chat/rows.js';
 import {
   errorCopy,
   taskOpFrame,
+  type TaskOp,
   type CallCommandEvent,
   type ChatForkRequestEvent,
   type ChatPermissionResponseEvent,
@@ -151,6 +152,11 @@ export const changeKinds = {
     lane: (b) => `${b.chatId}/queued/${b.localId}`,
     replaces: true,
     send: (b, signal, id) => frame(id, { type: 'chat.edit_queued_request', ...b }, signal),
+  }),
+  /** One edit of the areas and tasks. They share a lane, so an area made and then filled arrive in that order. */
+  'task.op': kind<TaskOp>({
+    lane: () => 'tasks',
+    send: (b, signal, id) => frame(id, taskOpFrame(b), signal),
   }),
   'chat.assign': kind<{ chatId: string; taskId: string }>({
     lane: (b) => b.chatId,
