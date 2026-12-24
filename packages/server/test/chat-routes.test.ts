@@ -2661,7 +2661,7 @@ describe('chat REST routes', () => {
         });
       }
     };
-    const built = await makeApp({ registry, hostLink });
+    const built = await makeApp({ registry, hostLink, spawnErrorWaitMs: 5_000 });
     try {
       const res = await built.app.inject({
         method: 'POST',
@@ -2696,7 +2696,7 @@ describe('chat REST routes', () => {
   it('POST /api/chats with a repeated localId returns the first chat and spawns once', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
+    const built = await makeApp({ registry, hostLink, spawnErrorWaitMs: 5_000 });
     try {
       const post = (localId: string) =>
         built.app.inject({
