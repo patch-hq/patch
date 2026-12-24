@@ -48,7 +48,11 @@ export interface SessionDeps {
   changed: (chatId: string) => void;
   /** A person took over from `chatId`: its approval is spent. */
   tookOver: (chatId: string) => void;
+  stopped: StoppedChats;
 }
+
+/** Chats a person stopped: their calls fail until a person next writes to them. Outlives a host restart. */
+export type StoppedChats = Pick<Set<string>, 'has' | 'add' | 'delete'>;
 
 /** One tool call's claim on the screen; its signal fires when Stop, the chat's rest or Disabled drops it. */
 export interface ScreenCall {
@@ -108,8 +112,6 @@ export class ScreenSession {
   /** Calls from other chats, in the order they arrived. */
   private readonly queue: ScreenCall[] = [];
   private readonly calls = new Map<string, Set<AbortController>>();
-  /** Chats a person stopped: their calls fail until a person next writes to them. */
-  private readonly stopped = new Set<string>();
   /** Everything waiting on a change of state, each re-checking its own condition. */
   private readonly checks = new Set<() => void>();
 
@@ -136,7 +138,7 @@ export class ScreenSession {
 
   /** A chat's tool call starts. Throws while the chat is stopped. */
   begin(chatId: string): ScreenCall {
-    if (this.stopped.has(chatId)) throw new ScreenStoppedError();
+    if (this.deps.stopped.has(chatId)) throw new ScreenStoppedError();
     const ctl = new AbortController();
     const set = this.calls.get(chatId) ?? new Set<AbortController>();
     this.calls.set(chatId, set);
@@ -155,9 +157,9 @@ export class ScreenSession {
   stop(chatId: string): boolean {
     const h = this.current;
     if (h?.chatId !== chatId) return false;
-    this.stopped.add(chatId);
     this.abortCalls(chatId, new ScreenStoppedError());
     this.end(h);
+    this.deps.stopped.add(chatId);
     return true;
   }
 
@@ -180,7 +182,7 @@ export class ScreenSession {
 
   /** A person sent this chat a message: the only thing that lifts a Stop. */
   personMessaged(chatId: string): void {
-    this.stopped.delete(chatId);
+    if (this.deps.stopped.has(chatId)) this.deps.stopped.delete(chatId);
   }
 
   /** A surface's Take over / Hand back / Stop; ignored unless `chatId` has the session. */
@@ -237,7 +239,9 @@ export class ScreenSession {
     } finally {
       h.calls -= 1;
       h.lastFinished = this.deps.clock.now();
-      this.scheduleIdle(h);
+      // A call that failed before the agent had the screen leaves nothing open behind it.
+      if (h.calls === 0 && !h.shown && !h.arming && h.driver === 'agent') this.end(h);
+      else this.scheduleIdle(h);
     }
   }
 
@@ -259,9 +263,14 @@ export class ScreenSession {
               this.current ? this.deps.chatName(this.current.chatId) : 'Another chat',
             ),
         });
-      } finally {
-        this.queue.splice(this.queue.indexOf(call), 1);
+        call.signal.throwIfAborted();
+      } catch (err) {
+        this.leaveQueue(call);
+        // It may have been this call's turn: let the next one see that it is now first.
+        this.notify();
+        throw err;
       }
+      this.leaveQueue(call);
     }
     call.signal.throwIfAborted();
     const now = this.deps.clock.now();
@@ -283,6 +292,10 @@ export class ScreenSession {
     if (opened) this.deps.changed(h.chatId);
     this.notify();
     return h;
+  }
+
+  private leaveQueue(call: ScreenCall): void {
+    this.queue.splice(this.queue.indexOf(call), 1);
   }
 
   /** Waits until the agent has control and the banner says so, telling the agent what it missed. */
@@ -349,6 +362,8 @@ export class ScreenSession {
       } else {
         h.driver = 'agent';
         h.stale = handBack;
+        // The idle time is the agent's own: however long the person drove does not count.
+        h.lastFinished = this.deps.clock.now();
         this.deps.changed(h.chatId);
         this.scheduleIdle(h);
       }

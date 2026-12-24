@@ -353,6 +353,8 @@ export const ChatMeta = z
     snoozedUntil: z.number().int().nullable().optional(),
     /** What each snooze was and what happened in it (spec/04 § Snooze), oldest first. */
     snoozeRecords: z.array(SnoozeRecord).optional(),
+    /** A person pressed Stop on the chat's screen use and has not written to it since (spec/02 § Screen control). */
+    screenStopped: z.boolean().optional(),
     /** What the chat was doing at the last look while snoozed, so a turn finishing is still seen as one after a restart. */
     snoozeActivity: ChatActivity.optional(),
     /**

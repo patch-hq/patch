@@ -128,7 +128,7 @@ async function setup(opts: { mode: ScreenMode; reach?: 'full' | 'controls' }) {
   // The other screen tools are listed once the entry tool has answered, as for an agent.
   await call('patch_screen_status');
   events.length = 0;
-  return { daemon, events, d, call, chatId, mode: () => mode };
+  return { daemon, events, d, call, chatId, home, mode: () => mode };
 }
 
 describe('screen control tools', () => {
@@ -218,7 +218,7 @@ describe('screen control tools', () => {
   });
 
   it('a Stop holds against an agent’s or a wake’s message and is lifted by a person’s', async () => {
-    const { call, daemon, chatId } = await setup({ mode: 'enabled' });
+    const { call, daemon, chatId, home } = await setup({ mode: 'enabled' });
     await call('patch_screen_look');
     daemon.screen.session.drive(chatId, 'stop');
     const stopped = await call('patch_screen_look');
@@ -234,6 +234,8 @@ describe('screen control tools', () => {
     await tick();
     expect((await call('patch_screen_look')).isError).toBe(true);
 
+    // The Stop is on the chat's own record, so a host that restarts still holds it.
+    expect(createMetaStore(home).read(chatId)?.screenStopped).toBe(true);
     await daemon.intake.sendInput({
       chatId,
       message: 'carry on',
@@ -242,6 +244,7 @@ describe('screen control tools', () => {
     });
     await tick();
     expect((await call('patch_screen_look')).isError).toBe(false);
+    expect(createMetaStore(home).read(chatId)?.screenStopped).toBe(false);
   });
 
   it('a subagent’s chat holds the session like any chat: shown, stoppable, ended at rest', async () => {

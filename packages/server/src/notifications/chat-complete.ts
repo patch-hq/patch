@@ -71,6 +71,11 @@ export class ChatCompletionNotifier {
    */
   private readonly owed = new Set<string>();
   /**
+   * Chats sent a person's message whose turn has not been seen running. Until it is, an idle frame is the
+   * previous turn's, arriving late, and says nothing about the message.
+   */
+  private readonly waiting = new Set<string>();
+  /**
    * Chats whose question or approval expired unanswered. Nobody is waiting on
    * the turn that carries on without them, so its finish does not ring.
    */
@@ -89,7 +94,7 @@ export class ChatCompletionNotifier {
    */
   hostLinkLost(chatId: string): void {
     this.lastActivity.set(chatId, 'away');
-    this.owed.delete(chatId);
+    this.nothingDue(chatId);
     this.expired.delete(chatId);
   }
 
@@ -100,7 +105,12 @@ export class ChatCompletionNotifier {
    * silent.
    */
   userWaiting(chatId: string): void {
-    this.owed.add(chatId);
+    this.waiting.add(chatId);
+  }
+
+  private nothingDue(chatId: string): void {
+    this.owed.delete(chatId);
+    this.waiting.delete(chatId);
   }
 
   /** Observe the chat stream and notify on each completed or failed turn. */
@@ -115,6 +125,8 @@ export class ChatCompletionNotifier {
     const chatId = event.chatId;
     const previous = this.lastActivity.get(chatId);
     this.lastActivity.set(chatId, phase);
+    const edge = previous === 'running' && phase === 'idle';
+    if ((phase === 'running' || edge) && this.waiting.delete(chatId)) this.owed.add(chatId);
 
     // spec/09 § A turn that failed — the edge INTO `errored`. `idle` counts as
     // a source because a pre-flight failure (folder gone, session missing)
@@ -134,7 +146,6 @@ export class ChatCompletionNotifier {
     // (spec/09 § A chat that is not done yet). A chat spawns idle, and a later
     // `chat.state` carrying the async-generated status summary is idle → idle;
     // neither is a completed turn unless something is owed.
-    const edge = previous === 'running';
     if (phase !== 'idle' || !(edge || (previous === 'idle' && this.owed.has(chatId)))) {
       return;
     }
@@ -171,7 +182,7 @@ export class ChatCompletionNotifier {
     // its chats keep announcing a stopped turn as finished rather than falling
     // silent on turns that really did complete.
     if (event.stoppedBy !== undefined) {
-      this.owed.delete(chatId);
+      this.nothingDue(chatId);
       return;
     }
 
@@ -240,7 +251,7 @@ export class ChatCompletionNotifier {
    */
   private notifyFailed(event: Extract<WireEvent, { type: 'chat.state' }>): void {
     const chatId = event.chatId;
-    this.owed.delete(chatId);
+    this.nothingDue(chatId);
     // The turn an expired question was silencing has ended here, so the mark
     // goes with it rather than muting whatever the user sends next.
     this.expired.delete(chatId);

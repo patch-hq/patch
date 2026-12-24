@@ -75,12 +75,12 @@ export const ROUTES = {
   'GET /api/skills': ['account'],
   'GET /api/models': ['account', 'host'],
   'POST /api/chats/:id/stop': ['account'],
-  // `host` here and on continue-turn: `patch chats resume-now|model|snooze|continue` typed at one
+  // `host` here and on continue-turn: `patch chats resume-now|model|continue` typed at one
   // computer's terminal for a chat on another. The host's control socket refuses a chat's agent the
   // remote half (`control/chats.ts`), since these are not gated by which chat asks.
   'POST /api/chats/:id/resume-now': ['account', 'host'],
   'POST /api/chats/:id/model': ['account', 'host'],
-  'POST /api/chats/:id/snooze': ['account', 'host'],
+  'POST /api/chats/:id/snooze': ['account'],
   'POST /api/chats/:id/snooze/back-clear': ['account'],
   'POST /api/chats/:id/pin': ['account', 'host'],
   'POST /api/chats/:id/goal': ['account'],

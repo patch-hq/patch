@@ -254,9 +254,10 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     ),
   );
 
-  // A past timestamp is a 400; the caller is never given "now".
+  // This host's own chats only: one elsewhere is snoozed by `patch_snooze`, which the account's
+  // Let agents control chats setting allows. A past timestamp is a 400; the caller is never given "now".
   kit.cliRoute(app, chatSnooze, ({ params: { id }, req }) =>
-    onOwner(req, id, 'snooze', req.body, async () => {
+    onChat(async () => {
       const snoozedUntil = (req.body as { snoozedUntil?: number | null } | undefined)?.snoozedUntil;
       if (snoozedUntil === undefined) {
         throw refuse(400, 'snoozedUntil is required (number ms epoch or null)');

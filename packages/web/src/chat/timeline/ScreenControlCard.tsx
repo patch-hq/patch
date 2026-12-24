@@ -54,6 +54,7 @@ export function ScreenControlCardBody({
   const session = useScreenSession(chatId);
   const live = approved && latest && session != null;
   const waitingFor = live ? session.waitingFor : undefined;
+  const agentDriving = live && session.driver === 'agent';
   const status = useHostScreen(resolved ? '' : hostId);
   const pushError = useUiStore((s) => s.pushError);
   const openAgain = useMutation({
@@ -85,10 +86,10 @@ export function ScreenControlCardBody({
   } else if (approved) {
     tag = (
       <Tag tone="accent" data-testid="screen-control-tag">
-        {live ? 'Ready' : 'Approved'}
+        {agentDriving ? 'Ready' : 'Approved'}
       </Tag>
     );
-    note = live ? 'The agent is carrying on.' : null;
+    note = agentDriving ? 'The agent is carrying on.' : null;
   } else if (resolved) {
     tag = (
       <Tag tone="waiting" data-testid="screen-control-tag">

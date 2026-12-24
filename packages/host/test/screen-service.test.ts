@@ -80,6 +80,7 @@ function service(opts: {
     },
     chatName: (id) => `Chat ${id}`,
     sessionChanged: () => undefined,
+    stopped: new Set(),
     ...(opts.now ? { clock: { now: opts.now, after: realClock.after } } : {}),
     ...(opts.permissionWaitMs !== undefined ? { permissionWaitMs: opts.permissionWaitMs } : {}),
     permissionPollMs: 5,
