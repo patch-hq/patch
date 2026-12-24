@@ -6,7 +6,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { DEFAULT_FIRE_BUDGET, WebhookTrigger, type WebhookLastRequest } from '@patch/wire/jobs';
-import { evaluateFilter, filterContext, FilterError } from '../filter.js';
+import { evaluateFilter, FilterError } from '../filter.js';
 import { digestPayload, type JobLogs } from '../logs.js';
 import { ADDRESS_ID_REGEX, type AddressBook } from './addresses.js';
 import { ingressRateLimit } from '../ingress-rate-limit.js';
@@ -25,7 +25,7 @@ import type { Job, JobsInterface } from '../types.js';
 import { verifyCheck, type SignatureDetail, type Verdict } from './check.js';
 import { deliveryOf } from './deliveries.js';
 import { echoReply, offeredSecret, type HandshakeReply } from './handshake.js';
-import { lastRequest, visibleHeaders } from './last.js';
+import { lastRequest, requestView } from './last.js';
 import { MASK, type RequestLog } from './requests.js';
 import { proofHeaders } from './check.js';
 import type { WebhookRequest } from './source.js';
@@ -117,7 +117,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
     const jobId = job.id;
     const check = address.check.type;
     const signature = check === 'none' ? 'none' : 'ok';
-    const base0 = filterContext(nowMs(), req.body, visibleHeaders(address.check, req.headers));
+    const base0 = requestView(address, nowMs(), req.body, req.headers);
     // A job on a group is told which address the request came to (spec/08 § Webhook groups).
     // `webhook` sits beside `payload`, not inside it: a body is not always an object.
     const payload =
@@ -180,7 +180,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
   ): Promise<{ outcome: Outcome; handled: Handled }> {
     // The delivery names the sender, as a group's jobs are told which address a request came to.
     const payload = {
-      ...filterContext(nowMs(), req.body, visibleHeaders(address.check, req.headers)),
+      ...requestView(address, nowMs(), req.body, req.headers),
       webhook: { id: address.id, name: address.name },
     };
     let passed: boolean;
