@@ -151,16 +151,20 @@ export function useDictation({
         ? 'transcribing'
         : 'idle';
   const livePartial = micState !== 'idle' ? (session?.partial ?? '') : mode.partial;
+  /** Send was pressed: the transcript's row stands for the turn and says how it is going. */
+  const inRow = session !== null && session.row !== null;
   return {
     micState,
     livePartial,
+    /** This composer says how the dictation is going. */
+    lineOn: mode.on || (micState !== 'idle' && !inRow),
     /** The mic is recording, or dictation mode is hearing words: the input is painted over by the mirror. */
     livePreviewOn: micState !== 'idle' || livePartial !== '',
     /** When the recording began, so the wave counts from then even if this composer came later. */
     since: micState !== 'idle' ? session?.startedAt : undefined,
     dictModeOn: mode.on,
     dictPending: mode.pending,
-    failedClip: session?.phase === 'error' && session.row === null ? session.reading : null,
+    failedClip: session?.phase === 'error' && !inRow ? session.reading : null,
     /** A recording waits to be read again; Send sends it once it is. */
     wordsHeld: session?.phase === 'error',
     /** Why the live words stopped while the recording goes on. */

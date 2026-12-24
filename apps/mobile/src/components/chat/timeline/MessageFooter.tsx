@@ -151,41 +151,42 @@ function Transcribing({ localId }: { localId: string | undefined }): React.React
       ? s.session
       : null,
   );
-  if (kept) {
-    return (
-      <View style={row}>
-        <Text testID="transcribing-not-sent" style={{ color: colors.red, fontSize: textMin }}>
-          {`Not sent: ${kept.error ?? 'the words could not be read'}`}
-        </Text>
-        <Pressable
-          testID="transcribing-retry"
-          accessibilityRole="button"
-          onPress={() => void dictationSession.retry()}
-          hitSlop={8}
-        >
-          <Text style={{ color: colors.red, fontSize: textMin, fontWeight: '600' }}>
-            Send again
-          </Text>
-        </Pressable>
-        <Pressable
-          testID="transcribing-discard"
-          accessibilityRole="button"
-          onPress={dictationSession.cancel}
-          hitSlop={8}
-        >
-          <Text style={{ color: colors.red, fontSize: textMin }}>Discard</Text>
-        </Pressable>
-      </View>
-    );
-  }
   return (
-    <View style={{ ...row, gap: 4 }}>
-      <View testID="delivery-pending-icon">
-        <Clock size={textMin} color={colors.ink3} />
-      </View>
-      <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
-        {waiting ? DELIVERY_WORDS.link : 'Transcribing…'}
-      </Text>
+    <View style={row}>
+      {kept ? (
+        <>
+          <Text testID="transcribing-not-sent" style={{ color: colors.red, fontSize: textMin }}>
+            {`Not sent: ${kept.error ?? 'the words could not be read'}`}
+          </Text>
+          <Pressable
+            testID="transcribing-retry"
+            accessibilityRole="button"
+            onPress={() => void dictationSession.retry()}
+            hitSlop={8}
+          >
+            <Text style={{ color: colors.red, fontSize: textMin, fontWeight: '600' }}>
+              Send again
+            </Text>
+          </Pressable>
+        </>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View testID="delivery-pending-icon">
+            <Clock size={textMin} color={colors.ink3} />
+          </View>
+          <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
+            {waiting ? DELIVERY_WORDS.link : 'Transcribing…'}
+          </Text>
+        </View>
+      )}
+      <Pressable
+        testID="transcribing-discard"
+        accessibilityRole="button"
+        onPress={dictationSession.cancel}
+        hitSlop={8}
+      >
+        <Text style={{ color: kept ? colors.red : colors.ink3, fontSize: textMin }}>Discard</Text>
+      </Pressable>
     </View>
   );
 }
