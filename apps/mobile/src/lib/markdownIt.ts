@@ -12,3 +12,14 @@ export function configureMarkdownIt<T extends Configurable>(md: T): T {
   md.disable('replacements');
   return md;
 }
+
+/** The slice of markdown-it that chooses which of its passes run. */
+interface Passes {
+  core: { ruler: { enableOnly(rules: string[]): unknown } };
+}
+
+/** Only find where blocks begin and end, leaving the words inside them unread. */
+export function blocksOnly<T extends Passes>(md: T): T {
+  md.core.ruler.enableOnly(['normalize', 'block']);
+  return md;
+}

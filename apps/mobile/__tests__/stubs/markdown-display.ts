@@ -8,6 +8,7 @@
 // and calls straight through to whatever `text` rule it was given —
 // ChatMarkdown always overrides that rule (to add `selectable`), so tests
 // can assert on the REAL rule's output.
+import { createRequire } from 'node:module';
 import React from 'react';
 import type { RenderRules } from 'react-native-markdown-display';
 
@@ -18,19 +19,15 @@ export function removeTextStyleProps(style: object): object {
   return style;
 }
 
-export function MarkdownIt(): {
-  parse(source: string, opts: unknown): unknown[];
+const libRequire = createRequire(
+  createRequire(import.meta.url).resolve('react-native-markdown-display/package.json'),
+);
+/** The real one: where a text's blocks begin is its answer, and it needs no native module. */
+export const MarkdownIt = libRequire('markdown-it') as (opts?: { typographer: boolean }) => {
+  core: { ruler: { enableOnly(rules: string[]): unknown } };
+  parse(source: string, env: object): { level: number; map: [number, number] | null }[];
   disable(rules: string | string[]): unknown;
-} {
-  return {
-    parse(source: string): unknown[] {
-      return [{ type: 'stub', content: source }];
-    },
-    disable(): unknown {
-      return this;
-    },
-  };
-}
+};
 
 // Test helper: how many times the stub's `parser` has actually run — not a
 // `vi.spyOn`, because ChatMarkdown.tsx captures this function into a
@@ -52,7 +49,9 @@ export function parser(
   _markdownIt: unknown,
 ): React.ReactElement {
   _parseCalls++;
-  return renderer([{ key: 'stub-text', content: source }]);
+  return renderer([
+    { key: `stub-${_parseCalls}`, type: 'text', index: 0, content: source, children: [] },
+  ]);
 }
 
 // Test helper: the rules and merged styles of the renderer that most recently
@@ -70,6 +69,12 @@ export function __lastRenderer(): {
   return _lastRenderer;
 }
 
+/** Test helper: the nodes most recently drawn. */
+let _lastNodes: { key: string }[] = [];
+export function __lastNodes(): readonly { key: string }[] {
+  return _lastNodes;
+}
+
 export class AstRenderer {
   private renderRulesArg: RenderRules;
   private styleArg: unknown;
@@ -80,6 +85,7 @@ export class AstRenderer {
   }
 
   render = (nodes: unknown[]): React.ReactElement => {
+    _lastNodes = nodes as { key: string }[];
     _lastRenderer = {
       rules: this.renderRulesArg,
       style: this.styleArg as Record<string, Record<string, unknown>>,
