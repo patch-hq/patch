@@ -673,6 +673,25 @@ describe('ServerQueue', () => {
     expect(second.owes('c1')).toBe(true);
   });
 
+  test('takes a message sent again after a restart as the one it restored: held once, and only that id goes on', async () => {
+    const first = make();
+    await hostFrame(first, state('idle'));
+    online = false;
+    first.enqueue('srf-1', input('L1'));
+    const second = make();
+    await second.restore();
+    expect(second.enqueue('srf-1', input('L1'))).toBe(true);
+    online = true;
+    await hostFrame(second, state('idle'));
+    expect(second.enqueue('srf-1', input('L1'))).toBe(true);
+    const ids = sent
+      .filter((s) => s.event.type === 'chat.input')
+      .map((s) => (s.event as { localId: string }).localId);
+    expect(new Set(ids)).toEqual(new Set(['L1']));
+    await hostFrame(second, { type: 'chat.input_ack', chatId: 'c1', localId: 'L1' } as WireEvent);
+    expect(second.owes('c1')).toBe(false);
+  });
+
   test('numbers messages from the same count across a restart', async () => {
     const first = make();
     await hostFrame(first, state('idle'));
