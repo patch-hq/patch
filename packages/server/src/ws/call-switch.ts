@@ -37,7 +37,7 @@ interface ChatFacts {
 
 export interface CallSwitcherDeps {
   logger: Logger;
-  calls: Pick<CallRelay, 'find' | 'moved' | 'takeBegins' | 'takeEnds' | 'release' | 'records'>;
+  calls: Pick<CallRelay, 'find' | 'moved' | 'takeBegins' | 'takeEnds' | 'giveUp' | 'records'>;
   chat(chatId: string): Promise<ChatFacts | undefined>;
   isOnline(hostId: string): boolean;
   /** Whether the host is recent enough to take a call and let one go. */
@@ -199,7 +199,7 @@ export class CallSwitcher {
         now.surfaceId !== from.record.surfaceId ||
         (now.state === 'paused') !== (from.record.state === 'paused')
       ) {
-        d.calls.release(target.hostId, callId, true);
+        d.calls.giveUp(target.hostId, callId);
         return now === undefined
           ? { moved: false, none: true }
           : refused(
@@ -249,7 +249,7 @@ export class CallSwitcher {
           });
         const timer = setTimeout(() => {
           // It may have taken the call and its answer been lost: it must not go on running it too.
-          if (d.calls.find({ callId })?.hostId !== hostId) d.calls.release(hostId, callId, true);
+          if (d.calls.find({ callId })?.hostId !== hostId) d.calls.giveUp(hostId, callId);
           fail(`${d.hostLabel(hostId)} did not answer, so the call stays where it is.`);
         }, d.takeTimeoutMs ?? CALL_TAKE_TIMEOUT_MS);
         this.takes.set(key, done);

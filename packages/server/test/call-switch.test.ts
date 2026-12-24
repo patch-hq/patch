@@ -127,6 +127,12 @@ describe('switching a call to another chat', () => {
     expect(result).toMatchObject({ moved: false });
     expect(sent('call.release')).toMatchObject([{ hostId: 'h2', event: { abandoned: true } }]);
     expect(calls.records().some((r) => r.chatId === 'far')).toBe(false);
+    // A host that missed that still states the call, and is told the same again.
+    calls.fromHost('h2', { type: 'call.record', record: { ...live, chatId: 'far', rev: 9 } });
+    expect(sent('call.release')).toMatchObject([
+      { hostId: 'h2', event: { abandoned: true } },
+      { hostId: 'h2', event: { abandoned: true } },
+    ]);
   });
 
   it('what the old host said meanwhile never outranks the record as taken', async () => {

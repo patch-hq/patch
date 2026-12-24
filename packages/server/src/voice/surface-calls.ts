@@ -10,12 +10,20 @@ import { VOICE_TOKEN_TTL_MS } from '@patch/auth';
  */
 export const DIRECT_CALL_ABANDONED_MS = 24 * 60 * 60_000;
 
+/**
+ * How long a moved direct call's old chat still counts as its own. A request sent before the device
+ * heard of the move names that chat, and refusing it would lose what the user just said.
+ */
+export const DIRECT_CALL_LEFT_MS = 10_000;
+
 interface Held {
   surfaceId: string;
   chatId: string;
   callId?: string;
   /** When it stops counting: a direct call is renewed by each request, a session mint is fixed. */
   until: number;
+  /** The chats a direct call has moved off, and when. */
+  left?: ReadonlyMap<string, number>;
 }
 
 export interface SurfaceCallsDeps {
@@ -59,16 +67,16 @@ export class SurfaceCalls {
     this.changed(surfaceId);
   }
 
-  /** `POST /api/voice/direct/end`. */
-  endDirect(surfaceId: string, chatId: string, callId?: string): void {
-    this.direct.delete(SurfaceCalls.key(surfaceId, chatId));
-    // A call that has moved is still kept under the chat it started on.
-    for (const [key, held] of this.direct) {
-      if (callId !== undefined && held.surfaceId === surfaceId && held.callId === callId) {
-        this.direct.delete(key);
-      }
-    }
+  /**
+   * `POST /api/voice/direct/end`: whether the surface held the call, which it holds no longer. A
+   * device that hung up before it heard of a move names a chat the call has left, however long ago.
+   */
+  endDirect(surfaceId: string, chatId: string, callId?: string): boolean {
+    const held =
+      this.heldOn(surfaceId, chatId, callId, Infinity) ?? this.recordFor(surfaceId, chatId, callId);
+    for (const [key, h] of this.direct) if (h === held) this.direct.delete(key);
     this.changed(surfaceId);
+    return held !== undefined;
   }
 
   /** `POST /api/voice/token`: an audio session is about to open on `chatId`. */
@@ -86,17 +94,32 @@ export class SurfaceCalls {
    * the call and the request name one). A request in a live call renews it.
    */
   holdsDirect(surfaceId: string, chatId: string, callId?: string): boolean {
-    const now = this.deps.now();
-    const held = this.direct.get(SurfaceCalls.key(surfaceId, chatId));
-    if (held !== undefined && held.until > now) {
-      if (callId === undefined || held.callId === undefined || held.callId === callId) {
-        held.until = now + DIRECT_CALL_ABANDONED_MS;
-        return true;
-      }
-    } else if (held !== undefined) {
-      this.direct.delete(SurfaceCalls.key(surfaceId, chatId));
+    const held = this.heldOn(surfaceId, chatId, callId, DIRECT_CALL_LEFT_MS);
+    if (held !== undefined) {
+      held.until = this.deps.now() + DIRECT_CALL_ABANDONED_MS;
+      return true;
     }
     return this.recordFor(surfaceId, chatId, callId) !== undefined;
+  }
+
+  /** The surface's direct call that is on `chatId`, or moved off it less than `leftMs` ago. */
+  private heldOn(
+    surfaceId: string,
+    chatId: string,
+    callId: string | undefined,
+    leftMs: number,
+  ): Held | undefined {
+    const now = this.deps.now();
+    for (const [key, held] of this.direct) if (held.until <= now) this.direct.delete(key);
+    const own = [...this.direct.values()].filter(
+      (h) =>
+        h.surfaceId === surfaceId &&
+        (callId === undefined || h.callId === undefined || h.callId === callId),
+    );
+    return (
+      own.find((h) => h.chatId === chatId) ??
+      own.find((h) => now - (h.left?.get(chatId) ?? -Infinity) < leftMs)
+    );
   }
 
   private recordFor(surfaceId: string, chatId: string, callId?: string): CallRecord | undefined {
@@ -147,7 +170,11 @@ export class SurfaceCalls {
         if (held.callId !== r.callId || held.surfaceId !== r.surfaceId) continue;
         if (held.chatId === r.chatId) continue;
         this.direct.delete(key);
-        this.direct.set(SurfaceCalls.key(held.surfaceId, r.chatId), { ...held, chatId: r.chatId });
+        this.direct.set(SurfaceCalls.key(held.surfaceId, r.chatId), {
+          ...held,
+          chatId: r.chatId,
+          left: new Map(held.left).set(held.chatId, this.deps.now()),
+        });
         break;
       }
     }
