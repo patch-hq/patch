@@ -551,6 +551,30 @@ describe('copying message text (spec/15 § Chat detail — Copying message text)
   });
 });
 
+describe('Retry on a sent message (spec/12 § Retry in place)', () => {
+  it('long-press offers Retry on any sent user message, and it runs the turn again as a new retry', async () => {
+    const enqueue = vi.spyOn(outbox, 'enqueue').mockResolvedValue('r1');
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 1,
+      role: 'user',
+      content: 'ask',
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('message-body-user')).props.onLongPress());
+    await actAsync(async () => {
+      findHost(r.root, byTestId('message-action-retry')).props.onPress();
+      await flush();
+    });
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ chatId: 'c1', text: 'ask', retryOfSeq: 1 }),
+      undefined,
+    );
+    enqueue.mockRestore();
+  });
+});
+
 describe('delivery status (spec/12 § Host-offline UX)', () => {
   const held = (over: Record<string, unknown> = {}) =>
     vi.spyOn(outbox, 'get').mockReturnValue({
@@ -562,7 +586,6 @@ describe('delivery status (spec/12 § Host-offline UX)', () => {
       disabledTools: [],
       promoted: true,
       at: Date.now() * 1000,
-      attempts: 0,
       ...over,
     } as never);
   const hostAway = (away: 'offline' | 'restarting'): void =>
@@ -583,8 +606,94 @@ describe('delivery status (spec/12 § Host-offline UX)', () => {
   beforeEach(() => reportHost('h1', { hostName: 'Mac' }));
   afterEach(() => vi.restoreAllMocks());
 
+  describe("a retry's delivery, shown under the bubble it folds into", () => {
+    const retrying = (over: Record<string, unknown>): ReturnType<typeof renderRN> => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.message',
+        chatId: 'c1',
+        seq: 1,
+        role: 'user',
+        content: 'ask',
+      } as never);
+      useChatStore.getState().beginRetryAttempt('c1', 1, 'R1');
+      held({ localId: 'R1', retryOfSeq: 1, handedAt: Date.now() - 5000, ...over });
+      return renderRN(<ChatDetailScreen />);
+    };
+
+    it('a refused retry says why, and Send again and Discard act on the retry', () => {
+      const r = retrying({ failure: { stage: 'send', message: 'Folder not found' } });
+      expect(textOf(findHost(r.root, byTestId('delivery-not-sent')))).toBe(
+        'Not sent: Folder not found',
+      );
+      const again = vi.spyOn(outbox, 'retry').mockImplementation(() => {});
+      const drop = vi.spyOn(outbox, 'discard').mockImplementation(() => {});
+      findHost(r.root, byTestId('delivery-retry')).props.onPress();
+      findHost(r.root, byTestId('delivery-discard')).props.onPress();
+      expect(again.mock.calls).toEqual([['c1', 'R1']]);
+      expect(drop.mock.calls).toEqual([['c1', 'R1']]);
+    });
+
+    it('a retry past its hour says it was not confirmed, with Send again and Discard', () => {
+      const r = retrying({ at: (Date.now() - 61 * 60_000) * 1000 });
+      expect(textOf(findHost(r.root, byTestId('delivery-not-sent')))).toBe(
+        'Not confirmed within an hour',
+      );
+      expect(findHost(r.root, byTestId('delivery-retry'))).toBeTruthy();
+      expect(findHost(r.root, byTestId('delivery-discard'))).toBeTruthy();
+    });
+
+    it('a retry still being sent says Sending… with Retry', () => {
+      const r = retrying({});
+      expect(textOf(findHost(r.root, byTestId('delivery-pending')))).toBe('Sending…');
+    });
+  });
+
+  it('says it sends after the message above, with no Retry, under a message behind a stuck one', () => {
+    const stuck = {
+      kind: 'turn',
+      chatId: 'c1',
+      localId: 'L0',
+      text: 'first',
+      files: [],
+      disabledTools: [],
+      promoted: true,
+      at: 1,
+      failure: { stage: 'send', message: 'Folder not found' },
+    };
+    held();
+    vi.spyOn(outbox, 'ahead').mockReturnValue([stuck] as never);
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
+    const r = renderRN(<ChatDetailScreen />);
+    expect(textOf(findHost(r.root, byTestId('delivery-pending')))).toBe(
+      'Sends after the message above',
+    );
+    expect(() => findHost(r.root, byTestId('delivery-retry-now'))).toThrow();
+  });
+
   it('says nothing under a message on its way with nothing to wait for', () => {
     held();
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
+    const r = renderRN(<ChatDetailScreen />);
+    expect(() => findHost(r.root, byTestId('delivery-pending'))).toThrow();
+  });
+
+  it('says Sending… with Retry, and no clock, once a handed-over message has gone unanswered; Retry sends the same message again', () => {
+    held({ handedAt: Date.now() - 5000 });
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
+    const r = renderRN(<ChatDetailScreen />);
+    expect(textOf(findHost(r.root, byTestId('delivery-pending')))).toBe('Sending…');
+    expect(() => findHost(r.root, byTestId('delivery-pending-icon'))).toThrow();
+    const retrySpy = vi.spyOn(outbox, 'retry').mockImplementation(() => {});
+    findHost(r.root, byTestId('delivery-retry-now')).props.onPress();
+    findHost(r.root, byTestId('delivery-retry-now')).props.onPress();
+    expect(retrySpy.mock.calls).toEqual([
+      ['c1', 'L1'],
+      ['c1', 'L1'],
+    ]);
+  });
+
+  it('says nothing for a message handed over less than a second ago', () => {
+    held({ handedAt: Date.now() });
     useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     expect(() => findHost(r.root, byTestId('delivery-pending'))).toThrow();
@@ -630,7 +739,6 @@ describe('delivery status (spec/12 § Host-offline UX)', () => {
 
   it('shows Not sent with its reason when the outbox refused it; Send again retries', async () => {
     held({
-      attempts: 1,
       failure: { stage: 'send', message: 'too long', detail: 'raw_code: server words' },
     });
     useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');

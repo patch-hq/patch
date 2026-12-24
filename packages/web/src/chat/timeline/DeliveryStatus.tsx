@@ -50,17 +50,31 @@ export function DeliveryLine({
     );
   }
   if (state.phase === 'notSent') {
-    return (
-      <NotSentLine lane={chatId} localId={localId} reason={state.line} detail={state.detail} />
-    );
+    return <NotSentLine lane={chatId} localId={localId} text={state.line} detail={state.detail} />;
   }
-  if (state.phase !== 'waiting') return null;
+  if (state.line === null || (state.phase !== 'waiting' && state.phase !== 'sending')) return null;
   return (
     <div className="delivery-status pending" data-testid="delivery-pending" aria-live="polite">
-      <span className="delivery-pending-icon" data-testid="delivery-pending-icon" data-icon="clock">
-        <Clock size={12} strokeWidth={2.5} aria-hidden />
-      </span>
+      {state.phase === 'waiting' ? (
+        <span
+          className="delivery-pending-icon"
+          data-testid="delivery-pending-icon"
+          data-icon="clock"
+        >
+          <Clock size={12} strokeWidth={2.5} aria-hidden />
+        </span>
+      ) : null}
       {state.line}
+      {state.retryable ? (
+        <button
+          type="button"
+          className="delivery-retry"
+          data-testid="delivery-retry-now"
+          onClick={() => sendAgain(chatId, localId)}
+        >
+          Retry
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -85,20 +99,20 @@ export function NotSentLine({
   lane,
   localId,
   what,
-  reason,
+  text,
   detail,
 }: {
   lane: string;
   localId: string | undefined;
   what?: string;
-  reason: string | null;
+  text: string | null;
   detail: string | null;
 }): JSX.Element {
   return (
     <div className="delivery-status failed" data-testid="delivery-failed">
       <span>
         {what ? `${what} · ` : ''}
-        {reason ? `Not sent: ${reason}` : 'Not sent'}
+        {text ?? 'Not sent'}
       </span>
       {detail ? (
         <details className="delivery-details" data-testid="delivery-details">
@@ -143,7 +157,7 @@ export function NotSentChanges({ lane }: { lane: string }): JSX.Element | null {
           key={c.entry.localId}
           lane={lane}
           localId={c.entry.localId}
-          reason={c.reason}
+          text={c.line}
           detail={c.detail}
           what={c.entry.kind === 'change' ? CHANGE_LABEL[c.entry.name] : undefined}
         />

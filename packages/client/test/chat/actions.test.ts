@@ -247,13 +247,14 @@ describe('transcript actions', () => {
 
   it('opens and cancels a retry attempt in place', () => {
     send({ type: 'chat.message', chatId: 'c1', seq: 2, role: 'user', content: 'q' });
-    store().beginRetryAttempt('c1', 2);
-    store().beginRetryAttempt('c1', 2);
-    store().beginRetryAttempt('c1', 99);
+    store().beginRetryAttempt('c1', 2, 'r1');
+    store().beginRetryAttempt('c1', 2, 'r1');
+    store().beginRetryAttempt('c1', 99, 'r2');
     expect(entries().find((e) => e.seq === 2)?.attempts).toHaveLength(2);
-    store().cancelRetryAttempt('c1', 2);
-    store().cancelRetryAttempt('c1', 2);
-    store().cancelRetryAttempt('c1', 99);
+    store().cancelRetryAttempt('c1', 'other');
+    expect(entries().find((e) => e.seq === 2)?.attempts).toHaveLength(2);
+    store().cancelRetryAttempt('c1', 'r1');
+    store().cancelRetryAttempt('c1', 'r1');
     expect(entries().find((e) => e.seq === 2)?.attempts).toBeUndefined();
   });
 

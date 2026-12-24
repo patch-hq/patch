@@ -277,7 +277,7 @@ describe('chatStore — a pending retry attempt', () => {
   it('is replaced, not added to, when the host echoes the retry', () => {
     spawn();
     originalTurn();
-    useChatStore.getState().beginRetryAttempt('c1', 2);
+    useChatStore.getState().beginRetryAttempt('c1', 2, 'r1');
     expect(userBubbles()[0]!.attempts).toHaveLength(2);
     resend(7, 2);
     expect(userBubbles()[0]!.attempts!.map((a) => a.seq)).toEqual([2, 7]);
@@ -286,18 +286,53 @@ describe('chatStore — a pending retry attempt', () => {
   it('is dropped when the retry never reached the host', () => {
     spawn();
     originalTurn();
-    useChatStore.getState().beginRetryAttempt('c1', 2);
-    useChatStore.getState().cancelRetryAttempt('c1', 2);
+    useChatStore.getState().beginRetryAttempt('c1', 2, 'r1');
+    useChatStore.getState().cancelRetryAttempt('c1', 'r1');
     expect(userBubbles()[0]!.attempts).toBeUndefined();
+  });
+
+  it('finds the bubble among the rows around it, whatever they are', () => {
+    spawn();
+    originalTurn();
+    const store = useChatStore.getState();
+    store.applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      role: 'assistant',
+      content: 'a',
+      seq: 3,
+    });
+    store.applyEvent({
+      type: 'chat.error',
+      chatId: 'c1',
+      error: { code: 'x', message: 'y' },
+      seq: 4,
+    } as never);
+    store.applyEvent({ type: 'chat.message', chatId: 'c1', role: 'user', content: 'b', seq: 5 });
+    store.beginRetryAttempt('c1', 5, 'r1');
+    expect(userBubbles().map((b) => b.attempts?.length)).toEqual([undefined, 2]);
+  });
+
+  it('lands on the same bubble when the retry names an earlier attempt of it', () => {
+    spawn();
+    originalTurn();
+    resend(7, 2);
+    useChatStore.getState().beginRetryAttempt('c1', 7, 'r2');
+    expect(userBubbles()).toHaveLength(1);
+    expect(userBubbles()[0]!.attempts!.map((a) => a.pending ?? false)).toEqual([
+      false,
+      false,
+      true,
+    ]);
   });
 
   it('is dropped on its own when earlier retries were echoed', () => {
     spawn();
     originalTurn();
-    useChatStore.getState().beginRetryAttempt('c1', 2);
+    useChatStore.getState().beginRetryAttempt('c1', 2, 'r1');
     resend(7, 2);
-    useChatStore.getState().beginRetryAttempt('c1', 2);
-    useChatStore.getState().cancelRetryAttempt('c1', 2);
+    useChatStore.getState().beginRetryAttempt('c1', 2, 'r1');
+    useChatStore.getState().cancelRetryAttempt('c1', 'r1');
     expect(userBubbles()[0]!.attempts!.map((a) => a.seq)).toEqual([2, 7]);
   });
 });

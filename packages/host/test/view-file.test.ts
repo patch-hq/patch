@@ -320,7 +320,7 @@ describe('POST /internal/view_file (view_file)', () => {
   it("accepts a file under the chat's own config dir, but not a sibling chat's", async () => {
     const { app, daemon, chatId } = await setup();
     try {
-      const configDir = daemon.chatConfigDir(chatId);
+      const configDir = daemon.chatFileRoots(chatId)!.extraRoots[0]!;
       mkdirSync(configDir, { recursive: true });
       writeFileSync(join(configDir, 'scratch.png'), PNG_1X1);
       const ok = await app.inject({

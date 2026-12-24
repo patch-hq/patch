@@ -1050,9 +1050,9 @@ jobs:
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "NAMESPACE=${{ inputs.rehearsal && 'patch-release-rehearsal' || 'patch-release' }}" >> "$GITHUB_ENV"
-      # Each artifact into its own folder, then only the release's own into
-      # assets/. Merging every artifact once published the Mac first-run
-      # screenshots (`mac-first-run`, kept for reading a failed run) as release files.
+      # Each artifact into its own folder, then only the ones named here into
+      # assets/. The run also holds artifacts kept for reading a failed run
+      # (screenshots, the unsigned Mac build, the tests' own), never release files.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
@@ -1063,9 +1063,10 @@ jobs:
           for dir in artifacts/*/; do
             name=$(basename "$dir")
             case "$name" in
-              mac-unsigned | mac-first-run) echo "not published: $name"; continue ;;
+              server | host-linux-x64 | host-linux-arm64 | android | tv | mobile-update | \
+                linux-desktop | mac | mac-carried | mac-blockmap) cp -a "$dir". assets/ ;;
+              *) echo "not published: $name" ;;
             esac
-            cp -a "$dir". assets/
           done
           # The server files published are the bytes the update proof ran.
           for f in assets/patch-server-[0-9]*.tar.gz assets/patch-server.tar.gz; do

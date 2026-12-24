@@ -547,9 +547,18 @@ export class InboundHostLink implements HostLink {
       // host nobody can name.
       const registered = this.opts.registeredHostIds?.() ?? [];
       if (registered.length > 1) {
-        this.tellChatHostUnknown(chatId, surfaceId, event);
-        // The surface was told in the chat already.
-        return true;
+        const names = registered
+          .filter((id) => !this.isOnline(id))
+          .map((id) => this.opts.hostName?.(id) ?? id);
+        this.refuse(
+          chatId,
+          surfaceId,
+          event,
+          names.length === 0
+            ? "This chat's host is not known to the server. Message not sent."
+            : `This chat's host is not known to the server (${names.join(' or ')} offline). Message not sent.`,
+        );
+        return false;
       }
     }
     const registered = this.opts.registeredHostIds?.() ?? [];
@@ -559,34 +568,35 @@ export class InboundHostLink implements HostLink {
         { type: event.type, surfaceId },
         'host-link: no host to route this frame to; not sent',
       );
+      if (typeof chatId === 'string' && 'localId' in event) {
+        this.refuse(
+          chatId,
+          surfaceId,
+          event,
+          'No host is connected to the server yet. Message not sent.',
+        );
+      }
       return false;
     }
     return this.sendTo(fallback, surfaceId, event);
   }
 
   /**
-   * Tell the requesting surface, in the chat, that this chat's host is not
-   * known. `daemon_unavailable`, not `chat_not_found`: the chat is not gone, and
-   * surfaces treat this code as self-resolving once a `chat.state` lands.
+   * A frame that cannot be routed is answered to the surface that sent it, naming the message when it has an id.
+   * `daemon_unavailable`, not `chat_not_found`: the chat is not gone, and a surface holds the message until its host is back.
    */
-  private tellChatHostUnknown(chatId: string, surfaceId: string, event: WireEvent): void {
+  private refuse(chatId: string, surfaceId: string, event: WireEvent, message: string): void {
     this.opts.logger.warn(
       { chatId, surfaceId, type: event.type },
-      'host-link: the chat host is unknown; telling the surface, not sent',
+      'host-link: no host to route this frame to; telling the surface, not sent',
     );
-    const names = (this.opts.registeredHostIds?.() ?? [])
-      .filter((id) => !this.isOnline(id))
-      .map((id) => this.opts.hostName?.(id) ?? id);
     const notice: WireEvent = {
       type: 'chat.error',
       chatId,
-      error: {
-        code: 'daemon_unavailable',
-        message:
-          names.length === 0
-            ? "This chat's host is not known to the server. Message not sent."
-            : `This chat's host is not known to the server (${names.join(' or ')} offline). Message not sent.`,
-      },
+      error: { code: 'daemon_unavailable', message },
+      ...('localId' in event && typeof event.localId === 'string'
+        ? { rejectedLocalId: event.localId }
+        : {}),
       forSurfaceId: surfaceId,
     };
     this.inject(notice, null);
