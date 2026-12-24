@@ -83,6 +83,15 @@ export function classifyStart(previous: RunRecord | undefined, version: string):
   };
 }
 
+/**
+ * The previous run was asked to stop, so it ended by finishing what it had begun: a record it wrote to its log it
+ * had handed to the outbox, which is on disk. A first boot has no previous run. A run that left no stop record
+ * was killed or crashed, and may have died between the two. Pure.
+ */
+export function previousRunStoppedInOrder(reason: StartReason): boolean {
+  return reason.kind === 'first-boot' || reason.previous?.shutdown !== undefined;
+}
+
 /** Starts inside the window ending at `now`. Pure. */
 export function restartStorm(
   starts: number[],

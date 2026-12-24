@@ -8,6 +8,7 @@
 // is safe. A git error, an unreadable directory or an unexpected output means
 // "leave it and log it", never "assume clean".
 
+import { eachInSlices } from './slices.js';
 import { statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import type { Logger } from 'pino';
@@ -112,17 +113,18 @@ export async function sweepAgentWorktrees(opts: {
   inUse?: Iterable<string>;
   logger: Logger;
 }): Promise<WorktreeSweepResult> {
-  const inUse = [...(opts.inUse ?? [])];
+  // Many chats share a folder: each distinct one is checked once, not once per chat.
+  const inUse = [...new Set(opts.inUse ?? [])];
   const result: WorktreeSweepResult = { removed: [], kept: [] };
   const seen = new Set<string>();
-  for (const folder of new Set(opts.folders)) {
+  await eachInSlices(new Set(opts.folders), async (folder) => {
     let worktrees: AgentWorktree[];
     try {
       worktrees = await listAgentWorktrees(folder);
     } catch (err) {
       // A folder that is not a git repo (or is gone) has no worktrees to sweep.
       opts.logger.debug({ folder, err: String(err) }, 'cleanup: not a git folder, skipped');
-      continue;
+      return;
     }
     for (const wt of worktrees) {
       if (seen.has(wt.path)) continue;
@@ -147,6 +149,6 @@ export async function sweepAgentWorktrees(opts: {
         opts.logger.warn({ path: wt.path, err: String(err) }, 'cleanup: worktree left in place');
       }
     }
-  }
+  });
   return result;
 }

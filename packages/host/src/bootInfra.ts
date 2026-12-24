@@ -20,7 +20,7 @@ import type { loadConfig } from './config.js';
 import { chatTokenSecret, localKeyPath, mintLocalKey } from './localKey.js';
 import { rotateLog, type RotateOptions } from './logRotate.js';
 import { readDaemonKey, registerHost, writeDaemonKey } from './registration.js';
-import { recordShutdown, recordStart } from './runDiag.js';
+import { recordShutdown, recordStart, type StartReason } from './runDiag.js';
 import type { MainTestHooks } from './testing.js';
 import { BUILD_TARGET, BUILT_AT, GIT_SHA, VERSION } from './version.js';
 
@@ -58,6 +58,8 @@ const loggerOptions: pino.LoggerOptions = {
 
 export interface BootInfra {
   logger: Logger;
+  /** Why this host started and how the last one ended; undefined when the run record could not be read (which is logged). */
+  startReason: StartReason | undefined;
   /** Records why the host is stopping, then logs it. */
   noteShutdown: (via: string, caller: string, extra?: Record<string, unknown>) => void;
   /** Stops the timers and closes the healthz listener. */
@@ -111,8 +113,10 @@ export async function startBootInfra(
     noteShutdown('uncaughtException', `crash: ${(err as Error)?.message ?? String(err)}`);
   });
   installCrashGuard(logger);
+  let startReason: StartReason | undefined;
   try {
     const { reason, storm } = recordStart(config.patchHome, VERSION);
+    startReason = reason;
     logger.info(
       {
         startKind: reason.kind,
@@ -200,6 +204,7 @@ export async function startBootInfra(
 
   return {
     logger,
+    startReason,
     noteShutdown,
     dispose: () => {
       clearInterval(rotation);
