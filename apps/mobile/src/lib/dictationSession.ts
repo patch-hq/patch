@@ -26,7 +26,7 @@ import {
   type RecordingMeta,
 } from '@patch/client';
 import { api } from '../api/rest';
-import { encodeBase64 } from './pcmWav';
+import { encodeBase64, encodePcm16Wav } from './pcmWav';
 import { errorCopy, voiceFailureOf, type SurfaceFailure } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore';
 import { pushVoiceError } from './voiceErrors';
@@ -310,16 +310,20 @@ async function sendNote(id: number): Promise<void> {
   if (!rec || !note) return;
   patch(id, { phase: 'transcribing', error: null });
   let transcript: string | Error;
-  const uri = `${FileSystem.cacheDirectory}note-${note.localId}.${note.format}`;
+  const uri = `${FileSystem.cacheDirectory}note-${note.localId}.${note.format === 'pcm' ? 'wav' : note.format}`;
   try {
-    const bytes = samplesToBytes(await recordings.store.read(rec.id), note.bytes);
+    const stored = await recordings.store.read(rec.id);
+    // A note recorded the way a dictation is holds the recording itself; one kept by an older build holds its file.
+    const pcm = note.format === 'pcm';
+    const bytes = pcm ? encodePcm16Wav(stored, SAMPLE_RATE) : samplesToBytes(stored, note.bytes);
+    const format = pcm ? 'wav' : note.format;
     await FileSystem.writeAsStringAsync(uri, encodeBase64(bytes), {
       encoding: FileSystem.EncodingType.Base64,
     });
     transcript = (
       await api.voiceNote(
         note.chatId,
-        { name: `voice-note.${note.format}`, source: { uri, mimeType: 'audio/m4a' } },
+        { name: `voice-note.${format}`, source: { uri, mimeType: `audio/${format}` } },
         note.prefix,
         note.localId,
       )
@@ -365,6 +369,13 @@ export async function sendKeptNote(
   return true;
 }
 
+/** Recordings being made right now outside a dictation (a voice note), which a launch or a finished dictation must not take up. */
+const beingMade = new Set<string>();
+export function holdRecording(id: string): () => void {
+  beingMade.add(id);
+  return () => void beingMade.delete(id);
+}
+
 let resuming = false;
 
 /** A launch (or a finished dictation) takes up the oldest recording still waiting on this phone: read it, land its words, send if Send was pressed. */
@@ -372,7 +383,10 @@ export async function resumeRecordings(): Promise<void> {
   if (store.getState().session || resuming) return;
   resuming = true;
   try {
-    const [meta] = await recordings.store.list(recordings.accountId());
+    // A recording still being made (a voice note held by its overlay) is not taken up.
+    const [meta] = (await recordings.store.list(recordings.accountId())).filter(
+      (m) => !beingMade.has(m.id),
+    );
     // A dictation that began while the list was read has the microphone and its own recording.
     if (!meta || store.getState().session) return;
     if (meta.landed) {
