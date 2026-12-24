@@ -625,9 +625,9 @@ jobs:
     needs: [gate, mac]
     env:
       RELEASE_SHA: ${{ needs.gate.outputs.sha }}
-    # Signing and notarising do not depend on the processor, and GitHub's arm64
-    # Macs are often all taken. The keys stay on GitHub's machines, never a self-hosted one.
-    runs-on: macos-15-intel
+    # A job of its own, in its own throwaway VM on main, so no dependency code runs
+    # where the certificate is.
+    runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     permissions:
       contents: read
     timeout-minutes: 45
@@ -649,6 +649,10 @@ jobs:
             /packages/desktop/scripts/notarize.cjs
             /release/
             /.nvmrc
+      # Node itself, not a dependency: the same one on GitHub's Macs and the main runner's VM.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: mac-unsigned
@@ -702,7 +706,6 @@ jobs:
     needs: [gate, mac, mac-sign]
     env:
       RELEASE_SHA: ${{ needs.gate.outputs.sha }}
-    # An arm64 Mac, to run the arm64 app: on main the throwaway runner the mac job uses.
     runs-on: ${{ github.ref == 'refs/heads/main' && vars.MAC_RUNNER || 'macos-15' }}
     permissions:
       contents: read
