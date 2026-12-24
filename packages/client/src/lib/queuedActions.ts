@@ -2,19 +2,19 @@
 // it next (interrupting the running turn), or replace its text.
 
 import type { ChatEventEntry } from '../chat/types.js';
-import { sendAction } from './sendAction.js';
+import { changeNow } from '../changes/submit.js';
 
 /**
  * Cancel a queued turn. Nothing is removed here: the message leaves the list when the server's
  * `chat.dequeued` says it has, or stays with an error if it refuses (`chat.queue_refused`).
  */
 export function unqueueMessage(chatId: string, localId: string): void {
-  sendAction('unqueue', { type: 'chat.unqueue_request', chatId, localId });
+  changeNow('chat.unqueue', { chatId, localId });
 }
 
 /** Interrupt the running turn so the queue starts draining now. Never reorders the queue (spec/04 § Promote). */
 export function promoteMessage(chatId: string, localId: string): void {
-  sendAction('promote', { type: 'chat.promote_request', chatId, localId });
+  changeNow('chat.promote', { chatId, localId });
 }
 
 // The text of each edit sent and not yet confirmed, so a refusal can hand it back to the composer.
@@ -35,5 +35,5 @@ export function editQueuedMessage(chatId: string, entry: ChatEventEntry, text: s
     return;
   }
   sentEdits.set(localId, text);
-  sendAction('edit', { type: 'chat.edit_queued_request', chatId, localId, message: text });
+  changeNow('chat.queueEdit', { chatId, localId, message: text });
 }

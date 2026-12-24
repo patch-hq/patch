@@ -2015,7 +2015,7 @@ describe('ChatRoute regression', () => {
     );
   });
 
-  it('removes a queued (type-ahead) turn via its × affordance and fires chat.unqueue_request', () => {
+  it('removes a queued (type-ahead) turn via its × affordance and fires chat.unqueue_request', async () => {
     const send = vi.fn();
     seedChat('c-unqueue', [
       {
@@ -2032,11 +2032,13 @@ describe('ChatRoute regression', () => {
     >[0]['ws']);
     expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('queued-remove'));
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.unqueue_request',
-      chatId: 'c-unqueue',
-      localId: 'Q1',
-    });
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.unqueue_request',
+        chatId: 'c-unqueue',
+        localId: 'Q1',
+      }),
+    );
     // Nothing is removed until the server's `chat.dequeued` says so.
     expect(useChatStore.getState().timelines['c-unqueue']?.some((e) => e.localId === 'Q1')).toBe(
       true,
@@ -2063,7 +2065,7 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
   });
 
-  it('a refused edit says why and puts the edited text in the composer', () => {
+  it('a refused edit says why and puts the edited text in the composer', async () => {
     const send = vi.fn();
     seedChat('c-edit-refused', [
       { seq: 1, kind: 'message', role: 'user', content: 'old', queued: true, localId: 'E9' },
@@ -2073,12 +2075,14 @@ describe('ChatRoute regression', () => {
     const box = screen.getByTestId('msg-edit-input') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'new text' } });
     fireEvent.click(screen.getByTestId('msg-edit-save'));
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.edit_queued_request',
-        localId: 'E9',
-        message: 'new text',
-      }),
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'chat.edit_queued_request',
+          localId: 'E9',
+          message: 'new text',
+        }),
+      ),
     );
     act(() => {
       useChatStore.getState().applyEvent({
@@ -2095,7 +2099,7 @@ describe('ChatRoute regression', () => {
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toBe('new text');
   });
 
-  it('unqueue whose ws.send throws surfaces "unqueue failed: …" (local removal already happened)', () => {
+  it('unqueue whose ws.send throws is left in the outbox as not sent', async () => {
     const send = vi.fn((e: { type: string }) => {
       if (e.type === 'chat.unqueue_request') throw new Error('down');
     });
@@ -2106,15 +2110,15 @@ describe('ChatRoute regression', () => {
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('queued-remove'));
-    expect(
-      useUiStore
-        .getState()
-        .errors.some((e) => /unqueue failed down/i.test(`${e.message} ${e.detail}`)),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        outbox.list().find((e) => e.kind === 'change' && e.name === 'chat.unqueue'),
+      ).toMatchObject({ failure: { stage: 'send' } }),
+    );
   });
 
   // spec/04 ## Message queueing § Promote — the ↑ affordance on a queued turn.
-  it('promotes a queued turn via its ↑ affordance: fires chat.promote_request WITHOUT reordering the queued block', () => {
+  it('promotes a queued turn via its ↑ affordance: fires chat.promote_request WITHOUT reordering the queued block', async () => {
     const send = vi.fn();
     seedChat('c-promote', [
       { seq: 1, kind: 'message', role: 'user', content: 'settled' },
@@ -2140,11 +2144,13 @@ describe('ChatRoute regression', () => {
     >[0]['ws']);
     // Promote the SECOND queued turn.
     fireEvent.click(screen.getAllByTestId('queued-promote')[1]!);
-    expect(send).toHaveBeenCalledWith({
-      type: 'chat.promote_request',
-      chatId: 'c-promote',
-      localId: 'Q2',
-    });
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'chat.promote_request',
+        chatId: 'c-promote',
+        localId: 'Q2',
+      }),
+    );
     const ids = useChatStore.getState().timelines['c-promote']?.map((e) => e.localId);
     // Q1 (queued above Q2) is pushed along with it too, not shoved behind it —
     // the host is the sole authority on queue order, so nothing local moves.
@@ -2204,7 +2210,7 @@ describe('ChatRoute regression', () => {
     ]);
   });
 
-  it('promote whose ws.send throws surfaces "promote failed: …"', () => {
+  it('promote whose ws.send throws is left in the outbox as not sent', async () => {
     const send = vi.fn((e: { type: string }) => {
       if (e.type === 'chat.promote_request') throw new Error('down');
     });
@@ -2216,11 +2222,11 @@ describe('ChatRoute regression', () => {
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getAllByTestId('queued-promote')[1]!);
-    expect(
-      useUiStore
-        .getState()
-        .errors.some((e) => /promote failed down/i.test(`${e.message} ${e.detail}`)),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        outbox.list().find((e) => e.kind === 'change' && e.name === 'chat.promote'),
+      ).toMatchObject({ failure: { stage: 'send' } }),
+    );
   });
 
   // spec/04 ## Message queueing — sending never interrupts. 2026-09-29: every
@@ -2290,7 +2296,7 @@ describe('ChatRoute regression', () => {
       expect(types(send)).not.toContain('chat.promote_request');
     });
 
-    it('the queued ↑ still promotes — the deliberate interrupt stays', () => {
+    it('the queued ↑ still promotes — the deliberate interrupt stays', async () => {
       const send = vi.fn();
       seedChat(
         'c-up-still',
@@ -2323,11 +2329,13 @@ describe('ChatRoute regression', () => {
       ).toEqual(['queued-promote', 'queued-edit', 'queued-remove']);
       expect(screen.getByTestId('queued-remove')).toHaveAttribute('aria-label', 'Remove');
       fireEvent.click(up);
-      expect(send).toHaveBeenCalledWith({
-        type: 'chat.promote_request',
-        chatId: 'c-up-still',
-        localId: 'U1',
-      });
+      await waitFor(() =>
+        expect(send).toHaveBeenCalledWith({
+          type: 'chat.promote_request',
+          chatId: 'c-up-still',
+          localId: 'U1',
+        }),
+      );
     });
   });
 

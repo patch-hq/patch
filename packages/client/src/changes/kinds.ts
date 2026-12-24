@@ -45,7 +45,7 @@ export const changeKinds = {
   }),
   /** Stop is in a lane of its own, so a message stuck ahead of it never holds it back. */
   'chat.stop': kind<{ chatId: string; branchId?: string }>({
-    lane: (b) => `${b.chatId}\0stop`,
+    lane: (b) => `${b.chatId}/stop`,
     replaces: true,
     send: ({ chatId, branchId }, signal, id) =>
       frame(
@@ -72,9 +72,25 @@ export const changeKinds = {
   }),
   /** Continue re-runs a cut-off turn; in a lane of its own, since it is not another message. */
   'chat.continue': kind<{ chatId: string }>({
-    lane: (b) => `${b.chatId}\0continue`,
+    lane: (b) => `${b.chatId}/continue`,
     replaces: true,
     send: (b, signal, id) => frame(id, { type: 'chat.continue_request', ...b }, signal),
+  }),
+  /** What a person does to one queued message; each message has its own lane, so one stuck never holds another. */
+  'chat.unqueue': kind<{ chatId: string; localId: string }>({
+    lane: (b) => `${b.chatId}/queued/${b.localId}`,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.unqueue_request', ...b }, signal),
+  }),
+  'chat.promote': kind<{ chatId: string; localId: string }>({
+    lane: (b) => `${b.chatId}/queued/${b.localId}`,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.promote_request', ...b }, signal),
+  }),
+  'chat.queueEdit': kind<{ chatId: string; localId: string; message: string }>({
+    lane: (b) => `${b.chatId}/queued/${b.localId}`,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'chat.edit_queued_request', ...b }, signal),
   }),
   'chat.assign': kind<{ chatId: string; taskId: string }>({
     lane: (b) => b.chatId,
