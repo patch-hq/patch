@@ -127,9 +127,7 @@ test('a link that drops every 5s still finishes loading what the device missed',
   }
 });
 
-test('a change of network on a link that has gone silent recovers within the answer limit', async ({
-  browser,
-}) => {
+test('a change of route on a link that has gone silent redials at once', async ({ browser }) => {
   test.setTimeout(90_000);
   const { ctx, page, link } = await newDevice(browser);
   try {
@@ -139,10 +137,16 @@ test('a change of network on a link that has gone silent recovers within the ans
     link.dead();
     link.heal();
     const at = Date.now();
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect.poll(() => link.dials, { timeout: 20_000 }).toBe(dials + 1);
-    console.log(`network change: redialled after ${Date.now() - at}ms`);
-    expect(Date.now() - at).toBeLessThan(15_000);
+    await page.evaluate(() => {
+      const onLine = (on: boolean): void => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => on });
+        window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+      };
+      onLine(false);
+      onLine(true);
+    });
+    await expect.poll(() => link.dials, { timeout: 5_000 }).toBe(dials + 1);
+    console.log(`route change: redialled after ${Date.now() - at}ms`);
     await send(page, 'after the change');
     await expect(page.getByTestId('delivery-pending')).toHaveCount(0, { timeout: 10_000 });
   } finally {

@@ -1,7 +1,7 @@
 import { createSignal } from '../connection/signal.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
-/** A request got no answer while the socket still reads connected: the link has to prove itself now. */
+/** Something doubts the link while the socket still reads connected (a request got no answer, the machine woke): it has to prove itself now. */
 export const linkSuspect = createSignal<void>();
 /** The link answered: the socket is alive. */
 export const linkProven = createSignal<void>();

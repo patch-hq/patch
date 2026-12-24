@@ -28,7 +28,7 @@ const presence = () => usePresenceStore.getState();
 
 export function registerPresenceEvents(conn: Connection): void {
   conn.listen(linkSuspect, () => conn.suspect());
-  conn.listen(networkChanged, () => conn.suspect());
+  conn.listen(networkChanged, () => conn.routeChanged());
   conn.onLink({
     link: ({ state, updating, dialFailed }) =>
       presence().setConnection(state, { updating, dialFailed }),
