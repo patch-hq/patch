@@ -33,7 +33,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { PatchArtifactPublishRequestEvent, type WireEvent } from '@patch/wire';
 import { artifactPath, createArtifactLinks, type LinkQuery } from './artifact-links.js';
+import { TEMPLATES, type ArtifactLibrary } from './artifact-library.js';
+import { registerLibraryRoutes } from './artifact-library-routes.js';
 import type { HostLink } from './host-link.js';
+import type { Roster } from './roster.js';
 import {
   PageRequest,
   MAX_REQUEST_BYTES,
@@ -73,6 +76,8 @@ export interface ArtifactRoutesDeps {
   /** Signs in-app and view links (artifact-links.ts). */
   linkSecret: Buffer;
   live: ArtifactLive;
+  library: ArtifactLibrary;
+  roster: Pick<Roster, 'get'>;
 }
 
 /** Ceiling on one artifact's stored key-value state (serialised JSON). */
@@ -132,6 +137,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   const artifactExists = (chatId: string, artifactId: string): boolean =>
     artifactPublished(deps.artifactsDir, chatId, artifactId);
   createMediaLinks(deps.linkSecret).registerRoutes(app, links);
+  registerLibraryRoutes(app, { ...deps, links });
   links.registerRoutes(
     app,
     (chatId, artifactId) =>
@@ -305,16 +311,17 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     if (!existsSync(file)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
+    // A template is looked at, not used: nothing done on it is kept or sent.
+    const writes = access.scope === 'write' && chatId !== TEMPLATES;
     const shim =
       storageShim({
         state: readStorage(chatId, artifactId),
-        url:
-          access.scope === 'write' ? `/api/chats/${chatId}/artifact/${artifactId}/storage` : null,
+        url: writes ? `/api/chats/${chatId}/artifact/${artifactId}/storage` : null,
       }) +
       liveShim({
         ...deps.live.data(chatId, artifactId),
         base: artifactPath(chatId, artifactId),
-        acts: access.scope === 'write',
+        acts: writes,
       }) +
       ARTIFACT_CHROME;
     return serveContent(reply, {

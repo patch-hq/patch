@@ -24,6 +24,7 @@ describe('ArtifactDataFollower', () => {
       logger: { error },
       pollMs: 20,
       retryMs: 60,
+      brokenMs: 40,
     });
     open.push(f);
     return f;
@@ -78,12 +79,18 @@ describe('ArtifactDataFollower', () => {
     expect(error).toHaveBeenCalledTimes(1);
   });
 
-  it('reports a file that is not JSON and leaves the page as it was', async () => {
+  it('tells the chat once of a file that stays broken, and leaves the page as it was', async () => {
     await follower().follow(page(), { n: 1 });
     await new Promise((r) => setTimeout(r, 60));
     write('{"n":');
-    await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(1));
-    expect(sent()).toEqual([{ n: 1 }]);
+    const bodies = () => serverApi.mock.calls.map(([c]) => (c as { body: object }).body);
+    await vi.waitFor(() =>
+      expect(bodies().at(-1)).toEqual({ broken: expect.stringMatching(/not valid JSON/) }),
+    );
+    await new Promise((r) => setTimeout(r, 150));
+    expect(bodies()).toHaveLength(2);
+    write('{"n":5}');
+    await vi.waitFor(() => expect(bodies().at(-1)).toEqual({ data: { n: 5 } }));
   });
 
   it('refuses a file outside the chat, of another kind, or that holds no object', () => {

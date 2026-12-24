@@ -47,6 +47,22 @@ const ArtifactBody = z
   })
   .strict();
 
+const TemplateBody = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('list') }).strict(),
+  z
+    .object({
+      op: z.literal('save'),
+      path: z.string().min(1),
+      name: z.string().min(1),
+      data: z.string().min(1).optional(),
+      templateId: z.string().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({ op: z.literal('use'), templateId: z.string().min(1), path: z.string().min(1) })
+    .strict(),
+]);
+
 const ArtifactListBody = z.object({ archived: z.boolean().optional() }).strict();
 const ArtifactArchiveBody = z
   .object({
@@ -69,6 +85,14 @@ export const artifact = route({
     title: z.string(),
     path: z.string(),
   }),
+});
+
+/** The account's artifact templates: list them, keep a page as one, or take one into the chat's folder. */
+export const artifactTemplate = route({
+  method: 'POST',
+  path: '/internal/artifact-template',
+  body: TemplateBody,
+  result: z.unknown(),
 });
 
 export const artifactList = route({

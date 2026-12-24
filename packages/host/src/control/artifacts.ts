@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { statSync, type Stats } from 'node:fs';
+import { existsSync, mkdirSync, statSync, writeFileSync, type Stats } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, extname, isAbsolute, resolve, join } from 'node:path';
+import { basename, dirname, extname, isAbsolute, resolve, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { ServerApiRpc } from '../accountsClient.js';
 import { readArtifactData, type ArtifactDataFollower } from '../artifactData.js';
@@ -10,6 +10,7 @@ import {
   artifactIdFor,
   readArtifactSource,
   readViewFile,
+  resolveArtifactPath,
   toDocument,
   type PublishArtifact,
 } from '../artifacts.js';
@@ -20,13 +21,14 @@ import {
   artifact,
   artifactArchive,
   artifactList,
+  artifactTemplate,
   linkFile,
   pad,
   view,
   viewFile,
 } from '@patch/wire/control';
 import { callerChat } from './caller.js';
-import { Refusal, errorMessage, linkFailure, refuse } from './errors.js';
+import { Refusal, askServer, errorMessage, linkFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 export interface ArtifactsDeps {
@@ -138,6 +140,84 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     // needs sign-in; the in-app signature stays on the card (spec/14 § Artifacts).
     const address = new URL(url, 'http://server').pathname;
     return { ok: true, artifactId, url: address, title: resolvedTitle, path: relPath };
+  });
+
+  // patch_template_*: the server keeps the templates; the files are the chat's own.
+  kit.route(app, artifactTemplate, async ({ body, req }) => {
+    const chatId = callerChat(req);
+    const { folder, extraRoots } = fileRoots(chatId);
+    const base = '/api/artifact-templates';
+    if (body.op === 'list') {
+      const { templates } = (await askServer(deps.serverApi, { method: 'GET', path: base })) as {
+        templates: { templateId: string; name: string; used: number; updatedAt: number }[];
+      };
+      return {
+        templates: templates.map(({ templateId, name, used, updatedAt }) => ({
+          templateId,
+          name,
+          used,
+          updatedAt,
+        })),
+      };
+    }
+    if (body.op === 'save') {
+      let page: { html: string; data: unknown };
+      try {
+        const { relPath, html } = readArtifactSource(folder, body.path, extraRoots);
+        page = {
+          html: toDocument(html, basename(relPath)),
+          data:
+            body.data === undefined
+              ? null
+              : readArtifactData({ folder, extraRoots }, body.data).data,
+        };
+      } catch (err) {
+        throw fileFailure('artifact_not_found', err);
+      }
+      const saved = (await askServer(deps.serverApi, {
+        method: 'POST',
+        path: base,
+        body: {
+          chatId,
+          name: body.name,
+          ...page,
+          ...(body.templateId !== undefined ? { templateId: body.templateId } : {}),
+        },
+      })) as { templateId: string; name: string };
+      return { ok: true, templateId: saved.templateId, name: saved.name };
+    }
+    const at = `${base}/${encodeURIComponent(body.templateId)}`;
+    let target: ReturnType<typeof resolveArtifactPath>;
+    try {
+      target = resolveArtifactPath(folder, body.path, extraRoots);
+    } catch (err) {
+      throw fileFailure('artifact_not_found', err);
+    }
+    const dataPath = target.absPath.replace(/\.html?$/i, '.json');
+    for (const file of [target.absPath, dataPath]) {
+      if (existsSync(file)) {
+        throw refuse(409, 'file_exists', `${file} is already there; name another path`);
+      }
+    }
+    const t = (await askServer(deps.serverApi, { method: 'GET', path: at })) as {
+      name: string;
+      html: string;
+      data: unknown;
+    };
+    mkdirSync(dirname(target.absPath), { recursive: true });
+    writeFileSync(target.absPath, t.html);
+    if (t.data !== null) writeFileSync(dataPath, `${JSON.stringify(t.data, null, 2)}\n`);
+    await askServer(deps.serverApi, {
+      method: 'POST',
+      path: `${at}/used`,
+      body: { chatId, artifactId: artifactIdFor(chatId, target.relPath) },
+    });
+    return {
+      ok: true,
+      name: t.name,
+      path: target.absPath,
+      ...(t.data !== null ? { data: dataPath } : {}),
+    };
   });
 
   // The server owns the list and the archived state; these relay its REST routes for the caller's own chat.

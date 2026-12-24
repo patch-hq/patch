@@ -15,6 +15,8 @@ import { readJson, writeJsonAtomic } from './turnDir.js';
 export const MAX_ARTIFACT_DATA_BYTES = 1024 * 1024;
 const POLL_MS = 500;
 const RETRY_MS = 10_000;
+/** A file still unreadable after this was not caught half written. */
+const BROKEN_MS = 5_000;
 
 /** A page's data file inside the chat's own folders, read and checked. */
 export function readArtifactData(
@@ -50,6 +52,7 @@ export interface ArtifactDataFollowerOptions {
   logger: { error: (obj: object, msg: string) => void };
   pollMs?: number;
   retryMs?: number;
+  brokenMs?: number;
 }
 
 export class ArtifactDataFollower {
@@ -57,6 +60,8 @@ export class ArtifactDataFollower {
   private readonly followed = new Map<string, Followed>();
   private readonly stops = new Map<string, () => void>();
   private readonly retries = new Map<string, NodeJS.Timeout>();
+  /** Pages whose file cannot be read, and what the chat has been told of it. */
+  private readonly broken = new Map<string, string | null>();
 
   constructor(private readonly opts: ArtifactDataFollowerOptions) {
     for (const f of readJson<Followed[]>(opts.file) ?? []) {
@@ -68,7 +73,8 @@ export class ArtifactDataFollower {
 
   /** Sends the page its data, and again at each change from now on. */
   async follow(page: Followed, data: unknown): Promise<void> {
-    await this.put(page, data);
+    await this.put(page, { data });
+    this.broken.delete(page.artifactId);
     this.watch(page);
     this.keep();
   }
@@ -116,26 +122,44 @@ export class ArtifactDataFollower {
         this.drop(artifactId);
         return;
       }
-      await this.put(page, readArtifactData(roots, absPath).data);
+      const { data } = readArtifactData(roots, absPath);
+      this.broken.delete(artifactId);
+      await this.put(page, { data });
     } catch (err) {
       this.opts.logger.error({ err, chatId, artifactId, absPath }, 'artifact data not sent');
-      // The file will be written again; the server has to be asked again.
-      if (err instanceof ArtifactInputError || !this.followed.has(artifactId)) return;
-      this.later(page);
+      if (!this.followed.has(artifactId)) return;
+      if (err instanceof ArtifactInputError) await this.noteBroken(page, err.message);
+      else this.later(page);
     }
   }
 
-  private later(page: Followed): void {
-    const again = setTimeout(() => void this.send(page), this.opts.retryMs ?? RETRY_MS);
+  private async noteBroken(page: Followed, why: string): Promise<void> {
+    const told = this.broken.get(page.artifactId);
+    if (told === undefined) {
+      this.broken.set(page.artifactId, null);
+      this.later(page, this.opts.brokenMs ?? BROKEN_MS);
+    } else if (told !== why) {
+      await this.put(page, { broken: why }).then(
+        () => this.broken.set(page.artifactId, why),
+        () => this.later(page),
+      );
+    }
+  }
+
+  private later(page: Followed, ms = this.opts.retryMs ?? RETRY_MS): void {
+    const again = setTimeout(() => void this.send(page), ms);
     again.unref();
     this.retries.set(page.artifactId, again);
   }
 
-  private async put({ chatId, artifactId }: Followed, data: unknown): Promise<void> {
+  private async put(
+    { chatId, artifactId }: Followed,
+    body: { data: unknown } | { broken: string },
+  ): Promise<void> {
     const ans = await this.opts.serverApi({
       method: 'PUT',
       path: `/api/chats/${encodeURIComponent(chatId)}/artifacts/${artifactId}/data`,
-      body: { data },
+      body,
     });
     if (ans.status >= 400) {
       throw new Error(

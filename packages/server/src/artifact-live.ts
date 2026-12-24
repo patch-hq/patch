@@ -99,6 +99,8 @@ export interface ArtifactLiveDeps {
   artifactsDir: string;
   /** Hands the chat's host a message; false when no host could take it. */
   deliver: (chatId: string, artifactId: string, given: Handover) => Promise<boolean>;
+  /** Tells the chat its page's data file cannot be read. */
+  tellBroken: (chatId: string, artifactId: string, why: string) => Promise<boolean>;
   onError: (err: Error, chatId: string, artifactId: string) => void;
   settleMs?: number;
 }
@@ -141,6 +143,12 @@ export class ArtifactLive {
     writeDurably(this.file(chatId, artifactId, 'data'), { rev, data });
     this.tell(chatId, artifactId, 'data');
     return rev;
+  }
+
+  async dataBroken(chatId: string, artifactId: string, why: string): Promise<void> {
+    if (!(await this.deps.tellBroken(chatId, artifactId, why))) {
+      throw new Error(`no host could take the message for chat ${chatId}`);
+    }
   }
 
   // --- open copies -------------------------------------------------------------

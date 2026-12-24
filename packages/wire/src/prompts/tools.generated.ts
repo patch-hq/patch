@@ -1085,6 +1085,27 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       ]
     },
     {
+      "name": "patch_template_list",
+      "description": "List the artifact templates every chat shares, as { templateId, name, used, updatedAt }. A template is a finished page with example data. Look here before building a page of a kind that may have been made before.",
+      "blurb": "Lists the account's artifact templates.",
+      "signature": "(no params)",
+      "params": []
+    },
+    {
+      "name": "patch_template_save",
+      "description": "Keep a page as a template any chat can make artifacts from. path is the .html file, data its .json file: put what changes between uses in the data, with example data free of anything personal, and what stays the same in the page. Pass templateId to replace that template; without it a new one is made. Save one when the user asks for it.",
+      "blurb": "Keeps a page as a template any chat can use.",
+      "signature": "path: string, name: string, data?: string, templateId?: string",
+      "params": []
+    },
+    {
+      "name": "patch_template_use",
+      "description": "Copy a template into this chat's folder: its page to path (a new .html file) and its example data beside it, as a .json file of the same name. Returns { path, data }. To make an artifact from it, replace the example data with the real thing, then patch_artifact({ path, title, data }). To change the template itself, edit the copy and patch_template_save it with the same templateId.",
+      "blurb": "Copies a template's page and example data into the chat's folder.",
+      "signature": "templateId: string, path: string",
+      "params": []
+    },
+    {
       "name": "patch_tv_control",
       "description": "Control the TV: play, pause, seek (seconds from the start), volume (0 to 100), standby, wake. Play and wake are refused during the TV's bedtime unless the PIN has been entered on the TV that night.",
       "blurb": "Plays, pauses, seeks, sets the volume, puts the TV on standby or wakes it.",

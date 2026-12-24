@@ -66,7 +66,9 @@ const ArchiveBody = z
 
 const DataBody = z
   .object({ data: z.union([z.record(z.unknown()), z.array(z.unknown())]) })
-  .strict();
+  .strict()
+  // The host could not read the file: the chat is told, and the page keeps what it shows.
+  .or(z.object({ broken: z.string().min(1).max(1000) }).strict());
 
 export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
   app.get(
@@ -121,6 +123,10 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDep
         !artifactPublished(deps.artifactsDir, id, artifactId)
       ) {
         return reply.code(404).send({ error: 'artifact_not_found', artifactId });
+      }
+      if ('broken' in parsed.data) {
+        await deps.live.dataBroken(id, artifactId, parsed.data.broken);
+        return reply.code(200).send({ ok: true });
       }
       return reply.code(200).send({ rev: deps.live.setData(id, artifactId, parsed.data.data) });
     }),

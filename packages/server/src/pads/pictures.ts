@@ -166,3 +166,44 @@ export async function renderThumbnails(opts: {
     await browser.close();
   }
 }
+
+/** Small pictures of single pages, one at a time, with one browser for as long as there are more to draw. */
+export class ThumbDrawer {
+  private browser: Promise<Browser> | null = null;
+  private last: Promise<void> = Promise.resolve();
+  private waiting = 0;
+
+  /** The page may reach its own address and nothing else. */
+  draw(url: string, out: string): Promise<void> {
+    this.waiting++;
+    const next = this.last
+      .catch(() => undefined)
+      .then(async () => {
+        this.browser ??= launch();
+        const ctx = await fencedContext(await this.browser, url.split('?')[0]!, {
+          width: 1280,
+          height: 800,
+          deviceScaleFactor: 0.5,
+        });
+        try {
+          const page = await ctx.newPage();
+          await page.goto(url, { waitUntil: 'load', timeout: 20_000 });
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: out, type: 'jpeg', quality: 80 });
+        } finally {
+          await ctx.close();
+        }
+      })
+      .finally(async () => {
+        if (--this.waiting === 0) await this.close();
+      });
+    this.last = next;
+    return next;
+  }
+
+  async close(): Promise<void> {
+    const b = this.browser;
+    this.browser = null;
+    if (b) await (await b).close();
+  }
+}
