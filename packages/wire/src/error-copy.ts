@@ -195,7 +195,7 @@ const TITLES = {
   nothingHeard: 'Nothing heard',
   tooShort: 'Too short',
   liveTranscriptOff: 'Live transcript off',
-  wordsInNewDraft: 'Words saved in a new draft',
+  wordsInNewDraft: 'Saved to new draft',
   dictationBusy: 'Still transcribing',
   readyChipOff: 'Live Update off',
   readyChipFailed: 'Ready chip failed',
