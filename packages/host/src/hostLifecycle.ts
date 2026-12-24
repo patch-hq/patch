@@ -9,8 +9,8 @@ export type LifecycleStage = (typeof LIFECYCLE_STAGES)[number];
 export interface HostLifecycle {
   /** Register `dispose` under `name` in `stage`. Call where the service is built. */
   own(name: string, stage: LifecycleStage, dispose: () => Promise<unknown> | unknown): void;
-  /** Close everything registered, stage by stage. Later calls share the first. */
-  close(): Promise<void>;
+  /** Close everything registered, stage by stage. Later calls share the first. Resolves to whether every step closed: none failed, none was abandoned. */
+  close(): Promise<boolean>;
 }
 
 export function createLifecycle(opts: {
@@ -20,7 +20,7 @@ export function createLifecycle(opts: {
   const owned = new Map<LifecycleStage, { name: string; run: () => Promise<unknown> | unknown }[]>(
     LIFECYCLE_STAGES.map((s) => [s, []]),
   );
-  let closing: Promise<void> | undefined;
+  let closing: Promise<boolean> | undefined;
   return {
     own(name, stage, dispose) {
       if (closing !== undefined) throw new Error(`lifecycle: ${name} registered after close`);
@@ -30,9 +30,12 @@ export function createLifecycle(opts: {
     },
     close() {
       closing ??= (async () => {
+        let clean = true;
         for (const stage of LIFECYCLE_STAGES) {
-          await runShutdownSteps(owned.get(stage) ?? [], opts);
+          const reports = await runShutdownSteps(owned.get(stage) ?? [], opts);
+          if (reports.some((r) => r.overran || r.error !== undefined)) clean = false;
         }
+        return clean;
       })();
       return closing;
     },

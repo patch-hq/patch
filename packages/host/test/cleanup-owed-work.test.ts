@@ -4,6 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { existsSync, mkdtempSync, realpathSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -72,6 +73,24 @@ describe('clean-up leaves a chat that owes work, even when the live list misses 
     expect(chats).toEqual([quiet]);
     expect(existsSync(chatDirOf(store, owing))).toBe(true);
     expect(daemon.chatState.loaded(owing)).toBeUndefined();
+    daemon.shutdown();
+  });
+
+  it('keeps the worktree an old chat with an owed message works in', async () => {
+    const { store, twoChatsOneOwing } = setup();
+    const { daemon, owing } = await twoChatsOneOwing();
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'patch-owed-repo-')));
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args]);
+    git('init', '-q');
+    git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x');
+    const tree = join(repo, '.claude', 'worktrees', 'agent-owing');
+    git('worktree', 'add', '-q', tree, '--detach');
+    store.update(owing, (m) => ({ ...m, folder: tree }));
+
+    const { worktrees } = await daemon.cleanup.cleanupOldData(FAR_FUTURE);
+
+    expect(worktrees.kept).toMatchObject([{ path: tree, reason: 'chat still active' }]);
+    expect(existsSync(tree)).toBe(true);
     daemon.shutdown();
   });
 
