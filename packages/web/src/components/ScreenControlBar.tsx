@@ -6,7 +6,12 @@
 import { useState, type JSX } from 'react';
 import { Eye, Monitor, X } from 'lucide-react';
 import { useMutation } from '@tanstack/react-query';
-import { errorCopy, isScreenTool, screenPermissionSteps } from '@patch/wire';
+import {
+  errorCopy,
+  isScreenTool,
+  screenPermissionSteps,
+  type ScreenSessionView,
+} from '@patch/wire';
 import { api } from '../api/rest.js';
 import {
   type ChatEventEntry,
@@ -69,12 +74,23 @@ const iconButton = (
 
 export function ScreenControlBar({ chatId }: { chatId: string }): JSX.Element | null {
   const session = useScreenSession(chatId);
+  // One bar per session of one chat: an open Watch picture goes with the session it showed.
+  return session ? <SessionBar key={chatId} chatId={chatId} session={session} /> : null;
+}
+
+function SessionBar({
+  chatId,
+  session,
+}: {
+  chatId: string;
+  session: ScreenSessionView;
+}): JSX.Element {
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY);
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
   const hostName = useHostName(hostId);
   const pushError = useUiStore((s) => s.pushError);
   const [watching, setWatching] = useState(false);
-  const now = useNow(session != null);
+  const now = useNow(true);
   const openAgain = useMutation({
     mutationFn: () => api.openScreenPermission(hostId),
     onSuccess: (r) => {
@@ -83,7 +99,6 @@ export function ScreenControlBar({ chatId }: { chatId: string }): JSX.Element | 
     },
     onError: (e) => pushError(errorCopy.failed('open System Settings'), { detail: e as Error }),
   });
-  if (!session) return null;
   const drive = (action: 'take-over' | 'hand-back' | 'stop'): void =>
     sendScreenDrive(sendBrowser, chatId, action);
   const stop = iconButton(

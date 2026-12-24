@@ -2,7 +2,7 @@
 // screen session and nothing else, and its buttons send the drive event.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ScreenSessionView } from '@patch/wire';
 import { ScreenControlBar, latestScreenImage } from '../components/ScreenControlBar.js';
@@ -126,6 +126,19 @@ describe('ScreenControlBar', () => {
       'src',
       'data:image/png;base64,AAAA',
     );
+  });
+
+  it('an open Watch picture closes with its session and does not open again by itself', () => {
+    const session = { driver: 'agent', since: Date.now() } as const;
+    const pictures = [call('a', 'patch_screen_screenshot'), result('a', [shot])];
+    seed(session, pictures);
+    renderBar();
+    fireEvent.click(screen.getByTestId('screen-control-watch'));
+    expect(screen.getByAltText("The agent's latest screenshot")).toBeTruthy();
+    act(() => seed(null, pictures));
+    act(() => seed(session, pictures));
+    expect(screen.getByTestId('screen-control-bar')).toBeTruthy();
+    expect(screen.queryByAltText("The agent's latest screenshot")).toBeNull();
   });
 
   it('latestScreenImage ignores images from other tools', () => {

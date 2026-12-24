@@ -13,6 +13,7 @@ import {
   type RunningItem,
 } from '@patch/wire';
 import { getWs } from '../../../api/ws';
+import { driveScreen } from '../../../lib/screenDrive';
 import {
   useBrowserHandoffStore,
   useChatStore,
@@ -23,7 +24,6 @@ import {
   tickSchedule,
   useChatJobTicks,
   useScreenSession,
-  sendScreenDrive,
   type ScreenDriveAction,
 } from '@patch/client';
 import { useRunning } from '../../../stores/running';
@@ -155,8 +155,7 @@ function useBrowserItem(chatId: string): StatusItem | null {
 function useScreenItem(chatId: string): StatusItem | null {
   const session = useScreenSession(chatId);
   if (!session) return null;
-  const drive = (action: ScreenDriveAction) => (): void =>
-    sendScreenDrive((e) => getWs().safeSend(e), chatId, action);
+  const drive = (action: ScreenDriveAction) => (): void => driveScreen(chatId, action);
   const stop = drive('stop');
   const mine = session.driver === 'user';
   const summary = session.waitingFor
