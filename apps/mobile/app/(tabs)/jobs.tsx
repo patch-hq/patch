@@ -13,6 +13,7 @@
 // every keystroke (`lib/jobsFilter.ts`), no request and nothing to submit.
 
 import {
+  changeNow,
   hostNameOf,
   submitChange,
   useExperimental,
@@ -236,7 +237,7 @@ export default function Jobs(): React.ReactElement {
       message: 'Delete this job? This cannot be undone.',
       action: 'Delete',
       onConfirm: () => {
-        void submitChange('job.delete', { id: job.id });
+        changeNow('job.delete', { id: job.id });
       },
     });
   };
