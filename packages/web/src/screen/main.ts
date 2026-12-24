@@ -32,6 +32,7 @@ import {
   callTurns,
   chatArtifacts,
   groupForScreen,
+  lastSaid,
   threadItems,
   type ChatArtifact,
 } from './chats.js';
@@ -39,6 +40,8 @@ import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import {
   alarmView,
   artifactView,
+  type ArtifactProps,
+  type ArtifactView,
   barView,
   button,
   callView,
@@ -53,6 +56,7 @@ import {
   type ChatFoot,
   type ChatProps,
   type ChatView,
+  type Line,
   type View,
 } from './views.js';
 import { startSession } from './session.js';
@@ -301,13 +305,39 @@ function endOneWay(): void {
   render();
 }
 
-function beginOneWay(chatId: string): void {
-  if (oneWay || dictating || useVoiceStore.getState().call) return;
-  // The server refuses these words too; this says why before the microphone opens.
-  if (!requirePreferences().voiceTrustedDevices.includes(screenId)) {
-    showStatus(ONE_WAY_UNTRUSTED);
+/** Whether calls from this screen speak their answers, as its Speak switch was last left. */
+const SPEAKS_KEY = 'patch.screen.speaks';
+const speaks = (): boolean => localStorage.getItem(SPEAKS_KEY) !== 'no';
+
+/** The Speak switch of a call. Speaking and writing run on different engines, so it moves the call. */
+function setSpeaks(chatId: string, on: boolean): void {
+  if (!on && !mayListen()) return;
+  localStorage.setItem(SPEAKS_KEY, on ? 'yes' : 'no');
+  if (on) {
+    call(chatId);
     return;
   }
+  endVoiceCall({ silent: true });
+  if (useVoiceStore.getState().call === null) {
+    beginOneWay(chatId);
+    return;
+  }
+  const stopWaiting = useVoiceStore.subscribe((s) => {
+    if (s.call !== null) return;
+    stopWaiting();
+    beginOneWay(chatId);
+  });
+}
+
+/** The server refuses these words too; this says why before the microphone opens. */
+function mayListen(): boolean {
+  if (requirePreferences().voiceTrustedDevices.includes(screenId)) return true;
+  showStatus(ONE_WAY_UNTRUSTED);
+  return false;
+}
+
+function beginOneWay(chatId: string): void {
+  if (oneWay || dictating || useVoiceStore.getState().call || !mayListen()) return;
   const call = new OneWayCall({
     record: () => startRecording(),
     dictate: (hooks, rec) => startDictation(chatId, hooks, rec),
@@ -327,7 +357,8 @@ function beginOneWay(chatId: string): void {
 function call(chatId: string): void {
   // One microphone, one listener: a call takes over from a one-way call.
   if (oneWay) endOneWay();
-  if (useChatStore.getState().chats[chatId]) go({ at: 'chat', chatId });
+  const here = state.nav.at === 'artifact' && state.nav.chatId === chatId;
+  if (!here && useChatStore.getState().chats[chatId]) go({ at: 'chat', chatId });
   void startCall(chatId).catch((e: unknown) => fail(errorCopy.title('callNotStarted'), e));
 }
 
@@ -666,6 +697,8 @@ function chatFoot(chatId: string): ChatFoot {
     return {
       kind: 'call',
       label,
+      speaks: true,
+      setSpeaks: (on) => setSpeaks(chatId, on),
       cost: c.cost,
       muted: c.muted,
       words: c.speaker === 'YOU' ? c.transcript : '',
@@ -683,8 +716,10 @@ function chatFoot(chatId: string): ChatFoot {
   if (oneWay?.chatId === chatId) {
     const w = oneWay.call;
     return {
-      kind: 'one-way',
-      label: w.muted ? 'Muted' : 'Listening',
+      kind: 'call',
+      label: w.muted ? 'Muted' : 'On a call',
+      speaks: false,
+      setSpeaks: (on) => setSpeaks(chatId, on),
       cost: null,
       muted: w.muted,
       words: w.words,
@@ -695,14 +730,28 @@ function chatFoot(chatId: string): ChatFoot {
   }
   return {
     kind: 'idle',
-    call: () => call(chatId),
-    oneWay: () => beginOneWay(chatId),
+    call: () => (speaks() ? call(chatId) : beginOneWay(chatId)),
     dictate: () => beginDictation(chatId),
   };
 }
 
 function artifactsOf(chatId: string): ChatArtifact[] {
   return chatArtifacts(useChatStore.getState().timelines[chatId] ?? []);
+}
+
+function artifactProps(chatId: string): ArtifactProps {
+  const foot = chatFoot(chatId);
+  const heard: Line[] =
+    foot.kind !== 'idle' && foot.words !== ''
+      ? [{ key: 'heard', you: true, text: foot.words }]
+      : [];
+  const items = threadItems(useChatStore.getState().timelines[chatId] ?? []);
+  return {
+    back: () => go({ at: 'chat', chatId }),
+    foot,
+    said: foot.kind === 'dictating' ? heard : [...lastSaid(items), ...heard].slice(-2),
+    clock: (n) => clockText(new Date(n)).time,
+  };
 }
 
 function chatProps(chatId: string, row: ChatRow): ChatProps {
@@ -747,7 +796,7 @@ function talkingTo(): string | null {
 /** The timers, soonest first, and the call under way on a chat that is not showing. */
 function barProps(): BarProps {
   const talking = talkingTo();
-  const here = state.nav.at === 'chat' ? state.nav.chatId : null;
+  const here = 'chatId' in state.nav ? state.nav.chatId : null;
   const away = talking !== null && talking !== here ? talking : null;
   return {
     timers: [...state.timers].sort((a, b) => a.endsAt - b.endsAt),
@@ -852,7 +901,8 @@ function choose(now: number): Choice {
     if (made) {
       return {
         signature: JSON.stringify(['artifact', artifactId, made.title]),
-        build: () => artifactView({ title: made.title, back: () => go({ at: 'chat', chatId }) }),
+        build: () => artifactView(artifactProps(chatId)),
+        sync: (view) => (view as ArtifactView).sync(artifactProps(chatId)),
       };
     }
     state.nav = { at: 'chat', chatId };
@@ -990,6 +1040,7 @@ function render(): void {
   boxEl.hidden = !onPage && made === null;
   boxEl.className = onPage && page?.fullscreen ? 'pg full' : 'pg';
   boxEl.classList.toggle('carded', onPage && state.cards.length > 0);
+  boxEl.classList.toggle('made', made !== null);
   dismissFull.hidden = !(onPage && page?.fullscreen);
   syncPages(onPage ? page : null);
   // Timers sit in the bar over everything but the clock (which draws them itself), the alarm,
