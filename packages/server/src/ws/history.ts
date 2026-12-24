@@ -12,6 +12,8 @@ import type { QueueTracker } from '../queue-tracker.js';
 export const HISTORY_PAGE_DEFAULT = 100;
 /** The most one page carries; a followed chat's catch-up comes in pages this size. */
 export const HISTORY_PAGE_MAX = 500;
+/** The most entry bytes one page frame carries (one entry bigger than this goes alone): a frame has to cross a thin link inside the surface's patience. */
+export const HISTORY_PAGE_BYTES = 64 * 1024;
 
 /** How many live entries a surface may have waiting on its history page before it is dropped to resync. */
 export const CATCH_UP_BUFFER = 1000;
@@ -108,6 +110,7 @@ export class ChatHistory {
         ...(ask.after !== undefined ? { after: ask.after } : {}),
         ...(ask.before !== undefined ? { before: ask.before } : {}),
         limit: ask.limit ?? HISTORY_PAGE_DEFAULT,
+        maxBytes: HISTORY_PAGE_BYTES,
         ...(track ? { track } : {}),
       }),
       pendingRequests(this.deps.records, ask.chatId, row, track?.branchId),
