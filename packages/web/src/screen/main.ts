@@ -749,7 +749,8 @@ const listed = new Map<string, ChatArtifact[]>();
 function listArtifacts(chatId: string): void {
   api.getChatArtifacts(chatId).then(
     ({ artifacts }) => {
-      listed.set(chatId, artifacts.reverse());
+      // The server lists Pads too, and those open only in the app.
+      listed.set(chatId, artifacts.filter((x) => x.ref?.kind === 'artifact').reverse());
       render();
     },
     (e: unknown) => fail(errorCopy.failed('load'), e),
