@@ -2,8 +2,6 @@ import { RESTART_RETRY_MS, RESTART_WINDOW_MS } from '@patch/wire';
 
 export const INITIAL_BACKOFF_MS = 1000;
 export const MAX_BACKOFF_MS = 30_000;
-/** A dial neither open nor failed by now is abandoned: a restarting proxy can accept TCP and never finish the upgrade. */
-export const CONNECT_TIMEOUT_MS = 15_000;
 /** How often a client the server cannot be used with dials again (an old server, or an update not yet published). */
 export const TOO_OLD_RETRY_MS = 60_000;
 
@@ -12,20 +10,21 @@ export class Redial {
   private backoff = INITIAL_BACKOFF_MS;
   private restartingUntil = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private dialTimer: ReturnType<typeof setTimeout> | null = null;
+  /** How long the dial that opened the current connection waited, and when that connection was greeted. */
+  private waited = INITIAL_BACKOFF_MS;
+  private greetedAt: number | null = null;
 
   constructor(
     private readonly link: {
       dial(): void;
       retryAt(at: number | null): void;
       restartOver(): void;
-      dialTimedOut(): void;
     },
   ) {}
 
-  /** The server greeted us: an accepted upgrade proves nothing, a server that takes the socket and drops it must keep backing off. */
+  /** The server greeted us. Backoff is not forgiven yet: a server that greets and drops must keep being waited on. */
   greeted(): void {
-    this.backoff = INITIAL_BACKOFF_MS;
+    this.greetedAt = Date.now();
     this.restartingUntil = 0;
   }
 
@@ -33,15 +32,22 @@ export class Redial {
   redialNow(): void {
     this.cancelWait();
     this.backoff = INITIAL_BACKOFF_MS;
+    this.waited = INITIAL_BACKOFF_MS;
+    this.greetedAt = null;
     this.link.retryAt(null);
   }
 
   /** The server announced it is going away: dial every `RESTART_RETRY_MS` for `RESTART_WINDOW_MS`. */
   restarting(): void {
     this.restartingUntil = Date.now() + RESTART_WINDOW_MS;
+    this.greetedAt = null;
   }
 
+  /** The link was lost: wait, then dial. A connection that outlived the wait before it earned a fresh start. */
   schedule(fixedDelay?: number): void {
+    if (this.greetedAt !== null && Date.now() - this.greetedAt > this.waited)
+      this.backoff = INITIAL_BACKOFF_MS;
+    this.greetedAt = null;
     let delay = this.backoff;
     if (fixedDelay !== undefined) {
       delay = fixedDelay;
@@ -52,26 +58,13 @@ export class Redial {
       this.link.restartOver();
       this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
     }
+    this.waited = delay;
     this.link.retryAt(Date.now() + delay);
     this.timer = setTimeout(() => {
       this.timer = null;
       this.link.retryAt(null);
       this.link.dial();
     }, delay);
-  }
-
-  watchDial(): void {
-    this.clearDialWatch();
-    this.dialTimer = setTimeout(() => {
-      this.dialTimer = null;
-      this.link.dialTimedOut();
-    }, CONNECT_TIMEOUT_MS);
-  }
-
-  clearDialWatch(): void {
-    if (this.dialTimer === null) return;
-    clearTimeout(this.dialTimer);
-    this.dialTimer = null;
   }
 
   cancelWait(): void {
@@ -82,6 +75,5 @@ export class Redial {
 
   stop(): void {
     this.cancelWait();
-    this.clearDialWatch();
   }
 }
