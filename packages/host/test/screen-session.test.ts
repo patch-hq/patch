@@ -111,6 +111,7 @@ function harness(opts: { probe?: () => ScreenProbe } = {}) {
     askPermission: async () => ({ approve: true }),
     chatName: (id) => `Chat ${id}`,
     sessionChanged: (id) => void changed.push(id),
+    stopped: new Set(),
     permissionPollMs: 5,
   });
   return {
@@ -203,6 +204,16 @@ describe('the session begins and ends', () => {
     h.failShows(new Error('no display to draw on'));
     await expect(h.svc.keys('c1', ['a'])).rejects.toThrow('no display to draw on');
     expect(h.calls).toEqual([]);
+  });
+
+  it('a first call that fails before the banner is up leaves no session, so the next chat goes straight in', async () => {
+    const h = harness();
+    h.failShows(new Error('no display to draw on'));
+    await expect(h.svc.keys('c1', ['a'])).rejects.toThrow('no display to draw on');
+    expect(h.view()).toBeUndefined();
+    h.failShows(undefined);
+    await h.svc.look('c2', {});
+    expect(h.view('c2')).toBeDefined();
   });
 
   it('is cleared with the banner when the host is set to Disabled', async () => {
@@ -324,6 +335,7 @@ describe('a person takes over', () => {
       },
       chatName: () => 'Chat',
       sessionChanged: () => undefined,
+      stopped: new Set(),
     });
     await svc.look('c1', {});
     await svc.look('c1', {});
@@ -382,6 +394,20 @@ describe('Hand back', () => {
     await expect(h.svc.keys('c1', ['a'])).rejects.toBeInstanceOf(ScreenUserDrivingError);
     expect(h.calls).toEqual([]);
     await expect(h.svc.keys('c1', ['a'])).resolves.toEqual({});
+  });
+
+  it('after a long take over keeps the session, so the first acting call is still told', async () => {
+    const h = harness();
+    await h.svc.look('c1', {});
+    h.person('input');
+    await expect(h.svc.look('c1', {})).rejects.toBeInstanceOf(ScreenUserDrivingError);
+    h.clock.advance(SESSION_IDLE_MS * 3);
+    h.person('hand-back');
+    await vi.waitFor(() => expect(h.view()).toMatchObject({ driver: 'agent' }));
+    h.clock.advance(1);
+    expect(h.view()).toBeDefined();
+    await expect(h.svc.keys('c1', ['a'])).rejects.toBeInstanceOf(ScreenUserDrivingError);
+    expect(h.calls).toEqual([]);
   });
 
   it('is void if the person is still using the computer: they keep control', async () => {
@@ -554,6 +580,20 @@ describe('two chats', () => {
     await acting;
   });
 
+  it('a call dropped the instant its turn comes passes the turn on', async () => {
+    const h = harness();
+    await h.svc.look('c1', {});
+    const second = h.svc.look('c2', {});
+    const third = h.svc.look('c3', {});
+    await Promise.resolve();
+    const dropped = expect(second).rejects.toBeInstanceOf(ScreenReleasedError);
+    h.svc.session.chatRested('c1');
+    h.svc.session.chatRested('c2');
+    await dropped;
+    await third;
+    expect(h.view('c3')).toBeDefined();
+  });
+
   it('a queued call is released by its chat’s rest and by Disabled', async () => {
     const h = harness();
     await h.svc.look('c1', {});
@@ -583,6 +623,7 @@ describe('two chats', () => {
       askPermission: () => new Promise((r) => (answer = r)),
       chatName: () => 'Chat',
       sessionChanged: () => undefined,
+      stopped: new Set(),
     });
     const looking = svc.look('c1', {});
     await vi.waitFor(() => expect(answer).toBeDefined());
