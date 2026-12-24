@@ -105,6 +105,7 @@ describe('host hello brings a stale host in step', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
     registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
+    registry.upsertSurface({ surfaceId: 'srf-1', surfaceKind: 'web', label: 'web', issuedAt: 1 });
     const logger = logLines
       ? {
           level: 'info',
