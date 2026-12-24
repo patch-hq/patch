@@ -240,6 +240,7 @@ async function startHost(
     settings,
     hostState: hostStateStore,
     providerKeys,
+    untilAnswered: (read) => broker.untilAnswered(read),
     hostId: selfHostId,
     publish: () => publishHost(),
     ...port,
