@@ -1631,6 +1631,15 @@ describe('working indicator', () => {
 
 describe('empty states', () => {
   it('shows the regular chat empty-art state with no messages, not working', () => {
+    // The server has answered the first page of history, and it was empty.
+    useChatStore.setState((s) => ({ answered: { ...s.answered, c1: true } }));
+    const r = renderRN(<ChatDetailScreen />);
+    expect(hasText(r.root, 'No messages yet')).toBe(true);
+  });
+
+  it('shows the empty state for a chat with nothing in it yet when only the feed answered it', () => {
+    // The feed's catch-up answers the first page; the screen never asked, so nothing was "replaying".
+    useChatStore.getState().setReplaying('c1', false);
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'No messages yet')).toBe(true);
   });

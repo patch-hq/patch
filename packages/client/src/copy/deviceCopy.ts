@@ -57,14 +57,21 @@ function readStored<T>(key: string): { value: T; at: number } | undefined {
   }
 }
 
-/** The copy for `key`, one per key however many places ask. `load` is the server's answer; `signal` ends when its ask is replaced or the account leaves. */
-export function deviceCopy<T>(
-  key: string,
+/** What a load owns: the held value, the one ask that may be out, and when to ask again. `drop` ends it. */
+export interface Load<T> extends Omit<DeviceCopy<T>, 'key'> {
+  drop(): void;
+}
+
+/**
+ * One load, whoever keeps it: one ask at a time, replaced by `retry` (the old answer writes nothing), asked
+ * again once when the link returns if its last ask got no answer and something is still showing it.
+ * `stored` is the value already held; `keep` is told each newer good answer.
+ */
+export function createLoad<T>(
   load: (signal: AbortSignal) => Promise<T>,
-): DeviceCopy<T> {
-  const known = registry.get(key);
-  if (known) return known.copy as DeviceCopy<T>;
-  const stored = readStored<T>(key);
+  stored?: { value: T; at: number },
+  keep: (value: T, at: number) => void = () => undefined,
+): Load<T> {
   const api = createStore<Copy<T>>(() => ({
     value: stored?.value,
     at: stored?.at ?? null,
@@ -85,12 +92,12 @@ export function deviceCopy<T>(
     <S>(select: (state: Copy<T>) => S = (state) => state as S) => useStore(api, select),
     api,
   ) as UseBoundStore<StoreApi<Copy<T>>>;
-  const keep = (value: T): void => {
+  const set = (value: T): void => {
     const at = Date.now();
     use.setState({ value, at, error: null });
-    store().set(PREFIX + key, JSON.stringify({ value, at }));
+    keep(value, at);
   };
-  const again = (): void => void (listening > 0 && copy.refresh());
+  const again = (): void => void (listening > 0 && owner.refresh());
   let flight: AbortController | null = null;
   let running: Promise<void> | null = null;
   const start = (): Promise<void> => {
@@ -104,7 +111,7 @@ export function deviceCopy<T>(
     });
     return (running = answer
       .then(
-        (value) => flight === mine && keep(value),
+        (value) => flight === mine && set(value),
         (e: unknown) => {
           if (flight !== mine) return;
           use.setState({ error: (e as Error).message });
@@ -117,23 +124,36 @@ export function deviceCopy<T>(
         use.setState({ since: null });
       }));
   };
-  const copy: DeviceCopy<T> = {
-    key,
+  const owner: Load<T> = {
     use,
-    set: keep,
+    set,
     refresh: () => running ?? start(),
     retry() {
       flight?.abort();
       return start();
     },
+    drop() {
+      flight?.abort();
+      flight = running = null;
+      unanswered.delete(again);
+      use.setState({ value: undefined, at: null, error: null, since: null });
+    },
   };
-  const drop = (): void => {
-    flight?.abort();
-    flight = running = null;
-    unanswered.delete(again);
-    use.setState({ value: undefined, at: null, error: null, since: null });
-  };
-  registry.set(key, { copy: copy as DeviceCopy<never>, drop });
+  return owner;
+}
+
+/** The copy for `key`, one per key however many places ask. `load` is the server's answer; `signal` ends when its ask is replaced or the account leaves. */
+export function deviceCopy<T>(
+  key: string,
+  load: (signal: AbortSignal) => Promise<T>,
+): DeviceCopy<T> {
+  const known = registry.get(key);
+  if (known) return known.copy as DeviceCopy<T>;
+  const owner = createLoad(load, readStored<T>(key), (value, at) =>
+    store().set(PREFIX + key, JSON.stringify({ value, at })),
+  );
+  const copy: DeviceCopy<T> = { key, ...owner };
+  registry.set(key, { copy: copy as DeviceCopy<never>, drop: owner.drop });
   return copy;
 }
 

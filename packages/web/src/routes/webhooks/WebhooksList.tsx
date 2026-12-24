@@ -4,7 +4,9 @@
 
 import { useMemo, useRef, useState, type JSX } from 'react';
 import { ChevronRight, Plus } from 'lucide-react';
+import { combineViews } from '@patch/client';
 import { api } from '../../api/rest.js';
+import { LoadState } from '../../components/LoadState.js';
 import { openRef } from '../../lib/open.js';
 import { useWebhooksView } from '../../stores/webhooksViewStore.js';
 import { EditGroups } from './EditGroups.js';
@@ -16,8 +18,11 @@ import { TickBox } from './TickBox.js';
 import { Tag } from '../../components/Tag.js';
 
 export function WebhooksList(): JSX.Element {
-  const { addresses, loaded, error } = useAddressList();
-  const { groups, error: groupsError } = useGroupList();
+  const addressList = useAddressList();
+  const groupList = useGroupList();
+  const { addresses, loaded } = addressList;
+  const { groups } = groupList;
+  const view = combineViews(addressList.view, groupList.view);
   const group = useWebhooksView((s) => s.group);
   const setGroup = useWebhooksView((s) => s.setGroup);
   const [ticked, setTicked] = useState<string[]>([]);
@@ -45,10 +50,19 @@ export function WebhooksList(): JSX.Element {
     },
   );
 
-  if (error ?? groupsError) {
+  if (!loaded || !groupList.loaded) {
     return (
-      <main className="jl-page wh-page" data-testid="webhooks-error">
-        <p className="route-error">Failed to load webhooks: {(error ?? groupsError)!.message}</p>
+      <main className="jl-page wh-page" data-testid="webhooks-route">
+        <LoadState
+          view={view}
+          failed={{
+            text: `Failed to load webhooks: ${(addressList.error ?? groupList.error)?.message}`,
+          }}
+          onRetry={() => {
+            addressList.retry();
+            groupList.retry();
+          }}
+        />
       </main>
     );
   }
@@ -194,8 +208,7 @@ export function WebhooksList(): JSX.Element {
         </div>
       ) : null}
 
-      {!loaded ? <p className="jl-empty">Loading…</p> : null}
-      {loaded && rows.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="jl-empty" data-testid="wh-empty">
           {addresses.length === 0 ? 'No webhooks' : 'No webhooks in this group'}
         </p>

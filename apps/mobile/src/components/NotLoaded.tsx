@@ -1,33 +1,33 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { usePresenceStore, useLinkDown, type LoadView } from '@patch/client';
+import { waitWords, type LoadView } from '@patch/client';
 import { space, typography, useTheme } from '../lib/theme';
 
 /**
- * What a screen says for something it has never loaded: it opens once the device is back online, it is on
- * its way, it is slow (`view` "slow"), or the server refused it. Slow and refused offer Retry (spec/12 § Loading).
+ * What a screen says for something it has never loaded, from the `view` `loadView` gave it: waiting for the link
+ * (it opens by itself, so no Retry), on its way, slow, or refused. Slow and refused offer Retry (spec/12 § Loading).
  */
 export function NotLoaded({
   error = null,
   view,
+  away = null,
   onRetry,
 }: {
   error?: string | null;
   view?: LoadView;
+  /** A Files host that is away, in words (`useHostAway`): said in place of loading and of the refusal it caused. */
+  away?: string | null;
   onRetry?: () => void;
 }): React.ReactElement {
   const colors = useTheme();
-  const down = useLinkDown();
-  // Only a device with no internet is "offline"; a link that is down with internet is still being tried.
-  const hasInternet = usePresenceStore((s) => s.hasInternet);
-  const offline = down && !hasInternet;
-  const slow = view === 'slow' && !offline;
+  const said = view === 'waiting' ? null : away;
+  const slow = view === 'slow';
   return (
     <View testID="not-loaded" style={{ alignItems: 'center', padding: space.xl, gap: space.md }}>
-      <Text style={{ ...typography.body, color: error ? colors.red : colors.ink3 }}>
-        {error ?? (offline ? "Opens when you're back online" : slow ? 'Still loading' : 'Loading…')}
+      <Text style={{ ...typography.body, color: error && !said ? colors.red : colors.ink3 }}>
+        {said ?? error ?? waitWords(view ?? 'loading')}
       </Text>
-      {onRetry && (slow || error) ? (
+      {onRetry && (slow || error || said) ? (
         <Pressable testID="not-loaded-retry" accessibilityRole="button" onPress={onRetry}>
           <Text style={{ ...typography.body, color: colors.ink, fontWeight: '600' }}>Retry</Text>
         </Pressable>

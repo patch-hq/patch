@@ -182,6 +182,8 @@ export const useChatStore = createAccountStore<ChatState>((set, get) => {
     if (evicted.length === 0) return timelines;
     const kept = { ...timelines };
     for (const id of evicted) delete kept[id];
+    // What the server answered about a transcript leaves memory with it: reopened, it is read again.
+    get().forgetAnswered(evicted);
     return kept;
   }
 
@@ -328,6 +330,8 @@ export const useChatStore = createAccountStore<ChatState>((set, get) => {
         { [chatId]: null },
         {
           timelines: without(s.timelines),
+          answered: without(s.answered),
+          historyError: without(s.historyError),
           providerContext: without(s.providerContext),
           toolRunSummaries: without(s.toolRunSummaries),
           running: without(s.running),

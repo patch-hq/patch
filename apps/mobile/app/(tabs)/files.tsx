@@ -9,6 +9,7 @@ import {
   useChatStore,
   useNavStore,
   useFavourites,
+  useHostAway,
   usePlacesStore,
   usePresenceStore,
 } from '@patch/client';
@@ -48,6 +49,7 @@ export default function FilesTab(): React.ReactElement {
     }
   }, [hostId]);
 
+  const away = useHostAway(hostId ?? '');
   const places = usePlacesStore((s) => (hostId ? s.byHost[hostId] : undefined));
   const home = places?.home ?? null;
   const search = useFileSearch(hostId ?? '', hostId ? home : null, query);
@@ -119,6 +121,14 @@ export default function FilesTab(): React.ReactElement {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}
       >
+        {away ? (
+          <Text
+            testID="files-host-away"
+            style={{ fontFamily: fonts.body, color: colors.ink3, padding: space.lg }}
+          >
+            {away}
+          </Text>
+        ) : null}
         {!hostId ? (
           <Text style={{ fontFamily: fonts.body, color: colors.ink3, padding: space.lg }}>
             No host online

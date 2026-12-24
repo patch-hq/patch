@@ -4,6 +4,7 @@
 // right. Pages compose these and nothing else, so the eleven pages read as one
 // thing.
 
+import { useLoadView, usePreferencesStore, waitWords, type LoadView } from '@patch/client';
 import { createContext, useContext, useState, type JSX, type ReactNode } from 'react';
 
 /** Changing the Settings page is a navigation of the Settings tab; `SettingsRoute` provides it. `null` is the nav list. */
@@ -244,6 +245,48 @@ export function Note({ children, testid }: { children: ReactNode; testid?: strin
     <p className="set-note" data-testid={testid}>
       {children}
     </p>
+  );
+}
+
+/** What a row says for a read with nothing to show: the link, loading, slow or the reason it failed, with a Retry when asking again may help. */
+export function LoadNote({
+  view,
+  failed,
+  onRetry,
+  testid,
+}: {
+  view: LoadView;
+  failed: string;
+  onRetry(): void;
+  testid?: string;
+}): JSX.Element | null {
+  if (view === 'shown') return null;
+  return (
+    <Note testid={testid}>
+      {view === 'failed' ? failed : waitWords(view)}
+      {view === 'failed' || view === 'slow' ? (
+        <>
+          {' '}
+          <button type="button" className="set-link" onClick={onRetry}>
+            Retry
+          </button>
+        </>
+      ) : null}
+    </Note>
+  );
+}
+
+/** `LoadNote` for the account's settings, which every row that reads `shared` or the device list waits on. */
+export function SettingsWait({ testid }: { testid?: string }): JSX.Element | null {
+  const error = usePreferencesStore((s) => s.error);
+  const view = useLoadView({ hasValue: false, pending: error === null, error });
+  return (
+    <LoadNote
+      view={view}
+      failed={`Could not read settings: ${error}`}
+      onRetry={() => void usePreferencesStore.getState().load()}
+      testid={testid}
+    />
   );
 }
 

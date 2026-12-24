@@ -86,7 +86,15 @@ export function JobList({ onOpen }: { onOpen: (jobId?: string) => void }): React
     </Pressable>
   );
 
-  if (loading) return <NotLoaded error={held.error} />;
+  if (loading) {
+    return (
+      <NotLoaded
+        view={held.view}
+        error={held.view === 'failed' ? held.error : null}
+        onRetry={() => void held.retry()}
+      />
+    );
+  }
   if (jobs.length === 0) {
     return (
       <>

@@ -24,32 +24,17 @@ import { useUiStore } from '../../stores/uiStore';
 import { Sheet } from '../ui/Sheet';
 import { SheetHeader } from '../ui/SheetHeader';
 import { promptHref } from '../settings/rows/PromptRow';
-import { problemText } from '@patch/client';
-import { Chips, ErrorLine, GroupLabel, Muted, SettingsButton } from '../settings/ui';
+import { problemText, reworded, useScreenLoad } from '@patch/client';
+import { Chips, ErrorLine, GroupLabel, LoadLine, Muted, SettingsButton } from '../settings/ui';
 import { StateChip, type StateTone } from '../ui/StateChip';
 
-const TONE: Record<'ok' | 'wait' | 'bad', StateTone> = { ok: 'ok', wait: 'quiet', bad: 'bad' };
+/** A read whose refusal is said in the server's words. */
+const said = <T,>(read: Promise<T>): Promise<T> =>
+  read.catch((e: unknown) => {
+    throw reworded(e, problemText(e));
+  });
 
-/** An async read that settles on its value or on the failure, never on a stand-in. */
-function useLoaded<T>(
-  load: () => Promise<T>,
-  deps: readonly unknown[],
-): { data?: T; error?: unknown } {
-  const [state, setState] = React.useState<{ data?: T; error?: unknown }>({});
-  React.useEffect(() => {
-    let live = true;
-    setState({});
-    load().then(
-      (data) => live && setState({ data }),
-      (error: unknown) => live && setState({ error }),
-    );
-    return () => {
-      live = false;
-    };
-    // `deps` stands for what `load` closes over.
-  }, deps);
-  return state;
-}
+const TONE: Record<'ok' | 'wait' | 'bad', StateTone> = { ok: 'ok', wait: 'quiet', bad: 'bad' };
 
 export function ContextSheet(): React.ReactElement | null {
   const target = useUiStore((s) => s.contextSheet);
@@ -75,17 +60,20 @@ function ContextBody({
   // Now, or the capture in force at a record position.
   const [atSeq, setAtSeq] = React.useState<number | undefined>(openedAt);
   React.useEffect(() => setAtSeq(openedAt), [openedAt]);
-  const { data, error } = useLoaded(() => api.chatContext(chatId, atSeq), [chatId, atSeq]);
-
-  if (error !== undefined) {
+  const read = useScreenLoad(`context:${chatId}:${atSeq}`, () =>
+    said(api.chatContext(chatId, atSeq)),
+  );
+  const data = read.value;
+  if (data === undefined) {
     return (
-      <ErrorLine
-        testID="context-error"
-        message={`Context details unavailable: ${problemText(error)}`}
+      <LoadLine
+        view={read.view}
+        testID={read.view === 'failed' ? 'context-error' : 'context-loading'}
+        failed={`Context details unavailable: ${read.error}`}
+        onRetry={() => void read.retry()}
       />
     );
   }
-  if (data === undefined) return <Muted testID="context-loading">Loading</Muted>;
   const { context, captures } = data;
   const sections = context ? groupContext(context.manifest) : [];
   const choices = ['now', ...captures.map((c) => String(c.seq))];
@@ -230,9 +218,18 @@ function BlobText({
   hash: string;
   testID: string;
 }): React.ReactElement {
-  const { data, error } = useLoaded(() => api.chatContextText(chatId, hash), [chatId, hash]);
-  if (error !== undefined)
-    return <ErrorLine testID={`${testID}-error`} message={problemText(error)} />;
-  if (data === undefined) return <Muted>Loading</Muted>;
-  return <Mono testID={testID}>{data}</Mono>;
+  const read = useScreenLoad(`context-text:${chatId}:${hash}`, () =>
+    said(api.chatContextText(chatId, hash)),
+  );
+  if (read.value === undefined) {
+    return (
+      <LoadLine
+        view={read.view}
+        testID={read.view === 'failed' ? `${testID}-error` : undefined}
+        failed={`${read.error}`}
+        onRetry={() => void read.retry()}
+      />
+    );
+  }
+  return <Mono testID={testID}>{read.value}</Mono>;
 }

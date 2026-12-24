@@ -4198,8 +4198,19 @@ describe('ChatRoute regression', () => {
 
   it('renders the empty-state graphic when a known chat has no timeline entries', () => {
     seedChat('c-truly-empty', []);
+    // The server has answered the first page of history, and it was empty.
+    useChatStore.setState((s) => ({ answered: { ...s.answered, 'c-truly-empty': true } }));
     renderChat('c-truly-empty');
     expect(screen.getByTestId('empty-chat')).toBeInTheDocument();
+  });
+
+  it('renders the empty state for a chat that exists with nothing in it yet, when only the feed answered it', () => {
+    seedChat('c-new', []);
+    // The feed's catch-up answers the chat's first page; the screen never asked, so nothing was "replaying".
+    useChatStore.getState().setReplaying('c-new', false);
+    renderChat('c-new');
+    expect(screen.getByTestId('empty-chat')).toBeInTheDocument();
+    expect(screen.queryByTestId('load-loading')).toBeNull();
   });
 
   it('shows the "thinking…" indicator whenever running, hiding it only while a message actively streams', async () => {

@@ -155,7 +155,7 @@ describe('templates', () => {
     const ask = vi.spyOn(api, 'listArtifactTemplates').mockResolvedValue({ templates: [tpl(1)] });
     link(false);
     await show(createElement(Templates));
-    expect(templates).toEqual({ templates: undefined, error: null });
+    expect(templates).toMatchObject({ templates: undefined, error: null, view: 'waiting' });
     link(true);
     await wait(10_000);
     expect(ask).toHaveBeenCalledTimes(2);

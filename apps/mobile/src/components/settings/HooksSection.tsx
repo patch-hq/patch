@@ -2,10 +2,10 @@
 // every configured message hook as a row with its enable switch, an editor
 // opened by row or by Add with the same fields as web, and Save / Delete.
 
-import { usePresenceStore, hostNameOf, projectsCopy } from '@patch/client';
+import { usePresenceStore, hostNameOf, projectsCopy, useScreenLoad } from '@patch/client';
 import React from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
-import type { Hook, HookKind } from '@patch/wire/hooks';
+import type { HookKind } from '@patch/wire/hooks';
 import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest';
 import { useRosterRows } from '../../stores/rosterIndex';
@@ -24,9 +24,9 @@ import { ModelSelect } from './rows/ModelRow';
 import {
   ButtonRow,
   Chips,
-  ErrorLine,
   Field,
   FieldLabel,
+  LoadLine,
   Muted,
   SettingsButton,
   ToggleRow,
@@ -37,27 +37,15 @@ import { confirmDestructive } from '../../lib/dialogs';
 const KINDS: readonly HookKind[] = ['script', 'prompt'];
 
 export function HooksList(): React.ReactElement {
-  const [hooks, setHooks] = React.useState<Hook[] | null>(null);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const list = useScreenLoad('hooks', async () => (await api.listHooks()).hooks);
+  const hooks = list.value ?? null;
   const [editing, setEditing] = React.useState<HookDraft | null>(null);
   const [busy, setBusy] = React.useState(false);
-
-  const load = React.useCallback(async (): Promise<void> => {
-    try {
-      setHooks((await api.listHooks()).hooks);
-      setLoadError(null);
-    } catch (e) {
-      setLoadError((e as Error).message);
-    }
-  }, []);
-  React.useEffect(() => {
-    void load();
-  }, [load]);
 
   const run = async (work: () => Promise<unknown>): Promise<boolean> => {
     try {
       await work();
-      await load();
+      await list.retry();
       return true;
     } catch (e) {
       useUiStore.getState().pushError(errorCopy.failed('save'), { detail: e as Error });
@@ -89,14 +77,13 @@ export function HooksList(): React.ReactElement {
 
   return (
     <SettingsSection title="Message hooks" testID="settings-hooks">
-      {loadError ? (
-        <ErrorLine
-          testID="hooks-error"
-          message={`Could not read hooks: ${loadError}`}
-          onRetry={() => void load()}
+      {hooks === null ? (
+        <LoadLine
+          view={list.view}
+          testID={list.view === 'failed' ? 'hooks-error' : 'hooks-loading'}
+          failed={`Could not read hooks: ${list.error}`}
+          onRetry={() => void list.retry()}
         />
-      ) : hooks === null ? (
-        <Muted testID="hooks-loading">Loading…</Muted>
       ) : hooks.length === 0 && !editing ? (
         <Muted testID="hooks-empty">No hooks configured</Muted>
       ) : null}

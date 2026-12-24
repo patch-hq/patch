@@ -5,46 +5,26 @@ import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
-import type { WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
-import { api } from '../../api/rest';
+import { NotLoaded } from '../NotLoaded';
+import { useWebhooks } from '../../lib/useWebhooks';
 import { groupNames, inGroup } from '../../lib/webhooks';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 
-export function WebhooksList({ reloadKey }: { reloadKey?: unknown }): React.ReactElement {
+export function WebhooksList(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const [addresses, setAddresses] = React.useState<WebhookAddressView[] | null>(null);
-  const [groups, setGroups] = React.useState<WebhookGroupView[]>([]);
-  const [error, setError] = React.useState<string | null>(null);
+  const load = useWebhooks();
   const [group, setGroup] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    let live = true;
-    void Promise.all([api.listAddresses(), api.listWebhookGroups()])
-      .then(([a, g]) => {
-        if (!live) return;
-        setAddresses(a.addresses);
-        setGroups(g.groups);
-        setError(null);
-      })
-      .catch((e: Error) => {
-        if (live) setError(e.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [reloadKey]);
-
-  if (error !== null) {
+  if (load.value === undefined) {
     return (
-      <Text testID="webhooks-error" style={{ color: colors.red, padding: space.lg }}>
-        Failed to load webhooks: {error}
-      </Text>
+      <NotLoaded
+        view={load.view}
+        error={load.view === 'failed' ? `Failed to load webhooks: ${load.error}` : null}
+        onRetry={() => void load.retry()}
+      />
     );
   }
-  if (addresses === null) {
-    return <Text style={{ color: colors.ink3, padding: space.lg }}>Loading…</Text>;
-  }
+  const { addresses, groups } = load.value;
   const rows = inGroup(addresses, group);
   const chip = (id: string | null, label: string): React.ReactElement => {
     const on = id === group;

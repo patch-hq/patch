@@ -1,7 +1,8 @@
-import { fileKey, useBaselineStore, useFilesStore } from '@patch/client';
+import { fileKey, useBaselineStore, useFilesStore, useHostAway, useLoadView } from '@patch/client';
 import { createEditor, languageOf, type Editor } from '@patch/editor';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSaveHotkey } from '../lib/useSaveHotkey.js';
+import { LoadState } from '../components/LoadState.js';
 import { FileStatus } from './FileStatus.js';
 
 export interface FileEditorProps {
@@ -22,6 +23,12 @@ export function FileEditor({ hostId, path, line, focused }: FileEditorProps): JS
   const editor = useRef<Editor | null>(null);
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
   const loaded = file?.content != null;
+  const view = useLoadView({
+    hasValue: loaded,
+    pending: !file || file.loading,
+    error: file?.error ?? null,
+  });
+  const away = useHostAway(hostId);
 
   const seen = useRef(false);
   useEffect(() => {
@@ -89,10 +96,15 @@ export function FileEditor({ hostId, path, line, focused }: FileEditorProps): JS
 
   useSaveHotkey(focused && loaded, () => void files().save(hostId, path), host);
 
-  if (file?.error && !loaded) {
+  if (!loaded) {
     return (
-      <div className="fx-error" role="alert" data-testid="file-error">
-        {file.error}
+      <div className="fx-error" data-testid="file-error">
+        <LoadState
+          view={view}
+          failed={{ text: file?.error ?? '' }}
+          away={away}
+          onRetry={() => void files().open(hostId, path, { mounted: true })}
+        />
       </div>
     );
   }

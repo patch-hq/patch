@@ -19,6 +19,7 @@ import {
   lastAssistantMessage,
   openChat,
   relativeTime,
+  useChatHistoryView,
   useChatRows,
   useChatStore,
   useExperimental,
@@ -37,6 +38,7 @@ import { Markdown } from './Markdown.js';
 import { Composer } from './Composer.js';
 import { DecisionCard, useDecisionSettling, type DeckEntry } from './DecisionCards.js';
 import { HookBlockCard } from './HookBlockCard.js';
+import { LoadState } from './LoadState.js';
 
 export function InboxPage({ ws }: { ws: Connection | null }): JSX.Element {
   const on = useExperimental('experimentalInbox');
@@ -53,13 +55,30 @@ export function InboxPage({ ws }: { ws: Connection | null }): JSX.Element {
 }
 
 /** What the chat left you, in full: its open reports, or else its last message. */
-function Left({ chatId, reports }: { chatId: string; reports: ReportView[] }): JSX.Element {
+function Left({
+  chatId,
+  reports,
+  ws,
+}: {
+  chatId: string;
+  reports: ReportView[];
+  ws: Connection | null;
+}): JSX.Element {
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const message = lastAssistantMessage(timeline);
+  const history = useChatHistoryView(chatId);
   return (
     <div className="msg msg-assistant inbox-message" data-testid="inbox-message">
       {reports.length === 0 && message === null ? (
-        <p className="inbox-loading">{timeline ? 'No message from the agent yet.' : 'Loading…'}</p>
+        history.view === 'shown' ? (
+          <p className="inbox-loading">No message from the agent yet.</p>
+        ) : (
+          <LoadState
+            view={history.view}
+            failed={{ text: history.error ?? '' }}
+            onRetry={() => ws?.requestHistory(chatId, { force: true })}
+          />
+        )
       ) : (
         <div className="msg-content-row">
           <div className="content md">
@@ -194,7 +213,7 @@ function ChatCard({
           <ArrowUpRight size={16} aria-hidden="true" />
         </button>
       </header>
-      <Left chatId={chatId} reports={item.reports} />
+      <Left chatId={chatId} reports={item.reports} ws={ws} />
       {row ? (
         <Reply row={row} ws={ws} autoFocus={autoFocus} onSent={() => onHandled(chatId)} />
       ) : null}
