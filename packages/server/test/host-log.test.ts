@@ -108,14 +108,12 @@ describe('patch.host_log.request', () => {
     });
   });
 
-  it("refuses another host's log, named or through a chat, and reads nothing", async () => {
+  it("reads another host's log, named or through a chat, as its own", async () => {
     const w = world();
     for (const request of [{ host: 'host-b' }, { chatId: 'c2' }]) {
-      const answer = await w.ask(request);
-      expect(answer).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-      expect(answer.error?.message).toContain('needs a person on a surface');
+      expect(await w.ask(request)).toMatchObject({ ok: true, result: { hostId: 'host-b' } });
     }
-    expect(w.asked).toEqual([]);
+    expect(w.asked.every((a) => a.hostId === 'host-b')).toBe(true);
   });
 
   it('refuses an unknown chat, an unknown host and a request naming both or neither', async () => {

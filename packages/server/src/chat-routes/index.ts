@@ -13,6 +13,7 @@ import type { Roster } from '../roster.js';
 import type { ChatState } from '../chat-state.js';
 import type { RefuseAway } from '../host-away-refusal.js';
 import type { RecordStore } from '../record-store.js';
+import type { ReachGate } from '../reach-gate.js';
 import type { ComposerDraftStore } from '../composer-drafts.js';
 import type { DraftAttachmentStore } from '../draft-attachments.js';
 import { hostCalls } from './host-call.js';
@@ -31,6 +32,8 @@ export interface ChatRoutesDeps {
   roster: Roster;
   chatState: ChatState;
   records: RecordStore;
+  /** What an agent may reach: the same answer for a chat on any host. */
+  gate: Pick<ReachGate, 'mayReach'>;
   /** Continue a failed chat: the one gate every surface's Continue goes through (`WsHub.forwardContinue`). */
   continueChat: (chatId: string, surfaceId: string) => Promise<boolean>;
   /** A deleted chat's composer draft and its still-draft attachments go with it. */

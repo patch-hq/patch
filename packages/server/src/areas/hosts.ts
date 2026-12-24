@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { authed, called } from '../http/authed.js';
+import { replyAgentRefused } from '../caller/authority.js';
+import { senderOf } from '../caller/caller.js';
 import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';
 import { registerHostControlRoutes } from '../host-control-routes.js';
@@ -187,9 +189,10 @@ export function buildHostsArea(
   // Relays the `host.update` frame a surface's "Update now" sends; the host installs the newest published build.
   app.post(
     '/api/hosts/update',
-    authed<{ Body: { hostId?: string; force?: boolean } | undefined }>(
-      registry,
-      async (req, reply, auth) => {
+    called<{ Body: { hostId?: string; force?: boolean } | undefined }>(
+      async (req, reply, caller) => {
+        // A person, on a surface or at any host's command line; an agent is refused as its own host refuses it.
+        if (caller.kind === 'agent') return replyAgentRefused(req, reply);
         const hostId = req.body?.hostId;
         if (typeof hostId !== 'string' || hostId.length === 0) return hostIdRequired(reply);
         if (!registry.isRegisteredHost(hostId)) return unknownHost(reply, hostId);
@@ -197,12 +200,12 @@ export function buildHostsArea(
           return reply.code(503).send(refuseAway(hostId));
         }
         const force = req.body?.force === true;
-        hostLink.sendTo(hostId, auth.surfaceId, {
+        hostLink.sendTo(hostId, senderOf(caller), {
           type: 'host.update',
           hostId,
           ...(force ? { force: true } : {}),
         });
-        log.info({ hostId, requestedBy: auth.surfaceId, force }, 'host update requested');
+        log.info({ hostId, requestedBy: senderOf(caller), force }, 'host update requested');
         return reply.code(202).send({ ok: true, hostId });
       },
     ),

@@ -32,7 +32,7 @@ const SERVED_BY_PARAMETER = new Set(['/api/accounts/claude-code']);
 
 /**
  * Paths the CLI sends through a host that no route opens to a host: account
- * actions, and actions on another host. The server answers each with
+ * actions. The server answers each with
  * `needs_person`, which the CLI prints. Listed so that a command which stops
  * working from a host, or starts, is a change someone made on purpose.
  */
@@ -52,14 +52,9 @@ const NEEDS_A_PERSON = [
   '/api/accounts/x/x/disconnect',
   '/api/auth/daemon/join/start',
   '/api/auth/revoke',
-  '/api/folders/add',
-  '/api/folders/remove',
   '/api/hooks/x/disable',
   '/api/hooks/x/enable',
-  '/api/hosts/components/install',
-  '/api/hosts/components/remove',
   '/api/hosts/rename',
-  '/api/hosts/update',
   '/api/providers/keys/x',
   '/api/settings',
 ];

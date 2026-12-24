@@ -2,7 +2,7 @@
 // host tails the account's event stream through the host's link rather than
 // a separately paired credential. The host subscribes on the CLI's behalf and
 // each matching event is sent back to that host until it unsubscribes or its
-// link drops. A host is shown its own chats, and which hosts come and go.
+// link drops. A host is shown every chat of the account, and which hosts come and go.
 //
 // NO FALLBACK: a subscription that cannot be honoured is not silently ignored —
 // the host's link going offline ends it, and the host reports that to the CLI.
@@ -32,8 +32,6 @@ export interface AttachEventsBridgeOptions {
   link: HostLink;
   /** Observe every account event headed for surfaces (WsHub.onBroadcast). */
   onBroadcast: (tap: (event: WireEvent) => void) => () => void;
-  /** The host a chat runs on, for an event that names only the chat. */
-  chatHost: (chatId: string) => string | null;
   logger: Logger;
 }
 
@@ -67,11 +65,7 @@ export function attachEventsRpcBridge(opts: AttachEventsBridgeOptions): () => vo
 
   const detachTap = opts.onBroadcast((event) => {
     if (subs.size === 0 || !RELAYED_EVENT_TYPES.has(event.type)) return;
-    const presence = event.type === 'host.online' || event.type === 'host.offline';
-    const about = event as { hostId?: string; chatId?: string };
-    const owner = about.hostId ?? (about.chatId ? opts.chatHost(about.chatId) : null);
     for (const [hostId, ids] of subs) {
-      if (!presence && owner !== hostId) continue;
       // Never buffer for an offline host: a stream replayed late is wrong.
       if (!link.isOnline(hostId)) continue;
       for (const subscriptionId of ids) {

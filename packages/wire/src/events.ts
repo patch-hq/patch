@@ -10922,6 +10922,8 @@ export const PatchApiRequestEvent = z
     /** Path plus query, starting `/api/`. */
     path: z.string().min(1),
     body: z.unknown().optional(),
+    /** The chat whose agent asked, as its host vouches; absent for a person at the host's command line. */
+    chatId: z.string().min(1).optional(),
   })
   .strict();
 export type PatchApiRequestEvent = z.infer<typeof PatchApiRequestEvent>;

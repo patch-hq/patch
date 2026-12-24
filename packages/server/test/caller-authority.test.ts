@@ -263,7 +263,6 @@ describe('a host through its link', () => {
       ['POST', '/api/devices', 'POST /api/devices', { label: 'x', kind: 'screen' }],
       ['POST', '/api/hooks', 'POST /api/hooks', {}],
       ['DELETE', '/api/hooks/h1', 'DELETE /api/hooks/:id', undefined],
-      ['PUT', '/api/hosts/host-a/files/content', 'PUT /api/hosts/:hostId/files/content', {}],
       ['POST', '/api/jobs', 'POST /api/jobs', {}],
       ['POST', '/api/hosts/rename', 'POST /api/hosts/rename', {}],
       ['DELETE', '/api/memories/m1', 'DELETE /api/memories/:id', undefined],
@@ -399,20 +398,18 @@ describe('a host through its link', () => {
     expect(own.body).toContain(url);
   });
 
-  it("serves a host its own log and refuses another host's", async () => {
-    const other = await rig.bridge('host-a', 'GET', '/api/hosts/host-b/log');
-    expect(other.status).toBe(403);
-    expect(other.body).toEqual(needsPerson('GET /api/hosts/:hostId/log'));
-    const models = await rig.bridge('host-a', 'GET', '/api/models?hostId=host-b');
-    expect(models.body).toEqual(needsPerson('GET /api/models'));
-    const backends = await rig.bridge('host-a', 'GET', '/api/hosts/backends?hostId=host-b');
-    expect(backends.body).toEqual(needsPerson('GET /api/hosts/backends'));
-    const stop = await rig.bridge('host-a', 'POST', '/api/browser-use/host-b/stop');
-    expect(stop.body).toEqual(needsPerson('POST /api/browser-use/:hostId/stop'));
-    // Its own: admitted, and the answer is the host's (it is not connected here).
-    const own = await rig.bridge('host-a', 'GET', '/api/hosts/host-a/log');
-    expect(own.status).not.toBe(403);
-    expect(own.status).not.toBe(401);
+  it("admits a host to another host's log and browser, as to its own", async () => {
+    for (const hostId of ['host-a', 'host-b']) {
+      for (const [method, path] of [
+        ['GET', `/api/hosts/${hostId}/log`],
+        ['POST', `/api/browser-use/${hostId}/stop`],
+      ] as const) {
+        // Admitted, and the answer is the host's (neither is connected here).
+        const res = await rig.bridge('host-a', method, path);
+        expect(res.status, path).not.toBe(403);
+        expect(res.status, path).not.toBe(401);
+      }
+    }
   });
 
   it('answers a request it cannot read, and one from no host', async () => {
@@ -424,54 +421,6 @@ describe('a host through its link', () => {
       null as unknown as string,
     );
     expect(rig.hostLink.sent.length).toBe(before);
-  });
-});
-
-describe('a host changing chats', () => {
-  let rig: Rig;
-  beforeAll(async () => {
-    // Nobody plays the host here, so its answer to a model change is not waited for.
-    rig = await callerRig({ hostAnswerWaitMs: 10 });
-    await rig.host('host-a');
-    await rig.host('host-b');
-  });
-  afterAll(() => rig.close());
-
-  it("changes its own chats and no other host's, unless it is the Manager's host", async () => {
-    await rig.host('host-c');
-    for (const [chatId, hostId] of [
-      ['on-a', 'host-a'],
-      ['on-b', 'host-b'],
-      ['thread_manager', 'host-c'],
-    ]) {
-      await rig.hostLink.emit(
-        { type: 'chat.spawned', hostId, chatId, folder: '/tmp/chat' } as WireEvent,
-        hostId,
-      );
-    }
-    const changes = [
-      ['archive', { archived: true }],
-      ['hide', { hidden: true }],
-      ['pin', { pinned: true }],
-      ['rename', { name: 'New' }],
-      ['move', { hostId: 'host-a', folder: '/tmp/other' }],
-      ['artifacts/archive', { artifactIds: ['a1'], archived: true }],
-    ] as const;
-    /** What reached a host for the chat, of any kind. */
-    const asked = () =>
-      rig.hostLink.sent.filter((s) => (s.event as { chatId?: string }).chatId === 'on-b').length;
-    for (const [action, body] of changes) {
-      const path = `/api/chats/on-b/${action}`;
-      const before = asked();
-      const refused = await rig.bridge('host-a', 'POST', path, body);
-      expect(refused.status, action).toBe(403);
-      expect(asked(), action).toBe(before);
-      for (const hostId of ['host-b', 'host-c']) {
-        const allowed = await rig.bridge(hostId, 'POST', path, body);
-        expect(allowed.status, `${hostId} ${action}`).not.toBe(500);
-        expect(allowed.status, `${hostId} ${action}`).not.toBe(403);
-      }
-    }
   });
 });
 

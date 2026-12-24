@@ -103,6 +103,8 @@ export interface ServerApiCall {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   path: string;
   body?: unknown;
+  /** The chat whose agent asks, which the server holds to the same rules whichever host has the target. */
+  chatId?: string;
 }
 export interface ServerApiAnswer {
   status: number;

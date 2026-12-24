@@ -68,16 +68,24 @@ export async function callerRig(opts: Partial<BuildOptions> = {}) {
     });
     return { authorization: `Bearer ${key}` };
   };
-  /** One `patch.api.request` from a host's link, and the answer sent back to it. */
+  /** One `patch.api.request` from a host's link, and the answer sent back to it. `chatId` is the agent asking, as its host vouches. */
   const bridge = async (
     hostId: string,
     method: string,
     path: string,
     body?: unknown,
+    chatId?: string,
   ): Promise<ApiResponse> => {
     const requestId = `r${++n}`;
     await hostLink.emit(
-      { type: 'patch.api.request', requestId, method, path, body } as WireEvent,
+      {
+        type: 'patch.api.request',
+        requestId,
+        method,
+        path,
+        body,
+        ...(chatId === undefined ? {} : { chatId }),
+      } as WireEvent,
       hostId,
     );
     for (let i = 0; i < 300; i++) {
