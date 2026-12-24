@@ -244,6 +244,29 @@ jobs:
             sleep 15
           done
           exit 1
+      # The native code is most of this job and rarely changes between releases:
+      # ccache reuses an object only when its source, headers, flags and compiler
+      # are the same. A new entry per release, starting from the newest one.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-android-${{ github.sha }}
+          restore-keys: ccache-android-
+      # The NDK is installed afresh each run, so its compiler is known by content,
+      # not by mtime; React Native's precompiled headers need the pch sloppiness.
+      - name: Compile native code through ccache
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq ccache
+          ccache --set-config=cache_dir="$HOME/.cache/ccache"
+          ccache --set-config=max_size=1500M
+          ccache --set-config=base_dir="$GITHUB_WORKSPACE"
+          ccache --set-config=hash_dir=false
+          ccache --set-config=compiler_check=content
+          ccache --set-config=sloppiness=pch_defines,time_macros,include_file_mtime,include_file_ctime
+          ccache --zero-stats
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
       # Gradle will not build a release unsigned, and this job runs dependency
       # code, so it signs with a key made here and thrown away. The sign job
       # replaces the signature with the release key's.
@@ -294,6 +317,7 @@ jobs:
           build_apk main dev.patchhq.app patch android-latest.json
           build_apk voice dev.patchhq.voice patch-voice android-voice-latest.json
           rm -rf "$HOME/.patch-mobile-credentials" apps/mobile/credentials
+          ccache --show-stats
       - uses: actions/upload-artifact@v4
         with:
           name: android
