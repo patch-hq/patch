@@ -42,7 +42,6 @@ function world(overrides: Partial<OutboxPorts> = {}) {
   const sent: ChatInputEvent[] = [];
   const uploads: string[] = [];
   const corrupted: string[] = [];
-  const unwanted: string[] = [];
   const state = { linkUp: true, upload: (f: OutboxFile) => Promise.resolve(ref(f.key)) };
   const make = (): Outbox =>
     new Outbox({
@@ -54,7 +53,6 @@ function world(overrides: Partial<OutboxPorts> = {}) {
       corrupt: (key) => void corrupted.push(key),
       promote: () => Promise.resolve({}),
       sendChange: () => Promise.resolve(),
-      unwanted: (_e, r) => void unwanted.push(r.id),
       upload: (_e, f) => {
         uploads.push(f.key);
         return state.upload(f);
@@ -65,7 +63,7 @@ function world(overrides: Partial<OutboxPorts> = {}) {
       },
       ...overrides,
     });
-  return { make, store, sent, uploads, corrupted, unwanted, state };
+  return { make, store, sent, uploads, corrupted, state };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -185,7 +183,7 @@ describe('outbox', () => {
     box.discard('c1', id);
   });
 
-  it('a file that lands after its turn was discarded is taken off the chat', async () => {
+  it('a file that lands after its turn was discarded brings nothing back', async () => {
     const w = world();
     let land!: () => void;
     w.state.upload = (f) => new Promise((r) => (land = () => r(ref(f.key))));
@@ -194,7 +192,7 @@ describe('outbox', () => {
     box.discard('c1', id);
     land();
     await settle();
-    expect(w.unwanted).toEqual(['a']);
+    expect(w.sent).toEqual([]);
     expect(box.list()).toEqual([]);
   });
 

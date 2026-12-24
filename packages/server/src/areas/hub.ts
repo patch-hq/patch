@@ -108,6 +108,12 @@ export function buildHubArea(
       await Promise.all(chatIds.map((id) => chatState.open(id)));
     },
     hostCritical: (hostId) => hostHealth.critical(hostId),
+    // Its files are the message's now, so none is left on the draft for the next one.
+    accepted: ({ chatId, attachments }) =>
+      drafts.composerAttachments.release(
+        chatId,
+        (attachments ?? []).map((a) => a.id),
+      ),
     userWaiting: (chatId) => notifications.chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => void chatState.recompute(chatId),

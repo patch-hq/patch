@@ -14,7 +14,6 @@ import {
   type OutboxTurn,
 } from '@patch/outbox';
 import { ApiError } from '../rest/request.js';
-import { attachmentsApi } from '../rest/endpoints/attachments.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
 import { changeLanded } from '../changes/landed.js';
 import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
@@ -75,10 +74,6 @@ export const outbox = new Outbox({
         throw asOutboxFailure(e, 'host', false);
       })
       .finally(() => uploadProgress.clear(entry.localId, file.key)),
-  unwanted: (entry, ref) =>
-    void attachmentsApi
-      .detachAttachments(entry.chatId, [ref.id])
-      .catch((e: Error) => console.error('draft attachment release:', e.message)),
   send: (event, entry) => {
     deliveryPlatform().send(event as WireEvent);
     if (entry.interrupt) {

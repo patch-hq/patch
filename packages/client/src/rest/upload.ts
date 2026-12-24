@@ -16,6 +16,8 @@ export type UploadProgress = (fraction: number) => void;
 export interface AttachmentFile extends UploadFile {
   /** The file's own key in its message: sending it again under the same key is the same attachment. */
   key?: string;
+  /** A sent message's file: it never shows on the chat's draft. */
+  forMessage?: boolean;
   model?: UploadFile;
 }
 
@@ -59,11 +61,15 @@ export function uploadAttachmentTo(
 ): Promise<{ ok: true; ref: UploadedAttachment }> {
   const parts = [{ field: 'file', name: file.name, source: file.source }];
   if (file.model) parts.push({ field: 'model', name: file.model.name, source: file.model.source });
+  const fields = {
+    ...(file.key === undefined ? {} : { key: file.key }),
+    ...(file.forMessage ? { for: 'message' } : {}),
+  };
   return holdForHost(
     () =>
       request(path, {
         method: 'POST',
-        form: { ...(file.key === undefined ? {} : { fields: { key: file.key } }), parts },
+        form: { fields, parts },
         timeoutMs: HAND_OVER_TIMEOUT_MS,
         signal,
         ...(progress

@@ -31,11 +31,12 @@ const files: AttachmentFiles<PhoneFile> = {
     ...(file.mimeType.startsWith('image/') ? { preview: file.uri } : {}),
   }),
   releasePreview: () => undefined,
-  upload: async (target, file, signal) => {
+  upload: async (target, file, key, signal) => {
     const up = file.mimeType.startsWith('image/') ? await downscaleImage(file) : file;
+    const sent = { ...attachmentFile(up), key };
     return target.kind === 'chat'
-      ? api.uploadAttachment(target.chatId, attachmentFile(up), signal)
-      : api.uploadNewChatDraftAttachment(target.draftId, attachmentFile(up), signal);
+      ? api.uploadAttachment(target.chatId, sent, signal)
+      : api.uploadNewChatDraftAttachment(target.draftId, sent, signal);
   },
   remove: (target, id) =>
     target.kind === 'chat'

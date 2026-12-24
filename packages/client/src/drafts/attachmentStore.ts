@@ -34,10 +34,14 @@ export interface AttachmentFiles<F> {
   describe(file: F): { name: string; mimeType: string; preview?: string };
   /** A preview `describe` made is no longer shown. */
   releasePreview(url: string): void;
-  /** `signal` ends a wait for the link or the host: nothing wants the file any more. */
+  /**
+   * `key` is the file's own: sent again under it, after an answer was lost, it is the same attachment.
+   * `signal` ends a wait for the link or the host: nothing wants the file any more.
+   */
   upload(
     target: AttachmentTarget,
     file: F,
+    key: string,
     signal: AbortSignal,
   ): Promise<{ ref: DraftAttachmentRef }>;
   remove(target: AttachmentTarget, id: string): Promise<unknown>;
@@ -65,7 +69,8 @@ export const attachmentKindForMime = (mime: string): AttachmentKind =>
   mime.toLowerCase().startsWith('image/') ? 'image' : 'file';
 
 let seq = 0;
-const tempKey = (): string => `local-${Date.now()}-${(seq += 1)}`;
+const tempKey = (): string =>
+  `local-${Date.now()}-${(seq += 1)}-${Math.random().toString(36).slice(2, 8)}`;
 
 export interface AttachmentState<F> {
   byKey: Record<string, DraftAttachment<F>[]>;
@@ -74,7 +79,7 @@ export interface AttachmentState<F> {
   retry(draftKey: string, target: AttachmentTarget, key: string): void;
   /** Remove a chip, deleting it on the server if it uploaded. */
   remove(draftKey: string, target: AttachmentTarget, key: string): void;
-  /** Swap a chip's file in place (markup): same key, uploaded again. */
+  /** Swap a chip's file in place (markup): another file, so another key. */
   replaceFile(draftKey: string, target: AttachmentTarget, key: string, file: F): void;
   /** Drop every entry without deleting server-side bytes: a send took them, and the files now belong to its message. */
   detachAll(draftKey: string): DraftAttachment<F>[];
@@ -148,7 +153,7 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
     ): Promise<Entry> {
       const key = entry.key;
       try {
-        const { ref } = await files.upload(target, file, signal);
+        const { ref } = await files.upload(target, file, key, signal);
         const done: Entry = {
           ...entry,
           key: ref.id,
@@ -247,6 +252,7 @@ export function createAttachmentStore<F>(files: AttachmentFiles<F>) {
         const { previewUrl: _old, ...rest } = held;
         const entry: Entry = {
           ...rest,
+          key: tempKey(),
           file,
           name,
           mimeType,

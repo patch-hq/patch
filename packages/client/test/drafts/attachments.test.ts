@@ -72,7 +72,7 @@ describe('attaching', () => {
 
   it('ends an upload still waiting to go when its chip is removed, replaced or discarded, and says nothing', async () => {
     const signals: AbortSignal[] = [];
-    draftFiles.upload = (_target, _file, signal) => {
+    draftFiles.upload = (_target, _file, _key, signal) => {
       signals.push(signal);
       return new Promise((_resolve, reject) =>
         signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
@@ -86,7 +86,8 @@ describe('attaching', () => {
     store().replaceFile('c', chat, second, png);
     expect(ended()).toEqual([true, true, false]);
     await settle();
-    expect(keys()).toEqual([`${second}:uploading`]);
+    expect(keys().map((k) => k.split(':')[1])).toEqual(['uploading']);
+    expect(store().byKey['c']![0]!.key).not.toBe(second);
     store().discardAll('c', chat);
     await settle();
     expect(ended()).toEqual([true, true, true]);
@@ -104,12 +105,37 @@ describe('attaching', () => {
     expect(keys().map((k) => k.split(':')[1])).toEqual(['uploading', 'uploading']);
   });
 
+  it('forgets an upload that lands after the store was cleared', async () => {
+    const up = held();
+    store().attach('c', chat, [txt]);
+    const key = store().byKey['c']![0]!.key;
+    store()._reset();
+    up.land(ref('late'));
+    await settle();
+    expect(await waitForAttachmentUpload('c', key)).toBeUndefined();
+    expect(keys()).toEqual([]);
+  });
+
+  it('uploads a retried file under the same key', async () => {
+    const sent: string[] = [];
+    draftFiles.upload = async (_target, _file, key) => {
+      sent.push(key);
+      if (sent.length === 1) throw new Error('answer lost');
+      return { ref: ref('srv') };
+    };
+    store().attach('c', chat, [txt]);
+    await settle();
+    store().retry('c', chat, store().byKey['c']![0]!.key);
+    await settle();
+    expect(sent[1]).toBe(sent[0]);
+  });
+
   it('uploads a new-chat draft’s file to the draft', async () => {
     const upload = vi.fn(async () => ({ ref: ref('srv') }));
     draftFiles.upload = upload;
     store().attach('d', draft, [txt]);
     await settle();
-    expect(upload).toHaveBeenCalledWith(draft, txt, expect.any(AbortSignal));
+    expect(upload).toHaveBeenCalledWith(draft, txt, expect.any(String), expect.any(AbortSignal));
   });
 });
 
@@ -200,14 +226,19 @@ describe('a file replaced while it uploads', () => {
     const key = store().byKey['c']![0]!.key;
     const second = held();
     store().replaceFile('c', chat, key, png);
+    const newer = store().byKey['c']![0]!.key;
+    const remove = vi.fn(async () => undefined);
+    draftFiles.remove = remove;
     store().replaceFile('c', chat, 'missing', png);
     expect(toasts.errors.map((e) => e.title)).toEqual([errorCopy.failed('annotate')]);
     first.land(ref('old'));
     await settle();
+    expect(remove).toHaveBeenCalledWith(chat, 'old');
+    expect(keys()).toEqual([`${newer}:uploading`]);
     second.land(ref('new'));
-    expect(await waitForAttachmentUpload('c', key)).toMatchObject({ key: 'new' });
+    expect(await waitForAttachmentUpload('c', newer)).toMatchObject({ key: 'new' });
     await settle();
-    expect(await waitForAttachmentUpload('c', key)).toMatchObject({ key: 'new' });
+    expect(keys()).toEqual(['new:uploaded']);
   });
 });
 

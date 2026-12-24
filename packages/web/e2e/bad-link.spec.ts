@@ -89,6 +89,59 @@ test('a message sent into a dead link is found out, and delivered once, within a
   }
 });
 
+test('a file whose upload answer is lost arrives once, and never comes back to the message box', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const { ctx, page, link } = await newDevice(browser);
+  try {
+    const chatId = 'chat-lost-answer';
+    await stack.harness.daemon.spawner.spawn({
+      folder: stack.harness.folder,
+      prompt: 'hello',
+      chatId,
+    });
+    const open = async (): Promise<void> => {
+      await page.goto(`${stack.appUrl}/app/chats/${chatId}`);
+      await expect(page.getByText('hello', { exact: true }).first()).toBeVisible({
+        timeout: 30_000,
+      });
+    };
+    await open();
+    // The server takes the first upload, but the link goes before its answer; no request to clear the draft lands.
+    let uploads = 0;
+    await page.route('**/api/chats/*/attachment', async (route) => {
+      uploads += 1;
+      if (uploads > 1) return route.continue();
+      await route.fetch();
+      link.down();
+      await route.abort('connectionreset');
+      setTimeout(link.heal, 1000);
+    });
+    await page.route('**/api/chats/*/attachments/detach', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
+    );
+    await page.setInputFiles('[data-testid="composer-file-input"]', {
+      name: 'notes.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('some notes'),
+    });
+    const text = 'read these notes';
+    await send(page, text);
+    await expect.poll(() => reachedHost(text).length, { timeout: 60_000 }).toBe(1);
+    expect(uploads).toBeGreaterThan(1);
+    const [sent] = stack.harness.inputsReceived.filter((i) => i.message === text);
+    expect(sent!.attachments).toHaveLength(1);
+    await expect(page.getByTestId('composer-attachment')).toHaveCount(0);
+    await open();
+    await page.waitForTimeout(1500);
+    await expect(page.getByTestId('composer-attachment')).toHaveCount(0);
+    expect(reachedHost(text)).toHaveLength(1);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('a link with an 8s round trip stays connected for a minute', async ({ browser }) => {
   test.setTimeout(180_000);
   const { ctx, page, link } = await newDevice(browser);
