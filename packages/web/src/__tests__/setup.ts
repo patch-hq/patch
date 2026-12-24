@@ -171,7 +171,7 @@ if (typeof Element.prototype.scrollIntoView !== 'function') {
 beforeEach(async () => {
   const { usePreferencesStore, usePresenceStore } = await import('@patch/client');
   // A test of the app starts with the link up, as the harness does; a test of being offline says so.
-  usePresenceStore.setState({ connection: 'connected' });
+  usePresenceStore.setState({ connection: 'connected', accountId: 'test-account' });
   const { DEFAULT_SHARED_SETTINGS } = await import('@patch/wire');
   usePreferencesStore.setState({
     preferences: {

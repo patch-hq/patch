@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { LIVE_WORDS_STOPPED, errorCopy } from '@patch/wire';
-import { readPieces, readingOf, type Reading } from '@patch/wire/recording-pieces';
+import { readingOf, type Reading } from '@patch/wire/recording-pieces';
 import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
 import { api } from '../../api/rest.js';
 import { appendWords, appendToDraft } from '../../lib/composerDraftText.js';
@@ -22,7 +22,9 @@ import {
 import { openFeatureSetup } from '../../lib/featureSetup.js';
 import { startLocalDictationPreview } from '../../lib/localDictationPreview.js';
 import { ownDictationEngine } from '../../lib/ownDictation.js';
-import { pcm16ToWavBlob, wavBlobToPcm16 } from '../../lib/pcmWav.js';
+import { wavBlobToPcm16 } from '../../lib/pcmWav.js';
+import { recordings } from '../../lib/recordings.js';
+import { transcribeReading } from '../../lib/transcribeReading.js';
 import { smoothLevel } from '../../lib/smoothLevel.js';
 import { useDictationReady } from '../../lib/useDictationReady.js';
 import { TAP_THRESHOLD_MS, sendVoiceNote } from '../../lib/voiceController.js';
@@ -31,8 +33,17 @@ import {
   type VoiceRecording,
   type VoiceRecorderDeps,
 } from '../../lib/voiceRecorder.js';
-import { useChatStore, requirePreferences, insertDictation } from '@patch/client';
-import { useDictationSessionStore } from '../../stores/dictationSessionStore.js';
+import {
+  useChatStore,
+  requirePreferences,
+  insertDictation,
+  startRecordingLog,
+  type RecordingLog,
+} from '@patch/client';
+import {
+  useDictationSessionStore,
+  type DictationTarget,
+} from '../../stores/dictationSessionStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
 
@@ -127,6 +138,7 @@ export function useDictation({
     if (token !== null) useDictationSessionStore.getState().end(token);
   }
   function landWithoutComposer(words: string): void {
+    markLanded();
     const target = useDictationSessionStore.getState().session?.target;
     const lost = (why: string): void =>
       pushError(errorCopy.title('wordsNotKept'), { detail: `${why}: "${words}"` });
@@ -153,7 +165,22 @@ export function useDictation({
   }
   /** A recording the live words did not cover, waiting for its words; null when nothing is kept. */
   const keptRef = useRef<Reading | null>(null);
+  /** The recording on the device, kept as it is made; removed when its words have landed or it is discarded. */
+  const logRef = useRef<{ id: string; log: RecordingLog<DictationTarget> } | null>(null);
+  function markLanded(): void {
+    logRef.current?.log.patch({ landed: true });
+  }
+  function dropRecording(): void {
+    const kept = logRef.current;
+    logRef.current = null;
+    if (!kept) return;
+    void kept.log
+      .end()
+      .then(() => recordings.store.remove(kept.id))
+      .catch((e: Error) => pushError(errorCopy.title('recordingFailed'), { detail: e }));
+  }
   function settle(): void {
+    dropRecording();
     keptRef.current = null;
     setNotice(null);
     setLivePartial('');
@@ -184,7 +211,6 @@ export function useDictation({
           else setNotice(LIVE_WORDS_STOPPED);
         },
       });
-      rec.onPcm((pcm) => previewRef.current?.push(pcm));
     } catch (e) {
       previewRef.current = null;
       const engine = ownDictationEngine(requirePreferences());
@@ -202,6 +228,7 @@ export function useDictation({
     const factory = recorderFactory ?? startRecording;
     recPrepareRef.current = (async () => {
       try {
+        const accountId = recordings.accountId();
         const [rec, previewChatId] = await Promise.all([
           factory().then((r) => {
             // The recorder resolves on the first audio frame: only now is it listening.
@@ -224,6 +251,19 @@ export function useDictation({
           return;
         }
         recordingRef.current = rec;
+        const id = crypto.randomUUID();
+        const target = useDictationSessionStore.getState().session?.target;
+        if (!target) throw new Error('the dictation has no target');
+        const log = startRecordingLog(
+          recordings.store,
+          { id, accountId, startedAt: Date.now(), target, sendAfter: false, landed: false },
+          (e) => pushError(errorCopy.title('recordingFailed'), { detail: e }),
+        );
+        logRef.current = { id, log };
+        rec.onPcm((pcm) => {
+          log.write(pcm);
+          previewRef.current?.push(pcm);
+        });
         rec.onLevel(feedMicLevel);
         startLivePreview(rec, gen, previewChatId);
       } catch (e) {
@@ -238,6 +278,7 @@ export function useDictation({
   }
 
   function land(transcript: string): void {
+    markLanded();
     const t = transcript.trim();
     if (!mountedRef.current) {
       sendAfterDictationRef.current = false;
@@ -287,10 +328,7 @@ export function useDictation({
     }
     let transcript: string;
     try {
-      transcript = await readPieces(reading, async (pcm) => {
-        const read = await api.voiceTranscribe({ name: 'voice.wav', source: pcm16ToWavBlob(pcm) });
-        return read.transcript.trim();
-      });
+      transcript = await transcribeReading(reading);
     } catch (e) {
       if (keptRef.current !== reading) return;
       if (token !== null) {

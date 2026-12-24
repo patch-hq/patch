@@ -91,8 +91,10 @@ import {
   restoreHostsFromCopy,
   useLink,
   listedRows,
+  usePresenceStore,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
+import { resumeRecordings } from './lib/resumeRecordings.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
 import { useSelectionStore } from './stores/selectionStore.js';
 import { stepVisibleChat } from './lib/chatGroups.js';
@@ -244,6 +246,15 @@ export function AppShell(): JSX.Element {
   useEffect(() => {
     restoreHostsFromCopy();
   }, []);
+
+  // A recording left on the device (the page was closed or crashed mid-dictation) is taken up once the account is known.
+  const accountId = usePresenceStore((s) => s.accountId);
+  useEffect(() => {
+    if (accountId === null) return;
+    resumeRecordings().catch((e: Error) =>
+      useUiStore.getState().pushError(errorCopy.title('recordingFailed'), { detail: e }),
+    );
+  }, [accountId]);
 
   // Open the WS once.
   useEffect(() => {
