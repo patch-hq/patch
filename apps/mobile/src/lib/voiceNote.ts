@@ -226,7 +226,7 @@ export async function endVoiceNote(send: boolean): Promise<void> {
       name: 'voice-note.m4a',
       source: { uri, mimeType: 'audio/m4a' },
     });
-    console.log(`[patch-voice] note transcribed + turn submitted: "${transcript}"`);
+    console.log(`[patch-voice] note transcribed + turn submitted`);
     // Echo the transcribed turn into the chat timeline. The host streams back
     // ONLY the assistant reply — never a live echo of the user's own input — so
     // without this the user never sees what they said (the transcript vanished

@@ -16,6 +16,7 @@ export function DictationWave({
   onClear,
   clearLabel,
   since,
+  notice,
 }: {
   busy: boolean;
   listening: boolean;
@@ -24,6 +25,8 @@ export function DictationWave({
   clearLabel: string;
   /** When the dictation began, if it began before this line was drawn (another composer started it). */
   since?: number | undefined;
+  /** Why the live words have stopped while the recording goes on. */
+  notice?: string | null | undefined;
 }): React.ReactElement {
   const colors = useTheme();
   const [drawnAt] = React.useState(() => Date.now());
@@ -62,6 +65,15 @@ export function DictationWave({
             {formatElapsed(now - startedAt)}
           </Text>
           <Waveform active={listening} color={colors.red} />
+          {notice ? (
+            <Text
+              testID="dictation-notice"
+              numberOfLines={1}
+              style={{ color: colors.red, fontSize: textMin, flex: 1 }}
+            >
+              {notice}
+            </Text>
+          ) : null}
         </View>
       )}
       {onClear ? (

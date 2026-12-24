@@ -114,101 +114,60 @@ describe('stream engine (Deepgram)', () => {
     expect(sentJson(ws).at(-1)).toMatchObject({ type: 'audio.session_end', reason: 'cancelled' });
   });
 
-  it('a transcript that never arrives keeps the words already shown, and says why', async () => {
+  it('a transcript that never arrives is not trusted: the recording is read instead', async () => {
     vi.useFakeTimers();
     try {
       const { handle, ws } = await start();
-      speak(200);
+      speak(400);
       ws.emitOpen();
       ws.emitMessage(
         encodeAudio({ type: 'audio.transcript_partial', sessionId: 'sess-1', text: 'buy oat' }),
       );
+      voiceTranscribeMock.mockResolvedValue({ ok: true, transcript: 'buy oat milk' });
       const done = handle.finish(true);
       await flush();
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(await done).toMatchObject({ kind: 'partial', text: 'buy oat' });
+      expect(await done).toEqual({ kind: 'text', text: 'buy oat milk' });
+      expect(voiceTranscribeMock).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('a server restart (4503) mid-dictation redials and replays the audio — no error, no lost words', async () => {
+  it('a dropped connection is not redialled: the live words stop, once, and the recording goes on', async () => {
     vi.useFakeTimers();
     try {
       const { handle, onError, ws } = await start();
       ws.emitOpen();
-      speak(200);
-      ws.emitClose(4503, 'server restarting into 1.1.1160');
-      expect(onError).not.toHaveBeenCalled();
-      speak(80); // spoken while the socket is down
-      await vi.advanceTimersByTimeAsync(1_100);
-      const ws2 = FakeWebSocket.instances[1]!;
-      expect(ws2).toBeDefined();
-      ws2.emitOpen();
-      const types = sentJson(ws2).map((m) => m.type);
-      expect(types[0]).toBe('audio.session_start');
-      // 200ms + 80ms of 40ms frames, all replayed
-      expect(types.filter((t) => t === 'audio.pcm16')).toHaveLength(7);
-      const done = handle.finish(true);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(sentJson(ws2).some((m) => m.type === 'audio.dictation_finish')).toBe(true);
-      ws2.emitMessage(
-        encodeAudio({ type: 'audio.transcript_final', sessionId: 'sess-1', text: 'all of it' }),
-      );
-      expect(await done).toEqual({ kind: 'text', text: 'all of it' });
-      expect(onError).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('a dropped connection (the network aborting it) redials too — the phone drops sockets all the time', async () => {
-    vi.useFakeTimers();
-    try {
-      const { onError, ws } = await start();
-      ws.emitOpen();
-      speak(120);
+      speak(400);
       ws.emitError();
-      ws.emitClose(1006, 'Software caused connection abort');
-      await vi.advanceTimersByTimeAsync(1_100);
-      const ws2 = FakeWebSocket.instances[1]!;
-      ws2.emitOpen();
-      expect(sentJson(ws2).filter((m) => m.type === 'audio.pcm16')).toHaveLength(3);
+      ws.emitClose(4503, 'server restarting');
+      speak(400); // spoken while the socket is down
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(FakeWebSocket.instances).toHaveLength(1);
       expect(onError).not.toHaveBeenCalled();
+      voiceTranscribeMock.mockResolvedValue({ ok: true, transcript: 'all of it' });
+      expect(await handle.finish(true)).toEqual({ kind: 'text', text: 'all of it' });
+      expect(sentJson(ws).some((m) => m.type === 'audio.dictation_finish')).toBe(false);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('a socket that never opened is a dictation that could not start, said at once', async () => {
-    const { onError, ws } = await start();
+  it('a socket that never opened loses the live words at once; the dictation is not failed', async () => {
+    const { handle, onError, ws } = await start();
+    speak(400);
     ws.emitClose(1006, 'connection refused');
     await flush();
-    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+    voiceTranscribeMock.mockResolvedValue({ ok: true, transcript: 'quiet' });
+    expect(await handle.finish(true)).toEqual({ kind: 'text', text: 'quiet' });
     expect(FakeWebSocket.instances).toHaveLength(1);
-  });
-
-  it('keeps redialing through a down server, then fails loudly once the window passes', async () => {
-    vi.useFakeTimers();
-    try {
-      const { onError, ws } = await start();
-      ws.emitOpen();
-      speak(80);
-      voiceTokenMock.mockRejectedValue(new Error('HTTP 502'));
-      ws.emitClose(4503, 'server restarting');
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(onError).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(25_000);
-      expect(onError).toHaveBeenCalledTimes(1);
-      expect(onError.mock.calls[0]![0]).toMatch(/lost its connection and could not reconnect/);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('a finish before the socket opened is sent as soon as it does', async () => {
     const { handle, ws } = await start();
-    speak(200);
+    speak(400);
     const done = handle.finish(true);
     await flush();
     ws.emitOpen();
@@ -220,7 +179,7 @@ describe('stream engine (Deepgram)', () => {
     expect(await done).toEqual({ kind: 'text', text: 'quick' });
   });
 
-  it('Deepgram failing is the dictation failing, said through onError', async () => {
+  it('Deepgram failing stops the live words, it does not fail the dictation', async () => {
     const { onError, ws } = await start();
     ws.emitOpen();
     ws.emitMessage(
@@ -232,13 +191,8 @@ describe('stream engine (Deepgram)', () => {
       }),
     );
     await flush();
-    expect(onError).toHaveBeenCalledWith(
-      expect.objectContaining({
-        code: 'deepgram_unavailable',
-        message: 'Live dictation failed: HTTP 401',
-      }),
-    );
-    expect(stopMicCaptureMock).toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+    expect(stopMicCaptureMock).not.toHaveBeenCalled();
   });
 
   it('a failed tidy-up is only a warning: the dictation carries on', async () => {

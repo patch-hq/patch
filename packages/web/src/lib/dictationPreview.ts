@@ -24,8 +24,11 @@
 // make the host run `finalizeNote` and fire an agent turn, and dictation
 // never auto-sends — the composer decides that.
 
-import { rawOf, type VoiceFailure } from '@patch/wire';
+import { DICTATION_STREAM_LOST, rawOf, type VoiceFailure } from '@patch/wire';
 import { openAudioSession, type AudioSession } from './audioSession.js';
+
+/** The host refused or could not run the stream for a reason the recording cannot be read around (no key, out of credits). */
+export class PreviewRefused extends Error {}
 
 export interface DictationPreview {
   /** Feed one frame of 16 kHz PCM16 from the recording already in progress. */
@@ -56,7 +59,7 @@ export interface DictationPreviewCallbacks {
    * the final transcript will still land; this exists so the failure is seen
    * rather than read as "no partials arrived".
    */
-  onPreviewError(message: string): void;
+  onPreviewError(message: string, refused?: boolean): void;
 }
 
 /** Test seam: substitute the session opener. */
@@ -78,17 +81,32 @@ export function startDictationPreview(
   let finishing: { resolve(text: string): void; reject(err: Error): void } | null = null;
   let finishAsked = false;
   let lastError: string | null = null;
+  let refused = false;
 
-  function report(message: string): void {
+  function report(message: string, isRefusal = false): void {
     // Logged as well as surfaced: the surfaced copy is what the user sees,
     // the log is what a later diagnosis reads.
     console.error(`[patch-voice] live dictation preview: ${message}`);
+    if (lastError !== null) return;
     lastError = message;
+    refused = isRefusal;
+    pending.length = 0;
     if (finishing) {
-      finishing.reject(new Error(message));
+      finishing.reject(failure());
       return;
     }
-    callbacks.onPreviewError(message);
+    callbacks.onPreviewError(message, isRefusal);
+  }
+
+  const failure = (): Error => (refused ? new PreviewRefused(lastError!) : new Error(lastError!));
+
+  function send(pcm: Int16Array): void {
+    if (lastError !== null) return;
+    try {
+      session!.sendPcm(pcm);
+    } catch (e) {
+      report((e as Error).message);
+    }
   }
 
   void (async () => {
@@ -113,11 +131,11 @@ export function startDictationPreview(
             if (!stopped) report(message);
           },
           onHostError: (f: VoiceFailure) => {
-            if (!stopped) report(rawOf(f));
+            if (!stopped) report(rawOf(f), !DICTATION_STREAM_LOST.has(f.code));
           },
           onClose: () => {
-            if (finishing)
-              finishing.reject(new Error('the live dictation closed before it finished'));
+            if (!stopped && lastError === null)
+              report('the live dictation closed before it finished');
           },
         },
       });
@@ -126,8 +144,8 @@ export function startDictationPreview(
         return;
       }
       session = s;
-      for (const pcm of pending.splice(0)) s.sendPcm(pcm);
-      if (finishAsked) s.finishDictation();
+      for (const pcm of pending.splice(0)) send(pcm);
+      if (finishAsked && lastError === null) s.finishDictation();
     } catch (e) {
       if (!stopped) report((e as Error).message);
     }
@@ -135,13 +153,13 @@ export function startDictationPreview(
 
   return {
     push(pcm: Int16Array): void {
-      if (stopped) return;
-      if (session) session.sendPcm(pcm);
+      if (stopped || lastError !== null) return;
+      if (session) send(pcm);
       else pending.push(pcm);
     },
     finish(): Promise<string> {
       if (stopped) return Promise.reject(new Error('the live dictation was already closed'));
-      if (lastError !== null) return Promise.reject(new Error(lastError));
+      if (lastError !== null) return Promise.reject(failure());
       return new Promise<string>((resolve, reject) => {
         const timer = setTimeout(
           () => reject(new Error('the live dictation did not finish in time')),

@@ -77,15 +77,18 @@ function errorFields(parsed: unknown, status: number): { code: string; detail: s
   return { code, detail };
 }
 
+/** Codes whose detail is the host's own complete sentence. */
+const WHOLE_SENTENCE: ReadonlySet<string> = new Set([
+  'voice_key_missing',
+  'transcription_failed',
+  'unsupported_format',
+  'manager_home',
+  'manager_folder',
+]);
+
 function errorMessageFrom(parsed: unknown, status: number): string {
   const { code, detail } = errorFields(parsed, status);
-  // These carry the host's own complete sentence.
-  if (
-    (code === 'voice_key_missing' || code === 'manager_home' || code === 'manager_folder') &&
-    detail
-  ) {
-    return detail;
-  }
+  if (detail && WHOLE_SENTENCE.has(code)) return detail;
   return detail ? `${code}: ${detail}` : code;
 }
 
