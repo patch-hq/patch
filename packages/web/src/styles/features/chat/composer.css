@@ -1025,7 +1025,7 @@ select.permission-mode.is-pending {
   }
 }
 .composer-dict-notice {
-  padding: 4px 12px;
-  font-size: 12px;
+  padding: var(--space-xs) var(--space-sm);
+  font-size: var(--text-min);
   color: var(--danger);
 }
