@@ -93,6 +93,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', (l) => 
   fs.appendFileSync(dir + '/log', process.pid + ' ' + r.cmd + '\\n');
   if (r.cmd === 'show' && fs.existsSync(dir + '/fail-show'))
     return out({ id: r.id, ok: false, code: 'screen_error', message: 'cannot listen for input' });
+  if (r.cmd === 'show' && r.banner === null && fs.existsSync(dir + '/fail-clear')) process.exit(1);
   if (r.cmd === 'emit') out({ event: 'hand-back' });
   if (r.cmd === 'person-seen') return out({ id: r.id, ok: true, result: { at: null } });
   out({ id: r.id, ok: true, result: {} });
@@ -152,6 +153,16 @@ describe('the helper process', () => {
     await helper.show(banner);
     await helper.show(null);
     helper.restart();
+    await helper.call('probe');
+    expect(log().map(([, cmd]) => cmd)).toEqual(['show', 'show', 'probe']);
+    helper.close();
+  });
+
+  it('does not put back a session whose clear failed', async () => {
+    const helper = setup();
+    await helper.show(banner);
+    writeFileSync(join(dir, 'fail-clear'), '');
+    await expect(helper.show(null)).rejects.toThrow('exited');
     await helper.call('probe');
     expect(log().map(([, cmd]) => cmd)).toEqual(['show', 'show', 'probe']);
     helper.close();

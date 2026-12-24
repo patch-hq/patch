@@ -17,7 +17,7 @@ import type {
 } from './driver.js';
 import { ScreenGate } from './gate.js';
 import { ScreenReach } from './reach.js';
-import { realClock, ScreenSession, type Clock } from './session.js';
+import { realClock, ScreenSession, type Clock, type StoppedChats } from './session.js';
 
 export { SCREEN_CONTROL_TOOL, IDLE_FOR_MS } from './gate.js';
 export { PERMISSION_WAIT_MS } from './reach.js';
@@ -40,6 +40,8 @@ export interface ScreenServiceDeps {
   chatName: (chatId: string) => string;
   /** The chat's screen session changed: say so on its `chat.state`. */
   sessionChanged: (chatId: string) => void;
+  /** The chats Stop keeps off the screen. */
+  stopped: StoppedChats;
   clock?: Clock;
   /** Tests shorten the wait for a system permission. */
   permissionWaitMs?: number;
@@ -88,6 +90,7 @@ export class ScreenService {
         deps.sessionChanged(chatId);
       },
       tookOver: (chatId) => this.gate.revoke(chatId),
+      stopped: deps.stopped,
     });
   }
 

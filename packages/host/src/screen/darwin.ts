@@ -241,7 +241,9 @@ export function startHelper(path: string, logger: Logger): Helper {
         await c.restored;
         if (!fresh) await send(c, 'show', { banner });
       } catch (err) {
-        shown = before;
+        // A clear that failed stays cleared, and so does one that came after this banner: the next
+        // helper must not draw a session that has ended.
+        if (banner !== null && shown === banner) shown = before;
         throw err;
       }
     },

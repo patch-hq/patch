@@ -1211,8 +1211,9 @@ none works it out for itself.
 - It begins with a chat's first gated `patch_screen_*` call and covers the time
   between calls. `patch_screen_status` does not begin one.
 - It ends when the chat comes to rest, when Stop is pressed, when the host is
-  set to Disabled, or 2 minutes after the last screen call finished while the
-  agent has control.
+  set to Disabled, or 2 minutes after the last screen call finished or the
+  person handed back, while the agent has control. A first call that fails
+  before the banner is up leaves no session.
 - Another chat's call waits for the session to end, in order, up to 10 minutes,
   then fails `screen_busy` naming the chat that has it.
 - While a call waits on a system permission the session carries it as
@@ -1245,7 +1246,7 @@ does Take over in the chat or on the phone.
 Stop ends the session. An action or wait in progress fails `screen_stopped`,
 and every `patch_screen_*` call of that chat but `_status` fails the same way
 until a person next sends that chat a message; a message from an agent, a job or
-a wake does not lift it. Stop from the banner or the chat affects that chat's
+a wake does not lift it, nor does restarting the host. Stop from the banner or the chat affects that chat's
 screen use only. Stop in Settings → Computer use is host-wide: the session and
 every agent browser.
 
