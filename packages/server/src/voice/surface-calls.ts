@@ -74,9 +74,14 @@ export class SurfaceCalls {
   endDirect(surfaceId: string, chatId: string, callId?: string): boolean {
     const held =
       this.heldOn(surfaceId, chatId, callId, Infinity) ?? this.recordFor(surfaceId, chatId, callId);
-    for (const [key, h] of this.direct) if (h === held) this.direct.delete(key);
+    if (held === undefined) return false;
+    // A start that arrived after the move holds the same call a second time.
+    for (const [key, h] of this.direct) {
+      const same = h.surfaceId === surfaceId && h.callId === held.callId;
+      if (same) this.direct.delete(key);
+    }
     this.changed(surfaceId);
-    return held !== undefined;
+    return true;
   }
 
   /** `POST /api/voice/token`: an audio session is about to open on `chatId`. */

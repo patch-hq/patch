@@ -69,4 +69,14 @@ describe('a direct call held by a surface that may only make calls', () => {
     expect([...calls.chatsHeldBy('phone')]).toEqual([]);
     expect(calls.endDirect('phone', 'a', 'call-1')).toBe(false);
   });
+
+  it.each(['a', 'b'])('an end naming %s also lets go of a start that came after the move', (on) => {
+    const { calls } = moved();
+    calls.startDirect('phone', 'a', 'call-1');
+    calls.startDirect('phone', 'c', 'call-2');
+    calls.startDirect('desk', 'a', 'call-1');
+    expect(calls.endDirect('phone', on, 'call-1')).toBe(true);
+    expect([...calls.chatsHeldBy('phone')]).toEqual(['c']);
+    expect([...calls.chatsHeldBy('desk')]).toEqual(['a']);
+  });
 });
