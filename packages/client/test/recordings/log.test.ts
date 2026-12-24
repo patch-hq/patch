@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BLOCK_SAMPLES, startRecordingLog } from '../../src/recordings/log.js';
+import {
+  BLOCK_SAMPLES,
+  bytesToSamples,
+  samplesToBytes,
+  startRecordingLog,
+} from '../../src/recordings/log.js';
 import { memoryRecordingStore } from '../../src/testing/recordingStore.js';
 
 const meta = (id: string, accountId = 'a1') => ({
@@ -78,5 +83,15 @@ describe('a recording written to the device as it is made', () => {
     await log.end();
     expect(onFail).toHaveBeenCalledTimes(1);
     expect(onFail.mock.calls[0]![0].message).toBe('no space left on device');
+  });
+});
+
+describe('a clip kept as samples', () => {
+  it('comes back byte for byte, whether its length is odd or even', () => {
+    for (const bytes of [Uint8Array.of(1, 2, 3, 4), Uint8Array.of(9, 8, 7), new Uint8Array(0)]) {
+      const samples = bytesToSamples(bytes);
+      expect(samples.length).toBe(Math.ceil(bytes.length / 2));
+      expect([...samplesToBytes(samples, bytes.length)]).toEqual([...bytes]);
+    }
   });
 });
