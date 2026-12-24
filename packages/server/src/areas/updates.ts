@@ -3,7 +3,7 @@ import { authed } from '../http/authed.js';
 import { readChannel, writeChannel } from '../release-channel.js';
 import { readAvailableRelease } from '../release-mirror.js';
 import { isNewer } from '../self-update.js';
-import { MIN_SURFACE_PROTOCOL, WIRE_PROTOCOL_VERSION } from '@patch/wire';
+import { type AuthOkHost, MIN_SURFACE_PROTOCOL, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { GIT_SHA, SERVER_SHA, VERSION } from '../version.js';
 import { describeWebBundle, type WebBundleManifest } from '../web-bundle.js';
 import { buildVersionReport, readPublishedArtifact, readWebLayer } from '../version-report.js';
@@ -13,6 +13,7 @@ import type { DownloadsArea } from './downloads.js';
 import type { WebArea } from './web.js';
 
 const UPDATE_ALL_CHECK_MS = 30_000;
+const UPDATE_ALL_SURFACE_ID = 'update-all';
 
 /** What every layer of Patch is running and where they disagree, and the controls that move them all to the newest release. */
 export function buildUpdatesArea(
@@ -55,13 +56,23 @@ export function buildUpdatesArea(
       .send({ ...manifest, autoUpdate: updateControl.isAutoUpdate() });
   });
 
+  const hostsBehind = (): AuthOkHost[] =>
+    hub.hosts().filter((h) => h.online && h.host && isNewer(VERSION, h.host.hostVersion));
+  const tellToUpdate = (hosts: AuthOkHost[]): void => {
+    for (const { hostId } of hosts) {
+      hostLink.sendTo(hostId, UPDATE_ALL_SURFACE_ID, { type: 'host.update', hostId });
+    }
+  };
+
   // The server, then every host, move to the newest release whatever the
-  // auto-update switch says. The hold returns once all are on it.
+  // auto-update switch says. The hold returns once each is on it or has said it cannot be.
   app.post(
     '/api/update-all',
     authed(registry, async (_req, reply) => {
       log.info({ running: VERSION }, 'update everything requested');
       updateControl.requestUpdateAll();
+      // Asking again is also what retries a host whose update failed.
+      tellToUpdate(hostsBehind());
       return reply.code(202).send({ ok: true });
     }),
   );
@@ -69,11 +80,15 @@ export function buildUpdatesArea(
     if (!updateControl.updateAllPending()) return;
     const available = readAvailableRelease(downloads.dir)?.version ?? null;
     if (available && isNewer(available, VERSION)) return;
-    const behind = hub
-      .hosts()
-      .filter((h) => h.online && h.host?.hostVersion && h.host.hostVersion !== VERSION);
-    if (behind.length > 0) return;
-    log.info({ version: VERSION }, 'update everything finished: server and hosts are in step');
+    const waiting = hostsBehind().filter((h) => h.host?.updateRefused === undefined);
+    if (waiting.length > 0) {
+      tellToUpdate(waiting);
+      return;
+    }
+    log.info(
+      { version: VERSION, failed: hostsBehind().map((h) => h.hostId) },
+      'update everything finished',
+    );
     updateControl.clearUpdateAll();
   }, UPDATE_ALL_CHECK_MS);
   updateAllDone.unref();
