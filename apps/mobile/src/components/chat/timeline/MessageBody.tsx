@@ -122,7 +122,12 @@ export function MessageBody({
         isUser ? (
           <UserMarkdown chatId={chatId} content={entry.content ?? ''} color={colors.ink} />
         ) : (
-          <ChatMarkdown content={entry.content ?? ''} color={colors.ink} selectable={false} />
+          <ChatMarkdown
+            content={entry.content ?? ''}
+            color={colors.ink}
+            selectable={false}
+            streaming={entry.streaming === true}
+          />
         )
       ) : null}
       {entry.localAttachments && entry.localAttachments.length > 0 ? (
