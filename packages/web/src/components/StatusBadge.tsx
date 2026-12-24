@@ -33,6 +33,7 @@ import { useEffect, useState, type JSX } from 'react';
 import {
   Bot,
   Circle,
+  Ellipsis,
   Clock,
   Hourglass,
   KeyRound,
@@ -52,6 +53,7 @@ const BADGE_TITLE: Record<DisplayBadge, string> = {
   errored: 'Failed',
   signin: 'Waiting for sign-in',
   paused: 'Paused until reset',
+  waiting: 'Waiting',
   away: 'Host away',
   agents: 'Agents running',
   background: 'Background job running',
@@ -67,7 +69,7 @@ export function StatusBadge({
   statusKind,
 }: {
   badge: DisplayBadge;
-  /** Which away state the server's status is (offline, updating, waiting): picks the glyph. */
+  /** Which away state the server's status is (offline, updating): picks the glyph. */
   statusKind?: ChatStatusLabelKind | null;
   /**
    * Meaningful for `errored`, `paused` and `away` — the tooltip says why (the
@@ -144,11 +146,10 @@ export function StatusBadge({
   const drawn: Partial<Record<DisplayBadge, JSX.Element>> = {
     signin: <KeyRound size={13} strokeWidth={2.25} aria-hidden />,
     paused: <Hourglass size={13} strokeWidth={2.25} aria-hidden />,
+    waiting: <Ellipsis size={14} strokeWidth={4} aria-hidden />,
     away:
       statusKind === 'updating' ? (
         <RefreshCw size={13} strokeWidth={2.25} aria-hidden />
-      ) : statusKind === 'waiting' ? (
-        <Clock size={13} strokeWidth={2.25} aria-hidden />
       ) : (
         <Unplug size={13} strokeWidth={2.25} aria-hidden />
       ),

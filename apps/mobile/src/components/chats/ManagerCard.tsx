@@ -23,6 +23,7 @@ const MANAGER_STATUS: Record<DisplayBadge, string> = {
   errored: 'Failed',
   signin: 'Needs sign-in',
   paused: 'Paused',
+  waiting: 'Waiting',
   away: 'Host away',
   done: 'New reply',
   agents: 'Agents running',

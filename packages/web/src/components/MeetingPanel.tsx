@@ -1427,6 +1427,7 @@ const AGENT_STATE_LABEL: Record<DisplayBadge, string> = {
   errored: 'Failed',
   signin: 'Needs sign-in',
   paused: 'Paused',
+  waiting: 'Waiting',
   away: 'Host away',
   done: 'Done',
   agents: 'Working…',

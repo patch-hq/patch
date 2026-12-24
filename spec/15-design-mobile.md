@@ -92,6 +92,7 @@ Same badge system as web (see `14-design-web.md` § Status badges), drawn from t
 - `done` (unread) — accent dot with thick accent target ring.
 - `background` — a static (non-spinning) terminal glyph in muted grey — no turn is in flight, but a background command or sub-agent the chat launched is still running.
 - `monitoring` — a static clock glyph in the same muted grey — no turn is in flight; the agent has a self-wake armed and will check back on its own.
+- `waiting` — three static dots in the same muted grey — no turn is in flight; the chat's goal is waiting on something outside the chat.
 - `read` — small grey ✓ tick; row name/preview subtly greyed.
 
 ### View row

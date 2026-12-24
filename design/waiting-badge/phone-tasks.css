@@ -1,0 +1,99 @@
+/* Tasks view on the phone. Sizes from the app's theme: space 4/8/12/16/24,
+   radii 6/10/16, rowTitle 16/22 medium, meta 14/18, sectionHeader 14/20 bold. */
+.screen { position: relative; }
+.m-top { display: flex; align-items: center; justify-content: space-between; padding: 22px 16px 8px; }
+.m-top .brand { font: italic 500 32px/1 Fraunces, Georgia, serif; color: var(--leaf); position: relative; }
+.m-top .brand i { position: absolute; right: -10px; top: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--leaf); }
+.m-search { color: var(--ink); }
+.m-pickers { display: flex; gap: 12px; padding: 0 16px 8px; }
+.m-pick { display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 140px;
+  padding: 8px 12px; border: 1px solid var(--divider); border-radius: 10px; background: var(--paper-raised); font-size: 15px; }
+.m-list { flex: 1; overflow-y: auto; padding-bottom: 96px; }
+
+.m-head { display: flex; align-items: center; gap: 8px; padding: 16px 16px 8px; font: 700 14px/20px Inter, system-ui, sans-serif;
+  color: var(--ink3); }
+.m-head .m-hcount { color: var(--ink-faint); font-weight: 400; }
+.m-head .m-hadd { margin-left: auto; color: var(--ink3); display: inline-grid; }
+
+/* A task line: the tick, the name, then its chats as the usual row cards, stepped in. */
+.m-task-head { display: flex; align-items: center; gap: 12px; padding: 8px 16px; min-height: 44px; }
+.m-tick { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--ink3); display: grid; place-items: center;
+  color: transparent; flex: none; }
+.m-tick.on { background: var(--leaf); border-color: var(--leaf); color: var(--on-accent); }
+.m-task-name { flex: 1; min-width: 0; font: 600 16px/22px Inter, system-ui, sans-serif; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.m-count { color: var(--ink3); font-size: 14px; }
+.m-add { color: var(--ink3); display: inline-grid; padding-left: 4px; }
+.m-undo { font-size: 14px; font-weight: 500; color: var(--ink2); border: 1px solid var(--divider); border-radius: 999px;
+  padding: 2px 12px; background: var(--paper-raised); }
+.m-task.done .m-task-name { color: var(--ink3); text-decoration: line-through; font-weight: 400; }
+.m-task.done .m-task-chats { opacity: .45; }
+.m-task-chats { padding-left: 34px; }
+.m-empty { display: flex; align-items: center; gap: 8px; margin: 0 16px 8px; padding: 8px 12px; color: var(--ink3); font-size: 15px; }
+
+/* The real row card (ChatRow.tsx): paperRaised, lineSoft hairline, radius 10, padding 12. */
+.m-row { display: flex; align-items: center; gap: 12px; margin: 0 16px 8px; padding: 12px; background: var(--paper-raised);
+  border: 1px solid var(--line-soft); border-radius: 10px; }
+.m-row.active { background: var(--accent-tint); border-color: var(--accent-soft); }
+.m-txt { flex: 1; min-width: 0; }
+.m-title { font: 500 16px/22px Inter, system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-title.read { color: var(--ink3); }
+.m-sub { font-size: 14px; line-height: 18px; color: var(--ink3); margin-top: 2px; }
+.m-when { font-size: 14px; color: var(--ink3); }
+.m-badge { width: 10px; height: 10px; border-radius: 50%; flex: none; margin: 0 2px; }
+.b-done { background: var(--leaf); }
+.b-read { background: transparent; }
+.b-working { background: #d98a2b; }
+.b-permission { background: var(--permission); box-shadow: 0 0 0 2px var(--paper-raised), 0 0 0 3.5px var(--permission); }
+
+.m-addarea { display: flex; align-items: center; gap: 8px; padding: 8px 16px; color: var(--ink3); font-size: 14px; }
+
+/* Bottom tabs (reference/chats.png). */
+.m-tabs { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around; align-items: center;
+  background: var(--paper-raised); border-top: 1px solid var(--line-soft); padding: 10px 0 14px; }
+.m-tabs span { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--ink2); width: 64px; }
+.m-tabs span b { font-weight: 400; font-size: 14px; }
+.m-tabs span.on { color: var(--leaf); }
+.m-tabs .fab { width: 60px; height: 60px; border-radius: 50%; background: var(--leaf); color: var(--on-accent);
+  display: grid; place-items: center; margin-top: -34px; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
+
+/* Bottom sheet (ChatLongPressSheet.tsx): paperRaised, items 16/12 padding, 15px labels, 18px title. */
+.m-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 4; }
+.m-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--paper-raised);
+  border-radius: 16px 16px 0 0; padding: 12px 0 24px; max-width: 480px; margin: 0 auto; }
+.m-sheet-title { padding: 0 16px 8px; font: 500 18px/1.3 Fraunces, Georgia, serif; }
+.m-item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; font-size: 15px; color: var(--ink); }
+.m-item svg { color: var(--ink2); }
+.m-opt { justify-content: space-between; }
+.m-opt.cur { font-weight: 600; }
+.m-opt.cur svg { color: var(--leaf); }
+.m-sec { padding: 12px 16px 2px; font: 700 14px/20px Inter, system-ui, sans-serif; color: var(--ink3); }
+.m-sheet hr { border: 0; border-top: 1px solid var(--line-soft); margin: 6px 16px; }
+
+/* ---- Chats tab top: three options ---- */
+.v-line { display: flex; align-items: center; gap: 6px; padding: 0 16px 8px; font-size: 15px; color: var(--ink2); }
+.v-line .dot { color: var(--ink-faint); }
+.v-line svg { color: var(--ink3); }
+.v-icons { display: flex; gap: 18px; align-items: center; }
+.v-chips { display: flex; gap: 8px; padding: 0 16px 8px; overflow-x: auto; scrollbar-width: none; }
+.v-chips span, .v-sheet-chips span { flex: none; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--divider);
+  background: var(--paper-raised); font-size: 14px; color: var(--ink2); white-space: nowrap; }
+.v-chips span.on, .v-sheet-chips span.on { background: var(--accent-tint); border-color: var(--accent-soft); color: var(--leaf-soft);
+  font-weight: 600; }
+.v-words { display: flex; gap: 20px; padding: 0 16px 8px; }
+.v-words span { display: inline-flex; align-items: center; gap: 4px; font: 600 15px/20px Inter, system-ui, sans-serif; color: var(--ink2); }
+.v-words svg { color: var(--ink3); }
+.v-sheet-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 16px 8px; }
+.v-gap { padding-top: 12px; }
+.v-seg { display: flex; margin: 4px 16px 8px; background: var(--bg-soft); border: 1px solid var(--line-soft); border-radius: 10px; padding: 3px; }
+.v-seg span { flex: 1; text-align: center; padding: 8px 0; border-radius: 8px; font-size: 15px; color: var(--ink2); }
+.v-seg span.on { background: var(--paper-raised); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+/* Chosen: status chips scroll under a fade; the view icon stays pinned at the right of the same line. */
+.v-chipline { display: flex; align-items: center; gap: 4px; padding: 0 8px 8px 0; }
+.v-chipline .v-chips { flex: 1; min-width: 0; padding-right: 8px;
+  -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); }
+.v-groupbtn { width: 40px; height: 36px; display: grid; place-items: center; color: var(--ink2); flex: none; }
+.v-menu-scrim { position: fixed; inset: 0; z-index: 4; }
+.v-menu { position: absolute; z-index: 5; right: 10px; top: 112px; min-width: 200px; background: var(--bg-elevated);
+  border: 1px solid var(--line-soft); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.16); padding: 4px 0; }
