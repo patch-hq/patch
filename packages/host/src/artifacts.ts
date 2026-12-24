@@ -12,7 +12,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
-import { isAbsolute, relative, resolve, basename, extname } from 'node:path';
+import { relative, resolve, basename, extname } from 'node:path';
 import type { ArtifactTabRef, WireEvent } from '@patch/wire';
 import { escapesFolder } from './pathEscape.js';
 import { imageSize } from './imageSize.js';
@@ -30,29 +30,49 @@ export class ArtifactNotFoundError extends Error {
   override readonly name = 'ArtifactNotFoundError';
 }
 
+/** The folders a chat's file tools may read from: its own folder, and `extraRoots` it owns besides. */
+export interface ChatFileRoots {
+  folder: string;
+  extraRoots: readonly string[];
+}
+
 /**
- * Resolve `path` (chat-folder-relative) to an absolute file inside `folder`.
- * Absolute paths and `..` escapes are rejected, as is any non-HTML extension.
+ * Resolve `path` to an absolute file the chat may publish from: inside `folder`,
+ * or inside one of `extraRoots` (the chat's own config dir, where its session
+ * files and scratch output live). `path` may be absolute or folder-relative —
+ * the agent has usually just been handling absolute paths — and containment,
+ * not the spelling of the argument, is the boundary. A file outside `folder` is
+ * keyed by its absolute path, so it cannot collide with a same-named file in it.
  */
+function resolveChatFile(
+  folder: string,
+  path: string,
+  extraRoots: readonly string[],
+): { absPath: string; relPath: string } {
+  const absPath = resolve(folder, path);
+  const relPath = relative(resolve(folder), absPath);
+  if (!escapesFolder(relPath)) return { absPath, relPath };
+  if (extraRoots.some((r) => !escapesFolder(relative(resolve(r), absPath)))) {
+    return { absPath, relPath: absPath };
+  }
+  const roots = [`the chat folder ${resolve(folder)}`, ...extraRoots.map((r) => resolve(r))];
+  throw new ArtifactInputError(`path must resolve inside ${roots.join(' or ')} (got ${path})`);
+}
+
+/** An artifact source: a chat file (see `resolveChatFile`) that is HTML. */
 export function resolveArtifactPath(
   folder: string,
   path: string,
+  extraRoots: readonly string[] = [],
 ): { absPath: string; relPath: string } {
   if (path.length === 0) throw new ArtifactInputError('path is required');
-  if (isAbsolute(path)) {
-    throw new ArtifactInputError(`path must be relative to the chat folder (got ${path})`);
-  }
-  const absPath = resolve(folder, path);
-  const relPath = relative(resolve(folder), absPath);
-  if (escapesFolder(relPath)) {
-    throw new ArtifactInputError(`path must resolve inside the chat folder (got ${path})`);
-  }
-  if (!HTML_EXT.test(relPath)) {
+  const resolved = resolveChatFile(folder, path, extraRoots);
+  if (!HTML_EXT.test(resolved.relPath)) {
     throw new ArtifactInputError(
-      `artifacts are HTML only — write a .html file (got ${basename(relPath)})`,
+      `artifacts are HTML only — write a .html file (got ${basename(resolved.relPath)})`,
     );
   }
-  return { absPath, relPath };
+  return resolved;
 }
 
 /** Extensions `view_file` can put on screen, and what each one renders as. */
@@ -126,33 +146,14 @@ export const MAX_VIEW_FILE_BYTES = MAX_VIEW_VIDEO_BYTES;
 
 export type ViewFileKind = 'image' | 'pdf' | 'audio' | 'video' | 'html' | 'file';
 
-/**
- * Resolve a `view_file` path to a file inside `folder`. Unlike
- * `resolveArtifactPath` this accepts an ABSOLUTE path — the agent has just
- * been reading absolute paths off disk, so demanding a relative one is
- * friction — but the resolved file must still land inside the chat folder.
- * That containment is the boundary, not the spelling of the argument.
- * `extraRoots` are further directories the chat owns that count as inside.
- */
+/** A `view_file` target: a chat file (see `resolveChatFile`) of a kind it can show. */
 export function resolveViewFilePath(
   folder: string,
   path: string,
   extraRoots: readonly string[] = [],
 ): { absPath: string; relPath: string; kind: ViewFileKind; mime: string } {
   if (path.length === 0) throw new ArtifactInputError('file_path is required');
-  const absPath = resolve(folder, path);
-  let relPath = relative(resolve(folder), absPath);
-  if (escapesFolder(relPath)) {
-    // Not in the chat folder: allowed only inside one of the chat's own extra
-    // roots (its private config dir, where the agent's own session files and
-    // scratch output live). The path is then keyed by its absolute form so it
-    // cannot collide with a same-named file in the chat folder.
-    const root = extraRoots.find((r) => !escapesFolder(relative(resolve(r), absPath)));
-    if (!root) {
-      throw new ArtifactInputError(`file_path must resolve inside the chat folder (got ${path})`);
-    }
-    relPath = absPath;
-  }
+  const { absPath, relPath } = resolveChatFile(folder, path, extraRoots);
   const ext = extname(relPath).toLowerCase();
   const imageMime = VIEW_IMAGE_MIME[ext];
   if (imageMime) return { absPath, relPath, kind: 'image', mime: imageMime };
@@ -181,15 +182,15 @@ const VIEW_LIMITS: Record<ViewFileKind, [label: string, max: number]> = {
 };
 
 /** The size of a file under `limit` bytes; a missing file is `ArtifactNotFoundError`, a directory or oversize one `ArtifactInputError`. */
-function statWithin(absPath: string, shown: string, label: string, limit: number): number {
+function statWithin(absPath: string, label: string, limit: number): number {
   let size: number;
   try {
     const stat = statSync(absPath);
-    if (!stat.isFile()) throw new ArtifactInputError(`not a file: ${shown}`);
+    if (!stat.isFile()) throw new ArtifactInputError(`not a file: ${absPath}`);
     size = stat.size;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    throw code === 'ENOENT' || code === 'ENOTDIR' ? new ArtifactNotFoundError(shown) : err;
+    throw code === 'ENOENT' || code === 'ENOTDIR' ? new ArtifactNotFoundError(absPath) : err;
   }
   if (size > limit) {
     throw new ArtifactInputError(`${label} is ${size} bytes — the limit is ${limit}`);
@@ -197,13 +198,14 @@ function statWithin(absPath: string, shown: string, label: string, limit: number
   return size;
 }
 
-/** The HTML of an artifact file in the chat folder. */
+/** The HTML of an artifact file; see `resolveChatFile` for where it may live. */
 export function readArtifactSource(
   folder: string,
   path: string,
+  extraRoots: readonly string[],
 ): { relPath: string; html: string } {
-  const { absPath, relPath } = resolveArtifactPath(folder, path);
-  statWithin(absPath, path, 'artifact', MAX_ARTIFACT_BYTES);
+  const { absPath, relPath } = resolveArtifactPath(folder, path, extraRoots);
+  statWithin(absPath, 'artifact', MAX_ARTIFACT_BYTES);
   const html = readFileSync(absPath, 'utf8');
   if (html.trim().length === 0) throw new ArtifactInputError(`artifact file is empty: ${path}`);
   return { relPath, html };
@@ -223,7 +225,7 @@ export interface ViewFileContent {
   fileBytes?: number;
 }
 
-/** A `view_file` target read from disk; see `resolveViewFilePath` for where it may live. */
+/** A `view_file` target read from disk; see `resolveChatFile` for where it may live. */
 export function readViewFile(
   folder: string,
   filePath: string,
@@ -231,7 +233,7 @@ export function readViewFile(
 ): ViewFileContent {
   const { absPath, relPath, kind, mime } = resolveViewFilePath(folder, filePath, extraRoots);
   const [label, max] = VIEW_LIMITS[kind];
-  const bytes = statWithin(absPath, filePath, label, max);
+  const bytes = statWithin(absPath, label, max);
   if (kind === 'html') {
     const source = readFileSync(absPath, 'utf8');
     if (source.trim().length === 0) throw new ArtifactInputError(`file is empty: ${filePath}`);
@@ -386,7 +388,7 @@ export class ArtifactPublisher {
 }
 
 export interface ArtifactAutoRepublisherOptions {
-  folderOf: (chatId: string) => string | undefined;
+  rootsOf: (chatId: string) => ChatFileRoots | undefined;
   publish: PublishArtifact;
   emitArtifact: (
     chatId: string,
@@ -421,9 +423,9 @@ export class ArtifactAutoRepublisher {
 
   observe(event: WireEvent): void {
     if (event.type === 'chat.artifact') {
-      const folder = this.opts.folderOf(event.chatId);
-      if (event.ref?.kind !== 'artifact' || folder === undefined) return;
-      this.known.set(resolve(folder, event.path), {
+      const roots = this.opts.rootsOf(event.chatId);
+      if (event.ref?.kind !== 'artifact' || roots === undefined) return;
+      this.known.set(resolve(roots.folder, event.path), {
         chatId: event.chatId,
         path: event.path,
         artifactId: event.artifactId,
@@ -453,13 +455,9 @@ export class ArtifactAutoRepublisher {
   }): Promise<void> {
     const { chatId, path } = known;
     try {
-      const folder = this.opts.folderOf(chatId);
-      if (folder === undefined) throw new Error('chat no longer known');
-      const { absPath } = resolveArtifactPath(folder, path);
-      const size = statSync(absPath).size;
-      if (size > MAX_ARTIFACT_BYTES) throw new Error(`artifact is ${size} bytes`);
-      const html = readFileSync(absPath, 'utf8');
-      if (html.trim().length === 0) throw new Error('artifact file is empty');
+      const roots = this.opts.rootsOf(chatId);
+      if (roots === undefined) throw new Error('chat no longer known');
+      const { html } = readArtifactSource(roots.folder, path, roots.extraRoots);
       const { url } = await this.opts.publish({
         chatId,
         artifactId: known.artifactId,

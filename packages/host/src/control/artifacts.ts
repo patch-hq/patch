@@ -38,13 +38,10 @@ export interface ArtifactsDeps {
   serverApi: ServerApiRpc;
 }
 
-/** A missing file is a 404 under the tool's own code; any other trouble reading it is the caller's input. */
+/** A missing file is a 404 under the tool's own code, naming the absolute path looked at; any other trouble reading it is the caller's input. */
 const fileFailure = (notFoundCode: string, err: unknown): Refusal =>
   err instanceof ArtifactNotFoundError
-    ? new Refusal(404, {
-        error: notFoundCode,
-        message: `file not found in the chat folder: ${err.message}`,
-      })
+    ? new Refusal(404, { error: notFoundCode, message: `no file at ${err.message}` })
     : refuse(400, 'invalid_input', err);
 
 export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: ArtifactsDeps): void {
@@ -54,6 +51,12 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     const state = daemon.chatState.get(chatId);
     if (!state) throw refuse(404, 'chat_not_found', `chat not found: ${chatId}`);
     return state;
+  };
+
+  const fileRoots = (chatId: string) => {
+    const roots = daemon.chatFileRoots(chatId);
+    if (!roots) throw refuse(404, 'chat_not_found', `chat not found: ${chatId}`);
+    return roots;
   };
 
   // The served URL is cached by the client, so an id keyed on the path alone would keep showing
@@ -91,10 +94,10 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   // patch_artifact: the file is read here (the agent runs here), the server owns the public origin.
   kit.route(app, artifact, async ({ body: { path, title }, req }) => {
     const callerChatId = callerChat(req);
-    const state = knownChat(callerChatId);
+    const { folder, extraRoots } = fileRoots(callerChatId);
     let source: ReturnType<typeof readArtifactSource>;
     try {
-      source = readArtifactSource(state.folder, path);
+      source = readArtifactSource(folder, path, extraRoots);
     } catch (err) {
       throw fileFailure('artifact_not_found', err);
     }
@@ -231,11 +234,10 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
   // patch_artifact it stamps no chat.artifact card; it renders inline where the call happened.
   kit.route(app, viewFile, async ({ body: { file_path: filePath }, req }) => {
     const callerChatId = callerChat(req);
-    const state = knownChat(callerChatId);
+    const { folder, extraRoots } = fileRoots(callerChatId);
     let file: ReturnType<typeof readViewFile>;
     try {
-      const configDir = daemon.chatConfigDir(callerChatId);
-      file = readViewFile(state.folder, filePath, configDir ? [configDir] : []);
+      file = readViewFile(folder, filePath, extraRoots);
     } catch (err) {
       throw fileFailure('view_file_not_found', err);
     }
