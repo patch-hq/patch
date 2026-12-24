@@ -52,6 +52,7 @@ function open(c: Extract<Command, { type: 'open' }>): void {
     doc: c.doc,
     baseline: c.baseline,
     readOnly: c.readOnly,
+    autocorrect: true,
     ...(c.line !== undefined && { line: c.line }),
     onChange() {
       post({ type: 'dirty' });

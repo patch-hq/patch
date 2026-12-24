@@ -39,6 +39,15 @@ describe('createEditor', () => {
     editor.setDoc('one\n2\nthree');
   });
 
+  it('leaves autocorrect off unless the page asks for it', () => {
+    const attribute = () => document.querySelector('.cm-content')!.getAttribute('autocorrect');
+    mount();
+    expect(attribute()).toBe('off');
+    open!.destroy();
+    mount({ autocorrect: true });
+    expect(attribute()).toBe('on');
+  });
+
   it('keeps the cursor through a reload that changes text after it', () => {
     const positions: number[] = [];
     const editor = mount({ line: 2, onCursor: (p) => positions.push(p.line) });
