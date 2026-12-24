@@ -6178,6 +6178,14 @@ export const MeetingControlRequestEvent = z
     /** With `name_voice`: which `them` voice, and the name to show for it. */
     voice: z.number().int().min(1).optional(),
     name: z.string().trim().min(1).max(60).optional(),
+    /**
+     * With `end`: the clips this surface still held when it ended, as inclusive ranges of clip numbers per
+     * `capture/lane`. The notes are finished once the host holds them all, however long that takes; sent again with a
+     * shorter list (some were let go), it replaces the first.
+     */
+    held: z
+      .record(z.string(), z.array(z.tuple([z.number().int().min(0), z.number().int().min(0)])))
+      .optional(),
   })
   .strict();
 export type MeetingControlRequestEvent = z.infer<typeof MeetingControlRequestEvent>;

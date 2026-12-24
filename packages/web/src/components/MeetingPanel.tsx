@@ -79,8 +79,8 @@ import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
 import { savePrompts, useChatStore, useNow, usePreference, usePresenceStore } from '@patch/client';
 import { Tag, type TagTone } from './Tag.js';
-import { discardHeldMeetingAudio, useHeldMeetingAudio } from '../lib/meetingAudio.js';
-import { retryMeetingAudio } from '../lib/meetingControl.js';
+import { useHeldMeetingAudio } from '../lib/meetingAudio.js';
+import { discardMeetingAudio, retryMeetingAudio } from '../lib/meetingControl.js';
 
 const DECISION = /^Decision:\s*/;
 
@@ -565,7 +565,7 @@ function MeetingAlerts({ chatId, meeting }: { chatId: string; meeting: MeetingSt
             data-testid="meeting-audio-discard"
             onClick={(e) => {
               e.stopPropagation();
-              void discardHeldMeetingAudio(chatId);
+              void discardMeetingAudio(chatId);
             }}
           >
             Discard

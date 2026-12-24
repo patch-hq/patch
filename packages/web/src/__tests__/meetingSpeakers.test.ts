@@ -24,7 +24,7 @@ vi.mock('../lib/meetingCapture.js', () => ({
 import { startMeeting, endMeeting, NO_PARTICIPANTS_AFTER_MS } from '../lib/meetingControl.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
-import { usePresenceStore } from '@patch/client';
+import { outbox, usePresenceStore } from '@patch/client';
 
 // 1 s of 16 kHz PCM16 + 44-byte header, base64.
 const CLIP = btoa('a'.repeat(44 + 32000));
@@ -109,13 +109,39 @@ describe('meeting speaker names (desktop shell)', () => {
     lastClip = CLIP;
     endMeeting('c1');
     await vi.waitFor(() =>
-      expect(send.mock.calls.map((c) => c[0].type)).toEqual([
-        'meeting.audio',
-        'meeting.control_request',
-      ]),
+      expect(
+        outbox
+          .list()
+          .flatMap((e) => (e.kind === 'change' && e.name === 'meeting.control' ? [e.body] : [])),
+      ).toContainEqual(expect.objectContaining({ chatId: 'c1', action: 'end' })),
     );
-    expect(send.mock.calls[1]![0].action).toBe('end');
+    // The clip was kept and sent before the End was made.
+    expect(send.mock.calls.map((c) => c[0].type)).toEqual(['meeting.audio']);
     lastClip = null;
+  });
+
+  it('an End tells a host that keeps clips which ones this device still holds', async () => {
+    useMeetingStore.setState({
+      byChat: { c1: { id: 'm', status: 'running', audio: { received: {}, failed: 0 } } as never },
+    });
+    await startMeeting('c1');
+    onClip('mic', CLIP);
+    onClip('mic', CLIP);
+    await vi.waitFor(() =>
+      expect(send.mock.calls.filter((c) => c[0].type === 'meeting.audio')).toHaveLength(2),
+    );
+    endMeeting('c1');
+    await vi.waitFor(() => {
+      const end = outbox
+        .list()
+        .flatMap((e) =>
+          e.kind === 'change'
+            ? [e.body as { action?: string; held?: Record<string, unknown> }]
+            : [],
+        )
+        .find((b) => b.action === 'end' && b.held);
+      expect(Object.values(end!.held!)).toEqual([[[0, 1]]]);
+    });
   });
 
   it('says so when the call app shows no participants, and stays quiet when it does', async () => {

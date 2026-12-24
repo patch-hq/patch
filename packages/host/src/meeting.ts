@@ -352,6 +352,10 @@ interface Runtime {
   backlogOn: Record<Lane, boolean>;
   /** The person's Retry, and the clips taken up when the host starts. */
   retry: Promise<void>;
+  /** The clips an End is waiting for (by `capture/lane`), until the host holds them all: only then are the notes finished. */
+  endWaits: Record<string, Ranges> | undefined;
+  /** A pass over late lines is queued or running. */
+  finishing: boolean;
 }
 
 /** Consecutive segments from one voice read as one line. */
@@ -528,6 +532,8 @@ export class MeetingManager {
       backlog: { mic: Promise.resolve(), system: Promise.resolve() },
       backlogOn: { mic: false, system: false },
       retry: Promise.resolve(),
+      endWaits: undefined,
+      finishing: false,
     };
     this.runtimes.set(chatId, rt);
     this.armTimer(chatId, rt);
@@ -569,6 +575,7 @@ export class MeetingManager {
       throw new MeetingError(`chat ${chatId}'s meeting is live, not paused or ended`);
     }
     delete rt.state.endedAt;
+    rt.endWaits = undefined;
     rt.state.status = 'live';
     rt.state.resumedAt = this.now();
     openStretch(rt.state, rt.state.resumedAt);
@@ -576,9 +583,20 @@ export class MeetingManager {
     this.commit(chatId, rt);
   }
 
-  /** Ends the meeting and runs the final pass (which writes the summary). */
-  async end(chatId: string): Promise<void> {
+  /**
+   * Ends the meeting and runs the final pass (which writes the summary). With `held` (the clips the surface still
+   * held), the notes wait until the host holds every one of them, however long that takes; the meeting is ended at
+   * once. An End sent again for a meeting still waiting replaces the list.
+   */
+  async end(chatId: string, held?: Record<string, Ranges>): Promise<void> {
     const rt = this.load(chatId);
+    if (rt && rt.state.status === 'ended' && held !== undefined) {
+      // An End sent again with a list: it replaces the one the notes are waiting on, and is nothing if they are not.
+      if (!rt.endWaits) return;
+      rt.endWaits = held;
+      this.commit(chatId, rt);
+      return this.maybeFinish(chatId, rt);
+    }
     if (!rt || rt.state.status === 'ended') {
       throw new MeetingError(`chat ${chatId} has no meeting to end`);
     }
@@ -589,9 +607,45 @@ export class MeetingManager {
     rt.state.endedAt = t;
     closeStretch(rt.state, t);
     this.disarmTimer(rt);
+    if (held !== undefined) rt.endWaits = held;
     this.commit(chatId, rt);
+    if (held !== undefined) return this.maybeFinish(chatId, rt);
+    await this.finish(chatId, rt, true);
+  }
+
+  /** Whether the host holds every clip in `wanted`. */
+  private holdsAll(rt: Runtime, wanted: Record<string, Ranges>): boolean {
+    return Object.entries(wanted).every(([key, ranges]) =>
+      ranges.every(([a, b]) => {
+        for (let n = a; n <= b; n++) if (!hasSeq(rt.state.audio?.received[key], n)) return false;
+        return true;
+      }),
+    );
+  }
+
+  /**
+   * An ended meeting's notes are finished once every clip its End waited for is held. A clip that comes after the
+   * notes are finished is read into the record, and the notes are written over it once the lanes have gone quiet.
+   */
+  private maybeFinish(chatId: string, rt: Runtime): Promise<void> {
+    if (rt.state.status !== 'ended') return Promise.resolve();
+    if (rt.endWaits) {
+      if (!this.holdsAll(rt, rt.endWaits)) return Promise.resolve();
+      rt.endWaits = undefined;
+      return this.finish(chatId, rt, true);
+    }
+    if (rt.finishing) return Promise.resolve();
+    rt.finishing = true;
+    return this.finish(chatId, rt, false).finally(() => {
+      rt.finishing = false;
+    });
+  }
+
+  /** Once the clips in flight are read: the final analysis and write-up (`always`), or only if late lines are not in the notes. */
+  private async finish(chatId: string, rt: Runtime, always: boolean): Promise<void> {
     await this.settleReads(rt);
     await this.enqueue(rt, async () => {
+      if (!always && rt.analysedUpTo >= rt.state.transcript.length) return;
       await this.analyse(chatId, rt, true);
       await this.writeUp(chatId, rt);
     });
@@ -759,9 +813,18 @@ export class MeetingManager {
     }
     audio.received[key] = addSeq(audio.received[key], clip.seq);
     this.commit(chatId, rt);
-    return this.chainRead(rt, source, async () => {
+    const read = this.chainRead(rt, source, async () => {
       await this.readStored(chatId, rt, name, true);
     });
+    if (rt.state.status === 'ended') {
+      void this.maybeFinish(chatId, rt).catch((err: Error) =>
+        this.deps.logger.error(
+          { chatId, err: err.message },
+          'meeting: notes after late audio failed',
+        ),
+      );
+    }
+    return read;
   }
 
   private chainRead(rt: Runtime, source: Lane, work: () => Promise<void>): Promise<void> {
@@ -869,6 +932,8 @@ export class MeetingManager {
       try {
         await this.audio.sweep(chatId);
         await this.retryAudio(chatId, true);
+        const rt = this.load(chatId);
+        if (rt) await this.maybeFinish(chatId, rt);
       } catch (err) {
         this.deps.logger.error(
           { chatId, err: (err as Error).message },
@@ -1602,6 +1667,7 @@ export class MeetingManager {
       deliveredUpTo: number;
       researchedUpTo?: number;
       readClips?: Record<string, Ranges>;
+      endWaits?: Record<string, Ranges>;
     };
     const state = MeetingState.parse(parsed.state);
     const rt: Runtime = {
@@ -1622,8 +1688,11 @@ export class MeetingManager {
       backlog: { mic: Promise.resolve(), system: Promise.resolve() },
       backlogOn: { mic: false, system: false },
       retry: Promise.resolve(),
+      endWaits: undefined,
+      finishing: false,
     };
     rt.read = parsed.readClips ?? {};
+    rt.endWaits = parsed.endWaits;
     // This host keeps clips: it says so on every meeting it holds.
     rt.state.audio ??= { received: {}, failed: 0 };
     rt.state.audio.failed = 0;
@@ -1666,6 +1735,7 @@ export class MeetingManager {
         deliveredUpTo: rt.deliveredUpTo,
         researchedUpTo: rt.researchedUpTo,
         readClips: rt.read,
+        ...(rt.endWaits ? { endWaits: rt.endWaits } : {}),
       }),
     );
     renameSync(tmp, f);

@@ -2,7 +2,7 @@
 // Capture is acquired BEFORE the host is told to start, so a denied mic never
 // leaves a live meeting that hears nothing.
 
-import { requirePreferences } from '@patch/client';
+import { changeNow, requirePreferences } from '@patch/client';
 import { SpeakerLog } from './speakerLog.js';
 import {
   DEFAULT_MEETING_SETTINGS,
@@ -33,7 +33,7 @@ import {
 
 import { deviceLabel } from './deviceLabel.js';
 import { accountIdOf, loadCredential } from './credential.js';
-import { keepMeetingClip } from './meetingAudio.js';
+import { discardHeldMeetingAudio, heldClipRanges, keepMeetingClip } from './meetingAudio.js';
 
 let capture: MeetingCapture | null = null;
 /** Clips being kept; a stop waits for them. */
@@ -91,7 +91,7 @@ export function setMeetingSpeed(chatId: string, speed: string): void {
   localStorage.setItem(SETTINGS_KEY, speed);
   const settings = speedSettings(speed);
   capture?.setClipSeconds(settings.clipSeconds);
-  ws().send({ type: 'meeting.control_request', chatId, action: 'tune', settings });
+  changeNow('meeting.control', { chatId, action: 'tune', settings });
 }
 
 /** Change who transcribes this meeting; its other settings stay as they are. */
@@ -101,8 +101,7 @@ export function setMeetingEngine(
   engine: MeetingEngine,
 ): void {
   const base = current ?? speedSettings(getMeetingSpeed());
-  ws().send({
-    type: 'meeting.control_request',
+  changeNow('meeting.control', {
     chatId,
     action: 'tune',
     settings: { clipSeconds: base.clipSeconds, analyseSeconds: base.analyseSeconds, engine },
@@ -287,8 +286,7 @@ function report(title: ErrorTitle, err: unknown): void {
 export async function startMeeting(chatId: string, opts: { names?: boolean } = {}): Promise<void> {
   try {
     await beginCapture(chatId, opts);
-    ws().send({
-      type: 'meeting.control_request',
+    changeNow('meeting.control', {
       chatId,
       action: 'start',
       settings: speedSettings(getMeetingSpeed()),
@@ -310,24 +308,24 @@ export async function listenHere(chatId: string): Promise<void> {
 
 /** Show `name` for a `Them N` voice, e.g. once Tom has recognised who it is. */
 export function nameMeetingVoice(chatId: string, voice: number, name: string): void {
-  ws().send({ type: 'meeting.control_request', chatId, action: 'name_voice', voice, name });
+  changeNow('meeting.control', { chatId, action: 'name_voice', voice, name });
 }
 
 export function pauseMeeting(chatId: string): void {
   capture?.setPaused(true);
-  ws().send({ type: 'meeting.control_request', chatId, action: 'pause' });
+  changeNow('meeting.control', { chatId, action: 'pause' });
 }
 
 export function resumeMeeting(chatId: string): void {
   capture?.setPaused(false);
-  ws().send({ type: 'meeting.control_request', chatId, action: 'resume' });
+  changeNow('meeting.control', { chatId, action: 'resume' });
 }
 
 /** Reopens a meeting that has ended: starts listening again here, then the host goes live. */
 export async function resumeEndedMeeting(chatId: string): Promise<void> {
   try {
     await beginCapture(chatId);
-    ws().send({ type: 'meeting.control_request', chatId, action: 'resume' });
+    changeNow('meeting.control', { chatId, action: 'resume' });
   } catch (err) {
     void stopCapture();
     report(errorCopy.title('meetingNotResumed'), err);
@@ -336,19 +334,33 @@ export async function resumeEndedMeeting(chatId: string): Promise<void> {
 
 /** Flushes the last audio first, so it reaches the host ahead of `end`. */
 export function endMeeting(chatId: string): void {
-  void stopCapture().then(() =>
-    ws().send({ type: 'meeting.control_request', chatId, action: 'end' }),
-  );
+  void stopCapture().then(async () => {
+    // A host that keeps clips is told which this device still holds: it finishes the notes once it has them all.
+    const held = useMeetingStore.getState().byChat[chatId]?.audio
+      ? await heldClipRanges(chatId)
+      : undefined;
+    changeNow('meeting.control', { chatId, action: 'end', ...(held ? { held } : {}) });
+  });
+}
+
+/** Throw away what this device holds of one meeting's audio; an ended meeting still waiting for it is told, and finishes without. */
+export async function discardMeetingAudio(chatId: string): Promise<void> {
+  await discardHeldMeetingAudio(chatId);
+  if (useMeetingStore.getState().byChat[chatId]?.status === 'ended') {
+    changeNow('meeting.control', { chatId, action: 'end', held: {} });
+  }
 }
 
 /** Read the clips the host holds whose words are not in the record yet. */
 export function retryMeetingAudio(chatId: string): void {
-  ws().send({ type: 'meeting.audio_retry_request', chatId });
+  changeNow('meeting.audioRetry', { chatId });
 }
 
 /** Removes an ended meeting from the chat; the host answers with `meeting.state` null. */
 export function deleteMeeting(chatId: string): void {
-  ws().send({ type: 'meeting.control_request', chatId, action: 'delete' });
+  // Deleting the meeting is the person's own choice: what this device still holds of it goes too.
+  void discardHeldMeetingAudio(chatId);
+  changeNow('meeting.control', { chatId, action: 'delete' });
 }
 
 export function decideAction(

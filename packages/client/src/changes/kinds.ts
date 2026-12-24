@@ -14,6 +14,7 @@ import {
   type ChatEffortRequestEvent,
   type ChatModelRequestEvent,
   type ChatSettingsEvent,
+  type MeetingControlRequestEvent,
 } from '@patch/wire';
 import { TryLater } from '@patch/outbox';
 import { platform } from '../platform.js';
@@ -80,6 +81,21 @@ export const changeKinds = {
     lane: (b) => `${b.chatId}/fork`,
     idOf: (b) => b.localId,
     send: (b, signal, id) => frame(id, b, signal),
+  }),
+  /**
+   * What a person does to a meeting (start, pause, resume, end, tune, name a voice, delete). Each is kept and sent in
+   * the order it was made, none replacing another: pausing and resuming are two things that happened. The hour a
+   * change may wait applies to these and never to the meeting's audio, which is kept until the host has it.
+   */
+  'meeting.control': kind<Omit<MeetingControlRequestEvent, 'type'>>({
+    lane: (b) => `${b.chatId}/meeting`,
+    send: (b, signal, id) => frame(id, { type: 'meeting.control_request', ...b }, signal),
+  }),
+  /** Read the clips a host holds that could not be read; the newest ask is the only one that matters. */
+  'meeting.audioRetry': kind<{ chatId: string }>({
+    lane: (b) => `${b.chatId}/meeting/retry`,
+    replaces: true,
+    send: (b, signal, id) => frame(id, { type: 'meeting.audio_retry_request', ...b }, signal),
   }),
   /** A command for a call: done when the server has handed it to the call's host. Now or never, so an away host refuses it. */
   'call.command': kind<CallCommandEvent>({
