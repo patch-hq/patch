@@ -22,8 +22,6 @@ export interface Held {
   known: Set<string>;
   /** `AskUserQuestion` permission cards, whose calls are not drawn again. */
   askCards: Entry[];
-  /** Keys of the held errors, so clearing the transient ones does not look through the log. */
-  errors: Set<string>;
   streaming: string | null;
   /** Key of the newest user turn: the one whose attempts the next reply belongs to. */
   openTurn: string | null;
@@ -37,7 +35,6 @@ export const emptyHeld = (): Held => ({
   answers: new Set(),
   known: new Set(),
   askCards: [],
-  errors: new Set(),
   streaming: null,
   openTurn: null,
 });
@@ -112,7 +109,6 @@ export function get(w: Work, key: string): Entry | undefined {
 function claim(w: Work, entry: HeldEntry): void {
   if (w.held.byKey.has(entry.key)) w.problems.push(`duplicate key ${entry.key}`);
   w.held.byKey.set(entry.key, entry);
-  if (entry.kind === 'error') w.held.errors.add(entry.key);
 }
 
 export function insert(w: Work, entry: Entry): void {
@@ -158,7 +154,6 @@ export function promote(w: Work, entry: LocalEntry, next: Entry): void {
 
 export function remove(w: Work, entry: HeldEntry): void {
   w.held.byKey.delete(entry.key);
-  w.held.errors.delete(entry.key);
   if (isLogged(entry)) {
     const at = indexOf(w, entry);
     if (at < 0) return;

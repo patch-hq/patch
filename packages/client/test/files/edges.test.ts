@@ -6,13 +6,12 @@ import {
   parentOf,
   isUnder,
   MAX_CACHED_FILES,
-  pinsOf,
   useDirStore,
   useFilesStore,
-  usePins,
+  useFavourites,
   usePreferencesStore,
   useSearchStore,
-  setPinned,
+  setFavourite,
   restoreNav,
   useNavStore,
 } from '../../src/index.js';
@@ -46,17 +45,12 @@ describe('paths', () => {
   });
 });
 
-describe('pins', () => {
-  it('reads the pins of a host, empty when there are none', () => {
-    expect(pinsOf(undefined, 'h')).toEqual([]);
-    expect(pinsOf({ h: ['/a'] }, 'h')).toEqual(['/a']);
-  });
-
+describe('favourites', () => {
   it('follows the setting in a component', () => {
     usePreferencesStore.setState({ preferences: { filePins: { h: ['/a'] } } } as never);
     let seen: readonly string[] = [];
     const Probe = () => {
-      seen = usePins('h');
+      seen = useFavourites('h', 'dir');
       return null;
     };
     act(() => void create(createElement(Probe)));
@@ -64,11 +58,11 @@ describe('pins', () => {
   });
 });
 
-describe('pins before the settings are held', () => {
-  it('pins into an empty setting', async () => {
+describe('favourites before the settings are held', () => {
+  it('adds to an empty setting', async () => {
     const update = vi.fn(async () => {});
     usePreferencesStore.setState({ preferences: null, update } as never);
-    await setPinned('h', '/a', true);
+    await setFavourite('h', '/a', 'dir', true);
     expect(update).toHaveBeenCalledWith({ filePins: { h: ['/a'] } });
   });
 });

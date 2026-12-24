@@ -129,7 +129,6 @@ function partParams(part: Part, now: number): Params {
     state: part.state,
     snooze: part.snooze,
     onlyPinned: part.pinned,
-    onlyJob: part.job,
     now,
   };
 }

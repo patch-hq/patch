@@ -19,6 +19,8 @@
 // conversation silently, how to add it and have the voice agent speak, and
 // whether the line is quiet. Everything else is the same on every provider.
 
+import type { SpeakerStamp } from '@patch/wire';
+import type { SpeakerGate } from './deviceVoice.js';
 import { withVoiceToolEdits } from './voiceToolEdits.js';
 import {
   providerSchema,
@@ -90,6 +92,7 @@ export interface CallCarry {
 }
 
 export interface VoiceAgentCallOptions {
+  gate: SpeakerGate;
   link: VoiceAgentLink;
   sessionId: string;
   chatId: string;
@@ -368,6 +371,16 @@ export class VoiceAgentCall {
     this.flush();
   }
 
+  /**
+   * The chat's activity is its history: only for someone who may hear it. The answer to what they
+   * asked for themselves (`handoffSettled`) still reaches them.
+   */
+  mayPush(handoffSettled: boolean): boolean {
+    if (handoffSettled || this.opts.gate.role === 'owner') return true;
+    this.log('a chat reply was not pushed: this speaker may not hear the chat');
+    return false;
+  }
+
   /** The words of the voice agent's reply the device has not yet said. */
   unspoken(): string {
     return this.engine?.unspoken() ?? '';
@@ -392,8 +405,18 @@ export class VoiceAgentCall {
     if (!next || !this.engine.isIdle()) return;
     this.pushes.shift();
     if (next.handoffSettled) this.open = Math.max(0, this.open - 1);
+    if (!this.mayPush(next.handoffSettled)) {
+      this.flush();
+      return;
+    }
     this.log('push spoken', { waitedMs: Date.now() - next.queuedAt, chars: next.text.length });
     this.engine.speakAbout(next.text);
+  }
+
+  /** Where a hand-off came from, and who spoke it on a shared device. */
+  private source(asked?: SpeakerStamp): VoiceTurnSource {
+    const speaker = this.opts.gate.judge(asked);
+    return speaker === undefined ? this.opts.source : { ...this.opts.source, speaker };
   }
 
   /** True for the tools this class answers; anything else is the provider's own (Manager tools). */
@@ -417,7 +440,11 @@ export class VoiceAgentCall {
    * tool that fails answers with the failure, which is also shown on the call
    * bar; nothing is answered as if it had worked.
    */
-  async runTool(name: string, args: Record<string, unknown>): Promise<string> {
+  async runTool(
+    name: string,
+    args: Record<string, unknown>,
+    asked?: SpeakerStamp,
+  ): Promise<string> {
     const { link, sessionId } = this.opts;
     this.log('tool', { tool: name, args });
     let done: ((outcome: { result: string; isError: boolean }) => void) | undefined;
@@ -433,7 +460,7 @@ export class VoiceAgentCall {
           mcp ? { ...mcp, args } : { server: VOICE_TOOL_SERVER, tool: name, args },
         );
       }
-      const result = await this.dispatch(name, args);
+      const result = await this.dispatch(name, args, asked);
       done?.({ result, isError: false });
       return result;
     } catch (err) {
@@ -455,7 +482,11 @@ export class VoiceAgentCall {
     }
   }
 
-  private async dispatch(name: string, args: Record<string, unknown>): Promise<string> {
+  private async dispatch(
+    name: string,
+    args: Record<string, unknown>,
+    asked?: SpeakerStamp,
+  ): Promise<string> {
     const arg = (k: string): string => (typeof args[k] === 'string' ? (args[k] as string) : '');
     const { link, sessionId } = this.opts;
     switch (name) {
@@ -464,7 +495,7 @@ export class VoiceAgentCall {
           sessionId,
           chatId: this.chat,
           request: arg('request'),
-          source: this.opts.source,
+          source: this.source(asked),
         });
         this.handoffOpened();
         // The device plays the passed to agent sound (spec/07 § Call sounds).
@@ -472,7 +503,9 @@ export class VoiceAgentCall {
         return HANDOFF_RECEIVED;
       }
       case CHECK_STATUS_TOOL_NAME:
-        return link.checkStatus(sessionId, this.chat);
+        return link.checkStatus(sessionId, this.chat, {
+          chat: (this.opts.gate.judge(asked)?.role ?? 'owner') === 'owner',
+        });
       case LOOK_BACK_TOOL_NAME:
         return link.lookBack(this.chat, arg('query'));
       case FIND_CHATS_TOOL_NAME: {

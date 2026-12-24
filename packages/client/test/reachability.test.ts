@@ -69,7 +69,7 @@ describe('reachability', () => {
     expect(probeServer).toHaveBeenCalledOnce();
   });
 
-  it('names a host by what it reports, else what it was registered as, else its id; carries the reasons it gave', async () => {
+  it('names a host by what it reports, else what it was registered as, else nothing; carries the reasons it gave', async () => {
     usePresenceStore.setState({
       hosts: {
         a: {
@@ -97,7 +97,7 @@ describe('reachability', () => {
     );
     if (r.kind !== 'chain') throw new Error('expected a chain');
     expect(r.server.state).toEqual({ kind: 'reachable', detail: 'v1' });
-    expect(r.hosts.map((h) => h.label)).toEqual(['Reg', 'b']);
+    expect(r.hosts.map((h) => h.label)).toEqual(['Reg', null]);
     expect(r.hosts[0]!.state).toMatchObject({ reason: 'asleep' });
     const down = await diagnoseReachability(
       probes({ probeServer: async () => ({ ok: false, reason: 'HTTP 500', fix: 'wait' }) }),

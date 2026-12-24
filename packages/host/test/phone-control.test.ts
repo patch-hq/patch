@@ -8,14 +8,13 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'local-secret';
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 
 async function setup(experimental: boolean) {
   const home = mkdtempSync(join(tmpdir(), 'patch-phone-home-'));
@@ -50,8 +49,8 @@ describe('UDS /internal/phone', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/phone',
-        headers: AUTH,
-        payload: { callerChatId: chatId, command: { kind: 'media', action: 'pause' } },
+        headers: chatAuth(chatId),
+        payload: { command: { kind: 'media', action: 'pause' } },
       });
       expect(res.statusCode).toBe(200);
       expect(upstream).toContainEqual({
@@ -70,8 +69,8 @@ describe('UDS /internal/phone', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/phone',
-        headers: AUTH,
-        payload: { callerChatId: chatId, command: { kind: 'media', action: 'pause' } },
+        headers: chatAuth(chatId),
+        payload: { command: { kind: 'media', action: 'pause' } },
       });
       expect(res.statusCode).toBe(403);
       expect(upstream.some((e) => e.type === 'phone.control')).toBe(false);
@@ -86,8 +85,8 @@ describe('UDS /internal/phone', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/phone',
-        headers: AUTH,
-        payload: { callerChatId: chatId, command: { kind: 'media', action: 'explode' } },
+        headers: chatAuth(chatId),
+        payload: { command: { kind: 'media', action: 'explode' } },
       });
       expect(res.statusCode).toBe(400);
     } finally {

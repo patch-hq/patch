@@ -171,6 +171,7 @@ export function buildHubArea(
       callsPath: join(accountDir, 'calls.json'),
       onChatLinkLost: (chatId) => notifications.chatCompletionNotifier.hostLinkLost(chatId),
       sharedSettings: () => settings.changedEvent(),
+      voiceTrustedDevices: () => settings.current().voiceTrustedDevices,
       timersSnapshot: () => ({ type: 'timers.changed', timers: devices.timers.list() }),
       cardsSnapshot: () => ({ type: 'cards.changed', cards: devices.screens.allCards() }),
       ...(opts.moves ? { serverMove: () => opts.moves?.record() ?? null } : {}),
@@ -287,6 +288,7 @@ export function buildHubArea(
     tv: devices.tv,
     experimentalScreens: () => settings.current().experimentalScreens,
     agentsControlChats: () => settings.current().agentsControlChats,
+    refuseAway: core.refuseAway,
     hostLink,
     chatState,
     registry,
@@ -307,6 +309,7 @@ export function buildHubArea(
   const detachEventsBridge = attachEventsRpcBridge({
     link: hostLink,
     onBroadcast: (tap) => connections.onBroadcast(tap),
+    chatHost: (chatId) => chatState.held(chatId)?.hostId ?? null,
     logger: log.child({ component: 'events-rpc-bridge' }),
   });
   app.addHook('onClose', async () => {

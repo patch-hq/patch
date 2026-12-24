@@ -1,11 +1,12 @@
 // The one place a floating layer is mounted: Modal, back button, scrim and tap-outside dismissal.
-// Sheet, Dialog and Popover are the shapes built on it; nothing else renders a <Modal>.
+// Sheet and Dialog are the shapes built on it.
 import React from 'react';
-import { BackHandler, Modal, Pressable, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable } from 'react-native';
 import { registerOverlay } from '../../lib/stallWatchdog';
 import { fixed, space } from '../../lib/theme';
+import { PopoverHost, type PopoverLayer } from './PopoverHost';
 
-export type OverlayPlace = 'bottom' | 'center' | 'free';
+export type OverlayPlace = 'bottom' | 'center';
 
 export function Overlay({
   testID,
@@ -14,9 +15,7 @@ export function Overlay({
   visible = true,
   place,
   animation = 'fade',
-  dim = true,
   dismissLabel = 'Dismiss',
-  nonModal = false,
   children,
 }: {
   /** Prefix of the scrim's test id: `${testID}-scrim`. */
@@ -25,67 +24,39 @@ export function Overlay({
   name: string;
   onClose: () => void;
   visible?: boolean;
-  /** `free` leaves placement to the child (a popover positions itself against the window). */
   place: OverlayPlace;
   animation?: 'fade' | 'slide';
-  /** Shade the screen behind; popovers leave it clear. */
-  dim?: boolean;
   dismissLabel?: string;
-  /**
-   * Draw over the window instead of in a Modal. On Android a Modal takes window focus and drops
-   * the keyboard of the window beneath it; the composer's padlock menu opens mid-typing. Only
-   * correct for a component flush with the screen's bottom edge: the scrim is sized to the window
-   * and anchored to that edge, not measured.
-   */
-  nonModal?: boolean;
   children: React.ReactNode;
-}): React.ReactElement | null {
-  const { height } = useWindowDimensions();
-
+}): React.ReactElement {
   React.useEffect(() => {
     if (!visible) return undefined;
-    return registerOverlay(`${name} (${nonModal ? 'non-modal' : 'modal'})`);
-  }, [name, nonModal, visible]);
+    return registerOverlay(name);
+  }, [name, visible]);
 
-  React.useEffect(() => {
-    if (!nonModal || !visible) return undefined;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [nonModal, visible, onClose]);
+  // The back button reaches an open Modal here and nowhere else, so a popover inside it is closed from here.
+  const popovers = React.useRef<PopoverLayer>(null);
+  const onBack = (): void => {
+    if (!popovers.current?.closeTop()) onClose();
+  };
 
-  const scrim = (
-    <Pressable
-      testID={testID === undefined ? undefined : `${testID}-scrim`}
-      accessibilityLabel={dismissLabel}
-      onPress={onClose}
-      style={{
-        flex: 1,
-        justifyContent: place === 'bottom' ? 'flex-end' : place === 'center' ? 'center' : undefined,
-        padding: place === 'center' ? space.xl : 0,
-        backgroundColor: dim ? fixed.backdrop : undefined,
-      }}
-    >
-      {children}
-    </Pressable>
-  );
-
-  if (nonModal) {
-    if (!visible) return null;
-    return (
-      <View
-        pointerEvents="box-none"
-        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height }}
-      >
-        {scrim}
-      </View>
-    );
-  }
   return (
-    <Modal visible={visible} transparent animationType={animation} onRequestClose={onClose}>
-      {scrim}
+    <Modal visible={visible} transparent animationType={animation} onRequestClose={onBack}>
+      <PopoverHost ref={popovers}>
+        <Pressable
+          testID={testID === undefined ? undefined : `${testID}-scrim`}
+          accessibilityLabel={dismissLabel}
+          onPress={onClose}
+          style={{
+            flex: 1,
+            justifyContent: place === 'bottom' ? 'flex-end' : 'center',
+            padding: place === 'center' ? space.xl : 0,
+            backgroundColor: fixed.backdrop,
+          }}
+        >
+          {children}
+        </Pressable>
+      </PopoverHost>
     </Modal>
   );
 }

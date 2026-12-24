@@ -15,6 +15,7 @@
 // that fails to connect on the host's own end is refused the same way,
 // carried back as `patch.audio_relay.error`.
 
+import type { RefuseAway } from './host-away-refusal.js';
 import { allowFrames, signedIn } from './edge/index.js';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
@@ -33,17 +34,34 @@ export const AUDIO_SESSION_ROUTE_TTL_MS = 5 * 60_000;
  * id belongs is whoever resolved it in the first place.
  */
 export class AudioSessionRouter {
-  private readonly routes = new Map<string, { hostId: string; timer: NodeJS.Timeout }>();
+  private readonly routes = new Map<
+    string,
+    { hostId: string; surfaceId: string; timer: NodeJS.Timeout }
+  >();
 
-  record(sessionId: string, hostId: string): void {
+  record(sessionId: string, hostId: string, surfaceId: string): void {
     const timer = setTimeout(() => this.routes.delete(sessionId), AUDIO_SESSION_ROUTE_TTL_MS);
     timer.unref();
-    this.routes.set(sessionId, { hostId, timer });
+    this.routes.set(sessionId, { hostId, surfaceId, timer });
   }
 
   /** The host a session was minted for, or undefined for an id this server never minted (or has since expired). */
   hostFor(sessionId: string): string | undefined {
     return this.routes.get(sessionId)?.hostId;
+  }
+
+  /** Who a session was minted for. */
+  surfaceFor(sessionId: string): string | undefined {
+    return this.routes.get(sessionId)?.surfaceId;
+  }
+
+  /** Drop every session minted for this surface: none can be opened again. */
+  forget(surfaceId: string): void {
+    for (const [sessionId, route] of this.routes) {
+      if (route.surfaceId !== surfaceId) continue;
+      clearTimeout(route.timer);
+      this.routes.delete(sessionId);
+    }
   }
 
   /** Test/shutdown cleanup. */
@@ -57,6 +75,7 @@ export interface AudioRelayDeps {
   logger: Logger;
   router: AudioSessionRouter;
   hostLink: Pick<HostLink, 'isOnline' | 'sendTo' | 'onEvent' | 'onHostStatus'>;
+  refuseAway: RefuseAway;
   /**
    * Text the host should speak as soon as this session starts (a device
    * announcement, device-control.ts). Taken once; sent to the host as an
@@ -116,6 +135,8 @@ export const AUDIO_RELAY_READY_TIMEOUT_MS = 8_000;
 /** Live voice calls: surface audio sockets currently open on this server. */
 export interface AudioCalls {
   active(): number;
+  /** The surface was removed: end its calls, open or only minted. */
+  end(surfaceId: string): void;
 }
 
 export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDeps): AudioCalls {
@@ -141,7 +162,12 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
   /** sessionId → the tunnelled session's surface-facing socket + owning host, for as long as the bridge is open. */
   const tunnelled = new Map<
     string,
-    { socket: RelaySocket; hostId: string; readyTimer: ReturnType<typeof setTimeout> | null }
+    {
+      socket: RelaySocket;
+      hostId: string;
+      surfaceId: string | undefined;
+      readyTimer: ReturnType<typeof setTimeout> | null;
+    }
   >();
   const clearReady = (entry: { readyTimer: ReturnType<typeof setTimeout> | null }): void => {
     if (entry.readyTimer !== null) clearTimeout(entry.readyTimer);
@@ -216,6 +242,7 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
     const entry = {
       socket,
       hostId,
+      surfaceId: deps.router.surfaceFor(sessionId),
       readyTimer: null as ReturnType<typeof setTimeout> | null,
     };
     tunnelled.set(sessionId, entry);
@@ -296,7 +323,17 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
       }
       if (!deps.hostLink.isOnline(hostId)) {
         deps.logger.warn({ sessionId, hostId }, 'audio relay: owning host is offline; refusing');
-        sendAudioError(socket, 'host_unreachable', `${hostId} is offline`);
+        sendAudioError(socket, 'host_unreachable', deps.refuseAway(hostId).message);
+        return;
+      }
+      // One call, one socket: a second one for the same session would take its audio.
+      if (tunnelled.has(sessionId)) {
+        deps.logger.warn({ sessionId, hostId }, 'audio relay: session already connected; refusing');
+        sendAudioError(
+          socket,
+          'session_not_found',
+          `voice session already connected: ${sessionId}`,
+        );
         return;
       }
       // The session id is this socket's credential, and it named a live session.
@@ -315,6 +352,21 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
       let n = 0;
       for (const [s, at] of open) if (isLive(s, at)) n++;
       return n;
+    },
+    end: (surfaceId) => {
+      deps.router.forget(surfaceId);
+      for (const [sessionId, entry] of tunnelled) {
+        if (entry.surfaceId !== surfaceId) continue;
+        clearReady(entry);
+        tunnelled.delete(sessionId);
+        sendToHost(entry.hostId, {
+          type: 'patch.audio_relay.close',
+          sessionId,
+          code: 1008,
+          reason: 'device removed',
+        } as PatchAudioRelayCloseEvent);
+        entry.socket.close(1008, 'device removed');
+      }
     },
   };
 }

@@ -907,6 +907,8 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     note: 'drop the fan question',
   },
   'chat.rename_request': { type: 'chat.rename_request', chatId: 'c1', name: 'Bed Planner Rework' },
+  'chat.trust_folder_request': { type: 'chat.trust_folder_request', chatId: 'c1' },
+  'chat.untrust_folder_request': { type: 'chat.untrust_folder_request', chatId: 'c1' },
   'chat.reminder_request': {
     type: 'chat.reminder_request',
     chatId: 'c1',

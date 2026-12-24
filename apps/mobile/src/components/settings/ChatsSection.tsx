@@ -1,10 +1,8 @@
 // The phone's own rows on Settings → Chats: the account and models small one-shot jobs run on
-// (spec/02 § Automatic AI jobs, spec/10 § Choosing an account), and how fast replies are read
-// aloud, which belongs to this device.
+// (spec/02 § Automatic AI jobs, spec/10 § Choosing an account).
 
 import React from 'react';
 import { accountsForBackend, BACKGROUND_ACCOUNT_AUTO, parseSmallJobModels } from '@patch/wire';
-import { READ_RATES, useReadAloud } from '../../lib/readAloud';
 import { Row } from '../ui/Row';
 import { saveSettings } from '@patch/client';
 import { useDraftField } from './rows/shared';
@@ -92,22 +90,5 @@ export function SmallJobModels(): React.ReactElement {
     <WithSettings testID="small-job-models">
       {(data) => <SmallJobModelsRow saved={data.preferences.smallJobModels} />}
     </WithSettings>
-  );
-}
-
-/** How fast replies are read aloud on this device (⋯ → Read aloud). */
-export function ReadAloudSpeed(): React.ReactElement {
-  const rate = useReadAloud((s) => s.rate);
-  return (
-    <Row title="Read aloud speed" testID="read-speed-row" stack>
-      <Chips
-        options={READ_RATES.map(String)}
-        selected={String(rate)}
-        labelOf={(o) => `${o}×`}
-        testIDPrefix="read-speed"
-        labelPrefix="Reading speed"
-        onSelect={(o) => useReadAloud.getState().setRate(Number(o))}
-      />
-    </Row>
   );
 }

@@ -107,18 +107,10 @@ describe('first-use setup window', () => {
 
   it('Later closes without doing anything', async () => {
     render(<FeatureSetupModal />);
-    openFeatureSetup('readAloud');
-    expect(await screen.findByRole('dialog', { name: 'Set up read aloud' })).toBeInTheDocument();
+    openFeatureSetup('voice');
+    expect(await screen.findByRole('dialog', { name: 'Set up voice' })).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('feature-setup-later'));
     expect(screen.queryByTestId('feature-setup')).toBeNull();
     expect(sendToHost).not.toHaveBeenCalled();
-  });
-
-  it('read aloud offers the Kokoro voice on the host', async () => {
-    render(<FeatureSetupModal />);
-    openFeatureSetup('readAloud');
-    expect(await screen.findByTestId('feature-setup-kokoro')).toHaveTextContent('340 MB');
-    fireEvent.click(screen.getByTestId('feature-setup-start'));
-    await waitFor(() => expect(sendToHost).toHaveBeenCalled());
   });
 });

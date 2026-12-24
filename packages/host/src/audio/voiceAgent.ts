@@ -314,7 +314,8 @@ export interface VoiceAgentLink {
     request: string;
     source: VoiceTurnSource;
   }): void;
-  checkStatus(sessionId: string, chatId: string): string;
+  /** `chat`: also say what the chat's agent is doing and last said, for someone who may hear it. */
+  checkStatus(sessionId: string, chatId: string, include: { chat: boolean }): string;
   lookBack(chatId: string, query: string): string;
   /**
    * Show a tool the voice is running through an MCP server in the chat, as any

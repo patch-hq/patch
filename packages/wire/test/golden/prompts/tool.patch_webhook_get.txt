@@ -1,4 +1,4 @@
 One webhook in full: sender, URL, how requests are checked, groups, the last request it turned away and why, and the jobs and chats listening to it.
 [param] webhook: Webhook name.
-[param] show_secret: Include the secret, and the previous one while it is still accepted. Needs chat access.
-[param] show_secret: Include the secret, and the previous one while it is still accepted. Needs chat access.
+[param] show_secret: Always refused: an existing secret is shown only to the person, in the app. To get a new one, use patch_webhook_rotate_secret.
+[param] show_secret: Always refused: an existing secret is shown only to the person, in the app. To get a new one, use patch_webhook_rotate_secret.

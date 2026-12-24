@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { createHostBlobRelay, registerBlobRoutes } from '../blob-routes.js';
+import { createMediaLinks } from '../media-links.js';
+import { loadLinkSecret } from '../artifact-links.js';
 import { registerContextRoutes } from '../context-routes.js';
 import type { ChatMove } from '../chat-rehome.js';
 import { registerChatContinueRoutes } from '../chat-continue-routes.js';
@@ -90,6 +92,7 @@ export function buildChatsArea(
   registerChatSearchRoutes(app, { registry, store: core.store });
   // Where a tool-output body comes from once a reader opens that row of a replay.
   const blobDeps = {
+    refuseAway: core.refuseAway,
     logger: log.child({ component: 'blob-routes' }),
     roster: core.store.roster,
     hostLink,
@@ -97,9 +100,11 @@ export function buildChatsArea(
     idGenerator,
   };
   const hostBlobs = createHostBlobRelay(blobDeps);
-  registerBlobRoutes(app, blobDeps, hostBlobs);
+  const media = createMediaLinks(loadLinkSecret(core.secrets));
+  registerBlobRoutes(app, { ...blobDeps, media }, hostBlobs);
   // What a chat's agent was handed, and the text of the files in it, relayed from the host.
   registerContextRoutes(app, {
+    refuseAway: core.refuseAway,
     registry,
     roster: core.store.roster,
     records: core.store.records,

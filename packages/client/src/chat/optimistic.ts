@@ -10,7 +10,6 @@ import {
   type RowsState,
 } from '@patch/wire/rows';
 import type { ChatRow } from './row.js';
-import { emptyRow } from './rows.js';
 import type { ChatEventEntry, LocalAttachment } from './types.js';
 
 export type CommitRows = (changes: Record<string, ChatRow | null>) => void;
@@ -27,7 +26,6 @@ export interface OptimisticActions {
     chatId: string,
     content: string,
     localId: string,
-    folder?: string,
     attachments?: AttachmentRef[],
     opts?: { localAttachments?: LocalAttachment[]; dedupeAgainstPersisted?: boolean },
   ): void;
@@ -36,14 +34,10 @@ export interface OptimisticActions {
   /** Drop an outgoing turn the user discarded. */
   removeLocalMessage(chatId: string, localId: string): void;
   /** Voice notes: show the bubble in a "Transcribing…" state the moment the user stops speaking. */
-  addTranscribingMessage(chatId: string, localId: string, folder?: string): void;
+  addTranscribingMessage(chatId: string, localId: string): void;
   /** Fill the bubble with the transcript; an empty transcript removes it. */
   resolveTranscription(chatId: string, localId: string, transcript: string): void;
   cancelTranscription(chatId: string, localId: string): void;
-  /** Delivery state (spec/12): observed as delivered / retries exhausted / (re)armed. */
-  clearDelivery(chatId: string, localId: string): void;
-  failDelivery(chatId: string, localId: string): void;
-  retryDelivery(chatId: string, localId: string): void;
   /** Retry in place: open a pending attempt on the turn whose original seq this is. */
   beginRetryAttempt(chatId: string, retryOfSeq: number): void;
   /** The retry never reached the host: drop the pending attempt it opened. */
@@ -79,21 +73,10 @@ export function optimisticActions(
     fn: (e: ChatEventEntry) => ChatEventEntry | null,
   ) => edit(chatId, (rows) => editLocal(rows, localId, (e) => fn(e) as LocalEntry | null));
 
-  const setDelivery = (chatId: string, localId: string, pending: boolean, failed: boolean) =>
-    patchEntry(chatId, localId, (e) => ({
-      ...e,
-      deliveryPending: pending,
-      deliveryFailed: failed,
-    }));
-
-  /**
-   * Add an optimistic user turn below the log. A new chat has no row yet
-   * (`chat.spawned` lands a beat later), so one is seeded to let the route render at once.
-   */
+  /** Add an optimistic user turn below the log; where it stands is the outbox's to say (`useDeliveryState`). */
   const push = (
     chatId: string,
     entry: Omit<ChatEventEntry, 'key' | 'seq' | 'rank' | 'kind' | 'role'> & { localId: string },
-    folder: string | undefined,
     previewOf?: string,
   ) => {
     const state = get();
@@ -103,13 +86,15 @@ export function optimisticActions(
       kind: 'message',
       role: 'user',
     };
-    const row = state.chats[chatId] ?? emptyRow(chatId, folder ?? '');
     set({
       timelines: {
         ...state.timelines,
         [chatId]: editTimeline(state.timelines[chatId] ?? [], (rows) => parkLocal(rows, sent)),
       },
     });
+    // A new chat's row is the outbox's spawn until the server lists it; there is nothing to seed here.
+    const row = state.chats[chatId];
+    if (!row) return;
     // The durable preview is seeded once, and the row moves to the top of its folder the instant the user sends.
     commit({
       [chatId]: {
@@ -123,7 +108,7 @@ export function optimisticActions(
   };
 
   return {
-    addLocalMessage(chatId, content, localId, folder, attachments, opts) {
+    addLocalMessage(chatId, content, localId, attachments, opts) {
       // A voice note's upload answers after the host has already echoed the turn; adding it again would show it twice.
       if (
         opts?.dedupeAgainstPersisted &&
@@ -142,35 +127,22 @@ export function optimisticActions(
         {
           content,
           localId,
-          // A turn with files to upload starts in the upload state: nothing is sent yet.
-          deliveryPending: local.length === 0,
           ...(attachments && attachments.length > 0 ? { attachments } : {}),
-          ...(local.length > 0
-            ? { localAttachments: local, upload: { done: 0, total: local.length, failed: false } }
-            : {}),
+          ...(local.length > 0 ? { localAttachments: local } : {}),
         },
-        folder,
         content,
       );
     },
 
-    addTranscribingMessage(chatId, localId, folder) {
-      push(chatId, { content: '', localId, transcribing: true }, folder);
+    addTranscribingMessage(chatId, localId) {
+      push(chatId, { content: '', localId, transcribing: true });
     },
 
     resolveTranscription(chatId, localId, transcript) {
       const text = transcript.trim();
       // Keep `localId` so the persisted `[voice • web]` copy reconciles instead of duplicating.
       patchEntry(chatId, localId, (e) =>
-        text
-          ? {
-              ...e,
-              content: text,
-              transcribing: false,
-              deliveryPending: false,
-              deliveryFailed: false,
-            }
-          : null,
+        text ? { ...e, content: text, transcribing: false } : null,
       );
     },
 
@@ -191,10 +163,6 @@ export function optimisticActions(
     removeLocalMessage(chatId, localId) {
       patchEntry(chatId, localId, () => null);
     },
-
-    clearDelivery: (chatId, localId) => setDelivery(chatId, localId, false, false),
-    failDelivery: (chatId, localId) => setDelivery(chatId, localId, false, true),
-    retryDelivery: (chatId, localId) => setDelivery(chatId, localId, true, false),
 
     beginRetryAttempt(chatId, retryOfSeq) {
       edit(chatId, (rows) => {

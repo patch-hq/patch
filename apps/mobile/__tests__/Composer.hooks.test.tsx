@@ -80,6 +80,29 @@ const pressId = async (r: ReturnType<typeof renderRN>, id: string) => {
 };
 
 describe('Composer — message hooks', () => {
+  it('says a reply went only once the check has passed it, or it is sent anyway', async () => {
+    const onSent = vi.fn();
+    const el = <Composer chatId="c1" folder="work" minimal onSent={onSent} />;
+    check.mockResolvedValueOnce({ decision: 'block', results: [blockResult] });
+    const r = renderRN(el);
+    expect(queryHost(r.root, byTestId('composer-actions-row'))).toBeNull();
+    const send = async (): Promise<void> => {
+      findHost(r.root, byType('TextInput')).props['onChangeText']('hello');
+      update(r, el);
+      findHost(r.root, byLabel('Send message')).props['onPress']();
+      await flushMicrotasks();
+      update(r, el);
+    };
+    await send();
+    expect(onSent).not.toHaveBeenCalled();
+    findHost(r.root, byTestId('hook-block-send-anyway')).props['onPress']();
+    await flushMicrotasks();
+    expect(onSent).toHaveBeenCalledTimes(1);
+    check.mockResolvedValueOnce({ decision: 'pass', results: [] });
+    await send();
+    expect(onSent).toHaveBeenCalledTimes(2);
+  });
+
   it('echoes the message and clears the box at once; delivery waits for the check', async () => {
     let release!: (r: HookCheckResponse) => void;
     check.mockReturnValue(new Promise((res) => (release = res)));

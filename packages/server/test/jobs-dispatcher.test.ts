@@ -45,17 +45,36 @@ const { JobDispatcher } = await import('../src/jobs/dispatcher.js');
 // test never closed would scan its data dir after afterEach has deleted it.
 const { JobDispatcher: BaseJobDispatcher } = { JobDispatcher };
 const opened: Array<InstanceType<typeof BaseJobDispatcher>> = [];
+/** The chats `landed` has told a host made: what the roster knows. */
+const made = new Set<string>();
 class TrackedJobDispatcher extends BaseJobDispatcher {
-  constructor(...args: ConstructorParameters<typeof BaseJobDispatcher>) {
-    super(...args);
+  constructor(...[o, ...rest]: ConstructorParameters<typeof BaseJobDispatcher>) {
+    super({ chatExists: (id) => made.has(id), ...o }, ...rest);
     opened.push(this);
   }
 }
 afterEach(async () => {
   for (const d of opened.splice(0)) d.close();
+  made.clear();
 });
 
 const silentLogger = pino({ level: 'silent' });
+
+/** The host says the chat of the last spawn it was sent exists: what waited for it may go. */
+async function landed(link: InProcessHostLink): Promise<void> {
+  const spawn = link.sent
+    .map((s) => s.event)
+    .filter((e) => e.type === 'chat.spawn_request')
+    .at(-1);
+  if (spawn?.type !== 'chat.spawn_request') throw new Error('no spawn was sent');
+  made.add(spawn.chatId as string);
+  await link.emit({
+    type: 'chat.spawned',
+    chatId: spawn.chatId as string,
+    hostId: 'd1',
+    folder: spawn.folder,
+  });
+}
 
 function makeJob(overrides: Partial<Job> = {}): Job {
   return {
@@ -546,6 +565,7 @@ describe('JobDispatcher', () => {
       },
     });
     await disp.dispatch(job, {}, 'cron');
+    await landed(link);
     await disp.dispatch(job, {}, 'cron');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     expect(spawns).toHaveLength(1);
@@ -582,6 +602,7 @@ describe('JobDispatcher', () => {
       },
     });
     await disp.dispatch(job, {}, 'cron');
+    await landed(link);
     await disp.dispatch(job, {}, 'cron');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     expect(spawns).toHaveLength(1);
@@ -615,6 +636,7 @@ describe('JobDispatcher', () => {
       },
     });
     await disp.dispatch(job, {}, 'cron');
+    await landed(link);
     await disp.dispatch(job, {}, 'cron');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     expect(spawns).toHaveLength(1);
@@ -760,6 +782,7 @@ describe('JobDispatcher', () => {
       action: { type: 'continue', hostId: 'd1', folder: '/persist', prompt: 'tick' },
     });
     await disp.dispatch(job, {}, 'cron');
+    await landed(link);
     await disp.dispatch(job, {}, 'cron');
     await disp.dispatch(job, {}, 'cron');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
@@ -807,6 +830,36 @@ describe('JobDispatcher', () => {
       expect(inputs[0].event.chatId).toBe('jobchat-j_00000000000000000000000014');
     }
     disp.close();
+  });
+
+  it('message action: a chat only the roster holds is loaded before its host is chosen, so the fire goes to it or is held for it', async () => {
+    const run = async (online: boolean) => {
+      const link = new InProcessHostLink();
+      link.setHostId(online ? 'd1' : 'other');
+      const hosts = new Map<string, string>();
+      const disp = new TrackedJobDispatcher({
+        dataDir: dir,
+        logs: new JobLogs(dir),
+        hostLink: link,
+        timeZone: () => 'UTC',
+        logger: silentLogger,
+        idGenerator: () => 'fid',
+        chatsReady: async (ids) => {
+          await Promise.resolve();
+          for (const id of ids) hosts.set(id, 'd1');
+        },
+        chatHost: (chatId) => hosts.get(chatId) ?? null,
+      });
+      await disp.dispatch(
+        makeJob({ action: { type: 'message', chatId: 'c_cold', prompt: 'hi' } }),
+        {},
+        'cron',
+      );
+      disp.close();
+      return link.sent.filter((s) => s.event.type === 'chat.input');
+    };
+    expect(await run(true)).toHaveLength(1);
+    expect(await run(false)).toHaveLength(0);
   });
 
   it('ensure action: a chat only the roster holds is read before the fire decides, so it is messaged and not re-spawned', async () => {
@@ -1013,12 +1066,13 @@ describe('JobDispatcher', () => {
     await disp.dispatch(
       job,
       { payload: { event_data: { id: 'taskA', content: 'build it' } } },
-      'webhook',
+      'cron',
     );
+    await landed(link);
     await disp.dispatch(
       job,
       { payload: { event_data: { id: 'taskA', content: 'no, blue' } } },
-      'webhook',
+      'cron',
     );
     expect(link.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(1);
     const inputs = link.sent.filter((s) => s.event.type === 'chat.input');
@@ -1071,7 +1125,7 @@ describe('JobDispatcher', () => {
 
     it('a second job joins the later-generation chat of an append job that reset', async () => {
       const jobs: Job[] = [];
-      const { disp, link, action, fire, lastInputChat } = setup(jobs);
+      const { disp, link, existing, action, fire, lastInputChat } = setup(jobs);
       const appender = makeJob({
         id: 'j_00000000000000000000000040',
         action,
@@ -1090,6 +1144,8 @@ describe('JobDispatcher', () => {
         'jobchat-j_00000000000000000000000040-taskA-g1',
         'jobchat-j_00000000000000000000000040-taskA-g2',
       ]);
+      existing.add('jobchat-j_00000000000000000000000040-taskA-g2');
+      await landed(link);
       await fire(other);
       expect(lastInputChat()).toBe('jobchat-j_00000000000000000000000040-taskA-g2');
       expect(link.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(3);

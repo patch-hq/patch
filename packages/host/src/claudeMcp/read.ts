@@ -81,6 +81,10 @@ function parseEntry(raw: unknown): Pick<ClaudeMcpRead, 'server' | 'remoteUrl' | 
     if (remoteUrl !== undefined && args.includes('--header')) {
       return { server, remoteUrl, problem: 'sends custom headers' };
     }
+    const at = args.indexOf('--transport');
+    if (remoteUrl !== undefined && at >= 0 && /^sse/.test(args[at + 1] ?? '')) {
+      return { server, remoteUrl, problem: 'SSE transport is not supported (use Streamable HTTP)' };
+    }
     return remoteUrl === undefined ? { server } : { server, remoteUrl };
   }
   const url = raw['url'];
@@ -117,15 +121,50 @@ function entriesOf(
   return out;
 }
 
+/** What makes one bridge's sign-in its own: its environment (`MCP_REMOTE_CONFIG_DIR`) and the flags it passes. */
+function bridgeIdentity(e: ClaudeMcpRead): string {
+  const s = e.server;
+  if (s === undefined || !('command' in s)) return '';
+  const flags = s.args.filter((a) => a.startsWith('-') && a !== '-y' && a !== '--yes');
+  return JSON.stringify([Object.entries(s.env).sort(), flags]);
+}
+
+/**
+ * Patch holds one sign-in per address. A bridge that reaches an address another
+ * server of a different name already reaches, but with its own environment or
+ * flags (a second account via `MCP_REMOTE_CONFIG_DIR`), would silently use the
+ * first one's account, so it is not loaded.
+ */
+function markSharedAddresses(entries: ClaudeMcpRead[]): ClaudeMcpRead[] {
+  const first = new Map<string, ClaudeMcpRead>();
+  return entries.map((e) => {
+    if (e.remoteUrl === undefined || e.problem !== undefined) return e;
+    const other = first.get(e.remoteUrl);
+    if (other === undefined || other.name === e.name) {
+      first.set(e.remoteUrl, e);
+      return e;
+    }
+    if (bridgeIdentity(other) === bridgeIdentity(e)) return e;
+    return {
+      ...e,
+      problem: `Has its own sign-in, but Patch holds one per address and ${other.name} uses it`,
+    };
+  });
+}
+
 /**
  * Every server Claude Code's config names, least specific scope first: the
  * user's `settings.json`, the global config, each project of the global
  * config, then a project's `.mcp.json` for the names its trust list approved
  * (an entry no human approved is not one Claude's own process would run
- * unattended). A name that cannot be a server's name is added to `skipped`.
+ * unattended), and only in a folder the host trusts. A name that cannot be a server's name is added to `skipped`.
  * Throws {@link ClaudeConfigUnreadable} for a file that exists and is not JSON.
  */
-export function readClaudeMcp(paths: ClaudePaths, skipped: string[] = []): ClaudeMcpRead[] {
+export function readClaudeMcp(
+  paths: ClaudePaths,
+  trustedFolder: (folder: string) => boolean,
+  skipped: string[] = [],
+): ClaudeMcpRead[] {
   const settings = readConfigFile(paths.settings);
   const global = readConfigFile(paths.global);
   const out = [
@@ -141,6 +180,7 @@ export function readClaudeMcp(paths: ClaudePaths, skipped: string[] = []): Claud
     if (names.length > 0) trusted.push([folder, new Set(names)]);
   }
   for (const [folder, names] of trusted) {
+    if (!trustedFolder(folder)) continue;
     const mcpJson = readConfigFile(join(folder, '.mcp.json'));
     out.push(
       ...entriesOf(mcpJson?.['mcpServers'], { file: 'mcpjson', folder }, skipped).filter((e) =>
@@ -148,5 +188,5 @@ export function readClaudeMcp(paths: ClaudePaths, skipped: string[] = []): Claud
       ),
     );
   }
-  return out;
+  return markSharedAddresses(out);
 }

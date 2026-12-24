@@ -4,11 +4,11 @@ import { describe, it, expect } from 'vitest';
 import {
   activeCount,
   callTurns,
+  chatArtifacts,
   groupForScreen,
   stateLabel,
   stateOf,
   threadItems,
-  IDLE_LIMIT,
 } from '../screen/chats.js';
 import { type ChatEventEntry, type ChatRow } from '@patch/client';
 
@@ -48,13 +48,13 @@ describe('groupForScreen', () => {
     expect(g.idle.map((r) => r.chatId)).toEqual(['a']);
     expect(activeCount(g)).toBe(3);
   });
-  it('orders each group by latest activity and keeps the idle list short', () => {
-    const many = Array.from({ length: IDLE_LIMIT + 4 }, (_, i) =>
+  it('orders each group by latest activity and leaves no idle chat out', () => {
+    const many = Array.from({ length: 30 }, (_, i) =>
       row(`i${i}`, { state: 'idle', lastUpdated: i }),
     );
     const g = groupForScreen(many);
-    expect(g.idle).toHaveLength(IDLE_LIMIT);
-    expect(g.idle[0]!.chatId).toBe(`i${IDLE_LIMIT + 3}`);
+    expect(g.idle).toHaveLength(30);
+    expect(g.idle[0]!.chatId).toBe('i29');
   });
   it('leaves archived chats out', () => {
     const g = groupForScreen([row('x', { status: 'archived' })]);
@@ -123,5 +123,29 @@ describe('callTurns', () => {
     expect(callTurns([], '', 'Hello there', 'MANAGER')).toEqual([
       { who: 'Patch', text: 'Hello there', you: false, now: true },
     ]);
+  });
+});
+
+describe('artifacts in a thread', () => {
+  const made = (id: string, seq: number, kind: string): ChatEventEntry =>
+    ({
+      key: `a${id}`,
+      seq,
+      kind: 'artifact',
+      artifactId: id,
+      artifactTitle: `Page ${id}`,
+      artifactUrl: `/${id}`,
+      artifactRef: { kind },
+    }) as unknown as ChatEventEntry;
+  const entries = [made('x', 9, 'artifact'), made('y', 4, 'artifact'), made('p', 10, 'pad')];
+
+  it('are cards that open; a Pad, which needs the app, is not', () => {
+    expect(threadItems(entries).map((i) => [i.kind, i.artifactId])).toEqual([
+      ['artifact', 'x'],
+      ['artifact', 'y'],
+    ]);
+  });
+  it('are ordered by when each was last published', () => {
+    expect(chatArtifacts(entries).map((a) => a.artifactId)).toEqual(['y', 'x']);
   });
 });

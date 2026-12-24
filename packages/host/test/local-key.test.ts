@@ -24,7 +24,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { localKeyPath, mintLocalKey } from '../src/localKey.js';
+import {
+  chatTokenSecret,
+  chatTokenSecretPath,
+  localKeyPath,
+  mintLocalKey,
+} from '../src/localKey.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps } from './helpers/controlDeps.js';
 import { Daemon } from '../src/chatRunner.js';
@@ -34,6 +39,27 @@ import pino from 'pino';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
+
+describe('chatTokenSecret', () => {
+  let home: string;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'patch-token-secret-'));
+  });
+
+  // A chat's agent process outlives a host restart holding a token derived from this, so unlike
+  // the local key it must come back the same.
+  it('mints 32 bytes once, mode 0600, and returns the same secret on every later start', () => {
+    const first = chatTokenSecret(home);
+    expect(first).toHaveLength(32);
+    expect(statSync(chatTokenSecretPath(home)).mode & 0o777).toBe(0o600);
+    expect(chatTokenSecret(home).equals(first)).toBe(true);
+  });
+
+  it('refuses to start on a secret file that is not a secret', () => {
+    writeFileSync(chatTokenSecretPath(home), 'short');
+    expect(() => chatTokenSecret(home)).toThrow(/not a 32-byte secret/);
+  });
+});
 
 describe('mintLocalKey', () => {
   let home: string;

@@ -213,6 +213,9 @@ export const VOICE_ENTRIES = {
   'voice-usage': custom({ label: 'Usage' }),
   'voice-only-app': local({ label: 'Voice-only app', platforms: phoneOnly }),
 
+  'read-aloud-voice': custom({ label: 'Voice' }),
+  'read-aloud-rate': local({ label: 'Speed', platforms: phoneOnly }),
+
   'tts-backend': choice({
     path: 'ttsBackend',
     label: 'Text to speech',

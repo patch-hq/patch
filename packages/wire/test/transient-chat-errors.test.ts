@@ -1,13 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { ChatErrorCode, TRANSIENT_CHAT_ERROR_CODES, isTransientChatError } from '../src/index.js';
 
-// spec/04 § Activity — `daemon_unavailable` is the server's own notice that the
-// host↔server link dropped mid-turn. It describes a passing condition of the
-// link, not the outcome of a turn, and it resolves on its own when the host
-// comes back and the turn resumes. Every OTHER code records a turn that really
-// failed and must survive in the transcript until the user acts on it (spec/12
-// § No fallbacks). This file is the lock on that distinction: a code added here
-// by accident is a failure silently erased from every surface.
+// `daemon_unavailable` means "try later": the request is held and goes again, and
+// the status line says why. A transcript never draws it. Every OTHER code records
+// a turn that really failed and must survive in the transcript until the user
+// acts on it (spec/12 § No fallbacks). This file is the lock on that distinction:
+// a code added here by accident is a failure silently erased from every surface.
 describe('transient chat error codes', () => {
   it('is exactly daemon_unavailable — nothing else self-clears', () => {
     expect([...TRANSIENT_CHAT_ERROR_CODES]).toEqual(['daemon_unavailable']);

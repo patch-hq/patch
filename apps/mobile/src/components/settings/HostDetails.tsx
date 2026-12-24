@@ -16,16 +16,20 @@ import { api, ApiError } from '../../api/rest';
 import { terminalRoute } from '../../lib/hostTerminal';
 import { formatSize } from '../../lib/filePaths';
 import { useTheme } from '../../lib/theme';
-import { hostName } from './hostText';
 import { sendHostSettings, sendToHost } from './hostSend';
 import { Row } from '../ui/Row';
 import { Chevron, Field, SettingsButton, ToggleRow } from './ui';
 import { confirm, confirmDestructive, reportFailure } from '../../lib/dialogs';
 
-export function HostDetails({ host }: { host: HostPresence }): React.ReactElement | null {
+export function HostDetails({
+  host,
+  name,
+}: {
+  host: HostPresence;
+  name: string;
+}): React.ReactElement | null {
   const report = host.host;
-  const voice = useExperimental('experimentalCalls');
-  if (!report) return <RemoveHost host={host} />;
+  if (!report) return <RemoveHost host={host} name={name} />;
   return (
     <>
       {hostIssues(report).map((issue) => (
@@ -47,9 +51,9 @@ export function HostDetails({ host }: { host: HostPresence }): React.ReactElemen
         title="Version"
         subtitle={`${report.hostVersion} · ${archLabel(report.platform, report.arch)}`}
       />
-      {voice ? <HostComponents host={host} /> : null}
+      <HostComponents host={host} />
       <HostTools host={host} />
-      <RemoveHost host={host} />
+      <RemoveHost host={host} name={name} />
     </>
   );
 }
@@ -234,10 +238,9 @@ function HostTools({ host }: { host: HostPresence }): React.ReactElement | null 
  * credential is revoked, so it cannot reconnect without being paired again —
  * asked first. The Manager's host is removed only after the Manager has moved.
  */
-function RemoveHost({ host }: { host: HostPresence }): React.ReactElement {
+function RemoveHost({ host, name }: { host: HostPresence; name: string }): React.ReactElement {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
-  const name = hostName(host);
   const remove = async (): Promise<void> => {
     setBusy(true);
     try {

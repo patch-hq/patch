@@ -166,15 +166,7 @@ export function ComposerField({
         disabled={hostDisabled}
         disabledReason={hostDisabledReason}
       />
-      {editing ? null : (
-        <AddButton
-          att={att}
-          slash={slash}
-          disabled={hostDisabled}
-          disabledReason={hostDisabledReason}
-          resolving={resolving}
-        />
-      )}
+      {editing ? null : <AddButton att={att} slash={slash} resolving={resolving} />}
     </View>
   );
 }

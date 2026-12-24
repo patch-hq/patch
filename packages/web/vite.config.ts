@@ -42,15 +42,6 @@ const emitVersionJson = {
 const apiProxy = process.env.PATCH_API_PROXY ?? 'http://localhost:13000';
 const wsProxy = apiProxy.replace(/^http/, 'ws');
 
-// The host's per-session audio WSS (`/audio/<sessionId>`, spec/07) is a
-// DIRECT host endpoint (the server is not in the audio path — spec/01). In
-// dev the host's audio port is 3013 (PATCH_DAEMON_AUDIO_PORT); proxy `/audio`
-// to it so the browser reaches the audio plane same-origin via :5173, matching
-// the production topology where Caddy fronts it. Default 127.0.0.1 (not
-// localhost) to dodge the IPv6 shadow trap.
-const audioPort = process.env.PATCH_DAEMON_AUDIO_PORT ?? '3013';
-const audioProxy = `ws://127.0.0.1:${audioPort}`;
-
 // DEV-ONLY auth seam for automated e2e: when the dev bring-up exports
 // PATCH_DEV_WEB_CREDENTIAL (a minted `web` JWT), seed the surface
 // credential straight into localStorage before the app bundle loads, so
@@ -85,7 +76,8 @@ export default defineConfig({
     proxy: {
       '/api': apiProxy,
       '/ws': { target: wsProxy, ws: true },
-      '/audio': { target: audioProxy, ws: true },
+      // Voice sessions go through the server, which relays each to its host (spec/07).
+      '/audio': { target: wsProxy, ws: true },
     },
   },
   // Pre-bundled at startup. Left to be discovered when a page first imports it (Smart

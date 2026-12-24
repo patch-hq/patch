@@ -13,6 +13,7 @@ import { MANAGER_QUICK_TOOLS } from '../src/audio/managerVoice.js';
 import { voiceAgentTools, type VoiceToolSpec } from '../src/audio/voiceAgent.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { paramList, signature, type ParamDescription } from './helpers/toolParams.js';
+import { testChatToken } from './helpers/controlDeps.js';
 
 const OUT = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -28,8 +29,7 @@ function outermost(params: ParamDescription[]): ParamDescription[] {
 function patchTools(): GeneratedToolPrompts['patch'] {
   const server = buildPatchToolsServer({
     hostSocketPath: '/dev/null',
-    chatId: 'catalogue',
-    localKey: 'catalogue',
+    chatToken: testChatToken('catalogue'),
     browserTabsOpen: true,
   });
   const registered = (
@@ -78,8 +78,7 @@ function voiceTools(): GeneratedToolPrompts['voice'] {
 function serverInstructions(): string {
   const server = buildPatchToolsServer({
     hostSocketPath: '/dev/null',
-    chatId: 'catalogue',
-    localKey: 'catalogue',
+    chatToken: testChatToken('catalogue'),
   });
   return (server.server as unknown as { _instructions?: string })._instructions ?? '';
 }

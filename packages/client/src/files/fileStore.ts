@@ -11,7 +11,8 @@
 import { create } from 'zustand';
 import { ApiError } from '../rest/request.js';
 import { api } from '../rest/endpoints/index.js';
-import { fileKey } from './keys.js';
+import { fileErrorText } from './errorText.js';
+import { fileKey, isUnder } from './keys.js';
 
 /** How long typing must pause before the edit is saved. */
 export const AUTOSAVE_MS = 1000;
@@ -56,9 +57,11 @@ interface FilesState {
   keepMine(hostId: string, path: string): Promise<void>;
   /** The editor is going away: save what it holds, and keep that text until the save lands. */
   release(hostId: string, path: string): Promise<void>;
-  /** The file was renamed: what is held, and its unsaved text, now belongs to `to`, and is saved there. */
+  /** Save `path`, or every held file inside it when it is a folder. */
+  settle(hostId: string, path: string): Promise<void>;
+  /** `path` was renamed: it, or the held files inside it, and their unsaved text now belong to `to`, and are saved there. */
   rename(hostId: string, path: string, to: string): Promise<void>;
-  /** The file was deleted: nothing of it is kept. */
+  /** The file was deleted, or its unsaved text discarded: nothing of it is kept. */
   forget(hostId: string, path: string): void;
   /** The disk may have changed: read it again unless `version` is what is held. */
   invalidate(hostId: string, path: string, version?: string): Promise<void>;
@@ -74,8 +77,6 @@ const writes = new Map<string, Promise<void>>();
 const sources = new Map<string, () => string>();
 /** Editors mounted on each file; a file with one is never evicted. */
 const mounted = new Map<string, number>();
-
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export const useFilesStore = create<FilesState>((set, get) => {
   const patch = (key: string, change: Partial<FileState>): void =>
@@ -140,7 +141,7 @@ export const useFilesStore = create<FilesState>((set, get) => {
         });
       }
     } catch (err) {
-      if (reads.get(key) === mine) patch(key, { loading: false, error: messageOf(err) });
+      if (reads.get(key) === mine) patch(key, { loading: false, error: fileErrorText(err) });
     }
   };
 
@@ -181,12 +182,15 @@ export const useFilesStore = create<FilesState>((set, get) => {
         });
         if (unchanged) return;
       } catch (err) {
-        patch(key, { saving: false, saveError: messageOf(err) });
+        patch(key, { saving: false, saveError: fileErrorText(err) });
         if (err instanceof ApiError && err.code === 'conflict') await read(hostId, path);
         return;
       }
     }
   };
+
+  const heldIn = (hostId: string, path: string): FileState[] =>
+    Object.values(get().files).filter((f) => f.hostId === hostId && isUnder(f.path, path));
 
   return {
     files: {},
@@ -265,25 +269,33 @@ export const useFilesStore = create<FilesState>((set, get) => {
       await get().save(hostId, path);
       if (!get().files[key]?.dirty) sources.delete(key);
     },
+    async settle(hostId, path) {
+      await Promise.all(heldIn(hostId, path).map((f) => get().save(hostId, f.path)));
+    },
     async rename(hostId, path, to) {
-      const from = fileKey(hostId, path);
-      const held = get().files[from];
-      if (!held) return;
-      const key = fileKey(hostId, to);
-      clearTimeout(timers.get(from));
-      timers.delete(from);
-      reads.delete(from);
-      // Editors keep their own mount counts: the old one releases under the old name.
-      const source = sources.get(from);
-      sources.delete(from);
-      if (source) sources.set(key, source);
-      set((s) => {
-        const next = { ...s.files };
-        delete next[from];
-        next[key] = { ...held, path: to };
-        return { files: next };
-      });
-      if (held.dirty) await get().save(hostId, to);
+      const moved = heldIn(hostId, path).map((f) => ({
+        file: f,
+        from: fileKey(hostId, f.path),
+        path: to + f.path.slice(path.length),
+      }));
+      for (const { file, from, path: next } of moved) {
+        const key = fileKey(hostId, next);
+        clearTimeout(timers.get(from));
+        timers.delete(from);
+        reads.delete(from);
+        // Editors keep their own mount counts: the old one releases under the old name, and the one
+        // on the new name starts from the text it held.
+        const text = sources.get(from)?.();
+        sources.delete(from);
+        if (text !== undefined) sources.set(key, () => text);
+        set((s) => {
+          const files = { ...s.files };
+          delete files[from];
+          files[key] = { ...file, path: next, draft: file.dirty ? (text ?? file.draft) : null };
+          return { files };
+        });
+      }
+      await Promise.all(moved.filter((m) => m.file.dirty).map((m) => get().save(hostId, m.path)));
     },
     forget(hostId, path) {
       const key = fileKey(hostId, path);

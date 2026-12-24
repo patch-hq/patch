@@ -124,7 +124,7 @@ export const attachments = createAttachmentStore<TestFile>({
     ...(file.mimeType.startsWith('image/') ? { preview: `blob:${file.name}` } : {}),
   }),
   releasePreview: (url) => void draftFiles.released.push(url),
-  upload: (target, file) => draftFiles.upload(target, file),
+  upload: (target, file, signal) => draftFiles.upload(target, file, signal),
   remove: (target, id) => draftFiles.remove(target, id),
   detach: (chatId, ids) => draftFiles.detach(chatId, ids),
 });

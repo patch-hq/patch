@@ -66,6 +66,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       'Prompts',
       'Manager',
       'Voice calls',
+      'Read aloud',
       'Dictation',
       'Meetings',
       'Advanced ▸',

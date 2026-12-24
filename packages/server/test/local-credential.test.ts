@@ -48,9 +48,9 @@ describe('POST /api/auth/local/credential', () => {
     return { built, registry, issue, secret };
   }
 
-  it('seals the secret, never a plain file, and issues a working credential for it', async () => {
+  it('seals the secret, keeps the plain copy an earlier release reads, and issues a working credential', async () => {
     const { built, issue } = await makeApp();
-    expect(existsSync(join(dir, 'local-admin.token'))).toBe(false);
+    expect(existsSync(join(dir, 'local-admin.token'))).toBe(true);
     expect(statSync(join(dir, 'server-secrets.json')).mode & 0o777).toBe(0o600);
     const res = await issue('Agent checks');
     expect(res.statusCode).toBe(200);
@@ -90,10 +90,10 @@ describe('POST /api/auth/local/credential', () => {
   it('keeps a removed device removed', async () => {
     const { registry, issue } = await makeApp();
     await issue('Agent checks');
-    registry.revoke('local-agent-checks');
+    registry.revokeSurface('local-agent-checks');
     const again = await issue('Agent checks');
     expect(again.statusCode).toBe(409);
-    expect(registry.isRevoked('local-agent-checks')).toBe(true);
+    expect(registry.isSurfaceRevoked('local-agent-checks')).toBe(true);
   });
 
   it('keeps the same secret across restarts', async () => {

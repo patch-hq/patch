@@ -70,8 +70,8 @@ function lay(ids: Iterable<string>): void {
     const held = chats.chats[id];
     const [row] = foldChats(held ? [held] : [], entries);
     if (!row) continue;
-    if (!held) chats.ensureChat(id, row.folder);
-    chats.patchRow(id, row);
+    if (held) chats.patchRow(id, row);
+    else chats.adoptRow(row);
   }
 }
 

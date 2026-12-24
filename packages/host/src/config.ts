@@ -1,5 +1,6 @@
 // Host env config. NO FALLBACKS for required keys.
 
+import { localSocketPath } from './localSocket.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -53,8 +54,8 @@ export interface HostConfig {
   claudeProjectsRoot: string;
   /** Group 13: voice infrastructure. */
   audio: {
-    /** TCP port for the audio WSS endpoint. Default 3003. */
-    port: number;
+    /** The Unix socket of the audio WSS endpoint. */
+    socketPath: string;
     whisperBackend: HostSpeechBackend;
     whisperLocalSidecarUrl: string | undefined;
     /** faster-whisper model dir (medium.en) — used to spawn the local sidecar. */
@@ -180,7 +181,6 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
     );
   }
 
-  const audioPort = intRequired('PATCH_DAEMON_AUDIO_PORT', env['PATCH_DAEMON_AUDIO_PORT'], 3003);
   // Voice is an OPTIONAL COMPONENT (spec/02 § Optional components), and the
   // artifact ships no STT credential and no TTS weights. Defaulting these to a
   // real backend made a freshly installed host abort at boot on a missing
@@ -229,7 +229,7 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
         ? join(homedir(), '.claude', 'projects')
         : join(patchHome, 'claude-projects')),
     audio: {
-      port: audioPort,
+      socketPath: localSocketPath(patchHome, 'audio'),
       whisperBackend: whisperBackendRaw,
       whisperLocalSidecarUrl: env['WHISPER_LOCAL_SIDECAR_URL'],
       whisperModelPath: env['WHISPER_MODEL_PATH'],

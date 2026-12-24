@@ -23,6 +23,7 @@ import { Pressable } from 'react-native';
 import { type Href, useRouter } from 'expo-router';
 import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react-native';
 import { AnchoredMenu, type AnchoredMenuEntry } from './AnchoredMenu';
+import { usePopover } from './ui/Popover';
 import { showChatSnoozeSheet } from './ChatLongPressSheet';
 import { unsnoozeChat, toggleArchive } from '../lib/chatRowActions';
 import { CHAT_MENU_ICONS } from './chatMenuIcons';
@@ -35,7 +36,9 @@ import {
   isHidden,
   isSnoozed,
   submitChange,
+  untrustChatFolder,
   useChatStore,
+  useExperimental,
   usePreference,
 } from '@patch/client';
 import { roster, useRoster } from '../stores/rosterIndex';
@@ -66,7 +69,8 @@ export function ChatActionsMenu({
 }): ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const readAloud = useExperimental('experimentalReadAloud');
+  const menu = usePopover();
   const readAll = useReadAloud((s) => s.readAll);
   const [wakeOpen, setWakeOpen] = useState(false);
   const autoNotify = usePreference((p) => p.reach === 'auto-notify');
@@ -86,8 +90,10 @@ export function ChatActionsMenu({
     disabled: row?.disabled ?? false,
     noTasks: row !== undefined && row.todos.length === 0,
     hasThreads,
+    readAloud,
     readAll,
     autoNotify,
+    canUntrustFolder: row?.folderCanUntrust === true,
   });
   const items: AnchoredMenuEntry[] = kebab.flatMap((i, n) => {
     const item = {
@@ -123,7 +129,6 @@ export function ChatActionsMenu({
     },
   );
 
-  // AnchoredMenu dismisses itself before calling this.
   const onSelect = (id: string): void => {
     switch (id) {
       case 'new-chat':
@@ -162,6 +167,9 @@ export function ChatActionsMenu({
       case 'wake':
         setWakeOpen(true);
         return;
+      case 'untrust-folder':
+        void untrustChatFolder(chatId);
+        return;
       case 'move':
         router.push(`/chats/${chatId}/move`);
         return;
@@ -199,19 +207,15 @@ export function ChatActionsMenu({
   return (
     <>
       <Pressable
-        onPress={() => setOpen(true)}
+        ref={menu.ref}
+        onPress={menu.open}
         style={{ padding: space.sm }}
         accessibilityRole="button"
         accessibilityLabel="More"
       >
         <MoreHorizontal size={22} color={colors.ink} />
       </Pressable>
-      <AnchoredMenu
-        visible={open}
-        items={items}
-        onSelect={onSelect}
-        onDismiss={() => setOpen(false)}
-      />
+      <AnchoredMenu of={menu} items={items} onSelect={onSelect} />
       {wakeOpen ? <WakeSheet chatId={chatId} onClose={() => setWakeOpen(false)} /> : null}
     </>
   );

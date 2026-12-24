@@ -6,7 +6,6 @@ const PadBody = z
   .object({
     op: z.enum(['create', 'update', 'reply', 'list', 'collect', 'capture']),
     surface: z.enum(['web', 'phone']).optional(),
-    callerChatId: z.string().min(1),
     /** Chat-folder-relative folder holding the Pad's screens (create/update). */
     dir: z.string().min(1).optional(),
     padId: z.string().min(1).optional(),
@@ -20,7 +19,6 @@ const PadBody = z
 const ViewBody = z
   .object({
     op: z.enum(['set', 'patch', 'read', 'list']),
-    callerChatId: z.string().min(1),
     viewId: z.string().min(1).optional(),
     title: z.string().min(1).optional(),
     template: z.string().min(1).optional(),
@@ -44,25 +42,19 @@ const ArtifactBody = z
   .object({
     path: z.string().min(1),
     title: z.string().min(1).optional(),
-    callerChatId: z.string().min(1),
   })
   .strict();
 
-const ArtifactListBody = z
-  .object({ archived: z.boolean().optional(), callerChatId: z.string().min(1) })
-  .strict();
+const ArtifactListBody = z.object({ archived: z.boolean().optional() }).strict();
 const ArtifactArchiveBody = z
   .object({
     artifactIds: z.array(z.string().min(1)).min(1).max(1000),
     restore: z.boolean().optional(),
-    callerChatId: z.string().min(1),
   })
   .strict();
 
 /** `view_file` takes a path inside the chat folder (or the chat's own config dir); `link_file` any path on this host's disk, since nothing is read or published. */
-const FileBody = z
-  .object({ file_path: z.string().min(1), callerChatId: z.string().min(1) })
-  .strict();
+const FileBody = z.object({ file_path: z.string().min(1) }).strict();
 
 export const artifact = route({
   method: 'POST',

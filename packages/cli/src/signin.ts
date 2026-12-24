@@ -4,7 +4,7 @@
 
 export interface SignInRest {
   post<T>(path: string, body?: unknown): Promise<T>;
-  get<T>(path: string): Promise<T>;
+  get<T>(path: string, headers: Record<string, string>): Promise<T>;
 }
 
 export interface SignInDeps {
@@ -34,9 +34,9 @@ export async function signInByApproval(
   for (;;) {
     if (deps.now() >= req.expiresAt)
       throw new Error('sign-in request expired before it was approved');
-    const { state } = await rest.get<{ state: string }>(
-      `${base}/state?secret=${encodeURIComponent(req.secret)}`,
-    );
+    const { state } = await rest.get<{ state: string }>(`${base}/state`, {
+      'x-signin-secret': req.secret,
+    });
     if (state === 'approved') break;
     if (state !== 'pending') throw new Error(`sign-in request ${state}`);
     await deps.sleep(deps.pollMs ?? 2000);

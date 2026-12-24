@@ -47,7 +47,6 @@ function withSetup<T>(
         PATCH_SERVER_URL: `http://127.0.0.1:${addr.port}`,
       };
       delete env['PATCH_HOST_SOCKET'];
-      delete env['PATCH_HOST_LOCAL_KEY'];
       Promise.resolve(fn(env))
         .then((r) => {
           server.close(() => {

@@ -34,12 +34,20 @@ export class HeldRows {
     return this.rows.get(chatId);
   }
 
-  /** The row held, or else read from the roster, once the chat's writes have landed. */
+  /**
+   * The row held, or else read from the roster, once the chat's writes have landed. Once stopped, a read
+   * that needs the database never settles, as a write does not.
+   */
   async open(chatId: string): Promise<ChatSummary | undefined> {
     await this.tails.get(chatId);
     const known = this.rows.get(chatId);
     if (known) return this.hold(chatId, known).row;
-    const row = await this.roster.get(chatId);
+    if (this.stopped) return new Promise(() => undefined);
+    const row = await this.roster.get(chatId).catch((err: unknown) => {
+      // The database closed under a read that was already out.
+      if (this.stopped) return new Promise<never>(() => undefined);
+      throw err;
+    });
     if (row === undefined) return undefined;
     // A spawn or another open may have held it while the read was out; the held one is newer.
     return (this.rows.get(chatId) ?? this.hold(chatId, { row })).row;
@@ -62,8 +70,9 @@ export class HeldRows {
   }
 
   /**
-   * From here no write starts: the database is about to close, so a write that arrives now (a host frame or a
-   * host's link dropping while the server stops) cannot land. It never settles, and the count is logged by `settled`.
+   * From here no write or read of the database starts: it is about to close, so one that arrives now (a host
+   * frame or a host's link dropping while the server stops) cannot land. It never settles, and dropped writes
+   * are counted and logged by `settled`.
    */
   stop(): void {
     this.stopped = true;

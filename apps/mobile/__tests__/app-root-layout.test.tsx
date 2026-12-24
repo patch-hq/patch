@@ -67,6 +67,7 @@ const {
   };
 });
 const startCrashCaptureSpy = vi.hoisted(() => vi.fn());
+import * as dialogs from '../src/lib/dialogs';
 vi.mock('../src/lib/crashReport', () => ({ startCrashCapture: startCrashCaptureSpy }));
 vi.mock('../src/lib/bootstrap', () => ({ bootstrap: bootstrapSpy }));
 vi.mock('../src/lib/otaUpdates', () => ({
@@ -456,7 +457,8 @@ describe('RootLayout — notification tap deep-link (spec/15 § Push notificatio
     expect(routerMock.navigate).toHaveBeenCalledTimes(1);
   });
 
-  it('opens the deepLink via the OS instead of navigating, when the notification names it (spec/09 § push)', () => {
+  it('asks, then opens the deepLink via the OS instead of navigating, when the notification names it (spec/09 § push)', async () => {
+    const confirm = vi.spyOn(dialogs, 'confirm').mockResolvedValueOnce(true);
     __setLastNotificationResponse(
       notificationResponse(
         'n-deeplink',
@@ -468,10 +470,11 @@ describe('RootLayout — notification tap deep-link (spec/15 § Push notificatio
       ),
     );
     renderRN(<RootLayout />);
-    expect(__getOpenedUrls()).toEqual([
-      'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
-    ]);
+    const url = 'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58';
+    expect(confirm).toHaveBeenCalledWith('Open this link?', 'Open', url);
+    await vi.waitFor(() => expect(__getOpenedUrls()).toEqual([url]));
     expect(routerMock.navigate).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 
   // The whole point of the gate: a link the notification's text never mentions

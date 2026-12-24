@@ -9,7 +9,6 @@ import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { renderRN, findHost, byTestId, textOf, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
-import { useReadAloud } from '../src/lib/readAloud';
 import { mockClientApi } from './testUtils/mockClientApi';
 import { SettingsPageView } from '../src/components/settings/PageView';
 
@@ -176,22 +175,5 @@ describe('mobile Settings → Chats — Models for small jobs', () => {
       await flush();
     });
     expect(api.setPreferences).toHaveBeenCalledWith({ cleanupPeriodDays: 0 });
-  });
-
-  it('the read-aloud speed is chosen here, for this device, without touching shared settings', async () => {
-    const r = renderRN(<SettingsPageView pageId="chats" />);
-    mounted.push(r);
-    await flush();
-    act(() => useReadAloud.getState().setRate(1));
-    expect(findHost(r.root, byTestId('read-speed-1')).props.accessibilityState).toMatchObject({
-      selected: true,
-    });
-    await actAsync(async () => {
-      findHost(r.root, byTestId('read-speed-1.5')).props.onPress();
-      await flush();
-    });
-    expect(useReadAloud.getState().rate).toBe(1.5);
-    expect(api.setPreferences).not.toHaveBeenCalled();
-    act(() => useReadAloud.getState().setRate(1));
   });
 });

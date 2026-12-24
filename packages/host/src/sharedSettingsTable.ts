@@ -91,7 +91,7 @@ function table(d: SharedSettingsDeps): Entry[] {
     { always: true, apply: (n) => d.setDefaultModel(n.defaultModel) },
     { take: ['agentDefaultModel'] },
     { take: ['specialThreadModel'], apply: d.applySpecialThreadModel },
-    { take: ['agentsCanCall'] },
+    { take: ['agentsCanCall', 'agentsControlChats'] },
     { take: ['voiceConfig'], log: ['voice config changed', 'voiceConfig'], apply: d.logVoiceGaps },
     { take: ['callMode'], log: ['call mode changed', 'callMode'], apply: d.logVoiceGaps },
     { takeIfSent: ['ttsBackend'], log: ['speech engine changed', 'ttsBackend'] },
@@ -144,6 +144,10 @@ function table(d: SharedSettingsDeps): Entry[] {
     {
       take: ['voiceMatchThreshold'],
       log: ['voice match threshold changed', 'voiceMatchThreshold'],
+    },
+    {
+      take: ['voiceTrustedDevices'],
+      log: ['trusted voice devices changed', 'voiceTrustedDevices'],
     },
     {
       take: ['managerContextWindow'],

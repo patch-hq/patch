@@ -20,7 +20,7 @@ export class WebhooksError extends Error {
 
 /** What the control routes need of the server's webhooks. */
 export interface WebhooksClient {
-  call(op: PatchWebhooksOp, chatId: string, body: unknown): Promise<unknown>;
+  call(op: PatchWebhooksOp, chatId: string, body: unknown, restricted?: boolean): Promise<unknown>;
 }
 
 export class RemoteWebhooks implements WebhooksClient {
@@ -52,7 +52,7 @@ export class RemoteWebhooks implements WebhooksClient {
     });
   }
 
-  call(op: PatchWebhooksOp, chatId: string, body: unknown): Promise<unknown> {
+  call(op: PatchWebhooksOp, chatId: string, body: unknown, restricted?: boolean): Promise<unknown> {
     return this.pending.send<unknown>(
       (requestId) => ({
         type: 'patch.webhooks.request',
@@ -60,6 +60,7 @@ export class RemoteWebhooks implements WebhooksClient {
         chatId,
         op,
         ...(body !== undefined ? { body } : {}),
+        ...(restricted ? { restricted: true as const } : {}),
       }),
       {
         offline: () => new WebhooksError('offline', 'webhooks: the link to the server is offline'),

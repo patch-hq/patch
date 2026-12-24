@@ -57,14 +57,13 @@ export function openArtifactTarget(
   title: string,
   actions: {
     pushRoute: (route: string) => void;
-    viewer: (absoluteUrl: string, title: string, key?: ArtifactKey) => void;
+    viewer: (path: string, title: string, key?: ArtifactKey) => void;
   },
-  absolute: (path: string) => string,
   key?: ArtifactKey,
 ): void {
   const padId = padIdFromArtifactUrl(url);
   if (padId !== null) actions.pushRoute(padRoute(padId));
-  else actions.viewer(absolute(url), title, key);
+  else actions.viewer(url, title, key);
 }
 
 /**

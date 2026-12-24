@@ -113,7 +113,6 @@ function adopt(timeline: readonly FlatEntry[]): RowsState {
   const tail = placed.filter((e): e is LocalEntry => !isLogged(e));
   for (const e of [...live, ...tail]) {
     held.byKey.set(e.key, e);
-    if (e.kind === 'error') held.errors.add(e.key);
     if (isLogged(e) && e.kind === 'permission' && e.tool === ASK_USER_QUESTION)
       held.askCards.push(e);
     if (e.streaming) held.streaming = e.key;

@@ -15,10 +15,12 @@ import {
   type KokoroBackendKind,
 } from '../src/audio/kokoro.js';
 import type { TtsBackend, TtsChunk } from '../src/audio/tts.js';
+import { socketWsServer, testSocketPath } from './helpers/audioSocket.js';
+
+const KOKORO_SOCKET = testSocketPath('kokoro');
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('../src/audio/sidecarGuard.js', () => ({
-  reclaimPort: vi.fn(async () => undefined),
   killOnHostExit: vi.fn(),
   tailOutput: () => () => '',
 }));
@@ -572,7 +574,7 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
   });
 
   test('synthesize() throws when KOKORO_MODEL_PATH is missing (no sidecarUrl to fall back on)', async () => {
-    const k = createKokoro({ backend: 'real', logger });
+    const k = createKokoro({ backend: 'real', sidecarSocket: KOKORO_SOCKET, logger });
     await expect(k.synthesize('hi')).rejects.toThrow(/KOKORO_MODEL_PATH missing/);
     expect(spawn).not.toHaveBeenCalled();
   });
@@ -582,6 +584,7 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
     vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
     const k = createKokoro({
       backend: 'real',
+      sidecarSocket: KOKORO_SOCKET,
       logger,
       modelPath: '/models/kokoro.onnx',
       sidecarCwd: '/opt/kokoro-sidecar',
@@ -596,11 +599,11 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
         expect.objectContaining({
           env: expect.objectContaining({
             KOKORO_MODEL_PATH: '/models/kokoro.onnx',
-            KOKORO_SIDECAR_HOST: '127.0.0.1',
-            KOKORO_SIDECAR_PORT: '5019',
+            KOKORO_SIDECAR_SOCKET: KOKORO_SOCKET,
+            PATCH_SIDECAR_EXIT_ON_STDIN_EOF: '1',
           }),
           cwd: '/opt/kokoro-sidecar',
-          stdio: ['ignore', 'pipe', 'pipe'],
+          stdio: ['pipe', 'pipe', 'pipe'],
         }),
       );
     } finally {
@@ -611,7 +614,12 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
   test('a second synthesize() call reuses the already-spawned (not-yet-killed) process', async () => {
     const fakeProc = new FakeChildProcess();
     vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
-    const k = createKokoro({ backend: 'real', logger, modelPath: '/models/kokoro.onnx' });
+    const k = createKokoro({
+      backend: 'real',
+      sidecarSocket: KOKORO_SOCKET,
+      logger,
+      modelPath: '/models/kokoro.onnx',
+    });
     try {
       await k.synthesize('one');
       await k.synthesize('two');
@@ -627,7 +635,12 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
     vi.mocked(spawn)
       .mockReturnValueOnce(fakeProc1 as unknown as ChildProcess)
       .mockReturnValueOnce(fakeProc2 as unknown as ChildProcess);
-    const k = createKokoro({ backend: 'real', logger, modelPath: '/models/kokoro.onnx' });
+    const k = createKokoro({
+      backend: 'real',
+      sidecarSocket: KOKORO_SOCKET,
+      logger,
+      modelPath: '/models/kokoro.onnx',
+    });
     try {
       await k.synthesize('hello');
       expect(k.isReady()).toBe(true);
@@ -644,12 +657,12 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
   test('a sidecar that exits before answering fails the synthesis with why it died', async () => {
     const fakeProc = new FakeChildProcess();
     vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
-    // Nothing listens on this port: the request would wait for a connection that never comes.
+    // Nothing listens on this socket: the request would wait for a connection that never comes.
     const k = createKokoro({
       backend: 'real',
+      sidecarSocket: KOKORO_SOCKET,
       logger,
       modelPath: '/models/kokoro',
-      sidecarPort: 1,
     });
     try {
       const synth = await k.synthesize('hello');
@@ -668,7 +681,12 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
     const fakeProc = new FakeChildProcess();
     vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
     const log = fakeLogger();
-    const k = createKokoro({ backend: 'real', logger: log, modelPath: '/models/kokoro.onnx' });
+    const k = createKokoro({
+      backend: 'real',
+      sidecarSocket: KOKORO_SOCKET,
+      logger: log,
+      modelPath: '/models/kokoro.onnx',
+    });
     try {
       await k.synthesize('hello');
       fakeProc.stdout.emit('data', Buffer.from('loading model\n'));
@@ -691,7 +709,12 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
     const fakeProc = new FakeChildProcess();
     vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
     const log = fakeLogger();
-    const k = createKokoro({ backend: 'real', logger: log, modelPath: '/models/kokoro.onnx' });
+    const k = createKokoro({
+      backend: 'real',
+      sidecarSocket: KOKORO_SOCKET,
+      logger: log,
+      modelPath: '/models/kokoro.onnx',
+    });
     try {
       await k.synthesize('hello');
       expect(k.isReady()).toBe(true);
@@ -709,7 +732,12 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
   test('close() kills a live spawned process', async () => {
     const fakeProc = new FakeChildProcess();
     vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
-    const k = createKokoro({ backend: 'real', logger, modelPath: '/models/kokoro.onnx' });
+    const k = createKokoro({
+      backend: 'real',
+      sidecarSocket: KOKORO_SOCKET,
+      logger,
+      modelPath: '/models/kokoro.onnx',
+    });
     await k.synthesize('hello');
     await k.close();
     expect(fakeProc.killed).toBe(true);
@@ -718,7 +746,12 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
   test('close() does not re-kill a process that is already killed', async () => {
     const fakeProc = new FakeChildProcess();
     vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
-    const k = createKokoro({ backend: 'real', logger, modelPath: '/models/kokoro.onnx' });
+    const k = createKokoro({
+      backend: 'real',
+      sidecarSocket: KOKORO_SOCKET,
+      logger,
+      modelPath: '/models/kokoro.onnx',
+    });
     await k.synthesize('hello');
     fakeProc.killed = true;
     const killSpy = vi.spyOn(fakeProc, 'kill');
@@ -726,31 +759,33 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
     expect(killSpy).not.toHaveBeenCalled();
   });
 
-  test('full round-trip over the default loopback port once spawned', async () => {
+  test('full round-trip over the spawned sidecar’s private socket', async () => {
     const fakeProc = new FakeChildProcess();
-    vi.mocked(spawn).mockReturnValue(fakeProc as unknown as ChildProcess);
-    const server = await startWsServer((sock) => {
-      sock.on('message', (raw, isBinary) => {
-        if (isBinary) return;
-        const msg = parseJson(raw);
-        if (typeof msg.text === 'string') {
-          const buf = Buffer.alloc(2);
-          buf.writeInt16LE(9, 0);
-          sock.send(buf, { binary: true });
-          sock.send(JSON.stringify({ requestId: msg.requestId, end: true }));
-        }
-      });
+    let server: Awaited<ReturnType<typeof socketWsServer>> | undefined;
+    const listening: Promise<unknown>[] = [];
+    // The fake sidecar comes up when it is spawned: the host clears the socket before that.
+    vi.mocked(spawn).mockImplementation(() => {
+      listening.push(
+        socketWsServer(KOKORO_SOCKET, (sock) => {
+          sock.on('message', (raw, isBinary) => {
+            if (isBinary) return;
+            const msg = parseJson(raw);
+            if (typeof msg.text === 'string') {
+              const buf = Buffer.alloc(2);
+              buf.writeInt16LE(9, 0);
+              sock.send(buf, { binary: true });
+              sock.send(JSON.stringify({ requestId: msg.requestId, end: true }));
+            }
+          });
+        }).then((up) => (server = up)),
+      );
+      return fakeProc as unknown as ChildProcess;
     });
-    // resolvedUrl()'s no-sidecarUrl branch, on a port nothing else can hold:
-    // pinned to DEFAULT_KOKORO_PORT this bound 5019, which the real host's own
-    // sidecar owns on every Patch host — EADDRINUSE, and a 15s timeout, on the
-    // hosts that matter. That the default IS 5019 is asserted above, where the
-    // spawn env is checked.
     const k = createKokoro({
       backend: 'real',
+      sidecarSocket: KOKORO_SOCKET,
       logger,
       modelPath: '/models/kokoro.onnx',
-      sidecarPort: server.port,
     });
     try {
       const synth = await k.synthesize('hello');
@@ -760,7 +795,8 @@ describe('RealKokoroBackend (spawned sidecar — host-owned process)', () => {
       expect(chunks[0]?.first).toBe(true);
     } finally {
       await k.close();
-      await server.close();
+      await Promise.all(listening);
+      await server?.close();
     }
   });
 });

@@ -35,8 +35,9 @@ const arg = (name, fallback) => {
 
 const CHAT_ID = arg('chat', 'thread_manager');
 const SAY = arg('say', 'Patch, say the word banana back to me and nothing else.');
-const AUDIO_PORT = Number(process.env.PATCH_DAEMON_AUDIO_PORT ?? 3003);
-const KOKORO_URL = process.env.KOKORO_URL ?? 'ws://127.0.0.1:5019';
+// The host's local listeners are Unix sockets in its private run folder.
+const RUN = `${process.env.PATCH_HOME ?? `${process.env.HOME}/.patch`}/run`;
+const KOKORO_URL = process.env.KOKORO_URL ?? `ws+unix:${RUN}/kokoro.sock:/`;
 const TIMEOUT_MS = Number(arg('timeout', '120000'));
 
 // The installed server's home (packages/server/release/install).
@@ -108,7 +109,7 @@ const { token } = await mintVoiceToken({
 });
 
 const seen = { partial: 0, final: null, ttsBytes: 0, firstTts: null, state: [], error: null };
-const ws = new WebSocket(`ws://127.0.0.1:${AUDIO_PORT}/audio/${sessionId}`);
+const ws = new WebSocket(`ws+unix:${RUN}/audio.sock:/audio/${sessionId}`);
 ws.binaryType = 'arraybuffer';
 
 const done = new Promise((finish) => {

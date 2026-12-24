@@ -3,8 +3,8 @@ import type { JSX } from 'react';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 
 function saveText(file: FileState): string {
-  if (file.saveError !== null) return `Not saved: ${file.saveError}`;
   if (file.conflict !== null) return 'Changed on disk — the differences are shown';
+  if (file.saveError !== null) return `Not saved: ${file.saveError}`;
   if (file.saving) return 'Saving…';
   return file.dirty ? 'Unsaved' : 'Saved';
 }

@@ -56,6 +56,29 @@ vi.mock('@patch/wire', async (importOriginal) => {
   };
 });
 
+// Elements show server files through links the server makes. Here the link to a
+// path is the path marked `?link=test`, so a test sees what the element was
+// handed without every fetch mock having to answer for links.
+vi.mock('../../../client/dist/rest/endpoints/media.js', () => ({
+  mediaApi: { mediaLinks: vi.fn(), viewArtifact: vi.fn() },
+}));
+beforeEach(async () => {
+  // A link kept from the test before would be there at the first render.
+  (await import('@patch/client')).clearMediaLinks();
+  const { mediaApi } = await import('../../../client/dist/rest/endpoints/media.js');
+  vi.mocked(mediaApi.mediaLinks)
+    .mockReset()
+    .mockImplementation(async (paths) => ({
+      links: Object.fromEntries(paths.map((p) => [p, `${p}?link=test`])),
+      expiresAt: Date.now() + 24 * 3600 * 1000,
+    }));
+  vi.mocked(mediaApi.viewArtifact)
+    .mockReset()
+    .mockImplementation(async (chatId, artifactId) => ({
+      url: `/api/chats/${encodeURIComponent(chatId)}/artifact/${encodeURIComponent(artifactId)}?link=write`,
+    }));
+});
+
 // jsdom has no layout and no ResizeObserver; a row measured here reports every chip as fitting.
 globalThis.ResizeObserver = class {
   observe(): void {}
@@ -155,7 +178,6 @@ beforeEach(async () => {
       ...DEFAULT_SHARED_SETTINGS,
       ...EXPERIMENTAL_ON,
       experimentalInbox: true,
-      experimentalTriage: true,
     },
   });
 });
@@ -172,6 +194,7 @@ afterEach(async () => {
   await import('../clientPlatform.js');
   const client = await import('@patch/client');
   client.clearDeviceCopies();
+  client.clearMediaLinks();
   for (const e of client.outbox.list())
     client.outbox.discard(e.kind === 'turn' ? e.chatId : e.lane, e.localId);
   // Unsaved job-form drafts persist per job; none may carry into the next test.

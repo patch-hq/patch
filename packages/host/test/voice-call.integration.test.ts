@@ -36,6 +36,7 @@ import { fakeAccountService, withAvailability } from '../src/testingAccountServi
 import { withSessions } from './support/sessions.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
 import { defaultRelay } from './helpers/defaultRelay.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const silent = pino({ level: 'silent' });
@@ -121,7 +122,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
       sessionStoreRoot: mkdtempSync(join(tmpdir(), 'patch-call-claude-')),
     }),
   });
-  let server: (AudioServerHandle & { port: number }) | undefined;
+  let server: (AudioServerHandle & { port: string }) | undefined;
   const glue = createChatVoice({
     replies: createVoiceReplyBridge(),
     relayInstructions: () => defaultRelay(),
@@ -177,13 +178,13 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
         onCallRestored: (chatId) => daemon.voice.recordCallNote(chatId, 'Host back online'),
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
   };
   const sockets: WebSocket[] = [];
   /** Pick up a call on `chatId` from a web surface; resolves once Gemini is on the line. */
   const call = async (chatId: string, resumes?: string) => {
     const sessionId = `s-${randomUUID()}`;
-    const ws = new WebSocket(`ws://127.0.0.1:${server!.port}/audio/${sessionId}`);
+    const ws = new WebSocket(`ws+unix:${server!.port}:/audio/${sessionId}`);
     sockets.push(ws);
     await new Promise<void>((resolve, reject) => {
       ws.once('open', () => resolve());

@@ -27,6 +27,7 @@ import { isAlive } from '../src/durableTurn.js';
 import type { WireEvent as Wire } from '@patch/wire';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { CONTROL_CONTRACT } from '../src/session/spec.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -125,6 +126,7 @@ describe('a host restart keeps the other long-running work going', () => {
       new WatchScheduler({
         deliver: (_c, m) => void delivered.push(m),
         dirForChat: () => dir,
+        chatEnv: () => ({}),
         allChatIds: () => ['c'],
         confine: (_c, command, cwd) => ({ argv: ['sh', '-c', command], cwd }),
         now: () => Date.now(),
@@ -272,6 +274,75 @@ describe('other ways a host goes away', () => {
       () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
       'the turn to finish',
     );
+  }, 60000);
+});
+
+describe('a process a previous build started', () => {
+  const recorded = (dir: string): Record<string, unknown> =>
+    JSON.parse(readFileSync(join(dir, 'turn.json'), 'utf8')) as Record<string, unknown>;
+
+  /** An idle process is left by one host, its record rewritten, and the next host is sent a message. */
+  async function messageAfterRestart(
+    rewrite: (turn: Record<string, unknown>) => Record<string, unknown>,
+  ): Promise<{ before: number | undefined; after: number | undefined; attached: boolean[] }> {
+    home = mkdtempSync(join('/tmp', 'pr-'));
+    events = [];
+    const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
+    const cfg: DurableTurnConfig = {
+      turnsDir: join(home, 'turns'),
+      runner: {
+        command: process.execPath,
+        args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
+      },
+    };
+    const attached: boolean[] = [];
+    const received = (): number =>
+      readFileSync(join(folder, 'received.jsonl'), 'utf8').trim().split('\n').length;
+    const replies = (): number =>
+      events.filter((e) => e.type === 'chat.message' && e.role === 'assistant').length;
+    writeFileSync(join(folder, 'release-first'), '');
+    writeFileSync(join(folder, 'release-second'), '');
+
+    const first = host(fakeClaudeSessions(attached), cfg);
+    const chatId = await first.spawner.spawn({ folder, prompt: 'first job' });
+    await until(() => replies() === 1, 'the first turn to finish');
+    const before = agentPidFor(cfg, chatId);
+    const dir = join(cfg.turnsDir, chatId);
+    expect(recorded(dir)['controlContract']).toBe(CONTROL_CONTRACT);
+    restart();
+    writeFileSync(join(dir, 'turn.json'), JSON.stringify(rewrite(recorded(dir))));
+
+    const next = host(fakeClaudeSessions(attached), cfg);
+    next.startup.hydrate();
+    await until(() => attached.length === 2, 'the next host to reattach');
+    void next.intake.sendInput({ chatId, message: 'second job', localId: 'l2' });
+    await until(() => replies() === 2, 'the second turn to finish');
+    expect(received()).toBe(2);
+    expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
+    return { before, after: agentPidFor(cfg, chatId), attached };
+  }
+
+  it('is replaced before its next message when its tools speak an older control contract', async () => {
+    const { before, after, attached } = await messageAfterRestart((turn) => ({
+      ...turn,
+      controlContract: CONTROL_CONTRACT - 1,
+    }));
+    expect(attached).toEqual([false, true, false]);
+    expect(after).not.toBe(before);
+  }, 60000);
+
+  it('is replaced when it has no record of its control contract', async () => {
+    const { before, after, attached } = await messageAfterRestart(
+      ({ controlContract: _, ...turn }) => turn,
+    );
+    expect(attached).toEqual([false, true, false]);
+    expect(after).not.toBe(before);
+  }, 60000);
+
+  it('takes the next message itself when its tools speak the current contract', async () => {
+    const { before, after, attached } = await messageAfterRestart((turn) => turn);
+    expect(attached).toEqual([false, true]);
+    expect(after).toBe(before);
   }, 60000);
 });
 

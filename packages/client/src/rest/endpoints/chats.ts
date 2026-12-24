@@ -99,7 +99,6 @@ export const chatsApi = {
       archived: number;
       snoozed: number;
       deleted: number;
-      automations: number;
     }>('/api/chats/counts'),
   // spec/04 § Provider switches — draft a new chat linked to this one: on
   // another model (a provider switch), or as it is (its session is gone). The
@@ -178,6 +177,17 @@ export const chatsApi = {
       method: 'POST',
       signal,
       body: { hidden },
+    }),
+  // spec/04 § Folder trust: a person trusts the chat's folder.
+  trustChatFolder: (chatId: string, signal?: AbortSignal) =>
+    request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/trust-folder`, {
+      method: 'POST',
+      signal,
+    }),
+  untrustChatFolder: (chatId: string, signal?: AbortSignal) =>
+    request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/untrust-folder`, {
+      method: 'POST',
+      signal,
     }),
   pinChat: (chatId: string, pinned: boolean, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/pin`, {

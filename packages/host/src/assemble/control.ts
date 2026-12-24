@@ -24,6 +24,7 @@ export interface ControlDeps {
   lifecycle: Lifecycle;
   settings: HostSettings;
   localKey: ControlSocketDeps['localKey'];
+  chatTokenSecret: ControlSocketDeps['chatTokenSecret'];
   serverRefusal: () => string | undefined;
   daemon: ControlSocketDeps['daemon'];
   emit: ControlSocketDeps['emitWire'];
@@ -69,6 +70,7 @@ export async function assembleControl(d: ControlDeps) {
     }),
     daemon,
     localKey,
+    chatTokenSecret: d.chatTokenSecret,
     serverRefusal: d.serverRefusal,
     jobs,
     webhooks,
@@ -105,6 +107,7 @@ export async function assembleControl(d: ControlDeps) {
     endOpenCall: (chatId: string, goodbye?: string) => d.chatVoice.endCall(chatId, goodbye),
     playCallClip: async (chatId: string, pcm24: Int16Array) =>
       (await audioServer()?.playClip(chatId, pcm24)) ?? 'no_call',
+    callChatNamed: (fromChatId: string, chat: string) => d.chatVoice.chatNamed(fromChatId, chat),
     switchOpenCall: (fromChatId: string, chat: string, message?: string) =>
       d.chatVoice.moveCall(fromChatId, chat, message),
     agentsCanCall: () => settings.agentsCanCall,

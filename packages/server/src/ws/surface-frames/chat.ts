@@ -1,4 +1,6 @@
+import type { RefuseAway } from '../../host-away-refusal.js';
 import { type WireEvent } from '@patch/wire';
+import { ONE_WAY_UNTRUSTED } from '@patch/wire/audio';
 import type { Logger } from 'pino';
 import type { ConnectedSurface, SurfaceConnections } from '../../areas/connections.js';
 import type { ActivityLog } from '../../activity-log.js';
@@ -23,7 +25,8 @@ const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
 
 export interface ChatFrameDeps {
   hostLink: Pick<HostLink, 'send' | 'hostId'>;
-  chatState: Pick<ChatState, 'open' | 'stateEventFor'>;
+  chatState: Pick<ChatState, 'open' | 'held' | 'stateEventFor'>;
+  refuseAway: RefuseAway;
   records: Pick<RecordStore, 'forkPoint'>;
   composerDrafts?: Pick<ComposerDraftStore, 'get' | 'clear'>;
   onUserInput?: (chatId: string) => Promise<void>;
@@ -38,6 +41,8 @@ export interface ChatFrameDeps {
   hostPresence: Pick<HostPresence, 'noteUnanswered'>;
   chatRelay: Pick<ChatStateRelay, 'forwardContinue'>;
   idGenerator: () => string;
+  /** The shared voice devices and screens the owner has said trust everyone. */
+  voiceTrustedDevices: () => readonly string[];
   tasks?: Pick<TaskStore, 'apply'>;
 }
 
@@ -107,22 +112,29 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     const went = deps.hostLink.send(conn.surfaceId, event);
     if (!('chatId' in event) || typeof event.chatId !== 'string') return;
     if (!LIVE_CHAT_REQUESTS.has(event.type)) return;
+    const host = (await deps.chatState.open(event.chatId))?.hostId ?? deps.hostLink.hostId();
+    if (host === null) {
+      deps.connections.sendToSurface(conn.surfaceId, {
+        type: 'chat.error',
+        chatId: event.chatId,
+        error: { code: 'chat_not_found', message: `no such chat: ${event.chatId}` },
+      });
+      return;
+    }
     if (!went) {
       deps.connections.sendToSurface(conn.surfaceId, {
         type: 'chat.error',
         chatId: event.chatId,
         error: {
           code: 'daemon_unavailable',
-          message:
-            "This chat's host is offline, so that did not reach it. Try again when it is back.",
+          message: `${deps.refuseAway(host).message}, so that did not reach it. Try again when it is back.`,
         },
       });
       return;
     }
     // Handed to a socket that may be dead: nothing answers a stop, so it is
     // remembered until the host speaks again, or is found to be away.
-    const host = (await deps.chatState.open(event.chatId))?.hostId ?? deps.hostLink.hostId();
-    if (host !== null) deps.hostPresence.noteUnanswered(host, conn.surfaceId, event.chatId);
+    deps.hostPresence.noteUnanswered(host, conn.surfaceId, event.chatId);
   };
 
   return {
@@ -147,6 +159,17 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     'chat.input': (event, conn, log) => {
       // A focus signal too: the surface clearly cares about this chat.
       conn.watchedChats.add(event.chatId);
+      // Anyone in earshot of a screen can be heard by its open microphone (spec/16 § Who is
+      // speaking), so those words are the owner's only where the owner said the screen trusts them.
+      const overheard = event.spoken === true && conn.surfaceKind === 'screen';
+      if (overheard && !deps.voiceTrustedDevices().includes(conn.surfaceId)) {
+        deps.connections.sendToSurface(conn.surfaceId, {
+          type: 'chat.error',
+          chatId: event.chatId,
+          error: { code: 'speaker_not_trusted', message: ONE_WAY_UNTRUSTED },
+        });
+        return;
+      }
       // A message sent is a draft done, whichever surface sent it. Only while the
       // draft still is that message: a redelivery must not wipe what was typed since.
       const draft = deps.composerDrafts?.get(event.chatId);
@@ -161,6 +184,7 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       const {
         source: _spoofGuard,
         fromApp,
+        spoken: _spoken,
         trigger: _trigger,
         fork: _fork,
         voicePrefix: _prefix,
@@ -168,10 +192,19 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         drawnAtSeq: _drawn,
         ...sanitized
       } = event;
-      void [_spoofGuard, _trigger, _fork, _prefix, _reveal, _drawn];
+      void [_spoofGuard, _spoken, _trigger, _fork, _prefix, _reveal, _drawn];
       const sanitizedEvent: typeof event = fromApp
         ? { ...sanitized, source: { kind: 'mcp-app', ...fromApp } }
-        : sanitized;
+        : overheard
+          ? {
+              ...sanitized,
+              source: {
+                kind: 'voice-app',
+                surfaceKind: 'web',
+                speaker: { role: 'owner', by: 'trusted-device' },
+              },
+            }
+          : sanitized;
       if (!deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) {
         relayToHost(conn, sanitizedEvent, log);
       }
@@ -234,7 +267,7 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       deps.serverQueue?.dropMachine(event.chatId);
       return relayChatRequest(event, conn);
     },
-    // Builds before the per-command cancel was removed still send it; a type with no entry closes the socket.
+    // Builds before the per-command cancel was removed still send it.
     'chat.tool_cancel_request': () => {},
     // Who sent a message is the server relay's to state, from a host's own connection.
     'patch.send_to': ({ source: _source, ...event }, conn) => relayChatRequest(event, conn),
@@ -275,6 +308,7 @@ const CHAT_REQUEST_TYPES = [
   'chat.running_stop',
   'chat.handoff_recover_request',
   'chat.account_request',
+  'chat.effort_request',
   'patch.peek.request',
   'ack',
 ] as const;

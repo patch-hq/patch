@@ -20,9 +20,10 @@ vi.mock('../src/api/rest', () => ({
 const syncReadySurfaces = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../src/lib/ready/readySurfaces', () => ({ syncReadySurfaces }));
 
-beforeEach(() => {
+beforeEach(async () => {
   syncReadySurfaces.mockClear();
   vi.resetModules();
+  await import('../src/clientPlatform');
 });
 
 describe('initPush — happy path', () => {
@@ -40,6 +41,7 @@ describe('initPush — happy path', () => {
         true,
       );
       vi.resetModules();
+      await import('../src/clientPlatform');
       vi.doMock('../src/lib/appVariant', () => ({ isVoiceApp: () => true }));
       const voice = await import('../src/api/rest');
       const { initPush: initVoice } = await import('../src/lib/push');

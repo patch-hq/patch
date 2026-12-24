@@ -3,7 +3,7 @@ import { FileText } from 'lucide-react';
 import { useEffect, type JSX } from 'react';
 import { deriveChatTitle } from '../../lib/chatTitle.js';
 import { openFile } from '../openFile.js';
-import { report } from '../report.js';
+import { FoldSection } from './FoldSection.js';
 
 const SHOWN = 6;
 
@@ -23,18 +23,23 @@ function ChangedRow({
   const chat = useChatStore((s) => s.chats[chatId]?.name ?? null);
   const slash = path.lastIndexOf('/');
   return (
-    <div className="fx-chg" data-testid="changed-row" onClick={() => openFile(hostId, path)}>
+    <button
+      type="button"
+      className="fx-chg"
+      data-testid="changed-row"
+      onClick={() => openFile(hostId, path)}
+    >
       <FileText size={14} aria-hidden />
-      <div>
-        <div className="nm">
+      <span>
+        <span className="nm">
           {path.slice(slash + 1)}
           {state === 'editing' ? <span className="fx-live" /> : null}
-        </div>
-        <div className="sub">
+        </span>
+        <span className="sub">
           {state === 'editing' ? 'editing now' : relativeTime(at)} · {deriveChatTitle(chat)}
-        </div>
-      </div>
-    </div>
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -42,15 +47,17 @@ function ChangedRow({
 export function ChangedList({ hostId }: { hostId: string }): JSX.Element | null {
   const changes = useChangesStore((s) => s.byHost[hostId]);
   useEffect(() => {
-    report(useChangesStore.getState().load(hostId));
+    useChangesStore
+      .getState()
+      .load(hostId)
+      .catch((err: unknown) => console.error('[files] changed files not loaded', err));
   }, [hostId]);
   if (!changes || changes.length === 0) return null;
   return (
-    <section data-testid="changed-list">
-      <div className="fx-exp-sec">Changed</div>
+    <FoldSection title="Recently edited by agents" section="recentEditsOpen" testId="changed-list">
       {changes.slice(0, SHOWN).map((c) => (
         <ChangedRow key={c.path} hostId={hostId} {...c} />
       ))}
-    </section>
+    </FoldSection>
   );
 }

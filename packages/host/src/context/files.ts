@@ -7,7 +7,8 @@
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { upward } from '../folderTrust.js';
 import { discoverSkills } from '../projectSkills.js';
 import type { FileRead, SectionFailure } from './manifest.js';
 
@@ -18,6 +19,8 @@ export interface FileSources {
   /** Claude Code's config directory: where the user's CLAUDE.md, skills and memory live. */
   configDir: string;
   cwd: string;
+  /** The folder whose own files the run loads; undefined when it loads none. */
+  projectFolder: string | undefined;
   /**
    * The chat's own `CLAUDE_CONFIG_DIR` (`~/.patch/chats/<id>/claude`). Claude Code writes and reads
    * auto memory there, not in `configDir`, which only holds what is linked in from the user's own.
@@ -87,8 +90,7 @@ export function readUserFiles(src: FileSources): { files: FileRead[]; failures: 
       result: readText(userMd),
     });
   }
-  let dir = resolve(src.cwd);
-  for (;;) {
+  for (const dir of src.projectFolder === undefined ? [] : upward(resolve(src.projectFolder))) {
     for (const [rel, what] of [
       ['CLAUDE.md', 'project CLAUDE.md'],
       [join('.claude', 'CLAUDE.md'), 'project CLAUDE.md'],
@@ -105,9 +107,6 @@ export function readUserFiles(src: FileSources): { files: FileRead[]; failures: 
         result: readText(path),
       });
     }
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
   }
 
   // Auto memory: MEMORY.md and its topic files.
@@ -139,7 +138,7 @@ export function readUserFiles(src: FileSources): { files: FileRead[]; failures: 
 
   // Skills Patch itself can find: personal and project. Plugin skills are known by name only.
   try {
-    for (const skill of discoverSkills(src.cwd, src.home ?? homedir())) {
+    for (const skill of discoverSkills(src.projectFolder, src.home ?? homedir())) {
       add({
         path: skill.file,
         label: skill.name,

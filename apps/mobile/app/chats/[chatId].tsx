@@ -3,6 +3,7 @@ import { ArtifactViewerHost } from '../../src/components/ArtifactViewer';
 import { BackHandler, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { ChatErrorBoundary } from '../../src/components/ChatErrorBoundary';
 import { ChatFindBar } from '../../src/components/ChatFindBar';
+import { FolderTrustChip } from '../../src/components/chat/FolderTrustChip';
 import { ChatHeader } from '../../src/components/chat/ChatHeader';
 import { ChatNotFound } from '../../src/components/ChatNotFound';
 import { ChatStatus } from '../../src/components/chat/status/ChatStatus';
@@ -18,9 +19,10 @@ import { goHome } from '../../src/lib/goBack';
 import { parseSeqParam } from '../../src/lib/chatJump';
 import { useChatFind } from '../../src/components/chat/useChatFind';
 import { useChatOpen } from '../../src/components/chat/useChatOpen';
-import { useChatLookup, useChatStore } from '@patch/client';
+import { useChatLookup, useChatStore, useReadEverything } from '@patch/client';
 import { useLeaveWhenArchivedElsewhere } from '../../src/lib/leaveArchived';
-import { useReadEverything } from '../../src/lib/readEverything';
+import { useReadAloud } from '../../src/lib/readAloud';
+import { useVoiceStore } from '../../src/stores/voiceStore';
 import { ChatHostContext } from '../../src/lib/fileLink';
 import { useTheme } from '../../src/lib/theme';
 import { useTranscriptRows } from '../../src/components/chat/useTranscriptRows';
@@ -73,7 +75,9 @@ function ChatDetailBody(): React.ReactElement {
 
   useChatOpen(chatId, row);
   const transcript = useTranscriptRows(chatId, row);
-  useReadEverything(chatId, transcript.timeline);
+  // A live call reads the replies itself; a second reader would talk over it.
+  const callLive = useVoiceStore((s) => s.activeSession !== null);
+  useReadEverything(useReadAloud, chatId, transcript.timeline, callLive);
   const scroll = useTranscriptScroll({
     chatId,
     timeline: transcript.timeline,
@@ -101,6 +105,7 @@ function ChatDetailBody(): React.ReactElement {
     <ChatHostContext.Provider value={row?.hostId ?? null}>
       <View testID="chat-surface" style={{ flex: 1, backgroundColor: colors.paper }}>
         <ChatHeader chatId={chatId} row={row} title={title} onToggleFind={find.toggle} />
+        <FolderTrustChip row={row} />
         {find.open ? <ChatFindBar {...find.barProps} /> : null}
         <ChatStatus chatId={chatId} status={status} />
         <SubscribedRows chatId={chatId} />

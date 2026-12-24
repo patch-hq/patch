@@ -13,8 +13,9 @@
 // its pieces or `register`, with a minimal EventEmitter-based FakeSocket — the
 // same technique test/daemon-link.test.ts uses for InboundHostLink.
 
+import { LiveChatState } from '../src/live-chat-state.js';
 import { randomUUID } from 'node:crypto';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -221,16 +222,16 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       label: 'browser',
     });
     // Force an unexpected throw AFTER credential verification succeeds but
-    // before a ConnectedSurface is constructed — isRevoked is the next call
+    // before a ConnectedSurface is constructed — surfaceCredentialRefusal is the next call
     // handleHello makes with no surrounding try/catch.
-    const originalIsRevoked = registry.isRevoked.bind(registry);
+    const originalRefusal = registry.surfaceCredentialRefusal.bind(registry);
     let threw = false;
-    registry.isRevoked = (id: string): boolean => {
+    registry.surfaceCredentialRefusal = (claims) => {
       if (!threw) {
         threw = true;
         throw new Error('unexpected registry failure');
       }
-      return originalIsRevoked(id);
+      return originalRefusal(claims);
     };
     const hub = newHub({
       logger: silentLogger,
@@ -318,7 +319,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       surfaceKind: 'web',
       label: 'browser',
     });
-    registry.isRevoked = (): boolean => {
+    registry.surfaceCredentialRefusal = () => {
       throw new Error('unexpected registry failure');
     };
     const hub = newHub({
@@ -350,7 +351,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
     }).not.toThrow();
     await new Promise((r) => setTimeout(r, 20));
     // No assertion on fs.closed — the point is that the double failure
-    // (isRevoked throws, then the recovery close ALSO throws) never escapes
+    // (the refusal check throws, then the recovery close ALSO throws) never escapes
     // as an unhandled rejection or synchronous throw.
   });
 });
@@ -374,6 +375,10 @@ describe('WsHub — fragmented (array) raw message payload on a surface socket',
       registry,
       presence: new PresenceTracker(),
       hostLink,
+      chatState: new LiveChatState({
+        roster: { get: async () => undefined } as never,
+        logger: silentLogger,
+      }),
       idGenerator: () => 'id-1',
       helloTimeoutMs: 60_000,
     });
@@ -406,9 +411,11 @@ describe('WsHub — fragmented (array) raw message payload on a surface socket',
     );
     const mid = Math.floor(full.length / 2);
     fs.emit('message', [full.subarray(0, mid), full.subarray(mid)]);
-    await new Promise((r) => setTimeout(r, 20));
+    // A chat not yet loaded is read before its frame is handled.
+    await vi.waitFor(() =>
+      expect(hostLink.sent.some((s) => s.event.type === 'chat.input')).toBe(true),
+    );
     const forwarded = hostLink.sent.find((s) => s.event.type === 'chat.input');
-    expect(forwarded).toBeDefined();
     expect((forwarded!.event as { localId: string }).localId).toBe('L-frag');
   });
 });

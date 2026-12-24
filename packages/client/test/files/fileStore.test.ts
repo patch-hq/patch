@@ -378,6 +378,40 @@ describe('review fixes', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it('a renamed folder takes the held files inside it, and no lookalike', async () => {
+    await opened('/p/a/one.md');
+    await opened('/p/ab.md');
+    await store().rename(H, '/p/a', '/p/b');
+    expect(file('/p/b/one.md').path).toBe('/p/b/one.md');
+    expect(store().files[key('/p/a/one.md')]).toBeUndefined();
+    expect(file('/p/ab.md').path).toBe('/p/ab.md');
+  });
+
+  it('unsaved text whose save fails after a rename is there for the next editor', async () => {
+    await opened();
+    store().edit(H, P, () => 'edited');
+    write.mockRejectedValueOnce(new Error('disk full'));
+    await store().rename(H, P, '/p/z.md');
+    expect(file('/p/z.md')).toMatchObject({ dirty: true, draft: 'edited', saveError: 'disk full' });
+  });
+
+  it('a draft with no editor behind it survives a rename', async () => {
+    await opened();
+    useFilesStore.setState((s) => ({
+      files: { ...s.files, [key()]: { ...s.files[key()]!, dirty: true, draft: 'left' } },
+    }));
+    await store().rename(H, P, '/p/z.md');
+    expect(file('/p/z.md').draft).toBe('left');
+  });
+
+  it('settle saves the unsaved files inside a folder', async () => {
+    await opened();
+    store().edit(H, P, () => 'edited');
+    write.mockResolvedValueOnce({ path: P, size: 6, version: 'v2' });
+    await store().settle(H, '/p');
+    expect(file()).toMatchObject({ dirty: false, version: 'v2' });
+  });
+
   it('forget drops the entry, its text and its pending save', async () => {
     await opened();
     store().edit(H, P, () => 'doomed');

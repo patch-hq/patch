@@ -100,6 +100,7 @@ const baseSpec: SessionSpec = {
   fork: undefined,
   settingSources: undefined,
   effort: undefined,
+  controlContract: 2,
 };
 
 let harnesses = 0;
@@ -263,6 +264,7 @@ describe('spec hash', () => {
     fork: undefined,
     settingSources: ['user'],
     effort: 'low',
+    controlContract: 2,
   };
   it('is the same for the same spec whatever the order of its lists', () => {
     expect(specHash({ ...base, disabledTools: ['y', 'x'] })).toBe(specHash(base));
@@ -749,5 +751,27 @@ describe('SessionRegistry', () => {
     expect(await registry.releaseMemory()).toBe('a');
     expect(await registry.releaseMemory()).toBeUndefined();
     expect(made['c']!.procs[0]!.closed).toBe(false);
+  });
+});
+
+describe('a restricted turn', () => {
+  const outside = { job: { kind: 'job' as const, jobId: 'j', mark: 'm' } };
+
+  it('waits for the running turn instead of joining it, and is not joined', async () => {
+    const { session, procs } = harness();
+    await session.send({ localId: 'mine', content: 'a' });
+    await session.send({ localId: 'outside', content: 'b' }, 'normal', outside);
+    expect(procs[0]!.sent.map((m) => m.localId)).toEqual(['mine']);
+  });
+
+  it('sets the mode of its own turn only when it is handed over', async () => {
+    const { session, procs } = harness({
+      startedLive: { permissionMode: 'bypassPermissions' },
+      live: () => ({ permissionMode: 'auto' }),
+    });
+    await session.send({ localId: 'outside', content: 'b' }, 'normal', outside);
+    await session.send({ localId: 'mine', content: 'a' });
+    expect(procs[0]!.sent.map((m) => m.localId)).toEqual(['outside']);
+    expect(procs[0]!.applied).toEqual([{ permissionMode: 'auto' }]);
   });
 });

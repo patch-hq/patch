@@ -1,5 +1,5 @@
 // Tests for OfflineLine and ColumnDivider.
-import { usePresenceStore } from '@patch/client';
+import { newRow, useChatStore, usePresenceStore } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
 import { act } from 'react';
@@ -17,7 +17,7 @@ afterEach(() => {
     hosts: {},
     everConnected: false,
     hostsSeeded: false,
-    restarting: null,
+    updating: false,
     hasInternet: true,
     dialFailed: false,
   });
@@ -28,13 +28,13 @@ vi.mock('../lib/open.js', () => ({ openPath: vi.fn() }));
 describe('OfflineLine', () => {
   it('shows nothing while connected', () => {
     usePresenceStore.setState({ connection: 'connected' });
-    const { container } = render(<OfflineLine />);
+    const { container } = render(<OfflineLine chatId={null} />);
     expect(container.firstChild).toBeNull();
   });
 
   it('shows nothing on the first connect of a launch', () => {
     usePresenceStore.setState({ connection: 'connecting' });
-    const { container } = render(<OfflineLine />);
+    const { container } = render(<OfflineLine chatId={null} />);
     expect(container.firstChild).toBeNull();
   });
 
@@ -44,7 +44,7 @@ describe('OfflineLine', () => {
       everConnected: true,
       hasInternet: false,
     });
-    render(<OfflineLine />);
+    render(<OfflineLine chatId={null} />);
     expect(screen.getByTestId('offline-line').textContent).toBe('Offline');
     expect(screen.queryByRole('button')).toBeNull();
   });
@@ -55,23 +55,23 @@ describe('OfflineLine', () => {
       everConnected: true,
       dialFailed: true,
     });
-    const { rerender } = render(<OfflineLine />);
+    const { rerender } = render(<OfflineLine chatId={null} />);
     fireEvent.click(screen.getByTestId('offline-diagnose'));
     expect(openPath).toHaveBeenCalledWith('/settings/server');
 
     usePresenceStore.setState({ hasInternet: false });
-    rerender(<OfflineLine />);
+    rerender(<OfflineLine chatId={null} />);
     expect(screen.queryByTestId('offline-diagnose')).toBeNull();
 
-    usePresenceStore.setState({ hasInternet: true, restarting: { version: null, at: 1 } });
-    rerender(<OfflineLine />);
+    usePresenceStore.setState({ hasInternet: true, updating: true });
+    rerender(<OfflineLine chatId={null} />);
     expect(screen.queryByTestId('offline-diagnose')).toBeNull();
-    expect(screen.getByTestId('offline-line').textContent).toBe('Restarting');
+    expect(screen.getByTestId('offline-line').textContent).toBe('Updating');
   });
 
   it('says nothing while a redial is in flight and none has failed', () => {
     usePresenceStore.setState({ connection: 'reconnecting', everConnected: true });
-    const { container } = render(<OfflineLine />);
+    const { container } = render(<OfflineLine chatId={null} />);
     expect(container.firstChild).toBeNull();
   });
 
@@ -81,7 +81,7 @@ describe('OfflineLine', () => {
       everConnected: true,
       dialFailed: true,
     });
-    render(<OfflineLine />);
+    render(<OfflineLine chatId={null} />);
     expect(screen.getByTestId('offline-line').textContent).toBe('Can’t reach Patch');
   });
 
@@ -89,10 +89,56 @@ describe('OfflineLine', () => {
     usePresenceStore.setState({
       connection: 'reconnecting',
       everConnected: true,
-      restarting: { version: null, at: 1 },
+      updating: true,
     });
-    render(<OfflineLine />);
-    expect(screen.getByTestId('offline-line').textContent).toBe('Restarting');
+    render(<OfflineLine chatId={null} />);
+    expect(screen.getByTestId('offline-line').textContent).toBe('Updating');
+  });
+
+  describe('the open chat', () => {
+    const away = (chatStatus: object): void =>
+      useChatStore.setState({
+        chats: { c1: { ...newRow('c1', 'h1', '/p'), chatStatus: chatStatus as never } },
+      });
+
+    it('names an offline host with when it was last seen', () => {
+      usePresenceStore.setState({ connection: 'connected' });
+      away({ state: 'host_offline', since: 0, away: 'offline', awaySince: 0, hostName: 'Mac' });
+      render(<OfflineLine chatId="c1" />);
+      expect(screen.getByTestId('offline-line').textContent).toMatch(
+        /^Mac is offline\. Last seen /,
+      );
+    });
+
+    it('says Updating for a host that is restarting, naming no host', () => {
+      usePresenceStore.setState({ connection: 'connected' });
+      away({
+        state: 'host_restarting',
+        since: 0,
+        away: 'restarting',
+        awaySince: 0,
+        hostName: 'Mac',
+      });
+      render(<OfflineLine chatId="c1" />);
+      expect(screen.getByTestId('offline-line').textContent).toBe('Updating');
+    });
+
+    it('lets a link that is down win over the chat’s host', () => {
+      usePresenceStore.setState({
+        connection: 'reconnecting',
+        everConnected: true,
+        hasInternet: false,
+      });
+      away({ state: 'host_offline', since: 0, away: 'offline', awaySince: 0, hostName: 'Mac' });
+      render(<OfflineLine chatId="c1" />);
+      expect(screen.getByTestId('offline-line').textContent).toBe('Offline');
+    });
+
+    it('says nothing for a chat with no row', () => {
+      usePresenceStore.setState({ connection: 'connected' });
+      const { container } = render(<OfflineLine chatId="draft-1" />);
+      expect(container.firstChild).toBeNull();
+    });
   });
 });
 
@@ -156,16 +202,5 @@ describe('ColumnDivider', () => {
     render(<ColumnDivider side="left" width={100} onResize={() => {}} />);
     const el = screen.getByRole('separator');
     expect(el.getAttribute('aria-orientation')).toBe('vertical');
-  });
-});
-
-describe('the device network fact', () => {
-  it('follows the browser going offline and online', async () => {
-    const { createWebConnection } = await import('../connection/index.js');
-    createWebConnection();
-    window.dispatchEvent(new Event('offline'));
-    expect(usePresenceStore.getState().hasInternet).toBe(false);
-    window.dispatchEvent(new Event('online'));
-    expect(usePresenceStore.getState().hasInternet).toBe(true);
   });
 });

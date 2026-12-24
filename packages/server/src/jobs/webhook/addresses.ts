@@ -5,6 +5,7 @@
 // The store only holds addresses; which jobs use one, and when an address with
 // no jobs left goes, is the job store's to decide.
 
+import type { OutsideAccess } from '@patch/wire/jobs';
 import {
   closeSync,
   existsSync,
@@ -21,7 +22,9 @@ import { join } from 'node:path';
 import type { Logger } from 'pino';
 import type { Job, JobTriggerInput } from '../types.js';
 import type { Subscription, SubscriptionStore } from './subscriptions.js';
+import { heldBy, type AddressSecrets } from './address-secrets.js';
 import { DeliveryMemory, type Delivery } from './deliveries.js';
+import { HandshakeWindows } from './handshake-windows.js';
 import {
   HANDSHAKE_WINDOW_MS,
   WebhookAddress,
@@ -61,14 +64,17 @@ export class AddressStore {
   private readonly dir: string;
   private readonly cache = new Map<string, WebhookAddress>();
   private readonly deliveries: DeliveryMemory;
+  private readonly windows: HandshakeWindows;
 
   constructor(
     dataDir: string,
     private readonly logger: Logger,
     private readonly nowMs: () => number,
+    private readonly secrets: AddressSecrets,
   ) {
     this.dir = join(dataDir, 'addresses');
     this.deliveries = new DeliveryMemory(dataDir, logger, nowMs);
+    this.windows = new HandshakeWindows(dataDir, logger);
     if (!existsSync(this.dir)) mkdirSync(this.dir, { recursive: true });
     for (const name of readdirSync(this.dir)) {
       if (!name.endsWith('.json')) continue;
@@ -90,6 +96,23 @@ export class AddressStore {
         );
       }
     }
+    for (const file of this.cache.values()) {
+      const until = this.windows.get(file.id);
+      const address = {
+        ...secrets.join(file),
+        ...(until !== undefined ? { handshakeUntil: until } : {}),
+      };
+      this.cache.set(address.id, address);
+    }
+    if (secrets.problem !== undefined)
+      logger.error({ problem: secrets.problem }, 'address secrets');
+  }
+
+  /** Why this address's secret cannot be had, when it needs one and the locked ones are unreadable. */
+  secretProblem(id: string): string | undefined {
+    const address = this.cache.get(id);
+    if (!address || address.check.type === 'none' || address.secret !== undefined) return undefined;
+    return this.secrets.problem;
   }
 
   list(): WebhookAddress[] {
@@ -146,6 +169,15 @@ export class AddressStore {
     this.write(next);
     this.cache.set(id, next);
     return next;
+  }
+
+  /** Keep the address when its last listener goes, as one made on its own is kept. */
+  keep(id: string): void {
+    const existing = this.cache.get(id);
+    if (!existing || existing.standalone === true) return;
+    const next: WebhookAddress = { ...existing, standalone: true, updatedAt: this.nowMs() };
+    this.write(next);
+    this.cache.set(id, next);
   }
 
   /** The groups an address is in. An empty list removes the field. */
@@ -219,6 +251,8 @@ export class AddressStore {
     assertValidAddressId(id);
     const path = join(this.dir, `${id}.json`);
     if (existsSync(path)) rmSync(path);
+    this.secrets.set(id, undefined);
+    this.windows.set(id, undefined);
     this.deliveries.forget(id);
     return true;
   }
@@ -227,7 +261,11 @@ export class AddressStore {
     assertValidAddressId(address.id);
     const path = join(this.dir, `${address.id}.json`);
     const tmp = `${path}.tmp-${process.pid}-${this.nowMs()}`;
-    writeFileSync(tmp, JSON.stringify(address, null, 2), 'utf8');
+    this.secrets.set(address.id, heldBy(address));
+    const { handshakeUntil, ...held } = address;
+    this.windows.set(address.id, handshakeUntil);
+    const file = JSON.stringify(held, null, 2);
+    writeFileSync(tmp, file, { encoding: 'utf8', mode: 0o600 });
     const fd = openSync(tmp, 'r+');
     try {
       fsyncSync(fd);
@@ -238,21 +276,33 @@ export class AddressStore {
   }
 }
 
+/** Who is changing what reaches a job: anyone but a person drops its full access (spec/08 § Outside content). */
+export interface ChangedBy {
+  person: boolean;
+}
+
 /** What webhook ingress and the routes need to know about addresses; the job store answers it. */
 export interface AddressBook {
   listAddresses(): WebhookAddressView[];
   getAddress(id: string): WebhookAddressView | null;
+  /** Why a signed request to this address cannot be checked, when its secret is unreadable. */
+  secretProblem(id: string): string | undefined;
   /** The jobs whose trigger names this address (not those on a group it is in). */
   jobsOnAddress(id: string): Job[];
   /** The jobs whose trigger names this group. */
   jobsOnGroup(groupId: string): Job[];
-  patchAddress(id: string, patch: WebhookAddressPatch): WebhookAddressView;
+  patchAddress(id: string, patch: WebhookAddressPatch, by?: ChangedBy): WebhookAddressView;
   /** A new address made on its own: it stays until deleted (spec/08 § Addresses). */
-  createStandaloneAddress(input: NewAddress): WebhookAddressView;
+  createStandaloneAddress(input: NewAddress, by?: ChangedBy): WebhookAddressView;
   /** Delete an address. Refuses while an ordinary job listens on it; subscriptions and watches go with it. */
   deleteAddress(id: string): void;
   /** New secret; the old one keeps working until `keepOldUntil` (epoch ms) when given. */
-  rotateSecret(id: string, secret: string, keepOldUntil: number | null): WebhookAddressView;
+  rotateSecret(
+    id: string,
+    secret: string,
+    keepOldUntil: number | null,
+    by?: ChangedBy,
+  ): WebhookAddressView;
   endPreviousSecret(id: string): WebhookAddressView;
   /** Reopen the window in which the sender's handshake sets the secret. Refuses an address with no such handshake. */
   armHandshake(id: string): WebhookAddressView;
@@ -264,17 +314,27 @@ export interface AddressBook {
   renameGroup(id: string, name: string): WebhookGroupView;
   /** Delete a group; jobs and subscriptions on it are deleted with it. */
   deleteGroup(id: string): void;
-  addToGroup(id: string, addressIds: string[]): WebhookGroupView;
+  addToGroup(id: string, addressIds: string[], by?: ChangedBy): WebhookGroupView;
   removeFromGroup(id: string, addressIds: string[]): WebhookGroupView;
   /** What chats listen on, beside the jobs (spec/08 § Subscriptions). */
   readonly subscriptions: SubscriptionStore;
   subscribe(
     chatId: string,
     trigger: JobTriggerInput,
-    rest: { filter: string | null; line: string; expiresAt?: number | undefined },
+    rest: {
+      filter: string | null;
+      line: string;
+      expiresAt?: number | undefined;
+      restricted?: true | undefined;
+    },
   ): Subscription;
   /** Changes a subscription's filter or line. */
-  resubscribe(sub: Subscription, change: { filter?: string; line?: string }): Subscription;
+  resubscribe(
+    sub: Subscription,
+    change: { filter?: string; line?: string; restricted?: true | undefined },
+    by?: { person: boolean },
+  ): Subscription;
+  setOutsideAccess(id: string, access: OutsideAccess | null): boolean;
   /** Ends a subscription; an address made for it goes too. */
   unsubscribe(id: string): boolean;
 }

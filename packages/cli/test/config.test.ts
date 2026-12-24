@@ -17,7 +17,7 @@ const CONFIG_ENV = [
   'PATCH_CONFIG_DIR',
   'PATCH_SERVER_URL',
   'PATCH_HOST_SOCKET',
-  'PATCH_HOST_LOCAL_KEY',
+  'PATCH_CHAT_BEARER',
 ] as const;
 
 function withTempPatchHome(fn: (dir: string) => void): void {
@@ -62,8 +62,18 @@ test('loadConfig: socket and key defaults when a server URL is set', () => {
     process.env.PATCH_SERVER_URL = 'https://x.example';
     const c = loadConfig();
     assert.equal(c.hostSocket, null);
-    assert.equal(c.daemonLocalKey, null);
+    assert.equal(c.hostBearer, null);
     assert.deepEqual(c.defaultFlags, []);
+  });
+});
+
+test('loadConfig: the host bearer is the local.key file, and inside a chat the chat token', () => {
+  withTempPatchHome((dir) => {
+    process.env.PATCH_SERVER_URL = 'https://x.example';
+    writeFileSync(join(dir, 'local.key'), 'from-the-file\n');
+    assert.equal(loadConfig().hostBearer, 'from-the-file');
+    process.env.PATCH_CHAT_BEARER = 'chat.c1.mac';
+    assert.equal(loadConfig().hostBearer, 'chat.c1.mac');
   });
 });
 

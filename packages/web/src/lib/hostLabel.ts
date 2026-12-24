@@ -2,7 +2,7 @@
 // (spec/04 § Name). Everywhere else the row carries no host.
 
 import { titlesOnSeveralHosts } from '@patch/wire';
-import { type ChatRow, hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
+import { type ChatRow, useChatStore, useHostName } from '@patch/client';
 import { deriveChatTitle } from './chatTitle.js';
 
 // One scan per chats map, shared by every row: rows re-render on every store
@@ -23,6 +23,6 @@ function ambiguousTitles(chats: Record<string, ChatRow>): Set<string> {
 /** The row's host name when its title also names a chat on another host, else null. */
 export function useAmbiguousHostLabel(row: ChatRow): string | null {
   const ambiguous = useChatStore((s) => ambiguousTitles(s.chats).has(deriveChatTitle(row.name)));
-  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId));
-  return ambiguous ? hostName.trim() : null;
+  const hostName = useHostName(row.hostId);
+  return ambiguous ? hostName : null;
 }

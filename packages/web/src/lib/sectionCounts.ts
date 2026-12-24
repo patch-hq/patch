@@ -21,7 +21,7 @@ export function useSectionCounts(): void {
       const r = await api.chatSectionCounts();
       // NO FALLBACK: `0` is a section's entire empty state, so a missing or
       // non-numeric field must not be coerced to it.
-      for (const key of ['hidden', 'archived', 'snoozed', 'deleted', 'automations'] as const) {
+      for (const key of ['hidden', 'archived', 'snoozed', 'deleted'] as const) {
         if (typeof r[key] !== 'number' || !Number.isFinite(r[key])) {
           throw new Error(`malformed section counts: ${JSON.stringify(r)}`);
         }
@@ -31,7 +31,6 @@ export function useSectionCounts(): void {
         archived: r.archived,
         snoozed: r.snoozed,
         deleted: r.deleted,
-        automations: r.automations,
       });
       return r;
     },

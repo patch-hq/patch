@@ -31,6 +31,8 @@ const isJobChange = (e: QueueEntry): e is ChangeEntry =>
   e.kind === 'change' && !e.failure && e.name.startsWith('job.');
 
 /** The jobs held on the device, refreshed whenever the screen is focused. A failed refresh leaves them as they were. */
+export const refreshJobs = (): Promise<unknown> => Promise.resolve(jobsCopy().refresh());
+
 export function useJobs(): { jobs: JobRow[] | undefined; error: string | null } {
   const copy = jobsCopy().use();
   const version = useOutboxVersion();

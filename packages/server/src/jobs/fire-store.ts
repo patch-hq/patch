@@ -18,13 +18,12 @@ export interface Item {
 
 type Key = string | null;
 
-/** Ids by key, each key's oldest-due first. A key exists only while it has an id. */
+/** Ids by key, each key's oldest-due first, ties in the order they came. A key exists only while it has an id. */
 export class Group {
-  private readonly by = new Map<Key, Map<string, Item>>();
-  private readonly last = new Map<Key, number>();
+  private readonly by = new Map<Key, { list: Array<[string, Item]>; at: Map<string, number> }>();
 
   size(key: Key): number {
-    return this.by.get(key)?.size ?? 0;
+    return this.by.get(key)?.list.length ?? 0;
   }
 
   keys(): Key[] {
@@ -33,31 +32,39 @@ export class Group {
 
   /** The first `n` of a key, oldest first. */
   take(key: Key, n = Number.POSITIVE_INFINITY): Array<[string, Item]> {
-    const out: Array<[string, Item]> = [];
-    for (const e of this.by.get(key) ?? []) {
-      if (out.length >= n) break;
-      out.push(e);
-    }
-    return out;
+    return this.by.get(key)?.list.slice(0, n) ?? [];
   }
 
+  /** Puts the id where its due time says: at the end when it is the latest, which is nearly always. */
   add(key: Key, id: string, item: Item): void {
-    let items = this.by.get(key);
-    if (!items) this.by.set(key, (items = new Map()));
-    items.set(id, item);
-    if (item.at >= (this.last.get(key) ?? Number.NEGATIVE_INFINITY)) {
-      this.last.set(key, item.at);
-      return;
-    }
-    this.by.set(key, new Map([...items].sort((a, b) => a[1].at - b[1].at)));
+    let held = this.by.get(key);
+    if (!held) this.by.set(key, (held = { list: [], at: new Map() }));
+    held.at.set(id, item.at);
+    held.list.splice(search(held.list, item.at, false), 0, [id, item]);
   }
 
   delete(key: Key, id: string): void {
-    const items = this.by.get(key);
-    if (!items?.delete(id) || items.size > 0) return;
-    this.by.delete(key);
-    this.last.delete(key);
+    const held = this.by.get(key);
+    const at = held?.at.get(id);
+    if (!held || at === undefined) return;
+    held.at.delete(id);
+    let i = search(held.list, at, true);
+    while (held.list[i]?.[0] !== id) i += 1;
+    held.list.splice(i, 1);
+    if (held.list.length === 0) this.by.delete(key);
   }
+}
+
+/** The index of the first entry due at `at` (`atOrAfter`), or after it. */
+function search(list: Array<[string, Item]>, at: number, atOrAfter: boolean): number {
+  let [lo, hi] = [0, list.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const due = (list[mid] as [string, Item])[1].at;
+    if (atOrAfter ? due < at : due <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
 /** What a scope or a job holds and is held to. */
@@ -68,7 +75,7 @@ export interface Counts {
 }
 
 const isLive = (f: Fire): f is LiveFire => f.state !== 'held' && f.state !== 'unanswered';
-const nameOf = (id: string): string => `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.json`;
+export const nameOf = (id: string): string => `${id.replace(/[^A-Za-z0-9_-]/g, '_')}.json`;
 
 export class FireStore {
   private readonly dir: FireDir<Fire>;
@@ -79,6 +86,8 @@ export class FireStore {
   readonly waiting = new Group();
   readonly waitingOfJob = new Group();
   readonly unmarked = new Group();
+  /** Inputs waiting for the creation of their chat, by chat. */
+  readonly waitingChat = new Group();
   /** Sent, by host; `unacked` is the chat fires among them. */
   readonly sent = new Group();
   readonly unacked = new Group();
@@ -91,6 +100,8 @@ export class FireStore {
   /** A scope's limit lives as long as a fire does in it. */
   private readonly limits = new Map<string, { limit: number | undefined; live: number }>();
   private restoredFires: LiveFire[] = [];
+  /** Sent fires whose answer died with the last process and that hold nothing: each needs a row before it goes. */
+  private readonly unconfirmed: LiveFire[] = [];
   private readonly restoredByHost = new Map<Key, Set<string>>();
   private readonly lateHosts = new Set<Key>();
   /** Where each fire is indexed, so it can leave them without its record being readable. */
@@ -114,8 +125,7 @@ export class FireStore {
     for (const { name, entry } of this.dir.list()) {
       const state = entry.state === 'held' ? 'held' : restoredState(entry);
       if (state === null) {
-        this.logger.warn({ fireId: entry.id }, 'jobs: a sent fire did not survive the restart');
-        this.dir.remove(name);
+        this.unconfirmed.push(entry as LiveFire);
         continue;
       }
       const restored = state === entry.state ? entry : ({ ...entry, state } as LiveFire);
@@ -200,6 +210,8 @@ export class FireStore {
       out.push([this.waiting, host], [this.waitingOfJob, f.jobId]);
       if (f.lateNotified !== true) out.push([this.unmarked, host]);
     }
+    if (f.state === 'waiting_chat' && f.delivery.kind === 'chat')
+      out.push([this.waitingChat, f.delivery.chatId]);
     if (f.state === 'sent') {
       const d = f.delivery;
       if (host !== null) out.push([this.sent, host]);
@@ -277,6 +289,14 @@ export class FireStore {
     const out = this.restoredFires;
     this.restoredFires = [];
     return out;
+  }
+
+  /** Hands each fire the restart left unconfirmed to `settle`, which writes what became of it; the record goes after. */
+  settleUnconfirmed(settle: (f: LiveFire) => void): void {
+    for (const f of this.unconfirmed.splice(0)) {
+      settle(f);
+      this.dir.remove(nameOf(f.id));
+    }
   }
 
   /** Hosts whose outage was announced before the last restart. */

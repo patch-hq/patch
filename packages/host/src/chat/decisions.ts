@@ -8,6 +8,7 @@ import {
   decisionSendsTurn,
   formatDecisionTurn,
   formatTickTurn,
+  formatTodoReplyTurn,
   type DecisionAction,
   type DecisionCardInput,
   type DecisionImage,
@@ -55,6 +56,16 @@ export function hasOpenDecisions(s: Pick<ChatState, 'decisions'>): boolean {
   return s.decisions.some((d) => d.status === 'open');
 }
 
+/** The open cards as the agent is told of them: id and title, and for a todo the items still to do. */
+export function openCardsText(s: Pick<ChatState, 'decisions'>): string {
+  return openDecisions(s)
+    .map((d) => {
+      const left = (d.items ?? []).filter((i) => i.state === 'open').map((i) => i.text);
+      return `${d.id}: ${d.title}${left.length > 0 ? ` (items left: ${JSON.stringify(left)})` : ''}`;
+    })
+    .join('; ');
+}
+
 /** What surfaces get on `chat.state`: the open cards, without host bookkeeping. */
 export function decisionViews(s: Pick<ChatState, 'decisions'>): DecisionView[] {
   return openDecisions(s).map(({ status: _s, settledAt: _t, answer: _a, items, ...view }) => ({
@@ -81,11 +92,6 @@ export type ChatDecisionsHost = ChatPart<'intake' | 'lifecycle' | 'hostFacts'>;
 /** A chat's decision cards (spec/09 § `patch_decide`): posted by the agent, settled by the user. */
 export class ChatDecisions {
   constructor(private readonly host: ChatDecisionsHost) {}
-
-  /** Whether the chat has a card still waiting on the user. */
-  hasOpenCard(chatId: string): boolean {
-    return hasOpenDecisions(this.host.chatState.require(chatId));
-  }
 
   /** A question declared before questions were cards becomes the same thing as one, so it keeps asking after the upgrade. */
   adoptDeclaredQuestion(chatId: string): void {
@@ -186,14 +192,16 @@ export class ChatDecisions {
     action: DecisionAction,
   ): Promise<void> {
     const before = state.decisions;
+    const left = (items: NonNullable<StoredDecision['items']>) =>
+      items.filter((i) => i.state === 'open').length;
     let turn: string;
     if (action.action === 'tick') {
       const item = card.items!.find((i) => i.id === action.item)!;
       const items = card.items!.map((i) => (i === item ? { ...i, state: 'ticked' as const } : i));
       this.commit(chatId, state, this.withItems(state, card.id, items));
-      turn = formatTickTurn(card.title, item.text, items.filter((i) => i.state === 'open').length);
+      turn = formatTickTurn(card.title, item.text, left(items));
     } else {
-      turn = formatDecisionTurn(card, action);
+      turn = formatTodoReplyTurn(card, action.note!);
     }
     try {
       await this.host.intake.sendInput({

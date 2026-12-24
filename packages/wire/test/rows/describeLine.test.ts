@@ -250,3 +250,19 @@ describe('describeLine', () => {
     expect(view.label).toContain('Unrecognised');
   });
 });
+
+it('a goal check waiting on the user says so; one waiting on anything else does not', () => {
+  const line = {
+    type: 'goal',
+    kind: 'checked',
+    index: 0,
+    title: 'Ship it',
+    done: 0,
+    total: 0,
+    verdict: 'waiting',
+    message: 'Install the app',
+  } as const;
+  const format = { time: String, date: String } as never;
+  expect(describeLine({ ...line, needsUser: true }, format).label).toBe('Waiting');
+  expect(describeLine(line, format).label).toBe('Waiting');
+});

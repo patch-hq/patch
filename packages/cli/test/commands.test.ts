@@ -49,7 +49,6 @@ function withSetup<T>(
       };
       // Ensure socket env is absent so we go REST.
       delete env['PATCH_HOST_SOCKET'];
-      delete env['PATCH_HOST_LOCAL_KEY'];
       Promise.resolve(fn(env, url))
         .then((r) => {
           server.close(() => {
@@ -1232,16 +1231,16 @@ test('activity --json: over the host socket it asks /internal/activity as the ca
       ...process.env,
       PATCH_HOME: dir,
       PATCH_HOST_SOCKET: sock,
-      PATCH_HOST_LOCAL_KEY: 'k',
-      PATCH_CHAT_ID: 'chat-1',
+      PATCH_CHAT_BEARER: 'chat.chat-1.mac',
     };
     const r = await runCli(['activity', '--since', '1', '--until', '2', '--json'], env);
     assert.equal(r.code, 0, `stderr=${r.stderr}`);
-    assert.match(seen, /^\/internal\/activity\?since=1&until=2&callerChatId=chat-1$/);
-    delete env['PATCH_CHAT_ID'];
+    assert.match(seen, /^\/internal\/activity\?since=1&until=2$/);
+    delete env['PATCH_CHAT_BEARER'];
+    writeFileSync(join(dir, 'local.key'), 'k');
     const bad = await runCli(['activity', '--since', '1', '--until', '2', '--json'], env);
     assert.notEqual(bad.code, 0);
-    assert.match(bad.stdout, /needs PATCH_CHAT_ID/);
+    assert.match(bad.stdout, /needs PATCH_CHAT_BEARER/);
   } finally {
     await new Promise<void>((ok) => server.close(() => ok()));
     rmSync(dir, { recursive: true, force: true });
@@ -1286,17 +1285,16 @@ test('chats send-to over the host socket sends the calling chat so the host can 
       ...process.env,
       PATCH_HOME: dir,
       PATCH_HOST_SOCKET: sock,
-      PATCH_HOST_LOCAL_KEY: 'k',
-      PATCH_CHAT_ID: 'caller-1',
+      PATCH_CHAT_BEARER: 'chat.caller-1.mac',
     };
     const r = await runCli(['chats', 'send-to', '01M6M96YR9EG5TZ6J8SPPSC50D', 'hi', '--json'], env);
     assert.equal(r.code, 0, `stderr=${r.stderr} stdout=${r.stdout}`);
     assert.deepEqual(JSON.parse(body), {
       chatId: '01M6M96YR9EG5TZ6J8SPPSC50D',
       message: 'hi',
-      callerChatId: 'caller-1',
     });
-    delete env['PATCH_CHAT_ID'];
+    delete env['PATCH_CHAT_BEARER'];
+    writeFileSync(join(dir, 'local.key'), 'k');
     const bad = await runCli(['chats', 'send-to', '01M6M96YR9EG5TZ6J8SPPSC50D', 'hi'], env);
     assert.notEqual(bad.code, 0);
   } finally {
@@ -1367,14 +1365,14 @@ test('chats list, threads list, list and doctor over the host socket read the se
   });
   await new Promise<void>((ok) => server.listen(sock, ok));
   try {
-    // A terminal, not a chat: no PATCH_CHAT_ID, and none is needed.
+    // A terminal, not a chat: no PATCH_CHAT_BEARER, and none is needed.
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       PATCH_HOME: dir,
       PATCH_HOST_SOCKET: sock,
-      PATCH_HOST_LOCAL_KEY: 'k',
     };
-    delete env['PATCH_CHAT_ID'];
+    writeFileSync(join(dir, 'local.key'), 'k');
+    delete env['PATCH_CHAT_BEARER'];
 
     const threads = await runCli(['threads', 'list'], env);
     assert.equal(threads.code, 0, `stderr=${threads.stderr}`);
@@ -1392,11 +1390,6 @@ test('chats list, threads list, list and doctor over the host socket read the se
       JSON.parse(active.stdout).chats.map((c: { chatId: string }) => c.chatId),
       ['thread_manager'],
     );
-
-    // Inside a chat, the calling chat is named.
-    const inChat = await runCli(['threads', 'list'], { ...env, PATCH_CHAT_ID: 'chat-9' });
-    assert.equal(inChat.code, 0, `stderr=${inChat.stderr}`);
-    assert.equal(seen.at(-1), '/internal/chats?callerChatId=chat-9');
 
     assert.equal(seen.includes('/chats'), false);
   } finally {
@@ -1423,17 +1416,13 @@ test('chats list --json: over the host socket it works from a plain terminal, wi
       ...process.env,
       PATCH_HOME: dir,
       PATCH_HOST_SOCKET: sock,
-      PATCH_HOST_LOCAL_KEY: 'k',
     };
-    delete env['PATCH_CHAT_ID'];
+    writeFileSync(join(dir, 'local.key'), 'k');
+    delete env['PATCH_CHAT_BEARER'];
     const r = await runCli(['chats', 'list', '--json'], env);
     assert.equal(r.code, 0, `stdout=${r.stdout} stderr=${r.stderr}`);
     assert.equal(seen.at(-1), '/internal/chats');
     assert.equal((JSON.parse(r.stdout) as { chats: { chatId: string }[] }).chats[0]?.chatId, 'c1');
-    // Inside a chat the caller still rides along.
-    const r2 = await runCli(['chats', 'list', '--json'], { ...env, PATCH_CHAT_ID: 'chat-9' });
-    assert.equal(r2.code, 0, `stderr=${r2.stderr}`);
-    assert.equal(seen.at(-1), '/internal/chats?callerChatId=chat-9');
   } finally {
     await new Promise<void>((ok) => server.close(() => ok()));
     rmSync(dir, { recursive: true, force: true });
@@ -1496,8 +1485,8 @@ test('chats list: statuses read in the shared human words, never raw', async () 
       const r = await runCli(['chats', 'list'], env);
       assert.equal(r.code, 0, `stderr=${r.stderr}`);
       assert.match(r.stdout, /C1 {2}active {2}Mac is offline/);
-      assert.match(r.stdout, /C2 {2}active {2}Mac is restarting/);
-      assert.match(r.stdout, /C3 {2}active {2}Waiting/);
+      assert.match(r.stdout, /C2 {2}active {2}Updating/);
+      assert.match(r.stdout, /C3 {2}active {2}Mac is offline/);
       assert.match(r.stdout, /C4 {2}active {2}Not sent/);
       assert.match(r.stdout, /C5 {2}active {2}running/);
       assert.doesNotMatch(r.stdout, /host_offline|host_restarting|queued_offline/);

@@ -251,12 +251,19 @@ export class CodexAccounts {
     };
   }
 
-  private async openClient(account: Account, runner?: CodexRunner): Promise<CodexClient> {
+  private async openClient(
+    account: Account,
+    runner?: CodexRunner,
+    env: Record<string, string> = {},
+    config?: string[],
+  ): Promise<CodexClient> {
     const client = new CodexClient({
       executable: this.opts.executable ?? (await this.runtime.ensure()),
       home: account.home,
       credentialStore: account.store === 'server' ? 'ephemeral' : account.store,
       ...this.signIn(account),
+      env,
+      ...(config !== undefined ? { config } : {}),
       onStderr: this.stderrLogger(account.id),
       ...runner,
     });
@@ -685,10 +692,15 @@ export class CodexAccounts {
     void this.refresh();
   }
   /** An app-server of its own for one chat's session, on this account's login. */
-  async processClient(id: string, runner?: CodexRunner): Promise<CodexClient> {
+  async processClient(
+    id: string,
+    runner?: CodexRunner,
+    env: Record<string, string> = {},
+    config: string[] = [],
+  ): Promise<CodexClient> {
     const account = this.accounts.find((a) => a.id === id);
     if (!account) throw new Error('OpenAI account was disconnected');
-    const client = await this.openClient(account, runner);
+    const client = await this.openClient(account, runner, env, config);
     this.processClients.set(client, id);
     return client;
   }
@@ -700,6 +712,7 @@ export class CodexAccounts {
   async endpointProcessClient(
     env: Record<string, string>,
     runner?: CodexRunner,
+    config: string[] = [],
   ): Promise<CodexClient> {
     const client = new CodexClient({
       executable: this.opts.executable ?? (await this.runtime.ensure()),
@@ -707,6 +720,7 @@ export class CodexAccounts {
       // Nothing to sign in: never touch the OS keyring for it.
       credentialStore: 'ephemeral',
       env,
+      config,
       onStderr: this.stderrLogger('model-endpoint'),
       ...runner,
     });

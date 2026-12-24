@@ -312,6 +312,7 @@ export interface ChatProps {
   page: string | null;
   back(): void;
   toPage(): void;
+  openArtifact(artifactId: string): void;
   /** The reader is near the top: load what came before. */
   earlier(): void;
 }
@@ -375,12 +376,17 @@ export function chatView(first: ChatProps): ChatView {
     for (const it of p.items) {
       let d = drawn.get(it.key);
       if (!d) {
-        const cls = { me: 'm me', agent: 'm ag', tool: 'm tool' }[it.kind];
-        d = { node: el('div', cls), text: '' };
+        const cls = { me: 'm me', agent: 'm ag', tool: 'm tool', artifact: 'card made' }[it.kind];
+        const id = it.artifactId;
+        d = {
+          node: id ? labelled(cls, 'page', '', () => p.openArtifact(id)) : el('div', cls),
+          text: '',
+        };
         drawn.set(it.key, d);
       }
       if (d.text !== it.text) {
-        if (it.kind === 'tool') d.node.textContent = it.text;
+        if (it.kind === 'artifact') d.node.querySelector('span')!.textContent = it.text;
+        else if (it.kind === 'tool') d.node.textContent = it.text;
         else drawMessage(d.node, it.text);
         d.text = it.text;
       }
@@ -533,6 +539,22 @@ export function barView(p: BarProps): View {
   };
 }
 
+// --- an artifact --------------------------------------------------------------
+
+export interface ArtifactProps {
+  title: string;
+  back(): void;
+}
+
+/** The row over an artifact; the artifact itself is in the page's box. */
+export function artifactView(p: ArtifactProps): View {
+  const root = fill('');
+  const hd = el('div', 'hd');
+  hd.append(iconButton('back', 'back', 'Back', p.back), el('h1', undefined, p.title), barSlot());
+  root.append(hd);
+  return { root };
+}
+
 // --- a page ----------------------------------------------------------------
 
 export interface PageTab {
@@ -647,6 +669,8 @@ export function timerView(p: TimerProps): View {
     root,
     tick(now) {
       rn.textContent = formatDuration(leftMs(t, now, p.skewMs), 'clock');
+      // Hours, minutes and seconds are smaller, to stay inside the ring.
+      rn.classList.toggle('hours', rn.textContent.split(':').length > 2);
       fg.setAttribute('stroke-dasharray', `${RING * fractionLeft(t, now, p.skewMs)} ${RING}`);
     },
   };

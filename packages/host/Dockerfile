@@ -1,9 +1,9 @@
+# syntax=docker/dockerfile:1.7
 # patch-daemon image — multi-stage. Ships the Node host PLUS the real
 # Kokoro (TTS) + faster-whisper (STT) Python sidecars, which the host spawns
 # via `uv run python -m patch_{kokoro,whisper}_sidecar`. Exposes the host's
-# UDS + TCP /healthz on :3001 and the audio WSS on :3003.
+# UDS + TCP /healthz on :3001; the audio WSS is on a Unix socket.
 
-# syntax=docker/dockerfile:1.7
 ARG NODE_VERSION=22
 
 # ───────── Stage 1: builder ─────────────────────────────────────────────
@@ -15,25 +15,17 @@ ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable && corepack prepare pnpm@10.29.3 --activate
 
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json tsconfig.base.json tsconfig.json ./
+# Fetch every package in the lockfile before the source arrives, so this layer
+# is cached until the lockfile changes, with no per-package manifest list to drift.
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
-COPY packages/wire/package.json packages/wire/
-COPY packages/auth/package.json packages/auth/
-COPY packages/server/package.json packages/server/
-COPY packages/host/package.json packages/host/
-COPY packages/relay/package.json packages/relay/
-COPY packages/cli/package.json packages/cli/
-COPY packages/web/package.json packages/web/
-COPY packages/desktop/package.json packages/desktop/
-COPY apps/mobile/package.json apps/mobile/
-
-RUN pnpm install --frozen-lockfile
+RUN pnpm fetch
 
 COPY . .
+RUN pnpm install --frozen-lockfile --offline
 
-# @patch/host references @patch/auth (and @patch/wire) via tsc project refs,
-# so both library workspaces must be installed and built first.
-RUN pnpm --filter @patch/wire --filter @patch/auth --filter @patch/relay --filter @patch/host build
+# Build the host with every workspace package it depends on.
+RUN pnpm --filter "@patch/host..." build
 
 ARG PATCH_GIT_SHA
 ARG PATCH_VERSION
@@ -106,9 +98,9 @@ ENV WHISPER_SIDECAR_CWD=/app/../whisper-sidecar
 # UDS sits under /root/.patch in the running container; ensure the dir exists.
 RUN mkdir -p /root/.patch
 
-# 3001 = TCP /healthz (compose healthcheck), 3003 = audio WSS. The host no
-# longer runs an inbound control server on 3002 — it dials the server's /ws.
-EXPOSE 3001 3003
+# 3001 = TCP /healthz (compose healthcheck). The host runs no inbound control
+# server — it dials the server's /ws.
+EXPOSE 3001
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s \
   CMD wget -qO- http://127.0.0.1:3001/healthz || exit 1
 

@@ -32,6 +32,8 @@ export function rowFromServer(c: ChatSummaryRow): RowInput {
     runningAgents: c.runningAgents,
     ...(c.chatStatus ? { chatStatus: c.chatStatus } : {}),
     hidden: c.hidden,
+    ...(c.folderUntrusted !== undefined ? { folderUntrusted: c.folderUntrusted } : {}),
+    ...(c.folderCanUntrust !== undefined ? { folderCanUntrust: c.folderCanUntrust } : {}),
     snoozedUntil: c.snoozedUntil,
     snoozeRecords: c.snoozeRecords,
     runningSince: c.runningSince,
@@ -41,6 +43,7 @@ export function rowFromServer(c: ChatSummaryRow): RowInput {
     statusDeclared: c.statusDeclared,
     statusItems: c.statusItems,
     todos: c.todos,
+    decisions: c.decisions,
     ...(c.lastMessagePreview !== undefined ? { lastMessagePreview: c.lastMessagePreview } : {}),
     ...(c.lastSeq !== undefined ? { lastSeq: c.lastSeq } : {}),
   };

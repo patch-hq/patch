@@ -68,13 +68,15 @@ export const WakeRecord = z
     waiting: z.boolean().optional(),
     /** Written by older versions; read so their files still parse, never used. */
     ownedByGoal: z.boolean().optional(),
+    /** A restricted chat or turn armed it: every turn it starts is restricted. */
+    restricted: z.literal(true).optional(),
   })
   .strict();
 export type WakeRecord = z.infer<typeof WakeRecord>;
 
 export interface WakeSchedulerDeps {
   /** Deliver the (prefixed) wake message into the chat as a new turn. */
-  deliver(chatId: string, message: string): void | Promise<void>;
+  deliver(chatId: string, message: string, restricted?: true): void | Promise<void>;
   /** The chat's on-disk dir (where wake.json lives) — typically the meta dir. */
   dirForChat(chatId: string): string;
   /** Every chatId known on disk — scanned on boot to re-arm persisted wakes. */
@@ -282,7 +284,8 @@ export class WakeScheduler {
       this.deps.logger.info({ chatId }, 'wake: one-shot fired, cleared');
     }
     try {
-      await this.deps.deliver(chatId, prefixKeepingCommandFirst(`${WAKE_PREFIX} `, rec.message));
+      const text = prefixKeepingCommandFirst(`${WAKE_PREFIX} `, rec.message);
+      await this.deps.deliver(chatId, text, rec.restricted);
     } catch (err) {
       this.deps.logger.error({ chatId, err }, 'wake: delivery failed');
     }
@@ -319,6 +322,7 @@ export class WakeScheduler {
       every,
       fireAt: this.deps.now() + every,
       ...(rec.notAfter !== undefined ? { notAfter: rec.notAfter } : {}),
+      ...(rec.restricted ? { restricted: true as const } : {}),
     };
     this.persist(next);
     this.arm(next);
@@ -390,6 +394,7 @@ export { parseDelayMs } from '@patch/wire';
 
 /** What an agent asks of `patch_wake_me` / `patch_loop`. */
 export interface WakeRequest {
+  restricted?: boolean;
   in?: string | number;
   at?: string;
   every?: string | number;
@@ -448,7 +453,8 @@ export function planWake(
     !hasAt &&
     prior.every === every &&
     prior.message === message &&
-    prior.notAfter === notAfter
+    prior.notAfter === notAfter &&
+    (prior.restricted === true || req.restricted !== true)
   ) {
     return { unchanged: prior };
   }
@@ -460,6 +466,7 @@ export function planWake(
       createdAt: now,
       ...(notAfter !== undefined ? { notAfter } : {}),
       ...(every !== undefined ? { every } : {}),
+      ...(req.restricted ? { restricted: true as const } : {}),
     },
   };
 }

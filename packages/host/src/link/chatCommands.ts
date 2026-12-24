@@ -4,6 +4,7 @@ import {
   type GoalSetInput,
   type WireEvent,
 } from '@patch/wire';
+import { isPersonsMessage } from '../chat/turnRequest.js';
 import { ChatNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import type { SendInputOptions } from '../sendOptions.js';
@@ -25,7 +26,9 @@ export async function submitWithGoal(
   goal: string | undefined,
   input: SendInputOptions,
 ): Promise<void> {
-  if (goal !== undefined) await daemon.goals.setProse(input.chatId, goal);
+  if (goal !== undefined) {
+    await daemon.goals.setProse(input.chatId, goal, input.restricted, isPersonsMessage(input));
+  }
   await daemon.admission.submitInput(input);
 }
 
@@ -95,7 +98,8 @@ export function createChatCommands(
       daemon.snooze.set(target(id), until, opts),
     clearSnoozeBack: (id: string) => daemon.snooze.clearBack(target(id)),
 
-    goal: (id: string, goals: GoalSetInput | null) => daemon.goals.set(target(id), goals),
+    goal: (id: string, goals: GoalSetInput | null) =>
+      daemon.goals.set(target(id), goals, undefined, true),
     todos: (id: string, todos: Parameters<Daemon['todos']['set']>[1]) =>
       daemon.todos.set(target(id), todos),
     decision: (id: string, decisionId: string, action: DecisionAction) =>
@@ -104,7 +108,7 @@ export function createChatCommands(
     loop: (id: string, wake: Wake | null) => {
       const chatId = target(id);
       if (wake === null) daemon.wakes.cancel(chatId);
-      else daemon.wakes.schedule(chatId, wake);
+      else daemon.wakes.schedule(chatId, wake, true);
     },
 
     setModel: async (id: string, model: string, opts?: { retry?: boolean }) =>

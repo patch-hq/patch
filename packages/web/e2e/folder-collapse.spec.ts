@@ -96,7 +96,7 @@ test.describe('collapsing a project', () => {
   // published under in the first place.
   test('a shift-click range skips over a collapsed project', async ({ page }) => {
     await page.goto(HARNESS);
-    const heads = page.locator('.folder-head-toggle');
+    const heads = page.locator('[data-testid^="folder-collapse-"]');
     // Folders are ordered by activity, so read the drawn order rather than
     // assuming it. Need one to collapse BETWEEN the anchor and the target.
     const paths = await heads.evaluateAll((els) =>

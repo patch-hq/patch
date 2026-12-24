@@ -92,6 +92,24 @@ describe('ChatState', () => {
     expect(JSON.stringify(warnings)).toContain('began stopping');
   });
 
+  it('leaves a read unanswered once the server has stopped, rather than failing on a closed database', async () => {
+    const reads: ((err: Error) => void)[] = [];
+    const roster = {
+      get: () => new Promise((_resolve, reject) => void reads.push(reject)),
+    } as unknown as Roster;
+    const { state } = await build(roster);
+    let answered = false;
+    const note = (): void => void (answered = true);
+    void state.open('out-already').then(note, note);
+    await new Promise((r) => setImmediate(r));
+    state.stop();
+    reads[0]!(new Error('database is closed'));
+    void state.open('asked-after').then(note, note);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(answered).toBe(false);
+    expect(reads).toHaveLength(1);
+  });
+
   it('ignores a state frame for a chat with no row, and a frame applied twice', async () => {
     const { state, roster } = await build();
     await state.observe(chatState('ghost'));
@@ -145,6 +163,15 @@ describe('ChatState', () => {
     expect((await roster.get('a'))?.chatStatus?.state).toBe('running');
     await state.observe(facts('a', [{ turnId: 't', since: NOW }]));
     await state.observe(facts('a'));
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('idle');
+  });
+
+  it('reads a spawned chat as idle once a frame says its first turn ended, with no busy fact ever seen', async () => {
+    const { state, roster } = await build();
+    await state.open('a');
+    state.expectSpawn('a', { jobId: 'j1', owesFirstTurn: true });
+    await state.observe(spawned('a'));
+    await state.observe(chatState('a', { turnSummary: 'done' }));
     expect((await roster.get('a'))?.chatStatus?.state).toBe('idle');
   });
 

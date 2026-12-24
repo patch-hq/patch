@@ -486,7 +486,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_decide",
-      "description": "Put decisions, approvals and findings to the user as cards they settle when they get to them. Use it for ANYTHING you need from the user that they will not answer within the minute — never ask in prose, and use AskUserQuestion only for a quick question while they are plainly in the chat (it blocks and expires). Posting does not block: carry on with whatever does not depend on the answer. Each card is pinned on the chat until the user acts, so it must stand on its own an hour later with nothing else on screen. One decision per card (post several at once, up to 10). kind: 'yesno' (two buttons, one tap; set labels, e.g. ['Approve','Reject'] or ['Send',\"Don't send\"]), 'choice' (options, one tap; multi:true lets them pick several), 'text' (they type the answer), 'answer' (a finding or result to acknowledge, not a question), 'todo' (a list the user ticks off item by item: pass items, one line each; each tick reaches you as it happens as a '[Ticked]' turn). title is the question itself ('Send this to Mum?'), never 'What do you think?'. context is only what they need to decide — short, no history of how you got here. To approve something you wrote (a message, an email, a reply), put the actual text in draft with a label naming where it goes ('WhatsApp to Mum'); they can edit it before approving, and you must use their edited text. images are files in the chat folder, shown large on the card. refs are links (url, a path in the chat folder, or a Pad id) so PR numbers and file names stay out of the context. To ask for a review of a Pad, post a 'text' card with the Pad in refs. The user can change the Pad and press Send, or answer with a note; either settles the card. The answer arrives as a user turn starting '[Decision] <title>' or '[Answer] <title>' that restates the card, with any edited draft and note. A dismissed card, or an answer card acknowledged without a reply, sends you NOTHING — check patch_decisions if it matters. It pushes to the user and keeps the chat out of Hidden/Archived while cards are open.",
+      "description": "Put decisions, approvals and findings to the user as cards they settle when they get to them. Use it for ANYTHING you need from the user that they will not answer within the minute — never ask in prose, and use AskUserQuestion only for a quick question while they are plainly in the chat (it blocks and expires). Posting does not block: carry on with whatever does not depend on the answer. Each card is pinned on the chat until the user acts, so it must stand on its own an hour later with nothing else on screen. One decision per card (post several at once, up to 10). kind: 'yesno' (two buttons, one tap; set labels, e.g. ['Approve','Reject'] or ['Send',\"Don't send\"]), 'choice' (options, one tap; multi:true lets them pick several), 'text' (they type the answer), 'answer' (a finding or result to acknowledge, not a question), 'todo' (a list the user ticks off item by item: pass items, one line each; each tick reaches you as it happens as a '[Ticked]' turn). Only for something the user does away from this chat that you cannot detect. A question is never a todo. If you can detect it, set a watch as well and withdraw the card when you see it done.. title is the question itself ('Send this to Mum?'), never 'What do you think?'. context is only what they need to decide — short, no history of how you got here. To approve something you wrote (a message, an email, a reply), put the actual text in draft with a label naming where it goes ('WhatsApp to Mum'); they can edit it before approving, and you must use their edited text. images are files in the chat folder, shown large on the card. refs are links (url, a path in the chat folder, or a Pad id) so PR numbers and file names stay out of the context. To ask for a review of a Pad, post a 'text' card with the Pad in refs. The user can change the Pad and press Send, or answer with a note; either settles the card. The answer arrives as a user turn starting '[Decision] <title>' or '[Answer] <title>' that restates the card, with any edited draft and note. A dismissed card, or an answer card acknowledged without a reply, sends you NOTHING — check patch_decisions if it matters. It pushes to the user and keeps the chat out of Hidden/Archived while cards are open.",
       "blurb": "Posts up to ten decision or answer cards the user can settle later without blocking the turn.",
       "signature": "cards: object[]",
       "params": []
@@ -530,24 +530,8 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "params": []
     },
     {
-      "name": "patch_experimental_set",
-      "description": "Turn one experimental feature on or off for the user, account-wide, the same as its switch in Settings → Experimental features. Only change a switch the task needs, and tell the user you did. Returns the full list as patch_experimental_list does.",
-      "blurb": "Turns one experimental feature on or off for you, account-wide.",
-      "signature": "feature: string, enabled: boolean",
-      "params": [
-        {
-          "path": "feature",
-          "description": "The feature key from patch_experimental_list, e.g. experimentalViews."
-        },
-        {
-          "path": "enabled",
-          "description": "true to turn it on, false to turn it off."
-        }
-      ]
-    },
-    {
       "name": "patch_goal_get",
-      "description": "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, needs_you), which goal is current, and the phase (working, waiting, check_failed, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).",
+      "description": "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done), which goal is current, and the phase (working, waiting, check_failed, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).",
       "blurb": "Reads this chat's active goal + live progress, or its most recently finished one.",
       "signature": "(no params)",
       "params": []
@@ -757,9 +741,9 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_phone",
-      "description": "EXPERIMENTAL. Control the user's linked Android phone from this chat. command.kind 'media' with action play|pause|toggle|next|previous|stop drives whatever music or podcast app is playing; 'podcast' with a url opens that podcast or episode link in the app on the phone that handles it; 'install' with apkUrl and label downloads an APK and opens Android's installer (the user still taps Install). Needs Settings → Experimental features on and the Patch app connected on the phone. Delivery is not confirmed: if the phone is not connected the user is told in their notifications, not you.",
-      "blurb": "Controls the linked phone (experimental): media keys, podcast links, APK installs.",
-      "signature": "command: discriminatedunion",
+      "description": "EXPERIMENTAL. Control the user's linked Android phone from this chat. command.kind 'media' with action play|pause|toggle|next|previous|stop drives whatever music or podcast app is playing. Needs Settings → Experimental features on and the Patch app connected on the phone. Delivery is not confirmed: if the phone is not connected the user is told in their notifications, not you.",
+      "blurb": "Controls the linked phone’s media keys (experimental).",
+      "signature": "command: object",
       "params": []
     },
     {
@@ -796,7 +780,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_report",
-      "description": "Hand the user a finished piece of work to read on its own: the morning email digest, what the overnight bug hunt found, the week's listings. The report is kept apart from this chat's working: it shows in the user's Inbox and as this chat's Triage card until they are done with it, and is drawn as one block at this point in the transcript. The same call brings this chat back into view (out of Hidden/Archived) and sends a notification that opens the report — you do NOT need patch_notify as well. Hold a high bar: the user may have twenty jobs finish overnight and wants the one or two that actually matter; a job that did what it always does and found nothing unusual should report NOTHING and stay hidden. title is the finding itself, one line ('3 emails need a reply today', 'the backup has been failing since Tuesday'), never a description of the run ('email check complete'). body is markdown written to be read with nothing else on screen: what the user needs to know or do, short lists, no account of how you got there, no tool output, no questions (ask with patch_decide). Returns { id }.",
+      "description": "Hand the user a finished piece of work to read on its own: the morning email digest, what the overnight bug hunt found, the week's listings. The report is kept apart from this chat's working: it shows in the user's Inbox until they are done with it, and is drawn as one block at this point in the transcript. The same call brings this chat back into view (out of Hidden/Archived) and sends a notification that opens the report — you do NOT need patch_notify as well. Hold a high bar: the user may have twenty jobs finish overnight and wants the one or two that actually matter; a job that did what it always does and found nothing unusual should report NOTHING and stay hidden. title is the finding itself, one line ('3 emails need a reply today', 'the backup has been failing since Tuesday'), never a description of the run ('email check complete'). body is markdown written to be read with nothing else on screen: what the user needs to know or do, short lists, no account of how you got there, no tool output, no questions (ask with patch_decide). Returns { id }.",
       "blurb": "Hands the user a report to read on its own, brings this chat back into view and notifies them.",
       "signature": "title: string, body: string",
       "params": []
@@ -984,7 +968,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_snooze",
-      "description": "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on the 'Let agents control chats' setting; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
+      "description": "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on the 'Let agents reach other chats, folders and computers' setting; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
       "blurb": "Snoozes or unsnoozes another chat, when you have allowed agents to control chats.",
       "signature": "chatId: string, until: string",
       "params": [
@@ -1460,7 +1444,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         },
         {
           "path": "show_secret",
-          "description": "Include the secret, and the previous one while it is still accepted. Needs chat access."
+          "description": "Always refused: an existing secret is shown only to the person, in the app. To get a new one, use patch_webhook_rotate_secret."
         }
       ]
     },

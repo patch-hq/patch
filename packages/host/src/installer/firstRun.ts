@@ -154,7 +154,7 @@ export async function runFirstRun(
   const act = await prepare(ctx, { patchHome, build, installDir, settings, ops });
 
   const command = `PATCH_PAIRING_CODE=<code> ${join(installDir, 'install')} --server ${serverUrl}`;
-  const { logMark } = await commit(ctx, act, patchHome);
+  const { logMark } = await commit(ctx, act, patchHome, true);
   // A stored credential can be VALID or merely PRESENT. A host whose key has been revoked
   // still has the file, so look at what the host said within a second of starting, rather
   // than claim. Match the logged close code, not bare digits: a timestamp or pid can contain 4401.

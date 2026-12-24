@@ -67,6 +67,100 @@ describe("the inbound link's event gate", () => {
     expect(from).toEqual(['d1', 'd1']);
   });
 
+  describe('direction (packages/wire EVENT_DIRECTIONS)', () => {
+    const bare = (e: WireEvent): Buffer => Buffer.from(encode(e));
+    const hostInfo = (hostId: string): WireEvent =>
+      ({
+        type: 'host.host',
+        voiceLocal: { whisper: false, parakeet: false, kokoro: false },
+        voiceCatalog: {},
+        autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
+        hostId,
+        hostName: 'box',
+        platform: 'linux',
+        arch: 'x64',
+        hostVersion: '1.0.0',
+        updateAvailable: false,
+        permissionModeDefault: 'auto',
+        backends: [],
+        components: [],
+        harnessMemoryEnabled: true,
+        claudeMcp: [],
+        keepAwakeOnAc: false,
+        voiceUsage: {
+          monthUsd: 0,
+          monthCalls: 0,
+          allUsd: 0,
+          allCalls: 0,
+          monthTokens: 0,
+          allTokens: 0,
+          monthSubscriptionTokens: 0,
+          allSubscriptionTokens: 0,
+          monthCredits: 0,
+          allCredits: 0,
+        },
+        questionExpiry: false,
+        questionExpirySeconds: 60,
+        mcpTools: {},
+      }) as never;
+    function listening() {
+      const { link, socket } = setup();
+      const seen: WireEvent[] = [];
+      link.onEvent((e) => void seen.push(e));
+      return { seen, socket };
+    }
+
+    it('refuses a type only the server sends, so a host cannot sign surfaces out', async () => {
+      const { seen, socket } = listening();
+      socket.emit('message', bare({ type: 'auth.revoked', reason: 'revoked' } as WireEvent));
+      socket.emit('message', bare({ type: 'host.offline', hostId: 'd1' }));
+      await flush();
+      expect(seen).toEqual([]);
+    });
+
+    it('refuses a description of another host before anything stores it', async () => {
+      const { seen, socket } = listening();
+      socket.emit('message', bare(hostInfo('d2')));
+      await flush();
+      expect(seen).toEqual([]);
+    });
+
+    it('passes on a frame that names its sender', async () => {
+      const { seen, socket } = listening();
+      socket.emit('message', bare(hostInfo('d1')));
+      await flush();
+      expect(seen.map((e) => e.type)).toEqual(['host.host']);
+    });
+
+    it('passes on a spawn that names the host it is for', async () => {
+      const { seen, socket } = listening();
+      socket.emit(
+        'message',
+        bare({
+          type: 'patch.spawn',
+          requestId: 'r1',
+          sourceChatId: 'c1',
+          hostId: 'd2',
+          folder: '/work',
+          prompt: 'go',
+        } as WireEvent),
+      );
+      await flush();
+      expect(seen.map((e) => e.type)).toEqual(['patch.spawn']);
+    });
+
+    it('carries on after a refusal: the socket stays open', async () => {
+      const { heard, socket } = setup();
+      let closed = false;
+      socket.on('close', () => (closed = true));
+      socket.emit('message', bare({ type: 'auth.revoked', reason: 'revoked' } as WireEvent));
+      socket.emit('message', frame(say('after')));
+      await flush();
+      expect(closed).toBe(false);
+      expect(heard).toEqual(['after']);
+    });
+  });
+
   it('does not gate a frame injected from inside the server', () => {
     const { link, heard } = setup();
     link.setEventGate((e) => (e.type === 'chat.message' ? { ...e, content: 'gated' } : e));

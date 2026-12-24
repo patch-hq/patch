@@ -11,6 +11,7 @@ import { makeCalls } from './helpers/calls.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { encodeAudio } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -26,7 +27,7 @@ const hangUp = (ws: WebSocket): void => {
   ws.close();
 };
 
-let server: (AudioServerHandle & { port: number }) | undefined;
+let server: (AudioServerHandle & { port: string }) | undefined;
 afterEach(async () => {
   await server?.close();
   server = undefined;
@@ -34,7 +35,7 @@ afterEach(async () => {
 
 type Calls = ReturnType<typeof makeCalls>;
 
-async function start(calls: Calls): Promise<AudioServerHandle & { port: number }> {
+async function start(calls: Calls): Promise<AudioServerHandle & { port: string }> {
   const handle = await startAudioServer(
     audioServerOptions(keys.publicKey, {
       logger,
@@ -44,12 +45,12 @@ async function start(calls: Calls): Promise<AudioServerHandle & { port: number }
     }),
   );
   calls.attach(handle);
-  server = Object.assign(handle, { port: handle.address().port });
+  server = Object.assign(handle, { port: AUDIO_SOCKET });
   return server;
 }
 
 async function openCall(
-  port: number,
+  port: string,
   o: {
     sessionId: string;
     surfaceId: string;
@@ -59,7 +60,7 @@ async function openCall(
     kind?: 'web' | 'mobile';
   },
 ): Promise<{ ws: WebSocket; closed: Promise<string> }> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${o.sessionId}`);
+  const ws = new WebSocket(`ws+unix:${port}:/audio/${o.sessionId}`);
   await new Promise<void>((res, rej) => {
     ws.once('open', () => res());
     ws.once('error', rej);

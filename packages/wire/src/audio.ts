@@ -1,6 +1,6 @@
 // Audio WSS frames (group 13).
 //
-// The host hosts a separate WS endpoint at `wss://daemon:3003/audio/<sessionId>`.
+// The host hosts a separate WS endpoint, `/audio/<sessionId>`, on a private Unix socket.
 // Surfaces (web / desktop / mobile) and — via the patch server proxy — the
 // voice device firmware open one WS per voice session, exchange a control
 // `audio.session_start` frame, then stream PCM16 mono.
@@ -1784,10 +1784,46 @@ export function voiceDeviceState(d: Pick<DeviceUseFacts, 'status' | 'lastSeenAt'
   return { text: 'Offline', state: 'off' };
 }
 
-/** Whether the account's calls tell voices apart: only the OpenAI voice agent does (spec/16 § Who is speaking). */
+/**
+ * Whether the account's voice devices tell voices apart (spec/16 § Who is speaking): the OpenAI
+ * voice agent does, and so does a device the chat's agent answers directly.
+ */
 export function speakersRecognised(callMode: CallMode, provider: string): boolean {
-  return callMode === 'proxy' && provider === 'openai';
+  return callMode === 'direct' || provider === 'openai';
 }
+
+/**
+ * Who a shared voice device or screen acts for (spec/16 § Who is speaking), for Settings to say:
+ * `trusted` (everyone near it), `owner-voice` (the owner, when recognised) or `guests` (nobody).
+ */
+export function sharedDeviceAccess(
+  prefs: {
+    voiceTrustedDevices: readonly string[];
+    voiceProfiles: readonly { access: string; voiceprint?: number[] | undefined }[];
+    callMode: CallMode;
+    voiceAgent: { provider: string };
+  },
+  surfaceId: string,
+): 'trusted' | 'owner-voice' | 'guests' {
+  if (prefs.voiceTrustedDevices.includes(surfaceId)) return 'trusted';
+  const enrolled = prefs.voiceProfiles.some(
+    (p) => p.access === 'owner' && p.voiceprint !== undefined,
+  );
+  return enrolled && speakersRecognised(prefs.callMode, prefs.voiceAgent.provider)
+    ? 'owner-voice'
+    : 'guests';
+}
+
+/** What Settings says under the "trust everyone" switch for each of those. */
+export const SHARED_DEVICE_ACCESS_LINE = {
+  trusted: 'Anyone nearby can act as you',
+  'owner-voice': 'Acts for voices it recognises; anyone else is a guest',
+  guests: 'Guests only: turn this on, or set up your voice under Who is speaking',
+} as const;
+
+/** Why a screen that does not trust everyone will not make a one-way call. */
+export const ONE_WAY_UNTRUSTED =
+  'A one-way call sends what it hears, and this screen cannot tell who is speaking. Turn on Trust everyone for it in Patch settings.';
 
 // ── The self-preview on a call (spec/07 § Video on a call) ──────────────────
 // A small window that floats over the conversation. Web, desktop and the phone

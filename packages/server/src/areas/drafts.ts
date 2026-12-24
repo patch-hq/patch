@@ -1,3 +1,5 @@
+import { loadLinkSecret } from '../artifact-links.js';
+import { createMediaLinks } from '../media-links.js';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
@@ -96,8 +98,12 @@ export function buildDraftsArea(
     registry,
     roster: core.store.roster,
     hostLink,
+    isHostOffline: (hostId) =>
+      core.chatState.isHostAway(hostId) && core.chatState.hostAwayKind(hostId) === 'offline',
+    refuseAway: core.refuseAway,
     idGenerator,
     attachmentsDir,
+    media: createMediaLinks(loadLinkSecret(core.secrets)),
     newChatDraftAttachmentsDir,
     composerAttachments,
     newChatAttachments,

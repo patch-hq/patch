@@ -97,6 +97,8 @@ function readStored(): Stored | null {
 }
 
 let reading: Promise<void> | null = null;
+/** Writes answered so far. A read issued before a write was answered carries the preferences from before it. */
+let written = 0;
 
 export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   preferences: null,
@@ -118,17 +120,20 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
     // Overlapping callers share one read, so a greeting and a Retry make one request.
     reading ??= (async () => {
       try {
+        const writtenBefore = written;
         const { preferences, shared, ...details } = await api.settings();
         // A response without them is a server that does not serve preferences, which is worth
         // saying out loud rather than storing `undefined` as though it were the account's answer.
         if (!preferences) throw new Error('server returned no account preferences');
-        // A read can race a push, as a reply can (see apply).
+        // A read can race a push, as a reply can (see apply), and a write's own answer.
         const current = get().shared;
-        const stale = current !== null && shared && current.version > shared.version;
+        const staleShared = current !== null && shared && current.version > shared.version;
+        const stalePreferences = staleShared || written !== writtenBefore;
         set({
           details,
           error: null,
-          ...(stale ? {} : { preferences, ...(shared ? { shared: showAgreedNames(shared) } : {}) }),
+          ...(stalePreferences ? {} : { preferences }),
+          ...(staleShared || !shared ? {} : { shared: showAgreedNames(shared) }),
         });
       } catch (e) {
         set({ error: (e as Error).message });
@@ -145,6 +150,7 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
         throw new Error(`the server did not save ${key}`);
       }
     }
+    written += 1;
     set({ preferences });
   },
   async updatePrompts(patch) {
@@ -156,6 +162,7 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
         throw new Error(`the server did not save ${id}`);
       }
     }
+    written += 1;
     set({ preferences });
   },
 }));

@@ -65,7 +65,7 @@ describe('the reads the server answers surfaces and agents from', () => {
     expect((await store.lastMessages('c', 10)).map((e) => e.seq)).toEqual([0, 2, 4]);
   });
 
-  it('serves a stored body by its hash, and says nothing is held for one it does not have', async () => {
+  it('serves a stored body to the chat it came from, and holds nothing for any other', async () => {
     const { store } = await openStore();
     const result = 'z'.repeat(BLOB_THRESHOLD_BYTES);
     await store.append([
@@ -74,8 +74,10 @@ describe('the reads the server answers surfaces and agents from', () => {
     const [entry] = (await store.page('c', { limit: 1 })).entries as unknown as Array<{
       result: { $blob: string };
     }>;
-    expect((await store.readBlob(entry!.result.$blob))?.toString()).toBe(JSON.stringify(result));
-    expect(await store.readBlob('f'.repeat(64))).toBeNull();
+    const sha = entry!.result.$blob;
+    expect((await store.readBlob('c', sha))?.toString()).toBe(JSON.stringify(result));
+    expect(await store.readBlob('other', sha)).toBeNull();
+    expect(await store.readBlob('c', 'f'.repeat(64))).toBeNull();
   });
 
   it('says which chats a write added to or changed, once it is on the disk', async () => {

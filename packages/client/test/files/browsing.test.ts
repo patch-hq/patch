@@ -4,13 +4,13 @@ import {
   CHANGES_MAX,
   RECENT_FILES_MAX,
   restoreNav,
-  setPinned,
+  pathMoved,
+  setFavourite,
   useChangesStore,
   useDirStore,
   useNavStore,
   usePlacesStore,
   usePreferencesStore,
-  pinsOf,
   type AccountPreferences,
 } from '../../src/index.js';
 import { memory } from '../memory.js';
@@ -109,7 +109,7 @@ describe('changed marks', () => {
   });
 });
 
-describe('places and pins', () => {
+describe('places and favourites', () => {
   it('holds the places of each host', async () => {
     places.mockResolvedValueOnce({
       home: '/h',
@@ -119,32 +119,75 @@ describe('places and pins', () => {
     expect(usePlacesStore.getState().byHost[H]!.home).toBe('/h');
   });
 
-  it('pins are written through the synced setting, per host', async () => {
+  const settings = (over: object) => {
     const update = vi.fn(async () => {});
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_SHARED_SETTINGS, filePins: { h2: ['/x'] } } as AccountPreferences,
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...over } as AccountPreferences,
       update,
     });
-    await setPinned(H, '/p', true);
-    expect(update).toHaveBeenCalledWith({ filePins: { h2: ['/x'], [H]: ['/p'] } });
+    return update;
+  };
+
+  it('writes a favourite folder and a favourite file to their own settings, per host', async () => {
+    const update = settings({ filePins: { h2: ['/x'] } });
+    await setFavourite(H, '/p', 'dir', true);
+    expect(update).toHaveBeenLastCalledWith({ filePins: { h2: ['/x'], [H]: ['/p'] } });
+    await setFavourite(H, '/p/a.md', 'file', true);
+    expect(update).toHaveBeenLastCalledWith({ favouriteFiles: { [H]: ['/p/a.md'] } });
   });
 
-  it('pinning what is pinned, or unpinning what is not, writes nothing', async () => {
-    const update = vi.fn(async () => {});
-    usePreferencesStore.setState({
-      preferences: { ...DEFAULT_SHARED_SETTINGS, filePins: { [H]: ['/p'] } } as AccountPreferences,
-      update,
-    });
-    await setPinned(H, '/p', true);
-    await setPinned(H, '/q', false);
+  it('writes nothing when it is already so, and removes one', async () => {
+    const update = settings({ filePins: { [H]: ['/p'] } });
+    await setFavourite(H, '/p', 'dir', true);
+    await setFavourite(H, '/q', 'dir', false);
     expect(update).not.toHaveBeenCalled();
-    await setPinned(H, '/p', false);
+    await setFavourite(H, '/p', 'dir', false);
     expect(update).toHaveBeenCalledWith({ filePins: { [H]: [] } });
-    expect(pinsOf(undefined, H)).toEqual([]);
+  });
+
+  it('recent files follow a rename, once each, and go with a delete', async () => {
+    const nav = () => useNavStore.getState();
+    for (const path of ['/r/x.md', '/r/a/one.md', '/r/b/one.md']) nav().noteOpened('h9', path);
+    await pathMoved('h9', '/r/a', '/r/b');
+    expect(nav().recents['h9']).toEqual(['/r/b/one.md', '/r/x.md']);
+    await pathMoved('h9', '/r/x.md', null);
+    expect(nav().recents['h9']).toEqual(['/r/b/one.md']);
+    await pathMoved('h8', '/r', null);
+    expect(nav().recents['h8']).toEqual([]);
+  });
+
+  it('a renamed folder takes its own favourite and those inside it, and no lookalike', async () => {
+    const update = settings({
+      filePins: { [H]: ['/p', '/pq'], h2: ['/p'] },
+      favouriteFiles: { [H]: ['/p/a.md', '/z'] },
+    });
+    await pathMoved(H, '/p', '/new');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith({
+      filePins: { [H]: ['/new', '/pq'], h2: ['/p'] },
+      favouriteFiles: { [H]: ['/new/a.md', '/z'] },
+    });
+  });
+
+  it('a deleted file is dropped, and one that is no favourite writes nothing', async () => {
+    const update = settings({ favouriteFiles: { [H]: ['/a', '/b'] } });
+    await pathMoved(H, '/c', null);
+    expect(update).not.toHaveBeenCalled();
+    await pathMoved(H, '/a', null);
+    expect(update).toHaveBeenCalledWith({ favouriteFiles: { [H]: ['/b'] } });
   });
 });
 
 describe('recents and the remembered folder', () => {
+  it('keeps recent edits folded until opened, and as they were left after a restart', () => {
+    useNavStore.getState()._reset();
+    expect(useNavStore.getState().recentEditsOpen).toBe(false);
+    useNavStore.getState().setRecentEditsOpen(true);
+    useNavStore.setState({ recentEditsOpen: false });
+    restoreNav();
+    expect(useNavStore.getState().recentEditsOpen).toBe(true);
+  });
+
   it('lists the latest first, once each, up to the limit', () => {
     const nav = useNavStore.getState();
     for (let i = 0; i < RECENT_FILES_MAX + 5; i++) nav.noteOpened(H, `/p/f${i}`);

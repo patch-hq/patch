@@ -2,7 +2,8 @@ import { homedir } from 'node:os';
 import { PROMPT_CATALOGUE } from '@patch/wire';
 import { prompts } from '../../promptStore.js';
 import { resolveClaudeExecutable } from '../../claudeExecutable.js';
-import { spawnClaudeInGroup } from '../../claudeSpawn.js';
+import { setFolderTrustInChatConfig, spawnClaudeInGroup } from '../../claudeSpawn.js';
+import { loadsProject } from '../../folderTrust.js';
 import { ClaudeRunner } from '../../durableTurn.js';
 import { McpSupervisor, supervisorHooks } from '../../mcpSupervisor.js';
 import { discoverSkills } from '../../projectSkills.js';
@@ -17,9 +18,11 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 
 import { AnswerTool, SdkRunOptions } from '../../sdkBackend.js';
+import { REPO_PLUGIN } from '../../chat/repoConfig.js';
 
 import { ProcessExit } from './limits.js';
 import { buildSdkEnv, sdkFlagSettings } from './env.js';
+import { MCP_CONFIG_FILE, splitMcpConfig, tempMcpConfig } from './mcpConfigFile.js';
 import {
   buildCanUseTool,
   confineReadsHooks,
@@ -167,6 +170,7 @@ export function hostOpts(
   // How claude ended, however it was spawned: a cut stream is reported with it,
   // since "killed by SIGKILL" and "exited 1" point at different causes.
   const spawnClaudeCodeProcess = (spawnOpts: SpawnOptions): SpawnedProcess => {
+    setFolderTrustInChatConfig(spawnOpts.env, spawnOpts.cwd, loadsProject(opts.settingSources));
     const proc = spawnRaw(spawnOpts);
     if (onExit) proc.once('exit', (code, signal) => onExit({ code, signal }));
     return proc;
@@ -269,13 +273,13 @@ export function oneShotPrompt(opts: SdkRunOptions): string | AsyncIterable<SDKUs
  * commands: a process that read its skill list before a skill was added. Empty
  * when the message is not an `init` or carries no `slash_commands`.
  */
-export function skillsMissingFromInit(msg: unknown, cwd: string): string[] {
+export function skillsMissingFromInit(msg: unknown, folder: string | undefined): string[] {
   if (typeof msg !== 'object' || msg === null) return [];
   const m = msg as Record<string, unknown>;
   if (m['type'] !== 'system' || m['subtype'] !== 'init') return [];
   const listed = m['slash_commands'];
   if (!Array.isArray(listed)) return [];
-  return discoverSkills(cwd)
+  return discoverSkills(folder)
     .map((s) => s.name)
     .filter((n) => !listed.includes(n));
 }
@@ -335,6 +339,22 @@ export function systemPromptOption(opts: SdkRunOptions): { systemPrompt?: SdkSys
   return { systemPrompt: { type: 'preset', preset: 'claude_code', append: toolsPrompt } };
 }
 
+/**
+ * A run that keeps the folder's settings out: no `.mcp.json`, its CLAUDE.md files through the
+ * added directory (`buildSdkEnv` turns that on), and its skills through the plugin.
+ */
+function repoKeptOut(opts: SdkRunOptions): Partial<Options> {
+  if (opts.repoPlugin === undefined) return {};
+  return {
+    strictMcpConfig: true,
+    additionalDirectories: [opts.cwd],
+    plugins: [{ type: 'local', path: opts.repoPlugin }],
+    ...(Array.isArray(opts.skills)
+      ? { skills: opts.skills.flatMap((s) => [s, `${REPO_PLUGIN}:${s}`]) }
+      : {}),
+  };
+}
+
 /** What a process's query options need beyond the run's own settings. */
 export interface QueryOptionsContext {
   /** `buildSdkEnv(opts)` and `sdkFlagSettings(opts)`, taken before anything starts so a refused run never spawns. */
@@ -354,6 +374,9 @@ export async function claudeQueryOptions(
 ): Promise<Options> {
   const { env, mcpServers } = ctx.built;
   const answer = await answerToolOptions(opts.answerTool);
+  const mcp = mcpServers === undefined ? undefined : splitMcpConfig(mcpServers);
+  const temp = mcp?.secret && !ctx.durable ? tempMcpConfig(mcp.secret) : undefined;
+  const mcpFile = mcp?.secret ? (temp?.file ?? ctx.durable!.keep(MCP_CONFIG_FILE, mcp.secret)) : '';
   return {
     cwd: opts.cwd,
     abortController: opts.abortController,
@@ -367,7 +390,11 @@ export async function claudeQueryOptions(
       ? { canUseTool: buildCanUseTool(opts.onPermissionRequest, () => ctx.live.mode) }
       : {}),
     ...SHARED_OPTS,
-    ...hostOpts(opts, ctx.durable, undefined, ctx.onExit),
+    ...hostOpts(opts, ctx.durable, undefined, (exit) => {
+      temp?.remove();
+      ctx.onExit(exit);
+    }),
+    ...(mcpFile ? { extraArgs: { 'mcp-config': mcpFile } } : {}),
     ...agentHooks(ctx.reloadSkills, ctx.sup, () => ctx.live.mode, opts.confineReadsTo),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     ...(opts.maxTurns !== undefined ? { maxTurns: opts.maxTurns } : {}),
@@ -377,10 +404,11 @@ export async function claudeQueryOptions(
     ...(opts.skills !== undefined ? { skills: opts.skills } : {}),
     settings: ctx.settings,
     ...(opts.settingSources !== undefined ? { settingSources: opts.settingSources } : {}),
+    ...repoKeptOut(opts),
     ...inferenceProfileOptions(opts),
     ...answer,
-    ...(mcpServers !== undefined || answer.mcpServers !== undefined
-      ? { mcpServers: { ...mcpServers, ...answer.mcpServers } }
+    ...(mcp !== undefined || answer.mcpServers !== undefined
+      ? { mcpServers: { ...mcp?.inline, ...answer.mcpServers } }
       : {}),
   };
 }

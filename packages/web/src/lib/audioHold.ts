@@ -2,16 +2,14 @@
 //
 // Anything that opens the mic or speaks (dictation, voice notes, calls, spoken
 // alerts, read-aloud) takes a hold. While at least one hold is open, whatever
-// audio Patch itself has playing — media elements in the page and the
-// browser's speech synthesis — is paused; when the LAST hold is released,
-// exactly what we paused resumes. Audio that was already paused stays paused.
+// audio Patch itself has playing — the media elements in the page — is paused;
+// when the LAST hold is released, exactly what we paused resumes. Audio that was already paused stays paused.
 //
 // A web page cannot see or pause audio in other apps or tabs; the phone does
 // that with native audio focus (PatchVoiceMic / PatchVoiceTts).
 
 let holds = 0;
 let pausedMedia: HTMLMediaElement[] = [];
-let pausedSpeech = false;
 
 function pauseWhatIsPlaying(): void {
   if (typeof document === 'undefined') return;
@@ -21,11 +19,6 @@ function pauseWhatIsPlaying(): void {
       el.pause();
       pausedMedia.push(el);
     }
-  }
-  const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
-  if (synth && synth.speaking && !synth.paused) {
-    synth.pause();
-    pausedSpeech = true;
   }
 }
 
@@ -38,10 +31,6 @@ function resumePaused(): void {
         console.error('[patch-audio] could not resume paused audio', e);
       });
     }
-  }
-  if (pausedSpeech) {
-    pausedSpeech = false;
-    window.speechSynthesis.resume();
   }
 }
 
@@ -60,5 +49,4 @@ export function holdAudio(): () => void {
 export function __resetAudioHold(): void {
   holds = 0;
   pausedMedia = [];
-  pausedSpeech = false;
 }

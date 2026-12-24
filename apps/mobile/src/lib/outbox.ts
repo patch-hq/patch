@@ -5,11 +5,14 @@
 import { attachmentFile } from './attachmentFile';
 import { errorCopy, type AttachmentRef } from '@patch/wire';
 import { configureDelivery, sendTurn, type OutboxPlatform } from '@patch/client';
-import type { OutboxFile, OutboxTurn } from '@patch/outbox';
+import type { OutboxEntry, OutboxFile, OutboxTurn } from '@patch/outbox';
 import { api } from '../api/rest';
 import { getWs } from '../api/ws';
-import { apiUrl } from '../config';
-import { takeAttachmentUpload, waitForAttachmentUpload } from '../stores/composerAttachmentStore';
+import {
+  endAttachmentUpload,
+  takeAttachmentUpload,
+  waitForAttachmentUpload,
+} from '../stores/composerAttachmentStore';
 import { useUiStore } from '../stores/uiStore';
 import { downscaleImage } from './imageResize';
 
@@ -20,16 +23,30 @@ const toRef = (r: AttachmentRef): AttachmentRef => ({
   kind: r.kind,
 });
 
+/** When `signal` says the turn no longer wants its files, their attach-time uploads are given up too. */
+function endUploadsWith(signal: AbortSignal, entry: OutboxEntry, files: OutboxFile[]): void {
+  const draftKey = entry.draftId ?? entry.chatId;
+  signal.addEventListener(
+    'abort',
+    () => {
+      for (const f of files) endAttachmentUpload(draftKey, f.key);
+    },
+    { once: true },
+  );
+}
+
 export const phoneOutboxPlatform: OutboxPlatform = {
   // Attach-time uploads still running when Send raced them land on the draft
   // first, so the move to the chat carries every file that has one.
-  promote: async (entry) => {
+  promote: async (entry, signal) => {
+    endUploadsWith(signal, entry, entry.files);
     await Promise.all(entry.files.map((f) => waitForAttachmentUpload(entry.draftId!, f.key)));
-    const { refs } = await api.promoteNewChatDraftAttachments(entry.draftId!, entry.chatId);
+    const { refs } = await api.promoteNewChatDraftAttachments(entry.draftId!, entry.chatId, signal);
     return Object.fromEntries(refs.map((r) => [r.id, r]));
   },
   // Take what the attach-time upload made rather than uploading the file twice.
-  upload: async (entry, file) => {
+  upload: async (entry, file, signal) => {
+    endUploadsWith(signal, entry, [file]);
     const settled = await takeAttachmentUpload(entry.draftId ?? entry.chatId, file.key);
     if (settled?.status === 'uploaded') return toRef({ ...settled, id: settled.key });
     if (settled?.status === 'failed') throw new Error(`${file.name} did not upload`);
@@ -40,15 +57,16 @@ export const phoneOutboxPlatform: OutboxPlatform = {
         file.kind === 'image'
           ? await downscaleImage({ ...local, width: file.width, height: file.height })
           : local;
-      return toRef((await api.uploadAttachment(entry.chatId, attachmentFile(up))).ref);
+      return toRef((await api.uploadAttachment(entry.chatId, attachmentFile(up), signal)).ref);
     } catch (err) {
-      useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: err as Error });
+      if (!signal.aborted)
+        useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: err as Error });
       throw err;
     }
   },
   localAttachments: (entry) =>
     entry.files.map((f) => ({
-      uri: f.source ?? (f.url ? apiUrl(f.url) : ''),
+      uri: f.source ?? f.url ?? '',
       name: f.name,
       mimeType: f.mimeType,
       kind: f.kind,

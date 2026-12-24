@@ -39,21 +39,28 @@ function fakeRelease(release, checkExit) {
   );
   writeFileSync(join(dir, 'server/dist/scripts/key.js'), "console.log('a key store');\n");
   writeFileSync(join(dir, 'web/index.html'), '<div id="root"></div>');
-  writeFileSync(join(dir, 'open-check.mjs'), `process.exit(${checkExit});\n`);
+  // What the installer asks before it switches. It refuses to pass as root.
+  writeFileSync(
+    join(dir, 'server/dist/scripts/check.js'),
+    `if (process.getuid() === 0) { console.error('patch-server check: ran as root'); process.exit(1); }
+if (${checkExit}) console.error('patch-server check: database is at schema 9');
+process.exit(${checkExit});\n`,
+  );
   const gitSha = `sha${release.replace(/\./g, '')}`;
   const info = { release, version: release, gitSha, builtAt: 'now', serverSha: gitSha };
   writeFileSync(join(dir, 'build-info.json'), JSON.stringify(info));
   return dir;
 }
 
-function install(home, rel) {
+function install(home, rel, umask = '022') {
   script(
     join(root, 'bin/curl'),
     `sha=$(sed -n 's/.*"gitSha":"\\([^"]*\\)".*/\\1/p' "${home}/current/build-info.json")\nprintf '{"gitSha":"%s"}' "$sha"`,
   );
   // One unit per box: the last case's names its own home.
   rmSync('/etc/systemd/system/patch-server.service', { force: true });
-  return spawnSync('sh', [join(rel, 'install'), '--system', '--user', USER, '--home', home], {
+  const args = [join(rel, 'install'), '--system', '--user', USER, '--home', home];
+  return spawnSync('sh', ['-c', `umask ${umask}; exec sh "$@"`, 'sh', ...args], {
     encoding: 'utf8',
     env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}` },
   });
@@ -109,15 +116,34 @@ test('an install from before is converted, and its planted node never runs', { s
   assert.equal(asUser(`touch "${home}/data/ok" "${home}/logs/ok"`).status, 0);
 });
 
-test('a conversion whose release does not open leaves the old one running', { skip }, () => {
+test('a first install under a strict umask still passes the check', { skip }, () => {
+  const home = join(root, 'strict');
+  const rel = fakeRelease('1.0.6', 0);
+  assert.equal(sh(`chmod -R u=rwX,go= "${rel}"`).status, 0);
+  const out = install(home, rel, '077');
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  assert.equal(readlinkSync(join(home, 'current')), join(home, 'versions', '1.0.6'));
+  assert.equal(asUser(`cat "${home}/server.env" "${home}/current/build-info.json"`).status, 0);
+});
+
+test('a release the check refuses changes nothing that is running', { skip }, () => {
   const { home, prev } = oldHome('failed');
-  const out = install(home, fakeRelease('1.0.1', 1));
-  assert.notEqual(out.status, 0);
-  assert.equal(readlinkSync(join(home, 'current')), prev, out.stdout + out.stderr);
-  assert.equal(
-    asUser(`test -r "${home}/current/build-info.json" && touch "${home}/data/ok"`).status,
-    0,
-  );
+  script(join(root, 'bin/systemctl'), `echo "$*" >> "${join(root, 'systemctl.log')}"`);
+  try {
+    const out = install(home, fakeRelease('1.0.1', 1));
+    assert.notEqual(out.status, 0);
+    assert.match(out.stderr, /cannot run here, so nothing was changed: database is at schema 9\n/);
+    assert.equal(readlinkSync(join(home, 'current')), prev, out.stdout + out.stderr);
+    assert.ok(!existsSync(join(home, 'versions', '1.0.1')));
+    assert.ok(!existsSync('/etc/systemd/system/patch-server.service'));
+    assert.ok(!existsSync(join(root, 'systemctl.log')), 'nothing was stopped or restarted');
+    assert.equal(
+      asUser(`test -r "${home}/current/build-info.json" && touch "${home}/data/ok"`).status,
+      0,
+    );
+  } finally {
+    script(join(root, 'bin/systemctl'), 'exit 0');
+  }
 });
 
 /** A file only root may write, for a planted link to aim at. */
@@ -152,15 +178,12 @@ BAD_ENV.forEach((line, n) => {
 
 test('links the service user left are not followed by root', { skip }, () => {
   const { home } = oldHome('links');
-  const pending = canary('pending-canary');
   const downloads = join(root, 'downloads-canary');
   mkdirSync(downloads);
-  assert.equal(asUser(`ln -s "${pending}" "${home}/open-check-pending"`).status, 0);
   assert.equal(asUser(`ln -s "${downloads}" "${home}/downloads"`).status, 0);
   const out = install(home, fakeRelease('1.0.3', 0));
   assert.equal(out.status, 0, out.stdout + out.stderr);
-  assert.equal(readFileSync(pending, 'utf8'), 'untouched\n');
-  for (const path of [pending, downloads]) assert.equal(owner(path), 0, path);
+  assert.equal(owner(downloads), 0, downloads);
 });
 
 test('a server.env that is a link stops the install', { skip }, () => {

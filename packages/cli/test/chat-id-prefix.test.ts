@@ -11,7 +11,7 @@ const A = '01M3N32N9T7V75JCV7XHY9NRHM';
 const B = '01M3N32NAAAAAAAAAAAAAAAAAA';
 const C = '01M3N6CN87R4K73FD3PRWPN0RW';
 
-process.env['PATCH_CHAT_ID'] = 'caller-1';
+process.env['PATCH_CHAT_BEARER'] = 'chat.caller-1.mac';
 
 function fake(
   kind: 'uds' | 'rest',
@@ -47,7 +47,7 @@ function fake(
 test('a unique prefix resolves to the full id, archived chats included', async () => {
   const t = fake('uds', [A, C]);
   assert.equal(await resolveChatId(t, '01M3N32N'), A);
-  assert.deepEqual(t.gets, ['/internal/chats?scope=all&callerChatId=caller-1']);
+  assert.deepEqual(t.gets, ['/internal/chats?scope=all']);
 });
 
 test('prefixes are case-insensitive and resolve over REST against the account list', async () => {

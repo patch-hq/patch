@@ -26,15 +26,8 @@ import { routeRequest, withRetry } from './transport.js';
 export interface PatchToolsServerOptions {
   /** UDS path for host control HTTP. */
   hostSocketPath: string;
-  /** chatId baked into env (PATCH_CHAT_ID). */
-  chatId: string;
-  /**
-   * The host's local key, presented as a Bearer on every socket call. The host
-   * rotates it on every start but this child outlives a host restart, so a
-   * string is only the value at launch: pass a function to read the current key
-   * on each call.
-   */
-  localKey: string | (() => string);
+  /** The chat's token (PATCH_CHAT_BEARER): the bearer on every socket call, and how the host knows which chat is calling. */
+  chatToken: string;
   /** The side branch this turn runs on (PATCH_BRANCH_ID); absent on the chat's active branch. */
   branchId?: string;
   /**
@@ -62,8 +55,7 @@ export interface PatchToolsServerOptions {
 export function patchToolDescriptions(): Record<string, string> {
   const server = buildPatchToolsServer({
     hostSocketPath: '/dev/null',
-    chatId: 'defaults',
-    localKey: 'defaults',
+    chatToken: 'defaults',
     toolset: 'catalogue',
   });
   const registered = (
@@ -90,13 +82,11 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   );
   const enableToolset = wrapRegisterTool(server, opts);
   const enableBrowserTools = (): void => enableToolset('browser');
-  const call: ToolCtx['call'] = (entry, input) => {
-    const localKey = typeof opts.localKey === 'function' ? opts.localKey() : opts.localKey;
-    return withRetry(() => routeRequest(opts.hostSocketPath, localKey, entry, input));
-  };
+  const call: ToolCtx['call'] = (entry, input) =>
+    withRetry(() => routeRequest(opts.hostSocketPath, opts.chatToken, entry, input));
   const ctx: ToolCtx = {
     server,
-    caller: { chatId: opts.chatId, branchId: opts.branchId },
+    ...(opts.branchId !== undefined ? { branchId: opts.branchId } : {}),
     call,
     run: async (entry, input) => toolResult(await call(entry, input)),
     enableBrowserTools,

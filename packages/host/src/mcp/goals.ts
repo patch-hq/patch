@@ -3,7 +3,7 @@ import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerGoals(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
   server.registerTool(
     'patch_goal_set',
@@ -33,8 +33,7 @@ export function registerGoals(ctx: ToolCtx): void {
           .max(50),
       },
     },
-    async (args) =>
-      run(contract.goalSet, { body: definedOnly({ chatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.goalSet, { body: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -44,10 +43,10 @@ export function registerGoals(ctx: ToolCtx): void {
         blurb: "Reads this chat's active goal + live progress, or its most recently finished one.",
       },
       description:
-        "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, " +
-        'needs_you), which goal is current, and the phase (working, waiting, check_failed, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).',
+        "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done), " +
+        'which goal is current, and the phase (working, waiting, check_failed, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).',
       inputSchema: {},
     },
-    async () => run(contract.goalGet, { query: { chatId: caller.chatId } }),
+    async () => run(contract.goalGet, {}),
   );
 }

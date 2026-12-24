@@ -14,7 +14,7 @@
 // outbox ack) so a kill can land between "host wrote it" and "server acked it".
 // Surfaces connect straight to the server.
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
 import {
   createServer as createHttp,
@@ -39,6 +39,8 @@ import { generateUserKeypair, mintDaemonKey, mintSurfaceCredential } from '@patc
 import { WireTestClient } from '@patch/wire/test-client';
 import { EVENT_SCHEMAS, type WireEvent } from '@patch/wire';
 import { Registry } from '../../src/registry.js';
+import { chatToken } from '../../../host/src/control/caller.js';
+import { chatTokenSecret } from '../../../host/src/localKey.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../../..');
@@ -521,8 +523,9 @@ export class RealStack {
       hostId: this.hostId,
       label: 'realstack',
     });
-    writeFileSync(join(this.hostHome, 'daemon.key'), key, { mode: 0o600 });
+    writeFileSync(join(this.hostHome, 'host.key'), key, { mode: 0o600 });
     const loader = await tsxLoader();
+    if (process.platform === 'darwin') makeLoginKeychain(join(this.dir, 'home'));
 
     this.server = new Proc('server', this.serverLog, async () => ({
       cwd: join(repo, 'packages/server'),
@@ -536,7 +539,6 @@ export class RealStack {
         HOME: join(this.dir, 'home'),
       },
     }));
-    const audioPort = await freePort();
     this.host = new Proc('host', this.hostLog, async () => ({
       cwd: join(repo, 'packages/host'),
       args: ['--import', loader, join(repo, 'packages/host/src/index.ts')],
@@ -554,7 +556,6 @@ export class RealStack {
         CLAUDE_CODE_PATH: FAKE_CLAUDE,
         PATCH_FAKE_DIR: this.fakeDir,
         PATCH_CLAUDE_PROJECTS_ROOT: join(this.dir, 'claude', 'projects'),
-        PATCH_DAEMON_AUDIO_PORT: String(audioPort),
         VAD_BACKEND: 'mock',
         PATCH_HOST_NAME: 'realstack',
         ...this.opts.hostEnv,
@@ -778,13 +779,14 @@ export class RealStack {
       .map((l) => l.replace(/"hostname":"[^"]*",?/, '').slice(0, 300));
   }
 
-  /** A request to the host's own control socket (what a turn's tools use), as the host's local user. */
+  /** A request to the host's own control socket, as the tools of one chat's turn make it. */
   hostControl<T = unknown>(
+    chatId: string,
     method: string,
     path: string,
     body?: unknown,
   ): Promise<{ status: number; body: T }> {
-    const key = readFileSync(join(this.hostHome, 'local.key'), 'utf8').trim();
+    const key = chatToken(chatTokenSecret(this.hostHome), chatId);
     return new Promise((resolveP, reject) => {
       const req = httpRequest(
         {
@@ -856,6 +858,18 @@ export class RealStack {
   }
 }
 
+/**
+ * The server keeps its secrets key in the login Keychain of `$HOME`. A home with
+ * none makes `security` wait forever on a dialog, so the test home gets its own.
+ */
+function makeLoginKeychain(home: string): void {
+  const dir = join(home, 'Library', 'Keychains');
+  mkdirSync(dir, { recursive: true });
+  execFileSync('security', ['create-keychain', '-p', '', join(dir, 'login.keychain-db')], {
+    env: { ...process.env, HOME: home },
+  });
+}
+
 function cleanEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -865,7 +879,6 @@ function cleanEnv(): Record<string, string> {
 }
 
 async function pidsMatching(needle: string, mustAlsoContain: string): Promise<number[]> {
-  const { execFileSync } = await import('node:child_process');
   const out = execFileSync('ps', ['-axo', 'pid=,command=', '-E'], {
     encoding: 'utf8',
     maxBuffer: 64 << 20,

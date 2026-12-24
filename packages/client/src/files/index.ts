@@ -1,4 +1,5 @@
 export * from './keys.js';
+export * from './errorText.js';
 export * from './fileStore.js';
 export * from './dirStore.js';
 export * from './places.js';

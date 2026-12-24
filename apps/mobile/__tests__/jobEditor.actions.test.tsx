@@ -83,7 +83,16 @@ beforeEach(() => {
   // these screens address. Without it `defaultHostId` is null and the screen
   // correctly refuses to guess — which is a different test.
   usePresenceStore.setState({
-    hosts: { [HOST]: { hostId: HOST, online: true, lastSeenAt: 1, host: null, accounts: {} } },
+    hosts: {
+      [HOST]: {
+        hostId: HOST,
+        online: true,
+        lastSeenAt: 1,
+        host: null,
+        registeredName: 'Mac',
+        accounts: {},
+      },
+    },
   });
 });
 
@@ -118,7 +127,7 @@ describe('JobEditor — action type: spawn (default)', () => {
     const r = renderRN(<JobEditor />);
     await flush();
     expect(hasText(r.root, 'Folder')).toBe(true);
-    expect(pickerLabel(r, 'job-spawn-folder')).toBe(`a · ${HOST}`);
+    expect(pickerLabel(r, 'job-spawn-folder')).toBe('a · Mac');
     expect(queryHost(r.root, byTestId('folder-sheet'))).toBeNull();
   });
 
@@ -137,7 +146,7 @@ describe('JobEditor — action type: spawn (default)', () => {
       findHost(r.root, byTestId('folder-sheet-row-/home/tom/b')).props.onPress();
       await flush();
     });
-    expect(pickerLabel(r, 'job-spawn-folder')).toBe(`b · ${HOST}`);
+    expect(pickerLabel(r, 'job-spawn-folder')).toBe('b · Mac');
     expect(queryHost(r.root, byTestId('folder-sheet'))).toBeNull();
   });
 

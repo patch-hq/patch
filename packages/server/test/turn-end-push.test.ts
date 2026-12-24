@@ -103,7 +103,7 @@ async function runTurn(
   over: Record<string, unknown>,
 ): Promise<void> {
   // The host reports facts (a turn started, a turn ended); the server decides.
-  const facts = createHostFacts();
+  const facts = createHostFacts('d1');
   for (const e of [
     state(chatId, { activity: 'running', ...over }),
     state(chatId, { activity: 'idle', ...over }),

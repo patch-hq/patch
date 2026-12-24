@@ -1,4 +1,4 @@
-import { api } from '@patch/client';
+import { api, fileErrorText } from '@patch/client';
 import { Download } from 'lucide-react';
 import { useEffect, useState, type JSX } from 'react';
 
@@ -27,8 +27,7 @@ export function FilePreview({ hostId, path }: { hostId: string; path: string }):
         url = URL.createObjectURL(blob);
         setLoaded({ url });
       },
-      (err: unknown) =>
-        live && setLoaded({ error: err instanceof Error ? err.message : String(err) }),
+      (err: unknown) => live && setLoaded({ error: fileErrorText(err) }),
     );
     return () => {
       live = false;

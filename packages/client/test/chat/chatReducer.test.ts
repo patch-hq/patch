@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { type DraftState, emptyLedger } from '../../src/chat/draft.js';
 import { reduceEvents } from '../../src/chat/reduce.js';
-import { emptyRow } from '../../src/chat/rows.js';
+import { newRow } from '../../src/chat/rows.js';
 
 const base = (over: Partial<DraftState> = {}): DraftState => ({
   hydrated: true,
-  chats: { c1: emptyRow('c1', 'f') },
+  chats: { c1: newRow('c1', 'h1', 'f') },
   timelines: {},
   branchGraphs: {},
   sideThreadPermissions: {},

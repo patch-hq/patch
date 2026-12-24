@@ -55,6 +55,15 @@ export function attachJobsRpcBridge(opts: AttachOptions): () => void {
   return unsub;
 }
 
+/** A script or a gate runs a command with no turn to clamp, so a restricted turn may not write one. */
+const RUNS_A_COMMAND =
+  'a restricted chat cannot create or change a job that runs a command (a script or a gate); ask a person to do it';
+
+function runsCommand(...parts: Array<{ action?: Job['action']; gate?: Job['gate'] | null }>) {
+  const job = Object.assign({}, ...parts) as { action?: Job['action']; gate?: unknown };
+  return job.action?.type === 'script' || (job.gate !== undefined && job.gate !== null);
+}
+
 /** Every host a job, or a change to one, runs on: its action's and its gate's. */
 function hostsOf(
   { action, gate }: Partial<Pick<Job, 'action' | 'gate'>>,
@@ -106,12 +115,19 @@ async function handle(
       case 'create': {
         const parsed = JobCreateBody.safeParse(event.body);
         if (!parsed.success) return refuse('invalid_input', parsed.error.message);
+        if (parsed.data.restricted && runsCommand(parsed.data)) {
+          return refuse('invalid_input', RUNS_A_COMMAND);
+        }
         return await change([parsed.data], () => jobs.create(parsed.data));
       }
       case 'patch': {
         if (!event.jobId) return refuse('invalid_input', 'missing jobId');
         const parsed = JobPatchBody.safeParse(event.body);
         if (!parsed.success) return refuse('invalid_input', parsed.error.message);
+        const stored = parsed.data.restricted && event.jobId && (await jobs.get(event.jobId));
+        if (stored && runsCommand(stored, parsed.data)) {
+          return refuse('invalid_input', RUNS_A_COMMAND);
+        }
         return await changeStored(parsed.data, (id) => jobs.patch(id, parsed.data));
       }
       case 'delete':

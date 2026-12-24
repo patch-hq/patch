@@ -121,14 +121,27 @@ export class Snapshots {
 
   problemText(): string {
     if (this.store.problem !== undefined) return this.store.problem;
-    return [...this.store.renewalErrors]
-      .map(([id, message]) => {
-        const label = [...this.store.secrets.claude, ...this.store.secrets.codex].find(
-          (a) => a.id === id,
-        )?.label;
-        return `${label ?? id}: ${message}`;
+    const renewals = [...this.store.renewalErrors].map(([id, message]) => {
+      const label = [...this.store.secrets.claude, ...this.store.secrets.codex].find(
+        (a) => a.id === id,
+      )?.label;
+      return `${label ?? id}: ${message}`;
+    });
+    return [...renewals, ...this.refusedHosts()].join('; ');
+  }
+
+  /** Online computers that went back to a version which is never sent sign-ins (deploy.md § Going back). */
+  private refusedHosts(): string[] {
+    return this.store.opts
+      .onlineHostIds()
+      .filter((id) => {
+        const protocol = this.store.opts.hostProtocol(id);
+        return protocol !== undefined && protocol < HELD_PROTOCOL && this.store.heldHosts.has(id);
       })
-      .join('; ');
+      .map(
+        (id) =>
+          `${this.store.opts.hostName(id)} runs an older version of Patch than it did, so it is not sent sign-ins and its chats cannot sign in. Update Patch on that computer.`,
+      );
   }
 
   /** The usage field of an account's summary: absent until a host has read one. */
@@ -327,6 +340,8 @@ export class Snapshots {
         { hostId, protocol },
         'a host that has spoken protocol 21 now claims an older one; it is not sent credentials',
       );
+      // Said to the person too: the settings banner carries it.
+      this.store.opts.broadcast(this.changedEvent());
     }
   }
 

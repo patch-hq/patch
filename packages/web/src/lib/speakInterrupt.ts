@@ -19,8 +19,7 @@ import { pushVoiceError } from './voiceErrors.js';
 import { openAudioSession, type AudioSession, type AudioSessionDeps } from './audioSession.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { ensureVoiceReady } from './voiceReadiness.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, voiceGap } from '@patch/client';
 
 /** Test seam: inject the audio-session opener. */
 type Opener = typeof openAudioSession;
@@ -57,11 +56,10 @@ export async function speakInterrupt(
     console.info('[speak]', callId, log.summary());
     return;
   }
-  // Cannot speak here right now: say so calmly, with the fix, and do not open a session.
-  if (
-    !ensureVoiceReady({ feature: 'spoken-alert' }, useChatStore.getState().chats[chatId]?.hostId)
-  ) {
-    log.mark('closed', 'voice not ready on this surface');
+  // An alert nobody asked for opens nothing and shows nothing; the log says why it was silent.
+  const gap = voiceGap({ feature: 'spoken-alert' }, useChatStore.getState().chats[chatId]?.hostId);
+  if (gap !== null) {
+    log.mark('closed', `cannot be spoken: ${gap.message}`);
     console.warn('[speak]', callId, log.summary());
     return;
   }

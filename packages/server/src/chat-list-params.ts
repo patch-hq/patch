@@ -6,7 +6,8 @@
 //   automations=only        order=asc|desc limit=1..200  cursor=…  offset=n
 //
 // A `*=only` selects that section alone (deleted, then automations, hidden,
-// snoozed, archived win in that order); `include` adds the section to the
+// snoozed, archived win in that order); `automations=only` is every chat a job
+// started, in any section but deleted. `include` adds the section to the
 // active list. Anything else is refused. `offset` is for clients that predate
 // the cursor.
 import type { ChatQuery, ChatSection } from '@patch/wire';
@@ -73,7 +74,7 @@ export function parseListParams(p: URLSearchParams): ParsedListParams {
 
   const only: ChatSection[] = [];
   if (deleted === 'only') only.push('deleted');
-  if (automations === 'only') only.push('automations');
+  if (automations === 'only') only.push('all');
   if (hidden === 'only') only.push('hidden');
   if (snoozed === 'only') only.push('snoozed');
   if (archived === 'only') only.push('archived');
@@ -87,6 +88,7 @@ export function parseListParams(p: URLSearchParams): ParsedListParams {
         ];
   const query: ChatQuery = {
     section: sections.length === 1 ? sections[0]! : sections,
+    ...(only[0] === 'all' ? { filters: { automation: 'any' } } : {}),
     ...(order === 'asc' ? { sort: { by: 'updated', dir: 'asc', pinnedFirst: true } } : {}),
   };
   return { query, limit, cursor, offset };

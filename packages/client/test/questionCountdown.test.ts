@@ -52,6 +52,32 @@ describe('useQuestionCountdown', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('expires even when it is redrawn after the deadline but before its next tick', () => {
+    const expiry = { at: 1_000_400, ...window60 };
+    const result = { current: undefined as unknown as QuestionCountdownView };
+    const Probe = ({ n }: { n: number }): null => {
+      void n;
+      result.current = useQuestionCountdown(expiry);
+      return null;
+    };
+    let root!: ReturnType<typeof create>;
+    act(() => {
+      root = create(createElement(Probe, { n: 0 }));
+    });
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(result.current.secondsLeft).toBe(1);
+    // A busy page redraws late: the deadline has passed, the next tick has not run.
+    vi.setSystemTime(1_000_450);
+    act(() => root.update(createElement(Probe, { n: 1 })));
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(result.current).toMatchObject({ expired: true, secondsLeft: 0 });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('holds a full window while paused', () => {
     const { result } = renderHook({ at: 1_010_000, paused: true, ...window60 });
     expect(result.current).toMatchObject({ paused: true, expired: false, fraction: 1 });

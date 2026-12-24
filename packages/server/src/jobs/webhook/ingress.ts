@@ -139,7 +139,9 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         payloadDigest: digestPayload(payload),
         error: message,
       });
-      deps.logger.error({ jobId, err: message }, 'webhook: filter error, fail-closed (no run)');
+      // A warning, not an error: a bad filter is the job owner's to fix (the run log shows it), and an
+      // error line is filed as a bug in Patch.
+      deps.logger.warn({ jobId, err: message }, 'webhook: filter error, fail-closed (no run)');
       return { outcome: { jobId, status: 'filter-error' }, handled: 'error' };
     }
     if (!passed) {
@@ -186,7 +188,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
       passed = await evaluateFilter(sub.filter, payload);
     } catch (err) {
       const message = err instanceof FilterError ? err.message : String(err);
-      deps.logger.error(
+      deps.logger.warn(
         { subscription: sub.id, err: message },
         'webhook: filter error, fail-closed (not delivered)',
       );
@@ -273,7 +275,16 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
       // After the rate limit and before the body: nothing is read for an address that does not exist.
       preParsing: async (req, reply) => {
         const { addressId } = req.params;
-        if (addressOf(addressId)) return;
+        if (addressOf(addressId)) {
+          // A signed address whose secret cannot be read takes nothing: unchecked is never accepted.
+          const unreadable = deps.jobs.secretProblem(addressId);
+          if (unreadable === undefined) return;
+          deps.logger.error(
+            { addressId, problem: unreadable },
+            'webhook: refused, cannot check it',
+          );
+          return reply.code(503).send({ error: 'secrets_unreadable' });
+        }
         if (!ADDRESS_ID_REGEX.test(addressId)) {
           return reply.code(400).send({ error: 'invalid address' });
         }
@@ -299,9 +310,18 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
             rejected?: WebhookRejection;
             signature?: SignatureDetail;
             reached?: WebhookReached[];
+            /** The secret a handshake handed over, which the address does not hold yet. */
+            offered?: string;
           } = {},
         ): void => {
           const hidden = new Set(proofHeaders(address.check));
+          // A secret is never written to the log, wherever in the request the sender put it.
+          const secrets = [address.secret, address.previousSecret?.secret, extra.offered].filter(
+            (s): s is string => s !== undefined,
+          );
+          const scrub = (text: string): string =>
+            secrets.reduce((out, secret) => out.replaceAll(secret, MASK), text);
+          const body = wreq.raw.toString('utf8');
           try {
             deps.requests.append({
               addressId,
@@ -311,9 +331,14 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
               ...(extra.signature ? { signature: extra.signature } : {}),
               method: wreq.method,
               headers: Object.fromEntries(
-                Object.entries(wreq.headers).map(([k, v]) => [k, hidden.has(k) ? MASK : v]),
+                Object.entries(wreq.headers).map(([k, v]) => [k, hidden.has(k) ? MASK : scrub(v)]),
               ),
-              raw: wreq.raw,
+              raw:
+                extra.rejected?.code === 'handshake-closed'
+                  ? Buffer.from(MASK)
+                  : scrub(body) === body
+                    ? wreq.raw
+                    : Buffer.from(scrub(body)),
               reached: extra.reached ?? [],
             });
           } catch (err) {
@@ -339,9 +364,10 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           return refuse({ ok: false, rejection: { code: 'handshake-closed' } }, 401);
         }
         if (offered !== undefined) {
-          deps.jobs.patchAddress(addressId, { secret: offered });
+          // The sender's own handshake, in a window a person or the new address opened.
+          deps.jobs.patchAddress(addressId, { secret: offered }, { person: true });
           note(address, wreq, 'handshake');
-          log('handshake');
+          log('handshake', { offered });
           return reply.code(200).send({ status: 'handshake' });
         }
         let verdict = verifyCheck(address.check, address.secret, wreq, at);

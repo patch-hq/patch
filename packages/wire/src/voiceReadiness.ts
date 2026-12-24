@@ -397,6 +397,11 @@ export interface ReportedVoiceHost {
   ttsBackend?: Open<TtsBackendId> | undefined;
 }
 
+/** Whether a host has what the account's voice needs of it: Kokoro has to be installed there, an online engine does not. */
+export function hostCanSpeak(h: Pick<ReportedVoiceHost, 'voiceLocal' | 'ttsBackend'>): boolean {
+  return (h.ttsBackend ?? 'kokoro') !== 'kokoro' || h.voiceLocal.kokoro;
+}
+
 /**
  * The first thing missing for `feature` on any of the hosts that could run it
  * (the account's keys are the same for every host), or null when each can.

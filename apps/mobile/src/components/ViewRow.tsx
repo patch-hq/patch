@@ -18,8 +18,7 @@ import {
   type SidebarView,
 } from '@patch/client';
 import { fonts, radii, space, useTheme } from '../lib/theme';
-import { useAnchor, usePopoverPlace } from '../lib/popoverPlace';
-import { Popover } from './ui/Popover';
+import { Popover, usePopover } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
 
 const FADE_WIDTH = 32;
@@ -35,7 +34,6 @@ export function useEffectiveGrouping(): SidebarGrouping {
 
 export function SidebarViewRow(): React.ReactElement {
   const colors = useTheme();
-  const { beside } = usePopoverPlace();
   const batchOn = useExperimental('experimentalBatch');
   const tasksOn = useExperimental('experimentalTasks');
   const { shown: batchShown } = useBatchView();
@@ -45,7 +43,7 @@ export function SidebarViewRow(): React.ReactElement {
   const grouping = useEffectiveGrouping();
   const view = sidebarViewFrom(batchShown, filter);
 
-  const icon = useAnchor();
+  const icon = usePopover();
 
   const chips = SIDEBAR_VIEW_OPTIONS.filter((o) => batchOn || o.value !== 'batch');
   const groupings = SIDEBAR_GROUPINGS.filter((o) => tasksOn || o.value !== 'tasks');
@@ -135,29 +133,26 @@ export function SidebarViewRow(): React.ReactElement {
       >
         <Layers size={24} color={colors.ink2} />
       </Pressable>
-      {icon.anchor === null ? null : (
-        <Popover
-          testID="chats-grouping-menu"
-          name="ViewRow grouping"
-          onClose={icon.close}
-          place={beside(icon.anchor, 'right')}
-          dismissLabel="Dismiss group menu"
-        >
-          {groupings.map((o) => (
-            <PressableRow
-              popover
-              key={o.value}
-              testID={`chats-grouping-${o.value}`}
-              label={o.label}
-              current={o.value === grouping}
-              onPress={() => {
-                icon.close();
-                setList({ grouping: o.value });
-              }}
-            />
-          ))}
-        </Popover>
-      )}
+      <Popover
+        of={icon}
+        testID="chats-grouping-menu"
+        name="ViewRow grouping"
+        dismissLabel="Dismiss group menu"
+      >
+        {groupings.map((o) => (
+          <PressableRow
+            popover
+            key={o.value}
+            testID={`chats-grouping-${o.value}`}
+            label={o.label}
+            current={o.value === grouping}
+            onPress={() => {
+              icon.close();
+              setList({ grouping: o.value });
+            }}
+          />
+        ))}
+      </Popover>
     </View>
   );
 }

@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { saveChatList, loadChatList, __resetChatListCacheForTests } from '../lib/chatListCache.js';
 import { saveEvents, loadTranscript, __resetCacheForTests } from '../lib/transcriptCache.js';
 import { forgetAccountOnDevice } from '../lib/forgetAccountOnDevice.js';
-import { type ChatRow } from '@patch/client';
+import { type ChatRow, mediaLink, peekMediaLink } from '@patch/client';
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
@@ -30,7 +30,13 @@ describe('forgetAccountOnDevice', () => {
     expect(await loadChatList()).not.toBeNull();
     expect(await loadTranscript('a')).not.toBeNull();
 
+    const file = '/api/chats/a/attachment/x';
+    await mediaLink(file);
+    expect(peekMediaLink(file)).not.toBeNull();
+
     await forgetAccountOnDevice();
+
+    expect(peekMediaLink(file)).toBeNull();
 
     expect(await loadChatList()).toBeNull();
     expect(await loadTranscript('a')).toBeNull();

@@ -119,7 +119,7 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
       Object.values(presenceHosts).sort((a, b) => {
         if (a.hostId === accountDefaultHostId) return -1;
         if (b.hostId === accountDefaultHostId) return 1;
-        return hostNameOf(a, a.hostId).localeCompare(hostNameOf(b, b.hostId));
+        return (hostNameOf(a) ?? '').localeCompare(hostNameOf(b) ?? '');
       }),
     [presenceHosts, accountDefaultHostId],
   );

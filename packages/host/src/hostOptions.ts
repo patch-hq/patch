@@ -9,6 +9,7 @@ import type { Logger } from 'pino';
 import { ChatErrorCode } from '@patch/wire';
 import type { WireEvent, RateLimitWindow, McpServerConfig } from '@patch/wire';
 import { type MetaStore } from './meta.js';
+import type { FolderTrust } from './folderTrust.js';
 import { type BedrockRun } from './providers/claude/env.js';
 import { type SdkBackend } from './sdkBackend.js';
 import { type SessionProbe } from './history.js';
@@ -111,6 +112,11 @@ export interface HostOptions {
    * child on its parent's model.
    */
   agentDefaultModel?: () => string | undefined;
+  /**
+   * The account's `agentsControlChats` switch: whether a chat may reach chats outside its lineage
+   * and start work outside its own folder. A host built without it holds every chat to both.
+   */
+  agentsControlChats?: () => boolean;
   /** The account the user set for `folder` that can run `model`, if any (spec/10 § Folder accounts). */
   folderAccount?: (folder: string, model: string | undefined) => string | undefined;
   /**
@@ -161,13 +167,15 @@ export interface HostOptions {
    * none, so a suite's result never depends on the ambient config of whatever
    * host runs it.
    */
-  discoverMcpServers?: (folder: string) => McpServerConfig[];
+  discoverMcpServers?: (folder: string, from?: { repo: boolean }) => McpServerConfig[];
   /**
    * Shares each MCP server across chats instead of starting one per chat
-   * (`sharedMcp.ts`). Defaults to a pool on a real backend; absent on a mock
-   * one, where chats get the plain stdio entries.
+   * (`sharedMcp.ts`). Absent on a mock backend, where chats get the plain
+   * stdio entries.
    */
   sharedMcp?: SharedMcpPool;
+  /** Which folders' own files a chat loads; absent, only what this patch home already lists. */
+  folderTrust?: FolderTrust;
   /**
    * What the engine asks about accounts, across providers: the credential each
    * turn runs under (the OAuth gate, spec/10-auth.md, run before every SDK
@@ -198,6 +206,8 @@ export interface HostOptions {
   logger: Logger;
   /** MCP child the SDK should launch per-query (real backend only). */
   mcpServer?: { command: string; args: string[]; env: Record<string, string> };
+  /** A chat's control-socket token, for its agent process (`control/caller.ts`). */
+  chatToken?: (chatId: string) => string;
   /** Test hook: clock. */
   now?: () => number;
   /** Whether this host's link to the server is up. Absent: no link, so a provider that cannot be reached is no network. */

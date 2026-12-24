@@ -27,7 +27,12 @@ REL=$(cd "$(dirname "$0")" && pwd -P)
 # It opens the data folder's sealed secrets with this user's key store. The
 # desktop app's own server has no server.env; where there is one, it may name
 # the key folder (PATCH_KEY_DIR), which is all that is read from it.
-if [ "${1:-}" = "local-secret" ]; then
+# `patch-server key store` is what the installer asks before it switches, so it
+# too reads that one setting as data and never runs server.env.
+SCRIPT=""
+if [ "${1:-}" = "local-secret" ]; then SCRIPT=local-secret; fi
+if [ "${1:-}" = "key" ] && [ "${2:-}" = "store" ]; then SCRIPT=key; fi
+if [ -n "${SCRIPT}" ]; then
   PATCH_SERVER_HOME="${PATCH_SERVER_HOME:-$(cd "${REL}/../.." && pwd -P)}"
   if [ -z "${PATCH_NODE:-}" ]; then
     if [ -x "${PATCH_SERVER_HOME}/node/bin/node" ]; then PATCH_NODE="${PATCH_SERVER_HOME}/node/bin/node"; else PATCH_NODE=$(command -v node || true); fi
@@ -36,6 +41,7 @@ if [ "${1:-}" = "local-secret" ]; then
   KEY_DIR=$(sed -n 's/^PATCH_KEY_DIR=//p' "${PATCH_SERVER_HOME}/server.env" 2>/dev/null | tail -n 1)
   if [ -n "${KEY_DIR}" ]; then export PATCH_KEY_DIR="${KEY_DIR}"; fi
   export PATCH_SERVER_HOME PATCH_DATA_DIR="${PATCH_SERVER_HOME}/data"
+  if [ "${SCRIPT}" = key ]; then exec "${PATCH_NODE}" "${REL}/server/dist/scripts/key.js" store; fi
   exec "${PATCH_NODE}" "${REL}/server/dist/scripts/local-secret.js"
 fi
 
@@ -90,4 +96,7 @@ PATCH_BUILT_AT=$(read_info builtAt)
 PATCH_SERVER_SHA=$(read_info serverSha)
 export PATCH_VERSION PATCH_GIT_SHA PATCH_BUILT_AT PATCH_SERVER_SHA
 
+# `patch-server check` is the installer asking this release whether it can run
+# here: the same environment as the boot, then a script that only reads.
+if [ "${1:-}" = "check" ]; then exec "${PATCH_NODE}" "${REL}/server/dist/scripts/check.js"; fi
 exec "${PATCH_NODE}" "${REL}/server/dist/index.js"

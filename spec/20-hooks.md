@@ -250,8 +250,7 @@ both are host ↔ server only.
   composer clears the moment Send is pressed, before the check has answered.
   Delivery to the agent is held until the verdict — turns behind it in the
   same chat wait their turn — so nothing reaches the agent unchecked. While
-  the request is in flight the composer shows **Checking…** in place of the
-  send button's idle state, disabled, so a wait is never a silent one.
+  the request is in flight the send button keeps its idle look.
   Hooks run in parallel server-side, so this is bounded by the slowest
   matching hook's own timeout, not their sum. The client also gives up after
   20 seconds if the server never answers. Whenever the check itself can't
@@ -300,8 +299,8 @@ told it was judged.
 ## On the agent's response
 
 Runs when a turn settles, on the agent's side, quietly — for the agent, not the
-user, and unlike § On the user's message there is no composer waiting, no
-Checking… state, nothing blocking a send. How the host acts on a result is
+user, and unlike § On the user's message there is no composer waiting,
+nothing blocking a send. How the host acts on a result is
 `04-chats-and-folders.md` § Turns a hook resubmits.
 
 - Pass (every matching hook's result is `pass`): nothing happens. No row,

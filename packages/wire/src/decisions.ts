@@ -247,6 +247,17 @@ export function formatTickTurn(title: string, item: string, left: number): strin
   return `${TICKED_TAG}${item}\n${left === 0 ? 'All done on' : `${left} left on`}: ${title}`;
 }
 
+/** The turn a note on a to-do card becomes; the card stays open, which the open-cards reminder says. */
+export function formatTodoReplyTurn(
+  card: Pick<DecisionView, 'title' | 'context'>,
+  note: string,
+): string {
+  const lines = [`${ANSWER_TAG}${card.title}`];
+  if (card.context) lines.push(`Context:\n${card.context}`);
+  lines.push(`Reply: ${note.trim()}`);
+  return lines.join('\n');
+}
+
 /**
  * The user turn an answer becomes. It restates the whole card (context, options, the draft as
  * approved) ahead of the user's answer, so it stands alone after the agent's context is compacted.
@@ -258,7 +269,7 @@ export function formatDecisionTurn(
   const note = a.note?.trim() ?? '';
   const lines: string[] = [];
   if (card.context) lines.push(`Context:\n${card.context}`);
-  if (card.kind === 'answer' || card.kind === 'todo') {
+  if (card.kind === 'answer') {
     return [`${ANSWER_TAG}${card.title}`, ...lines, `Reply: ${note}`].join('\n');
   }
   if (card.options?.length) lines.push(`Options: ${card.options.join(' | ')}`);

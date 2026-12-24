@@ -96,15 +96,23 @@ export const WatchRecord = z
     rerunCount: z.number().int().nonnegative().optional(),
     /** When the latest re-run started. A boot before it is not a reboot that killed it. */
     rerunAt: z.number().int().optional(),
+    /** A restricted chat or turn started it: every turn it starts is restricted. */
+    restricted: z.literal(true).optional(),
   })
   .passthrough();
 export type WatchRecord = z.infer<typeof WatchRecord>;
 
 export interface WatchSchedulerDeps {
   /** Deliver the (prefixed) completion message into the chat as a new turn. */
-  deliver(chatId: string, message: string): void | Promise<void>;
+  deliver(chatId: string, message: string, restricted?: true): void | Promise<void>;
   /** The chat's on-disk dir (where `watch/` lives) — mirrors wake.ts's dep. */
   dirForChat(chatId: string): string;
+  /**
+   * What the chat's command is given on top of the host's environment: the chat's id and its
+   * control-socket token, so `patch` run inside a watch calls as that chat. Read at every
+   * spawn, a re-run after a reboot included; nothing of it is kept in the record.
+   */
+  chatEnv(chatId: string): Record<string, string>;
   /** Every chatId known on disk — scanned each poll tick. */
   allChatIds(): string[];
   /** A watch record was written for this chat: it now has work the host must find at start. */
@@ -442,6 +450,7 @@ export class WatchScheduler {
     checkInSec?: number;
     wakeOnMatch?: string;
     rerunOnReboot?: boolean;
+    restricted?: boolean;
   }): WatchRecord {
     if (opts.wakeOnMatch !== undefined) {
       try {
@@ -480,6 +489,7 @@ export class WatchScheduler {
       ...(opts.checkInSec !== undefined ? { checkInSec: opts.checkInSec } : {}),
       ...(opts.wakeOnMatch !== undefined ? { wakeOnMatch: opts.wakeOnMatch, matchOffset: 0 } : {}),
       ...(opts.rerunOnReboot !== undefined ? { rerunOnReboot: opts.rerunOnReboot } : {}),
+      ...(opts.restricted ? { restricted: true as const } : {}),
       status: 'running',
     };
     this.writeRecord(rec);
@@ -505,6 +515,7 @@ export class WatchScheduler {
         argv: run.argv,
         exitFile,
         cwd: run.cwd,
+        env: { ...process.env, ...this.deps.chatEnv(chatId) },
         stdio: ['ignore', fd, fd],
       });
     } finally {
@@ -889,7 +900,7 @@ export class WatchScheduler {
 
   private async send(rec: WatchRecord, message: string): Promise<void> {
     try {
-      await this.deps.deliver(rec.chatId, message);
+      await this.deps.deliver(rec.chatId, message, rec.restricted);
     } catch (err) {
       this.deps.logger.error(
         { chatId: rec.chatId, taskId: rec.taskId, err },
@@ -927,7 +938,7 @@ export class WatchScheduler {
               ? `finished (killed by ${signal})`
               : 'finished (exit status unknown — the host restarted while it was running)';
     try {
-      await this.deps.deliver(rec.chatId, watchFinishedMessage(rec, summary));
+      await this.deps.deliver(rec.chatId, watchFinishedMessage(rec, summary), rec.restricted);
     } catch (err) {
       this.deps.logger.error(
         { chatId: rec.chatId, taskId: rec.taskId, err },

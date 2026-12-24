@@ -330,11 +330,9 @@ describe('errors and notices', () => {
     ]);
   });
 
-  it('clear a transient error once the host is heard again', () => {
-    const a = build([user(1), failure(2, 'host gone', 'daemon_unavailable')]);
-    expect(keys(a.state)).toHaveLength(2);
-    const b = applyEvents(a.state, [chatState(1, { state: 'idle' })], FACTS);
-    expect(keys(b.state)).toEqual(['m1']);
+  it('draw nothing for a try-later error, so an old log that holds one folds as without it', () => {
+    const a = build([user(1), failure(2, 'host gone', 'daemon_unavailable'), reply(3)]);
+    expect(keys(a.state)).toEqual(['m1', 'm3']);
   });
 
   it('hide the agent messages a hand-off row shows, even if they came first', () => {

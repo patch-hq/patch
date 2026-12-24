@@ -20,7 +20,7 @@ import type { WireEvent } from '@patch/wire';
 import type { WireTestClient } from '@patch/wire/test-client';
 import type { BrowserManager } from '../../../host/src/browser.js';
 import { buildControl } from '../../../host/src/control/app.js';
-import { testControlDeps } from '../../../host/test/helpers/controlDeps.js';
+import { testChatToken, testControlDeps } from '../../../host/test/helpers/controlDeps.js';
 import { MemoryJobsStore } from '../../../host/src/jobs-interface.js';
 import { turnEndLine, turnEndOffersContinue, goalPausedByStop } from '@patch/wire';
 import { startHarness, until, record, type E2EHarness } from './harness.js';
@@ -146,14 +146,14 @@ async function setup(opts: { goal?: string; noHandoff?: boolean } = {}): Promise
   let req = undefined as unknown as ReturnType<typeof request>;
   const answered = new Promise<number>((resolve, reject) => {
     if (opts.noHandoff) return resolve(0);
-    const body = JSON.stringify({ chatId, tabId: TAB, reason: 'Sign in for me' });
+    const body = JSON.stringify({ tabId: TAB, reason: 'Sign in for me' });
     req = request(
       {
         socketPath: sock,
         method: 'POST',
         path: '/internal/browser/handoff',
         headers: {
-          authorization: `Bearer ${LOCAL_KEY}`,
+          authorization: `Bearer ${testChatToken(chatId)}`,
           'content-type': 'application/json',
           'content-length': Buffer.byteLength(body),
         },

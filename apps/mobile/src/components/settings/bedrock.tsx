@@ -4,7 +4,12 @@
 // Bedrock account. A Bedrock account is an AWS profile on one host, so this is
 // the one place on the page that names a host.
 
-import { usePresenceStore, hostNameOf, type BedrockAccountFields } from '@patch/client';
+import {
+  usePresenceStore,
+  hostNameOf,
+  useHostName,
+  type BedrockAccountFields,
+} from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import {
@@ -136,16 +141,18 @@ export function BedrockLines({
   now?: number;
 }): React.ReactElement {
   const colors = useTheme();
-  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[bedrock.hostId], bedrock.hostId));
+  const hostName = useHostName(bedrock.hostId);
   const spent = bedrockSpentThisMonth(bedrock, now);
   const share = spent / bedrock.monthlyCapUsd;
   const pct = Math.min(100, Math.round(share * 100));
   const fill = share >= 1 ? colors.red : share >= 0.75 ? colors.waiting : colors.leaf;
   return (
     <View testID={testID}>
-      <Line label="Host" testID={`${testID}-host`}>
-        {hostName}
-      </Line>
+      {hostName === null ? null : (
+        <Line label="Host" testID={`${testID}-host`}>
+          {hostName}
+        </Line>
+      )}
       <Line label="AWS profile" testID={`${testID}-profile`}>
         {bedrock.awsProfile}
       </Line>
@@ -198,11 +205,10 @@ function useBedrockHosts(): Array<{ hostId: string; name: string; profiles: AwsP
   const hosts = usePresenceStore((s) => s.hosts);
   return Object.values(hosts)
     .filter((h) => h.host?.awsProfiles !== undefined)
-    .map((h) => ({
-      hostId: h.hostId,
-      name: hostNameOf(h, h.hostId),
-      profiles: h.host?.awsProfiles ?? [],
-    }))
+    .flatMap((h) => {
+      const name = hostNameOf(h);
+      return name === null ? [] : [{ hostId: h.hostId, name, profiles: h.host?.awsProfiles ?? [] }];
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -245,8 +251,8 @@ export function BedrockForm({
   const profiles = host?.profiles.map((p) => p.name) ?? [];
   if (profile !== null && !profiles.includes(profile)) profiles.unshift(profile);
   const hostOptions = hosts.map((h) => h.hostId);
-  if (hostId !== null && !hostOptions.includes(hostId)) hostOptions.unshift(hostId);
-  const hostName = (id: string): string => hosts.find((h) => h.hostId === id)?.name ?? id;
+  const hostName = (id: string): string => hosts.find((h) => h.hostId === id)?.name ?? '';
+  const selectedName = useHostName(hostId ?? '');
 
   const capUsd = Number(cap.trim().replace(/^\$/, ''));
   const capOk = cap.trim() !== '' && Number.isFinite(capUsd) && capUsd > 0;
@@ -317,7 +323,9 @@ export function BedrockForm({
         <>
           <FieldLabel>AWS profile</FieldLabel>
           {profiles.length === 0 ? (
-            <Muted testID={`${testID}-no-profiles`}>No AWS profiles on {hostName(hostId)}</Muted>
+            <Muted testID={`${testID}-no-profiles`}>
+              {selectedName === null ? 'No AWS profiles' : `No AWS profiles on ${selectedName}`}
+            </Muted>
           ) : (
             <Chips
               options={profiles}

@@ -20,6 +20,11 @@ export class FireDir<T> {
     private readonly logger: Pick<Logger, 'warn' | 'error'>,
     /** What a record is called in the log lines about it. */
     private readonly label: string,
+    /**
+     * How loudly an unreadable record is logged. A live store's record is lost data, so `error`;
+     * an old record met once on import stays on disk in the retired directory, so `warn`.
+     */
+    private readonly unreadableLevel: 'error' | 'warn' = 'error',
   ) {}
 
   /** Written whole, so a crash leaves the old record or the new one, never half of one. */
@@ -37,7 +42,10 @@ export class FireDir<T> {
     try {
       return JSON.parse(readFileSync(path, 'utf8')) as T;
     } catch (err) {
-      this.logger.error({ name, err: (err as Error).message }, `jobs: unreadable ${this.label}`);
+      this.logger[this.unreadableLevel](
+        { name, err: (err as Error).message },
+        `jobs: unreadable ${this.label}`,
+      );
       return null;
     }
   }
@@ -50,12 +58,13 @@ export class FireDir<T> {
       .sort();
   }
 
-  /** Every readable record, by file name. An unreadable one is logged and left out. */
-  list(): Array<{ name: string; entry: T }> {
+  /** Every readable record, by file name. An unreadable one is logged, left out and handed to `onUnreadable`. */
+  list(onUnreadable?: (name: string) => void): Array<{ name: string; entry: T }> {
     const out: Array<{ name: string; entry: T }> = [];
     for (const name of this.names()) {
       const entry = this.read(name);
       if (entry !== null) out.push({ name, entry });
+      else onUnreadable?.(name);
     }
     return out;
   }

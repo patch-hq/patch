@@ -27,7 +27,7 @@ export interface Failure {
   result?: 'failed' | 'rolled-back';
 }
 
-/** Retrying cannot change the answer for a signature, target or self-check failure, nor for a build the watchdog rolled back: that version is rejected, and only a newer one or a person pressing Update tries again. */
+/** Retrying cannot change the answer for a signature, target or self-check failure, nor for a build that was put back: that version is rejected, and only a newer one or a person pressing Update tries again. */
 export function kindOf(code: UpdateCode, attempts: number): 'transient' | 'permanent' {
   if (PERMANENT.has(code)) return 'permanent';
   if (code === 'artifact-pending') return 'transient';
@@ -79,6 +79,25 @@ export function afterFailure(
       kind,
       code: failure.code,
       message: failure.message,
+    },
+  };
+}
+
+/** The host that an attempt brought up has finished starting: the attempt succeeded. */
+export function afterSuccess(rec: UpdateRecord, version: string, now: number): UpdateRecord {
+  const a = rec.attempt;
+  if (a?.to !== version) return rec;
+  const { attempt: _a, since: _s, nextRetryAt: _n, ...rest } = rec;
+  return {
+    ...rest,
+    attempts: 0,
+    ...(rec.wanted === version ? { wanted: undefined } : {}),
+    outcome: {
+      attemptId: a.id,
+      version,
+      at: now,
+      result: 'succeeded',
+      message: `updated ${a.from} → ${version}`,
     },
   };
 }

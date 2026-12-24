@@ -244,9 +244,7 @@ const UPDATER_STATE = {
 
 type Presence = {
   getState: () => {
-    noteWsOpen: (url: string) => void;
-    setConnection: (s: string) => void;
-    noteWsClose: (c: { code: number; reason: string; at: number }) => void;
+    setConnection: (s: string, flags?: { updating?: boolean; dialFailed?: boolean }) => void;
     seedHosts: (...a: unknown[]) => void;
     setHostOnline: (id: string, online: boolean) => void;
   };
@@ -263,9 +261,8 @@ const BANNERS: {
     show: (page) =>
       page.evaluate(() => {
         const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
-        // A failed dial, not a resume: since #2479 only that shows the line.
-        p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
-        p.setConnection('reconnecting');
+        // A failed dial, not a resume: only that shows the line.
+        p.setConnection('reconnecting', { dialFailed: true });
       }),
   },
   {
@@ -273,15 +270,8 @@ const BANNERS: {
     testId: 'offline-line',
     show: (page) =>
       page.evaluate(() => {
-        const store = (window as unknown as { __presenceStore: { setState: (s: unknown) => void } })
-          .__presenceStore;
-        // CLOSE_SERVER_RESTARTING (spec/12): the server announced it is going.
-        store.setState({
-          everConnected: true,
-          connection: 'reconnecting',
-          restarting: { version: null, at: Date.now() },
-          lastClose: { code: 4503, reason: 'server restarting', at: Date.now() },
-        });
+        const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
+        p.setConnection('reconnecting', { updating: true });
       }),
   },
   { name: 'staged update', testId: 'update-banner', show: async () => {} },
@@ -343,10 +333,7 @@ test('the top row does not move when a banner appears or goes', async ({ page })
   const before = (await page.getByTestId('sidebar-collapse').boundingBox())!;
   await page.evaluate(() => {
     const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
-    p.noteWsOpen('ws://harness');
-    p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
-    p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
-    p.setConnection('reconnecting');
+    p.setConnection('reconnecting', { dialFailed: true });
   });
   await expect(page.getByTestId('offline-line')).toBeVisible();
   const during = (await page.getByTestId('sidebar-collapse').boundingBox())!;

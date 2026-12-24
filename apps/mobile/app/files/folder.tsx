@@ -1,13 +1,7 @@
 // One folder as a list screen (spec/15 § Files): the path on top with every segment tappable, folders
 // first. A folder opens as the next screen, so Back walks back the way the user came.
 
-import {
-  hostNameOf,
-  useDirStore,
-  useNavStore,
-  usePlacesStore,
-  usePresenceStore,
-} from '@patch/client';
+import { useHostName, useDirStore, useNavStore, usePlacesStore } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -27,7 +21,7 @@ export default function FolderScreen(): React.ReactElement {
   const router = useRouter();
   const { hostId, path } = useLocalSearchParams<{ hostId: string; path: string }>();
   const goBack = useGoBack('/(tabs)/files');
-  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
+  const hostName = useHostName(hostId);
   const home = usePlacesStore((s) => s.byHost[hostId]?.home ?? null);
   const { listing, changed, live } = useFolderView(hostId, path);
 
@@ -46,7 +40,7 @@ export default function FolderScreen(): React.ReactElement {
     <View testID="folder-screen" style={{ flex: 1, backgroundColor: colors.paper }}>
       <FilesHeader
         title={baseName(path)}
-        above={hostName}
+        {...(hostName === null ? {} : { above: hostName })}
         onBack={goBack}
         actions={
           <FolderMenu

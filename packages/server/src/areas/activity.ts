@@ -38,6 +38,7 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
   const browserUse = createBrowserUseReader({
     hostLink,
     hostName: (id) => registry.hostName(id),
+    refuseAway: core.refuseAway,
   });
   app.addHook('onClose', async () => {
     browserUse.close();
@@ -61,7 +62,7 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
         return await browserUse.stop(hostId);
       } catch (err) {
         if (err instanceof HostOfflineError) {
-          return reply.code(409).send({ error: 'host_offline', message: err.message });
+          return reply.code(409).send(err.refusal);
         }
         return reply.code(502).send(unavailable('browser_use_unavailable', err));
       }
@@ -78,7 +79,7 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
         return await run(hostId, req.body);
       } catch (err) {
         if (err instanceof HostOfflineError) {
-          return reply.code(409).send({ error: 'host_offline', message: err.message });
+          return reply.code(409).send(err.refusal);
         }
         if (err instanceof NoScreenControlError) {
           return reply.code(409).send({ error: 'no_screen_control', message: err.message });

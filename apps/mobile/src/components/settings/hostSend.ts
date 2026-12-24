@@ -18,22 +18,17 @@ import { reportFailure } from '../../lib/dialogs';
 
 export { agoLabel };
 
-/** The name a host goes by on screen: its reported name, else its id. */
-export function hostLabel(hostId: string): string {
-  return hostNameOf(usePresenceStore.getState().hosts[hostId], hostId);
-}
-
 /**
  * Send `event` to `hostId`, or say why not. `what` names the action in the
  * failure ("Rename failed"). Returns whether the frame went out.
  */
 export function sendToHost(hostId: string, event: WireEvent, what: FailedVerb): boolean {
   const { connection, hosts } = usePresenceStore.getState();
-  const label = hostLabel(hostId);
+  const label = hostNameOf(hosts[hostId]);
   if (connection !== 'connected') {
     reportFailure(
       what,
-      `This phone has no link to the server (${connection}), so nothing was sent to ${label}.`,
+      `This phone has no link to the server (${connection}), so nothing was sent${label === null ? '' : ` to ${label}`}.`,
     );
     return false;
   }
@@ -41,7 +36,7 @@ export function sendToHost(hostId: string, event: WireEvent, what: FailedVerb): 
   if (!host?.online) {
     reportFailure(
       what,
-      `${label} is offline (last seen ${agoLabel(host?.lastSeenAt ?? null)}), so nothing was sent.`,
+      `${label === null ? 'The host' : label} is offline (last seen ${agoLabel(host?.lastSeenAt ?? null)}), so nothing was sent.`,
     );
     return false;
   }

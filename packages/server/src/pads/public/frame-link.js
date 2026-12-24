@@ -112,6 +112,7 @@
     metrics: shape({ scrollbar: num, pageScrolls: bool }),
     selection: shape({ label: optional(str(300)) }),
     editing: shape({ on: bool }),
+    pass: shape({ on: bool }),
     change: shape({ change: change }),
     'note-moved': shape({ id: id, offset: shape({ x: num, y: num }) }),
     'note-open': shape({ id: id, x: num, y: num }),

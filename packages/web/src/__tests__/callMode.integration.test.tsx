@@ -17,6 +17,7 @@ import {
   usePresenceStore,
   usePreferencesStore,
   requirePreferences,
+  newRow,
 } from '@patch/client';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { endVoiceCall } from '../lib/voiceController.js';
@@ -85,7 +86,7 @@ beforeEach(() => {
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHostOnline('h1', true);
   useChatStore.setState({ chats: {}, timelines: {} });
-  useChatStore.getState().ensureChat('c1', 'proj');
+  useChatStore.getState().adoptRow(newRow('c1', 'h1', 'proj'));
   // jsdom has no Web Audio; the direct call's player needs a context to construct.
   vi.stubGlobal(
     'AudioContext',

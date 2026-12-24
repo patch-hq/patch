@@ -10,7 +10,6 @@ export const SpawnBody = z
     prompt: z.string().min(1).optional(),
     /** Goal to arm on the new chat. */
     goal: z.string().min(1).optional(),
-    callerChatId: z.string().min(1).optional(),
     /** The stored account the chat starts on: its id or its label. Refused if not held. */
     account: z.string().min(1).optional(),
     /** Spawn into Hidden. */

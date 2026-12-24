@@ -1,9 +1,9 @@
-// patch_experimental_* — the host side of the agent's switch for Settings → Experimental features.
-// The switches live in the account's shared settings, so both routes go to the server over the
+// patch_experimental_list — the host side of the agent's read of Settings → Experimental features.
+// The switches live in the account's shared settings, so the route goes to the server over the
 // link. NO FALLBACK: a downed link or a server refusal is a loud error.
 
 import { describe, it, expect } from 'vitest';
-import { EXPERIMENTAL_FEATURES, needsPerson } from '@patch/wire';
+import { EXPERIMENTAL_FEATURES } from '@patch/wire';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps } from './helpers/controlDeps.js';
 import type { ServerApiCall, ServerApiAnswer } from '../src/accountsClient.js';
@@ -41,43 +41,10 @@ describe('/internal/experimental', () => {
     expect(calls).toEqual([{ method: 'GET', path: '/api/settings/shared' }]);
   });
 
-  it('sets one switch and answers with the committed state', async () => {
-    const { app, calls } = await setup(() => settings(['experimentalViews']));
-    const res = await app.inject({
-      method: 'POST',
-      url: '/internal/experimental',
-      headers: AUTH,
-      payload: { feature: 'experimentalViews', enabled: true },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(calls).toEqual([
-      { method: 'PATCH', path: '/api/settings/shared', body: { experimentalViews: true } },
-    ]);
-  });
-
-  it('refuses a feature that does not exist, without calling the server', async () => {
-    const { app, calls } = await setup(() => settings([]));
-    const res = await app.inject({
-      method: 'POST',
-      url: '/internal/experimental',
-      headers: AUTH,
-      payload: { feature: 'experimentalNope', enabled: true },
-    });
-    expect(res.statusCode).toBe(400);
-    expect(calls).toEqual([]);
-  });
-
-  it("a change the server refuses a host reaches the tool in the server's words", async () => {
-    const refusal = needsPerson('PATCH /api/settings/shared');
-    const { app } = await setup((c) =>
-      c.method === 'PATCH' ? { status: 403, body: refusal } : settings([]),
-    );
-    const res = await app.inject({
-      method: 'POST',
-      url: '/internal/experimental',
-      headers: AUTH,
-      payload: { feature: EXPERIMENTAL_FEATURES[0]!.key, enabled: true },
-    });
+  it('a refusal the server worded reaches the tool in its words', async () => {
+    const refusal = { error: 'nope', message: 'not for you' };
+    const { app } = await setup(() => ({ status: 403, body: refusal }));
+    const res = await app.inject({ method: 'GET', url: '/internal/experimental', headers: AUTH });
     expect(res.statusCode).toBe(403);
     expect(res.json()).toEqual(refusal);
   });

@@ -27,7 +27,7 @@ export function buildSettingsArea(
     chatHost: (chatId) => chatState.held(chatId)?.hostId,
     broadcast: (event) => void connections.sendToAll(event),
     hostName: (hostId) => registry.hostLabel(hostId),
-    hostGone: (hostId) => chatState.hostGonePhrase(hostId, registry.hostLabel(hostId)),
+    hostGone: (hostId) => core.refuseAway(hostId).message,
     ...(opts.validateClaudeToken ? { validateClaude: opts.validateClaudeToken } : {}),
     ...(opts.validateOpenAIKey ? { validateOpenAIKey: opts.validateOpenAIKey } : {}),
     ...(opts.keyCheckFetch ? { keyCheckFetch: opts.keyCheckFetch } : {}),

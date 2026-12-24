@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type WebSocket from 'ws';
 import type { SurfaceKind } from '@patch/auth';
 import {
+  AUTH_CLOSE_REASONS,
   CLOSE_AUTH_FAILED,
   encode,
   voiceAppView,
@@ -242,6 +243,21 @@ export class SurfaceConnections {
     this.bySurface.delete(surfaceId);
     this.deps.presence.offline(conns[0]!.accountId, surfaceId);
     return true;
+  }
+
+  /**
+   * A surface has signed in again: sockets opened with its earlier credential
+   * close as a failed check, so a holder dials again and is judged on what it
+   * holds now.
+   */
+  disconnectSurface(surfaceId: string): void {
+    const conns = this.connsFor(surfaceId);
+    if (conns.length === 0) return;
+    for (const conn of conns) {
+      serverClose(conn.socket, CLOSE_AUTH_FAILED, AUTH_CLOSE_REASONS.error);
+    }
+    this.bySurface.delete(surfaceId);
+    this.deps.presence.offline(conns[0]!.accountId, surfaceId);
   }
 
   /** Close every socket (server shutdown) and forget them. */

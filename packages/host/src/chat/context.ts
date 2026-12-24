@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type { AppendedPiece } from './appendedPrompt.js';
 import type { WireEvent, AutoJobSettings, HarnessId } from '@patch/wire';
 import type { ChatLog, HistoryWriteError } from '../chatLog.js';
+import type { FolderTrust } from '../folderTrust.js';
 import type { AgentChanges } from '../hostFiles/agentChanges.js';
 import type { ChatAttachments } from '../chatAttachments.js';
 import type { ChatPermissionMode } from '../permissionMode.js';
@@ -52,10 +53,8 @@ import type { TurnRun } from './turnRun.js';
 import type { VoiceBridge } from './voiceBridge.js';
 
 /** The host's options with the ones it defaults filled in. */
-export type ChatOpts = Required<
-  Pick<HostOptions, 'now' | 'generateChatId' | 'discoverMcpServers'>
-> &
-  Omit<HostOptions, 'now' | 'generateChatId' | 'discoverMcpServers'>;
+type Defaulted = 'now' | 'generateChatId' | 'discoverMcpServers' | 'agentsControlChats';
+export type ChatOpts = Required<Pick<HostOptions, Defaulted>> & Omit<HostOptions, Defaulted>;
 
 /**
  * Everything the chat modules share, held by the Daemon and filled in as each is built. A module
@@ -69,6 +68,7 @@ export interface ChatContext {
   readonly chatEvents: ChatEvents;
   readonly logger: Logger;
   readonly opts: ChatOpts;
+  readonly folderTrust: FolderTrust;
   now(): number;
   emitState(chatId: string): void;
 
@@ -125,7 +125,8 @@ export interface ChatContext {
     model: string | undefined,
     branchId?: string,
   ): SdkRunOptions['mcpServer'];
-  extraMcpServers(folder: string): Promise<ExtraMcpServer[]>;
+  chatTokenFor(chatId: string): string | undefined;
+  extraMcpServers(folder: string, from?: { repo: boolean }): Promise<ExtraMcpServer[]>;
   disabledTools(chatId: string, chatOff: string[] | undefined): string[] | undefined;
   durableTurnFor(
     chatId: string,

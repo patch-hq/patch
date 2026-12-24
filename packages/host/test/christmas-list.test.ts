@@ -9,7 +9,8 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { lastFacts } from './serverView.js';
-import { AUTH, setup } from './helpers/decisionRig.js';
+import { setup } from './helpers/decisionRig.js';
+import { chatAuth } from './helpers/controlDeps.js';
 
 describe('the Christmas shopping list', () => {
   it('asks for a list, two decisions and a Pad review; every step is told to the server, and a restart keeps the asking', async () => {
@@ -23,8 +24,8 @@ describe('the Christmas shopping list', () => {
         t.app.inject({
           method: 'POST',
           url: '/internal/decisions',
-          headers: AUTH,
-          payload: { callerChatId: t.chatId, withdraw: ids },
+          headers: chatAuth(t.chatId),
+          payload: { withdraw: ids },
         });
       const told: boolean[] = [];
 

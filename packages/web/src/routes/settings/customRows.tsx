@@ -39,7 +39,7 @@ import { ProviderAccounts, AcpAgents } from './ProvidersRows.js';
 import { ClaudeSettingsEditor, ProviderOwnSettings } from './ProviderSettingsGroups.js';
 import { ReportProblemGroups } from './ReportProblemGroups.js';
 import { ConnectionRows } from './ConnectionRows.js';
-import { ServerBackupsRows, ServerInfoRows, ServerMoveRow } from './ServerRows.js';
+import { ServerInfoRows, ServerMoveRow } from './ServerRows.js';
 import { ProviderKeysRows } from './ServicesRows.js';
 import { ShortcutsGroups } from './ShortcutsGroups.js';
 import { SpeakersRows } from './SpeakersRows.js';
@@ -48,7 +48,7 @@ import { TvGroup } from './TvGroup.js';
 import { ReleaseChannelRow, UpdatesHostsRows, UpdatesStatusRows } from './UpdatesRows.js';
 import { ElevenLabsModelRow, VoiceAgentRows } from './VoiceAgentGroup.js';
 import { VoiceDevicesRows } from './VoiceDevicesRows.js';
-import { CallSoundVolumeRow, TtsVoiceRow, VoiceUsageRows } from './VoiceRows.js';
+import { CallSoundVolumeRow, ReadAloudVoiceRow, TtsVoiceRow, VoiceUsageRows } from './VoiceRows.js';
 
 type Custom = ComponentType | { group: ComponentType };
 
@@ -60,7 +60,6 @@ export const CUSTOM_ROWS = {
   'acp-agents': { group: AcpAgents },
 
   'server-info': ServerInfoRows,
-  'server-backups': ServerBackupsRows,
   'server-move': { group: ServerMoveRow },
   'server-connection': ConnectionRows,
 
@@ -104,6 +103,7 @@ export const CUSTOM_ROWS = {
   'voice-usage': VoiceUsageRows,
   'call-sound-volume': CallSoundVolumeRow,
   'tts-voice': TtsVoiceRow,
+  'read-aloud-voice': ReadAloudVoiceRow,
   'tts-elevenlabs-model': speechModel,
 
   'dictation-engines': DictationEnginesRows,

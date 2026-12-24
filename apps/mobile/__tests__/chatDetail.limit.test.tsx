@@ -4,7 +4,8 @@
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderRN, findHost, queryHost, byTestId, hasText } from './testUtils/render';
+import { renderRN, findHost, queryHost, byTestId, hasText, textOf } from './testUtils/render';
+import { reportHost } from './testUtils/settingsFixtures';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -91,6 +92,7 @@ describe('usage limit in the transcript', () => {
   });
 
   it('a turn held for its host to wake shows under the last message', () => {
+    reportHost('d1', { hostName: 'Mac' });
     seed({ state: 'idle', since: 1 }, { hostId: 'd1' });
     useChatStore.getState().applyEvent({
       type: 'chat.state',
@@ -99,6 +101,8 @@ describe('usage limit in the transcript', () => {
       waitingForWakeSince: 5,
     } as never);
     const r = renderRN(<ChatDetailScreen />);
-    expect(queryHost(r.root, byTestId('wake-hold-bar'))).not.toBeNull();
+    expect(textOf(findHost(r.root, byTestId('wake-hold-bar')))).toContain(
+      'Waiting for Mac to wake',
+    );
   });
 });

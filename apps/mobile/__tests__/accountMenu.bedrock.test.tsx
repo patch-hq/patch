@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
 import { bedrockMonth } from '@patch/wire';
 import { renderRN, byTestId, findHost, queryHost, textOf } from './testUtils/render';
+import { openedPopover } from './testUtils/popover';
 import { AccountMenu } from '../src/components/AccountMenu';
 import { useAccountChoice } from '../src/lib/useAccountChoice';
 import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
@@ -60,13 +61,7 @@ function Menu({ hostId }: { hostId: string | null }): React.ReactElement {
     hostId,
   });
   return (
-    <AccountMenu
-      visible
-      choice={choice}
-      rows={rows}
-      onSelect={() => undefined}
-      onDismiss={() => undefined}
-    />
+    <AccountMenu of={openedPopover()} choice={choice} rows={rows} onSelect={() => undefined} />
   );
 }
 

@@ -48,7 +48,7 @@ export interface SharedSettingsOptions {
   /** A host's name, for labels made unique on import. */
   /** How a host is named in words (`Registry.hostLabel`). */
   hostName: (hostId: string) => string;
-  /** Why a host that is not connected is not (`ChatState.hostGonePhrase`). */
+  /** Why a host that is not connected is not (`refuseAway`). */
   hostGone: (hostId: string) => string;
   validateClaude?: (token: string) => Promise<ClaudeTokenValidation>;
   validateOpenAIKey?: ValidateOpenAIKey;

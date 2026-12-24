@@ -1,4 +1,3 @@
-import { isHostAway } from '../chat-status-label.js';
 import { isTransientChatError, type WireEvent } from '../events.js';
 import { isTurnFailureCode } from '../turn-failure.js';
 import { isLogged, isTurnStart, type Entry, type HeldEntry } from './entry.js';
@@ -113,7 +112,7 @@ function foldRetryAttempt(w: Work, e: Of<'chat.message'>): boolean {
       ? { ...a, failure }
       : a,
   );
-  const { turnFailure: _f, deliveryPending: _p, deliveryFailed: _d, ...rest } = anchor;
+  const { turnFailure: _f, ...rest } = anchor;
   const attempts = [...settled, { seq: e.seq }];
   replace(w, anchor, {
     ...rest,
@@ -155,7 +154,6 @@ function findHeld(
     : w.tail.find(
         (x) =>
           x.role === 'user' &&
-          x.upload === undefined &&
           x.localId !== undefined &&
           (x.transcribing === true || x.content === content),
       );
@@ -211,8 +209,6 @@ function onMessage(w: Work, e: Of<'chat.message'>): void {
     delivery: _d,
     queuedOwnTurn: _o,
     streaming: _s,
-    deliveryPending: _p,
-    deliveryFailed: _f,
     transcribing: _t,
     ...rest
   } = held;
@@ -302,11 +298,8 @@ function markFailedTurn(w: Work, e: Of<'chat.error'> & { seq: number }): boolean
 }
 
 function onError(w: Work, e: Of<'chat.error'>): void {
-  // A host-link error can trail a state frame proving the chat recovered.
-  const state = w.facts.chatStatus?.state;
-  if (isTransientChatError(e.error.code) && (state === 'running' || state === 'waiting_for_user')) {
-    return;
-  }
+  // A try-later code is the link's state, which the status line says; old logs hold some, and they draw nothing.
+  if (isTransientChatError(e.error.code)) return;
   if (
     e.seq !== undefined &&
     isTurnFailureCode(e.error.code) &&
@@ -329,13 +322,6 @@ function onError(w: Work, e: Of<'chat.error'>): void {
   });
 }
 
-/** The host being online again resolves the connection notice (spec/04 § Activity). */
-function clearConnectionNotices(w: Work): void {
-  for (const e of [...w.held.errors].map((k) => get(w, k)!)) {
-    if (isTransientChatError(e.errorCode)) remove(w, e);
-  }
-}
-
 // -------------------------------------------------------------------- state
 
 function onState(w: Work, e: Of<'chat.state'>): void {
@@ -350,7 +336,6 @@ function onState(w: Work, e: Of<'chat.state'>): void {
   };
   const end = e.chatStatus?.lastEnd;
   if (end) noteTurnEnd(w, end.turnId, end);
-  if (!isHostAway(chatStatus)) clearConnectionNotices(w);
   const state = chatStatus?.state;
   // An idle chat holds nothing behind a turn; `chat.dequeued` is live-only, so a missed one would leave a message queued.
   if (state === 'idle') {
@@ -392,9 +377,7 @@ function onQueued(w: Work, e: Of<'chat.queued'>): void {
     replaceLocal(
       w,
       held,
-      held.queued
-        ? { ...held, content: e.message, ...flags }
-        : { ...held, queued: true, ...flags, deliveryPending: false, deliveryFailed: false },
+      held.queued ? { ...held, content: e.message, ...flags } : { ...held, queued: true, ...flags },
     );
   } else if (!held && !w.held.known.has(e.localId)) {
     // A settled turn's late announcement is ignored.
