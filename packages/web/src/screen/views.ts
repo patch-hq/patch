@@ -4,6 +4,7 @@
 // number, a `tick` that updates it in place. No state lives here: the page hands
 // each view what to show and what its buttons do.
 
+import { swipeAway } from './swipeAway.js';
 import type { GlanceCard } from '@patch/wire';
 import { formatCallCost, type LiveCallCost } from '@patch/wire/audio';
 import { formatTotal, fractionLeft, leftMs, timerName, type ScreenTimer } from './model.js';
@@ -595,36 +596,6 @@ export interface ArtifactProps {
 
 export interface ArtifactView extends View {
   sync(next: ArtifactProps): void;
-}
-
-/** Lets `node` be swiped away to either side. A swipe is not also a tap on it. */
-function swipeAway(node: HTMLElement, away: () => void): void {
-  let from: { x: number; id: number } | null = null;
-  let dx = 0;
-  const rest = (): void => {
-    from = null;
-    node.style.transform = '';
-    node.style.opacity = '';
-  };
-  node.addEventListener('pointerdown', (e) => {
-    from = { x: e.clientX, id: e.pointerId };
-    dx = 0;
-  });
-  node.addEventListener('pointermove', (e) => {
-    if (from?.id !== e.pointerId) return;
-    dx = e.clientX - from.x;
-    if (Math.abs(dx) < 10) return;
-    node.setPointerCapture(e.pointerId);
-    node.style.transform = `translateX(${dx}px)`;
-    node.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / node.offsetWidth));
-  });
-  node.addEventListener('pointerup', () => {
-    if (from === null) return;
-    rest();
-    if (Math.abs(dx) > Math.min(120, node.offsetWidth / 3)) away();
-  });
-  node.addEventListener('pointercancel', rest);
-  node.addEventListener('click', (e) => Math.abs(dx) >= 10 && e.stopPropagation());
 }
 
 /** How long what was said stays up: a moment to look over, and the time it takes to read. */

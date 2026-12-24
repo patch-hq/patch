@@ -38,6 +38,8 @@ describe('ui structure', () => {
         'components/TooltipHost.tsx',
         'components/GroupView.tsx',
         'screen/main.ts',
+        // A swipe on the message itself, not a press outside it.
+        'screen/swipeAway.ts',
       ]),
     ).toEqual([]);
   });
