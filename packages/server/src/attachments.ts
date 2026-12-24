@@ -288,6 +288,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         filename: string;
         mimeType: string;
         key: string | undefined;
+        forMessage: boolean;
       }
     | { ok: false; status: number; error: string }
   > {
@@ -299,6 +300,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     let filename = 'attachment';
     let mimeType = 'application/octet-stream';
     let key: string | undefined;
+    let forMessage = false;
     try {
       const parts = req.parts({ limits: { files: 2 } });
       for await (const part of parts) {
@@ -306,6 +308,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
           if (part.fieldname === 'key' && typeof part.value === 'string' && part.value !== '') {
             key = part.value;
           }
+          if (part.fieldname === 'for') forMessage = part.value === 'message';
           continue;
         }
         if (part.fieldname === 'model') {
@@ -348,7 +351,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
       return { ok: false, status: 413, error: 'attachment too large' };
     }
-    return { ok: true, bytes, modelBytes, filename, mimeType, key };
+    return { ok: true, bytes, modelBytes, filename, mimeType, key, forMessage };
   }
 
   /**
@@ -380,7 +383,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       );
       const intake = await readMultipartFile(req, { chatId }, startedAt);
       if (!intake.ok) return multipartError(reply, intake.error);
-      const { bytes, modelBytes, filename, mimeType, key } = intake;
+      const { bytes, modelBytes, filename, mimeType, key, forMessage } = intake;
 
       // NO SILENT FALLBACK (mirrors /voice/note): an attachment for an unknown
       // chatId must be rejected, not stored-then-orphaned.
@@ -454,10 +457,13 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
       // chip on every other open surface (spec/14 & spec/15 § Composer →
       // Attachments). A draft with no text yet still gets an entry: the store
       // creates one whenever text OR attachments are non-empty.
-      deps.composerAttachments.set(chatId, [
-        ...deps.composerAttachments.get(chatId).filter((a) => a.id !== id),
-        ref,
-      ]);
+      // A file already sent belongs to its message, never to the draft.
+      if (forMessage) deps.composerAttachments.release(chatId, [id]);
+      else
+        deps.composerAttachments.set(chatId, [
+          ...deps.composerAttachments.get(chatId).filter((a) => a.id !== id),
+          ref,
+        ]);
 
       return reply.code(200).send({ ok: true, ref });
     }),
@@ -525,11 +531,8 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         // those leave the draft, so a file attached after Send was pressed stays;
         // without, the draft is emptied (older clients).
         const ids = req.body?.ids;
-        const held = deps.composerAttachments.get(req.params.chatId);
-        deps.composerAttachments.set(
-          req.params.chatId,
-          ids === undefined ? [] : held.filter((a) => !ids.includes(a.id)),
-        );
+        if (ids === undefined) deps.composerAttachments.set(req.params.chatId, []);
+        else deps.composerAttachments.release(req.params.chatId, ids);
         return reply.code(200).send({ ok: true });
       },
     ),

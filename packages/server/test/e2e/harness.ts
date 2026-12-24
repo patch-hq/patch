@@ -190,7 +190,12 @@ export interface E2EHarness {
    */
   dropNextInput(localId: string): void;
   /** Every `chat.input` frame that reached the primary host's link, in arrival order (a redelivery is a second frame). */
-  inputsReceived: Array<{ chatId: string; localId: string; message: string }>;
+  inputsReceived: Array<
+    Pick<
+      Extract<WireEvent, { type: 'chat.input' }>,
+      'chatId' | 'localId' | 'message' | 'attachments'
+    >
+  >;
   /**
    * Register and boot another REAL host against the same server (its own
    * `~/.patch`), for scenarios that span hosts — replacing one. Resolves once
@@ -404,8 +409,8 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           return;
         }
         if (event.type === 'chat.input') {
-          const { chatId, localId, message } = event;
-          inputsReceived.push({ chatId, localId, message });
+          const { chatId, localId, message, attachments } = event;
+          inputsReceived.push({ chatId, localId, message, attachments });
         }
         if (event.type === 'call.command') return calls.command(event);
         if (event.type === 'call.surface_gone') return calls.surfaceGone(event.surfaceId);

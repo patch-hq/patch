@@ -627,6 +627,7 @@ describe('Composer — upload-on-send', () => {
       {
         name: 'doc.pdf',
         source: { uri: 'file:///doc.pdf', mimeType: 'application/pdf' },
+        key: expect.any(String),
       },
       expect.any(AbortSignal),
     );
