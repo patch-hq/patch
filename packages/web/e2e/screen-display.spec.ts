@@ -1074,7 +1074,7 @@ for (const [way, size] of [
     let version = 1;
     // The card's address is bare: the screen asks for a signed link before loading it.
     await page.route('**/api/chats/c1/artifact/a1/view', (route) =>
-      route.fulfill({ json: { url: '/api/chats/c1/artifact/a1' } }),
+      route.fulfill({ json: { url: '/api/chats/c1/artifact/a1?link=x' } }),
     );
     await page.route('**/api/chats/c1/artifact/a1?**', (route) =>
       route.fulfill({
