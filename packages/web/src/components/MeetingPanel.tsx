@@ -80,7 +80,11 @@ import type { MeetingEngine } from '@patch/wire/audio';
 import { savePrompts, useChatStore, useNow, usePreference, usePresenceStore } from '@patch/client';
 import { Tag, type TagTone } from './Tag.js';
 import { useHeldMeetingAudio } from '../lib/meetingAudio.js';
-import { discardMeetingAudio, retryMeetingAudio } from '../lib/meetingControl.js';
+import {
+  discardMeetingAudio,
+  finishMeetingWithoutAudio,
+  retryMeetingAudio,
+} from '../lib/meetingControl.js';
 
 const DECISION = /^Decision:\s*/;
 
@@ -544,13 +548,21 @@ function AlertLine({
 }
 
 /** Everything that has gone wrong with the meeting, under the tabs. */
-function MeetingAlerts({ chatId, meeting }: { chatId: string; meeting: MeetingState }) {
+export function MeetingAlerts({ chatId, meeting }: { chatId: string; meeting: MeetingState }) {
   const capturing = useMeetingStore((s) => s.capturingChatId === chatId);
   const notListening = meeting.status === 'live' && !capturing;
   const held = useHeldMeetingAudio((s) => s.byChat[chatId]);
   const linked = usePresenceStore((s) => s.connection === 'connected');
   const unread = meeting.audio?.failed ?? 0;
-  if (!meeting.error && !meeting.researchError && !notListening && !held && unread === 0)
+  const waiting = meeting.audio?.waiting;
+  if (
+    !meeting.error &&
+    !meeting.researchError &&
+    !notListening &&
+    !held &&
+    unread === 0 &&
+    !waiting
+  )
     return null;
   return (
     <div className="mm-alerts">
@@ -569,6 +581,24 @@ function MeetingAlerts({ chatId, meeting }: { chatId: string; meeting: MeetingSt
             }}
           >
             Discard
+          </button>
+        </AlertLine>
+      ) : null}
+      {waiting ? (
+        <AlertLine
+          testid="meeting-audio-waiting"
+          text={`Notes wait for ${waiting.clips} ${waiting.clips === 1 ? 'clip' : 'clips'}${waiting.device ? ` from ${waiting.device}` : ''}`}
+        >
+          <button
+            type="button"
+            className="btn btn-sm"
+            data-testid="meeting-audio-finish"
+            onClick={(e) => {
+              e.stopPropagation();
+              finishMeetingWithoutAudio(chatId);
+            }}
+          >
+            Finish without
           </button>
         </AlertLine>
       ) : null}

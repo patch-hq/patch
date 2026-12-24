@@ -289,6 +289,7 @@ export async function startMeeting(chatId: string, opts: { names?: boolean } = {
     changeNow('meeting.control', {
       chatId,
       action: 'start',
+      at: Date.now(),
       settings: speedSettings(getMeetingSpeed()),
     });
   } catch (err) {
@@ -313,19 +314,19 @@ export function nameMeetingVoice(chatId: string, voice: number, name: string): v
 
 export function pauseMeeting(chatId: string): void {
   capture?.setPaused(true);
-  changeNow('meeting.control', { chatId, action: 'pause' });
+  changeNow('meeting.control', { chatId, action: 'pause', at: Date.now() });
 }
 
 export function resumeMeeting(chatId: string): void {
   capture?.setPaused(false);
-  changeNow('meeting.control', { chatId, action: 'resume' });
+  changeNow('meeting.control', { chatId, action: 'resume', at: Date.now() });
 }
 
 /** Reopens a meeting that has ended: starts listening again here, then the host goes live. */
 export async function resumeEndedMeeting(chatId: string): Promise<void> {
   try {
     await beginCapture(chatId);
-    changeNow('meeting.control', { chatId, action: 'resume' });
+    changeNow('meeting.control', { chatId, action: 'resume', at: Date.now() });
   } catch (err) {
     void stopCapture();
     report(errorCopy.title('meetingNotResumed'), err);
@@ -339,7 +340,12 @@ export function endMeeting(chatId: string): void {
     const held = useMeetingStore.getState().byChat[chatId]?.audio
       ? await heldClipRanges(chatId)
       : undefined;
-    changeNow('meeting.control', { chatId, action: 'end', ...(held ? { held } : {}) });
+    changeNow('meeting.control', {
+      chatId,
+      action: 'end',
+      at: Date.now(),
+      ...(held ? { held, device: deviceLabel() } : {}),
+    });
   });
 }
 
@@ -349,6 +355,11 @@ export async function discardMeetingAudio(chatId: string): Promise<void> {
   if (useMeetingStore.getState().byChat[chatId]?.status === 'ended') {
     changeNow('meeting.control', { chatId, action: 'end', held: {} });
   }
+}
+
+/** Finish the notes without the audio they are waiting for; it is read into them if it still arrives. */
+export function finishMeetingWithoutAudio(chatId: string): void {
+  changeNow('meeting.control', { chatId, action: 'end', at: Date.now(), held: {} });
 }
 
 /** Read the clips the host holds whose words are not in the record yet. */

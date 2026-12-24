@@ -34,7 +34,7 @@ function meetingFrames({ meetings: m, speechSetUp }: DaemonFrameServices): Frame
       switch (e.action) {
         case 'start':
           if (!speechSetUp()) throw new SpeechNotSetUpError();
-          return m.start(e.chatId, e.settings);
+          return m.start(e.chatId, e.settings, m.timeOf(e));
         case 'tune':
           if (!e.settings) throw new Error('meeting tune needs settings');
           return m.tune(e.chatId, e.settings);
@@ -43,13 +43,13 @@ function meetingFrames({ meetings: m, speechSetUp }: DaemonFrameServices): Frame
             throw new Error('meeting name_voice needs voice and name');
           return m.nameVoice(e.chatId, e.voice, e.name);
         case 'pause':
-          return m.pause(e.chatId);
+          return m.pause(e.chatId, m.timeOf(e));
         case 'resume':
-          return m.resume(e.chatId);
+          return m.resume(e.chatId, m.timeOf(e));
         case 'delete':
           return m.delete(e.chatId);
         default:
-          return m.end(e.chatId, e.held);
+          return m.end(e.chatId, { held: e.held, at: m.timeOf(e), device: e.device });
       }
     },
     'meeting.audio': (e) => {

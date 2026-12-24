@@ -3,12 +3,14 @@
 // topic ran, how far back "Just said" reaches, the research switch, and the
 // actions list.
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { outbox } from '@patch/client';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { MeetingCard, MeetingState, MeetingTopic } from '@patch/wire';
 import {
   ActionsList,
+  MeetingAlerts,
   actionSource,
   MeetingSwitches,
   feedTopics,
@@ -219,5 +221,31 @@ describe('action source', () => {
     fireEvent.click(screen.getByTestId('meeting-action-toggle'));
     expect(screen.getByTestId('meeting-action-topic').textContent).toBe('Discussion: Pricing');
     expect(screen.getByTestId('meeting-action-excerpt').textContent).toContain('Unknown 1:');
+  });
+});
+
+describe('MeetingAlerts: notes waiting for audio', () => {
+  afterEach(cleanup);
+  vi.mock('../api/ws.js', () => ({ getActiveWs: () => ({ send: vi.fn() }) }));
+
+  it('says how many clips from which device, and Finish without ends it without them', () => {
+    const m = {
+      ...meeting('ended'),
+      audio: { received: {}, failed: 0, waiting: { clips: 3, device: 'Pixel' } },
+    } as unknown as MeetingState;
+    render(<MeetingAlerts chatId="c1" meeting={m} />);
+    expect(screen.getByTestId('meeting-audio-waiting').textContent).toContain(
+      'Notes wait for 3 clips from Pixel',
+    );
+    fireEvent.click(screen.getByTestId('meeting-audio-finish'));
+    const bodies = outbox
+      .list()
+      .flatMap((e) => (e.kind === 'change' && e.name === 'meeting.control' ? [e.body] : []));
+    expect(bodies).toEqual([expect.objectContaining({ action: 'end', held: {} })]);
+  });
+
+  it('shows nothing when nothing is awaited', () => {
+    render(<MeetingAlerts chatId="c1" meeting={meeting('ended')} />);
+    expect(screen.queryByTestId('meeting-audio-waiting')).toBeNull();
   });
 });

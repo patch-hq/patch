@@ -184,6 +184,14 @@ describe('frames the server takes over the socket', () => {
     ]);
   });
 
+  it('a meeting control pressed at a time carries the clock it is sent with', async () => {
+    await kinds['meeting.control']!.send({ chatId: 'a', action: 'pause', at: 5 }, signal);
+    await kinds['meeting.control']!.send({ chatId: 'a', action: 'tune' }, signal);
+    const [pause, tune] = wire.sent as { sentAt?: number }[];
+    expect(pause!.sentAt).toBeGreaterThan(1e12);
+    expect(tune!.sentAt).toBeUndefined();
+  });
+
   it('wait for the socket when it is down, then go', async () => {
     usePresenceStore.setState({ connection: 'reconnecting' });
     const sent = kinds['chat.effort']!.send({ chatId: 'a', effort: 'high' }, signal);
