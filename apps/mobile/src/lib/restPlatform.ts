@@ -6,6 +6,7 @@ import {
   type RestPlatform,
 } from '@patch/client';
 import { errorCopy } from '@patch/wire';
+import { getRoute } from '../config';
 import { useUiStore } from '../stores/uiStore';
 import { clearCredential, loadCredential, saveCredential } from './credential';
 import { holdRefusalWhileCheckingLink } from './credentialLink';
@@ -55,4 +56,5 @@ export const mobileRestPlatform: RestPlatform = {
       input as string,
       init as never,
     ) as unknown as Promise<Response>,
+  reportsUploads: () => getRoute()?.kind !== 'relay',
 };

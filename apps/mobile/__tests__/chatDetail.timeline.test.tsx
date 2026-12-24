@@ -1607,7 +1607,7 @@ describe('working indicator', () => {
     });
     update(r, <ChatDetailScreen />);
     expect(findAllHost(r.root, byTestId('message-user'))).toHaveLength(1);
-    expect(hasText(r.root, 'Uploading 0/1')).toBe(true);
+    expect(hasText(r.root, 'Uploading…')).toBe(true);
     expect(
       findAllHost(r.root, (i) => i.props['accessibilityLabel'] === 'Claude is working'),
     ).toHaveLength(0);

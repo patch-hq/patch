@@ -4,6 +4,7 @@ import {
   discardChange,
   outbox,
   sendAgain,
+  uploadingWords,
   useLaneChanges,
   type DeliveryState,
 } from '@patch/client';
@@ -20,7 +21,7 @@ export function DeliveryLine({
   state: DeliveryState;
 }): JSX.Element | null {
   if (state.upload && (state.phase === 'uploading' || state.phase === 'notSent')) {
-    const { done, total, failed } = state.upload;
+    const { percent, failed } = state.upload;
     return failed ? (
       <div className="delivery-status failed" data-testid="upload-failed">
         <span data-testid="upload-status">Not uploaded</span>
@@ -45,7 +46,7 @@ export function DeliveryLine({
       </div>
     ) : (
       <div className="delivery-status" data-testid="upload-status" role="status">
-        {`Uploading ${done}/${total}`}
+        {uploadingWords(percent)}
       </div>
     );
   }

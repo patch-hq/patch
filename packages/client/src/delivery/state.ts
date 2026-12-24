@@ -7,6 +7,7 @@ import { useOutboxVersion } from '../changes/hooks.js';
 import { useStatusLine, type StatusLine } from '../lib/link.js';
 import { useHostName } from '../stores/presenceStore.js';
 import { outbox } from './outbox.js';
+import { inFlightOf, useUploadProgress } from './uploadProgress.js';
 
 /**
  * Where an unsent message stands, as every surface draws it: one phase and the one sentence for it.
@@ -18,13 +19,17 @@ export interface DeliveryState {
   line: string | null;
   /** What the server said, for a Details line. */
   detail: string | null;
-  /** Files out of the total are on the server; `failed` is the upload that did not make it. */
-  upload: { done: number; total: number; failed: boolean } | null;
+  /** Files out of the total are on the server, `percent` with each file counted alike; `failed` is the upload that did not make it. */
+  upload: { done: number; total: number; failed: boolean; percent: number } | null;
   /** Whether pressing Retry on its line would do something: not while it waits only for the message above. */
   retryable: boolean;
 }
 
 const NONE = { line: null, detail: null, upload: null, retryable: false } as const;
+
+/** An upload says how much has gone once anything is known to have: a relay carries the bytes without saying. */
+export const uploadingWords = (percent: number): string =>
+  percent === 0 ? 'Uploading…' : `Uploading ${percent}%`;
 
 /** How long a handed-over message may go unanswered before it is said to be sending: a send the server confirms at once says nothing. */
 export const SENDING_AFTER_MS = 1000;
@@ -56,7 +61,8 @@ function holdLine(status: StatusLine | null, hostName: string | null): string | 
 /**
  * The state of the message `entry` stands for, or of a message the outbox has handed over: `queued` is the
  * server holding it behind a running turn or an away host; `blocked` is an earlier entry of its lane showing a line
- * of its own, which the entry waits for when nothing else explains it. Pure; the hook feeds it.
+ * of its own, which the entry waits for when nothing else explains it; `inFlight` is the sum of the fractions of its files
+ * on their way. Pure; the hook feeds it.
  */
 export function deliveryStateOf(
   entry: QueueEntry | undefined,
@@ -65,10 +71,17 @@ export function deliveryStateOf(
   hostName: string | null,
   now: number,
   blocked = false,
+  inFlight = 0,
 ): DeliveryState {
   if (entry?.kind === 'turn') {
     const done = entry.files.filter((f) => f.ref).length;
-    const upload = { done, total: entry.files.length, failed: entry.failure?.stage === 'upload' };
+    const total = entry.files.length;
+    const upload = {
+      done,
+      total,
+      failed: entry.failure?.stage === 'upload',
+      percent: total === 0 ? 100 : Math.round(((done + inFlight) / total) * 100),
+    };
     const phase = phaseOf(entry, now);
     if (phase === 'notSent') {
       return {
@@ -126,6 +139,15 @@ export function useDeliveryState(chatId: string, localId: string): DeliveryState
   );
   const status = useStatusLine(chatStatus);
   const hostName = useHostName(hostId);
+  const sent = useUploadProgress((s) =>
+    entry?.kind === 'turn'
+      ? inFlightOf(
+          s,
+          localId,
+          entry.files.filter((f) => !f.ref).map((f) => f.key),
+        )
+      : 0,
+  );
   const above = useMemo(() => outbox.ahead(chatId, localId), [chatId, localId, v]);
   const [, tick] = useState(0);
   const now = Date.now();
@@ -145,5 +167,5 @@ export function useDeliveryState(chatId: string, localId: string): DeliveryState
     const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, due - Date.now()) + 1);
     return () => clearTimeout(timer);
   }, [due]);
-  return deliveryStateOf(entry, queued, status, hostName, now, blocked);
+  return deliveryStateOf(entry, queued, status, hostName, now, blocked, sent);
 }

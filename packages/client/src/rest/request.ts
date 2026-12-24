@@ -60,6 +60,8 @@ export interface RequestOptions {
   stream?: boolean;
   /** The request outlives the page that sent it (a save on the way out). */
   keepalive?: boolean;
+  /** Bytes handed over so far, of the whole body. The attempt's ceiling then counts from the last movement, not from the start. */
+  onProgress?: (sent: number, total: number) => void;
 }
 
 const PROXY_GAP = new Set([502, 503, 504]);
@@ -103,6 +105,60 @@ async function readBody(res: Response): Promise<unknown> {
   }
 }
 
+/** The part of XMLHttpRequest the progress transport uses; this package has no DOM types. */
+interface Xhr {
+  open(method: string, url: string): void;
+  setRequestHeader(name: string, value: string): void;
+  send(body: unknown): void;
+  abort(): void;
+  getAllResponseHeaders(): string;
+  upload: { onprogress: ((e: { loaded: number; total: number }) => void) | null };
+  responseType: string;
+  responseText: string;
+  status: number;
+  onload: (() => void) | null;
+  onerror: (() => void) | null;
+  onabort: (() => void) | null;
+}
+
+/** A fetch that reports how much of the body has gone: XMLHttpRequest is the one transport on web and phone that says. */
+function progressFetch(onProgress: (sent: number, total: number) => void): typeof fetch {
+  return (url, init = {}) =>
+    new Promise<Response>((resolve, reject) => {
+      const xhr = new (globalThis as unknown as { XMLHttpRequest: new () => Xhr }).XMLHttpRequest();
+      const signal = init.signal;
+      const onAbort = (): void => xhr.abort();
+      xhr.open(init.method as string, String(url));
+      new Headers(init.headers).forEach((value, name) => xhr.setRequestHeader(name, value));
+      xhr.responseType = 'text';
+      xhr.upload.onprogress = (e) => onProgress(e.loaded, e.total);
+      xhr.onload = () => {
+        signal?.removeEventListener('abort', onAbort);
+        const headers = new Headers();
+        for (const line of xhr.getAllResponseHeaders().trim().split(/\r?\n/)) {
+          const at = line.indexOf(':');
+          if (at > 0) headers.append(line.slice(0, at).trim(), line.slice(at + 1).trim());
+        }
+        resolve(
+          new Response(xhr.responseText === '' ? null : xhr.responseText, {
+            status: xhr.status,
+            headers,
+          }),
+        );
+      };
+      xhr.onerror = () => {
+        signal?.removeEventListener('abort', onAbort);
+        reject(new TypeError('Network request failed'));
+      };
+      xhr.onabort = () => {
+        signal?.removeEventListener('abort', onAbort);
+        reject(signal?.reason ?? new Error('aborted'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      xhr.send(init.body ?? null);
+    });
+}
+
 function attempt(path: string, init: RequestOptions): Promise<Response> {
   const { timeoutMs } = init;
   return timeoutMs === undefined ? attemptOnce(path, init) : attemptWithin(timeoutMs, path, init);
@@ -110,8 +166,15 @@ function attempt(path: string, init: RequestOptions): Promise<Response> {
 
 function attemptWithin(ms: number, path: string, init: RequestOptions): Promise<Response> {
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), ms);
-  return attemptOnce(path, { ...init, signal: abort.signal })
+  let timer = setTimeout(() => abort.abort(), ms);
+  const onProgress =
+    init.onProgress &&
+    ((sent: number, total: number): void => {
+      clearTimeout(timer);
+      timer = setTimeout(() => abort.abort(), ms);
+      init.onProgress!(sent, total);
+    });
+  return attemptOnce(path, { ...init, signal: abort.signal, ...(onProgress ? { onProgress } : {}) })
     .catch((e: unknown) => {
       throw abort.signal.aborted ? new Error(`no answer within ${ms / 1000}s`) : e;
     })
@@ -211,7 +274,11 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
     headers.set('content-type', 'application/json');
     body = JSON.stringify(init.body);
   }
-  const send = init.stream ? restPlatform().streamFetch : fetch;
+  const send = init.stream
+    ? restPlatform().streamFetch
+    : init.onProgress && restPlatform().reportsUploads()
+      ? progressFetch(init.onProgress)
+      : fetch;
   let res: Response;
   try {
     res = await send(platform().serverUrl(path), {
