@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { QueueEntry } from '@patch/outbox';
+import { HOLD_MS, type QueueEntry } from '@patch/outbox';
 import {
   deliveryStateOf,
   newRow,
@@ -26,7 +26,6 @@ const turn = (over: Partial<Extract<QueueEntry, { kind: 'turn' }>> = {}): QueueE
   disabledTools: [],
   promoted: true,
   at: Date.now() * 1000,
-  attempts: 0,
   ...over,
 });
 const link = (kind: StatusLine['kind']): StatusLine =>
@@ -34,6 +33,36 @@ const link = (kind: StatusLine['kind']): StatusLine =>
 const now = Date.now();
 
 describe('deliveryStateOf', () => {
+  it('says Sending… only once a handed-over turn has gone a second without an answer', () => {
+    const handed = turn({ handedAt: now });
+    expect(deliveryStateOf(handed, false, null, null, now + 999)).toMatchObject({
+      phase: 'sending',
+      line: null,
+    });
+    expect(deliveryStateOf(handed, false, null, null, now + 1000)).toMatchObject({
+      phase: 'sending',
+      line: 'Sending…',
+    });
+  });
+
+  it('says what it waits for rather than Sending… when the link is down', () => {
+    expect(
+      deliveryStateOf(turn({ handedAt: now }), false, link('offline'), null, now + 5000),
+    ).toMatchObject({ phase: 'waiting', line: 'Sends when you’re back online' });
+  });
+
+  it('at its hour says a handed-over turn was not confirmed, and one never handed over not sent', () => {
+    const later = Date.now() + HOLD_MS + 1;
+    expect(deliveryStateOf(turn({ handedAt: now }), false, null, null, later)).toMatchObject({
+      phase: 'notSent',
+      line: 'Not confirmed within an hour',
+    });
+    expect(deliveryStateOf(turn(), false, null, null, later)).toMatchObject({
+      phase: 'notSent',
+      line: 'Not sent: not sent within an hour',
+    });
+  });
+
   it('says nothing for a turn on its way with nothing to wait for, and for one that is delivered', () => {
     expect(deliveryStateOf(turn(), false, null, null, now)).toMatchObject({
       phase: 'sending',
@@ -85,7 +114,7 @@ describe('deliveryStateOf', () => {
     } as never;
     expect(deliveryStateOf(failed, false, null, null, now)).toMatchObject({
       phase: 'notSent',
-      line: 'no',
+      line: 'Not sent: no',
       upload: { done: 1, total: 2, failed: true },
     });
   });
@@ -94,13 +123,13 @@ describe('deliveryStateOf', () => {
     const refused = turn({ failure: { stage: 'send', message: 'refused', detail: 'raw' } });
     expect(deliveryStateOf(refused, false, link('offline'), null, now)).toMatchObject({
       phase: 'notSent',
-      line: 'refused',
+      line: 'Not sent: refused',
       detail: 'raw',
     });
     const old = turn({ at: (now - 2 * 60 * 60 * 1000) * 1000 });
     expect(deliveryStateOf(old, false, null, null, now)).toMatchObject({
       phase: 'notSent',
-      line: 'not sent within an hour',
+      line: 'Not sent: not sent within an hour',
     });
   });
 

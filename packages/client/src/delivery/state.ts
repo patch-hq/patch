@@ -1,6 +1,6 @@
 import { rowsStateOf } from '@patch/wire/rows';
 import { DELIVERY_WORDS, deliveryHostWords } from '@patch/wire';
-import { expiresAt, notSentDetail, notSentReason, phaseOf, type QueueEntry } from '@patch/outbox';
+import { expiresAt, notSentDetail, notSentText, phaseOf, type QueueEntry } from '@patch/outbox';
 import { useEffect, useMemo, useState } from 'react';
 import { useChatStore } from '../chat/store.js';
 import { useOutboxVersion } from '../changes/hooks.js';
@@ -23,6 +23,19 @@ export interface DeliveryState {
 }
 
 const NONE = { line: null, detail: null, upload: null } as const;
+
+/** How long a handed-over message may go unanswered before it is said to be sending: a send the server confirms at once says nothing. */
+export const SENDING_AFTER_MS = 1000;
+
+const unansweredSince = (entry: QueueEntry, now: number): boolean =>
+  entry.handedAt !== undefined && now - entry.handedAt >= SENDING_AFTER_MS;
+
+/** The next moment this entry's state changes by itself: its hour, or the second after it was handed over. */
+export function nextChangeAt(entry: QueueEntry, now: number): number | null {
+  if (entry.failure) return null;
+  const sending = entry.handedAt === undefined ? null : entry.handedAt + SENDING_AFTER_MS;
+  return sending !== null && sending > now ? sending : expiresAt(entry);
+}
 
 function holdLine(status: StatusLine | null, hostName: string | null): string | null {
   switch (status?.kind) {
@@ -56,7 +69,7 @@ export function deliveryStateOf(
     if (phase === 'notSent') {
       return {
         phase,
-        line: notSentReason(entry, now),
+        line: notSentText(entry, now),
         detail: notSentDetail(entry),
         upload: upload.failed ? upload : null,
       };
@@ -66,9 +79,13 @@ export function deliveryStateOf(
     return { phase: 'delivered', ...NONE };
   }
   const line = holdLine(status, hostName);
-  return line === null
-    ? { phase: entry ? 'sending' : 'delivered', ...NONE }
-    : { phase: 'waiting', ...NONE, line };
+  if (line !== null) return { phase: 'waiting', ...NONE, line };
+  if (!entry) return { phase: 'delivered', ...NONE };
+  return {
+    phase: 'sending',
+    ...NONE,
+    line: unansweredSince(entry, now) ? DELIVERY_WORDS.sending : null,
+  };
 }
 
 /** The delivery state of one message in a chat's transcript, read from the outbox, the link and the chat's server status. */
@@ -83,12 +100,12 @@ export function useDeliveryState(chatId: string, localId: string): DeliveryState
   const status = useStatusLine(chatStatus);
   const hostName = useHostName(hostId);
   const [, tick] = useState(0);
-  const expiry = entry && entry.attempts === 0 && !entry.failure ? expiresAt(entry) : null;
-  // A message that has not been handed over turns to not sent at its hour, so it is drawn again then.
+  const due = entry ? nextChangeAt(entry, Date.now()) : null;
+  // A message says Sending… a second after it was handed over and turns to not sent at its hour, so it is drawn again then.
   useEffect(() => {
-    if (expiry === null) return;
-    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, expiry - Date.now()) + 1);
+    if (due === null) return;
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, due - Date.now()) + 1);
     return () => clearTimeout(timer);
-  }, [expiry]);
+  }, [due]);
   return deliveryStateOf(entry, queued, status, hostName, Date.now());
 }

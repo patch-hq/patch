@@ -305,10 +305,10 @@ describe('outbox', () => {
     const a = await box.enqueue(turn('c1', 'a'));
     const b = await box.enqueue(turn('c1', 'b'));
     await settle();
-    box.refuse('c1', 'unrelated', 'No', 'raw');
-    box.refuse('other', a, 'No', 'raw');
+    expect(box.refuse('c1', 'unrelated', 'No', 'raw')).toBe(false);
+    expect(box.refuse('other', a, 'No', 'raw')).toBe(false);
     expect(box.get('c1', a)!.failure).toBeUndefined();
-    box.refuse('c1', a, 'Folder not found', 'folder_not_found: /x');
+    expect(box.refuse('c1', a, 'Folder not found', 'folder_not_found: /x')).toBe(true);
     expect(box.get('c1', a)!.failure).toEqual({
       stage: 'send',
       message: 'Folder not found',
@@ -354,6 +354,17 @@ describe('outbox', () => {
     box.ack('c1', id);
     box.retry('c1', id);
     expect(w.sent).toHaveLength(4);
+  });
+
+  it('a turn stored under an id its caller derived is stored once, however often it is pressed', async () => {
+    const w = world();
+    const box = w.make();
+    const first = await box.enqueue(turn('c1', 'x'), 'retry-4-1');
+    const again = await box.enqueue(turn('c1', 'x'), 'retry-4-1');
+    expect([first, again]).toEqual(['retry-4-1', 'retry-4-1']);
+    await settle();
+    expect(box.list()).toHaveLength(1);
+    expect(w.sent.map((e) => e.localId)).toEqual(['retry-4-1', 'retry-4-1']);
   });
 
   it('sending again after the hour sends the same id with a new hour', async () => {

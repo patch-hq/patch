@@ -369,7 +369,7 @@ describe('the outbox', () => {
     // The hook check is the outbox's hold; it is not a state of its own.
     expect(stateOf(held).phase).toBe('sending');
     outbox.block('c1', held, 'no');
-    expect(stateOf(held)).toMatchObject({ phase: 'notSent', line: 'no' });
+    expect(stateOf(held)).toMatchObject({ phase: 'notSent', line: 'Not sent: no' });
     outbox.discard('c1', held);
     expect(timeline()).toEqual([]);
   });
@@ -386,31 +386,67 @@ describe('the outbox', () => {
     echo(outbox.turn('c1', localId)!);
   });
 
-  it('sends an interrupting turn with its promote request, and takes a refusal for the turn in flight', async () => {
+  it('sends an interrupting turn with its promote request', async () => {
     await sendTurn({ chatId: 'c1', text: 'now', files: [], interrupt: true });
     await settle();
     expect(sentTypes()).toEqual(['chat.input', 'chat.promote_request']);
-    observeDelivery({
-      type: 'chat.error',
-      chatId: 'c1',
-      error: { code: 'daemon_unavailable' },
-    } as WireEvent);
-    expect(outbox.list()).toHaveLength(1);
-    observeDelivery({
-      type: 'chat.queued',
-      chatId: 'c1',
-      localId: outbox.list()[0]!.localId,
-    } as WireEvent);
-    expect(outbox.list()).toEqual([]);
-    await sendTurn({ chatId: 'c1', text: 'x', files: [] });
-    await settle();
-    observeDelivery({
-      type: 'chat.error',
-      chatId: 'c1',
-      error: { code: 'session_gone' },
-    } as WireEvent);
-    expect(outbox.list()).toEqual([]);
-    observeDelivery({ type: 'chat.stopped', chatId: 'c1' } as WireEvent);
+  });
+
+  describe('what the chat says about a turn', () => {
+    const error = (code: string, extra: Record<string, unknown> = {}) =>
+      ({
+        type: 'chat.error',
+        chatId: 'c1',
+        error: { code, message: 'raw' },
+        ...extra,
+      }) as WireEvent;
+
+    it('is a refusal of that turn only when it names it, and then the turn is not sent, never delivered', async () => {
+      const first = (await sendTurn({ chatId: 'c1', text: 'a', files: [] }))!;
+      await sendTurn({ chatId: 'c1', text: 'b', files: [] });
+      await settle();
+      observeDelivery(error('session_gone'));
+      observeDelivery(error('daemon_unavailable'));
+      observeDelivery(error('folder_not_found', { rejectedLocalId: 'someone-elses' }));
+      expect(outbox.get('c1', first)!.failure).toBeUndefined();
+      expect(observeDelivery(error('folder_not_found', { rejectedLocalId: first }))).toBe(false);
+      const refused = outbox.get('c1', first)!;
+      expect(refused.failure?.stage).toBe('send');
+      expect(refused.failure?.message).toBe(
+        errorCopy.fromCode({ code: 'folder_not_found', message: 'raw' }, 'host').title.text,
+      );
+      expect(refused.failure?.detail).toBeDefined();
+      expect(stateOf(first)).toMatchObject({
+        phase: 'notSent',
+        line: expect.stringMatching(/^Not sent: /),
+      });
+      expect(timeline().some((e) => e.localId === first)).toBe(true);
+    });
+
+    it('leaves a recorded refusal in the transcript, which is the only place it is drawn', async () => {
+      const first = (await sendTurn({ chatId: 'c1', text: 'a', files: [] }))!;
+      await settle();
+      expect(
+        observeDelivery(error('folder_not_found', { rejectedLocalId: first, seq: 9 })),
+      ).toBeUndefined();
+    });
+
+    it('holds the turn it names when the host cannot take it yet, and no other', async () => {
+      const first = (await sendTurn({ chatId: 'c1', text: 'a', files: [] }))!;
+      await settle();
+      observeDelivery(error('daemon_unavailable', { rejectedLocalId: 'someone-elses' }));
+      expect(outbox.stats(true).waiting).toBe(0);
+      observeDelivery(error('daemon_unavailable', { rejectedLocalId: first }));
+      expect(outbox.stats(true).waiting).toBe(1);
+      expect(outbox.get('c1', first)!.failure).toBeUndefined();
+    });
+
+    it('is the end of the turn when the server, or the host, takes it', async () => {
+      const first = (await sendTurn({ chatId: 'c1', text: 'a', files: [] }))!;
+      await settle();
+      observeDelivery({ type: 'chat.queued', chatId: 'c1', localId: first } as WireEvent);
+      expect(outbox.list()).toEqual([]);
+    });
   });
 
   it('says so when a turn cannot be stored, and when a stored one is unreadable', async () => {
@@ -493,11 +529,12 @@ describe('redelivery', () => {
     expect(hostReturned).toBeDefined();
 
     wire.sent = [];
-    for (const chatId of ['c1', 'c2']) {
+    for (const e of outbox.turns()) {
       observeDelivery({
         type: 'chat.error',
-        chatId,
+        chatId: e.chatId,
         error: { code: 'daemon_unavailable' },
+        rejectedLocalId: e.localId,
       } as WireEvent);
     }
     expect(outbox.stats(true).waiting).toBe(2);

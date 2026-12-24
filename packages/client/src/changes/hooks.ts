@@ -10,6 +10,7 @@ import {
   type QueueStats,
 } from '@patch/outbox';
 import { useLink } from '../lib/link.js';
+import { linkSuspect } from '../rest/hold.js';
 import { foldChats } from './fold.js';
 
 const subscribe = (onChange: () => void): (() => void) => outbox.subscribe(onChange);
@@ -72,5 +73,9 @@ export function useChatsWithChanges(rows: readonly ChatRow[]): ChatRow[] {
   return useMemo(() => foldChats(rows, outbox.list()), [rows, v]);
 }
 
-export const sendAgain = (lane: string, localId: string): void => outbox.retry(lane, localId);
+/** Send an entry again under its own id; the link is asked to prove itself, since a send that gets no answer may be on a dead one. */
+export function sendAgain(lane: string, localId: string): void {
+  linkSuspect.emit();
+  outbox.retry(lane, localId);
+}
 export const discardChange = (lane: string, localId: string): void => outbox.discard(lane, localId);

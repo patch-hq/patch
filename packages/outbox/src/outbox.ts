@@ -163,13 +163,20 @@ export class Outbox {
     }
   }
 
-  /** The turn is stored before this resolves; a storage failure rejects and leaves nothing behind. */
-  async enqueue(turn: OutboxTurn): Promise<string> {
+  /**
+   * The turn is stored before this resolves; a storage failure rejects and leaves nothing behind. A `localId` the caller
+   * derived names the turn: pressing again while it is still here sends that one again rather than storing a second.
+   */
+  async enqueue(turn: OutboxTurn, localId?: string): Promise<string> {
+    if (localId !== undefined && this.turn(turn.chatId, localId)) {
+      this.retry(turn.chatId, localId);
+      return localId;
+    }
     const now = this.now();
     const entry: OutboxEntry = {
       ...turn,
       kind: 'turn',
-      localId: nextId('m', now),
+      localId: localId ?? nextId('m', now),
       at: nextAt(now),
       promoted: turn.draftId === undefined || turn.files.length === 0,
     };
@@ -230,10 +237,11 @@ export class Outbox {
     if (entry) this.settle(entry, true);
   }
 
-  /** The chat refused turn `localId` (`chat.error` naming it): it is not sent, for `message`, until the user sends it again or discards it. */
-  refuse(lane: string, localId: string, message: string, detail?: string): void {
+  /** The chat refused turn `localId` (`chat.error` naming it): it is not sent, for `message`, until the user sends it again or discards it. False when the outbox holds no such turn. */
+  refuse(lane: string, localId: string, message: string, detail?: string): boolean {
     const entry = this.turn(lane, localId);
     if (entry) this.fail(entry, 'send', message, detail);
+    return entry !== undefined;
   }
 
   /** The host could not take turn `localId` now: it is held, hour still running, until its host returns or the link comes back. */
