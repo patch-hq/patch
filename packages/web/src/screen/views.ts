@@ -597,13 +597,44 @@ export interface ArtifactView extends View {
   sync(next: ArtifactProps): void;
 }
 
+/** Lets `node` be swiped away to either side. A swipe is not also a tap on it. */
+function swipeAway(node: HTMLElement, away: () => void): void {
+  let from: { x: number; id: number } | null = null;
+  let dx = 0;
+  const rest = (): void => {
+    from = null;
+    node.style.transform = '';
+    node.style.opacity = '';
+  };
+  node.addEventListener('pointerdown', (e) => {
+    from = { x: e.clientX, id: e.pointerId };
+    dx = 0;
+  });
+  node.addEventListener('pointermove', (e) => {
+    if (from?.id !== e.pointerId) return;
+    dx = e.clientX - from.x;
+    if (Math.abs(dx) < 10) return;
+    node.setPointerCapture(e.pointerId);
+    node.style.transform = `translateX(${dx}px)`;
+    node.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / node.offsetWidth));
+  });
+  node.addEventListener('pointerup', () => {
+    if (from === null) return;
+    rest();
+    if (Math.abs(dx) > Math.min(120, node.offsetWidth / 3)) away();
+  });
+  node.addEventListener('pointercancel', rest);
+  node.addEventListener('click', (e) => Math.abs(dx) >= 10 && e.stopPropagation());
+}
+
 /** How long what was said stays up: a moment to look over, and the time it takes to read. */
 export const readingMs = (said: readonly Line[]): number =>
   Math.min(30_000, 8000 + 60 * said.reduce((n, l) => n + l.text.length, 0));
 
 /**
  * The one row over an artifact, which has the rest of the screen (it is in the page's box). What
- * is said floats over its lower part until it has had time to be read, or is tapped away.
+ * is said floats over its lower part until it has had time to be read. A tap on it goes to the
+ * chat, and a swipe takes it away.
  */
 export function artifactView(first: ArtifactProps): ArtifactView {
   let p = first;
@@ -620,7 +651,7 @@ export function artifactView(first: ArtifactProps): ArtifactView {
   );
   root.append(hd, over);
 
-  const chat = iconButton('btn', 'read', 'Chat', () => (up() ? putAway() : show()));
+  const chat = iconButton('btn', 'read', 'Chat', () => (up() ? putAway() : showAll()));
   const up = (): boolean => !over.classList.contains('gone');
   let fading: ReturnType<typeof setTimeout> | undefined;
   const hide = (): void => {
@@ -645,13 +676,18 @@ export function artifactView(first: ArtifactProps): ArtifactView {
     hide();
     chat.classList.remove('fresh');
   };
-  over.addEventListener('click', putAway);
+  over.addEventListener('click', () => p.back());
   over.addEventListener('scroll', () => up() && show(), { capture: true, passive: true });
 
   let saidIs = JSON.stringify(first.said);
   /** What was said when nothing was being dictated: dropping a dictation brings nothing new. */
   let settledIs = saidIs;
   const lines = new Map<string, { node: HTMLElement; text: string }>();
+  const allSwiped = (): boolean => p.said.every((s) => lines.get(s.key)?.node.hidden);
+  const showAll = (): void => {
+    for (const l of lines.values()) l.node.hidden = false;
+    show();
+  };
   const drawSaid = (): void => {
     for (const [key, l] of lines) {
       if (p.said.some((s) => s.key === key)) continue;
@@ -661,7 +697,12 @@ export function artifactView(first: ArtifactProps): ArtifactView {
     for (const s of p.said) {
       let l = lines.get(s.key);
       if (!l) {
-        l = { node: el('div', s.you ? 'm me' : 'm ag'), text: '' };
+        const node = el('div', s.you ? 'm me' : 'm ag');
+        swipeAway(node, () => {
+          node.hidden = true;
+          if (allSwiped()) putAway();
+        });
+        l = { node, text: '' };
         lines.set(s.key, l);
       }
       if (l.text !== s.text) {
@@ -708,7 +749,7 @@ export function artifactView(first: ArtifactProps): ArtifactView {
     if (!dictating) settledIs = is;
     if (fresh && p.said.length > 0) {
       drawSaid();
-      show();
+      if (!allSwiped()) show();
     } else {
       hide();
       drawSaid();

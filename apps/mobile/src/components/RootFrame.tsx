@@ -7,7 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Platform, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCoveredBottom } from '../lib/keyboardInset';
-import { useStatusBarTone } from '../lib/statusBarTone';
+import { useFootColor, useStatusBarTone } from '../lib/statusBarTone';
 import { fonts, useTheme } from '../lib/theme';
 import { PopoverHost } from './ui/PopoverHost';
 
@@ -21,13 +21,14 @@ export function RootFrame({
 }): React.ReactElement {
   const insets = useSafeAreaInsets();
   const covered = useCoveredBottom();
+  const foot = useFootColor((s) => s.color);
   return (
     <PopoverHost>
       <View
         testID="root-frame"
         style={{
           flex: 1,
-          backgroundColor: background,
+          backgroundColor: foot ?? background,
           paddingTop: insets.top,
           paddingBottom: Platform.OS === 'android' ? covered : insets.bottom,
         }}

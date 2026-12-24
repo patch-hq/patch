@@ -14,6 +14,12 @@ export const useStatusBarTone = createDeviceStore<{ tone: StatusBarTone }>(
   () => ({ tone: 'paper' }),
 );
 
+/** The colour behind the navigation bar while a page of its own colour reaches it (a display's artifact); null is the app's. */
+export const useFootColor = createDeviceStore<{ color: string | null }>(
+  'how this device draws the strip behind its navigation bar',
+  () => ({ color: null }),
+);
+
 /** Paint the status-bar strip white while this screen is focused. */
 export function useRaisedStatusBar(): void {
   useFocusEffect(

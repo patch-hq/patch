@@ -2512,6 +2512,10 @@ button:disabled {
   font-size: 4vmin;
   line-height: 1.35;
   pointer-events: auto;
+  touch-action: pan-y;
+}
+.said .m[hidden] {
+  display: none;
 }
 .said.gone .m {
   pointer-events: none;

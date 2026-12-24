@@ -9,9 +9,11 @@ import {
   SCREEN_CALL_ACTIONS,
   SCREEN_CALL_GLOBAL,
   SCREEN_CALL_KEY_GLOBAL,
+  SCREEN_FOOT_GLOBAL,
   type ScreenCall,
   type ScreenCallAction,
   type ScreenCallReport,
+  type ScreenFootReport,
 } from '@patch/wire/screen-call';
 import { formatCallCost } from '@patch/wire/audio';
 import { lineStatusText } from '@patch/wire/call-line';
@@ -35,7 +37,19 @@ declare global {
     ReactNativeWebView?: AppWebView;
     [SCREEN_CALL_GLOBAL]?: (action: string) => void;
     [SCREEN_CALL_KEY_GLOBAL]?: string;
+    [SCREEN_FOOT_GLOBAL]?: boolean;
   }
+}
+
+/** Tells the app the colour at the foot of the page, once `reportCallToApp` has found one that asks. */
+let sendFoot: ((color: string | null) => void) | null = null;
+let footIs: string | null = null;
+
+/** The colour the app draws behind the system's navigation bar; null for the display's own. */
+export function reportFootToApp(color: string | null): void {
+  if (color === footIs) return;
+  footIs = color;
+  sendFoot?.(color);
 }
 
 /** The call as the app's notification shows it. */
@@ -97,6 +111,13 @@ export function reportCallToApp(
   // Held here and taken off the window, so the key is nowhere a page shown on this screen could find it.
   const key = window[SCREEN_CALL_KEY_GLOBAL];
   delete window[SCREEN_CALL_KEY_GLOBAL];
+  if (key !== undefined && window[SCREEN_FOOT_GLOBAL]) {
+    sendFoot = (color) => {
+      const message: ScreenFootReport = { type: 'patch.screen.foot', key, color };
+      webView.postMessage(JSON.stringify(message));
+    };
+    if (footIs !== null) sendFoot(footIs);
+  }
   let last = '';
   const report = (): void => {
     const voice = useVoiceStore.getState();
@@ -124,6 +145,7 @@ export function reportCallToApp(
   return () => {
     unVoice();
     unChats();
+    sendFoot = null;
     delete window[SCREEN_CALL_GLOBAL];
   };
 }

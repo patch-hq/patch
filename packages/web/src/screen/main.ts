@@ -62,12 +62,12 @@ import {
   type View,
 } from './views.js';
 import { startSession } from './session.js';
-import { reportCallToApp } from './appCall.js';
+import { reportCallToApp, reportFootToApp } from './appCall.js';
 import { reloadWhenStale } from './liveUpdate.js';
 import { pairedToken, tokenInAddress } from './pairing.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { OneWayCall } from './oneWay.js';
-import { pageDocument, savedState } from './pageState.js';
+import { footColor, pageDocument, savedState } from './pageState.js';
 import { startRecording } from '../lib/voiceRecorder.js';
 import { api } from '../api/rest.js';
 import { getActiveWs } from '../api/ws.js';
@@ -549,6 +549,14 @@ function sendStates(): void {
 }
 
 window.addEventListener('message', (e: MessageEvent<unknown>) => {
+  if (artifact && e.source === artifact.frame.contentWindow) {
+    const color = footColor(e.data);
+    if (color !== null) {
+      artifact.foot = color;
+      render();
+    }
+    return;
+  }
   // Only a page's own frame may save, and only that page's state.
   const from = [...frames].find(([, f]) => f.contentWindow === e.source);
   if (!from) return;
@@ -595,7 +603,7 @@ function syncPages(active: ScreenPage | null): void {
 // --- an artifact -----------------------------------------------------------
 
 /** The artifact last opened, kept so that going back to it finds it as it was left. */
-let artifact: { url: string; frame: HTMLIFrameElement } | null = null;
+let artifact: { url: string; frame: HTMLIFrameElement; foot: string | null } | null = null;
 
 function syncArtifact(open: ChatArtifact | null): void {
   if (open && artifact?.url !== open.url) {
@@ -604,10 +612,11 @@ function syncArtifact(open: ChatArtifact | null): void {
     // Tells the page it is on a screen, whose bar already shows the time (http/content-shim.ts).
     frame.name = 'patch-screen';
     boxEl.append(frame);
-    artifact = { url: open.url, frame };
+    artifact = { url: open.url, frame, foot: null };
     loadArtifact(artifact);
   }
   if (!artifact) return;
+  reportFootToApp(open && artifact.foot);
   artifact.frame.hidden = open === null;
   if (open) artifact.frame.title = open.title;
 }

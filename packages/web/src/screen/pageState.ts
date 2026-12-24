@@ -6,6 +6,7 @@
 // passes them to the server, which is where an agent reads them.
 
 import { SCREEN_STATE_MAX_CHARS } from '@patch/wire/device-control';
+import { PAGE_COLOR } from '@patch/wire/screen-call';
 
 const MESSAGE = 'patch.screen.save';
 
@@ -127,6 +128,15 @@ export function pageDocument(html: string, state: string | null): string {
   const script = `<script>(${keepAnswers.toString()})(${answers},${post})</script>`;
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html)?.[0] ?? '';
   return doctype + script + html.slice(doctype.length);
+}
+
+/** The colour an artifact says it has at its foot (http/content-shim.ts), null when the message is not one. */
+export function footColor(data: unknown): string | null {
+  if (typeof data !== 'object' || data === null) return null;
+  const { type, color } = data as { type?: unknown; color?: unknown };
+  return type === 'patch-foot' && typeof color === 'string' && PAGE_COLOR.test(color)
+    ? color
+    : null;
 }
 
 /** The state a frame posted, null when the message is not one. Throws when it is too big to keep. */
