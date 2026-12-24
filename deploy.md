@@ -243,7 +243,10 @@ Updates only go forward, and a release is checked before the server switches to 
 (
 set -eu
 home=~/.patch-server flags=
-node=$home/node/bin/node; [ -x "$node" ] || node=$(command -v node)
+node=$home/node/bin/node
+# For a system service this runs as root, so the Node in the home is used only when root put it there.
+[ -x "$node" ] && { [ -z "$flags" ] || { [ -O "$home/node" ] && [ -O "$node" ]; }; } ||
+  node=$(command -v node) || { echo "no Node to run this with: install Node 22.13 or newer, then paste it again" >&2; exit 1; }
 cd "$(mktemp -d)"
 curl -fsS 'https://api.github.com/repos/patch-hq/patch/releases?per_page=30' -o releases.json
 tag=$("$node" -e '
