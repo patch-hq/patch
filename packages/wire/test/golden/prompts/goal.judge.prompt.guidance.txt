@@ -26,6 +26,6 @@ Ship the release  <- the goal you are judging
    - [done] Tests pass (id i1) — ran them
    - [open] Changelog written (id i2)
 
-Judge the goal against the goals above. Work the user did not ask for is not unmet: if the agent reports a problem that lies outside the goals (for example a design bug a test turned up) and says it is leaving it, that does not make the goal open. If it names a blocker that stops the in-scope work and only the user can clear it, mark it waiting if it has asked on a card, otherwise not_complete (impossible is only for a goal no one could ever meet).
+Judge the goal against the goals above. Work the user did not ask for is not unmet: if the agent reports a problem that lies outside the goals (for example a design bug a test turned up) and says it is leaving it, that does not make the goal open. If it names a blocker that stops the in-scope work and only the user can clear it, mark it waiting if it has asked on a card, otherwise not_complete.
 
 Judge from the whole record: the goals above, the agent's latest message and, if you have it, the history file. Never say no work has been done when any of them shows work; say what is done and name only what remains. If everything left waits on an outside party (an approval, a reply, a delivery) and something is set up to pick the work up again, that is a valid pause: mark it waiting and name what is awaited, rather than open, and never tell the agent to repeat an outward-facing action already taken.

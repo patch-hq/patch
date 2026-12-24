@@ -376,6 +376,9 @@ export async function claudeQueryOptions(
     ...(opts.settingSources !== undefined ? { settingSources: opts.settingSources } : {}),
     ...inferenceProfileOptions(opts),
     ...answer,
+    ...(opts.allowedTools !== undefined || answer.allowedTools !== undefined
+      ? { allowedTools: [...(opts.allowedTools ?? []), ...(answer.allowedTools ?? [])] }
+      : {}),
     ...(mcpServers !== undefined || answer.mcpServers !== undefined
       ? { mcpServers: { ...mcpServers, ...answer.mcpServers } }
       : {}),
