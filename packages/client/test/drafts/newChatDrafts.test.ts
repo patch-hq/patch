@@ -240,6 +240,14 @@ describe('what the server tells us', () => {
     expect(store().get(id)?.text).toBe('first, then more');
   });
 
+  it('keeps an edit still owed when a reconnect lists an earlier one, whatever time the server took it', async () => {
+    const id = start('typed since');
+    store().setFocused(id, true);
+    store().applyList([{ ...body(id, 'typed'), updatedAt: Date.now() + 10_000 }]);
+    expect(store().setFocused(id, false)).toBeUndefined();
+    expect(store().get(id)?.text).toBe('typed since');
+  });
+
   it('holds updates for a draft being typed in and applies them on blur if newer', async () => {
     const id = start('mine');
     store().setFocused(id, true);

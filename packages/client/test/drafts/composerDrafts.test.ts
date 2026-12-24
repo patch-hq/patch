@@ -244,10 +244,16 @@ describe('a composer being typed in is never overwritten', () => {
   });
 
   it('holds a snapshot the same way', async () => {
-    setComposerDraft('c', 'mine');
     store().applyDraftList([{ chatId: 'c', text: 'snapshot', updatedAt: Date.now() + 10_000 }]);
-    expect(getComposerDraft('c')).toBe('mine');
+    expect(getComposerDraft('c')).toBe('');
     expect(store().setFocused('c', false)).toBe('snapshot');
+  });
+
+  it('keeps an edit still owed when a reconnect lists an earlier one, whatever time the server took it', async () => {
+    setComposerDraft('c', 'typed since');
+    store().applyDraftList([{ chatId: 'c', text: 'typed', updatedAt: Date.now() + 10_000 }]);
+    expect(store().setFocused('c', false)).toBeUndefined();
+    expect(getComposerDraft('c')).toBe('typed since');
   });
 
   it('applies a held clear on blur as an emptied composer', async () => {

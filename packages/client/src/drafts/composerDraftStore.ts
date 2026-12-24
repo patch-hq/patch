@@ -116,8 +116,9 @@ export const useComposerDraftStore = createAccountStore<ComposerDraftStore>((set
       const incoming = new Set(entries.map((e) => e.chatId));
       const drafts = { ...get().drafts };
       for (const { chatId, text, updatedAt } of entries) {
+        if (sync.owes(chatId)) continue;
         if (sync.isFocused(chatId)) sync.hold(chatId, text, updatedAt);
-        else if (!sync.owes(chatId)) {
+        else {
           drafts[chatId] = text;
           persist(chatId, text);
         }

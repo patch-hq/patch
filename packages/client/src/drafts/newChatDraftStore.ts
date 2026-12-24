@@ -266,9 +266,10 @@ export const useNewChatDraftStore = createAccountStore<NewChatDraftStore>((set, 
       const incoming = new Set(entries.map((e) => e.id));
       const drafts = { ...get().drafts };
       for (const e of entries) {
+        if (sync.owes(e.id)) continue;
         const draft = fromServer(e, drafts[e.id]);
         if (sync.isFocused(e.id)) sync.hold(e.id, draft, e.updatedAt);
-        else if (!sync.owes(e.id)) drafts[e.id] = draft;
+        else drafts[e.id] = draft;
       }
       for (const id of Object.keys(drafts)) {
         if (
